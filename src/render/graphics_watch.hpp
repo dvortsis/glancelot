@@ -35,9 +35,10 @@
 // Nothing is said against a photo after the first loss. After a further one the photos that were drawn are held back. If the card
 // goes again without them, they are innocent. If it holds, they come back one at a time, the active window's first, and the one at
 // which the card goes again is left out until the user tries it again.
-// Above all that stands one limit: a card that keeps failing gets a pause first. After three losses within a minute the app goes
-// on by itself. At the fourth nothing is drawn until the user asks for it and the minute has room for another loss. The times of the
-// last losses are kept in a file (graphics_losses.hpp), so the next program doesn't begin anew.
+// Above all that stands one limit: a card that keeps failing gets a pause first. Each window's failure counts, at most three of one
+// round, which is what the windows report after one loss of the card. After three within a minute the app goes on by itself. At the
+// fourth nothing is drawn until the user asks for it and the minute has room for another one. Their times are kept in a file
+// (graphics_losses.hpp), so the next program doesn't begin anew.
 namespace glancelot::render {
 class GraphicsWatch;
 enum class PhotoState { Drawn, HeldBack, Waits, LeftOut };  // HeldBack: nothing is drawn; Waits: another photo is tried first
@@ -45,12 +46,14 @@ enum class PhotoState { Drawn, HeldBack, Waits, LeftOut };  // HeldBack: nothing
 class GraphicsCard final : public QObject {
 public:
     static constexpr int kTries=5;                          // to get a device: at once, then after 0.25, 0.5, 1 and 2 seconds
-    static constexpr int kMost=3, kMinute=60000;            // the losses within a minute after which the app goes on by itself
+    static constexpr int kMost=3, kMinute=60000;            // the failures within a minute, and of one round, after which the app goes on by itself
 #ifdef GLANCELOT_CANVAS_TESTING
     static inline std::atomic<bool> testLost{};             // the next scene graph that ends counts as lost with its device
     static inline int testFirstWait{}, testHolds{};         // milliseconds, instead of those below
-    static inline qint64 testNow{-1};                       // the clock of the minute, unless it is negative
+    static inline std::atomic<qint64> testNow{-1};          // the clock of the minute, unless it is negative
     static inline bool testNeverWorked{};
+    int testRounds() const { return m_serial; }
+    void testWritten() { m_writer->waitForDone(); }
     static void testLeaveOut(const QString& photo) { card().m_leftOut.insert(photo); tellChanged(); }
     // As if the program ended. The next one may find the file.
     static void testForget(bool keepFile=false) {
@@ -68,7 +71,10 @@ public:
     static inline std::function<void()> careful;
     static GraphicsCard& card() { if (!s_card) s_card=new GraphicsCard; return *s_card; }
     static GraphicsMessage* message() { return s_card ? s_card->m_message.data() : nullptr; }
-    ~GraphicsCard() override { delete m_message; }
+    ~GraphicsCard() override {
+        delete m_message;
+        if (m_writer->waitForDone(2000)) delete m_writer;   // otherwise the folder doesn't answer, and it is left behind
+    }
     PhotoState state(const QString& photo) const {
         if (m_leftOut.contains(photo)) return PhotoState::LeftOut;
         if (m_given==0) return PhotoState::HeldBack;
@@ -95,7 +101,7 @@ private:
         m_wait.setSingleShot(true); connect(&m_wait,&QTimer::timeout,this,[this] { waited(); });
         m_hold.setSingleShot(true); connect(&m_hold,&QTimer::timeout,this,[this] { askForFrames(); });
         QCoreApplication::instance()->installEventFilter(this);
-        m_writer.setMaxThreadCount(1);                      // one after the other
+        m_writer->setMaxThreadCount(1);                     // one after the other
         for (const auto& loss : readLosses(lossesFile(),size_t(kMost)+1))
             if (const auto age=now()-loss.steady; age>=0 && age<kMinute && wall()-loss.wall<kMinute) m_losses.push_back(loss);
         if (m_losses.empty()) return;
@@ -151,7 +157,8 @@ private:
     qint64 pause() const {                                  // until the last minute has room for another loss
         return m_losses.size()>size_t(kMost) ? std::max(qint64(0),m_losses[m_losses.size()-size_t(kMost)-1].steady+kMinute-now()) : 0;
     }
-    void lost(GraphicsWatch& window);
+    void lost(GraphicsWatch& window,qint64 when);
+    void report(const GraphicsWatch& window,qint64 when);
     void back(GraphicsWatch& window);
     void failed(GraphicsWatch& window,const QString& reason);
     void cannotShow(GraphicsWatch& window);
@@ -159,6 +166,7 @@ private:
     void forget(GraphicsWatch* window);
     void insist(GraphicsWatch& window);
     void count();
+    void enter();
     void blame();
     void goOn();
     void attempt();
@@ -184,9 +192,10 @@ private:
     QStringList m_held;                                     // photos that are held back,
     qsizetype m_given{-1};                                  // apart from the first ones, which are back. 0: nothing is drawn. -1: no list
     QString m_trial;                                        // the photo that came back last
-    std::vector<Loss> m_losses;                             // when: the last ones, as many as the limit needs
-    QThreadPool m_writer;                                   // writes them down; its end waits for that
+    std::vector<Loss> m_losses;                             // when windows failed: the last ones, as many as the limit needs
+    QThreadPool* const m_writer=new QThreadPool;            // writes them down
     qint64 m_ended{-1};                                     // the end of the last incident
+    int m_round{};                                          // how many of the last ones are of the last loss of the card
     int m_serial{}, m_tries{}, m_retried{};                 // losses of the card; tries to get a device; "Try again" without success
     bool m_incident{}, m_stopped{};
 };
@@ -205,8 +214,12 @@ public:
     // What closing this window would stop, as a sentence. The message says it while the window itself can't ask. With `show` it
     // opens again if the user has closed it.
     void closingStops(const QString& sentence,bool show) {
-        if (std::exchange(m_closingStops,sentence)!=sentence && GraphicsCard::open(GraphicsCard::message())) GraphicsCard::card().say();
-        if (show && blind()) GraphicsCard::card().insist(*this);
+        const bool news=std::exchange(m_closingStops,sentence)!=sentence, open=GraphicsCard::open(GraphicsCard::message());
+        auto& card=GraphicsCard::card();
+        if (open && news) card.say();
+        if (!show || sentence.isEmpty() || !blind()) return;
+        if (open) card.message()->requestActivate();
+        else { card.m_said.clear(); card.say(); }           // also while the app still tries by itself
     }
 #ifdef GLANCELOT_CANVAS_TESTING
     bool testOutlived() const { return !m_lost && m_seen==GraphicsCard::card().m_serial; } // it had a frame since the last loss
@@ -222,6 +235,7 @@ protected:
             auto& card=GraphicsCard::card();
             const bool exposed=m_window->isExposed(), keep=exposed && card.m_stopped;
             if (keep) m_unseen=true;
+            if (exposed && !keep && !m_exposed) expectFrame();
             if (exposed!=std::exchange(m_exposed,exposed)) card.goOn();
             return keep;
         }
@@ -253,7 +267,7 @@ private:
             const auto* device=m_window->rhi();
             if ((device && device->isDeviceLost()) || GraphicsCard::lostForTest()) {
                 ++m_unheard;                                // Qt may draw the next frame before the GUI thread gets the news
-                post([this] { --m_unheard; GraphicsCard::card().lost(*this); });
+                post([this,when=GraphicsCard::now()] { --m_unheard; GraphicsCard::card().lost(*this,when); });
             }
         },Qt::DirectConnection);
         connect(window,&QQuickWindow::sceneGraphInitialized,this,[this] {
@@ -262,7 +276,7 @@ private:
         // Qt sends this also after the frame that lost the card; the scene graph has ended by then.
         connect(window,&QQuickWindow::frameSwapped,this,[this] {
             if (!m_alive) return;
-            if (const int serial=m_outlives.exchange(-1); serial>=0) post([this,serial] { if (!m_lost) m_seen=std::max(m_seen,serial); });
+            if (const int serial=m_outlives.exchange(-1); serial>=0) post([this,serial] { outlived(serial); });
             if (m_asked.exchange(false)) post([this] { GraphicsCard::card().frameShown(*this); });
         },Qt::DirectConnection);
         // The first device of this window could not be made. Its render thread never tries again.
@@ -272,6 +286,18 @@ private:
         window->installEventFilter(this);
     }
     template<typename Call> void post(Call call) { QMetaObject::invokeMethod(this,std::move(call),Qt::QueuedConnection); }
+    // A frame that comes now shows that this device has outlived the last loss of the card.
+    void expectFrame() {
+        if (m_lost) return;
+        m_outlives=GraphicsCard::card().m_serial; m_expects=GraphicsCard::now();
+    }
+    void outlived(int serial) {
+        if (m_lost) return;
+        m_seen=std::max(m_seen,serial);
+        if (m_seen==GraphicsCard::card().m_serial) m_expects=-1;
+    }
+    // Or this window only says late what another one has said already. A device that was lost before fails at once.
+    bool failedItself(qint64 when) const { return m_seen==GraphicsCard::card().m_serial || (m_expects>=0 && when-m_expects>=1000); }
     bool works() const { return m_alive && !m_lost && m_window->isExposed(); }
     void attempt() {
         if (std::exchange(m_hopeless,false)) {              // a new window takes its place, with a watch of its own
@@ -280,6 +306,7 @@ private:
         } else { m_mayTry=true; m_window->update(); }       // Qt makes a new device before it draws
     }
     void drawAgain() {                                      // what was kept back while nothing was drawn
+        expectFrame();
         if (std::exchange(m_unseen,false) && m_window->isExposed())
             QCoreApplication::postEvent(m_window,new QExposeEvent(QRegion(QRect(QPoint(),m_window->size()))));
         else m_window->update();
@@ -290,6 +317,7 @@ private:
     std::atomic<bool> m_alive, m_asked{};                   // there is a scene graph; the card waits for a frame of it
     std::atomic<int> m_generation{1}, m_unheard{};          // losses whose news is on its way
     std::atomic<int> m_outlives{-1};                        // the loss that this device has outlived, if there is another frame
+    qint64 m_expects{-1};                                   // since when a frame should come, if none has
     int m_seen{};                                           // the losses of the card that this window's device came after
     bool m_lost{}, m_hopeless{};                            // it waits for a device; Qt never makes one for this window
     bool m_mayTry{}, m_unseen{}, m_exposed{};
@@ -306,27 +334,37 @@ inline std::vector<GraphicsWatch*> GraphicsCard::lostInView() const { // a hidde
     for (auto* window : m_windows) if (window->m_lost && window->m_window->isExposed()) found.push_back(window);
     return found;
 }
-inline void GraphicsCard::lost(GraphicsWatch& window) {
+inline void GraphicsCard::lost(GraphicsWatch& window,qint64 when) {
     window.m_lost=true; window.m_mayTry=false; window.m_asked=false; window.m_outlives=-1;
-    // A window that draws nothing notices a loss late. What another window has reported since is then no second loss.
-    if (window.m_seen==m_serial) count(); else m_incident=true;
+    report(window,when);
+    window.m_expects=-1;
     m_hold.stop(); goOn();
     tellChanged();                                          // a frame without the photo may have come before the news
 }
-inline void GraphicsCard::count() {
-    const bool further=m_incident || (m_ended>=0 && now()-m_ended<kMinute);
-    ++m_serial; m_incident=true;
+// A window that draws nothing notices a loss late. What another window has reported since is then no second loss of the card, but the
+// failure of this window counts as well.
+inline void GraphicsCard::report(const GraphicsWatch& window,qint64 when) {
+    if (window.failedItself(when)) count();
+    else { m_incident=true; enter(); }
+}
+inline void GraphicsCard::enter() {
+    if (m_round>=kMost) return;
+    ++m_round;
     m_losses.push_back({now(),wall()}); mark();
     if (m_losses.size()>size_t(kMost)+1) m_losses.erase(m_losses.begin());
-    m_writer.start([path=lossesFile(),losses=m_losses] { writeLosses(path,losses); });
-    m_stopped=pause()>0;
+    m_writer->start([path=lossesFile(),losses=m_losses] { writeLosses(path,losses); }); // all of them, also those that failed before
+    if (pause()<=0) return;
+    m_stopped=true; m_wait.stop();
+    for (auto* window : m_windows) window->m_mayTry=false;
+}
+inline void GraphicsCard::count() {
+    const bool further=m_incident || (m_ended>=0 && now()-m_ended<kMinute);
+    ++m_serial; m_round=0; m_incident=true;
+    enter();
     if (m_tries>=kTries) m_tries=0;                         // for another window; this one worked until now
     if (further) blame(); else m_trial.clear();
-    if (m_stopped) m_wait.stop();
-    for (auto* window : m_windows) {
-        if (m_stopped) window->m_mayTry=false;
-        else if (window->works()) { window->m_outlives=m_serial; window->m_window->update(); } // it notices it now, or it goes on
-    }
+    if (m_stopped) return;
+    for (auto* window : m_windows) if (window->works()) { window->expectFrame(); window->m_window->update(); } // it notices it now, or it goes on
 }
 inline void GraphicsCard::blame() {
     const auto drawn=shown(true);
@@ -395,7 +433,6 @@ inline void GraphicsCard::frameShown(GraphicsWatch& window) {
     m_hold.stop(); held();
 }
 inline void GraphicsCard::held() {
-    for (auto* window : m_windows) if (window->works()) window->m_seen=m_serial; // its device outlived the loss of another window
     if (lostInView().empty()) m_tries=0;
     const auto wanted=shown(false);
     while (m_given>=0 && m_given<m_held.size() && !wanted.contains(m_held[m_given])) m_held.removeAt(m_given); // nobody waits for it now
@@ -426,7 +463,7 @@ inline void GraphicsCard::cannotShow(GraphicsWatch& window) {
 }
 inline void GraphicsCard::forget(GraphicsWatch* window) {
     std::erase(m_windows,window);
-    if (window->m_unheard>0) tellChanged();
+    if (window->m_unheard>0) { report(*window,now()); tellChanged(); } // its news would go with it
     if (std::exchange(m_teller,m_teller==window ? nullptr : m_teller)==window) {
         delete m_message; m_said.clear();                   // it stood over this window; another one says it again
     }

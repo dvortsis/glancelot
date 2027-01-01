@@ -187,11 +187,12 @@ struct Shown {
     ImageCanvas* canvas{new ImageCanvas(window.contentItem())};
     explicit Shown(int seed = 1) {
         GraphicsCard::testLost = true; GraphicsCard::testFirstWait = 20; GraphicsCard::testHolds = kNever;
-        GraphicsCard::testNow = std::max(GraphicsCard::testNow, qint64(0)); // the clock of the minute stands still
+        GraphicsCard::testNow = std::max(GraphicsCard::testNow.load(), qint64(0)); // the clock of the minute stands still
         window.setGeometry((seed - 1) * (kView.width() + 20), 0, kView.width(), kView.height()); canvas->setSize(QSizeF(kView));
         canvas->setPhoto(named(seed));
         window.show();
     }
+    ~Shown() { GraphicsCard::testLost = false; } // its scene graph ends now, and the card is fine
     GraphicsWatch* watch() const { return GraphicsWatch::of(&window); }
     bool drawn() const { return QTest::qWaitFor([&] { return canvas->admittedTextureBytes() > 0; }, kWait); }
     void loseWithoutReturn() { emit window.sceneGraphInvalidated(); }
@@ -595,22 +596,31 @@ private slots:
         GraphicsCard::testHolds = 20; QVERIFY(hidden.lose());
         QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait); QVERIFY(!works.canvas->photoHeldBack());
     }
-    // Three losses within a minute, whoever reports them first, and the app goes on by itself. At the fourth nothing is drawn until
-    // the user asks for it and the minute has room again. Then the window comes back first, and the photos one at a time.
+    // After three failures within a minute, whichever window reports them, the app goes on by itself. At the fourth nothing is drawn
+    // until the user asks for it and the minute has room again. Then the window comes back first, and the photos one at a time.
+    void threeLossesAMinute_data() {
+        QTest::addColumn<bool>("together"); QTest::addColumn<int>("apart"); QTest::addColumn<int>("rounds"); QTest::addColumn<int>("step");
+        QTest::newRow("one window fails") << false << 25000 << 3 << 10000;
+        QTest::newRow("two fail together each time") << true << 61000 << 1 << 30000;
+    }
     void threeLossesAMinute() {
+        QFETCH(bool, together); QFETCH(int, apart); QFETCH(int, rounds); QFETCH(int, step);
         Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn()); auto& card = GraphicsCard::card(); const Steps steps;
         GraphicsCard::testFirstWait = kNever / 1000; // the returns are played before the next try
-        const auto lose = [&](Shown& first, Shown& second) { first.loseWithoutReturn(); second.loseWithoutReturn(); return QTest::qWaitFor([&] { return one.watch()->lost() && two.watch()->lost(); }, kWait); };
-        for (int loss = 0; loss < 5; ++loss) { // every 25 seconds: never four within a minute
-            QVERIFY(loss % 2 ? lose(two, one) : lose(one, two)); QVERIFY2(!card.stopped(), qPrintable(QString::number(loss)));
-            QVERIFY(one.comeBack()); QVERIFY(two.comeBack()); GraphicsCard::testNow += 25000;
+        const auto lose = [&](bool other) {
+            if (!together) return one.lose();
+            auto& first = other ? two : one; auto& second = other ? one : two;
+            first.loseWithoutReturn(); second.loseWithoutReturn();
+            return QTest::qWaitFor([&] { return one.watch()->lost() && two.watch()->lost(); }, kWait);
+        };
+        const auto back = [&] { return one.comeBack() && (!together || two.comeBack()); };
+        for (int loss = 0; loss < 5; ++loss) { // never four within a minute
+            QVERIFY(lose(loss % 2)); QVERIFY2(!card.stopped(), qPrintable(QString::number(loss)));
+            QVERIFY(back()); GraphicsCard::testNow += apart;
         }
-        minutePasses();
-        for (int loss = 0; loss < 3; ++loss) {
-            QVERIFY(loss % 2 ? lose(two, one) : lose(one, two)); QVERIFY(!card.stopped());
-            QVERIFY(one.comeBack()); QVERIFY(two.comeBack()); GraphicsCard::testNow += 10000;
-        }
-        QVERIFY(one.lose()); QVERIFY(card.stopped()); QCOMPARE(messages(), 1); QVERIFY(!card.trying()); // 30 seconds after the first
+        QCOMPARE(card.testRounds(), 5); minutePasses();
+        for (int loss = 0; loss < rounds; ++loss) { QVERIFY(lose(loss % 2)); QVERIFY(!card.stopped()); QVERIFY(back()); GraphicsCard::testNow += step; }
+        QVERIFY(lose(false)); QVERIFY(card.stopped()); QCOMPARE(messages(), 1); QVERIFY(!card.trying()); // 30 seconds after the first
         {
             two.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!two.window.isExposed(), kWait); // its render thread has finished then
             const Since since;
@@ -690,14 +700,50 @@ private slots:
         if (further) { QTRY_VERIFY_WITH_TIMEOUT(shown.canvas->photoHeldBack(), kWait); shown.hold(); } // it stays a suspect
         QVERIFY(shown.drawn()); QVERIFY(!shown.canvas->photoLeftOut());
     }
+    // However many windows are open, one loss of the card doesn't stop them. The second one does.
+    void fourWindowsFailTogether() {
+        Shown windows[]{Shown(1), Shown(2), Shown(3), Shown(4)}; auto& card = GraphicsCard::card();
+        GraphicsCard::testFirstWait = kNever / 1000;
+        const auto lose = [&] {
+            for (auto& window : windows) window.loseWithoutReturn();
+            return QTest::qWaitFor([&] { return std::all_of(std::begin(windows), std::end(windows), [](const Shown& window) { return window.watch()->lost(); }); }, kWait);
+        };
+        for (auto& window : windows) QVERIFY(window.drawn());
+        QVERIFY(lose()); QCOMPARE(card.testRounds(), 1); QVERIFY(!card.stopped());
+        for (auto& window : windows) QVERIFY(window.comeBack());
+        QVERIFY(lose()); QCOMPARE(card.testRounds(), 2); QVERIFY(card.stopped());
+    }
     // A window whose device outlived the loss of another one, and then fails as well: that is a loss of its own.
     void aSecondWindowFailsOnItsOwn() {
         Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn()); auto& card = GraphicsCard::card();
         GraphicsCard::testFirstWait = kNever / 1000;
-        QVERIFY(one.lose()); QTRY_VERIFY_WITH_TIMEOUT(two.watch()->testOutlived(), kWait); QVERIFY(two.lose());
-        QVERIFY(one.comeBack()); QVERIFY(two.comeBack());
-        QVERIFY(one.lose()); QTRY_VERIFY_WITH_TIMEOUT(two.watch()->testOutlived(), kWait); QVERIFY(!card.stopped());
-        QVERIFY(two.lose()); QVERIFY(card.stopped());
+        const auto outlived = [&] { return two.watch()->testOutlived(); };
+        QVERIFY(one.lose()); QTRY_VERIFY_WITH_TIMEOUT(outlived(), kWait);
+        QCOMPARE(card.testRounds(), 1);
+        QVERIFY(two.lose()); QCOMPARE(card.testRounds(), 2);
+        QVERIFY(one.comeBack()); QVERIFY(two.comeBack()); minutePasses();
+        two.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!two.window.isExposed(), kWait);  // hidden during the loss
+        QVERIFY(one.lose()); QVERIFY(one.comeBack()); QVERIFY(!outlived());
+        two.window.show(); QTRY_VERIFY_WITH_TIMEOUT(outlived(), kWait);
+        QVERIFY(two.lose()); QCOMPARE(card.testRounds(), 4); QVERIFY(two.comeBack()); minutePasses();
+        QVERIFY(stopCard(one)); QCOMPARE(card.testRounds(), 8); QVERIFY(!outlived());  // right after the pause
+        minutePasses(); QTest::keyClick(GraphicsCard::message(), Qt::Key_Return); QTRY_VERIFY_WITH_TIMEOUT(outlived(), kWait);
+        QVERIFY(two.lose()); QCOMPARE(card.testRounds(), 9); QVERIFY(one.comeBack()); QVERIFY(two.comeBack()); minutePasses();
+        const auto news = [](Shown& shown) { shown.loseWithoutReturn(); QCoreApplication::sendPostedEvents(shown.watch(), QEvent::MetaCall); };
+        news(one); QCOMPARE(card.testRounds(), 10);                                    // the frame that it was asked for never ends
+        GraphicsCard::testNow += 2000; news(two); QCOMPARE(card.testRounds(), 11);
+    }
+    void aDestroyedWindowHasFailedToo() {
+        auto gone = std::make_unique<Shown>(1); QVERIFY(gone->drawn()); auto& card = GraphicsCard::card();
+        gone->loseWithoutReturn(); QCOMPARE(card.testRounds(), 0); gone.reset(); QCOMPARE(card.testRounds(), 1);
+    }
+    // What could not be written down comes with the next loss.
+    void theFileIsWrittenLater() {
+        const OwnConfig config; const QString path = glancelot::render::lossesFile(); QVERIFY(path.startsWith(config.dir.path()));
+        QVERIFY(QDir().mkpath(path)); // a folder is in its place
+        Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card();
+        QVERIFY(shown.lose()); card.testWritten(); QVERIFY(QFileInfo(path).isDir()); QVERIFY(QDir().rmdir(path));
+        QVERIFY(shown.comeBack()); QVERIFY(shown.lose()); card.testWritten(); QCOMPARE(glancelot::render::readLosses(path, 4).size(), size_t(2));
     }
     // The message is whole on the screen, and goes to another window when its own one can't be seen any more.
     void theMessageStaysInView() {
@@ -762,11 +808,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!GraphicsCard::card().incident(), kWait);
         QVERIFY(shown.drawn()); QVERIFY(!shown.canvas->photoLeftOut()); QCOMPARE(messages(), 0);
     }
-    // Two windows that lose the card together have lost it once. The active window's photo is tried first, and only the photo that
+    // Two windows that lose the card together have lost it once. A minute lies between the losses, so the limit stays out of it. The active window's photo is tried first, and only the photo that
     // stops the card is left out.
     void onlyOneOfTwoPhotosIsLeftOut() {
         Shown bad(1), good(2); QVERIFY(good.drawn()); QVERIFY(bad.drawn()); QVERIFY(activated(good.window)); auto& card = GraphicsCard::card(); const Steps steps;
-        const auto loseBoth = [&] { good.loseWithoutReturn(); bad.loseWithoutReturn(); return QTest::qWaitFor([&] { return good.watch()->lost() && bad.watch()->lost(); }, kWait); };
+        const auto loseBoth = [&] { minutePasses(); good.loseWithoutReturn(); bad.loseWithoutReturn(); return QTest::qWaitFor([&] { return good.watch()->lost() && bad.watch()->lost(); }, kWait); };
         const auto bothBack = [&] { return good.comeBack() && bad.comeBack(); };
         const auto bytes = [](const Shown& one) { return one.canvas->admittedTextureBytes(); };
         QVERIFY(loseBoth()); QVERIFY(bothBack()); QVERIFY(good.drawn()); QVERIFY(bad.drawn());
@@ -840,11 +886,14 @@ private slots:
     // The question of the window can't be seen, so the message says what closing does, and closing asks nothing more. The files are
     // generated, and both folders are inside one that the test made. The trash of the test moves nothing.
     void closingWhileFilesAreMoved_data() {
-        QTest::addColumn<bool>("trash");
-        QTest::newRow("to another folder") << false; QTest::newRow("to the trash, which refuses") << true;
+        QTest::addColumn<bool>("trash"); QTest::addColumn<bool>("tries"); QTest::addColumn<bool>("slow");
+        QTest::newRow("to another folder") << false << false << false;
+        QTest::newRow("to the trash, which refuses") << true << false << false;
+        QTest::newRow("while the app still tries") << false << true << false;
+        QTest::newRow("the warning comes by itself") << false << false << true;
     }
     void closingWhileFilesAreMoved() {
-        QFETCH(bool, trash);
+        QFETCH(bool, trash); QFETCH(bool, tries); QFETCH(bool, slow);
         const OwnConfig config; const QTemporaryDir root; QVERIFY(config.dir.isValid() && root.isValid());
         const QString from = root.filePath("work/from"), to = root.filePath("work/to"), name = from + "/a.jpg"; const QByteArray bytes(300000, 'g');
         QVERIFY(QDir().mkpath(from) && QDir().mkpath(to));
@@ -875,21 +924,26 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, QVariant(to))));
         }
         QTRY_VERIFY_WITH_TIMEOUT(held.available() > 0, kWait);
-        QVERIFY(stopCard(other));
+        if (tries) { // no message yet, and the window is frozen
+            GraphicsCard::testFirstWait = kNever / 1000; emit h.window->sceneGraphInvalidated();
+            QTRY_VERIFY_WITH_TIMEOUT(GraphicsWatch::of(h.window)->lost(), kWait); QVERIFY(GraphicsCard::card().trying() && !GraphicsCard::message());
+        } else QVERIFY(stopCard(other));
         const auto says = [] { auto* message = GraphicsCard::message(); return message && message->isVisible() ? message->words().text.section('\n', -1) : QString(); };
         const QString moving = trash ? QString("Files are still being moved to the %1. Closing stops that safely.").arg(bin->property("trashName").toString())
                                      : QString("Files are still being moved. Closing stops that safely.");
-        QTRY_COMPARE_WITH_TIMEOUT(says(), moving, kWait);
-        {
+        if (!tries) {
+            QTRY_COMPARE_WITH_TIMEOUT(says(), moving, kWait);
             auto* message = GraphicsCard::message(); QCOMPARE(message->font().pixelSize(), 26); // as large as the app's own text
             const QRectF all(QPointF(), message->size()); QVERIFY(all.contains(message->button(0)) && all.contains(message->button(1)) && !message->button(0).intersects(message->button(1)));
         }
         QString phase, stopping, warning, problem; bool stays = false;
         QTimer::singleShot(0, &other.window, [&] {
-            clickButton(GraphicsCard::message(), 1); phase = flow->property("closePhase").toString(); stopping = says();
+            if (tries) h.window->close(); else clickButton(GraphicsCard::message(), 1);
+            phase = flow->property("closePhase").toString(); stopping = says();
             if (stopping.isEmpty()) { QCoreApplication::exit(98); return; }
-            QTest::keyClick(GraphicsCard::message(), Qt::Key_Escape);
-            h.window->close(); warning = says(); stays = h.window->isVisible(); // the message is back
+            if (!tries) QTest::keyClick(GraphicsCard::message(), Qt::Key_Escape);
+            if (slow) flow->setProperty("stopIsSlow", true); else h.window->close(); // the drive doesn't answer, or the user closes again
+            warning = says(); stays = h.window->isVisible(); // the message is back
             goOn.release();
             if (!trash) return;                                                       // the window closes by itself
             (void)QTest::qWaitFor([&] { return says().startsWith("Some files had a problem."); }, kWait);

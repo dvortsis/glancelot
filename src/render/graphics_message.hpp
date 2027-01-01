@@ -41,7 +41,7 @@ public:
         m_titleFont.setBold(true);
         if (m_font.pixelSize()>0) m_titleFont.setPixelSize(m_font.pixelSize()*6/5); else m_titleFont.setPointSizeF(m_font.pointSizeF()*1.2);
         m_width=std::max(kWidth,int(QFontMetricsF(m_font).averageCharWidth()*60)); // the lines stay readable with large letters
-        if (over && over->screen()) m_room=over->screen()->availableGeometry().adjusted(kGap,40,-kGap,-kGap); // 40: for the title bar
+        if (over && over->screen()) { setScreen(over->screen()); findRoom(); }
         if (!m_room.isNull()) m_width=std::min(m_width,m_room.width());
         arrange();
         if (!m_room.isNull()) setPosition(inRoom(over->geometry().center()-QRect(QPoint(),m_size).center()));
@@ -80,6 +80,7 @@ public:
     void reword(const QString& text) {
         if (std::exchange(m_words.text,text)==text) return;
         arrange(); update();
+        findRoom();                                         // the user may have moved it to another screen
         if (!m_room.isNull() && inRoom(position())!=position()) setPosition(inRoom(position()));
         if (!text.contains(QLatin1Char('\n')) || !QAccessible::isActive()) return;
         QAccessibleAnnouncementEvent event(reader(0),text.section(QLatin1Char('\n'),-1)); QAccessible::updateAccessibility(&event);
@@ -133,6 +134,7 @@ private:
         for (int which=0;which<buttons();++which) if (button(which).contains(at)) return which;
         return -1;
     }
+    void findRoom() { if (screen()) m_room=screen()->availableGeometry().adjusted(kGap,40,-kGap,-kGap); } // 40: for the title bar
     QPoint inRoom(QPoint at) const {
         return {std::clamp(at.x(),m_room.left(),std::max(m_room.left(),m_room.right()+1-m_size.width())),
                 std::clamp(at.y(),m_room.top(),std::max(m_room.top(),m_room.bottom()+1-m_size.height()))};

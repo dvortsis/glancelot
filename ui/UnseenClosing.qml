@@ -23,7 +23,7 @@ Item {
         if (inTrash) return qsTr("Files are still being moved to the %1. Closing stops that safely.").arg(trash.trashName)
         return flow.resultIsMove ? qsTr("Files are still being moved. Closing stops that safely.") : qsTr("Files are still being copied. Closing stops that safely.")
     }
-    onSentenceChanged: view.closingStops(window, sentence, false)
+    onSentenceChanged: view.closingStops(window, sentence, flow.stopIsSlow) // a warning opens the message again
     function ask() { // the window was asked to close, and files are still being moved
         if (flow.closePhase !== "stopping") flow.stopAndClose(); else flow.stopIsSlow = true
         view.closingStops(window, sentence, true)
