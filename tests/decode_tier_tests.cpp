@@ -1241,8 +1241,10 @@ private slots:
         QStringList told;
         connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id;});
         bench.viewer->open(bench.path("a.jpg"));
-        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.workers.size()==2&&bench.viewer->fileCount()==3
-            &&IoScheduler::instance().admittedBytes()>=std::min(qint64(width)*height*4,qint64(240*kMiB)),kDeadline);
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QTRY_COMPARE_WITH_TIMEOUT(bench.workers.size(),2,kDeadline);
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->fileCount(),3,kDeadline);
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().admittedBytes(),std::min(qint64(width)*height*4,qint64(240*kMiB)),kDeadline); // its full detail
         const QPointer<QProcess> before=bench.workers.last();before->blockSignals(true);
         const auto end=[&]{if(before&&before->signalsBlocked()){before->blockSignals(false);emit before->finished(9,QProcess::CrashExit);}};
         const auto restore=qScopeGuard(end);
