@@ -1,8 +1,8 @@
 # C3 handoff
 
-- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `897565d0e4d1109de814d91580ba7933924b9935`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `1afb0789ab4f1aa6d057249acb0508b6cb30b53b`; only this document follows it. This document covers both.
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `3627056fd2e5b9108ab83803cb0757d083605847`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `647e415174b1e3a30a29ccd5126540907cff6c38`; only this document follows it. This document covers both.
 - Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
-- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`), both parts `C3-REVIEW-R3.md` (part 1 at `08e2a886`, part 2 at `b024563f`). The third one approved part 2's own fixes; part 1's blocking points of all rounds are fixed. For the next look: part 1 `08e2a886..897565d0`, which is more than mechanical, because the decision moved into a file of its own. Part 2 only took part 1 in since then: the merge `904a4680` had one conflict, an include line in `src/app/compare_controller.cpp` that part 1 removed beside one that part 2 needs; the merge `1afb0789` had none. See "After the reviews".
+- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`), both parts `C3-REVIEW-R3.md` (part 1 at `08e2a886`, part 2 at `b024563f`). The third one approved part 2's own fixes; part 1's blocking points of all rounds are fixed. For the next look: part 1 `08e2a886..3627056f`, which is more than mechanical, because the decision moved into a file of its own. Part 2 only took part 1 in since then: the merge `904a4680` had one conflict, an include line in `src/app/compare_controller.cpp` that part 1 removed beside one that part 2 needs; the merges `1afb0789` and `647e4151` had none. See "After the reviews".
 - **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
 - The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
 
@@ -69,11 +69,11 @@ After PR 147, try holding Z in a pane once: it uses the same `beginHold`. After 
 
 ## Tests
 
-Part 1, `compare_follow` (tests/compare_follow_tests.cpp): the rules for a folder that changed, a table of made-up listings as NTFS, Linux, FAT and a drive without file numbers give them. It touches no file. `compare_panes` (tests/compare_panes_tests.cpp): 55 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder; four of those rules with real files. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 35 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
+Part 1, `compare_follow` (tests/compare_follow_tests.cpp): the rules for a folder that changed, a table of made-up listings as NTFS, Linux, FAT and a drive without file numbers give them. It touches no file. `compare_panes` (tests/compare_panes_tests.cpp): 55 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder; five of those rules with real files, a chain and a swap with the open photo in it among them. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 35 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
 
 | Run | Result |
 |---|---|
-| Linux, part 1, `c3-897565d0` | queued |
+| Linux, part 1, `c3-3627056f` | queued |
 | Linux, part 2 at its head, with `folder_grid` and `fs_watch` too, `c3v-<head>` | queued |
 | Linux, faults and pictures in one build | prepared; queued behind the two |
 | Windows | prepared for the lead: plan of two steps |
