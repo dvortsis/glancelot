@@ -1169,6 +1169,7 @@ private slots:
         QTest::addColumn<QStringList>("names");      // afterwards; ! is a photo that is gone
         QTest::newRow("numbers move up, one is open") << QStringList{"b", "a"} << "b" << QStringList{"b>d", "a>b"} << QStringList{"d", "b"};
         QTest::newRow("two change their names") << QStringList{"a", "b", "c"} << "a" << QStringList{"b>t", "c>b", "t>c"} << QStringList{"a", "c", "b"};
+        QTest::newRow("two change their names, one is open") << QStringList{"a", "b"} << "a" << QStringList{"a>t", "b>a", "t>b"} << QStringList{"b", "a"};
         QTest::newRow("another photo in the place of the open one") << QStringList{"a", "b"} << "a" << QStringList{"a=gold"} << QStringList{"a", "b"};
         QTest::newRow("one takes the place of one that is gone") << QStringList{"a", "b", "c"} << "a" << QStringList{"b-", "c>b"} << QStringList{"a", "!b", "b"};
     }
