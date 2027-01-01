@@ -92,3 +92,33 @@ Traced by reading, each named row fails for the reason that it names.
 - The behaviour of `ReplaceFileW` with file numbers and times, by Microsoft's page and not by a run.
 - FAT, exFAT, ReFS, network drives and a drive that really reports errors.
 - The time with many kept copies, which belongs to JOURNAL-SPEED.
+
+## Confirmation at `a975192021264ee4a99c8c4a6308ca20db447ac2` (January 1, 2027)
+
+**Verdict: APPROVED** for that head, by reading. Nothing blocks. Nothing was built or run for this round.
+
+**The answer to the points above, `git diff bd2d03b3 b4da09a2`.** No line of code changed, only tests, one comment and two documents.
+
+- Point 2: the contract and the handoff now name the way with one window among the accepted cases.
+- Point 3: each of the four guards has a row, and each row fails for its own reason when its guard is taken out (fault run o).
+  - Another program's edit before a confirmed write: without `code == Code::Written` the first copy would go.
+  - No file numbers: without the check for 0, two files without a number would count as one, and the first version would go.
+  - The same content in another file before an unconfirmed write: `end()` has compared the sealed file by then, so only the comparison of the file that was moved aside keeps it.
+  - The same content in another file after the replace: it comes while the drive is asked, when the new file already has the name. Without the comparison before and after the replace, the next write would take it for the service's own.
+  - The rows check that the other program's step took place (`came`), so they can't pass without it. No fixed sleep.
+- Point 4: the comment in `sidecar_service.hpp` describes the new rule. It says that what the service didn't write itself is kept; the first version of a new sidecar is kept as well. That is one more copy than it says, and needs no change now.
+- Point 6: a test for Windows only checks that the first content stays, and prints how many copies there are.
+- Points 1 and 5 stay as they are, which is fine.
+
+**The merge `67993cf0` with `4f3c94fc`.** Git's own result, nothing was resolved by hand (`--remerge-diff` is empty). Both sides changed four files:
+
+- `viewer_controller.hpp` and `.cpp`: this packet adds the service, its accessor and an include. The base makes "Reveal in File Manager" answer later. They share no state. The late answer is bound to the controller, so it can't arrive after the controller and its services are gone.
+- `CMakeLists.txt`: one include each in different places. The new test programs of the base that compile the controller link `glancelot_platform`, which has the sidecar service, as the older ones do.
+- `translations/glancelot_en_XA.ts`: a context of its own on one side, one message in another context on the other. Both are there.
+
+What could differ in meaning without a conflict:
+
+- **The order at start is the same as before.** The base didn't touch `app/main.cpp`, the journal, the sweep of old temporary files or the check at the start. The journal is installed before the controller, so a rating is recorded from the first moment. The check runs once the first picture is there and takes only operations whose window is gone. The service releases nothing at start and takes nothing over. If the check has a record at the moment when a copy should go, the copy stays, as the rule says.
+- **The window for kept files.** A kept sidecar is listed as long as its record holds the file. The report looks again after each finished write, and the service removes copies before it reports the write, so a copy that went isn't listed any more. A record that is left only for another item's sealed copy holds no file and isn't listed. "Show" on a file that went in that moment says that it may be gone, which is right for a released copy too.
+
+**Unverified for this head:** the main run and the fault runs at `67993cf0`, including run o, were still queued, and nothing was built on Windows. The handoff has a green Linux run at `0035c86d`, before the new tests and the merge.
