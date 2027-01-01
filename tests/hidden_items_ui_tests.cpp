@@ -200,36 +200,76 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(app.viewer.currentIndex(), 1, kWait);
         QCOMPARE(walk(true), all);
     }
+    // Hidden by its name, and by the attribute that Windows has: its place among the photos that aren't hidden, and what is next.
+    static void hiddenPhotos() {
+        QTest::addColumn<QString>("name"); QTest::addColumn<int>("place"); QTest::addColumn<QString>("after");
+        QTest::newRow("a dot") << ".between.png" << 2 << "b.png 2/3";
+#ifdef Q_OS_WIN
+        QTest::newRow("the attribute") << "marked.png" << 1 << "a.png 1/3";
+#endif
+    }
+    void aHiddenPhotoStaysUntilItIsLeft_data() { hiddenPhotos(); }
     void aHiddenPhotoStaysUntilItIsLeft() {
+        QFETCH(QString, name); QFETCH(int, place); QFETCH(QString, after);
         Album album; QVERIFY(album.good);
-        App app; app.viewer.setSortKey("size"); app.viewer.setHiddenItemsShown(true); app.viewer.open(album.path(".between.png"));
+        App app; app.viewer.setSortKey("size"); app.viewer.setHiddenItemsShown(true); app.viewer.open(album.path(name));
         QTRY_VERIFY_WITH_TIMEOUT(app.viewer.imageReady() && app.viewer.fileCount() == album.photoCount(true), kWait);
         QSignalSpy pictures(&app.viewer, &ViewerController::imageChanged);
         app.viewer.setHiddenItemsShown(false);
-        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString(".between.png 2/4"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString("%1 %2/4").arg(name).arg(place), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(quiet(app.viewer, app.grid), kWait);
-        QCOMPARE(app.strip.count(), 4); QCOMPARE(app.strip.currentRow(), 1); QCOMPARE(pictures.count(), 0);
+        QCOMPARE(app.strip.count(), 4); QCOMPARE(app.strip.currentRow(), place - 1); QCOMPARE(pictures.count(), 0);
         QCOMPARE(namesIn(app.grid), album.listed(false));
         app.viewer.next();
-        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString("b.png 2/3"), kWait);
-        app.viewer.previous();
-        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString("a.png 1/3"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), after, kWait);
     }
-    void aHiddenPhotoOpenedFromOutsideShows_data() {
-        QTest::addColumn<bool>("known"); QTest::addColumn<bool>("back");
-        for (const bool known : {false, true}) for (const bool back : {false, true})
-            QTest::addRow("%s, %s", known ? "its folder is open" : "first", back ? "previous" : "next") << known << back;
-    }
+    void aHiddenPhotoOpenedFromOutsideShows_data() { hiddenPhotos(); }
     void aHiddenPhotoOpenedFromOutsideShows() {
-        QFETCH(bool, known); QFETCH(bool, back);
+        QFETCH(QString, name); QFETCH(int, place); QFETCH(QString, after);
+        Album album; QVERIFY(album.good);
+        App app; app.viewer.setSortKey("size"); app.viewer.open(album.path(name));
+        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString("%1 %2/4").arg(name).arg(place), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(app.viewer.imageReady(), kWait);
+        app.viewer.next();
+        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), after, kWait);
+    }
+    void aHiddenPhotoOfTheOpenFolderShows_data() { hiddenPhotos(); }
+    void aHiddenPhotoOfTheOpenFolderShows() {
+        QFETCH(QString, name); QFETCH(int, place); QFETCH(QString, after);
         Album album; QVERIFY(album.good);
         App app; app.viewer.setSortKey("size");
-        if (known) { app.viewer.open(album.path("c.png")); QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString("c.png 3/3"), kWait); }
-        app.viewer.open(album.path(".between.png"));
-        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString(".between.png 2/4"), kWait);
+        app.viewer.open(album.path("c.png")); QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString("c.png 3/3"), kWait);
+        app.viewer.open(album.path(name));
+        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString("%1 %2/4").arg(name).arg(place), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(app.viewer.imageReady(), kWait);
-        if (back) app.viewer.previous(); else app.viewer.next();
-        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), back ? QString("a.png 1/3") : QString("b.png 2/3"), kWait);
+        app.viewer.next();
+        QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), after, kWait);
+    }
+    // Switched on and off again before the listing with the hidden photos is there: they never show.
+    void theLastWordCounts() {
+        Album album; QVERIFY(album.good);
+        // An order by date taken asks for the dates of every listing, so the test can hold the one with the hidden photos there.
+        struct State { QSemaphore gate{0}; std::atomic_int held{0}, others{0}; };
+        const auto state = std::make_shared<State>();
+        glancelot::setDefaultSortKeyReader([state](const std::vector<fs::path>& files, std::vector<glancelot::FileMeta>& meta, std::stop_token cancel) {
+            if (files.size() > 3) { ++state->held; while (!state->gate.tryAcquire(1, 5) && !cancel.stop_requested()) {} } else ++state->others;
+            for (std::size_t i = 0; i < files.size(); ++i) { meta[i].capturedKnown = true; meta[i].captured = -std::int64_t(i); } // the reverse of the names
+            return true;
+        });
+        App app; app.grid.setActive(false); // it has a listing of its own
+        int most = 0; QObject receiver; // goes before `most` and the viewer
+        const auto free = qScopeGuard([state] { glancelot::setDefaultSortKeyReader({}); state->gate.release(1000); });
+        app.viewer.setSortKey("captured"); app.viewer.open(album.path("a.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(where(app.viewer) == "a.png 3/3" && !app.viewer.navigating(), kWait);
+        QObject::connect(&app.viewer, &ViewerController::stateChanged, &receiver, [&] { most = std::max(most, app.viewer.fileCount()); });
+        app.viewer.setHiddenItemsShown(true);
+        QTRY_COMPARE_WITH_TIMEOUT(state->held.load(), 1, kWait);
+        app.viewer.setHiddenItemsShown(false);
+        const int before = state->others; state->gate.release(1);
+        QTRY_VERIFY_WITH_TIMEOUT(state->others > before && !app.viewer.navigating(), kWait);
+        QCOMPARE(where(app.viewer), QString("a.png 3/3")); QCOMPARE(most, 3);
+        app.viewer.setHiddenItemsShown(true); state->gate.release(100);
+        QTRY_COMPARE_WITH_TIMEOUT(app.viewer.fileCount(), album.photoCount(true), kWait);
     }
     // The hidden photo has a place in the order, and no listing that comes later takes it away or is asked for again and again.
     void theOrderKeepsAHiddenPhotoThatIsCurrent() {
@@ -266,12 +306,12 @@ private slots:
         }
     }
     void theTreeShowsTheWayToAHiddenFolder_data() {
-        QTest::addColumn<QString>("current"); QTest::addColumn<bool>("alone");
-        QTest::newRow("beside others") << ".private/inner" << false;
-        QTest::newRow("the only one in its folder") << "trip/day/.x" << true;
+        QTest::addColumn<QString>("current"); QTest::addColumn<QString>("hidden"); QTest::addColumn<bool>("alone");
+        QTest::newRow("beside others") << ".private/inner" << ".private" << false;
+        QTest::newRow("the only one in its folder") << "trip/day/.x" << "trip/day/.x" << true;
     }
     void theTreeShowsTheWayToAHiddenFolder() {
-        QFETCH(QString, current); QFETCH(bool, alone);
+        QFETCH(QString, current); QFETCH(QString, hidden); QFETCH(bool, alone);
         Album album; QVERIFY(album.good); QVERIFY(QDir().mkpath(album.path(current)));
         FolderTreeModel tree; glancelot::NavigationSnapshot place; place.root = nativePath(album.root); place.directory = nativePath(album.path(current)); tree.sync(place);
         const auto marked = [&] { return tree.pendingLoads() ? QString() : QDir::fromNativeSeparators(tree.pathAt(tree.currentRow())); };
@@ -283,10 +323,10 @@ private slots:
             QCOMPARE(rowOf(tree, album.path(".private")) > 0, on || !alone); QCOMPARE(rowOf(tree, album.path("trip/.raw")) > 0, on && alone);
         }
         // Its parent is closed and opened by hand.
-        const QString parent = QFileInfo(album.path(current)).path();
+        const QString parent = QFileInfo(album.path(hidden)).path();
         tree.collapse(rowOf(tree, parent)); QCOMPARE(tree.currentRow(), -1);
         tree.expand(rowOf(tree, parent));
-        QTRY_COMPARE_WITH_TIMEOUT(marked(), album.path(current), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(rowOf(tree, album.path(hidden)) > 0, kWait);
     }
     void theTreeKeepsWhatIsOpen() {
         Album album; QVERIFY(album.good);

@@ -1145,8 +1145,12 @@ struct ViewerController::Private {
         if(value.scope!=monitor->generation())checkOrder(); // else after reconcileObservation()
     }
     void doubtOrder() { orderNow=true;orderDoubt=folderKey(nav.snapshot().directory);checkOrder(); }
-    // UX-17. The folder is listed again at once, in the background.
-    void listHiddenItems(bool listed) { hiddenItems=listed;glancelot::setHiddenItemsListed(listed);if(nav.order()&&nav.orderStale())doubtOrder(); }
+    // UX-17. The folder is listed again at once, in the background. A listing that is on its way began before the switch, so it isn't
+    // taken, and another one follows.
+    void listHiddenItems(bool listed) {
+        hiddenItems=listed;glancelot::setHiddenItemsListed(listed);
+        if(nav.order()&&(nav.orderStale()||orderBusy||freshOrder))doubtOrder();
+    }
     // The next listing doesn't wait for the pause. Only one that is due already begins now.
     void hurryOrder() { orderNow=true;if(orderDue.isActive())refreshOrder(); }
     void settleOrder() {
@@ -1208,7 +1212,7 @@ struct ViewerController::Private {
             if(!failed&&testHooks&&testHooks->orderRestMs>0)pause=testHooks->orderRestMs;
 #endif
             orderPause.setRemainingTime(pause);
-            if(!failed) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
+            if(!failed&&order->hiddenListed==hiddenItems) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
             if(orderAgain||failed)refreshOrder(); // after the pause
             takeFreshOrder();
         });

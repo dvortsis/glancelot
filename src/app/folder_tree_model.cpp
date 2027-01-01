@@ -265,6 +265,7 @@ struct FolderTreeModel::Private {
         if (!usable || row < 0 || !(rows[std::size_t(row)].expanded || rows[std::size_t(row)].state == Empty)) { revealKey.clear(); return; }
         if (rows[std::size_t(row)].loading) return; // relisted meanwhile; its completion calls processReveal() again
         if (indexOfKey(done.key) < 0) insertUnlistedChild(row, done);
+        if (indexOfKey(done.key) < 0) { revealKey.clear(); return; } // no room
         if (rows[std::size_t(row)].state == Empty && hasChildRows(row)) {
             rows[std::size_t(row)].state = HasChildren; rows[std::size_t(row)].expanded = true;
             changed(row, {ExpandedRole, StateRole});
