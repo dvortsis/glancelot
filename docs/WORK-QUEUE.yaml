@@ -1336,7 +1336,8 @@ tasks:
     state_note: "From docs/verification/STEP-WITHOUT-LISTING-REVIEW-R4.md, notes 1 and 2, and BATCH-17-MERGE-REVIEW.md. 1.1 by rule 2 of docs/decisions/2026-12-25-scope-and-build-rules.md: only a folder whose listing broke off is affected, and it repairs itself."
   - id: RAW-DATES
     title: "Date taken for CR3, RAF, ORF and RW2"
-    state: "planned"
+    state: "implementing"
+    branch: "claude/raw-dates"
     wave: 3
     owner: "track"
     depends: ["A2"]

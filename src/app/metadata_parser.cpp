@@ -1,5 +1,6 @@
 #include "glancelot/metadata_parser.hpp"
 #include "metadata_payload.hpp"
+#include "metadata_raw_date.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
@@ -930,6 +931,11 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
         record.storedWidth = record.displayWidth = photo.width();
         record.storedHeight = record.displayHeight = photo.height();
         setRecordOrientation(record, record.orientationCode); // turns the display size
+        // CR3, RAF, ORF and RW2, which the reader above doesn't know: the date taken, as it is written there.
+        if (const auto date = detail::rawDate(headerBytes, record.fileSize); date && !date->text.trimmed().isEmpty()) {
+            record.dateTimeOriginal = QString::fromUtf8(date->text).trimmed();
+            record.items.append(MetadataItem{QStringLiteral("Exif.Photo.DateTimeOriginal"), QStringLiteral("Date Captured"), record.dateTimeOriginal, record.dateTimeOriginal, QStringLiteral("Summary")});
+        }
     }
 
     // Append primary summary tags if not already present
