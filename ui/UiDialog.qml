@@ -11,6 +11,9 @@ import Glancelot
 // - Escape closes it from any control. A state in which Escape means something else sets `escapeAction`;
 // - a button answers only to a press of its own: not to the rest of a double-click or double tap that opened the dialog or
 //   brought the button up, and not to a held key;
+// - a dialog that works sets `working` meanwhile. When the work ends, for a result, an error or a question, the buttons take no
+//   press in the first moment, because that press was meant for what stood there before. Nor does Escape close the dialog then,
+//   unless `escapeAction` says what it does. A field that gets the focus then forwards its keys to `firstMomentKeys`;
 // - a screen reader hears the title, and `message` if the dialog has one.
 // Content without buttons goes in the default slot or in `contentItem`.
 Dialog {
@@ -21,6 +24,7 @@ Dialog {
     property bool closable: true
     property Item initialFocus: null
     property alias actions: actionRow.data
+    property alias firstMomentKeys: firstMomentKeys
     readonly property bool hasActions: actionRow.children.length > 0
     // What the dialog says, for a screen reader; the dialog shows it itself.
     property string message: ""
@@ -75,10 +79,26 @@ Dialog {
         return since > 0 && since < Application.styleHints.mouseDoubleClickInterval
     }
 
+    // The press before the end of the work says nothing about a single press that was on its way then, so this moment counts from
+    // the end itself. It is over before what came up is read, and an ignored press doesn't start it again. `escapeAction` ends it.
+    property bool working: false
+    readonly property bool justEnded: firstMoment.running
+    readonly property Timer firstMoment: Timer { interval: Math.max(500, Application.styleHints.mouseDoubleClickInterval) }
+    onWorkingChanged: {
+        firstMomentKeys.stale = !working && visible
+        if (firstMomentKeys.stale) firstMoment.restart(); else firstMoment.stop()
+    }
+    onClosed: { firstMoment.stop(); firstMomentKeys.stale = false }
+    // Whether a press on the buttons is for what stood there before. The rest of a double-click that began in the first moment is too.
+    function isForWhatWasThere() {
+        if (justEnded) noteNewButtons()
+        return justEnded || belongsToClickBefore()
+    }
+
     readonly property Shortcut escapeShortcut: Shortcut {
         sequence: "Escape"
         enabled: dialog.visible && dialog.escapeAction !== null
-        onActivated: dialog.escapeAction()
+        onActivated: { firstMoment.stop(); firstMomentKeys.stale = true; dialog.escapeAction() }
     }
     // The dialog itself is no Item, so its name goes on the item that it draws.
     readonly property Item frame: header ? header.parent : null
@@ -176,10 +196,23 @@ Dialog {
         implicitHeight: actionRow.implicitHeight + dialog.padding
         Keys.onPressed: event => dialog.scrollWithKey(event)
         Component.onCompleted: {
+            dialog.frame.Keys.forwardTo = [firstMomentKeys] // Escape, from whatever has the focus, before the dialog closes at it
             for (const button of actionRow.buttons) {
                 button.ignoreKeyRepeat = true
+                button.Keys.forwardTo = [firstMomentKeys]
                 button.Layout.alignment = Qt.AlignRight | Qt.AlignVCenter
                 button.visibleChanged.connect(dialog.noteNewButtons)
+            }
+        }
+        Item { // gets the keys of the buttons before they do. It takes the press, so the button goes down for none, and lets go of none
+            id: firstMomentKeys
+            // Whether the key that is down was pressed before the work ended or in the first moment. Its repeats mean nothing later
+            // either, and the first one may come only after the moment.
+            property bool stale: false
+            Keys.onPressed: event => {
+                const guarded = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key) || (event.key === Qt.Key_Escape && !dialog.escapeAction)
+                if (!event.isAutoRepeat) stale = guarded && dialog.justEnded
+                event.accepted = guarded && stale
             }
         }
         GridLayout { // one row, or one button below the other where the row doesn't fit
@@ -196,7 +229,7 @@ Dialog {
         }
         MouseArea { // in front of the buttons: it takes a press that isn't meant for them, and lets every other one through
             anchors.fill: actionRow
-            onPressed: mouse => mouse.accepted = dialog.belongsToClickBefore()
+            onPressed: mouse => mouse.accepted = dialog.isForWhatWasThere()
         }
     }
     background: Rectangle {

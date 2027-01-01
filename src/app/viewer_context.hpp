@@ -12,6 +12,7 @@
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/theme_manager.hpp"
 #include "glancelot/viewer_controller.hpp"
+#include "canvas_backdrop.hpp"
 #include "offline_engine.hpp"
 #include <QQmlContext>
 
@@ -40,4 +41,5 @@ inline void installViewerContext(QQmlContext& context, const ViewerContext& serv
     context.setContextProperty(QStringLiteral("fileGrid"), &services.fileGrid);
     context.setContextProperty(QStringLiteral("theme"), &services.theme);
     context.setContextProperty(QStringLiteral("fileOperations"), &services.fileOperations);
+    context.setContextProperty(QStringLiteral("canvasBackdrop"), new glancelot::CanvasBackdrop(services.viewer)); // the viewer deletes it
 }

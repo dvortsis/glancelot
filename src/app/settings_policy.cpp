@@ -1,6 +1,7 @@
 #include "settings_policy.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
+#include "canvas_backdrop_value.hpp"
 #include "layout_defaults.hpp"
 #include "monitor_customization_state.hpp"
 #include <QCryptographicHash>
@@ -53,6 +54,7 @@ QString revision() {
     QByteArray bytes("Glancelot.SettingsPolicy");bytes.append(char(0));bytes.append(char(1));
     const auto append=[&](const QByteArray& field){for(int shift=0;shift<64;shift+=8)bytes.append(char((quint64(field.size())>>shift)&255));bytes.append(field);};
     append(QJsonDocument(commands).toJson(QJsonDocument::Compact));append(themeCatalog());
+    append(QByteArrayLiteral("canvas-backdrop"));
     append(QJsonDocument(layout_detail::defaults()).toJson(QJsonDocument::Compact));
     append(QByteArrayLiteral("known-fields-v5-monitor-canonical-freeze"));
     return "policy1:"+QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
@@ -131,6 +133,7 @@ Result merge(const QJsonObject& current,const QJsonObject& source,Selection sele
     }
     if(enabled(GlobalSection::Viewing)) {
         add({"boundary"},[](const QJsonValue& v){return choice(v,{"continue","stop","loop"});});
+        add({"backdrop"},[](const QJsonValue& v){return v.isString()&&validBackdrop(v.toString());});
         add({"wheel"},[](const QJsonValue& v){return choice(v,{"navigate","zoom","pan"});});
         for(const auto* modifier:{"ctrl","shift","alt"})
             add({"wheelModifiers",QLatin1String(modifier)},[](const QJsonValue& v){return choice(v,{"navigate","zoom","pan","pan-horizontal"});});

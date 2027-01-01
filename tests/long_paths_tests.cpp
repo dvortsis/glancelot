@@ -8,7 +8,6 @@
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
 #include "glancelot/folder_tree_model.hpp"
-#include "glancelot/metadata_parser.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/raw_preview.hpp"
@@ -20,6 +19,7 @@
 #include "directory_scan.hpp"
 #include "fs_monitor.hpp"
 #include "metadata_keys.hpp"
+#include "metadata_payload.hpp"
 #include "numbered_name.hpp"
 #include "selection_export_service.hpp"
 #include "shared_file_read.hpp"
@@ -123,10 +123,11 @@ private slots:
         QCOMPARE(snapshot.entries.size(), 2);
         QCOMPARE(snapshot.entries.value(fs_watch::key(photo)).path, photo);
 
-        const MetadataRecord record = MetadataParser::parse(photo, 1);
+        const MetadataRecord record = detail::readMetadata(photo, {"PNG", QSize(30, 20)}, 1);
         QVERIFY(record.valid);
         QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(30, 20));
         QCOMPARE(record.fileName, photo.mid(folder.size() + 1));
+        QCOMPARE(record.fileSize, qint64(png(30, 20).size()));
         QFile file;
         QVERIFY(detail::openSharedRead(file, photo));
         QCOMPARE(file.readAll(), png(30, 20));
@@ -171,7 +172,7 @@ private slots:
         const QJsonObject reply = QJsonDocument::fromJson(thumbnails.readAllStandardOutput().split('\n').value(0)).object();
         QVERIFY2(reply["phase"] == "thumb", qPrintable(reply["error"].toString()));
         QCOMPARE(QSize(reply["width"].toInt(), reply["height"].toInt()), QSize(30, 20));
-        QVERIFY(MetadataParser::parse(photo, 1).valid);
+        QVERIFY(detail::readMetadata(photo, {}, 1).valid);
         QVERIFY(pathtest::write(folder + "/c.dng", "short"));
         QCOMPARE(RawPreviewExtractor::extractPreview(folder + "/c.dng").error, QString("RAW file is too small or truncated."));
         AnimationController animation;
@@ -746,7 +747,7 @@ private slots:
         const QString photo = letter.path(QString(60, 'p') + ".png");
         QVERIFY2(navigator.open(native(photo), error), error.message().c_str());
         QCOMPARE(shown(navigator.snapshot().files[0]), photo);
-        QCOMPARE(MetadataParser::parse(photo, 1).displayWidth, 30);
+        QCOMPARE(detail::readMetadata(photo, {}, 1).fileSize, qint64(png(30, 20).size()));
     }
 #else
     void reading() { QSKIP("Only Windows has these limits."); }

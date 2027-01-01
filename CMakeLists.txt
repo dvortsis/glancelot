@@ -305,6 +305,7 @@ if(GLANCELOT_BUILD_VIEWER)
     qt_add_executable(animation_tests tests/animation_tests.cpp)
     target_include_directories(animation_tests PRIVATE include src/app)
     target_link_libraries(animation_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+    add_dependencies(animation_tests glancelot-decoder)
     add_test(NAME animation COMMAND animation_tests -o "${CMAKE_CURRENT_BINARY_DIR}/animation-results.txt,txt" -o -,txt)
     set_tests_properties(animation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     qt_add_executable(mutation_tests tests/mutation_tests.cpp src/app/folder_history.cpp include/glancelot/folder_history.hpp ${GLANCELOT_VIEWER_SOURCES})
@@ -340,6 +341,7 @@ if(GLANCELOT_BUILD_VIEWER)
     set_tests_properties(monitor_output PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     include(cmake/RecoveryTests.cmake)
     include(cmake/TabsRecoveryTests.cmake)
+    include(cmake/CloseCleanSlowTests.cmake) # CLOSE-CLEAN-SLOW
     include(cmake/Phase2ContractTests.cmake)
   endif()
   # MONITOR-CUSTOM-01 production wiring is required independently of BUILD_TESTING.
@@ -369,6 +371,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
   include(cmake/XmpTests.cmake) # C1A
   include(cmake/SidecarTests.cmake) # C1B; also adds src/app/sidecar_service.cpp to glancelot_platform
+  include(cmake/KeptFilesClearTests.cmake) # KEPT-FILES-CLEAR; needs the helper of OperationJournalTests.cmake
   include(cmake/DiagnosticsTests.cmake) # DIAG
   include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
@@ -385,7 +388,10 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/RatingBadgeTests.cmake) # RATING-BADGE
   include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
+  include(cmake/BackdropKeepTests.cmake) # BACKGROUND-PRESET-KEEP
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
+  include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
+  include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

@@ -3,7 +3,6 @@
 #include "operation_journal_internal.hpp"
 #include "../core/system_path.hpp"
 #include <QElapsedTimer>
-#include <QFileInfo>
 #include <QScopeGuard>
 #include <QStorageInfo>
 #include <QThread>
@@ -106,11 +105,8 @@ public:
         return volume.isValid() && volume.isReady() && !volume.isReadOnly() && volume.bytesAvailable() < detail::leastRoom.load() ? QStringLiteral("disk-full") : QStringLiteral("folder");
     }
     copy_safety::Unnamed unnamedNow() const override {
-        return [directory = directory_, usable = journal_ != nullptr](const QStringList& files, const std::stop_token& stop) {
-            if (usable) return journal::detail::unnamedFiles(directory, files, stop);
-            // A folder that is there and can't be opened may hold records. Without a folder there never were any.
-            return QFileInfo::exists(directory) ? QStringList() : files;
-        };
+        if (!journal_) return noneUnnamed();
+        return [directory = directory_](const QStringList& files, const std::stop_token& stop) { return journal::detail::unnamedFiles(directory, files, stop); };
     }
     journal::Status probe() override { return journal_ ? journal_->probe() : unusable(); }
     std::unique_ptr<Record> begin(const journal::OperationHeader& header, journal::Status* status) override {
@@ -170,6 +166,8 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
     removeBackup(operation, intent.index, scanner);
     return true;
 }
+ManyOfARecord::ManyOfARecord() : known_(std::make_unique<journal::detail::KnownRecord>()) {}
+ManyOfARecord::~ManyOfARecord() = default;
 std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal, const QString& directory) {
     return std::make_shared<RealJournal>(std::move(journal), directory);
 }

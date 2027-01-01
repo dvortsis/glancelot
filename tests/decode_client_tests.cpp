@@ -196,6 +196,17 @@ private slots:
         QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Foreground,figures),opened);
         QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Prefetch,figures),prefetch);
     }
+    // The cap is for the pictures. What the codec keeps comes on top, but never more than the PC has.
+    void whatTheCodecKeepsRaisesTheCap() {
+        constexpr qint64 M=1024*1024,G=1024*M;
+        const DecodeClient::MemoryFigures plenty{32*G,16*G,32*G},eight{8*G,1*G,6*G};
+        QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Foreground,std::nullopt,G),quint64(2304*M));
+        QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Foreground,plenty,G),quint64(2304*M));
+        QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Prefetch,plenty,G),quint64(2048*M));
+        QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Foreground,eight,G),quint64(2048*M));
+        QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Foreground,eight,0),quint64(1280*M));
+        QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Prefetch,eight,G),quint64(G*4/10));
+    }
     void theProbeAsksForItsOwnPriority() { // the caller's check gets the allowance of the request that is running
         for(const auto priority:{JobPriority::Foreground,JobPriority::Prefetch}) {
             QObject owner;quint64 generation=1,offered=0;
@@ -203,7 +214,7 @@ private slots:
             DecodeClient::testMemory=DecodeClient::MemoryFigures{quint64(16)<<30,quint64(500)<<20,quint64(8)<<30};
             const auto restore=qScopeGuard([]{DecodeClient::testMemory.reset();});
             Record record;auto handlers=recording(client,record);
-            handlers.fits=[&](qint64,quint64 allowance){offered=allowance;return true;};
+            handlers.fits=[&](const DecodeClient::Need&,quint64 allowance){offered=allowance;return true;};
             client.start(request("noack:red",1,priority),std::move(handlers));
             QTRY_VERIFY_WITH_TIMEOUT(record.exitCode.has_value(),10000);
             QCOMPARE(offered,priority==JobPriority::Foreground?quint64(1280)<<20:quint64(200)<<20);
@@ -365,7 +376,7 @@ private slots:
         DecodeClient client(&owner,[]{return quint64(1);});
         Record first,next;
         auto handlers=recording(client,first);
-        handlers.fits=[&](qint64,quint64){client.start(request("decode:red",1),recording(client,next));return false;};
+        handlers.fits=[&](const DecodeClient::Need&,quint64){client.start(request("decode:red",1),recording(client,next));return false;};
         client.start(request("decode:blue",1),std::move(handlers));
         QTRY_VERIFY_WITH_TIMEOUT(next.pixels.has_value()||next.failure.has_value(),10000);
         QVERIFY(!next.failure);QCOMPARE(next.colour,QString("red"));QCOMPARE(first.calls,0);

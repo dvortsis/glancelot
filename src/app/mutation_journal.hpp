@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+namespace glancelot::journal::detail { class KnownRecord; }
 namespace glancelot::mutation_journal {
 struct Record {
     virtual ~Record() = default;
@@ -60,7 +61,7 @@ struct Journal {
     // What to tell the user about a refusal, for the notice to say what helps: "journal-full", "too-large", "disk-full", or "folder"
     // when the journal's folder can't be written.
     virtual QString reason(const journal::Status& refusal) const = 0;
-    // Of these old temporary copies, the ones that surely no record names. None while any record can't be read.
+    // Of these old temporary copies, the ones that surely no record names. None while any record can't be read, or without a usable journal.
     // The answer comes from the records on the disk, so the function owns all it needs and works after the journal is gone.
     virtual copy_safety::Unnamed unnamedNow() const = 0;
 };
@@ -92,11 +93,25 @@ inline QString cannotRecord() {
     const journal::Status status = journal ? journal->probe() : journal::Status{journal::Code::Ok, {}};
     return status.code == journal::Code::Ok ? QString() : journal->reason(status);
 }
+// The sweep needs the journal: this is the answer without one.
+inline copy_safety::Unnamed noneUnnamed() { return [](const QStringList&, const std::stop_token&) { return QStringList(); }; }
 // For the sweep of old temporary copies (copy_safety): one that a record names isn't a leftover, reconcile takes care of it.
 inline copy_safety::Unnamed unnamedNow() {
     const auto journal = installed();
-    return journal ? journal->unnamedNow() : copy_safety::Unnamed();
+    return journal ? journal->unnamedNow() : noneUnnamed();
 }
+
+// For a worker that sends many files of one record to the trash, for as long as it does that: OperationJournal::trashBackup on this
+// thread then reads the whole record only when it is another one than after the file before. One at a time on a thread.
+class ManyOfARecord {
+public:
+    ManyOfARecord();
+    ~ManyOfARecord();
+    ManyOfARecord(const ManyOfARecord&) = delete;
+    ManyOfARecord& operator=(const ManyOfARecord&) = delete;
+private:
+    const std::unique_ptr<journal::detail::KnownRecord> known_;
+};
 
 // The notice of the B2-slim decision (line 5), word for word.
 inline QString unrecordedNotice() {
