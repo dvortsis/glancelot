@@ -1,9 +1,9 @@
 # C3 handoff
 
-- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `ec40a057f83723f2400a2107f1a717d67f30de68`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `dcb84d0e6c74145b9b43d2e89cecbf7d0df5dadd`; only this document follows it. This document covers both.
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `fdc8f1d6d9e319eb9e6c566c4bde456500948ae1`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `ce57cba472f2b1b538813d4481a22aa141ad53cd`; only this document follows it. This document covers both.
 - Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
-- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`), both parts `C3-REVIEW-R3.md` (part 1 at `08e2a886`, part 2 at `b024563f`) and `C3-REVIEW-R4.md` (part 1 at `3627056f`, part 2 at `b5f0698c`; its confirmation rounds at `ed502fea` and `620aadf3`, and at `c5994feb` and `15b19817`). The fourth one approved part 2 and its merges. For the next look: part 1 `c5994feb..ec40a057`, which brings back a rule of `ed502fea` for file numbers. Part 2 only took that in, with the merge `dcb84d0e`, which had no conflict. See "After the reviews".
-- **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
+- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`), both parts `C3-REVIEW-R3.md` (part 1 at `08e2a886`, part 2 at `b024563f`) and `C3-REVIEW-R4.md` (part 1 at `3627056f`, part 2 at `b5f0698c`; its confirmation rounds at `ed502fea` and `620aadf3`, at `c5994feb` and `15b19817`, and at `ec40a057` and `dbc59da7`). The last one approved both parts. For the next look: part 1 `ec40a057..fdc8f1d6`, which corrects the namespace of two constants so that it compiles. Part 2 only took that in, with the merge `ce57cba4`, which had no conflict. See "After the reviews".
+- **Part 1 compiles on Linux, with its tests. No test has run yet.** Part 2's compile run is queued. See "Tests". Windows: unverified.
 - The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
 
 ## What a person sees
@@ -73,12 +73,20 @@ Part 1, `compare_follow` (tests/compare_follow_tests.cpp): the rules for a folde
 
 | Run | Result |
 |---|---|
-| Linux, part 1, `c3-ec40a057` | queued |
-| Linux, part 2 at its head, with `folder_grid` and `fs_watch` too, `c3v-<head>` | queued |
+| Linux, compile only, part 2 at `dbc59da7`, `c3v-dbc59da7-compile` | red, see below |
+| Linux, compile only, part 1, `c3-fdc8f1d6-compile` | built (464 s) |
+| Linux, compile only, part 2, `c3v-ce57cba4-compile` | queued |
+| Linux, part 1, `c3-fdc8f1d6` | queued |
+| Linux, part 2 at its code tip, with `folder_grid` and `fs_watch` too, `c3v-ce57cba4` | queued |
 | Linux, faults and pictures in one build | prepared; queued behind the two |
 | Windows | prepared for the lead: plan of two steps |
 
-The runs for earlier heads (`c3-bd9e802e`, `c3-b91b53a6`, `c3-08e2a886`, `c3-3627056f`, `c3-ed502fea`, `c3-c5994feb`, `c3v-65689c79`, `c3v-fa7cb954`, `c3v-b024563f`, `c3v-b5f0698c`, `c3v-620aadf3`, `c3v-15b19817`) were taken out of the line before they began.
+The runs for earlier heads (`c3-bd9e802e`, `c3-b91b53a6`, `c3-08e2a886`, `c3-3627056f`, `c3-ed502fea`, `c3-c5994feb`, `c3-ec40a057`, `c3v-65689c79`, `c3v-fa7cb954`, `c3v-b024563f`, `c3v-b5f0698c`, `c3v-620aadf3`, `c3v-15b19817`, `c3v-dbc59da7`) were taken out of the line before they began.
+
+The red run `c3v-dbc59da7-compile`:
+
+- Cause: `CompareController::maxEdge()` looked for `kFitBucketMaxEdge` and `kFitBucketMinEdge` in `glancelot::detail`, but their header declares them in `glancelot`. The reviews were by eye and did not find it, and nothing had been compiled before them.
+- Lesson: as soon as the code is complete, compile it once in a short run, before the reviews and before the long list of tests. Take the namespace of each name from the header that declares it.
 
 Fail-before: the three programs are new and don't compile on the base. The faults run takes out one rule at a time, in the C++ and in the QML, each against the test that guards it. It includes the rules that the reviews brought.
 
