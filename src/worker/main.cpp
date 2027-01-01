@@ -49,7 +49,9 @@ int failDecode(const QString& path, const fs_watch::Revision& initial, const QSt
 }
 using glancelot::detail::openSharedRead;
 
-// Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin.
+// Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin. With "alone":true nothing else
+// is decoded beside it. Without that, a photo of which the codec keeps more than kHeldBesideOthers isn't decoded yet, and the
+// reply is {"id":N,"phase":"large","held":H}: the viewer asks again once there is room for H bytes.
 // Replies on stdout: {"id":N,"phase":"error","error":"..."} or {"id":N,"phase":"thumb","width":W,"height":H,"bytes":B}
 // followed by exactly B bytes of tightly packed RGBA8888 (B == W*H*4, W,H <= edge <= 256).
 constexpr int kMaxEdge = 256, kMinEdge = 16;
@@ -140,15 +142,21 @@ qint64 jpegHeld(QIODevice& source, const QSize& stored) {
     return (std::min)(held, glancelot::detail::kMaxHeldBytes);
 }
 
-// The same limits for thumbnails, whose pictures are scaled as well.
-bool thumbnailMayStart(const QImageReader& reader, QIODevice& source, const QSize& stored) {
-    if (stored.isEmpty() || stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide) return false;
+// The most that the codec may keep of a file while other thumbnails are made.
+constexpr qint64 kHeldBesideOthers = 64LL * 1024 * 1024;
+
+// What the codec keeps of a file for its thumbnail, which has the same limits, because it is scaled as well. Nothing if the
+// file is over them. The markers are only looked at if it can be more than kHeldBesideOthers.
+std::optional<qint64> thumbnailHeld(const QImageReader& reader, QIODevice& source, const QSize& stored) {
+    if (stored.isEmpty() || stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide) return std::nullopt;
     const bool scales = reader.format() == "jpeg";
-    const bool buffered = scales && bytesOf(stored) > kFitMaxSourceBytesBuffered && jpegHeld(source, stored) > 0;
-    return bytesOf(stored) <= maxSourceBytes(glancelot::DecodeTier::Fit, scales, buffered);
+    const qint64 held = scales && 2 * bytesOf(stored) > kHeldBesideOthers ? jpegHeld(source, stored) : 0;
+    if (bytesOf(stored) > maxSourceBytes(glancelot::DecodeTier::Fit, scales, held > 0)) return std::nullopt;
+    return held;
 }
 
-QImage makeThumbnail(const QString& path, int edge, QString& error) {
+// Without a picture and an error, `held` says why it isn't decoded yet.
+QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QString& error) {
     if (glancelot::RawPreviewExtractor::isRawExtension(path)) {
         const auto rawResult = glancelot::RawPreviewExtractor::extractPreview(path);
         if (!rawResult.success) {
@@ -162,7 +170,9 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
         reader.setAutoTransform(true);
         if (!glancelot::detail::selectFormat(reader, buffer)) { error = "Unsupported preview format."; return {}; }
         const QSize stored = reader.size();
-        if (!thumbnailMayStart(reader, buffer, stored)) { error = "Invalid or unsupported preview dimensions."; return {}; }
+        const auto kept = thumbnailHeld(reader, buffer, stored);
+        if (!kept) { error = "Invalid or unsupported preview dimensions."; return {}; }
+        if (!alone && *kept > kHeldBesideOthers) { held = *kept; return {}; }
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
         if (factor < 1.0)
             reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -185,7 +195,9 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     // Scale in the stored orientation; the EXIF transform is applied after decoding, so the final
     // aspect ratio is correct even when the orientation swaps the axes.
     const QSize stored = reader.size();
-    if (!thumbnailMayStart(reader, source, stored)) { error = "Invalid or unsupported image dimensions."; return {}; }
+    const auto kept = thumbnailHeld(reader, source, stored);
+    if (!kept) { error = "Invalid or unsupported image dimensions."; return {}; }
+    if (!alone && *kept > kHeldBesideOthers) { held = *kept; return {}; }
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -220,7 +232,9 @@ int thumbnailServer() {
         const int edge = request.value("edge").toInt();
         if (path.isEmpty() || edge < kMinEdge || edge > kMaxEdge) { sendThumbnailError(id, "Invalid thumbnail request."); continue; }
         QString error;
-        const QImage image = makeThumbnail(path, edge, error);
+        qint64 held = 0;
+        const QImage image = makeThumbnail(path, edge, request.value("alone").toBool(), held, error);
+        if (held > 0) { send({{"id", double(id)}, {"phase", "large"}, {"held", double(held)}}); continue; }
         if (image.isNull()) { sendThumbnailError(id, error); continue; }
         const qint64 bytes = qint64(image.width()) * image.height() * 4;
         send({{"id", double(id)}, {"phase", "thumb"}, {"width", image.width()}, {"height", image.height()}, {"bytes", double(bytes)}});

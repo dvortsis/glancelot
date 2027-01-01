@@ -211,9 +211,10 @@ struct ViewerController::Private {
     // A decoder that was stopped keeps its share of the decode memory until its process has ended. A photo that is refused,
     // but has room without those shares, waits and is decoded as soon as there is room. It fails only if that doesn't come.
     static constexpr int kEndingWaitMs=5000;
-    qint64 endingBytes{},probedBytes{}; // the shares of the stopped decoders; what the photo needs
+    qint64 endingBytes{},probedBytes{}; // the shares of the stopped decoders; what the photo books
     std::function<void()> afterEnding;
     QTimer endingWait{q};
+    QMetaObject::Connection detailWake; // full detail waits for other jobs
     std::optional<fs_watch::Revision> observedFile; // the current file as the watcher last saw it; no value until it reports
     bool observedGone{};
     QTimer decodeStart;
@@ -372,6 +373,10 @@ struct ViewerController::Private {
     std::stop_source lookaheadStop;
     quint64 lookaheadGeneration{};
     QString lookaheadCandidate;
+    struct Neighbour { std::filesystem::path path; QString stamp; }; // the stamp: this path with its size and time of change
+    // The neighbour that couldn't be read ahead, and what it needs; nothing if it can't be decoded at all. No process starts for
+    // it again until it has changed, or there is room.
+    struct { QString stamp; std::optional<glancelot::detail::DecodeClient::Need> need; } refusedAhead;
     // EN-12: the prefetch decoder session; fenced against `lookaheadGeneration`.
     glancelot::detail::DecodeClient prefetchClient{q,[this]{return lookaheadGeneration;},[this]{notifyIoStatsChanged();}};
     struct LookaheadRequest { Navigator navigator; int direction{}; quint64 token{}; std::stop_token stop; };
@@ -510,6 +515,7 @@ struct ViewerController::Private {
         QObject::connect(&orderSettle,&QTimer::timeout,q,[this]{if(nav.order()&&nav.order()->recent&&nav.order()->serial==settlingSerial)refreshOrder();});
         endingWait.setObjectName("endingWait");endingWait.setSingleShot(true);endingWait.setInterval(kEndingWaitMs);
         QObject::connect(&endingWait,&QTimer::timeout,q,[this]{fail(memoryReason(),false,true,true);});
+        QObject::connect(&IoScheduler::instance(),&IoScheduler::admissionAvailable,q,[this]{endWaiting();});
         QObject::connect(&reloadSettle,&QTimer::timeout,q,[this]{rereadShown();});
         fs_watch::MonitorOptions monitorOptions;
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -832,16 +838,24 @@ struct ViewerController::Private {
         });
         *deferred=true;return accepted;
     }
-    // Whether the photo that was refused has room, once `returning` more bytes are given back.
-    bool roomForProbed(qint64 returning=0) const {
+    // Whether a photo that books so much has room, once `returning` more bytes are given back.
+    static bool roomFor(qint64 booked,qint64 returning=0) {
         const auto& scheduler=IoScheduler::instance();
-        const qint64 held=scheduler.admittedBytes()-returning,limit=scheduler.memoryLimit();
-        return limit<=0||held<=0||held+probedBytes<=limit;
+        const qint64 others=scheduler.admittedBytes()-returning,limit=scheduler.memoryLimit();
+        return limit<=0||others<=0||others+booked<=limit;
+    }
+    bool roomForProbed(qint64 returning=0) const { return roomFor(probedBytes,returning); }
+    // Whether only another large job can be in the way of the photo that was refused. Those end soon, or give way to it.
+    bool besideSmallJobs() const {
+        const qint64 limit=IoScheduler::instance().memoryLimit();
+        return limit>0&&probedBytes<=limit-glancelot::detail::kRoomForSmallJobs;
     }
     // A decode of the photo on screen runs, or waits for memory. Nothing else may start in its place.
     bool decoding() const { return decodeClient.active()||afterEnding; }
     // The decode that waits is over: its photo was left, or is being decoded again.
     void stopWaiting() { endingWait.stop();afterEnding={}; }
+    // Something has ended: the photo that waits is decoded if it has room now.
+    void endWaiting() { if(afterEnding&&roomForProbed()){endingWait.stop();std::exchange(afterEnding,{})();} }
     // Stops a decoder. Every stop goes through here, so that the shares that come back are known.
     void retire(glancelot::detail::DecodeClient& client,std::function<void()> released={}) {
         const qint64 share=client.active()?client.admitted():0;
@@ -849,7 +863,7 @@ struct ViewerController::Private {
         client.cancel([this,share,released=std::move(released)]{
             endingBytes-=share;notifyIoStatsChanged();
             if(released)released();
-            if(afterEnding&&roomForProbed()){endingWait.stop();std::exchange(afterEnding,{})();}
+            endWaiting();
         });
     }
     void cancelLookahead() {
@@ -881,20 +895,34 @@ struct ViewerController::Private {
         notifyIoStatsChanged();
     }
 
-    void startPrefetch(const QString& file, quint64 token) {
+    bool aheadFits(const glancelot::detail::DecodeClient::Need& need,quint64 allowance) const {
+        return need.total()+quint64(image.sizeInBytes())+quint64(cache.bytes())<=allowance;
+    }
+    bool mayReadAhead(const QString& stamp) const {
+        if(stamp.isEmpty()||stamp!=refusedAhead.stamp)return true;
+        const auto& need=refusedAhead.need;
+        return need&&aheadFits(*need,glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch,need->held));
+    }
+    void startPrefetch(const QString& file, const QString& stamp, quint64 token) {
         if (loading || refinementPending || decoding() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
-        if (!IoScheduler::instance().isPrefetchPermitted(file)) return;
+        if (!IoScheduler::instance().isPrefetchPermitted(file) || !mayReadAhead(stamp)) return;
         const auto key = wholeKey(file);
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Prefetch};
         request.tier=key.tier;
         glancelot::detail::DecodeClient::Handlers handlers;
         // Every failure, timeout, crash or exit simply drops the prefetch.
-        handlers.failed=[this](glancelot::detail::DecodeFailure,const QString&){cancelLookahead();};
+        handlers.failed=[this,stamp](glancelot::detail::DecodeFailure failure,const QString& detail) {
+            // Refused before it announced a size. What goes wrong later can be a matter of memory.
+            if(failure==glancelot::detail::DecodeFailure::WorkerError&&prefetchClient.need().bytes==0&&!passes(detail))refusedAhead={stamp,std::nullopt};
+            cancelLookahead();
+        };
         handlers.timedOut=[this]{cancelLookahead();};
         handlers.processError=[this](QProcess::ProcessError){cancelLookahead();};
         handlers.exited=[this](int,QProcess::ExitStatus){cancelLookahead();};
-        handlers.fits=[this](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
-            return need.total() + quint64(image.sizeInBytes()) + quint64(cache.bytes()) <= allowance;
+        handlers.fits=[this,stamp](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+            if(aheadFits(need,allowance))return true;
+            refusedAhead={stamp,need};
+            return false;
         };
         handlers.decoded=[this,key](glancelot::detail::DecodeClient::Result result) {
             if (!result.pixels.isNull() && cache.insert(key, std::move(result.pixels), result.sourceToken, facts(result))) notifyCacheChanged();
@@ -948,16 +976,16 @@ struct ViewerController::Private {
         lookaheadBusy=true;
         notifyLookaheadState();
         const auto token=request.token;const auto cancelToken=request.stop;
-        auto* futureWatcher = new QFutureWatcher<std::optional<std::filesystem::path>>(q);
-        QObject::connect(futureWatcher, &QFutureWatcher<std::optional<std::filesystem::path>>::finished, q, [this, futureWatcher, token, cancelToken] {
+        auto* futureWatcher = new QFutureWatcher<std::optional<Neighbour>>(q);
+        QObject::connect(futureWatcher, &QFutureWatcher<std::optional<Neighbour>>::finished, q, [this, futureWatcher, token, cancelToken] {
             const auto result = futureWatcher->result();
             futureWatcher->deleteLater();
             lookaheadBusy=false;
             notifyLookaheadState();
-            if(!cancelToken.stop_requested()&&token==lookaheadGeneration&&result&&!result->empty()&&!loading&&!decoding()) {
-                const QString targetPath=displayPath(*result);
+            if(!cancelToken.stop_requested()&&token==lookaheadGeneration&&result&&!result->path.empty()&&!loading&&!decoding()) {
+                const QString targetPath=displayPath(result->path);
                 lookaheadCandidate=targetPath;
-                if(!cache.contains(wholeKey(targetPath)))startPrefetch(targetPath,token);
+                if(!cache.contains(wholeKey(targetPath)))startPrefetch(targetPath,result->stamp,token);
             }
             if(!lookaheadBusy&&pendingLookahead) {
                 auto next=std::move(*pendingLookahead);pendingLookahead.reset();
@@ -969,11 +997,14 @@ struct ViewerController::Private {
 #ifdef GLANCELOT_FS_WATCH_TESTING
         if(testHooks)discover=testHooks->discover;
 #endif
-        QFuture<std::optional<std::filesystem::path>> future = QtConcurrent::run(navigationPool, [navCopy = std::move(request.navigator), direction=request.direction, cancelToken,discover=std::move(discover)]() mutable -> std::optional<std::filesystem::path> {
+        QFuture<std::optional<Neighbour>> future = QtConcurrent::run(navigationPool, [navCopy = std::move(request.navigator), direction=request.direction, cancelToken,discover=std::move(discover)]() mutable -> std::optional<Neighbour> {
             if (cancelToken.stop_requested()) return std::nullopt;
-            if(discover)return discover(direction,cancelToken);
             navCopy.setCancellation(cancelToken);
-            return navCopy.folder(direction);
+            const auto found=discover?discover(direction,cancelToken):navCopy.folder(direction);
+            if(!found)return std::nullopt;
+            const QString file=displayPath(*found);
+            const auto stamp=glancelot::detail::fileStamp(file);
+            return Neighbour{*found,stamp.file?QStringLiteral("%1:%2:").arg(stamp.size).arg(stamp.modified.toMSecsSinceEpoch())+file:QString{}};
         });
         futureWatcher->setFuture(future);
     }
@@ -1042,8 +1073,12 @@ struct ViewerController::Private {
         emit q->viewCommand(QStringLiteral("reload-failed")); emit q->stateChanged();
     }
     // The decoder process speaks fixed English for logs. This is what the person sees: what happened and what to do.
+    // Whether what the worker says can pass without a change of the file.
+    static bool passes(const QString& detail) {
+        return detail.contains(QLatin1String("changed while decoding"))||detail.contains(QLatin1String("Cannot read this file"));
+    }
     bool workerCanPass(const QString& detail) const {
-        return detail.contains(QLatin1String("changed while decoding"))||(detail.contains(QLatin1String("Cannot read this file"))&&!(observedFile&&observedFile->directory));
+        return passes(detail)&&!(detail.contains(QLatin1String("Cannot read this file"))&&observedFile&&observedFile->directory);
     }
     QString workerReason(const QString& detail) const {
         const auto has=[&](const char* text){return detail.contains(QLatin1String(text));};
@@ -1467,14 +1502,21 @@ struct ViewerController::Private {
             if(token==generation&&!decoding()&&(step!=Step::Refine||refinementPending))decode(path,token,true,step);
         });
     }
-    // Other jobs hold the memory that decodes share. Unlike too little free memory, that passes: go on as soon as one ends.
+    // Other jobs hold the memory that decodes share. Unlike too little free memory, that passes: go on once there is room. Until
+    // then no decoder starts only to be refused.
     void refineWhenAdmitted() {
-        const auto resume=[this,token=generation]{if(token==generation&&refinementPending&&!decoding())decode(path,token,true,Step::Refine);};
-        retire(decodeClient,[this,resume,token=generation]{ // this session's own lease is back by now, so it can't wake itself
+        retire(decodeClient,[this,token=generation,booked=probedBytes]{ // this session's own lease is back by now, so it can't wake itself
             if(token!=generation)return;
+            const auto resume=[this,token,booked]{
+                const bool wanted=token==generation&&refinementPending&&!decoding();
+                if(wanted&&!roomFor(booked))return; // something small has ended
+                QObject::disconnect(detailWake);
+                if(wanted)decode(path,token,true,Step::Refine);
+            };
             // Listen first: the last of the other jobs may end on its own thread between the two.
-            const auto wake=QObject::connect(&IoScheduler::instance(),&IoScheduler::admissionAvailable,q,resume,Qt::ConnectionType(Qt::QueuedConnection|Qt::SingleShotConnection));
-            if(IoScheduler::instance().admittedBytes()==0){QObject::disconnect(wake);resume();}
+            QObject::disconnect(detailWake);
+            detailWake=QObject::connect(&IoScheduler::instance(),&IoScheduler::admissionAvailable,q,resume,Qt::QueuedConnection);
+            resume();
         });
     }
     void finishCopy() {
@@ -1664,12 +1706,12 @@ struct ViewerController::Private {
             trace(qPrintable("failure detail: "+QString::number(int(failure))+" "+detail));
             const bool memory=failure==DecodeFailure::Headroom||failure==DecodeFailure::Admission||failure==DecodeFailure::TransferBuffer;
             if(refine&&failure==DecodeFailure::Admission){refineWhenAdmitted();return;} // no limit and no message: a first step is shown
-            if(failure==DecodeFailure::Admission&&endingBytes>0&&roomForProbed(endingBytes)) {
+            const auto wait=[&] {
                 afterEnding=[this,file,token,fresh,step]{decode(file,token,fresh,step);};
                 endingWait.start();
                 retire(decodeClient);
-                return;
-            }
+            };
+            if(failure==DecodeFailure::Admission&&endingBytes>0&&roomForProbed(endingBytes)){wait();return;}
             if(memory&&heldClient.active()) {
                 // A pinned photo has the memory. The photo on screen goes first, but its full detail can wait until that is done.
                 if(refine)retire(decodeClient,[this]{afterHeld();});
@@ -1680,6 +1722,7 @@ struct ViewerController::Private {
                 return;
             }
             if(refine){endRefinement(memory?noMemoryForFull():noFull(),memory);return;}
+            if(failure==DecodeFailure::Admission&&besideSmallJobs()){wait();return;}
             if(scaled&&!memory&&failure!=DecodeFailure::ProtocolMismatch&&scaledOnly!=token){continueInFull(Step::FullInstead);return;}
             switch(failure) {
             case DecodeFailure::WorkerError: fail(workerReason(detail),true,workerCanPass(detail)); return;
@@ -1726,7 +1769,7 @@ struct ViewerController::Private {
         };
         // Include decoder source/converted buffers, what the codec keeps, shared transfer and parent copy.
         handlers.fits=[this](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
-            probedBytes=need.bytes+need.held;
+            probedBytes=glancelot::detail::bookedBytes(need.bytes,need.held);
             allowance=glancelot::detail::DecodeLadder::instance().allowance(allowance);
             const quint64 needed=need.total()+quint64(image.sizeInBytes());
             if(heldClient.active()&&needed+heldClient.need().total()>allowance)return false; // failed() makes room

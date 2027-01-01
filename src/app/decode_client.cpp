@@ -116,7 +116,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
         deadline.stop(); // nothing is left to time out, whether or not the caller is waiting for this session
         const auto finish=[this,candidate,code,exit] {
             lease.reset();
-            process=nullptr;transfer.reset();admittedBytes=admittedHeld=0;candidate->deleteLater();
+            process=nullptr;transfer.reset();admittedBytes=admittedHeld=admittedShare=0;candidate->deleteLater();
             const auto keep=handlers;
             if(keep->exited)keep->exited(code,exit);
         };
@@ -135,7 +135,7 @@ void DecodeClient::cancel(std::function<void()> released) {
             std::move(transfer));
     }
     else lease.reset();
-    transfer.reset();admittedBytes=admittedHeld=0;output.clear();
+    transfer.reset();admittedBytes=admittedHeld=admittedShare=0;output.clear();
 }
 
 void DecodeClient::acknowledge() {
@@ -245,10 +245,11 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     const bool fits=!keep->fits||keep->fits(Need{bytes,held},memoryAllowance(request.priority,held));
     if(!owns(candidate))return false; // so is a refusal: it belongs to the session that asked
     if(!fits){fail(DecodeFailure::Headroom);return false;}
-    auto admission=admitIoJob(request.priority,bytes+held,request.file);
+    const qint64 share=bookedBytes(bytes,held);
+    auto admission=admitIoJob(request.priority,share,request.file);
     if(!current(candidate))return false;
     if(!admission){fail(DecodeFailure::Admission);return false;}
-    lease=std::move(admission);admittedBytes=bytes;admittedHeld=held;
+    lease=std::move(admission);admittedBytes=bytes;admittedHeld=held;admittedShare=share;
     if(ioChanged)ioChanged();
     if(!owns(candidate))return false;
     transfer=std::make_unique<TransferSegment>(newTransferKey());

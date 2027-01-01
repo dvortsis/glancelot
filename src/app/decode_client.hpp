@@ -128,7 +128,7 @@ public:
     bool owns(const QProcess* candidate) const { return candidate&&candidate==process; }
     QPointer<QProcess> runningProcess() const { return process; }
     quint64 generation() const { return request.generation; }
-    qint64 admitted() const { return admittedBytes+admittedHeld; } // its share of the scheduler's memory
+    qint64 admitted() const { return admittedShare; } // its share of the scheduler's memory
     Need need() const { return {admittedBytes,admittedHeld}; }     // of the admitted decode; nothing if there is none
 
     static QString defaultProgram();
@@ -163,7 +163,7 @@ private:
     bool copying{};                    // the worker is done and its pixels are on the way out of the transfer segment
     std::function<void()> ended;       // the worker's exit, held until the copy is delivered
     QThreadPool copyThread;
-    qint64 admittedBytes{},admittedHeld{};
+    qint64 admittedBytes{},admittedHeld{},admittedShare{};
     DecodeTier admittedTier{DecodeTier::Full};
     int admittedEdge{};
     QSize admittedSource;
