@@ -32,8 +32,8 @@ Every `GAP-…` on this page is filled in after the gate.
 Targeted runs are started by hand on the gate machines, so there is no run to link to. The causes of red runs are in `docs/RED-RUNS.yaml`.
 
 - **Reading didn't find the compile error.** The packet's review and the first review of the batch both missed it. Since then each pushed state of the code is built once before its review counts (AGENTS.md).
-- **The list of targeted tests had a hole.** It had no `diagnostics`, although PR 131 added a file to the decoder. That file brought the services and the performance trace with it, and the decoder grew to 2.26 MB. With both functions in files of their own it is 0.67 MB (Linux).
-- **Clearing 500 kept files of one change** took 27.2 seconds on Linux, and on Windows more than the test's 120. It now takes 3.8 and 13.3 seconds, and 1,000 files take 26.2 seconds on Windows, so the time grows in step with the number of files. The lead accepted this for 1.0.
+- **The list of targeted tests had a hole.** It had no `diagnostics`, although PR 131 added a file to the decoder. That file brought the services and the performance trace with it, whose 2.5 MB buffer was set up at every start of the decoder. The two functions that did this have files of their own now.
+- **Clearing 500 kept files of one change** took 27.2 seconds on Linux, and on Windows more than the test's 120. It now takes 13.3 seconds on Windows, and 1,000 files take 26.2, so the time grows in step with the number of files. The lead accepted this for 1.0.
 - **One new test is weak.** `aButtonComesIntoSightWithTheFocus` stays green when the step that it is meant for is taken out. The fix itself is shown by `itFitsASmallWindowWithLargeText`, red at `0c6b0473` and green at `0cb74c7a` on both systems. PR 172 repairs the test.
 - **Files that were cleared one by one got slower on Windows** with the faster clearing of one change: 250 of them take 8.4 seconds instead of 2.7. PR 172 (KEPT-FILES-SINGLE-SPEED) fixes that in batch 21.
 

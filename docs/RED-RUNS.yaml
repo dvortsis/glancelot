@@ -580,7 +580,7 @@ causes:
     # GitHub's Windows job names the test without the line that failed.
     match: "DiagnosticsTests::theDecoderStaysSmall:( .*GLANCELOT_PERF_TRACE|$)"
     example: "test DiagnosticsTests::theDecoderStaysSmall: '!bytes.contains(\"GLANCELOT_PERF_TRACE\")' returned FALSE. ()"
-    cause: "The decoder needed two small functions, and their files brought the copy service, the journal and the performance trace with them. The program grew from 0.67 to 2.26 MB, and each start took about 3 ms longer."
+    cause: "The decoder needed two small functions, and their files brought the copy service, the journal and the performance trace with them. Each start of the decoder then set up the trace's buffer of 2.5 MB."
     lesson: "Before the decoder links another file, look at what that file links. Every joined list with a change under src/worker, or with a new include there, runs `diagnostics`."
     fix: "Both functions have files of their own."
     fixed_in: "93df14d0"
