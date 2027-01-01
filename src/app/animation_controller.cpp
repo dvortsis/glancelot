@@ -52,7 +52,7 @@ struct AnimationController::Private {
     bool visible{true};
     qint64 hiddenAt{0}, hiddenFor{0};
 
-    QTimer check; // of the decoder process, which mostly waits
+    QTimer check; // of the decoder process, only while it waits
 
     // Closed files whose reading hasn't ended yet: the first one that is waited for, and the last one.
     using Passed = std::shared_ptr<const std::atomic<bool>>;
@@ -71,9 +71,9 @@ struct AnimationController::Private {
         playbackTimer.setTimerType(Qt::PreciseTimer);
         playbackTimer.setSingleShot(true);
         QObject::connect(&playbackTimer, &QTimer::timeout, [this]() { showNext(); });
-        check.setInterval(1000);
-        check.setTimerType(Qt::VeryCoarseTimer);
-        QObject::connect(&check, &QTimer::timeout, [this]() { stream->check(); });
+        check.setInterval(100);
+        check.setTimerType(Qt::CoarseTimer);
+        QObject::connect(&check, &QTimer::timeout, [this]() { if (!stream->check()) check.stop(); });
         patience.setSingleShot(true);
         QObject::connect(&patience, &QTimer::timeout, [this]() { endPatience(); });
     }
@@ -95,7 +95,6 @@ struct AnimationController::Private {
             QMetaObject::invokeMethod(q, [this, mine] { if (mine == serial) update(); }, Qt::QueuedConnection);
         });
         stream->start();
-        check.start();
     }
 
     // True if there was a problem, so problemChanged is due.
@@ -158,9 +157,10 @@ struct AnimationController::Private {
 
     // The worker has something new. Whoever listens to a signal may open another file, so look before going on.
     void update() {
+        const AnimationStream::State state = stream->state();
+        if (state.waiting && !check.isActive()) check.start();
         if (!visible) return; // setVisible() comes back to it
         const quint64 mine = serial;
-        const AnimationStream::State state = stream->state();
         if (state.still || state.count == 1) {
             const bool tell = !loadedSent;
             const quint64 generation = token;

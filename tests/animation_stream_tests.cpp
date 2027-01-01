@@ -23,7 +23,7 @@ using namespace glancelot;
 using detail::AnimationTestHooks;
 
 namespace {
-constexpr int kDeadline = 20000, kSlowStep = 120, kPictures = 100, kColumns = 20, kRows = 5;
+constexpr int kDeadline = 20000, kSlowStep = 60, kPictures = 100, kColumns = 20, kRows = 5;
 constexpr qint64 kKept = 40 * 10 * 4 + detail::kPictureCost; // what one of the small pictures takes
 constexpr QSize kCell(2, 2), kLargeCell(96, 216); // the canvas has 40 x 10, or 1920 x 1080 pixels
 
@@ -264,6 +264,7 @@ int fakeDecoder(const QByteArray& scenario) {
         if (wrong && scenario == "says nothing") return endless();
         if (what == "release" && scenario == "ends when nothing is read") return 0;
         const bool writesOn = what == "release" && scenario == "writes when nothing is read";
+        const bool saysMore = what == "release" && scenario == "says one thing more";
         QJsonObject answer{{"phase", "failed"}};
         if (what == "open" && scenario != "can't read the file") {
             answer = {{"phase", "opened"}, {"kind", "animation"}, {"count", kPictures}, {"size", 1}, {"changed", 1}};
@@ -303,6 +304,7 @@ int fakeDecoder(const QByteArray& scenario) {
             if (scenario == "a line without end") out = QByteArray(detail::kMaxControlBytes + 1, ' ');
         }
         if (out.isEmpty()) out = QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n';
+        if (saysMore) out += out;
         std::fwrite(out.constData(), 1, size_t(out.size()), stdout);
         std::fflush(stdout);
         while (writesOn && std::fwrite(out.constData(), 1, size_t(out.size()), stdout) > 0) {}
@@ -430,7 +432,10 @@ private slots:
     void decoderFails_data();
     void decoderFails();
     void processThatEndsWhileIdle();
+    void processThatWritesWhileIdle_data();
     void processThatWritesWhileIdle();
+    void waitingProcessIsLookedAt();
+    void noMemoryForAPicture_data();
     void noMemoryForAPicture();
     void noDecoder();
     void ownProfile_data();
@@ -465,7 +470,8 @@ void AnimationStreamTests::init() {
     AnimationTestHooks::arguments.clear();
     AnimationTestHooks::deadline = 15000;
     AnimationTestHooks::started = 0;
-    AnimationTestHooks::noRoom = false;
+    AnimationTestHooks::noRoom = AnimationTestHooks::noCopy = false;
+    AnimationTestHooks::checks = 0;
     Reads::last = -1;
     Reads::all = Reads::together = Reads::onInterface = 0;
 }
@@ -1683,7 +1689,8 @@ void AnimationStreamTests::looksForPagesInSteps() {
 void AnimationStreamTests::longDocumentOnASlowDrive() {
     AnimationTestHooks::program = QCoreApplication::applicationFilePath();
     AnimationTestHooks::arguments = {"--slow-decoder"};
-    AnimationTestHooks::deadline = 10000;
+    AnimationTestHooks::deadline = 5000;
+    AnimationTestHooks::memoryLimit = 10 * kKept;
     QVERIFY(kPictures * kSlowStep > AnimationTestHooks::deadline);
     AnimationController controller;
     controller.load(m_files["tiff"], 1);
@@ -1694,6 +1701,11 @@ void AnimationStreamTests::longDocumentOnASlowDrive() {
         UNTIL(shows(controller, number));
         QCOMPARE(controller.frameCount(), 0); // most of them aren't found yet
     }
+    controller.jumpToFrame(1000);
+    UNTIL(int(Reads::last) == 1000);
+    controller.jumpToFrame(1); // the user doesn't want to wait for that one. This page isn't kept any more
+    UNTIL(shows(controller, 1));
+    QCOMPARE(controller.frameCount(), 0); // it didn't come after all the others
     controller.jumpToFrame(1000); // the last one
     QVERIFY(QTest::qWaitFor([&] { return shows(controller, kPictures - 1); }, 60000));
     QCOMPARE(controller.frameCount(), kPictures);
@@ -1815,29 +1827,31 @@ void AnimationStreamTests::closingDuringAHang() {
 
 void AnimationStreamTests::decoderFails_data() {
     QTest::addColumn<int>("shown"); // so many pictures
-    QTest::newRow("stops") << 3;
-    QTest::newRow("says nothing") << 3;
-    QTest::newRow("another version") << 3;
-    QTest::newRow("answers something else") << 3;
-    QTest::newRow("another picture") << 3;
-    QTest::newRow("looks for a page and finds no more") << 3;
-    QTest::newRow("ends behind the picture") << 3;
-    QTest::newRow("more pixels than there is room") << 3;
-    QTest::newRow("too wide") << 3;
-    QTest::newRow("no size") << 3;
-    QTest::newRow("no JSON") << 3;
-    QTest::newRow("a line without end") << 3;
-    QTest::newRow("wants too much memory") << 0;
-    QTest::newRow("stops when it is opened") << 0;
+    QTest::addColumn<int>("limit"); // for one answer, with the start of the process. Shorter for those that wait for it, three times
+    QTest::newRow("stops") << 3 << 10000;
+    QTest::newRow("says nothing") << 3 << 3000;
+    QTest::newRow("another version") << 3 << 10000;
+    QTest::newRow("answers something else") << 3 << 3000;
+    QTest::newRow("another picture") << 3 << 10000;
+    QTest::newRow("looks for a page and finds no more") << 3 << 10000;
+    QTest::newRow("ends behind the picture") << 3 << 10000;
+    QTest::newRow("more pixels than there is room") << 3 << 10000;
+    QTest::newRow("too wide") << 3 << 10000;
+    QTest::newRow("no size") << 3 << 10000;
+    QTest::newRow("no JSON") << 3 << 10000;
+    QTest::newRow("a line without end") << 3 << 10000;
+    QTest::newRow("wants too much memory") << 0 << 10000;
+    QTest::newRow("stops when it is opened") << 0 << 10000;
 }
 
 // The pictures before it are played. When playback comes to the missing one, it is tried once more. Then playback stops, and
 // the controller says why. After that only the user starts another try.
 void AnimationStreamTests::decoderFails() {
     QFETCH(int, shown);
+    QFETCH(int, limit);
     AnimationTestHooks::program = QCoreApplication::applicationFilePath();
     AnimationTestHooks::arguments = {"--fake-decoder", QTest::currentDataTag()};
-    AnimationTestHooks::deadline = 10000; // with the start of the process; only two of the rows wait for it, three times
+    AnimationTestHooks::deadline = limit;
     AnimationController controller;
     QSignalSpy loaded(&controller, &AnimationController::loaded);
     const auto problem = [&] { return controller.problem(); };
@@ -1880,10 +1894,16 @@ void AnimationStreamTests::processThatEndsWhileIdle() {
     QVERIFY(int(AnimationTestHooks::started) > 1);
 }
 
-// Nobody asked for that much. The process ends, and another one goes on when the next picture is wanted.
+void AnimationStreamTests::processThatWritesWhileIdle_data() {
+    QTest::addColumn<QString>("scenario");
+    for (const char* scenario : {"writes when nothing is read", "says one thing more"}) QTest::newRow(scenario) << scenario;
+}
+
+// Nobody asked for it. The process ends, and another one goes on when the next picture is wanted.
 void AnimationStreamTests::processThatWritesWhileIdle() {
+    QFETCH(QString, scenario);
     AnimationTestHooks::program = QCoreApplication::applicationFilePath();
-    AnimationTestHooks::arguments = {"--fake-decoder", "writes when nothing is read"};
+    AnimationTestHooks::arguments = {"--fake-decoder", scenario};
     AnimationTestHooks::memoryLimit = 10 * kKept; // so the process is kept
     AnimationController controller;
     controller.setSpeed(0.1); // nothing more is read before the pause
@@ -1901,16 +1921,53 @@ void AnimationStreamTests::processThatWritesWhileIdle() {
     QCOMPARE(controller.problem(), QString());
 }
 
-// There is no memory to hand a picture over. That says nothing about the file or the decoder.
+// Ten times a second, also while nobody sees the animation. But not while it reads, and not once the process has ended.
+void AnimationStreamTests::waitingProcessIsLookedAt() {
+    AnimationTestHooks::memoryLimit = 10 * kKept; // so the process is kept
+    AnimationController controller;
+    controller.setSpeed(0.1); // nothing more is read before the pause
+    const auto checks = [] { return int(AnimationTestHooks::checks); };
+    {
+        Held held;
+        controller.load(m_files["gif"], 1);
+        Reads::permits.release(1);
+        UNTIL(controller.isActive() && int(Reads::now) == 1); // it has come to the second
+        controller.pause();
+        QVERIFY(!QTest::qWaitFor([&] { return checks() > 0; }, 500)); // sleep-ok: nothing may happen
+    }
+    UNTIL(checks() >= 25);
+    controller.setVisible(false);
+    const int seen = checks();
+    UNTIL(checks() >= seen + 25);
+    controller.setVisible(true);
+    QCOMPARE(int(AnimationTestHooks::started), 1);
+    controller.clear();
+    UNTIL(int(AnimationTestHooks::processes) == 0);
+    AnimationTestHooks::memoryLimit = 0; // now all pictures are kept, so the process ends
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files["gif"], 2);
+    UNTIL(loaded.count() == 1 && int(AnimationTestHooks::processes) == 0);
+    const int last = checks();
+    QVERIFY(!QTest::qWaitFor([&] { return checks() > last; }, 500)); // sleep-ok: nothing may happen
+}
+
+void AnimationStreamTests::noMemoryForAPicture_data() {
+    QTest::addColumn<bool>("handed");
+    QTest::newRow("to hand it over") << false;
+    QTest::newRow("for the viewer's own copy") << true;
+}
+
+// That says nothing about the file or the decoder.
 void AnimationStreamTests::noMemoryForAPicture() {
-    AnimationTestHooks::noRoom = true;
+    QFETCH(bool, handed);
+    (handed ? AnimationTestHooks::noCopy : AnimationTestHooks::noRoom) = true;
     AnimationController controller;
     QSignalSpy loaded(&controller, &AnimationController::loaded);
     controller.load(m_files["gif"], 1);
     UNTIL(loaded.count() == 1);
     QVERIFY(!controller.isActive());
     QCOMPARE(controller.problem(), QString("memory"));
-    AnimationTestHooks::noRoom = false;
+    AnimationTestHooks::noRoom = AnimationTestHooks::noCopy = false;
     controller.load(m_files["gif"], 2);
     UNTIL(controller.isActive());
     QCOMPARE(controller.problem(), QString());

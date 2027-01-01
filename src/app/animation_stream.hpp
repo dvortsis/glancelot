@@ -54,6 +54,8 @@ struct AnimationTestHooks {
     static inline std::atomic<int> processes{0};           // that run now
     static inline std::atomic<int> started{0};             // all of them
     static inline std::atomic<bool> noRoom{false};         // there is no memory for the segment of a picture
+    static inline std::atomic<bool> noCopy{false};         // nor for the viewer's own copy
+    static inline std::atomic<int> checks{0};              // how often a process that waits was looked at
 };
 
 // What the pictures of one animation may take, in bytes.
@@ -127,6 +129,7 @@ struct AnimationCounted {
     bool done = false;
 };
 struct AnimationRead {
+    bool left = false; // nobody waits for it any more, and it wasn't found yet
     bool end = false; // there is no such picture
     int count = 0;    // how many there are, then
     std::optional<qint64> held;
@@ -171,8 +174,9 @@ public:
         if (answer.value("phase").toString() != "count" || counted.count < (counted.done ? 1 : 0)) return lost();
         return counted;
     }
-    // Keep: with its pixels. A picture without them is damaged, or wasn't to be kept.
-    std::optional<AnimationRead> read(int number, bool keep) {
+    // Keep: with its pixels. A picture without them is damaged, or wasn't to be kept. Wanted: asked while the process looks for
+    // the page, which can take long in a large document on a slow drive.
+    std::optional<AnimationRead> read(int number, bool keep, const std::function<bool()>& wanted) {
         const QJsonObject request{{"do", "read"}, {"number", number}, {"keep", keep}};
         QJsonObject answer = ask(request);
         // The process still looks for this page. Each answer comes within the deadline and has found more of them.
@@ -180,6 +184,11 @@ public:
             const int count = answer.value("count").toInt();
             if (count <= found || count > number) return lost();
             found = count;
+            if (!wanted()) {
+                AnimationRead left;
+                left.left = true;
+                return left;
+            }
         }
         if (answer.value("phase").toString() == "room") {
             const qint64 bytes = answer.value("bytes").toInteger();
@@ -202,16 +211,18 @@ public:
         if (!keep || answer.value("damaged").toBool()) return read;
         const int width = answer.value("width").toInt(), height = answer.value("height").toInt();
         if (!m_segment || width <= 0 || height <= 0 || width > kMaxPictureSide || height > kMaxPictureSide || qint64(width) * height * 4 > (std::min)(m_segment->size(), kMaxPictureBytes)) return lost();
-        read.picture.image = QImage(static_cast<const uchar*>(m_segment->constData()), width, height, qsizetype(width) * 4, QImage::Format_RGBA8888).copy();
+        if (!AnimationTestHooks::noCopy) read.picture.image = QImage(static_cast<const uchar*>(m_segment->constData()), width, height, qsizetype(width) * 4, QImage::Format_RGBA8888).copy();
+        if (read.picture.image.isNull()) return lost(AnimationProblem::Memory); // the picture itself is good
         read.picture.image.setColorSpace(QColorSpace::SRgb);
         return read;
     }
     // Closes the file until the next read. False if the process has ended.
     bool release() { return !ask({{"do", "release"}}).isEmpty() || running(); }
     AnimationProblem problem() const { return m_problem; }
-    // Whether the process that opened the file is still there, and quiet. It may have ended while nobody asked it anything.
+    // Between two requests: whether the process that opened the file is still there, and quiet. It may have ended, or have
+    // written something that nobody asked for.
     bool running() {
-        return m_process && m_process->state() != QProcess::NotRunning && !m_process->waitForFinished(0) && m_process->bytesAvailable() <= kMaxControlBytes;
+        return m_process && m_process->state() != QProcess::NotRunning && !m_process->waitForFinished(0) && m_process->bytesAvailable() == 0;
     }
     void end() {
         if (m_process) {
@@ -379,6 +390,7 @@ public:
         bool ready = false;    // enough pictures for playback to start
         bool settled = false;  // there was nothing left to read: all pictures are here, or as many as may be kept
         bool broken = false;   // no more pictures can be read
+        bool waiting = false;  // the process has nothing to do now, and is there for the next picture
         int count = 0;         // 0: not known yet
         AnimationProblem problem = AnimationProblem::None; // if it is broken, or still because of it
     };
@@ -414,13 +426,16 @@ public:
         if (m_running) post();
         return true;
     }
-    // Ends the process if it has stopped, or writes, while nothing is read. The next read starts another one.
-    void check() {
+    // Ends the process if it has stopped, or writes, while nothing is read. The next read starts another one. False if none
+    // waits now: state() says when there is one again.
+    bool check() {
         QMutexLocker lock(&m_mutex);
-        if (!m_entered || m_running || m_stop) return;
+        if (!m_waiting || m_stop) return false;
+        ++AnimationTestHooks::checks;
         m_pool->start([self = shared_from_this()] {
             if (self->m_open && !self->m_decoder.running()) self->close();
         });
+        return true;
     }
     // While nobody sees the animation, nothing is read.
     void watch(bool watched) {
@@ -431,7 +446,7 @@ public:
     State state() {
         QMutexLocker lock(&m_mutex);
         m_notified = false;
-        return {m_still, m_begun, m_animated, m_begun && (!m_running || enoughAhead()), m_settled, m_broken, m_counted ? m_count : 0, m_problem};
+        return {m_still, m_begun, m_animated, m_begun && (!m_running || enoughAhead()), m_settled, m_broken, m_waiting, m_counted ? m_count : 0, m_problem};
     }
     std::optional<AnimationPicture> picture(int number) const {
         QMutexLocker lock(&m_mutex);
@@ -472,6 +487,7 @@ private:
         if (m_running || m_stop) return;
         if (next().first != Job::None) {
             m_running = true;
+            m_waiting = false;
             post();
         } else if (m_watched) {
             m_settled = true; // also if the last picture came while nobody saw the animation
@@ -614,8 +630,11 @@ private:
                     tell();
                 }
                 lock.unlock();
-                if (complete) close();
-                else if (m_open && !m_decoder.release()) close();
+                if (complete || (m_open && !m_decoder.release())) close();
+                lock.relock();
+                if (!m_open || m_running || m_stop) return;
+                m_waiting = true; // also while nobody sees the animation
+                tell();
                 return;
             }
             lock.unlock();
@@ -628,6 +647,8 @@ private:
         m_open = false;
         m_decoder.end();
         m_pool->held = 0;
+        QMutexLocker lock(&m_mutex);
+        m_waiting = false;
     }
     // From the first picture on.
     std::optional<AnimationOpened> open() {
@@ -672,12 +693,18 @@ private:
         const int number = m_pages ? wanted : m_next;
         if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(number);
         bool keep = false; // else it is only on the way to a later one
+        int focus = 0;
         {
             QMutexLocker lock(&m_mutex);
             keep = kept(number) && !has(number);
+            focus = m_focus;
         }
-        auto read = m_decoder.read(number, keep);
+        auto read = m_decoder.read(number, keep, [&] {
+            QMutexLocker lock(&m_mutex);
+            return m_focus == focus || m_focus == number;
+        });
         if (!read) return stopReading();
+        if (read->left) return; // the user went elsewhere, so that comes first
         if (read->end) return endAt(read->count);
         if (read->held) m_pool->held = *read->held;
         m_next = number + 1;
@@ -752,7 +779,7 @@ private:
     qint64 m_largest = 0;
     AnimationProblem m_problem = AnimationProblem::None;
     bool m_whole = false, m_loop, m_watched, m_entered = false, m_back = false, m_pages = false, m_animated = false, m_counted = false;
-    bool m_running = false, m_filling = true, m_opened = false, m_begun = false, m_still = false, m_broken = false, m_settled = false, m_notified = false, m_countNext = false;
+    bool m_running = false, m_filling = true, m_opened = false, m_begun = false, m_still = false, m_broken = false, m_settled = false, m_waiting = false, m_notified = false, m_countNext = false;
 };
 
 } // namespace glancelot::detail
