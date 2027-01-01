@@ -53,7 +53,7 @@ The words are plain and name the folder and the next step. A photo stays when it
 ## Notes, not blocking
 
 1. **"Try again" can leave Next, Previous and Skip dead in a tab.** `retryFailed()` (`viewer_controller.cpp:1333`) begins a move by itself, without `reached()`. Take a tab whose photo fails to open while its drive still hasn't answered. "Try again" ends the tab's own move, and the tab stays `Away` with nothing open. If the photo fails again and the folder is then listed, Skip is offered, but `step()` returns at once because of `away()`. Opening any photo or folder gets out of it, and nothing is lost. It needs a slow drive and two failures, so it doesn't block. Smallest fix: `reached(true);` after `recoveryUx.begin(...)` in `retryFailed()`, and a test that holds the drive's answer for a tab with a damaged photo.
-2. **In the Both view the waiting message can be missing.** The status toast leaves the Both view to the status bar, and `gridSummary` is hidden below 680 pixels or with the bars. When a photo is on screen, a slow folder then says nothing there, although Esc works. Let the toast show over the preview while `waiting`.
+2. **In the Grid and Both views the waiting message can be missing.** The status toast leaves both to the status bar, and `gridSummary` is hidden at a width of 680 pixels or less, or with the bars. When a photo is open, a slow folder then says nothing, although Esc works. The Grid view was like that before; the Both view used to cover its preview with a loading message. Let the toast show while `waiting` in these views too.
 3. **A switch between two tabs of the same folder lists that folder again.** `scan()` starts from an empty `Navigator` while the tab is away, so the known order isn't used. Only a Next right after the switch in a very large folder waits longer. `nav` could stay when its folder is the tab's.
 4. The limits A, F, G and H in the handoff are described correctly and can stay.
 
@@ -63,7 +63,7 @@ The words are plain and name the folder and the next step. A photo stays when it
   - `retryFailed()` opens the photo with an `AutomaticMove`. "This photo is only online. Press F5 to download it." counts as a failed photo, so F5 would only show that message again and never download. Set `nextWish=Wish::Now` before its `open()`.
   - `photoAnswered()` does the same for Back and Forward, which are a person's wish there today. Set the wish for a `History` move too.
   - `navigate()`: keep `result.step=true` next to `result.folderLost`.
-  - `onStayed` calls `schedulePreview()`. A photo that the person picked while a move waited is then offered but not downloaded, unless `pickedPath` is still set to it.
+  - `onStayed` calls `schedulePreview()`. A photo that the person picked while a move waited is then offered but not downloaded: `pickedPath` is empty while a move is open, so the pick has to be remembered until the move has ended.
   - `preview()` itself fits: it goes through `open()` and is a move like any photo.
 - **PR 144 (hidden files):** as in the handoff. `noPhotos()` goes into `listFolder()`, the message for `found.hidden` into `searchFolder()`. `onCanvas` of the status toast compares with "No supported images in this folder.", so the longer text needs to be added there.
 
