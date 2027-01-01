@@ -123,3 +123,14 @@ So the joined program compiles with GCC and MSVC, which the earlier sections lef
 - The missing run is settled. `KEPT-FILES-CLEAR-REVIEW-SIGHT.md` (`5605a1d4`) approves `0cb74c7a` after the runs. The older row of `itFitsASmallWindowWithLargeText` was red before the fix and is green with it, on Linux and on Windows. U26 is red in the row "a button" of `aResultLeavesTheFocusInSight`, as it should be.
 - **One new test doesn't prove what it names:** `aButtonComesIntoSightWithTheFocus` stays green when the step that it is meant for is taken out (U25). That doesn't block: the program is right by reading and no file is at risk. The test is to be repaired in pull request 172.
 - Windows at `0cb74c7a`: `restart_report` and `restart_report_ui` are green, with the new tests. The other programs ran at `0c6b0473` or earlier, see above. The full gate runs everything on this head.
+
+## The smaller decoder, `93df14d05667754c60a33841c2916baa59aa917e`
+
+One commit on `1a5af462`, for the one red test of GitHub's Linux run, `theDecoderStaysSmall`. Since C1B the decoder links `asset_group.cpp`, and two functions tied that file to the services. Read: `git diff 1a5af462 93df14d0`.
+
+- **Moved, not changed.** A script compared `compareToSnapshot()`, `isWindowsReservedStem()` and `MutationService::isValidFileName()` with their old text: identical. Each is defined once in `src`, and none is left in its old file.
+- **Nothing else ties the decoder to a service.** Outside itself, `asset_group.cpp` now calls only `readTarget()` (`file_operations.cpp`), `isRawExtension()` (`raw_preview.cpp`), `isValidFileName()` (the new file) and inline helpers. `sidecar_server.hpp` calls only `asset_group.cpp`, `xmp_engine.cpp`, its own protocol header and inline helpers. None of these files uses a service, the journal or the performance trace. The text that the test looks for is only in `perf_trace.cpp`.
+- **Build.** Both new files are in `glancelot_platform`, the library that had the functions before, and no target compiles the old files from a list of its own. `asset_group.cpp` uses nothing that only `copy_safety.hpp` brought in, so I expect MSVC to take it. A build has to confirm that.
+- The test itself is unchanged; only its comment is new.
+
+**Right by reading, nothing blocking.** The targeted run on this commit had no output yet when this was written, so `theDecoderStaysSmall` still has to be seen green. No status on this commit: `fresh-review` goes on the head that merges it into the batch.
