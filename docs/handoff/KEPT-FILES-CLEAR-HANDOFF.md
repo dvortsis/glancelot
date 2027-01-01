@@ -7,15 +7,15 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | Branch | `claude/kept-files-clear`, PR 154, stacked on `claude/c1b` (PR 131) |
 | Exact base | `a975192021264ee4a99c8c4a6308ca20db447ac2`, the tip of PR 131 |
 | To see only this part | `git diff a9751920 HEAD` |
-| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in. New since then: `git diff f0385fc7 HEAD`, see "After the second review" |
-| State | **Nothing is compiled or run yet.** Three Linux runs are queued at the last code commit: the normal one, the faults, the pictures |
+| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in, and its confirmation at `db77cc32`. Then `lead/integrate-20` at `0fe98563` was merged in. New since then: `git diff 0fe98563 HEAD`, see "After the first run" |
+| State | The first Linux run was the one of batch 20, at `0fe98563`: `kept_files_clear` passed, `kept_files_clear_ui` failed in two tests. Both are fixed on top. The faults and the pictures haven't run |
 
 ## What a person sees
 
 - A heading "Earlier photo details". Below it one entry for each folder, "212 earlier versions in “New Year trip”" with the folder's path, and then its files. Files that need a look still come first.
 - From two files on, the folder's entry has the button. It can be reached with the arrow keys and Tab, or with one click wherever it is in sight.
 - One question with the number and the folder. The focus is on Cancel. What comes into the list while the question is open isn't moved.
-- After 0.4 seconds: "Moving to the Trash: 97 of 212", a bar and Cancel. The window stays usable and can be closed. It goes on without it, and a window that is opened again shows it.
+- After 0.4 seconds: "Moving to the Trash: 97 of 212", a bar and Cancel. With large text in a small window the line is "97 of 212". The window stays usable and can be closed. It goes on without it, and a window that is opened again shows it.
 - The result: "Moved to the Trash: 207. Not moved: 5. The list says why." The folder's entry says each reason once with the number of files, and each file says its own. If the window is closed, the result comes as a notice.
 - After an error of the drive in this run of the program, the button is off, and the entry says to check the drive and start Glancelot again.
 
@@ -37,12 +37,25 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | Point | Answer |
 | --- | --- |
 | 1: files whose record is in use were counted as no longer in the list | Nothing counts as gone while the service says "partly". `whatIsGoneIsCountedByItself`, row "not-known-now"; the row "later" of `whatIsInUseGetsASecondTurn` shows that the real service says "partly" then and has no rows for them |
-| 2: three locked files looked like a missing trash, and the same three kept the others from their turn | The last file of the folder is tried before the rest is left. The text says what is known and what helps: "The Recycle Bin didn't take the first files, so the others weren't tried. Try again, or move a file by itself." |
-| 3: "the others" without others | Only if at least one file wasn't tried. Otherwise "The Recycle Bin didn't take it. Try again, or move it by itself." `withoutATrashItEndsSoon`, the rows with three and four files |
+| 2: three locked files looked like a missing trash, and the same three kept the others from their turn | The last file of the folder is tried before the rest is left. The text says what is known and what helps: "The Recycle Bin didn't take the first files, so the others weren't tried. The drive may not have one. Try again, or move a file by itself." |
+| 3: "the others" without others | Only if at least one file wasn't tried. Otherwise "The Recycle Bin didn't take it. The drive may not have one. Try again, or move it by itself." `withoutATrashItEndsSoon`, the rows with three and four files |
 | 4: "a file in use" | The comment and this file say that it is about the record |
 | 5: two gaps in the tests | `theWaitForTheSecondTurnCanBeEnded` with a wait longer than the test allows; the row "a file changes meanwhile" of `whatIsInUseGetsASecondTurn` |
 | 6: one fault with two tests | K19 and K23 now, one test each |
 | 7: the announcement after Cancel | It comes from the progress bar, which a screen reader can see at that moment |
+
+### After the first run
+
+| What failed | Cause | Now |
+| --- | --- | --- |
+| The compiler, at `8d127dc3` | `Again::only` became a set here, and one call still passed a number | Fixed by the lead in `0fe98563` |
+| `itFitsASmallWindowWithLargeText(double-large-longer)`: the list was lower than one row | The program. The line above the bar wrapped and took the list's room | Where a small window has large text, the line is "120 of 300" or "Stopping…". The bar's name says the whole sentence. The test also checks the moment after Cancel, and names the heights when it fails |
+| `filesAreMovedThroughTheWindow`: no question came up | Both. The list is read again right after the window opens, and was rebuilt even when nothing in it had changed, so a press that was on its way was lost. The test pressed without waiting for that | The same list keeps its items, its focus and the press: `aPressOutlivesTheSameList`, with a key and with the mouse. The test waits for the window's first focus and for the service |
+| The warning "Cannot set activeFocusOnTab to false" | The program. Qt ignores the change while the item has the focus, and it stayed a Tab stop later | What has the focus is a Tab stop until it loses it. `theButtonIsReachedWithTheKeyboard` counts the stops |
+
+The cause of the missing question is read from the code. No run has shown it by itself yet; fault U19 does.
+
+Lessons: when a type changes, look for each place that builds it, also from a `{…}` argument. Before a test presses something in a window that reads its content again when it opens, wait until that is done.
 
 **The other tests with the sweep.** `operation_journal_service_tests`: the others that expect something to go, or to stay because of a record, install a journal already, also in their child processes. `almostADay`, `aLeftoverIsADayOld`, `aNameThatEndsInADotIsLeftAlone`, two tests of `operation_journal_tests` and two places in `copy_move_tests` call `removeStaleTemporaries()` themselves, which is unchanged. `long_paths_journal_tests` only waits for the sweep and has no leftovers. No other test program runs it with leftovers.
 
@@ -118,7 +131,7 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 
 ## Fail-before evidence
 
-**Not run yet.** One patch is queued with 45 faults, each behind its own name: 27 in the service and the sweep (K01 to K27), 18 in the window (U01 to U18). Each `mut_` entry has to fail, and the three `ok_` entries, the same tests without a fault, have to pass.
+**Not run yet.** One patch is ready with 48 faults, each behind its own name: 27 in the service and the sweep (K01 to K27), 21 in the window (U01 to U21). Each `mut_` entry has to fail, and the three `ok_` entries, the same tests without a fault, have to pass.
 
 | Fault | Test that should fail |
 | --- | --- |
@@ -144,17 +157,20 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 | U07, U11, U12: the order of Tab, the button for one file, the click | `theButtonIsReachedWithTheKeyboard`, `eachFolderHasItsButton`, `oneClickIsEnough` |
 | U08: the notice | `itGoesOnWithoutTheWindow` |
 | U16, U18: what is gone, and not while the list is incomplete; U17: the announcement after Cancel | `whatIsGoneIsCountedByItself`, `progressAndCancel` |
-| U15: a button wider than a small window | `itFitsASmallWindowWithLargeText` |
+| U15, U20: a button wider than a small window, the long line above the bar | `itFitsASmallWindowWithLargeText` |
+| U19: the same list is built again | `aPressOutlivesTheSameList` |
+| U21: a Tab stop that stays | `theButtonIsReachedWithTheKeyboard` |
 
 ## Test output
 
-None yet.
+`0fe98563`, Linux, the run of batch 20: `kept_files_clear` passed; `kept_files_clear_ui` 19 passed, two failed, see "After the first run". The run at the fix is queued.
 
 ## Unverified
 
-- Everything above, until the runs are through. Windows too: a plan with a normal run, the two window programs and fourteen faults is ready for the Windows machine.
+- The fixes after the first run, the faults and the pictures, until their runs are through. Windows too: a plan with a normal run, the two window programs and fourteen faults is ready for the Windows machine.
 - The real Recycle Bin and the real trash with this button: all tests use a stand-in. It is the path of the single button.
 - A real drive that reports errors, and a real screen reader.
+- With text at 200 %, in the smallest window and with longer texts, a result of several lines leaves the list less than one row, as any long result in this window does. No test covers it.
 - Right to left has no test for the new entry. The bar is mirrored in code.
 
 ## Skills
