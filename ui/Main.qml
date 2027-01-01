@@ -458,7 +458,7 @@ ApplicationWindow {
         detachedHosts=hosts
     }
     onClosing: close => {
-        if(!transferFlow.mayClose()) { close.accepted=false; return } // files are being moved: ask first
+        if(!transferFlow.mayClose()) { close.accepted=false; if(canvas.windowIsBlind()) transferFlow.stopAndClose(); return } // files are being moved: ask first, if the question can be seen
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -578,6 +578,9 @@ ApplicationWindow {
             if(app.monitor.layoutLocked) return qsTr("Unlock the layout before changing panes.")
             if(id.indexOf("pane-freeze-") !== 0 && app.monitor.paneRoutes[pane] && app.monitor.paneRoutes[pane].frozen) return qsTr("Unfreeze the pane before moving it.")
         }
+        if (leftOutPhoto.waiting && (["delete-current-file", "copy-image", "copy-path", "copy-file"].indexOf(id) >= 0
+            || (!gridScope && focusRegion !== "tree" && ["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0)))
+            return qsTr("Wait until the photo is shown again.") // D3
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -1136,7 +1139,7 @@ ApplicationWindow {
             z: 20
             visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode
         }
-        LeftOutPhoto { id: leftOutPhoto; view: canvas; z: 21 }
+        LeftOutPhoto { id: leftOutPhoto; view: canvas; photoName: app.leafName(app.previewItem); z: 21 }
         MouseArea {
             id: interaction
             objectName: "canvasPointer"
@@ -2468,13 +2471,15 @@ ApplicationWindow {
     }
     // F040 reference window: the pinned photo in its own window, with its own view (fit, wheel zoom, drag pan). It never
     // follows the main window's navigation; closing it, Escape or "Close the reference window" unpins.
+    // D3: Qt never draws in a window again whose first try found no graphics card, so another one takes its place. This object
+    // stays, the window doesn't: a delayed call goes with the object that it was written in.
     Instantiator { id: referenceMaker
+    function renew() { active = false; Qt.callLater(() => { referenceMaker.active = true }) }
     Window {
         id: referenceWindow
         objectName: "referenceWindow"
         transientParent: app
-        // D3: Qt never draws in a window again whose first try found no graphics card, so another one takes its place.
-        function graphicsAnew() { referenceMaker.active = false; Qt.callLater(() => { referenceMaker.active = true }) }
+        function graphicsAnew() { referenceMaker.renew() }
         width: 720; height: 520; minimumWidth: 320; minimumHeight: 240
         visible: viewer.referenceName.length > 0
         title: qsTr("Reference — %1").arg(viewer.referenceName)
@@ -2544,7 +2549,7 @@ ApplicationWindow {
             onDoubleClicked: referenceCanvas.fit("shrink")
             onWheel: wheel => { referenceCanvas.zoomAt(Math.pow(1.0015, wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y * 3 : wheel.angleDelta.y), wheel.x, wheel.y); wheel.accepted = true }
         }
-        LeftOutPhoto { view: referenceCanvas; z: 2 }
+        LeftOutPhoto { view: referenceCanvas; photoName: viewer.referenceName; z: 2 }
     }
     }
     FileDialog {

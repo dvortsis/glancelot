@@ -9,7 +9,9 @@
 #include <QVariantMap>
 #include <QPointer>
 #include <QQuickWindow>
-#include <QSet>
+#include <QStringList>
+
+namespace glancelot::render { enum class PhotoState; } // graphics_watch.hpp
 
 // All viewport distances are logical pixels; zoom is physical pixels per source pixel.
 class ImageCanvas : public QQuickRhiItem {
@@ -24,8 +26,11 @@ class ImageCanvas : public QQuickRhiItem {
     Q_PROPERTY(bool checkerboard READ checkerboard WRITE setCheckerboard NOTIFY appearanceChanged)
     Q_PROPERTY(bool nearest READ nearest WRITE setNearest NOTIFY appearanceChanged)
     Q_PROPERTY(QString rendererError READ rendererError NOTIFY rendererErrorChanged)
-    // D3: the graphics card stopped each time it drew this photo, so it isn't drawn until tryPhotoAgain() (graphics_watch.hpp).
-    Q_PROPERTY(bool photoLeftOut READ photoLeftOut NOTIFY photoLeftOutChanged)
+    // D3: the photo isn't drawn, because the graphics card stopped (graphics_watch.hpp). Left out: until tryPhotoAgain(). Held back:
+    // until the card has held for some seconds. Waiting: another photo is tried first, so it takes longer.
+    Q_PROPERTY(bool photoLeftOut READ photoLeftOut NOTIFY photoStateChanged)
+    Q_PROPERTY(bool photoHeldBack READ photoHeldBack NOTIFY photoStateChanged)
+    Q_PROPERTY(bool photoWaiting READ photoWaiting NOTIFY photoStateChanged)
     // Opt-in for canvases in windows that are hidden while unused (the F040 reference window). Qt keeps a hidden
     // window's scene graph by default, so the renderer would keep its pixel copy, texture and texture-admission
     // reservation. When true, the canvas makes its window's scene graph non-persistent and releases the window's
@@ -57,8 +62,11 @@ public:
     bool nearest() const { return m_nearest; }
     void setNearest(bool value);
     QString rendererError() const { return m_rendererError; }
-    bool photoLeftOut() const { return m_photoLeftOut; }
+    bool photoLeftOut() const;
+    bool photoHeldBack() const;
+    bool photoWaiting() const;
     Q_INVOKABLE void tryPhotoAgain();
+    Q_INVOKABLE bool windowIsBlind() const; // nothing new can be shown, not even a question
     // An output for others to look at: it shows no message, and the other canvases say what happened to its photo.
     void setSilent(bool silent) { m_silent=silent; }
     bool releaseWhenHidden() const { return m_releaseWhenHidden; }
@@ -107,7 +115,7 @@ signals:
     void loupeChanged();
     void zoomLockChanged();
     void releaseWhenHiddenChanged();
-    void photoLeftOutChanged();
+    void photoStateChanged();
     void silentPhotoLeftOut(); // a silent canvas left out a photo that no other one shows
 protected:
     QQuickRhiItemRenderer* createRenderer() override;
@@ -128,10 +136,14 @@ private:
     void askForDetail();
     // D3: what graphics_watch.hpp knows the photo by. The frames of an animation have no name and keep that of their photo.
     QString m_graphicsName;
-    static inline QSet<ImageCanvas*> s_canvases;
+    QString m_drawnName; // the photo that the card drew last, or none. Written by the renderer while the GUI thread waits
+    static inline QList<ImageCanvas*> s_canvases;
     int m_drawnIn{}; // the generation of renderers (GraphicsWatch) that has had the photo; 0: none
-    bool m_photoLeftOut{}, m_silent{};
+    glancelot::render::PhotoState m_photoState{};
+    bool m_silent{};
+    static QStringList photosInView(bool drawn);
     void followGraphics();
+    void tellOthers();
     QSize sourceSize() const { return m_photo.size(); } // all geometry is in these pixels
     glancelot::PhotoImage m_photo;
     // D3: the smaller pixels that are on screen while m_photo is too large for the graphics card. Only then: without them the

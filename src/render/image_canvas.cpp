@@ -312,7 +312,8 @@ protected:
         owner=item;
         textureBudget=item->m_textureBudget;
         item->m_drawnIn=glancelot::render::GraphicsWatch::generation(item->window());
-        away=!item->m_photo.isNull() && !glancelot::render::GraphicsCard::card().draws(item->m_graphicsName);
+        away=!item->m_photo.isNull() && glancelot::render::GraphicsCard::card().state(item->m_graphicsName)!=glancelot::render::PhotoState::Drawn;
+        item->m_drawnName=away || item->m_photo.isNull() ? QString() : item->m_graphicsName;
         if (reservedBytes+reducedBytes+spareBytes>textureBudget) dropSpare();
         const auto& next=item->m_photo;
         if (next.cacheKey()!=(better.isNull()?image:better).cacheKey()) {
@@ -497,7 +498,7 @@ protected:
 };
 
 ImageCanvas::~ImageCanvas() {
-    s_canvases.remove(this);
+    s_canvases.removeOne(this);
     unwatchHold();
     // A canvas destroyed before its window (for example inside a Loader) gives the window back its persistent scene graph.
     if (m_visibilityWindow) m_visibilityWindow->setPersistentSceneGraph(true);
@@ -514,8 +515,9 @@ ImageCanvas::ImageCanvas(QQuickItem* parent):QQuickRhiItem(parent) {
     });
     connect(this,&QQuickRhiItem::effectiveColorBufferSizeChanged,this,[this] { refreshFit(); });
     connect(this,&ImageCanvas::viewChanged,this,&ImageCanvas::askForDetail);
-    s_canvases.insert(this);
-    glancelot::render::GraphicsCard::changed=[] { for (auto* canvas : QSet<ImageCanvas*>(s_canvases)) canvas->followGraphics(); };
+    s_canvases.append(this);
+    glancelot::render::GraphicsCard::photos=&ImageCanvas::photosInView;
+    glancelot::render::GraphicsCard::changed=[] { for (auto* canvas : QList<ImageCanvas*>(s_canvases)) canvas->followGraphics(); };
     glancelot::render::GraphicsWatch::follow(window()); // a canvas that is made inside a window was told before it could listen
 }
 void ImageCanvas::setReleaseWhenHidden(bool value) {
@@ -560,17 +562,35 @@ void ImageCanvas::keepDrawable(const glancelot::PhotoImage& photo) {
     bytes.commit(photo.sizeInBytes(),key);
     m_drawableBytes=std::move(bytes); m_drawable=photo; m_drawable.moreDetail=nullptr;
 }
+QStringList ImageCanvas::photosInView(bool drawn) {
+    QStringList names;
+    for (const bool active : {true,false}) for (const auto* canvas : s_canvases) {
+        const auto* window=canvas->window();
+        const auto name=drawn ? canvas->m_drawnName : canvas->m_photo.isNull() ? QString() : canvas->m_graphicsName;
+        if (!name.isEmpty() && !names.contains(name) && canvas->isVisible() && window && window->isExposed() && (QGuiApplication::focusWindow()==window)==active) names.append(name);
+    }
+    return names;
+}
+using glancelot::render::PhotoState;
+bool ImageCanvas::photoLeftOut() const { return m_photoState==PhotoState::LeftOut; }
+bool ImageCanvas::photoHeldBack() const { return m_photoState==PhotoState::HeldBack || m_photoState==PhotoState::Waits; }
+bool ImageCanvas::photoWaiting() const { return m_photoState==PhotoState::Waits; }
 void ImageCanvas::followGraphics() {
-    const bool out=!m_photo.isNull() && glancelot::render::GraphicsCard::card().leftOut(m_graphicsName);
+    const auto now=m_photo.isNull() ? PhotoState::Drawn : glancelot::render::GraphicsCard::card().state(m_graphicsName);
     update();
-    if (out==m_photoLeftOut) return;
-    m_photoLeftOut=out; emit photoLeftOutChanged();
-    if (!out || !m_silent) return;
-    const QSet<ImageCanvas*> all=s_canvases;
+    if (now==m_photoState) return;
+    m_photoState=now; emit photoStateChanged();
+    // Later: the output gets a photo before the main window does.
+    if (photoLeftOut() && m_silent) QMetaObject::invokeMethod(this,&ImageCanvas::tellOthers,Qt::QueuedConnection);
+}
+void ImageCanvas::tellOthers() {
+    if (!photoLeftOut()) return;
+    const QList<ImageCanvas*> all=s_canvases;
     for (const auto* canvas : all) if (!canvas->m_silent && canvas->isVisible() && canvas->m_graphicsName==m_graphicsName) return; // it says so itself
     for (auto* canvas : all) if (!canvas->m_silent) emit canvas->silentPhotoLeftOut();
 }
 void ImageCanvas::tryPhotoAgain() { glancelot::render::GraphicsCard::card().tryPhoto(m_graphicsName); }
+bool ImageCanvas::windowIsBlind() const { const auto* watch=glancelot::render::GraphicsWatch::of(window()); return watch && watch->blind(); }
 void ImageCanvas::askForDetail() {
     const auto ask=m_photo.moreDetail; // a copy: the answer may be another photo
     if (ask && m_zoom*sourceSize().width()>m_photo.pixels.width()+.5) ask();

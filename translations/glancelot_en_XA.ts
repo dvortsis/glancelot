@@ -1483,6 +1483,10 @@
         <source>The graphics card stopped each time it showed the photo on the other screen, so that screen leaves it out. To try again, open the photo here.</source>
         <translation>[Thé gràphîçs çàrd stõppéd éàçh tîmé ît shõwéd thé phõtõ õñ thé õthér sçrééñ, sõ thàt sçrééñ léàvés ît õût. Tõ trý àgàîñ, õpéñ thé phõtõ héré.]</translation>
     </message>
+    <message>
+        <source>Wait until the photo is shown again.</source>
+        <translation>[Wàît ûñtîl thé phõtõ îs shõwñ àgàîñ.]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -3769,16 +3773,28 @@
         <source>Close Glancelot</source>
         <translation>[Çlõsé Glàñçélõt]</translation>
     </message>
+    <message>
+        <source>Glancelot tries again in %1 s. A graphics card that keeps failing gets a pause first.</source>
+        <translation>[Glàñçélõt trîés àgàîñ îñ %1 s. À gràphîçs çàrd thàt kééps fàîlîñg géts à pàûsé fîrst.]</translation>
+    </message>
+    <message>
+        <source>“%1” can&apos;t be shown until it works again. The other windows go on working.</source>
+        <translation>[“%1” çàñ&apos;t bé shõwñ ûñtîl ît wõrks àgàîñ. Thé õthér wîñdõws gõ õñ wõrkîñg.]</translation>
+    </message>
 </context>
 <context>
     <name>LeftOutPhoto</name>
     <message>
-        <source>This photo was left out, because the graphics card stopped each time it was shown.</source>
-        <translation>[Thîs phõtõ wàs léft õût, béçàûsé thé gràphîçs çàrd stõppéd éàçh tîmé ît wàs shõwñ.]</translation>
-    </message>
-    <message>
         <source>Try again</source>
         <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>“%1” was left out, because the graphics card stopped each time it was shown.</source>
+        <translation>[“%1” wàs léft õût, béçàûsé thé gràphîçs çàrd stõppéd éàçh tîmé ît wàs shõwñ.]</translation>
+    </message>
+    <message>
+        <source>The graphics card stopped. The photo comes back in a moment.</source>
+        <translation>[Thé gràphîçs çàrd stõppéd. Thé phõtõ çõmés bàçk îñ à mõméñt.]</translation>
     </message>
 </context>
 </TS>

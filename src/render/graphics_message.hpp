@@ -18,7 +18,8 @@
 #include <utility>
 
 // D3: says that the graphics card doesn't work. The processor paints it, because nothing else can be shown in this state, so it can
-// use neither QML nor Qt Quick's accessibility. graphics_watch.hpp decides when it is shown.
+// use neither QML nor Qt Quick's accessibility. graphics_watch.hpp decides when it is shown, and keeps keys and clicks away from a
+// window that can't show what they do. So the message isn't modal: windows that work go on, and every window can be closed.
 namespace glancelot::render {
 
 class GraphicsMessage final : public QRasterWindow {
@@ -30,7 +31,6 @@ public:
         setObjectName(QStringLiteral("graphicsMessage"));
         setTitle(m_words.title);
         setFlags(Qt::Dialog);
-        setModality(Qt::ApplicationModal);                  // no key reaches a window that can't show what the key does
         setTransientParent(over);
         m_titleFont.setBold(true);
         if (m_font.pixelSize()>0) m_titleFont.setPixelSize(m_font.pixelSize()*6/5); else m_titleFont.setPointSizeF(m_font.pointSizeF()*1.2);
@@ -54,6 +54,7 @@ public:
     QRectF button() const { return m_button; }
     void act() { const auto run=std::exchange(m_act,{}); close(); if (run) run(); }
     void dismiss() { m_act={}; close(); }                   // what it says is over
+    void reword(const QString& text) { if (std::exchange(m_words.text,text)!=text) update(); } // quietly: no reader is told
     QAccessibleInterface* accessibleRoot() const override { return reader(0); }
     QAccessibleInterface* reader(int part) const;           // 0: the window, 1: the text, 2: the button
 protected:
@@ -138,7 +139,7 @@ public:
     QAccessible::State state() const override {
         QAccessible::State now;
         const bool active=m_message && m_message->isActive();
-        if (m_part==0) { now.modal=true; now.active=active; }
+        if (m_part==0) now.active=active;
         if (m_part==1) now.readOnly=true;
         if (m_part==2) { now.focusable=true; now.focused=active; }
         return now;

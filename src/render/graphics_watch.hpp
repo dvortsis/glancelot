@@ -6,11 +6,14 @@
 #include <QPlatformSurfaceEvent>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QRegion>
 #include <QSet>
+#include <QStringList>
 #include <QTimer>
 #include <rhi/qrhi.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -18,48 +21,54 @@
 // D3: the graphics card was lost (a new driver, a driver that stopped, a card that was taken away).
 // Qt 6.8 notices the loss at the end of a frame, destroys the window's scene graph with every renderer in it, and asks for one
 // more frame, which makes a new device and new renderers. The canvases then draw the photo from the pixels they still hold.
-// What Qt leaves open is here: nobody tries again when that attempt fails, nobody slows down a card that comes and goes, nobody
-// tells the user, and a photo that makes the driver fail each time would be drawn for ever.
+// What Qt leaves open is here: nobody tries again when that attempt fails, nobody stops a card that comes and goes, nobody tells
+// the user, and a photo that makes the driver fail each time would be drawn for ever.
 //
 // Every window has a device of its own, but they share the card. So GraphicsWatch, one for each window, passes the news on, and
 // GraphicsCard, one for the program, decides. Everything runs on the GUI thread, apart from the signals of the scene graph, which
-// only post, and GraphicsCard::draws(), which runs while the GUI thread waits for the render thread.
+// only post, and GraphicsCard::state(), which also runs while the GUI thread waits for the render thread.
 //
-// One incident lasts from the first loss until a frame was shown, the card held for some seconds, and it then showed one more.
-// Until then every further loss belongs to it and uses up its tries. Nothing is said against a photo after the first loss. After
-// the second one the photos that were drawn stay away: if the card goes again without them, they are innocent. If it holds, they
-// come back one at a time, and one at which the card goes again is left out until the user tries it again.
+// An incident lasts from a loss until the card has held for some seconds. A loss within a minute after it still belongs to it.
+// Nothing is said against a photo after the first loss. After a further one the photos that were drawn are held back. If the card
+// goes again without them, they are innocent. If it holds, they come back one at a time, the active window's first, and the one at
+// which the card goes again is left out until the user tries it again.
+// Above all that stands one limit: a card that keeps failing gets a pause first. After three losses within a minute the app goes
+// on by itself. At the fourth nothing is drawn until the user asks for it and the minute has room for another loss.
 namespace glancelot::render {
 class GraphicsWatch;
+enum class PhotoState { Drawn, HeldBack, Waits, LeftOut };  // HeldBack: nothing is drawn; Waits: another photo is tried first
 
 class GraphicsCard final : public QObject {
 public:
-    static constexpr int kTries=5;                          // at once, then after 0.25, 0.5, 1 and 2 seconds; 4 later the message
+    static constexpr int kTries=5;                          // to get a device: at once, then after 0.25, 0.5, 1 and 2 seconds
+    static constexpr int kMost=3, kMinute=60000;            // the losses within a minute after which the app goes on by itself
 #ifdef GLANCELOT_CANVAS_TESTING
     static inline std::atomic<bool> testLost{};             // the next scene graph that ends counts as lost with its device
     static inline int testFirstWait{}, testHolds{};         // milliseconds, instead of those below
+    static inline qint64 testNow{-1};                       // the clock of the minute, unless it is negative
     static inline bool testNeverWorked{};
     static void testLeaveOut(const QString& photo) { card().m_leftOut.insert(photo); tellChanged(); }
-    static void testForget() { delete s_card; testLost=false; testFirstWait=testHolds=0; testNeverWorked=false; }
+    static void testForget() { delete s_card; testLost=false; testFirstWait=testHolds=0; testNow=-1; testNeverWorked=false; }
 #endif
-    static inline std::function<void()> changed;            // draws() or leftOut() may answer otherwise now
+    static inline std::function<void()> changed;            // state() may answer otherwise now
+    // The photos of the visible canvases, the active window's first: those drawn last, or those that should be there.
+    static inline std::function<QStringList(bool drawn)> photos;
     static GraphicsCard& card() { if (!s_card) s_card=new GraphicsCard; return *s_card; }
     static GraphicsMessage* message() { return s_card ? s_card->m_message.data() : nullptr; }
     ~GraphicsCard() override { delete m_message; }
-    // Whether a canvas may draw this photo now. Asked with every change, and it is what makes a photo a suspect.
-    bool draws(const QString& photo) {
-        if (m_leftOut.contains(photo) || (m_suspects.contains(photo) && photo!=m_trial)) return false;
-        if (m_incident) m_drawn.insert(photo);
-        return true;
+    PhotoState state(const QString& photo) const {
+        if (m_leftOut.contains(photo)) return PhotoState::LeftOut;
+        if (m_given==0) return PhotoState::HeldBack;
+        return m_given>0 && m_held.indexOf(photo)>=m_given ? PhotoState::Waits : PhotoState::Drawn;
     }
-    bool leftOut(const QString& photo) const { return m_leftOut.contains(photo); }
     void tryPhoto(const QString& photo) {                   // the user asks for it: one loss is enough to leave it out again
         if (!m_leftOut.remove(photo)) return;
-        if (!m_incident) start();
-        m_innocent=false; m_suspects.insert(photo); m_trial=photo; m_drawn.clear();
-        tellChanged(); settle();
+        if (m_given>=0) m_held.append(photo);               // after those that wait already
+        else { m_trial=photo; m_held=shown(true); m_given=m_held.isEmpty() ? -1 : m_held.size(); }
+        m_incident=true; tellChanged(); m_hold.stop(); goOn();
     }
     bool incident() const { return m_incident; }
+    bool stopped() const { return m_stopped; }
     bool trying() const { return m_wait.isActive(); }
     int tries() const { return m_tries; }
 protected:
@@ -98,25 +107,39 @@ private:
 #endif
         return 3000;
     }
+    static qint64 now() {
+#ifdef GLANCELOT_CANVAS_TESTING
+        if (testNow>=0) return testNow;
+#endif
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
     static bool open(const GraphicsMessage* message) { return message && message->isVisible(); } // a closed one goes with the next event
     static void tellChanged() { if (changed) changed(); }
-    void start() { m_incident=true; m_innocent=false; m_tries=0; m_drawn.clear(); m_cleared.clear(); }
+    QStringList shown(bool drawn) const {
+        auto names=photos ? photos(drawn) : QStringList();
+        names.removeIf([this](const QString& name) { return m_leftOut.contains(name); });
+        return names;
+    }
+    qint64 pause() const {                                  // until the last minute has room for another loss
+        return m_losses.size()>size_t(kMost) ? std::max(qint64(0),m_losses[m_losses.size()-size_t(kMost)-1]+kMinute-now()) : 0;
+    }
     void lost(GraphicsWatch& window);
     void back(GraphicsWatch& window);
     void failed(GraphicsWatch& window,const QString& reason);
-    void shown(GraphicsWatch& window);
+    void cannotShow(GraphicsWatch& window);
+    void frameShown(GraphicsWatch& window);
     void forget(GraphicsWatch* window);
+    void insist(GraphicsWatch& window);
     void count();
-    void again();
+    void blame();
+    void goOn();
     void attempt();
     void waited();
-    void settle() { m_wait.stop(); m_hold.start(holds()); }
+    void retry();
     void askForFrames();
     void held();
-    void resume();
-    void insist();
+    void say();
     void tell(QPointer<GraphicsMessage>& message,GraphicsWatch* over,GraphicsMessage::Words words,std::function<void()> act,bool always=false);
-    void sayItStaysAway();
     std::vector<GraphicsWatch*> lostInView() const;
     QPalette colours() const;
 
@@ -126,10 +149,15 @@ private:
     QTimer m_wait, m_hold;                                  // until the next try; until the card is believed
     QPointer<GraphicsMessage> m_message;                    // the card is away: one for the program, however many windows are open
     GraphicsWatch* m_teller{};                              // whose window it stands over
-    QSet<QString> m_drawn, m_suspects, m_cleared, m_leftOut; // photos: since the last loss; to be tried; tried; the cause
-    QString m_trial;                                        // the one suspect that is drawn
-    int m_serial{}, m_tries{};                              // losses of the card; tries of this incident
-    bool m_incident{}, m_innocent{};
+    QString m_said;                                         // what it says, also after the user closed it
+    QSet<QString> m_leftOut;                                // photos at which the card stopped
+    QStringList m_held;                                     // photos that are held back,
+    qsizetype m_given{-1};                                  // apart from the first ones, which are back. 0: nothing is drawn. -1: no list
+    QString m_trial;                                        // the photo that came back last
+    std::vector<qint64> m_losses;                           // when: the last ones, as many as the limit needs
+    qint64 m_ended{-1};                                     // the end of the last incident
+    int m_serial{}, m_tries{};                              // losses of the card; tries to get a device
+    bool m_incident{}, m_stopped{};
 };
 
 class GraphicsWatch final : public QObject {
@@ -141,6 +169,7 @@ public:
     // Another number when the window's renderers, with what they had of a photo, are gone. Never 0.
     static int generation(const QQuickWindow* window) { const auto* watch=of(window); return watch ? watch->m_generation.load() : 1; }
     bool lost() const { return m_lost; }
+    bool blind() const { return (GraphicsCard::s_card && GraphicsCard::s_card->m_stopped) || ((m_lost || m_hopeless) && !m_alive); } // it can show nothing new
     GraphicsMessage* failure() const { return m_failure; }
     ~GraphicsWatch() override {
         delete m_failure;
@@ -149,11 +178,13 @@ public:
 protected:
     bool eventFilter(QObject*,QEvent* event) override {
         switch (event->type()) {
-        case QEvent::Expose:
-            if (const bool exposed=m_window->isExposed(); exposed!=std::exchange(m_exposed,exposed) && exposed) {
-                if (m_lost) GraphicsCard::card().again(); else GraphicsCard::card().resume();
-            }
-            return false;
+        case QEvent::Expose: {                              // Qt draws at once when a window is shown or gets another size
+            auto& card=GraphicsCard::card();
+            const bool exposed=m_window->isExposed(), keep=exposed && card.m_stopped;
+            if (keep) m_unseen=true;
+            if (exposed!=std::exchange(m_exposed,exposed)) card.goOn();
+            return keep;
+        }
         case QEvent::UpdateRequest:                         // Qt asks by itself, as often as a card comes and goes
             return blind() && !std::exchange(m_mayTry,false);
         case QEvent::ShortcutOverride:                      // accepted: no shortcut runs, and the key comes as a press
@@ -161,7 +192,7 @@ protected:
             event->accept(); return true;
         case QEvent::KeyPress: case QEvent::MouseButtonPress: case QEvent::MouseButtonDblClick: case QEvent::Wheel: case QEvent::TouchBegin:
             if (!blind()) return false;                     // the user can't see what it would do
-            if (event->type()!=QEvent::KeyPress || !modifier(static_cast<QKeyEvent*>(event)->key())) GraphicsCard::card().insist();
+            if (event->type()!=QEvent::KeyPress || !modifier(static_cast<QKeyEvent*>(event)->key())) GraphicsCard::card().insist(*this);
             event->ignore(); return true;                   // ignored: the system still closes the window with its own key
         default: return false;
         }
@@ -170,7 +201,6 @@ private:
     friend class GraphicsCard;
     static QString name() { return QStringLiteral("glancelotGraphicsWatch"); }
     static bool modifier(int key) { return key==Qt::Key_Shift || key==Qt::Key_Control || key==Qt::Key_Alt || key==Qt::Key_AltGr || key==Qt::Key_Meta; }
-    bool blind() const { return m_lost && !m_alive; }
     explicit GraphicsWatch(QQuickWindow* window)
         : QObject(window),m_window(window),m_alive(window->isSceneGraphInitialized()),m_exposed(window->isExposed()) {
         setObjectName(name());
@@ -188,7 +218,7 @@ private:
         },Qt::DirectConnection);
         // Qt sends this also after the frame that lost the card; the scene graph has ended by then.
         connect(window,&QQuickWindow::frameSwapped,this,[this] {
-            if (m_alive && m_asked.exchange(false)) post([this] { GraphicsCard::card().shown(*this); });
+            if (m_alive && m_asked.exchange(false)) post([this] { GraphicsCard::card().frameShown(*this); });
         },Qt::DirectConnection);
         // The first device of this window could not be made. Its render thread never tries again.
         connect(window,&QQuickWindow::sceneGraphError,this,[this](QQuickWindow::SceneGraphError,const QString& reason) {
@@ -197,18 +227,25 @@ private:
         window->installEventFilter(this);
     }
     template<typename Call> void post(Call call) { QMetaObject::invokeMethod(this,std::move(call),Qt::QueuedConnection); }
+    bool works() const { return m_alive && !m_lost && m_window->isExposed(); }
     void attempt() {
         if (std::exchange(m_hopeless,false)) {              // a new window takes its place, with a watch of its own
             m_lost=false;
             QMetaObject::invokeMethod(m_window,"graphicsAnew",Qt::QueuedConnection);
         } else { m_mayTry=true; m_window->update(); }       // Qt makes a new device before it draws
     }
+    void drawAgain() {                                      // what was kept back while nothing was drawn
+        if (std::exchange(m_unseen,false) && m_window->isExposed())
+            QCoreApplication::postEvent(m_window,new QExposeEvent(QRegion(QRect(QPoint(),m_window->size()))));
+        else m_window->update();
+    }
     QQuickWindow* const m_window;
     QPointer<GraphicsMessage> m_failure;                    // this window alone could not be made
     std::atomic<bool> m_alive, m_asked{};                   // there is a scene graph; the card waits for a frame of it
     std::atomic<int> m_generation{1};
     int m_seen{};                                           // the losses of the card that this window's device came after
-    bool m_lost{}, m_hopeless{}, m_mayTry{}, m_exposed{};
+    bool m_lost{}, m_hopeless{};                            // it waits for a device; Qt never makes one for this window
+    bool m_mayTry{}, m_unseen{}, m_exposed{};
 };
 
 inline bool GraphicsCard::eventFilter(QObject* watched,QEvent* event) {
@@ -223,30 +260,50 @@ inline std::vector<GraphicsWatch*> GraphicsCard::lostInView() const { // a hidde
 }
 inline void GraphicsCard::lost(GraphicsWatch& window) {
     window.m_lost=true; window.m_mayTry=false; window.m_asked=false;
-    m_hold.stop();
     // A window that draws nothing notices a loss late. What another window has reported since is then no second loss.
-    if (window.m_seen==m_serial) count(); else if (!m_incident) start();
-    again();
+    if (window.m_seen==m_serial) count(); else m_incident=true;
+    m_hold.stop(); goOn();
 }
 inline void GraphicsCard::count() {
-    ++m_serial;
-    for (auto* window : m_windows) if (!window->m_lost && window->m_window->isExposed()) window->m_window->update(); // notice it now
-    if (!m_incident) { start(); return; }
-    const auto last=std::exchange(m_drawn,{})-m_cleared;
-    const auto trial=std::exchange(m_trial,{});
-    if (m_innocent) return;
-    if (last.isEmpty()) { m_innocent=true; m_suspects.clear(); }
-    else if (!trial.isEmpty() && last==QSet<QString>{trial}) { m_suspects.remove(trial); m_leftOut.insert(trial); }
-    else m_suspects.unite(last);
+    const bool further=m_incident || (m_ended>=0 && now()-m_ended<kMinute);
+    ++m_serial; m_incident=true;
+    m_losses.push_back(now());
+    if (m_losses.size()>size_t(kMost)+1) m_losses.erase(m_losses.begin());
+    m_stopped=pause()>0;
+    if (m_tries>=kTries) m_tries=0;                         // for another window; this one worked until now
+    if (further) blame(); else m_trial.clear();
+    if (m_stopped) m_wait.stop();
+    for (auto* window : m_windows) {
+        if (m_stopped) window->m_mayTry=false;
+        else if (window->works()) window->m_window->update(); // it notices it now
+    }
+}
+inline void GraphicsCard::blame() {
+    const auto drawn=shown(true);
+    // Only the photo on trial is new since the card last held. That counts also in the minute after the trial.
+    const bool trial=drawn.contains(m_trial) && std::all_of(drawn.begin(),drawn.end(),[this](const QString& name) { return name==m_trial || m_held.contains(name); });
+    if (m_given==0) { m_held.clear(); m_given=-1; }         // it wasn't the photos
+    else if (trial) {
+        m_leftOut.insert(m_trial);
+        if (m_held.removeAll(m_trial)>0) --m_given;
+        if (m_held.isEmpty()) m_given=-1;
+    } else { m_held=drawn; m_given=drawn.isEmpty() ? -1 : 0; }
+    m_trial.clear();
     tellChanged();
 }
-// Goes on with the tries of this incident. Only its end and the user start them again from the first.
-inline void GraphicsCard::again() {
-    if (!m_incident) start();
-    if (open(m_message) || m_wait.isActive() || lostInView().empty()) return;
-    if (m_tries==0) attempt();
-    else if (m_tries<kTries) m_wait.start(firstWait()<<(m_tries-1));
-    else sayItStaysAway();
+// What comes next. Asked whenever a window was lost, is back, was shown, hidden or closed; asking too often does no harm.
+inline void GraphicsCard::goOn() {
+    if (m_stopped) { m_hold.stop(); say(); return; }
+    if (lostInView().empty()) {
+        m_wait.stop(); m_said.clear();
+        if (m_message) m_message->dismiss();
+    } else if (m_wait.isActive() || m_tries<kTries) {
+        m_hold.stop();
+        if (m_wait.isActive()) return;
+        if (m_tries==0) attempt(); else m_wait.start(firstWait()<<(m_tries-1));
+        return;
+    } else say();                                           // the other windows go on without the one that has no device
+    if (m_incident && !m_hold.isActive()) m_hold.start(holds());
 }
 inline void GraphicsCard::attempt() {
     ++m_tries;
@@ -254,74 +311,105 @@ inline void GraphicsCard::attempt() {
     m_wait.start(firstWait()<<(m_tries-1));
 }
 inline void GraphicsCard::waited() {
-    if (lostInView().empty()) settle();                     // hidden or closed meanwhile, or a new window took the place of the lost one
-    else if (m_tries<kTries) attempt();
-    else sayItStaysAway();
+    if (m_stopped) retry();
+    else if (m_tries<kTries && !lostInView().empty()) attempt();
+    else goOn();
+}
+// The user wants to go on. After too many losses that begins after the pause, and without any photo.
+inline void GraphicsCard::retry() {
+    if (m_stopped && pause()>0) { m_wait.start(200); say(); return; } // often enough for the seconds in the message
+    m_tries=0; m_said.clear();
+    if (m_message) m_message->dismiss();
+    if (std::exchange(m_stopped,false)) {
+        m_held=shown(false); m_given=0; m_trial.clear(); tellChanged();
+        for (auto* window : m_windows) window->drawAgain();
+    }
+    goOn();
 }
 inline void GraphicsCard::back(GraphicsWatch& window) {
     if (std::exchange(window.m_lost,false) || window.m_seen<0) window.m_seen=m_serial;
     window.m_mayTry=window.m_hopeless=false;
     s_worked=true;
     if (window.m_failure) window.m_failure->dismiss();
-    if (!lostInView().empty()) return;
-    if (m_message) m_message->dismiss();
-    if (m_incident) settle();
+    m_hold.stop(); goOn();
 }
-inline void GraphicsCard::resume() { if (m_incident && !m_hold.isActive() && lostInView().empty()) settle(); }
 // A loss is noticed when something is drawn. So the card is believed after one more frame in every window that is seen.
 inline void GraphicsCard::askForFrames() {
-    if (!lostInView().empty()) return;
     bool asked=false;
-    for (auto* window : m_windows) if (window->m_alive && window->m_window->isExposed()) { asked=true; window->m_asked=true; window->m_window->update(); }
-    if (asked) m_hold.start(holds());                       // asks again when none comes; without a window resume() goes on
+    for (auto* window : m_windows) if (window->works()) { asked=true; window->m_asked=true; window->m_window->update(); }
+    if (asked) m_hold.start(holds());                       // asks again when none comes; without a window goOn() does
 }
-inline void GraphicsCard::shown(GraphicsWatch& window) {
-    if (!m_incident || window.m_lost || !lostInView().empty()) return;
-    for (auto* other : m_windows) if (other->m_asked && other->m_alive && other->m_window->isExposed()) return;
+inline void GraphicsCard::frameShown(GraphicsWatch& window) {
+    if (!m_hold.isActive() || window.m_lost) return;
+    for (auto* other : m_windows) if (other->m_asked && other->works()) return;
     m_hold.stop(); held();
 }
 inline void GraphicsCard::held() {
-    m_tries=0;
-    m_cleared.unite(m_drawn);
-    if (!m_trial.isEmpty()) m_suspects.remove(std::exchange(m_trial,{}));
-    m_drawn.clear();
-    if (!m_suspects.isEmpty()) m_trial=*m_suspects.cbegin(); else { m_incident=m_innocent=false; m_cleared.clear(); }
+    for (auto* window : m_windows) if (window->works()) window->m_seen=m_serial; // its device outlived the loss of another window
+    if (lostInView().empty()) m_tries=0;
+    const auto wanted=shown(false);
+    while (m_given>=0 && m_given<m_held.size() && !wanted.contains(m_held[m_given])) m_held.removeAt(m_given); // nobody waits for it now
+    if (m_given>=0 && m_given<m_held.size()) {
+        m_trial=m_held[m_given++];
+        tellChanged(); m_hold.start(holds());
+        return;
+    }
+    m_held.clear(); m_given=-1; m_incident=false; m_ended=now();
     tellChanged();
-    if (m_incident) settle();
 }
 inline void GraphicsCard::failed(GraphicsWatch& window,const QString& reason) {
     qWarning("Glancelot: a window can't be drawn: %s",qPrintable(reason));
-    const auto title=QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding");
-    if (neverWorked()) {
-        tell(window.m_failure,&window,{title,QCoreApplication::translate("GraphicsWatch","Glancelot can't show anything without it. Restart the computer, or install the newest driver of the graphics card, and then open Glancelot again."),
-            QCoreApplication::translate("GraphicsWatch","Close Glancelot")},[] { QCoreApplication::exit(1); },true);
-        return;
-    }
     const auto type=window.m_window->type();
-    if (type==Qt::ToolTip || type==Qt::Popup) return;       // gone in a moment; the next one is a new window
-    if (window.m_window->metaObject()->indexOfMethod("graphicsAnew()")>=0) {
-        window.m_lost=window.m_hopeless=true; m_hold.stop(); again();
-        return;
-    }
+    if (!neverWorked() && (type==Qt::ToolTip || type==Qt::Popup)) return; // gone in a moment; the next one is a new window
+    window.m_hopeless=true;
+    if (neverWorked() || window.m_window->metaObject()->indexOfMethod("graphicsAnew()")<0) { cannotShow(window); return; }
+    window.m_lost=m_incident=true; goOn();
+}
+inline void GraphicsCard::cannotShow(GraphicsWatch& window) {
+    const auto title=QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding");
+    if (neverWorked()) tell(window.m_failure,&window,{title,QCoreApplication::translate("GraphicsWatch","Glancelot can't show anything without it. Restart the computer, or install the newest driver of the graphics card, and then open Glancelot again."),
+        QCoreApplication::translate("GraphicsWatch","Close Glancelot")},[] { QCoreApplication::exit(1); },true);
     // Panels and the presentation are new windows each time they open.
-    tell(window.m_failure,&window,{title,QCoreApplication::translate("GraphicsWatch","This window can't be shown. Close it, and open it again when the graphics card works."),
+    else tell(window.m_failure,&window,{title,QCoreApplication::translate("GraphicsWatch","This window can't be shown. Close it, and open it again when the graphics card works."),
         QCoreApplication::translate("GraphicsWatch","Close the window")},[closing=QPointer<QQuickWindow>(window.m_window)] { if (closing) closing->close(); });
 }
 inline void GraphicsCard::forget(GraphicsWatch* window) {
     std::erase(m_windows,window);
-    if (std::exchange(m_teller,m_teller==window ? nullptr : m_teller)!=window || !m_message) return;
-    delete m_message;                                       // it stood over this window; another one that is lost says it again
-    if (!lostInView().empty()) sayItStaysAway(); else if (m_incident) settle();
+    if (std::exchange(m_teller,m_teller==window ? nullptr : m_teller)==window) {
+        delete m_message; m_said.clear();                   // it stood over this window; another one says it again
+    }
+    goOn();
 }
-inline void GraphicsCard::insist() { if (!m_wait.isActive() && !lostInView().empty()) again(); } // the message was closed
-inline void GraphicsCard::sayItStaysAway() {
-    qWarning("Glancelot: the graphics card did not come back after %d tries",kTries);
+// A key or a click in a window that can't show what it does: whoever closed the message is told again.
+inline void GraphicsCard::insist(GraphicsWatch& window) {
+    if (!m_stopped && window.m_hopeless && !window.m_lost) { cannotShow(window); return; }
+    if (open(m_message)) { m_message->requestActivate(); return; }
+    m_said.clear(); goOn();
+}
+inline void GraphicsCard::say() {
     const auto waiting=lostInView();
-    if (waiting.empty()) return;
-    m_teller=waiting.front();
-    tell(m_message,m_teller,{QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding"),
+    auto* over=waiting.empty() ? nullptr : waiting.front();
+    bool others=false;
+    for (auto* window : m_windows) {
+        if (!over && window->m_window->isExposed()) over=window;
+        others=others || (!m_stopped && window->works());
+    }
+    if (!over) return;                                      // the next window that is shown brings it
+    GraphicsMessage::Words words{QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding"),
         QCoreApplication::translate("GraphicsWatch","Glancelot can't show anything until it works again. Your photos are safe. If trying again doesn't help, restart the computer."),
-        QCoreApplication::translate("GraphicsWatch","Try again")},[] { auto& self=card(); self.m_tries=0; if (!self.lostInView().empty()) self.attempt(); });
+        QCoreApplication::translate("GraphicsWatch","Try again")};
+    std::function<void()> act=[] { auto& self=card(); self.m_said.clear(); self.retry(); };
+    QString says=words.text;
+    if (m_stopped && m_wait.isActive()) {
+        says=QCoreApplication::translate("GraphicsWatch","Glancelot tries again in %1 s. A graphics card that keeps failing gets a pause first.");
+        words.text=says.arg((pause()+999)/1000);
+        words.action=QCoreApplication::translate("GraphicsWatch","Close Glancelot"); act=[] { QCoreApplication::quit(); };
+    } else if (others) says=words.text=QCoreApplication::translate("GraphicsWatch","“%1” can't be shown until it works again. The other windows go on working.").arg(over->m_window->title());
+    if (says==m_said) { if (open(m_message)) m_message->reword(words.text); return; }
+    qWarning("Glancelot: the graphics card isn't responding (loss %d, %d tries)",m_serial,m_tries);
+    m_said=says; m_teller=over;
+    if (m_message) m_message->dismiss();
+    tell(m_message,over,std::move(words),std::move(act));
 }
 inline void GraphicsCard::tell(QPointer<GraphicsMessage>& message,GraphicsWatch* over,GraphicsMessage::Words words,std::function<void()> act,bool always) {
     if (open(message)) return;
