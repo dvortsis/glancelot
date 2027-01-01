@@ -42,13 +42,12 @@ Two places conflicted, and both sides stay in each:
 
 Compared afterwards: in `ui/`, the difference to `03fc03ad` is exactly what `main` changed there. In `src/`, `app/` and `tests/` it is that, plus what the handoffs of PR 126, 125 and 128 list by hand. The Help sheet keeps 40 lines, because "About Glancelot" isn't in it.
 
-## Where this stands on December 31, 2026
+## Where this stands on January 1, 2027
 
-- **The stack was built and run on Linux at `cfeda6a6`,** before batch 18 was merged in: all 39 programs of the run passed, with the three rows that had failed at `b60f529f`. See "Test output".
-- **With batch 18 and the new "Show in folder" it hasn't run yet.** The run is queued.
-- **Never built or run on Windows.**
-- The changes under "Fail-before evidence" and the pictures are ready as patches for this head, and queued.
-- **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) the lead's merge. This lands last, after PR 126, 125 and 128, because it switches recording on.
+- **Linux, with batch 18 and the new "Show in folder", at `4f3c94fc`: all 17 programs of a targeted run passed.** At `cfeda6a6`, before batch 18, all 39 of a longer one did.
+- **Windows, for the first time, at `cfeda6a6`: 42 of 43 programs passed.** `recovery_process` failed: the run had no real screen. It is to run again on the machine's desktop. Batch 18 and "Show in folder" haven't been on Windows with this branch.
+- The changes under "Fail-before evidence" and the pictures are queued at `4f3c94fc`. On Windows, the changes for PR 126 are still to run.
+- **Next steps, in this order:** (1) `recovery_process` on the desktop of the Windows machine; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the full gate; (5) the lead's merge. This lands last, after PR 126, 125 and 128, because it switches recording on.
 
 ## After the first run with `main`
 
@@ -355,7 +354,43 @@ Granted for this step by the lead, and confirmed after the first review:
 
 ## Test output
 
-**This head: none yet.** The last run was at `cfeda6a6`, before the merge of batch 18. All 39 programs passed:
+**Linux at `4f3c94fc`,** the last commit with code: batch 18 is merged in, and "Show in folder" is the new one. All 17 programs passed, without a compiler warning:
+
+```text
+recovery_process 26.29 s, dialog_frame_ui 30.91 s, lasting_notice_ui 51.84 s, translation_coverage_ui 21.08 s, literal_text_ui 7.58 s,
+restart_report 35.52 s, command_routing 7.11 s, recovery_startup 0.25 s, handed_paths 0.02 s, platform_integration 0.74 s,
+restart_report_ui 9.58 s, diagnostics_folder_ui 14.38 s, operation_journal_ui 34.40 s, open_in_file_manager_ui 1.33 s,
+animation_visibility_ui 5.56 s, step_without_listing 68.62 s
+100% tests passed, 0 tests failed out of 16
+input_ui 71.44 s
+100% tests passed, 0 tests failed out of 1    (the test that measures time, alone)
+```
+
+**Windows at `cfeda6a6`,** before batch 18, the first run there. 42 of 43 programs passed:
+
+```text
+recovery_startup 1.49 s, recovery_process failed after 8.94 s
+50% tests passed, 1 tests failed out of 2
+file_operations 0.90 s, file_operation_service 2.07 s, mutation 0.86 s, copy_move 3.00 s, copy_safety 1.41 s, operation_journal 46.85 s,
+operation_journal_service 82.34 s, restart_report 63.29 s, asset_group 19.48 s, distinct_names 5.48 s, handed_paths 2.33 s,
+long_paths 35.30 s, long_paths_journal 12.39 s, path_writes 1.03 s, meta_roles 31.33 s
+100% tests passed, 0 tests failed out of 15
+folder_grid 364.06 s, input_ui 135.55 s, shortcuts_help 5.82 s, operation_journal_ui 60.24 s, restart_report_ui 13.16 s,
+translation_coverage_ui 35.47 s, command_routing 17.78 s, command_handlers_ui 93.06 s, lasting_notice_ui 56.07 s, asset_group_ui 246.55 s,
+b1_followup_ui 66.79 s, b1_followup_targets_ui 110.98 s, b1_followup_opened_ui 206.58 s, b1_followup_opened_grid_1_ui 89.46 s,
+b1_followup_opened_grid_2_ui 90.64 s, b1_followup_opened_preview_1_ui 90.62 s, b1_followup_opened_preview_2_ui 90.79 s, export_ui 67.70 s,
+stack_confirm_ui 220.87 s, long_paths_ui 10.35 s, literal_text_ui 17.85 s, failed_open_ui 222.42 s, command_list_ui 71.87 s,
+rating_badge_ui 29.82 s, dialog_frame_ui 39.73 s, about_page_ui 33.16 s
+100% tests passed, 0 tests failed out of 26
+```
+
+| Program | Cause | To do differently |
+| --- | --- | --- |
+| `recovery_process` | The app started and ended by itself, but its window never came on a screen: "No actual software device evidence", with no frame drawn and "WinDisc" as the only screen. The run was started over SSH, where there is no desktop. Found by the lead; a run on the desktop has to confirm it | Start a test that needs a window on a screen from the machine's desktop session |
+
+Skipped on Windows, besides what a program leaves to another one: the real Recycle Bin, a move over an existing file on another volume, three rows that need the right to make links, the pictures for reviews, one measuring run, and what Windows does in another way or has no call for.
+
+**Linux at `cfeda6a6`,** before the merge of batch 18. All 39 programs passed:
 
 ```text
 command_list_ui 40.41 s, b1_followup_targets_ui 41.11 s, b1_followup_opened_ui 85.91 s, operation_journal_service 53.23 s,
@@ -453,8 +488,8 @@ Red runs on the way, and why:
 - **Note 2** of the review of the results has no test.
 - **A button in the frame of a pane's own window** counts as that pane, also if the window gets its focused item late. In Qt 6.8.3 that order doesn't occur, so no test reaches this line in `ui/Main.qml`.
 
-- **On Windows only:** the row "a path in it is too long" of `moveToTrashChecksWhatDeleteChecks` in `restart_report`. Linux skips it, and Windows skips "its folder is reached through a link". The real trash isn't part of any test.
-- **On Windows, when its machine is ready:** the programs above, and `long_paths`, `long_paths_ui` and `long_paths_journal` from `main`. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
+- **The real trash** was not part of any run. `moveToTrashChecksWhatDeleteChecks` skips "a path in it is too long" on Linux and "its folder is reached through a link" on Windows, and each passed on the other system.
+- **On Windows:** batch 18 and "Show in folder" together with this branch; `recovery_process` on a desktop, which shows whether the app starts with recording switched on; and the changes for PR 126 that only Windows can show. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
 - **Speed on a normal PC:** the first check under 2 seconds for one move of 20,000 files and for 500 unclear operations, and how smoothly 10,000 rows scroll on a screen. On the Linux test machine, off screen, the window opens with 10,000 rows in 0.19 s, and 30 rows down with the arrow key take 0.3 s.
 - **The catalog was written by hand** in the style of the others. `lupdate` should find nothing new in the contexts "RestartReport", "Main" and "Journal".
 - **The design review needs new pictures.** A patch takes them: the notice, the window while it checks, with nothing kept, an unusable folder, a full journal, a damaged record and the lines for what isn't listed, and the questions before Discard, each dark, light, in high contrast, and with longer texts and large targets, at 1280 x 800 and at 540 x 360 with 200 % text; and the pictures that the review of PR 128 asks for. Longer texts stand in for en_XA. The third round adds the notice alone, with the information and with the folder tree, in the Both view, and the two new questions. The notice above a running transfer is in the pictures for PR 126. Those from the Linux run at `211414ac` are all looked at: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, each also with the next row open, and the question before Discard with one copy and with four.
