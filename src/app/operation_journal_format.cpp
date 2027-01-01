@@ -377,6 +377,10 @@ bool Log::open(const QString& path, qint64 goodBytes) {
 }
 Status Log::append(const QByteArray& lines, bool sync) {
     if (broken_) return {Code::Unwritable, QStringLiteral("the operation's record can't be written any more")};
+    if (!file_.isOpen() && (!file_.open(QIODevice::ReadWrite | QIODevice::ExistingOnly | QIODevice::Unbuffered) || file_.size() != size_)) {
+        broken_ = true;
+        return {Code::Unwritable, QStringLiteral("the operation's record can't be opened again")};
+    }
     const bool fail = hook(Point::Append, file_.fileName());
     const qint64 wanted = fail ? lines.size() / 2 : lines.size();
     if (!file_.seek(size_) || file_.write(lines.constData(), wanted) != wanted || fail) {

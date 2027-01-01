@@ -504,6 +504,8 @@ struct Operation::Private {
     QHash<quint32, ItemIntent> holding; // undecided items that may leave a file at a held name
     qint64 preimages{}, granted{};      // bytes of preimages, and how many the journal's size limit already counts for them
     Status reserve(qint64 bytes);
+    void ended() { log.close(); core->entry(id); }  // closed first: Windows can change a file's time then. Read now, without the lock of
+                                                    // the journal, so that the next measurement knows the record
     std::optional<BackupState> leftBehind(ItemOutcome& outcome) const;
 };
 
@@ -890,7 +892,9 @@ Status Operation::recordOutcomes(const std::vector<ItemOutcome>& outcomes) {
     std::sort(seen.begin(), seen.end());
     if (std::adjacent_find(seen.begin(), seen.end()) != seen.end()) return conflict("an item has two outcomes");
     if (seen.empty()) return okStatus();
-    if (const Status status = d->log.append(lines); status.code != Code::Ok) return status;
+    const Status status = d->log.append(lines);
+    if (terminal(d->state)) d->ended();         // a late one
+    if (status.code != Code::Ok) return status;
     for (std::size_t i = 0; i < outcomes.size(); ++i) {
         const quint32 index = outcomes[i].index;
         auto& progress = d->items[index];
@@ -907,8 +911,7 @@ Status Operation::setState(State state) {
     if (const Status status = d->log.append(stateLine(state, false, now())); status.code != Code::Ok) return status;
     d->state = state;
     if (!terminal(state)) return okStatus();
-    d->log.close();                 // first: Windows can change a file's time when it is closed
-    d->core->entry(d->id);          // read now, without the lock, so that the next measurement knows it
+    d->ended();
     // Keep the history bounded; if another window has the journal, the next begin() does it. A sidecar write has had its place since begin().
     if (d->header.kind != Kind::SidecarWrite) d->core->withRoom(0, 200, [](qint64) { return okStatus(); });
     return okStatus();

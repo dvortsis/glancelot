@@ -476,6 +476,7 @@ private slots:
     // JOURNAL-SPEED: a journal with many records
     void aSidecarWriteMeasuresOnce_data();
     void aSidecarWriteMeasuresOnce();
+    void aLateOutcomeIsRecorded();
     void theListingAgreesWithTheIndex();
     void theCheckListsTheFolderOnce();
     void aChangeAfterTheListingIsNoticed_data();
@@ -3837,6 +3838,33 @@ void OperationJournalTests::aSidecarWriteMeasuresOnce() {
     QCOMPARE(ratingsIn(*journal), full ? before : before + 1);
     QCOMPARE(lists(*journal, oldest), !full);
     QCOMPARE(entriesIn(rig.journalDir()).filter("pre-").size(), full ? before : before + 1);
+}
+
+// A worker that was given up can still say what it did. That doesn't cost the next write a measurement.
+void OperationJournalTests::aLateOutcomeIsRecorded() {
+    Rig rig;
+    const auto journal = rig.open();
+    const Rating r = rating(*journal, rig.media(), "a", false);
+    QVERIFY(r.operation);
+    QCOMPARE(r.operation->setState(State::Cancelled).code, Code::Ok);
+    const ItemOutcome late{0, Outcome::Done, {}, {}, {}, std::uint32_t(UndoCapability::RestorePreimage), {}};
+    detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
+    QCOMPARE(r.operation->recordOutcomes({late}).code, Code::Unwritable);
+    detail::setHookForTesting({});
+    QCOMPARE(r.operation->recordOutcomes({late}).code, Code::Ok);
+    QCOMPARE(r.operation->recordOutcomes({late}).code, Code::Conflict);
+    const auto other = rig.open();
+    for (const auto* window : {journal.get(), other.get()}) {
+        const auto all = window->list();
+        QCOMPARE(all.size(), 1u);
+        QCOMPARE(all[0].state, State::Cancelled);
+        QVERIFY(all[0].done == 1 && all[0].unknown == 0 && !all[0].damaged);
+    }
+    int listed = 0;
+    detail::setHookForTesting([&](Point p, const QString&) { listed += p == Point::List; return false; });
+    QVERIFY(beginOne(*journal, Kind::SidecarWrite));
+    detail::setHookForTesting({});
+    QCOMPARE(listed, 1);
 }
 
 namespace {
