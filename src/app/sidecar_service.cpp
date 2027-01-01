@@ -1,5 +1,6 @@
 #include "sidecar_service.hpp"
 #include "../core/link_policy.hpp"
+#include "../core/read_target.hpp"
 #include "../worker/sidecar_protocol.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
@@ -656,7 +657,7 @@ private:
         };
         // The snapshot comes before the content, so a change in between is noticed when the item is sealed.
         std::error_code error;
-        const auto before = snapshotTarget(assets::detail::nativePath(target.path), error);
+        const auto before = detail::readTarget(assets::detail::nativePath(target.path), error);
         if (error || (!before && copy_safety::presenceOf(target.path) != copy_safety::Presence::Gone)) return none(Code::Unreadable);
         if (bool(before) != target.exists) return none(Code::Changed, target.exists ? QStringLiteral("gone") : QStringLiteral("appeared"));
         QByteArray document;
@@ -836,14 +837,14 @@ private:
         const bool held = exists && copy_safety::presenceOf(intent.backupPath) != copy_safety::Presence::Gone;
         Code code = Code::Written;
         if (held) {
-            const auto file = snapshotTarget(assets::detail::nativePath(intent.backupPath), error);
+            const auto file = detail::readTarget(assets::detail::nativePath(intent.backupPath), error);
             const auto content = contentOf(intent.backupPath);
             if (content ? hashOf(*content) != item.readHash : file && qint64(file->bytes) != intent.source.bytes) code = Code::WrittenOverEdit;
             else if (!content) code = Code::WrittenNotChecked;
         }
         targets_[item.target].said = item.said;
         settle(item.target, code, held ? intent.backupPath : QString());
-        const auto now = snapshotTarget(assets::detail::nativePath(intent.target), error);
+        const auto now = detail::readTarget(assets::detail::nativePath(intent.target), error);
         journal::ItemOutcome outcome;
         outcome.index = intent.index;
         outcome.outcome = journal::Outcome::Done;

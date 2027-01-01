@@ -3,6 +3,7 @@
 // The services see only the two small interfaces below, so a target that compiles a service doesn't need the journal's sources.
 // Nothing is recorded until a journal is installed; tests that don't install one never write to a journal.
 #include "glancelot/operation_journal.hpp"
+#include "../core/read_target.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
 #include <QCoreApplication>
@@ -124,7 +125,7 @@ inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
 // Whether `file` is still what a snapshot says, by its kind, identity, size and time. Reads no content.
 inline bool isStill(const journal::TargetSnapshot& file) {
     std::error_code error;
-    const auto now = snapshotTarget(assets::detail::nativePath(file.path), error);
+    const auto now = glancelot::detail::readTarget(assets::detail::nativePath(file.path), error); // also at a very long path
     return now && now->kind == file.kind && now->link == file.link && now->identity == file.identity && qint64(now->bytes) == file.bytes && now->modified == file.modified;
 }
 
