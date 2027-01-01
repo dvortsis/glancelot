@@ -48,7 +48,7 @@ Outcome look(const QString& directory) {
 }
 
 DiagnosticsFolder::DiagnosticsFolder(QObject* parent)
-    : QObject(parent), directory(glancelot::diagnostics::folder()), opener(glancelot::PlatformIntegration::revealInFileManager) {}
+    : QObject(parent), directory(glancelot::diagnostics::folder()), opener(glancelot::PlatformIntegration::revealInFileManagerAndWait) {}
 
 void DiagnosticsFolder::open() {
     if (running) return;
