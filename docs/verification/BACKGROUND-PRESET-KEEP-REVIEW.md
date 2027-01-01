@@ -1,6 +1,6 @@
 # BACKGROUND-PRESET-KEEP review: PR 150
 
-**Verdict: APPROVED.** Nothing blocks. Four notes; the first is worth doing.
+**Verdict: APPROVED** at `a6e158a4e0fe560ac50f90c1dd695ac7f185da72` (second round, at the end), and before that at `cb46cf94`. Nothing blocks. The first round has four notes, the second one more.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet.
 - **Reviewed:** `git diff f4e12ffd cb46cf94c4b9b1718615743aabadd1c2d3d7bba7` on `claude/background-preset-keep`.
@@ -36,3 +36,24 @@
 - Compiling, and every test result. I found no compile error by reading.
 - The fail-before evidence and the test output, which the handoff still has to get.
 - The first frame on a real screen.
+
+## Second round
+
+**Verdict: APPROVED.** Reviewed `git diff cb46cf94c4b9b1718615743aabadd1c2d3d7bba7 a6e158a4e0fe560ac50f90c1dd695ac7f185da72`, by reading. A choice now counts as unsaved until a write succeeds, and closing writes an unsaved one.
+
+| Question | Result |
+| --- | --- |
+| When is a choice "saved"? | Only after a write that succeeded, and only if it is still the current choice. One picked meanwhile stays unsaved. A reset or an import clears the mark, so nothing old comes back in that window |
+| Lifetime | The completion now uses the object. That is safe: a queued write calls it only while its owner lives, and the final write calls it directly in the destructor |
+| Time that closing takes | Nothing extra when the last write succeeded. With an unsaved choice, one waiting write: up to 4 s while another window holds the file, as before for a choice that was just made |
+| Read-only folder | About 0.4 s if the lock file can't be opened, and about 1 s if only the replacement fails. Then closing goes on. The window is gone by then |
+| File from a newer version, or damaged without a good copy | Refused at once, and again on closing. It is never overwritten |
+| The new test | It fails on `cb46cf94`, where closing wrote only while the timer ran. A folder in the lock file's place can't be opened as a file on Windows or Linux, so the write fails at once and isn't taken for "busy". The handler is put back, and the wait has a condition |
+| First-round notes | 1 is done. 2 is now described correctly. Of 3, the loop has a limit, and the `background` line stays for a good reason: PR 141 adds a line right below it. 4 stays as it was |
+
+### Note, not blocking
+
+5. **An old unsaved choice can replace a newer one of another window** (`src/app/canvas_backdrop.hpp`, the destructor). Window A picks black and the write fails. Later window B picks white, which is saved. Then A closes and writes black, although white was picked last. The same happens after a reset in B. Before this change A's choice was lost and B's stayed. It takes a failed write and a second window, and costs one key press, so it doesn't block. But the handoff says that the last one picked wins.
+   Suggestion: when a write fails, remember what the file holds as `backdrop` at that moment. On closing, write only if the file still holds that, checked inside the edit, under the lock. A choice that closing finds still waiting for its timer is written in any case. If it stays as it is, say so in the handoff.
+
+Still not verified: compiling and all test results.
