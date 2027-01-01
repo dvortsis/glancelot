@@ -90,7 +90,10 @@ UiDialog {
                 { id: "label-yellow" },
                 { id: "label-green" },
                 { id: "label-blue" },
-                { id: "next-unreviewed" }
+                { id: "next-unreviewed" },
+                { id: "toggle-tag" },
+                { id: "filter-marks" },
+                { id: "clear-tags" }
             ]
         },
         {

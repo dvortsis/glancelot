@@ -1753,6 +1753,14 @@
         <source>There are only hidden photos in this folder. You can show them in Settings, under Browsing.</source>
         <translation>[Théré àré õñlý hîddéñ phõtõs îñ thîs fõldér. Ýõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
     </message>
+    <message>
+        <source>Tag these photos, or remove the tag</source>
+        <translation>[Tàg thésé phõtõs, õr rémõvé thé tàg]</translation>
+    </message>
+    <message>
+        <source>Tag this photo, or remove the tag</source>
+        <translation>[Tàg thîs phõtõ, õr rémõvé thé tàg]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -2539,6 +2547,38 @@
     <message>
         <source>Saved marks contradict each other</source>
         <translation>[Sàvéd màrks çõñtràdîçt éàçh õthér]</translation>
+    </message>
+    <message>
+        <source>Marks</source>
+        <translation>[Màrks]</translation>
+    </message>
+    <message>
+        <source>Show only photos with a mark, or without one</source>
+        <translation>[Shõw õñlý phõtõs wîth à màrk, õr wîthõût õñé]</translation>
+    </message>
+    <message>
+        <source>Marks: %1</source>
+        <translation>[Màrks: %1]</translation>
+    </message>
+    <message>
+        <source>1 photo isn&apos;t shown, because its marks can&apos;t be read or contradict each other.</source>
+        <translation>[1 phõtõ îsñ&apos;t shõwñ, béçàûsé îts màrks çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
+    </message>
+    <message>
+        <source>%1 photos aren&apos;t shown, because their marks can&apos;t be read or contradict each other.</source>
+        <translation>[%1 phõtõs àréñ&apos;t shõwñ, béçàûsé théîr màrks çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
+    </message>
+    <message>
+        <source>No photos match “%1” and “%2”</source>
+        <translation>[Ñõ phõtõs màtçh “%1” àñd “%2”]</translation>
+    </message>
+    <message>
+        <source>Reading the marks…</source>
+        <translation>[Réàdîñg thé màrks…]</translation>
+    </message>
+    <message>
+        <source>Photos show here as soon as it is known that they match.</source>
+        <translation>[Phõtõs shõw héré às sõõñ às ît îs kñõwñ thàt théý màtçh.]</translation>
     </message>
 </context>
 <context>
@@ -3915,6 +3955,14 @@
     <message>
         <source>Shift does nothing with a key of the number pad. Press the key alone.</source>
         <translation>[Shîft dõés ñõthîñg wîth à kéý õf thé ñûmbér pàd. Préss thé kéý àlõñé.]</translation>
+    </message>
+    <message>
+        <source>No other photo here matches the filter.</source>
+        <translation>[Ñõ õthér phõtõ héré màtçhés thé fîltér.]</translation>
+    </message>
+    <message>
+        <source>The marks of this folder are still being read. Try again in a moment.</source>
+        <translation>[Thé màrks õf thîs fõldér àré stîll béîñg réàd. Trý àgàîñ îñ à mõméñt.]</translation>
     </message>
 </context>
 <context>
@@ -5476,6 +5524,30 @@
         <source>The saved marks of this photo contradict each other. Set its stars, flag and label again to settle that.</source>
         <translation>[Thé sàvéd màrks õf thîs phõtõ çõñtràdîçt éàçh õthér. Sét îts stàrs, flàg àñd làbél àgàîñ tõ séttlé thàt.]</translation>
     </message>
+    <message>
+        <source>No photo is tagged.</source>
+        <translation>[Ñõ phõtõ îs tàggéd.]</translation>
+    </message>
+    <message>
+        <source>The tag of 1 photo is removed.</source>
+        <translation>[Thé tàg õf 1 phõtõ îs rémõvéd.]</translation>
+    </message>
+    <message>
+        <source>The tags of %1 photos are removed.</source>
+        <translation>[Thé tàgs õf %1 phõtõs àré rémõvéd.]</translation>
+    </message>
+    <message>
+        <source>Next and Previous show only: %1</source>
+        <translation>[Ñéxt àñd Prévîõûs shõw õñlý: %1]</translation>
+    </message>
+    <message>
+        <source>Remove the tag</source>
+        <translation>[Rémõvé thé tàg]</translation>
+    </message>
+    <message>
+        <source>Tag for this session. Nothing is written to a file</source>
+        <translation>[Tàg fõr thîs séssîõñ. Ñõthîñg îs wrîttéñ tõ à fîlé]</translation>
+    </message>
 </context>
 <context>
     <name>Culling</name>
@@ -5729,6 +5801,30 @@
     <message>
         <source>Your marks for %1 and %2 other photos are saved without stars, because Glancelot can&apos;t read the stars in all of their files. If they had stars, set them again.</source>
         <translation>[Ýõûr màrks fõr %1 àñd %2 õthér phõtõs àré sàvéd wîthõût stàrs, béçàûsé Glàñçélõt çàñ&apos;t réàd thé stàrs îñ àll õf théîr fîlés. Îf théý hàd stàrs, sét thém àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Tagged</source>
+        <translation>[Tàggéd]</translation>
+    </message>
+    <message>
+        <source>Tag removed</source>
+        <translation>[Tàg rémõvéd]</translation>
+    </message>
+    <message>
+        <source>Unreviewed</source>
+        <translation>[Ûñrévîéwéd]</translation>
+    </message>
+    <message>
+        <source>5 stars</source>
+        <translation>[5 stàrs]</translation>
+    </message>
+    <message>
+        <source>1 star or more</source>
+        <translation>[1 stàr õr mõré]</translation>
+    </message>
+    <message>
+        <source>%1 stars or more</source>
+        <translation>[%1 stàrs õr mõré]</translation>
     </message>
 </context>
 <context>
@@ -6822,6 +6918,13 @@
     <message>
         <source>, selected to compare</source>
         <translation>[, séléçtéd tõ çõmpàré]</translation>
+    </message>
+</context>
+<context>
+    <name>MarkFilterMenu</name>
+    <message>
+        <source>All photos and files</source>
+        <translation>[Àll phõtõs àñd fîlés]</translation>
     </message>
 </context>
 </TS>

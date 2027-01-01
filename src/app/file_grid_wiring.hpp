@@ -1,6 +1,7 @@
 #pragma once
 // Private app helper (not a public contract): the single place that wires the mixed file grid to the controller
 // and the filmstrip. app/main.cpp and the grid UI test harness both call it, so tests exercise the shipped wiring.
+#include "culling_controller.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filmstrip_model.hpp"
 #include "glancelot/thumbnail_service.hpp"
@@ -36,6 +37,11 @@ inline void followViewer(ViewerController& viewer, DirectoryEntryModel& grid) {
             viewer.setFilter(grid.filterPattern(), grid.isFilterPersistent());
         }
     });
+    if (auto* culling = qobject_cast<glancelot::CullingController*>(viewer.culling())) // C2B
+        QObject::connect(culling, &glancelot::CullingController::passChanged, &grid, [culling, &grid] {
+            const auto pass = culling->pass();
+            grid.setPhotoPass(pass ? pass->keys : nullptr);
+        });
 }
 // ThumbnailService accepts exactly one content epoch, which the filmstrip drives (folder changes and on-disk
 // invalidation). The grid's thumbnail URLs must carry the same epoch or every grid request is rejected.

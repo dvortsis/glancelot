@@ -80,7 +80,8 @@ if(GLANCELOT_BUILD_VIEWER)
     ui/CompareFlow.qml ui/CompareView.qml # C3
     ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml ui/RatingBadge.qml # B1, RATING-BADGE
     ui/RestartReport.qml # B2-SLIM-B
-    ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml) # C2A
+    ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml # C2A
+    ui/MarkFilterMenu.qml) # C2B
   # Interface typefaces (SIL OFL 1.1, assets/fonts/geist/OFL.txt), registered at startup.
   set(ui_fonts assets/fonts/geist/Geist-Light.ttf assets/fonts/geist/Geist-Regular.ttf assets/fonts/geist/Geist-Medium.ttf assets/fonts/geist/Geist-SemiBold.ttf assets/fonts/geist/GeistMono-Regular.ttf)
   qt_add_resources(glancelot ui_fonts PREFIX "/" BASE assets FILES ${ui_fonts})
@@ -408,6 +409,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ShownFileIdentityTests.cmake) # SHOWN-FILE-IDENTITY
   include(cmake/ComparePanesTests.cmake) # C3
   include(cmake/GridHeaderTests.cmake) # GRID-HEADER-STATES
+  include(cmake/MarkFilterTests.cmake) # C2B
   include(cmake/FolderPanelTests.cmake) # FOLDER-PANEL-OVERLAY
   include(cmake/MenuTargetTests.cmake) # MENU-TARGET
   glancelot_attach_recovery_consumers()

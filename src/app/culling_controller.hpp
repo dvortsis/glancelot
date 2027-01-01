@@ -1,6 +1,7 @@
 #pragma once
 // C2A: rating and sorting photos (META-05). It says which photo a key marks, what the grid and the canvas show, which photo comes next
 // and how far the folder is. SidecarService does the writing; no file is touched on the GUI thread.
+#include "mark_filter.hpp"
 #include "sidecar_service.hpp"
 #include <QHash>
 #include <QObject>
@@ -35,6 +36,14 @@ class CullingController final : public QObject {
     Q_PROPERTY(int unsaved READ unsaved NOTIFY unsavedChanged)              // the photos of those marks
     // Nothing has been finished for a minute, not even a portion of a large selection: the drive is very slow, or gone.
     Q_PROPERTY(bool stalled READ stalled NOTIFY stalledChanged)
+    // C2B: which photos of the folder show: "" for all, "tagged", "picked", "rejected", "unmarked" (no stars, pick or rejection, which the
+    // texts call unreviewed), or "stars-1" to "stars-5" for at least so many. One at a time, so that "the rejected photos" are never others
+    // too. It ends with the folder, unless the name filter's pin keeps it (NAV-05).
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
+    Q_PROPERTY(bool filling READ filling NOTIFY passChanged)                 // marks of the folder are still being read, so more may come
+    // Photos that such a filter leaves out because nobody can say: their marks contradict each other, or can't be read.
+    Q_PROPERTY(int unclear READ unclear NOTIFY passChanged)
+    Q_PROPERTY(int tagged READ tagged NOTIFY marksChanged)                   // in all folders
 public:
     // What it needs to know of the viewer.
     struct Viewer {
@@ -53,6 +62,7 @@ public:
         // C3: the photos that are on screen together, the shown one among them, while photos are compared; else none. Their marks are known
         // and stay so, wherever the photos are.
         std::function<QStringList()> together{};
+        std::function<bool()> filterStays{};                              // C2B: the pin, which keeps a filter in the next folder
     };
     CullingController(SidecarService& service, Viewer viewer, QObject* parent = nullptr);
     ~CullingController() override;
@@ -62,20 +72,33 @@ public:
     bool advance() const; void setAdvance(bool on);
     bool progressKnown() const; bool counting() const; int reviewed() const; int total() const;
     bool saving() const; int unsaved() const; bool stalled() const;
+    QString filter() const; void setFilter(const QString& filter);
+    bool filling() const; int unclear() const; int tagged() const;
+    // What the filter shows now. Null without one.
+    MarkPassPtr pass() const;
+    // The filter's name for the user: "Rejected". Every place that names it takes this.
+    Q_INVOKABLE QString filterName(const QString& filter) const;
+    // A photo that is marked here stays in the grid, also when it doesn't match any more, until the person goes on: to another photo on the
+    // canvas, or with this to another item in the grid. Nothing moves before the next frame.
+    Q_INVOKABLE void wentOn(const QString& path);
+    // Tags go with what the app has moved or renamed, folders as well. With nothing in `to`, the files are gone, and so are their tags.
+    void filesMoved(const QStringList& from, const QStringList& to);
+    Q_INVOKABLE void clearTags();
 
-    // "conflicting" (bool): the saved marks contradict each other. Those that do don't show.
+    // "tagged" (bool). "conflicting" (bool): the saved marks contradict each other. Those that do don't show.
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
     // ""); and "rating" (-1 to 5) when it is known here. Without it, what the grid's rating role says still holds; with "onlyInside", no
     // sidecar or mark has a say in it, and a rating that the grid has read itself is as good and may be newer. "rejectionEnds": a mark is
     // waiting that ends a rejection, so a -1 that the grid has read counts no more. No file access.
     Q_INVOKABLE QVariantMap marksOf(const QString& path) const;
-    // The commands of the block "C2A" in the registry, except next-unreviewed.
+    // The commands of the block "C2A" in the registry, except next-unreviewed, and toggle-tag (C2B): a tag is a mark for as long as the app
+    // runs. It is in no file.
     Q_INVOKABLE bool isMark(const QString& command) const;
     // Whether the key press that is being handled mustn't run a shortcut: the same physical key was down already. When Ctrl or Shift goes
     // up before the key it was held with, Windows repeats that key alone, and Qt calls it a new press. Without this, Ctrl+1 could give a
     // star, and so could "!" after it held the view at 1:1, once the hold had ended in another way than by the release.
     Q_INVOKABLE bool isLeftover() const;
-    // Marks these photos. A label that all of them have is taken away. 0: nothing was marked. 1: they are marked. 2: they are, and keyboard
+    // Marks these photos. A label or a tag that all of them have is taken away. 0: nothing was marked. 1: they are marked. 2: they are, and keyboard
     // advance goes on from here: it is on, and the mark added something.
     Q_INVOKABLE int mark(const QString& command, const QStringList& photos);
     // Marks the photo on the canvas. With `mayAdvance` and keyboard advance on, the next photo opens, unless a step from this photo is
@@ -120,6 +143,8 @@ signals:
     void shownChanged();
     void advanceChanged();
     void progressChanged();
+    void filterChanged();
+    void passChanged();                 // at most a few times a second while the folder is read
     void savingChanged();               // when it ends: after notice() of a failure
     void unsavedChanged();
     void stalledChanged();

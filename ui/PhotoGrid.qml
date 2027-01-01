@@ -34,6 +34,7 @@ Rectangle {
     function clearFilter() { // its name and its kind, and the field that it was typed into
         filterInput.text = ""
         fileGrid.clearFilter()
+        viewer.culling.filter = "" // C2B
         filterExpanded = false
         focusGrid()
     }
@@ -103,10 +104,10 @@ Rectangle {
     readonly property string folderPath: fileGrid.directory
     readonly property string parentPath: parentOf(folderPath)
     readonly property string directoryError: viewer.directoryError
-    // "loading" | "inaccessible" | "nomatch" (the filter hides everything) | "empty" | "none" | "" (entries showing)
+    // "loading" | "inaccessible" | "marks" (none shows yet, and their marks are still being read) | "nomatch" (the filter hides everything) | "empty" | "none" | "" (entries showing)
     readonly property string stateName: !visible ? "" : folderPath.length === 0 ? "none"
         : (fileGrid.loading && fileGrid.count === 0) ? "loading" : !fileGrid.accessible ? "inaccessible"
-        : (fileGrid.count === 0 && !fileGrid.loading) ? (fileGrid.hasFilter ? "nomatch" : "empty") : ""
+        : (fileGrid.count === 0 && !fileGrid.loading) ? (!fileGrid.hasFilter ? "empty" : viewer.culling.filling ? "marks" : "nomatch") : ""
     signal itemActivated(string path)
     // The user moved the cursor: a key, type-ahead, a click, or a folder entered from here. Never sent when the grid places it.
     signal cursorMoved()
@@ -309,7 +310,7 @@ Rectangle {
     }
     function holdArrivalAnchor() {
         if (holdingAnchor) return // the same tick's second insert
-        if (!visible || !fileGrid.arriving || placeCursor || fileGrid.count === 0 || scrollRunsOn) { arrivalAnchor = null; return }
+        if (!visible || !(fileGrid.arriving || viewer.culling.filter.length) || placeCursor || fileGrid.count === 0 || scrollRunsOn) { arrivalAnchor = null; return }
         holdingAnchor = true
         grid.forceLayout() // rows an earlier tick left to the next frame, when nothing was held
         const y = grid.contentY - grid.originY
@@ -446,6 +447,7 @@ Rectangle {
     function markText(marks) {
         const words = []
         if (marks && marks.conflicting) words.push(qsTr("Saved marks contradict each other"))
+        if (marks && marks.tagged) words.push(viewer.culling.filterName("tagged"))
         if (marks && marks.picked) words.push(qsTr("Picked"))
         if (marks && marks.label.length) words.push(qsTr("%1 label").arg(marks.label))
         return words.join(", ")
@@ -503,6 +505,7 @@ Rectangle {
     }
     // A grid restored as visible at start-up (a saved grid or combined mode) never sees a visibility change.
     Component.onCompleted: if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
+    onSelectedPathChanged: if (visible) viewer.culling.wentOn(selectedPath) // C2B
     onDirectoryErrorChanged: if (visible && directoryError.length) showNotice(directoryError)
     onInputEnabledChanged: forgetPresses() // a press on a dialog is not the first of two on the grid
     onFolderPathChanged: {
@@ -580,17 +583,24 @@ Rectangle {
         readonly property real afterBlocked: spare - (showBlocked ? blockedRoom : 0)
         readonly property real chipsRoom: 3 * chipWidth + 2 * Theme.gapXxs + Theme.gapSm
         readonly property bool showChips: afterBlocked >= chipsRoom
-        readonly property real afterChips: afterBlocked - (showChips ? chipsRoom : 0)
+        // C2B: the filter by marks. Where the chips have no room, it is in the filter's line.
+        readonly property real marksRoom: chipWidth + Theme.gapSm
+        readonly property bool showMarks: showChips && afterBlocked - chipsRoom >= marksRoom
+        readonly property bool showMarksName: showTrashName && afterNames - trashNameRoom >= Math.ceil(marksText.advanceWidth) + 2 * Theme.gapMd + Theme.gapSm
+        readonly property real afterChips: afterBlocked - (showChips ? chipsRoom : 0) - (showMarks ? marksRoom : 0)
         readonly property real wordRoom: Math.ceil(selectedText.advanceWidth - numberText.advanceWidth)
         readonly property bool showWord: afterChips >= wordRoom
         readonly property real chipNamesRoom: Math.ceil(chipsText.advanceWidth) + 3 * (2 * Theme.gapMd + 2 * (Theme.gapSm - Theme.gapXxs) - chipWidth)
         readonly property bool showChipNames: showChips && showWord && afterChips - wordRoom >= chipNamesRoom
-        readonly property bool showTrashName: showChipNames && afterChips - wordRoom - chipNamesRoom >= Math.ceil(trashText.advanceWidth) + 2 * Theme.gapXxl - Theme.controlHeight
+        readonly property real afterNames: afterChips - wordRoom - chipNamesRoom
+        readonly property bool showTrashName: showChipNames && afterNames >= trashNameRoom
+        readonly property real trashNameRoom: Math.ceil(trashText.advanceWidth) + 2 * Theme.gapXxl - Theme.controlHeight
         TextMetrics { id: numberText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; font.weight: Font.Medium; text: Number(99999).toLocaleString(Qt.locale(), "f", 0) }
         TextMetrics { id: selectedText; font: numberText.font; text: numberText.text + " selected" }
         TextMetrics { id: blockedText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; text: blockedLabel.text }
         TextMetrics { id: chipsText; font.family: Theme.fontFamily; font.pixelSize: Theme.textBody; text: kindChips.kinds.map(kind => kind.label).join("") }
         TextMetrics { id: trashText; font: chipsText.font; text: trashButton.text }
+        TextMetrics { id: marksText; font: chipsText.font; text: marksButton.text }
         RowLayout {
             anchors { left: parent.left; right: parent.right; top: parent.top }
             height: header.lineHeight
@@ -659,7 +669,7 @@ Rectangle {
                     visible: fileGrid.count > 0 && !sortNotice.visible && implicitWidth <= folderLine.countsRoom // a cut number would be a wrong one
                     text: {
                         const n = fileGrid.count.toLocaleString(Qt.locale(), "f", 0)
-                        if (fileGrid.arriving) return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match so far") : qsTr("%1 matches so far").arg(n))
+                        if (fileGrid.arriving || viewer.culling.filling) return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match so far") : qsTr("%1 matches so far").arg(n))
                                                                          : (fileGrid.count === 1 ? qsTr("1 item so far") : qsTr("%1 items so far").arg(n))
                         return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(n))
                                                   : (fileGrid.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(n))
@@ -795,6 +805,22 @@ Rectangle {
                     }
                 }
             }
+            UiButton { // C2B
+                id: marksButton
+                objectName: "gridMarkFilterButton"
+                visible: header.showMarks && fileGrid.directory.length > 0
+                selected: viewer.culling.filter.length > 0
+                iconName: header.showMarksName ? "" : "star"
+                iconOnly: !header.showMarksName
+                text: qsTr("Marks")
+                tip: panel.host ? panel.host.withShortcut(qsTr("Show only photos with a mark, or without one"), "filter-marks") : ""
+                implicitHeight: Theme.controlHeight - Theme.gapSm
+                Layout.preferredWidth: iconOnly ? header.chipWidth : implicitWidth
+                focusPolicy: Qt.NoFocus
+                Accessible.role: Accessible.ButtonMenu
+                Accessible.name: selected ? qsTr("Marks: %1").arg(viewer.culling.filterName(viewer.culling.filter)) : text
+                onClicked: panel.openMarkFilter(marksButton)
+            }
             UiButton {
                 id: openFilterBtn
                 objectName: "gridOpenFilterButton"
@@ -814,7 +840,7 @@ Rectangle {
         Rectangle {
             id: filterBar
             objectName: "gridFilterBar"
-            visible: fileGrid.filterPattern.length > 0 || filterInput.activeFocus || panel.filterExpanded || (fileGrid.hasFilter && !kindChips.visible)
+            visible: fileGrid.filterPattern.length > 0 || filterInput.activeFocus || panel.filterExpanded || (fileGrid.hasFilter && !kindChips.visible) || viewer.culling.filter.length > 0
             anchors.left: parent.left // mirrored like the line above it
             y: header.lineHeight
             height: Theme.controlHeight - Theme.gapXs
@@ -834,6 +860,22 @@ Rectangle {
                     size: Theme.iconSize
                     color: fileGrid.hasFilter ? Theme.primary : Theme.muted
                 }
+                UiButton { // C2B: what the marks filter shows, in words. Without one, the way to it where the line above has no room
+                    id: marksName
+                    objectName: "gridMarkFilterName"
+                    readonly property string filter: viewer.culling.filter
+                    visible: filter.length > 0 || !marksButton.visible
+                    selected: filter.length > 0
+                    iconName: filter.length ? "" : "star"
+                    iconOnly: filter.length === 0
+                    text: filter.length ? viewer.culling.filterName(filter) : marksButton.text
+                    tip: marksButton.tip
+                    implicitHeight: Theme.controlHeight - Theme.gapSm
+                    focusPolicy: Qt.NoFocus
+                    Accessible.role: Accessible.ButtonMenu
+                    Accessible.name: marksButton.Accessible.name
+                    onClicked: panel.openMarkFilter(marksName)
+                }
                 TextInput {
                     id: filterInput
                     objectName: "gridFilterInput"
@@ -850,6 +892,19 @@ Rectangle {
                     }
                     Keys.onReturnPressed: panel.focusGrid()
                     Keys.onEnterPressed: panel.focusGrid()
+                }
+                UiButton { // C2B: what no filter by marks can show
+                    objectName: "gridMarkFilterUnclear"
+                    readonly property int photos: viewer.culling.unclear
+                    visible: photos > 0
+                    iconName: "alert"
+                    iconOnly: true
+                    text: photos === 1 ? qsTr("1 photo isn't shown, because its marks can't be read or contradict each other.")
+                                       : qsTr("%1 photos aren't shown, because their marks can't be read or contradict each other.").arg(photos.toLocaleString(Qt.locale(), "f", 0))
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: Theme.controlHeight - Theme.gapSm
+                    implicitWidth: implicitHeight
+                    onClicked: panel.showNotice(text)
                 }
                 UiButton {
                     id: filterPinButton
@@ -1003,6 +1058,7 @@ Rectangle {
             if (event.key === Qt.Key_Escape && !panel.chordPending && panel.host.stopWaiting()) { event.accepted = true; return }
             if (event.key === Qt.Key_Escape && fileGrid.hasFilter) {
                 fileGrid.clearFilter()
+                viewer.culling.filter = "" // C2B
                 panel.filterExpanded = false
                 event.accepted = true
                 return
@@ -1459,7 +1515,7 @@ Rectangle {
         spacing: Theme.gapSm
         UiIcon {
             Layout.alignment: Qt.AlignHCenter
-            name: ({ loading: "spinner", inaccessible: "lock", nomatch: "search" })[panel.stateName] || "folder"
+            name: ({ loading: "spinner", inaccessible: "lock", nomatch: "search", marks: "spinner" })[panel.stateName] || "folder"
             size: 32
             lineWidth: 1.5 * 22 / 32
             color: Theme.muted
@@ -1469,13 +1525,16 @@ Rectangle {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             objectName: "gridStateTitle"
-            readonly property string noMatch: fileGrid.filterPattern.length === 0
+            readonly property string marks: viewer.culling.filterName(viewer.culling.filter) // C2B
+            readonly property string noMatch: marks.length ? (fileGrid.filterPattern.length === 0 ? qsTr("No photos match “%1”").arg(marks)
+                                                                                                 : panel.host.fillText(qsTr("No photos match “%1” and “%2”"), [marks, fileGrid.filterPattern]))
+                : fileGrid.filterPattern.length === 0
                 ? ({ folder: qsTr("No folders here"), image: qsTr("No photos here"), file: qsTr("No other files here") })[fileGrid.kindFilter] || ""
                 : (({ folder: qsTr("No folders match “%1”"), image: qsTr("No photos match “%1”"), file: qsTr("No other files match “%1”") })[fileGrid.kindFilter]
                    || qsTr("Nothing matches “%1”")).arg(fileGrid.filterPattern)
             maximumLineCount: 3
             elide: Text.ElideRight
-            text: ({ loading: "Loading folder…", nomatch: noMatch, inaccessible: "Can't open this folder", empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : "This folder is empty",
+            text: ({ loading: "Loading folder…", nomatch: noMatch, marks: qsTr("Reading the marks…"), inaccessible: "Can't open this folder", empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : "This folder is empty",
                      none: "No folder open" })[panel.stateName] || ""
             color: Theme.text
             font.pixelSize: Theme.textTitle
@@ -1488,7 +1547,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: text.length > 0
             horizontalAlignment: Text.AlignHCenter
-            text: ({ nomatch: qsTr("Clear the filter to see everything in this folder."), inaccessible: "It may have moved, or you may not have permission to read it.",
+            text: ({ nomatch: qsTr("Clear the filter to see everything in this folder."), marks: qsTr("Photos show here as soon as it is known that they match."), inaccessible: "It may have moved, or you may not have permission to read it.",
                      empty: fileGrid.hiddenOnly ? qsTr("It has only hidden files and folders, which you can show in Settings, under Browsing.")
                                                 : "It has no files or folders. Go up a level or choose another folder.",
                      none: "Open a photo or choose a folder to browse." })[panel.stateName] || ""
@@ -1510,7 +1569,7 @@ Rectangle {
             }
             UiButton {
                 objectName: "gridStateClearFilter"
-                visible: panel.stateName === "nomatch"
+                visible: panel.stateName === "nomatch" || panel.stateName === "marks"
                 variant: "outline"
                 text: qsTr("Clear filter")
                 onClicked: panel.clearFilter()
@@ -1645,6 +1704,14 @@ Rectangle {
         }
     }
 
+    // C2B. On the canvas alone there is no button to stand by, so it opens in the middle of the window.
+    function openMarkFilter(button) {
+        if (!host || host.modalOpen) return
+        if (button) { markFilterMenu.popup(button, 0, button.height + Theme.gapXs); return }
+        markFilterMenu.popup(host.contentItem, Math.max(0, (host.contentItem.width - markFilterMenu.width) / 2), Theme.barHeight)
+    }
+    MarkFilterMenu { id: markFilterMenu; host: panel.host }
+
     // The window, for the commands below that ask which pane owns keys. Declared here so the block stays one unit.
     property var host: null
     Connections {
@@ -1654,6 +1721,7 @@ Rectangle {
             if (id === "filter") {
                 panel.openFilter()
             }
+            else if (id === "filter-marks") panel.openMarkFilter(!panel.visible ? null : marksButton.visible ? marksButton : marksName.visible ? marksName : openFilterBtn)
             // F009
             else if (id === "view-details") panel.details = !panel.details
             // INPUT-02. A selection made from a menu or key is as explicit as one made with a click: it settles an arriving

@@ -120,6 +120,10 @@ public:
     Q_INVOKABLE void setFilter(const QString& pattern, bool persistent = false);
     Q_INVOKABLE void clearFilter();
     Q_INVOKABLE void toggleFilterPersistence();
+    // C2B, the filter by marks: of the photos only these show, by path key (directory_scan::keyFor), and nothing else does. Combines with the
+    // other two. Null: no such filter. A later set of the same filter changes the rows in place, so the view and the selection stay. Its
+    // owner is CullingController: clearFilter() leaves it alone, and hasFilter counts it.
+    void setPhotoPass(std::shared_ptr<const QSet<QString>> keys);
 
     QString currentImage() const; void setCurrentImage(const QString& path);
     quint64 epoch() const;

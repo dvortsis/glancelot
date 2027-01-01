@@ -60,7 +60,7 @@ ApplicationWindow {
             if (fileGrid.directory.length === 0) return "no-folder"
             const grid = photoGrid.stateName
             if (grid === "loading") return "loading-folder"
-            if (grid === "nomatch") return "empty" // nothing to preview either; the detail says why
+            if (grid === "nomatch" || grid === "marks") return "empty" // nothing to preview either; the detail says why
             if (grid === "inaccessible" || grid === "empty") return grid
             const row = fileGrid.cursorRow, count = fileGrid.count
             if (row < 0 || row >= count) return "none"
@@ -1365,7 +1365,7 @@ ApplicationWindow {
                     lineHeight: previewStatePanel.tight ? 1.15 : 1.4
                     text: ({ folder: qsTr("Folder"), unsupported: qsTr("Glancelot can't preview this file type"),
                              failed: app.openFailed ? app.failureReason : qsTr("This photo could not be shown."),
-                             none: qsTr("Select a photo in the grid to preview it here."), empty: photoGrid.stateName === "nomatch" ? qsTr("The filter hides everything in this folder.") : qsTr("This folder is empty."),
+                             none: qsTr("Select a photo in the grid to preview it here."), empty: photoGrid.stateName === "nomatch" || photoGrid.stateName === "marks" ? qsTr("The filter hides everything in this folder.") : qsTr("This folder is empty."),
                              inaccessible: qsTr("This folder can't be opened.") })[previewStatePanel.stateName] || ""
                     color: Theme.muted
                     font.pixelSize: Theme.textSmall
@@ -1841,6 +1841,10 @@ ApplicationWindow {
             id: compareOpenRow
             host: gridMenu.rows; commandId: "compare-with-current"; available: gridMenu.photos > 0 && !app.combinedMode && viewer.imageWidth > 0
             label: gridMenu.photos === 1 ? qsTr("Compare with the open photo") : gridMenu.photos > compareFlow.atMost ? "" : qsTr("Compare %1 photos with the open one").arg(gridMenu.photos)
+        }
+        CommandMenuItem { // C2B: also for keyboards without an Insert key
+            host: gridMenu.rows; commandId: "toggle-tag"; available: gridMenu.photos > 0
+            label: gridMenu.several ? qsTr("Tag these photos, or remove the tag") : qsTr("Tag this photo, or remove the tag")
         }
         MenuRule { visible: gridMenu.targets.length > 0 }
         CommandMenuItem {

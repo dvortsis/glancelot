@@ -270,7 +270,7 @@ private slots:
         Sheet sheet; QVERIFY(sheet.open());
         const auto labels = registryLabels(sheet.viewer);
         const auto rows = sheet.rows();
-        QCOMPARE(rows.size(), 65);
+        QCOMPARE(rows.size(), 68);
         QVERIFY(std::any_of(rows.begin(), rows.end(), [](const auto& row) { return row.id == "kept-files"; })); // how to find that window again
         QStringList problems; int bin = 0;
         for (const auto& row : rows) {
