@@ -357,7 +357,7 @@ void GifClearPixelsTests::playedFrames() {
     }
 }
 
-// All frames that the viewer reads ahead. It reads no others of a GIF, for the reader can't jump to one.
+// Many frames, which the viewer reads one after the other, for the reader can't jump to one.
 void GifClearPixelsTests::longAnimation() {
     for (const bool clear : {true, false}) {
         Gif gif{{40, 30}, 8, 200, {}};

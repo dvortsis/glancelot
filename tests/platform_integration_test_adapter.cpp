@@ -42,8 +42,21 @@ QString Paths::findExecutable(const QString& name,const QStringList& folders) {
     for(const auto& folder:folders)if(!QDir::isAbsolutePath(folder)){capture.error="Relative search folder.";return {};}
     return capture.terminalExecutable;
 }
+static void captureCaller() {
+    APTTYPEQUALIFIER qualifier{};
+    state().thread=GetCurrentThreadId();
+    if(FAILED(CoGetApartmentType(&state().apartment,&qualifier)))state().apartment=APTTYPE_CURRENT;
+}
+BOOL WINAPI captureExecute(SHELLEXECUTEINFOW* info) {
+    auto& capture=state().execute;++capture.calls;captureCaller();
+    capture.mask=info->fMask;capture.show=info->nShow;capture.file=info->lpFile;capture.parameters=info->lpParameters||info->lpDirectory;
+    capture.verb=QString::fromWCharArray(info->lpVerb?info->lpVerb:L"");capture.className=QString::fromWCharArray(info->lpClass?info->lpClass:L"");
+    PWSTR text=nullptr;
+    if(SUCCEEDED(SHGetNameFromIDList(static_cast<PCIDLIST_ABSOLUTE>(info->lpIDList),SIGDN_FILESYSPATH,&text))) {capture.folder=QString::fromWCharArray(text);CoTaskMemFree(text);}
+    return capture.result;
+}
 HRESULT WINAPI captureSelection(PCIDLIST_ABSOLUTE folder,UINT count,PCUITEMID_CHILD_ARRAY children,DWORD flags) {
-    auto& state=platform_fixture::state().shell;++state.calls;state.count=count;state.flags=flags;state.children.clear();state.folder.clear();
+    auto& state=platform_fixture::state().shell;++state.calls;captureCaller();state.count=count;state.flags=flags;state.children.clear();state.folder.clear();
     PWSTR text=nullptr;
     if(SUCCEEDED(SHGetNameFromIDList(folder,SIGDN_FILESYSPATH,&text))) {state.folder=QString::fromWCharArray(text);CoTaskMemFree(text);}
     for(UINT i=0;i<count && i<64;++i) {
@@ -57,7 +70,9 @@ HRESULT WINAPI captureSelection(PCIDLIST_ABSOLUTE folder,UINT count,PCUITEMID_CH
 #define QProcess platform_fixture::Process
 #define QStandardPaths platform_fixture::Paths
 #define SHOpenFolderAndSelectItems platform_fixture::captureSelection
+#define ShellExecuteExW platform_fixture::captureExecute
 #include "../src/app/platform_integration.cpp"
+#undef ShellExecuteExW
 #undef SHOpenFolderAndSelectItems
 
 #undef QStandardPaths
