@@ -163,6 +163,58 @@ private slots:
         QCOMPARE(glancelot::detail::readMetadata(dir.filePath("b.tif"), {}, 1).exposureTime, QString("1/60 s"));
     }
 
+    // ---- CR3, RAF, ORF and RW2
+
+    void theFourRawFormats_data() {
+        QTest::addColumn<QString>("name"); QTest::addColumn<QByteArray>("file"); QTest::addColumn<int>("tags");
+        auto main = mainTags(); main[2] = number(0x0112, 6); // turned: that is about the small picture, and isn't used
+        const int parts = int(main.size() + exifTags().size() + gpsTags().size());
+        const QByteArray picture = jpeg(exifSegment(tiff(main, exifTags(), gpsTags())));
+        QTest::newRow("CR3") << "a.cr3" << cr3(main, exifTags(), gpsTags()) << parts;
+        QTest::newRow("RAF") << "a.raf" << raf(picture) << parts + 2;
+        QTest::newRow("ORF") << "a.orf" << orf(tiff(main, exifTags(), gpsTags())) << parts + 2;
+        QTest::newRow("RW2") << "a.rw2" << rw2(picture, exifTags(60)) << parts + 2; // the picture's block comes first
+    }
+    void theFourRawFormats() {
+        QFETCH(QString, name); QFETCH(QByteArray, file); QFETCH(int, tags);
+        QTemporaryDir dir; QVERIFY(dir.isValid()); QVERIFY(write(dir.filePath(name), file));
+        const auto record = glancelot::detail::readMetadata(dir.filePath(name), {}, 1);
+        QVERIFY(record.known); QVERIFY(!record.damaged); QVERIFY(!record.leftOut); QCOMPARE(record.orientationCode, 1); QVERIFY(record.storedWidth <= 0);
+        QCOMPARE(record.rawTagCounts[0], tags);
+        const Details details(record);
+        for (const auto& [label, value] : {std::pair{"Camera", "Example C1"}, {"Lens", "35mm F1.8"}, {"Focal length", "35 mm (like 52 mm in 35 mm terms)"}, {"Aperture", "f/2.8"}, {"Shutter speed", "1/250 s"}, {"ISO", "400"},
+                 {"Date taken", "2026-05-01 14:03:22 +02:00"}, {"Size", "(not there)"}, {"Position", "37\u00b0 46' 29.5\" N, 122\u00b0 25' 9.8\" W"}, {"Altitude", "12.5 m"}})
+            QVERIFY2(details.value(label) == QString::fromUtf8(value), qPrintable(QString(label) + ": " + details.value(label)));
+        QCOMPARE(details.lines().filter(QRegularExpression("^!")).size(), 0);
+        for (const auto& item : record.items) QVERIFY2(!item.key.endsWith("Orientation"), qPrintable(item.value));
+    }
+    void aRawFileThatIsDamagedOrTooLong_data() {
+        QTest::addColumn<QByteArray>("file"); QTest::addColumn<qint64>("fileSize"); QTest::addColumn<QString>("camera"); QTest::addColumn<bool>("damaged"); QTest::addColumn<bool>("leftOut");
+        const auto row = [](const char* name, const QByteArray& file, const char* camera, bool damaged, bool leftOut, qint64 fileSize = 0) { QTest::newRow(name) << file << std::max<qint64>(fileSize, file.size()) << QString(camera) << damaged << leftOut; };
+        const QByteArray picture = jpeg(exifSegment(tiff(mainTags(), exifTags(), gpsTags()))), none, longer = jpeg(exifSegment(tiff(mainTags())) + segment(0xED, QByteArray(30000, 'x')));
+        const auto lost = mainTags() + QList<Entry>{{0x013B, 2, 9000, le32(0xFFFFFF00u)}};
+        row("RW2, only its own directory", rw2(none, exifTags()), "Example C1", false, false);
+        row("RW2, a picture without details", rw2(jpeg({}), exifTags()), "Example C1", false, false);
+        row("RAF, a picture without details", raf(jpeg({})), "(not there)", false, false);
+        row("RAF, a picture that goes on behind the read", raf(longer).first(148 + 2000), "Example C1", false, true, 400000);
+        row("RAF, a picture behind the read", raf(picture, 9000).first(5000), "(not there)", false, true, 400000);
+        row("RAF, a file that ends before its picture", raf(picture, 9000).first(5000), "(not there)", true, false);
+        row("CR3, a value outside of its block", cr3(lost, exifTags(), gpsTags()), "Example C1", true, false);
+        row("CR3, a box that is no TIFF", cr3(mainTags(), exifTags(), gpsTags()).replace("CMT4" + QByteArray("II*\0", 4), "CMT4" "JUNK"), "Example C1", true, false);
+        row("ORF, a value outside of the file", orf(tiff(lost, exifTags())), "Example C1", true, false);
+        row("ORF, a value behind the read", orf(tiff(mainTags() + QList<Entry>{{0x013B, 2, 9000, le32(200000)}}, exifTags())), "Example C1", false, true, 400000);
+    }
+    void aRawFileThatIsDamagedOrTooLong() {
+        QFETCH(QByteArray, file); QFETCH(qint64, fileSize); QFETCH(QString, camera); QFETCH(bool, damaged); QFETCH(bool, leftOut);
+        MetadataRecord record; record.valid = true;
+        glancelot::detail::parseMetadataHeader(file, record, {fileSize, {}, 0});
+        QVERIFY(record.known); QCOMPARE(record.damaged, damaged); QCOMPARE(record.leftOut, leftOut);
+        const Details details(record); QCOMPARE(details.value("Camera"), camera);
+        if (file.startsWith("IIU")) { // the sensor's numbers are listed, and are no position
+            QCOMPARE(details.value("Position"), QString("(not there)")); QVERIFY(!record.hasGps); QCOMPARE(raw(record, RawTag::Block::Exif, "IFD0"), QString("0340")); QCOMPARE(details.value("Shutter speed"), QString("1/250 s"));
+        }
+    }
+
     // ---- damaged files and limits
 
     void whatIsDamagedAndWhatIsLeftOut_data() {
