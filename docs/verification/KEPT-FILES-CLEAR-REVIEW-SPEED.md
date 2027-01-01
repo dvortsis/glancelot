@@ -1,5 +1,7 @@
 # KEPT-FILES-CLEAR: review of the faster cleanup
 
+**Verdict at `e1937f97`: APPROVED**, by reading, see "Confirmation of the fix" at the end. What follows is the review of `2215da8c`.
+
 **Verdict at `2215da8c`: CHANGES REQUIRED.** One finding blocks. It is a private finding in `src/app/operation_journal.cpp` and has gone to the lead directly. Its fix is one condition. Nothing else blocks.
 
 This is a verdict by reading. There was no compile log and no test output for this commit, so the run has to be green too before it counts.
@@ -62,3 +64,15 @@ This is a verdict by reading. There was no compile log and no test output for th
 
 - Compiling, all tests and the faults at this commit, on both systems.
 - The time for 500 files of one change on Windows.
+
+## Confirmation of the fix
+
+**`e1937f97`: APPROVED**, by reading. Reviewed: `git diff 2215da8c e1937f97`, and the handoff at `24c7d139`, which changes nothing else. There is still no compile log and no test output, so the run has to be green first.
+
+- **The blocking point is settled.** `KnownRecord::isStill()` now also compares the size of the open record. In `claim()`, the operation's lock is held from there until the record is opened for writing.
+- **A size that can't be read** doesn't match, because a known record is never empty. Then, as when the record can't be opened, all of it is read again. If that fails too, `claim()` refuses, and the file stays where it is.
+- **The contract's sentence is true now.** It names the listing of the kept copies and the accepted limit. "Only by the next action" is the latest moment: a second round of the same action already reads everything again.
+- **The handoff** names the work in memory that still grows faster than the number of files. It also says that the new comparison has no test row of its own, and that fault K28 takes both comparisons away.
+- **Compile errors:** none found. Both sides of the new comparison are `qint64`.
+
+Of the points that don't block, the first is done and the second is named. The third, the time limit, waits for the first run on Windows.
