@@ -1052,7 +1052,7 @@ private slots:
         const Announcements listening;
         trashEnds({{"d.jpg", "failed"}, {"e.jpg", "trashed"}});
         QVERIFY(isOpen("deleteResults"));
-        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("Moved 2 of 4 items").isEmpty(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("These 2 items").filter("Moved 2 of 4 items").isEmpty(), kWait);
         QCOMPARE(names(), (QStringList{"b.jpg", "d.jpg"}));
         QVERIFY2(object("deleteResults")->property("title").toString().startsWith("Moved 2 of 4 items"), qPrintable(object("deleteResults")->property("title").toString()));
         invoke(object("deleteResults"), "close");

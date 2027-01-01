@@ -7,8 +7,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
 | Exact base | `ac400e00`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
 | To see only this part | `git diff ac400e00 HEAD` |
-| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading. `B2-RESULT-DIALOGS-REVIEW.md`, CHANGES REQUIRED for one small point, at `272af9aa`: see "After the review of the results". Confirmed at `b60f529f`, with one more point to change |
-| New since the last review | `git diff b60f529f HEAD`: which window gives a command its target, and a word for the screen reader |
+| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading. `B2-RESULT-DIALOGS-REVIEW.md`, CHANGES REQUIRED for one small point, at `272af9aa`: see "After the review of the results". Confirmed at `b60f529f`, with one more point to change. APPROVED at `777e6343` by reading |
+| New since the last review | `git diff 777e6343 HEAD`: see "After the first run with `main`" |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
@@ -25,11 +25,20 @@ Compared afterwards: in `ui/`, the difference to `03fc03ad` is exactly what `mai
 
 ## Where this stands on December 31, 2026
 
-- **The whole stack was built and run on Linux** at `03fc03ad`, before the merge of `main`: 28 of 30 programs passed. The causes of the other two are fixed; see "Test output".
-- **With `main` merged in, it hasn't been built yet.** Runs of this branch's head are queued.
+- **The whole stack was built and run on Linux with `main` merged in,** at `b60f529f`: 34 of 35 programs passed. Three rows of `restart_report_ui` failed. Their causes are fixed, but haven't been seen to pass yet; see "Test output".
+- **This head hasn't run yet.** Its runs are queued.
 - **Never built or run on Windows.**
 - The changes under "Fail-before evidence" and the pictures are ready as patches for this head. They are queued when the run of this head is green.
 - **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) the lead's merge. This lands last, after PR 126, 125 and 128, because it switches recording on.
+
+## After the first run with `main`
+
+| Point | What changed | Test |
+| --- | --- | --- |
+| The window could open with its first entry out of sight | While it opens, the dialog gives the focus to the row that had it when the window last closed, and only then to its button. That counted as the person's move in the list, so the list scrolled to the row. In a small window the first entry was 51 of its 53 pixels out of sight, and with large, longer texts all of it was. Now only a focus after the dialog's first one counts | `itOpensAtItsBeginning` (new), `itFitsASmallWindowWithLargeText` |
+| Is the list at its beginning? | The tests ask for the first entry by its index. A list's `originY` is only an estimate while its entries have different heights | The two above, and `everyRowOfALongListIsInReach` |
+| A row that the test puts in the middle of the list | The test puts it there by index until it stays there | `nothingIsDrawnOutsideOfTheList` |
+| A list of results that is open and gets more | Its text is announced with the title, because the title alone can be the same as before | `aLaterResultJoinsTheListBeforeIt` |
 
 ## After the review of the results
 
@@ -156,6 +165,7 @@ New: `restart_report_ui_tests` (`restart_report_ui`), through the shipped `Main.
 | Actions: what they pass on, the focus after them, a double-click, every answer | `theActionNamesTheRow`, `theFocusGoesToTheRowThatFollows`, `aDoubleClickActsOnOneRow`, `keysWorkAfterADoubleClickOnARow`, `whatAnActionSays`, `anActionThatCannotStartSaysSo`, `savingACopy` |
 | Discard: Cancel first, copies counted, second question, refusals | `discardAsksFirst`, `discardPromisesNothingAboutAFileItForgets`, `whatCannotBeReadNeedsASecondYes`, `theQuestionStaysWithItsRow`, `discardThatIsRefusedNamesThePlace` |
 | 10,000 rows by keyboard | `everyRowOfALongListIsInReach` |
+| Opens at its beginning, also when a row had the keyboard as it closed | `itOpensAtItsBeginning` |
 | 540x360, 100 % and 200 % text, large targets and longer texts | `itFitsASmallWindowWithLargeText` |
 | An icon that leaves the list, pixel by pixel, above and below it | `nothingIsDrawnOutsideOfTheList` |
 | A real journal: announced, put back, nothing to say at the next start | `aPhotoIsPutBackThroughTheWindow` |
@@ -316,11 +326,35 @@ Granted for this step by the lead, and confirmed after the first review:
 | Z81: The question behind the results takes the keyboard | `theResultsInFrontKeepTheKeyboard` |
 | Z82, Z83: One of the two conditions for the main window is taken away | `theWindowWithTheKeysGivesTheTarget`, Z82 in its row "grid", Z83 in its row "divider" |
 | Z84: The new title of an open list isn't announced | `aLaterResultJoinsTheListBeforeIt` |
+| Z85: The focus while the window opens counts as a move. Seen to fail in `itFitsASmallWindowWithLargeText` at `777e6343`, two rows | `itOpensAtItsBeginning` |
+| Z86: Only the title of an open list is announced, without its text | `aLaterResultJoinsTheListBeforeIt` |
 | Z62, Z63: No number of files that are back; numbers although a result isn't known | `aFolderThatWasDoneInPart`; `nothingLeftIsSaidOnce` |
 
 ## Test output
 
-**This head: none yet.** The last run was at `03fc03ad`, with the whole stack and before the merge of `main`. 28 of 30 programs passed:
+**This head: none yet.** The last run was at `b60f529f`, with the whole stack and `main` merged in. 34 of 35 programs passed:
+
+```text
+command_list_ui 41.29 s, b1_followup_targets_ui 41.65 s, b1_followup_opened_ui 79.61 s, operation_journal_service 52.92 s,
+command_handlers_ui 35.81 s, dialog_frame_ui 33.43 s, asset_group_ui 92.71 s, b1_followup_ui 33.46 s, export_ui 26.53 s,
+recovery_process 26.97 s, translation_coverage_ui 21.89 s, restart_report 35.98 s, operation_journal_ui 35.10 s,
+asset_group 11.92 s, literal_text_ui 8.06 s, command_routing 7.54 s, operation_journal 21.09 s, shortcuts_help 2.72 s,
+copy_move 1.15 s, file_operation_service 0.97 s, recovery_startup 0.24 s, copy_safety 0.23 s, path_writes 0.08 s, mutation 0.06 s,
+distinct_names 0.01 s, file_operations 0.01 s, handed_paths 0.02 s, long_paths 0.02 s, long_paths_journal 0.01 s,
+lasting_notice_ui 51.88 s, rating_badge_ui 20.37 s, about_page_ui 22.14 s, restart_report_ui failed after 40.50 s
+97% tests passed, 1 tests failed out of 33
+input_ui 73.62 s, meta_roles 16.62 s
+100% tests passed, 0 tests failed out of 2    (the tests that measure time, alone)
+```
+
+`restart_report_ui` failed in three rows:
+
+| Rows | Cause | To do differently |
+| --- | --- | --- |
+| `itFitsASmallWindowWithLargeText`, "100 %" and "200 %, large targets and longer texts" | A fault of the product, traced with a run that prints who moves the list (at `777e6343`, where the same two rows failed): the focus that the dialog gives while it opens counted as the person's move. Whether it happens depends on what had the focus when the window last closed. Fixed here. An earlier repair, going to the beginning by index, was right, but wasn't the cause | Open a dialog twice in its test, the second time after the focus was somewhere else. A focus while a dialog opens isn't the person's |
+| `nothingIsDrawnOutsideOfTheList`, "file, below the list" | The test. It didn't fail in the second run, so the cause is read from that run's numbers, not seen: the row was put in the middle before the layout had given the list and the open row above their heights, and it can end one pixel below the list. Fixed in the test | Put a row in place by index, and wait until it stays there |
+
+Before that, a run at `03fc03ad`, before the merge of `main`. 28 of 30 programs passed:
 
 ```text
 restart_report 35.2 s, operation_journal 21.2 s, operation_journal_service 53.9 s, asset_group_ui 86.2 s, lasting_notice_ui 51.9 s,
@@ -335,7 +369,7 @@ The two others failed in six rows. They had not been on the list of causes:
 | Program | Cause | To do differently |
 | --- | --- | --- |
 | `operation_journal_ui`, one row of `whatStoppedByItselfIsShownBeforeTheWindowGoes` | The step opens two result dialogs, and the test closed one. The notice waits for both. Fixed in the test, in PR 128 | A test that expects a notice closes every dialog that the same step opens |
-| `restart_report_ui`, two rows of `itFitsASmallWindowWithLargeText` | A fault of the product: the list went to its beginning by `originY`, which is only an estimate while the first entry is out of sight. Fixed here with `positionViewAtBeginning()` | Go to a place in a `ListView` by index, not by `originY` |
+| `restart_report_ui`, two rows of `itFitsASmallWindowWithLargeText` | A fault of the product: the list went to its beginning by `originY`, which is only an estimate while the first entry is out of sight. Changed to `positionViewAtBeginning()`, which wasn't the whole cause: see above | Go to a place in a `ListView` by index, not by `originY` |
 | `restart_report_ui`, three rows of `theNoticeFitsBesideAPanel` | The test pressed a key while the folder tree was still to take the focus. Fixed in the test | After showing a panel that takes the keyboard, wait until it has it. `QTest::keyClick` runs the event loop between press and release |
 
 The results for PR 126, 125 and 128 stand here as well, because their heads stay as they were approved.

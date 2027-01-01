@@ -130,6 +130,15 @@ class RestartReportUiTests : public QObject {
     QString text(const char* name) const { return item(name) ? item(name)->property("text").toString() : QString(); }
     QQuickItem* list() const { return item("restartList"); }
     QQuickItem* current() const { return list()->property("currentItem").value<QQuickItem*>(); }
+    // Whether the first entry stands at the top. By index, because originY is only an estimate while the entries have different heights.
+    bool atTop() const {
+        QQuickItem* first = nullptr;
+        QMetaObject::invokeMethod(list(), "itemAtIndex", Q_RETURN_ARG(QQuickItem*, first), Q_ARG(int, 0));
+        return first && qAbs(sceneRect(first).top() - sceneRect(list()).top()) < 1;
+    }
+    void settle() { // the layout, and what was put off until after it
+        for (int frame = 0; frame < 3; ++frame) { QCoreApplication::processEvents(); (void)h->window->grabWindow(); }
+    }
     QVariantMap currentRow() const {
         const QVariant data = current() ? current()->property("modelData") : QVariant();
         return (data.canConvert<QJSValue>() ? data.value<QJSValue>().toVariant() : data).toMap().value("row").toMap();
@@ -947,11 +956,27 @@ private slots:
         QVERIFY(currentName() < QString("p09999.jpg") && currentName() > QString("p09900.jpg"));
         key(Qt::Key_Home);
         QCOMPARE(currentName(), QString("p00000.jpg"));  // the heading above it can't be chosen, but is in sight
-        QTRY_VERIFY_WITH_TIMEOUT(list()->property("contentY").toReal() - list()->property("originY").toReal() < 1, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(atTop(), kWait);
         for (int presses = 0; currentName() == "p00000.jpg" && presses < 10; ++presses) key(Qt::Key_Down);
         QCOMPARE(currentName(), QString("p00001.jpg"));
         key(Qt::Key_PageUp);
         QCOMPARE(currentName(), QString("p00000.jpg"));
+    }
+    // The dialog gives the focus to where it was the last time before it gives it to its button. That is nobody's move in the list.
+    void itOpensAtItsBeginning() {
+        h->window->resize(kSmall);
+        QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), kSmall, kWait);
+        openWith({row("file", "free", "a photo with quite a long name that has to go somewhere.jpg"), row("file", "occupied", "b.jpg")});
+        current()->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(current()->hasActiveFocus());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen(), kWait);
+        openByNotice(interrupted(2));
+        settle();
+        QVERIFY(atTop());
+        current()->forceActiveFocus(Qt::TabFocusReason);        // now it is the person, and the row comes into sight
+        settle();
+        QVERIFY(!atTop());
     }
     void itFitsASmallWindowWithLargeText_data() {
         QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("large");
@@ -977,13 +1002,12 @@ private slots:
             QTRY_VERIFY2_WITH_TIMEOUT(window.contains(sceneRect(item(each))) && sceneRect(item("deleteNotice")).contains(sceneRect(item(each))), each, kWait);
         press("deleteNoticeOffer");
         QTRY_VERIFY_WITH_TIMEOUT(opened() && focused("restartClose"), kWait);
-        (void)h->window->grabWindow();
         // It begins with what happened, also after the list was read again, until the person moves.
-        const auto fromTop = [&] { return list()->property("contentY").toReal() - list()->property("originY").toReal(); };
-        QTRY_VERIFY_WITH_TIMEOUT(fromTop() < 1, kWait);
+        settle();
+        QVERIFY(atTop());
         emit fake->keptChanged();
-        (void)h->window->grabWindow();
-        QVERIFY(fromTop() < 1);
+        settle();
+        QVERIFY(atTop());
         QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))), kWait);
         QVERIFY(list()->height() >= list()->property("closedHeight").toReal());
         QTRY_VERIFY_WITH_TIMEOUT(button("putBack") && button("trash"), kWait);
@@ -1122,8 +1146,6 @@ private slots:
         QVariantList rows;
         for (int i = 0; i < 20; ++i) rows << row(type, type == "file" ? "free" : "away", QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
         openWith(rows);
-        QVERIFY(QMetaObject::invokeMethod(list(), "positionViewAtIndex", Q_ARG(int, 10), Q_ARG(int, 1)));  // 1: ListView.Center
-        (void)h->window->grabWindow();                  // runs the pending layout
         // Looked up again for each step, because the list makes and removes its rows as it moves.
         const auto icon = [&]() -> QQuickItem* {
             for (auto* entry : namedAll(h->window, "restartEntry")) {
@@ -1148,8 +1170,15 @@ private slots:
                     if (image.pixel(x, y) != image.pixel(part.topLeft())) return false;
             return true;
         };
-        QVERIFY(icon() && icon()->isVisible());
-        QVERIFY(sceneRect(list()).contains(sceneRect(icon())));
+        // By index, and until it stays there: the heights of the list and of the open row above change with the layout.
+        const auto centred = [&] {
+            QMetaObject::invokeMethod(list(), "positionViewAtIndex", Q_ARG(int, 10), Q_ARG(int, 1));    // 1: ListView.Center
+            if (!icon()) return false;
+            const qreal at = sceneRect(icon()).top();
+            (void)h->window->grabWindow();              // runs the pending layout
+            return icon() && icon()->isVisible() && qAbs(sceneRect(icon()).top() - at) < 1 && sceneRect(list()).contains(sceneRect(icon()));
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(centred(), kWait);
         QVERIFY(!plain(sceneRect(icon())));             // in the list it is drawn, and it can be told from the background
         for (int out = 1; out <= 24; ++out) {           // pixels of the icon that are outside: 1 to 16, and then all of them
             QVERIFY2(icon(), qPrintable(QString::number(out)));

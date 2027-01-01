@@ -453,8 +453,10 @@ Item {
         preferredWidth: 600
         initialFocus: closeButton // closing changes nothing
         body: list
+        onInitialFocusGiven: list.begun = true
         onOpened: flow.acknowledge()
         onClosed: {
+            list.begun = false
             flow.found = null
             flow.telling = false
             flow.full = false
@@ -481,6 +483,7 @@ Item {
                     currentIndex: -1
                     property int toReveal: -1
                     property bool untouched: true // since the window opened
+                    property bool begun: false // the window has given the first focus; what had it while it opened wasn't chosen by anybody
                     onMovementStarted: { toReveal = -1; untouched = false }
                     keyNavigationEnabled: false // headings are passed over
                     highlightFollowsCurrentItem: false
@@ -514,7 +517,7 @@ Item {
                         height: isRow && !open ? list.closedHeight : content.implicitHeight + (padded ? 2 * Theme.gapSm : isHeading ? Theme.gapMd + Theme.gapXs : Theme.gapSm)
                         onHeightChanged: if (open) Qt.callLater(flow.reveal)
                         activeFocusOnTab: ListView.isCurrentItem && !isHeading
-                        onActiveFocusChanged: if (activeFocus) { list.untouched = false; list.toReveal = index; flow.reveal() }
+                        onActiveFocusChanged: if (activeFocus && list.begun) { list.untouched = false; list.toReveal = index; flow.reveal() }
                         Accessible.role: isHeading ? Accessible.Heading : Accessible.ListItem
                         Accessible.name: isRow ? flow.rowSpeech(modelData.row) : [modelData.title || "", modelData.text].filter(part => part.length > 0).join(". ")
                         Accessible.focusable: !isHeading
