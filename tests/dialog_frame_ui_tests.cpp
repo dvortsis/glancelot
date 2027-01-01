@@ -145,10 +145,13 @@ class DialogFrameUiTests : public QObject {
         QVERIFY(field);
         field->setProperty("text", exported);
     }
+    // A question takes no press in its first moment (export_question_ui_tests.cpp). The tests here are about what comes after it.
+    bool justAsked() const { return exportFlow()->findChild<QObject*>("exportDialog")->property("justAsked").toBool(); }
     void askToReplace() {
         openExport();
         press(button(frameOf(exportFlow()->findChild<QObject*>("exportDialog")), "Export"));
         QTRY_COMPARE_WITH_TIMEOUT(exportFlow()->property("phase").toString(), QString("replace"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!justAsked(), kWait);
     }
     void openRow(const Row& row) {
         row.open();
@@ -663,6 +666,7 @@ private slots:
             sendKey(h->window, Qt::Key_Return, false);
         }
         QTRY_COMPARE_WITH_TIMEOUT(phase(), QString("replace"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!justAsked(), kWait);
         (void)h->window->grabWindow();
         QVERIFY(sceneRect(button(frame, "Replace")).contains(where)); // or the taps below show nothing
         if (twice) { // a press of its own is an answer, and the button that has the focus is the safe one
@@ -690,6 +694,7 @@ private slots:
         for (QDeadlineTimer until(3 * kWait); phase() == "ready" && error().contains("couldn't be replaced") && !until.hasExpired();) {
             press("Export");
             QTRY_COMPARE_WITH_TIMEOUT(phase(), QString("replace"), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(!justAsked(), kWait);
             press("Replace");
             QTRY_VERIFY_WITH_TIMEOUT(ended(), kWait);
         }

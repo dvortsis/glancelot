@@ -11,6 +11,8 @@ import Glancelot
 // - Escape closes it from any control. A state in which Escape means something else sets `escapeAction`;
 // - a button answers only to a press of its own: not to the rest of a double-click or double tap that opened the dialog or
 //   brought the button up, and not to a held key;
+// - a dialog that asks a question in the middle of its work sets `asking` while the question is up: its buttons take no press in
+//   the first moment, because that press was meant for what stood there before;
 // - a screen reader hears the title, and `message` if the dialog has one.
 // Content without buttons goes in the default slot or in `contentItem`.
 Dialog {
@@ -73,6 +75,18 @@ Dialog {
     function belongsToClickBefore() {
         const since = lastPressAt - buttonsAfter
         return since > 0 && since < Application.styleHints.mouseDoubleClickInterval
+    }
+
+    // The press before the question says nothing about a single press that was on its way when the question came, so this moment
+    // counts from the question itself. It is over before the question is read, and an ignored press doesn't start it again.
+    property bool asking: false
+    readonly property bool justAsked: firstMoment.running
+    readonly property Timer firstMoment: Timer { interval: Math.max(500, Application.styleHints.mouseDoubleClickInterval) }
+    onAskingChanged: if (asking) firstMoment.restart(); else firstMoment.stop()
+    // Whether a press on the buttons is for what stood there before. The rest of a double-click that began in the first moment is too.
+    function isForWhatWasThere() {
+        if (justAsked) noteNewButtons()
+        return justAsked || belongsToClickBefore()
     }
 
     readonly property Shortcut escapeShortcut: Shortcut {
@@ -178,9 +192,14 @@ Dialog {
         Component.onCompleted: {
             for (const button of actionRow.buttons) {
                 button.ignoreKeyRepeat = true
+                button.Keys.forwardTo = [firstMomentKeys]
                 button.Layout.alignment = Qt.AlignRight | Qt.AlignVCenter
                 button.visibleChanged.connect(dialog.noteNewButtons)
             }
+        }
+        Item { // gets the keys of the buttons before they do. It takes the press, so the button goes down for none, and lets go of none
+            id: firstMomentKeys
+            Keys.onPressed: event => event.accepted = dialog.justAsked && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)
         }
         GridLayout { // one row, or one button below the other where the row doesn't fit
             id: actionRow
@@ -196,7 +215,7 @@ Dialog {
         }
         MouseArea { // in front of the buttons: it takes a press that isn't meant for them, and lets every other one through
             anchors.fill: actionRow
-            onPressed: mouse => mouse.accepted = dialog.belongsToClickBefore()
+            onPressed: mouse => mouse.accepted = dialog.isForWhatWasThere()
         }
     }
     background: Rectangle {

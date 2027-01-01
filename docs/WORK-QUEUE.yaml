@@ -1784,7 +1784,8 @@ tasks:
     state_note: "Lead, December 30, 2026: 1.0, keyboard access. Small; it can go together with KEY-REPEAT-PAN or B3-FOLLOWUPS. COPY-DURABLE solves it for the button of a notice."
   - id: EXPORT-QUESTION-TIMING
     title: "A question that appears during an export takes no press in its first moment"
-    state: "ready"
+    state: "implementing"
+    branch: "claude/export-question-timing"
     wave: 4
     owner: "track"
     depends: []

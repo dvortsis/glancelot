@@ -203,6 +203,7 @@ Item {
         title: flow.phase === "done" ? qsTr("Export finished") : qsTr("Export selection")
         // Escape cancels a running export and answers the replace question with no.
         escapeAction: flow.phase === "running" || flow.phase === "replace" ? flow.cancelOrBack : null
+        asking: flow.phase === "replace" // it comes up where "Cancel export" was
         closable: flow.phase !== "running" // a running export is cancelled, never dismissed
         initialFocus: destinationField
         body: details
