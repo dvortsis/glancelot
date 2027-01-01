@@ -736,12 +736,15 @@ private slots:
             const QString name = QString("%1 file, %2").arg(QLatin1String(file.system), imported ? "imported" : "loaded");
             const QTemporaryDir own; QVERIFY(own.isValid()); qputenv("GLANCELOT_CONFIG_DIR", own.path().toUtf8());
             const QString source = own.filePath("from-elsewhere.json");
-            const auto original = QJsonDocument::fromJson(file.bytes).object();
+            auto original = QJsonDocument::fromJson(file.bytes).object();
             QVERIFY2(!original.isEmpty(), qPrintable(name));
             if (imported) { QFile copy(source); QVERIFY(copy.open(QIODevice::WriteOnly)); QVERIFY(copy.write(file.bytes) == file.bytes.size()); }
             else QVERIFY(writeSettings(file.bytes));
             ViewerController viewer;
-            if (imported) QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
+            if (imported) {
+                QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
+                for (const char* stays : {"windows", "favorites", "futureKey"}) original.remove(QLatin1String(stays)); // an import brings preferences and nothing else
+            }
             // What means the same everywhere is used.
             QCOMPARE(viewer.textScale(), 1.25); QCOMPARE(viewer.wheelMode(), QString("pan")); QCOMPARE(viewer.boundaryMode(), QString("loop"));
             QCOMPARE(viewer.bindingFor("rotate"), QString("F7"));
@@ -751,13 +754,14 @@ private slots:
             for (int i = 0; i < favorites.count(); ++i) QCOMPARE(favorites.get(i).value("available").toBool(), fromThisSystem(file));
             // Then this system changes its settings.
             const QString folder = own.filePath("photos"); QVERIFY(QDir().mkpath(folder));
-            viewer.setWheelMode("zoom"); QVERIFY(favorites.addFavorite(folder)); QVERIFY(favorites.moveUp(favorites.count() - 1));
+            viewer.setWheelMode("zoom"); QVERIFY(favorites.addFavorite(folder));
+            if (!saved.isEmpty()) QVERIFY(favorites.moveUp(favorites.count() - 1));
             QTRY_COMPARE_WITH_TIMEOUT(settingsObject().value("favorites").toArray().size(), saved.size() + 1, kWait);
             QTRY_COMPARE_WITH_TIMEOUT(settingsObject().value("wheel").toString(), QString("zoom"), kWait);
             const auto after = settingsObject();
             for (const char* key : {"windows", "futureKey", "bindings", "appearance", "textScale", "boundary"})
                 QVERIFY2(bytesOf(after.value(QLatin1String(key))) == bytesOf(original.value(QLatin1String(key))), qPrintable(name + ": " + key));
-            if (fromThisSystem(file)) continue; // its own entries are normalized when they are saved, as before
+            if (imported || fromThisSystem(file)) continue; // its own entries are normalized when they are saved, as before
             auto rest = after.value("favorites").toArray(); rest.removeAt(rest.size() - 2); // the new folder
             QVERIFY2(bytesOf(rest) == bytesOf(saved), qPrintable(name + ": " + QString::fromUtf8(bytesOf(rest))));
         }

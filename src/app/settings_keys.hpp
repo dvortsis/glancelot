@@ -18,6 +18,7 @@ inline constexpr Key kKeys[] = {
     {"boundary", true, QJsonValue::String}, {"wheel", true, QJsonValue::String}, {"wheelModifiers", true, QJsonValue::Object},
     {"nearest", true, QJsonValue::Bool}, {"backdrop", true, QJsonValue::String},
     {"filmstrip", true, QJsonValue::Bool}, {"tree", true, QJsonValue::Bool}, {"treePinned", true, QJsonValue::Bool},
+    {"hiddenItems", true, QJsonValue::Bool}, {"cullingAdvance", true, QJsonValue::Bool}, {"openInNewWindow", true, QJsonValue::Bool},
     {"sort", true, QJsonValue::Object}, {"storageProfile", true, QJsonValue::String}, {"bindings", true, QJsonValue::Object},
     {"layouts", true, QJsonValue::Object}, {"layoutPresets", true, QJsonValue::Object},
     {"windows", false},   // the folder, photo and tabs of each window
