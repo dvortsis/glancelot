@@ -721,6 +721,13 @@
     </message>
 </context>
 <context>
+    <name>Files</name>
+    <message>
+        <source>A name in this path ends in a dot or a space, and Windows can mix it up with another one. Rename it with the app or system that made it, then try again.</source>
+        <translation>[À ñàmé îñ thîs pàth éñds îñ à dõt õr à spàçé, àñd Wîñdõws çàñ mîx ît ûp wîth àñõthér õñé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
+    </message>
+</context>
+<context>
     <name>FileOpeningSettings</name>
     <message>
         <source>Open photos in a new window</source>
@@ -733,13 +740,6 @@
     <message>
         <source>This couldn&apos;t be saved, so nothing has changed. Check that the settings folder can be written to, then try again.</source>
         <translation>[Thîs çõûldñ&apos;t bé sàvéd, sõ ñõthîñg hàs çhàñgéd. Çhéçk thàt thé séttîñgs fõldér çàñ bé wrîttéñ tõ, théñ trý àgàîñ.]</translation>
-    </message>
-</context>
-<context>
-    <name>Files</name>
-    <message>
-        <source>A name in this path ends in a dot or a space, and Windows can mix it up with another one. Rename it with the app or system that made it, then try again.</source>
-        <translation>[À ñàmé îñ thîs pàth éñds îñ à dõt õr à spàçé, àñd Wîñdõws çàñ mîx ît ûp wîth àñõthér õñé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>

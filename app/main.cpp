@@ -291,6 +291,7 @@ int main(int argc,char** argv) {
     QObject::connect(viewer.copyMoveService(),&glancelot::CopyMoveService::batchFinished,&restartReport,[&]{restartReport.refresh();});
     QObject::connect(viewer.mutationService(),&glancelot::MutationService::renameFinished,&restartReport,[&]{restartReport.refresh();});
     QObject::connect(viewer.mutationService(),&glancelot::MutationService::folderFinished,&restartReport,[&]{restartReport.refresh();});
+    glancelot::OpenRequests openRequests(viewer);glancelot::FileOpening fileOpening(viewer); // B8A
     FavoritesModel favorites;
     favorites.setCurrentDirectory(viewer.directory());
     QObject::connect(&viewer,&ViewerController::stateChanged,&favorites,[&]{favorites.setCurrentDirectory(viewer.directory());});
@@ -304,7 +305,6 @@ int main(int argc,char** argv) {
         if (!filePath.isEmpty() && QFileInfo::exists(filePath)) viewer.open(filePath);
         else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
     });
-    glancelot::OpenRequests openRequests(viewer);glancelot::FileOpening fileOpening(viewer); // B8A
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("fileOpening",&fileOpening);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));

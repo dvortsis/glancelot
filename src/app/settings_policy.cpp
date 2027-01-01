@@ -136,9 +136,10 @@ Result merge(const QJsonObject& current,const QJsonObject& source,Selection sele
             add({"wheelModifiers",QLatin1String(modifier)},[](const QJsonValue& v){return choice(v,{"navigate","zoom","pan","pan-horizontal"});});
     }
     if(enabled(GlobalSection::Browsing)) {
-        for(const auto* key:{"filmstrip","tree","treePinned","openInNewWindow"})add({QLatin1String(key)},boolean);
+        for(const auto* key:{"filmstrip","tree","treePinned"})add({QLatin1String(key)},boolean);
         add({"sort","key"},[](const QJsonValue& v){return choice(v,{"name","modified","size","shuffle","captured","dimensions"});});
         add({"sort","descending"},boolean);add({"sort","seed"},[](const QJsonValue& v){return number(v,0,9007199254740991.0,true);});
+        add({"openInNewWindow"},boolean);
     }
     if(enabled(GlobalSection::Appearance)) {
         QJsonParseError error;const auto catalogBytes=themeCatalog();const auto catalog=QJsonDocument::fromJson(catalogBytes,&error);
