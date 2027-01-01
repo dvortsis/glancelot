@@ -1159,6 +1159,35 @@ private slots:
         QVERIFY(!large || current()->height() > list()->height());
         QVERIFY(qAbs(sceneRect(current()).top() - sceneRect(list()).top()) < 1 || (!large && sceneRect(list()).adjusted(-1, -1, 1, 1).contains(sceneRect(current()))));
     }
+    // To show a row with the heading above it, a low list moves up and down again. That must not go on by itself.
+    void aListComesToRestWithTheFocusOnARow() {
+        h->viewer.setProperty("textScale", 2.0);
+        QVariantList rows;
+        for (int i = 0; i < 100; ++i) rows << row("file", "occupied", QString("p%1.jpg").arg(i, 5, 10, QLatin1Char('0')));
+        h->window->resize(kSmall);
+        openWith(rows);
+        list()->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_Home);
+        QCOMPARE(currentName(), QString("p00000.jpg"));
+        for (int more = 0; more <= 60; more += 12) {                        // so that another part of an entry is at the edge of what Qt makes in advance
+            const QSize size = kSmall + QSize(0, more);
+            h->window->resize(size);
+            QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), size, kWait);
+            current()->forceActiveFocus(Qt::TabFocusReason);
+            key(Qt::Key_Home);
+            settle();
+            QVERIFY(current()->hasActiveFocus());
+            QSignalSpy moves(list(), SIGNAL(contentYChanged()));
+            bool rests = false;
+            for (int round = 0; round < 30 && !rests; ++round) {
+                moves.clear();
+                settle();
+                settle();
+                rests = moves.isEmpty();
+            }
+            QVERIFY2(rests, qPrintable(QString("%1 more pixels: it still moves, %2 times in the last round").arg(more).arg(moves.size())));
+        }
+    }
     // What an action says comes below the list and takes some of its height. What has the focus stays in sight.
     void aResultLeavesTheFocusInSight_data() {
         QTest::addColumn<QString>("id");
