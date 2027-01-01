@@ -105,6 +105,7 @@ UiButton {
     component Choice: ColumnLayout {
         id: choice
         required property Item recorder // a ShortcutRecorder
+        readonly property Item focusedAnswer: keep.activeFocus ? keep : take.activeFocus ? take : null // the host keeps it in sight
         objectName: "shortcutChoice"
         spacing: Theme.gapXs
         Component.onCompleted: Qt.callLater(() => { if (choice.recorder.wanted.length > 0) keep.forceActiveFocus(Qt.TabFocusReason) })

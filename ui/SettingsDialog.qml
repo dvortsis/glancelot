@@ -22,7 +22,7 @@ UiDialog {
         if (message.length && row >= 0) Qt.callLater(() => {
             commandRows.forceLayout()
             const item = commandRepeater.itemAt(row)
-            if (item) revealItem(item)
+            if (item) item.revealNews()
         })
     }
     function saveBinding(id, label, sequence) {
@@ -910,6 +910,15 @@ UiDialog {
                                     dialog.moveHighlight(by)
                                     dialog.focusHighlighted()
                                 }
+                                // What there is to say stands at the end of the row, and with large text in a low window the row is higher than
+                                // the page. So the message itself comes into sight, or the question and then the answer that has the focus.
+                                function revealNews() {
+                                    settings.revealItem(choice.item ? choice : message)
+                                    if (choice.item && choice.item.focusedAnswer) settings.revealItem(choice.item.focusedAnswer)
+                                }
+                                // The message takes its place a moment later than it is told. Only for the row that the keyboard is on, so that
+                                // a page which the person has moved on stays there.
+                                onHeightChanged: if (shortcut.activeFocus || (choice.item && choice.item.focusedAnswer)) Qt.callLater(revealNews)
                                 width: commandRows.width
                                 columns: 2
                                 columnSpacing: Theme.gapSm
@@ -982,15 +991,20 @@ UiDialog {
                                     onWantedChanged: if (wanted === "" && !recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
                                 }
                                 Loader { // one row in many asks, and seldom
+                                    id: choice
                                     active: shortcut.wanted !== ""
                                     visible: active
-                                    sourceComponent: ShortcutRecorder.Choice { recorder: shortcut }
+                                    sourceComponent: ShortcutRecorder.Choice {
+                                        recorder: shortcut
+                                        onFocusedAnswerChanged: if (focusedAnswer) commandRow.settings.revealItem(focusedAnswer)
+                                    }
                                     Layout.columnSpan: 2
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 0 // its text must not widen the columns
                                     Layout.leftMargin: Theme.gapMd // under the name of the command
                                 }
                                 Note {
+                                    id: message
                                     objectName: "shortcutMessage"
                                     visible: commandRow.commandId !== "" && commandRow.settings.bindingAt === commandRow.commandId && text.length > 0 && shortcut.wanted === ""
                                     text: commandRow.settings.bindingMessage

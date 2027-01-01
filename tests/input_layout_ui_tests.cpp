@@ -184,6 +184,14 @@ bool openList(Harness& h) {
     h.viewer.trigger("palette");
     return QTest::qWaitFor([&] { auto* field = ::named(h.window, "commandSearch"); return dialog(h)->property("opened").toBool() && field && field->hasActiveFocus(); }, kWait);
 }
+// Inside the part of the page that shows. What is higher than that shows its beginning.
+bool inSight(QQuickItem* what) {
+    QQuickItem* page = what ? what->parentItem() : nullptr;
+    while (page && !page->property("contentY").isValid()) page = page->parentItem();
+    if (!page || !what->isVisible() || what->height() <= 0) return false;
+    const QRectF place = what->mapRectToItem(page, QRectF(0, 0, what->width(), what->height()));
+    return place.top() >= -0.5 && (place.bottom() <= page->height() + 0.5 || (what->height() > page->height() && place.top() < page->height() / 2));
+}
 bool closeList(Harness& h) {
     QMetaObject::invokeMethod(dialog(h), "close");
     if (!QTest::qWaitFor([&] { return !flag(h, "modalOpen"); }, kWait)) return false;
@@ -702,6 +710,26 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(dialog(h), "takeBinding", Q_ARG(QVariant, QString("rotate")), Q_ARG(QVariant, owner), Q_ARG(QVariant, QString("Escape")), Q_ARG(QVariant, owners)));
         QCOMPARE(h.viewer.bindingFor("background"), QString("B")); QCOMPARE(h.viewer.bindingFor("rotate"), QString());
         QVERIFY(dialog(h)->property("bindingFailed").toBool());
+        QVERIFY(closeList(h));
+    }
+    // D2 shows the beginning of what is higher than the page, and with large text in a low window a row with a question is.
+    void whatIsSaidAboutAShortcutComesIntoSight() {
+        QVERIFY(onlyBindings({{"sort", "Ctrl+K, Ctrl+C"}, {"rotate", "Ctrl+K, Ctrl+R"}, {"fit", "Ctrl+K, Ctrl+F"}, {"background", "F9"}}));
+        Harness h; QVERIFY(h.window); h.window->resize(540, 360); h.viewer.setTextScale(2.0); QVERIFY(activate(h));
+        QVERIFY(openList(h));
+        QVERIFY(record(h, "background")); strike(h, ::named(Qt::Key_K, kCtrl)); press(h, Qt::Key_Return);
+        const auto answers = [&](const char* name) { auto* button = shown(h, name); return button && button->hasActiveFocus() && inSight(button); };
+        QTRY_VERIFY_WITH_TIMEOUT(answers("shortcutKeep"), kWait);
+        auto* row = recorder(h, "background")->parentItem(); QQuickItem* page = row;
+        while (page && !page->property("contentY").isValid()) page = page->parentItem();
+        QVERIFY(page); QVERIFY2(row->height() > page->height(), qPrintable(QString("row %1, page %2").arg(row->height()).arg(page->height()))); // or this shows nothing
+        press(h, Qt::Key_Tab);
+        QTRY_VERIFY_WITH_TIMEOUT(answers("shortcutTake"), kWait);
+        press(h, Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "shortcutKeep"), kWait);
+        // The same for the reason of a refusal.
+        QVERIFY(record(h, "background")); strike(h, ::named(Qt::Key_D, kMeta));
+        QTRY_VERIFY_WITH_TIMEOUT(inSight(shown(h, "shortcutMessage")), kWait);
         QVERIFY(closeList(h));
     }
     // What counts as taken: the same press under another name and the first key of a chord do, a place that is never active together doesn't.
