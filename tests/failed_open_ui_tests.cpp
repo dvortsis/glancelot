@@ -400,18 +400,18 @@ private slots:
         }
         h.viewer.open(folder.bad); QVERIFY(ready(h, folder.bad)); QVERIFY(!shown(h, "previewState")); // opening it again works
     }
-    void theLargestPhotoWaitsForAThumbnail() { // both count against the 256 MiB of reads that may run at once
+    void theLargestPhotoOpensBesideAThumbnail() { // both count against the 256 MiB of reads that may run at once
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         FIXTURE_WINDOW(h); const MemoryScope memory(kBusyPc); // enough for the photo itself
         QVERIFY(start(h, folder)); QVERIFY(worker.set(R"({"p2.png":{"width":8192,"height":8192}})"));
         auto& scheduler = glancelot::IoScheduler::instance(); QCOMPARE(scheduler.memoryLimit(), qint64(DecodeClient::kMaxPixelBytes));
         QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(), 0, 10000);
+        QStringList told; connect(&h.viewer, &ViewerController::viewCommand, here.get(), [&](const QString& id) { if (id.endsWith("-failed")) told << id + ": " + h.viewer.status(); });
         const auto thumbnail = glancelot::allocateIoJobId(); const auto restore = qScopeGuard([&] { scheduler.release(thumbnail); });
         QVERIFY(scheduler.tryAdmit(thumbnail, glancelot::JobPriority::Thumbnail, 256 * 256 * 4, folder.good(1)));
         h.viewer.next();
-        VERIFY_ERROR(h, folder.bad, "enough free memory");
-        scheduler.release(thumbnail);
-        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady(), kWait); QVERIFY(h.viewer.isCurrentImage(folder.bad)); QVERIFY(!shown(h, "previewState")); // by itself
+        QTRY_VERIFY2_WITH_TIMEOUT((h.viewer.isCurrentImage(folder.bad) && h.viewer.imageReady()) || !told.isEmpty(), qPrintable(h.viewer.status()), kWait);
+        QCOMPARE(told, QStringList()); QVERIFY(!shown(h, "previewState"));
         QCOMPARE(h.canvas()->image().size(), QSize(8192, 8192));
     }
     void largePhotosOpenReloadAndFollowEachOther_data() {
@@ -478,7 +478,7 @@ private slots:
     }
     void aSmallDecoderThatHangsHoldsNothingUp_data() {
         QTest::addColumn<bool>("room");
-        QTest::newRow("room when the large one ends") << true; QTest::newRow("no room, because of a thumbnail") << false;
+        QTest::newRow("room when the large one ends") << true; QTest::newRow("no room, because of another large job") << false;
     }
     // p3's decoder hangs, but its few bytes are not what p2 waits for. The 5 s must not run out in either case.
     void aSmallDecoderThatHangsHoldsNothingUp() {
@@ -500,9 +500,12 @@ private slots:
         auto* limit = h.viewer.findChild<QTimer*>("endingWait"); QVERIFY(limit); QSignalSpy ranOut(limit, &QTimer::timeout);
         const auto thumbnail = glancelot::allocateIoJobId(); const auto release = qScopeGuard([&] { scheduler.release(thumbnail); });
         if (!room) {
-            QVERIFY(scheduler.tryAdmit(thumbnail, glancelot::JobPriority::Thumbnail, 256 * 256 * 4, folder.good(1)));
-            h.viewer.open(folder.bad); VERIFY_ERROR(h, folder.bad, "enough free memory");
-            QCOMPARE(ranOut.count(), 0); QCOMPARE(told.size(), 1); return; // at once: p3's share would not be enough
+            QVERIFY(scheduler.tryAdmit(thumbnail, glancelot::JobPriority::Thumbnail, 64 << 20, folder.good(1)));
+            h.viewer.open(folder.bad);
+            QTRY_VERIFY_WITH_TIMEOUT(limit->isActive(), kWait);
+            scheduler.release(thumbnail); // p3's share doesn't matter
+            QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.isCurrentImage(folder.bad) && h.viewer.imageReady() && !h.viewer.loading(), qPrintable(h.viewer.status()), kWait);
+            QCOMPARE(ranOut.count(), 0); QCOMPARE(told, QStringList()); return;
         }
         QSignalSpy refused(&scheduler, &glancelot::IoScheduler::admissionThrottled); bool again = false;
         connect(&h.viewer, &ViewerController::imageChanged, here.get(), [&] {

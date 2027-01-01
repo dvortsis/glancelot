@@ -1,14 +1,19 @@
-// ANIMATION-STREAM: every picture of a long animation is shown under its own number, forward, over the loop, in steps and
+// ANIMATION-STREAM and D1B: every picture of a long animation is shown under its own number, forward, over the loop, in steps and
 // after a jump, while only a few are kept in memory and none is read on the interface thread. In the pictures here, number
 // n has its first n + 1 cells dark. Except in the pages, each picture only draws its own cell over the ones before.
 #include <QtTest>
 #include <QBuffer>
 #include <QColorSpace>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QTemporaryDir>
 #include <QtEndian>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include "animation_stream.hpp"
+#include "../src/worker/animation_reader.hpp"
 #include "glancelot/animation_controller.hpp"
 
 // Looks every 10 ms, where QTRY_VERIFY waits 50 ms each time.
@@ -18,7 +23,7 @@ using namespace glancelot;
 using detail::AnimationTestHooks;
 
 namespace {
-constexpr int kDeadline = 20000, kPictures = 100, kColumns = 20, kRows = 5;
+constexpr int kDeadline = 20000, kSlowStep = 60, kPictures = 100, kColumns = 20, kRows = 5;
 constexpr qint64 kKept = 40 * 10 * 4 + detail::kPictureCost; // what one of the small pictures takes
 constexpr QSize kCell(2, 2), kLargeCell(96, 216); // the canvas has 40 x 10, or 1920 x 1080 pixels
 
@@ -107,12 +112,14 @@ QByteArray gif(int pictures, QSize cell = kCell, bool whole = false, QList<qsize
 
 QByteArray chunk(const char* name, const QByteArray& data) { return name + le(quint32(data.size()), 4) + data + QByteArray(data.size() % 2, '\0'); }
 
-QByteArray webp(int pictures, int damaged = -1) {
+QByteArray webp(int pictures, int damaged = -1, QColor light = Qt::white, const QByteArray& profile = {}) {
     const QSize canvas(kCell.width() * kColumns, kCell.height() * kRows);
-    QByteArray chunks = chunk("VP8X", le(0x02, 4) + le(quint32(canvas.width() - 1), 3) + le(quint32(canvas.height() - 1), 3)) + chunk("ANIM", QByteArray(6, '\0'));
+    QByteArray chunks = chunk("VP8X", le(profile.isEmpty() ? 0x02 : 0x22, 4) + le(quint32(canvas.width() - 1), 3) + le(quint32(canvas.height() - 1), 3));
+    if (!profile.isEmpty()) chunks += chunk("ICCP", profile);
+    chunks += chunk("ANIM", QByteArray(6, '\0'));
     for (int n = 0; n < pictures; ++n) {
         QImage picture(n ? kCell : canvas, QImage::Format_RGB32);
-        picture.fill(n ? Qt::black : Qt::white);
+        picture.fill(n ? QColor(Qt::black) : light);
         if (n == 0)
             for (int y = 0; y < kCell.height(); ++y)
                 for (int x = 0; x < kCell.width(); ++x) picture.setPixel(x, y, 0xFF000000);
@@ -129,8 +136,9 @@ QByteArray webp(int pictures, int damaged = -1) {
 }
 
 // The first page can say that it has another size, of so many pixels each way. The large one has twice the width and height.
-QByteArray tiff(int pages, quint32 side = 0, int large = -1) {
-    constexpr quint32 directory = 2 + 9 * 12 + 4;
+// The orientation is that of all pages.
+QByteArray tiff(int pages, quint32 side = 0, int large = -1, quint32 orientation = 1) {
+    constexpr quint32 directory = 2 + 10 * 12 + 4;
     QByteArray out("II*\0\x08\0\0\0", 8);
     for (int page = 0; page < pages; ++page) {
         const QSize cell = page == large ? 2 * kCell : kCell, canvas(cell.width() * kColumns, cell.height() * kRows);
@@ -139,10 +147,32 @@ QByteArray tiff(int pages, quint32 side = 0, int large = -1) {
         const bool other = page == 0 && side > 0;
         const quint32 width = other ? side : quint32(canvas.width()), height = other ? side : quint32(canvas.height());
         const auto entry = [](quint16 tag, quint32 value) { return le(tag, 2) + le(4, 2) + le(1, 4) + le(value, 4); };
-        out += le(9, 2) + entry(256, width) + entry(257, height) + entry(258, 8) + entry(259, 1) + entry(262, 1) + entry(273, at + directory)
-             + entry(277, 1) + entry(278, height) + entry(279, pixels) + le(page + 1 < pages ? at + directory + pixels : 0, 4);
+        out += le(10, 2) + entry(256, width) + entry(257, height) + entry(258, 8) + entry(259, 1) + entry(262, 1) + entry(273, at + directory)
+             + entry(274, orientation) + entry(277, 1) + entry(278, height) + entry(279, pixels) + le(page + 1 < pages ? at + directory + pixels : 0, 4);
         for (int y = 0; y < canvas.height(); ++y)
             for (int x = 0; x < canvas.width(); ++x) out += char(y / cell.height() * kColumns + x / cell.width() <= page ? 0 : 255);
+    }
+    return out;
+}
+
+// Pages of 2 x 2 grey pixels, each a little lighter. The offsets of their directories are what each test needs: next() gives
+// the one of the page after this one, from the places of all of them.
+QByteArray smallPages(int pages, bool big, bool wide, const std::function<quint64(int page, const QList<quint64>& places)>& next) {
+    const auto number = [big](quint64 value, int bytes) {
+        QByteArray out;
+        for (int i = 0; i < bytes; ++i) out += char(value >> 8 * (big ? bytes - 1 - i : i));
+        return out;
+    };
+    const int offset = wide ? 8 : 4, start = wide ? 16 : 8, size = (wide ? 8 + 9 * 20 : 2 + 9 * 12) + offset + 4;
+    QList<quint64> places;
+    for (int page = 0; page < pages; ++page) places << quint64(start + page * size);
+    QByteArray out = (big ? "MM" : "II") + number(wide ? 43 : 42, 2) + (wide ? number(8, 2) + number(0, 2) : QByteArray()) + number(quint64(start), offset);
+    for (int page = 0; page < pages; ++page) {
+        const quint64 pixels = places[page] + quint64(size) - 4;
+        out += number(9, wide ? 8 : 2);
+        for (const auto& [tag, value] : std::initializer_list<std::pair<int, quint64>>{{256, 2}, {257, 2}, {258, 8}, {259, 1}, {262, 1}, {273, pixels}, {277, 1}, {278, 2}, {279, 4}})
+            out += number(quint64(tag), 2) + number(4, 2) + number(1, offset) + number(value, 4) + QByteArray(offset - 4, '\0');
+        out += number(next(page, places), offset) + QByteArray(4, char(40 + 20 * page));
     }
     return out;
 }
@@ -192,13 +222,8 @@ struct Reads {
     static inline std::atomic<bool> held{false}, countHeld{false};
     static inline QSemaphore permits{0};
     static inline std::atomic<int> all{0}, now{0}, together{0}, onInterface{0}, last{-1};
-    static inline std::function<void()> opened, counted; // before and after the pictures of a file are counted
     static void before(int number) {
-        if (number < -1) {
-            if (number == -2 && opened) opened();
-            if (number == -3 && counted) counted();
-            return;
-        }
+        if (number < -1) return;
         if (++now > 1) ++together;
         if (QThread::currentThread() == QCoreApplication::instance()->thread()) ++onInterface;
         const bool wasStuck = Stall::before(number);
@@ -217,6 +242,93 @@ struct Held {
     Held() { Reads::hold(); }
     ~Held() { Reads::held = Reads::countHeld = false; }
 };
+
+// In place of the decoder process: an animation of 100 pictures as large as the small ones here. The scenario says what goes
+// wrong at the fourth.
+int fakeDecoder(const QByteArray& scenario) {
+    constexpr int wrongAt = 3;
+    const QSize canvas(kCell.width() * kColumns, kCell.height() * kRows);
+    constexpr int tooWide = detail::kMaxPictureSide + 1;
+    const qint64 bytes = scenario == "too wide" ? qint64(tooWide) * 4 : qint64(canvas.width()) * canvas.height() * 4; // there is room for that one
+    std::unique_ptr<detail::TransferSegment> segment;
+    int waiting = -1; // the picture that waits for a segment
+    char line[4096]{};
+    const auto endless = [&line] { while (std::fgets(line, sizeof(line), stdin)) {} return 0; };
+    while (std::fgets(line, sizeof(line), stdin)) {
+        const QJsonObject request = QJsonDocument::fromJson(QByteArray(line)).object();
+        const QString what = request.value("do").toString();
+        const bool room = what == "room", read = what == "read", keep = room || request.value("keep").toBool();
+        const int number = room ? waiting : request.value("number").toInt();
+        const bool wrong = (room || (read && (segment || !keep))) && number == wrongAt;
+        if ((what == "open" && scenario == "stops when it is opened") || (wrong && scenario == "stops")) std::_Exit(9);
+        if (wrong && scenario == "says nothing") return endless();
+        if (what == "release" && scenario == "ends when nothing is read") return 0;
+        const bool writesOn = what == "release" && scenario == "writes when nothing is read";
+        const bool saysMore = what == "release" && scenario == "says one thing more";
+        QJsonObject answer{{"phase", "failed"}};
+        if (what == "open" && scenario != "can't read the file") {
+            answer = {{"phase", "opened"}, {"kind", "animation"}, {"count", kPictures}, {"size", 1}, {"changed", 1}};
+        } else if (what == "release") {
+            answer = {{"phase", "released"}};
+        } else if (read && keep && !segment) {
+            waiting = number;
+            answer = {{"phase", "room"}, {"bytes", scenario == "wants too much memory" ? 2 * detail::kMaxPictureBytes : bytes}};
+        } else if (read || room) {
+            if (room) {
+                segment = std::make_unique<detail::TransferSegment>(request.value("key").toString());
+                if (!segment->attach()) return 3;
+            }
+            if (keep) {
+                QImage picture(static_cast<uchar*>(segment->data()), canvas.width(), canvas.height(), canvas.width() * 4, QImage::Format_RGBA8888);
+                for (int y = 0; y < canvas.height(); ++y)
+                    for (int x = 0; x < canvas.width(); ++x) picture.setPixel(x, y, y / kCell.height() * kColumns + x / kCell.width() <= number ? 0xFF000000 : 0xFFFFFFFF);
+            }
+            answer = {{"phase", "picture"}, {"number", number}, {"delay", delayOf(number)}, {"width", canvas.width()}, {"height", canvas.height()}};
+        }
+        answer["protocol"] = detail::kDecodeProtocolVersion;
+        answer["id"] = request.value("id");
+        QByteArray out;
+        if (wrong) {
+            if (scenario == "another version") answer["protocol"] = detail::kDecodeProtocolVersion - 1;
+            if (scenario == "answers something else") answer["id"] = 1;
+            if (scenario == "another picture") answer["number"] = number + 1;
+            if (scenario == "looks for a page and finds no more") answer = {{"phase", "wait"}, {"count", 1}, {"protocol", detail::kDecodeProtocolVersion}, {"id", request.value("id")}};
+            if (scenario == "ends behind the picture") answer = {{"phase", "end"}, {"count", number + 1}, {"protocol", detail::kDecodeProtocolVersion}, {"id", request.value("id")}};
+            if (scenario == "more pixels than there is room") answer["height"] = 4000; // more than whole pages of memory give, too
+            if (scenario == "too wide") {
+                answer["width"] = tooWide;
+                answer["height"] = 1;
+            }
+            if (scenario == "no size") answer["width"] = 0;
+            if (scenario == "no JSON") out = "pictures\n";
+            if (scenario == "a line without end") out = QByteArray(detail::kMaxControlBytes + 1, ' ');
+        }
+        if (out.isEmpty()) out = QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n';
+        if (saysMore) out += out;
+        std::fwrite(out.constData(), 1, size_t(out.size()), stdout);
+        std::fflush(stdout);
+        while (writesOn && std::fwrite(out.constData(), 1, size_t(out.size()), stdout) > 0) {}
+    }
+    return 0;
+}
+
+// The real reader, on a drive that takes a while for each page.
+int slowDecoder(const QString& path) {
+    detail::AnimationReader::countAtOnce = 0;
+    detail::AnimationReader::beforeStep = [](int) { QThread::msleep(kSlowStep); }; // sleep-ok: this process is the slow one
+    detail::AnimationReader reader(path);
+    char line[4096]{};
+    while (std::fgets(line, sizeof(line), stdin)) {
+        const QJsonObject request = QJsonDocument::fromJson(QByteArray(line)).object();
+        QJsonObject answer = reader.answer(request);
+        answer["id"] = request.value("id");
+        answer["protocol"] = detail::kDecodeProtocolVersion;
+        const QByteArray out = QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n';
+        std::fwrite(out.constData(), 1, size_t(out.size()), stdout);
+        std::fflush(stdout);
+    }
+    return 0;
+}
 
 // Each picture as the viewer gets it.
 struct Shown {
@@ -307,11 +419,30 @@ private slots:
     void shorterWhileOpen();
     void errorWhileCounting();
     void errorWhileCountingPages();
+    void findsPages_data();
+    void findsPages();
+    void looksForPagesInSteps();
+    void longDocumentOnASlowDrive();
+    void pagesFollowTheirOrientation_data();
+    void pagesFollowTheirOrientation();
     void unreadablePlaceIsTriedOnce();
     void playsOnAfterAnError();
-    void readsEndEarly();
+    void closingEndsTheProcess();
+    void closingDuringAHang();
+    void decoderFails_data();
+    void decoderFails();
+    void processThatEndsWhileIdle();
+    void processThatWritesWhileIdle_data();
+    void processThatWritesWhileIdle();
+    void waitingProcessIsLookedAt();
+    void noMemoryForAPicture_data();
+    void noMemoryForAPicture();
+    void noDecoder();
+    void ownProfile_data();
+    void ownProfile();
     void countsLikeTheReader();
     void largeAnimation();
+    void largestPictures();
 
 private:
     QString write(const QString& name, const QByteArray& bytes);
@@ -335,6 +466,13 @@ void AnimationStreamTests::init() {
     AnimationTestHooks::patience = kDeadline; // no read is taken for a stuck one just because the PC is busy
     AnimationTestHooks::mostHeld = 0;
     AnimationTestHooks::memoryLimit = AnimationTestHooks::wholeLimit = 0;
+    AnimationTestHooks::program.clear();
+    AnimationTestHooks::arguments.clear();
+    AnimationTestHooks::deadline = 15000;
+    AnimationTestHooks::started = 0;
+    AnimationTestHooks::noRoom = AnimationTestHooks::noCopy = false;
+    AnimationTestHooks::checks = 0;
+    Reads::last = -1;
     Reads::all = Reads::together = Reads::onInterface = 0;
 }
 
@@ -344,9 +482,9 @@ void AnimationStreamTests::cleanup() {
     Stall::back.release(Stall::stuck);
     UNTIL(detail::AnimationThread::left() == 0 && int(Reads::now) == 0);
     Stall::back.tryAcquire(Stall::back.available());
-    Reads::opened = Reads::counted = nullptr;
     QCOMPARE(int(Reads::onInterface), 0);
     QCOMPARE(int(Reads::together), 0);
+    UNTIL(int(AnimationTestHooks::processes) == 0); // each ends with its animation
 }
 
 QString AnimationStreamTests::write(const QString& name, const QByteArray& bytes) {
@@ -653,7 +791,7 @@ void AnimationStreamTests::longestDelays() {
     QSignalSpy loaded(&controller, &AnimationController::loaded);
     controller.load(write("hours.webp", bytes), 1);
     UNTIL(loaded.count() == 1);
-    QCOMPARE(controller.currentDelayMs(), 0xFFFFFF);
+    QCOMPARE(controller.currentDelayMs(), 655350); // they ask for hours; no GIF can ask for more than this
     QVERIFY(controller.isPlaying() && shows(controller, 0));
     controller.nextFrame();
     QVERIFY(shows(controller, 1));
@@ -973,7 +1111,7 @@ void AnimationStreamTests::endsDuringAStalledRead() {
 void AnimationStreamTests::heldByAReader_data() {
     QTest::addColumn<QByteArray>("file");
     QTest::addColumn<qint64>("held");
-    const qint64 limit = qint64(QImageReader::allocationLimit()) << 20;
+    const qint64 limit = detail::kMaxPictureBytes;
     const auto canvas = [](int width, int height) -> QByteArray { return "GIF89a" + le(quint32(width), 2) + le(quint32(height), 2) + QByteArray(22, '\0'); };
     const QByteArray moving = webp(2);
     QByteArray still = moving;
@@ -1357,6 +1495,7 @@ void AnimationStreamTests::fileCanBeReplaced() {
     QVERIFY(shows(controller, 30));
     controller.play(); // as far as there are pictures of the old file
     UNTIL(!controller.isPlaying());
+    UNTIL(int(AnimationTestHooks::processes) == 0); // nothing keeps a file open that can't be read
     QVERIFY2(controller.currentFrame() >= 30 && controller.currentFrame() < 50 && shows(controller, controller.currentFrame()), qPrintable(QString::number(controller.currentFrame())));
     QCOMPARE(controller.frameImage().size(), QSize(40, 10));
     QCOMPARE(controller.frameCount(), kPictures); // the end of reading isn't the end of the animation
@@ -1371,8 +1510,7 @@ void AnimationStreamTests::fileCanBeReplaced() {
 void AnimationStreamTests::errorInTheMiddle() {
     const QByteArray bytes = gif(18, kLargeCell / 4, true); // more than is buffered
     const QString path = write("error.gif", bytes);
-    std::atomic<bool> stop{false};
-    detail::AnimationFile file(path, stop);
+    detail::AnimationFile file(path);
     std::optional<detail::AnimationFile::Identity> identity;
     QVERIFY(file.start(identity));
     QVERIFY(file.seek(bytes.size() - 5));
@@ -1393,8 +1531,7 @@ void AnimationStreamTests::shorterWhileOpen() {
     const QByteArray bytes = gif(18, kLargeCell / 4, true);
     const QString path = write("shorter.gif", bytes);
     const qsizetype half = bytes.size() / 2;
-    std::atomic<bool> stop{false};
-    detail::AnimationFile file(path, stop);
+    detail::AnimationFile file(path);
     std::optional<detail::AnimationFile::Identity> identity;
     QVERIFY(file.start(identity));
     QVERIFY(file.seek(half));
@@ -1434,21 +1571,177 @@ void AnimationStreamTests::errorWhileCounting() {
     UNTIL(shows(controller, 1));
 }
 
-// The file is short only while its pages are counted, and fine again when the first one is read. Fewer pages than it has
-// would be wrong for as long as it is open, so it stays the photo that the decoder shows.
+// Fewer pages than the file has would be wrong for as long as it is open. So the decoder process says that it can't be read,
+// and it stays the photo that is shown.
 void AnimationStreamTests::errorWhileCountingPages() {
+    using detail::AnimationReader;
+    const int atOnce = AnimationReader::countAtOnce;
+    const auto restore = qScopeGuard([atOnce] {
+        AnimationReader::beforeStep = nullptr;
+        AnimationReader::countAtOnce = atOnce;
+    });
+    AnimationReader::countAtOnce = kDeadline; // all of them
     const QByteArray bytes = tiff(kPictures);
     const QString path = write("short.tif", bytes);
-    const QDateTime time = QFileInfo(path).fileTime(QFileDevice::FileModificationTime);
-    std::atomic<bool> cut{false}, back{false};
-    Reads::opened = [&cut, path, half = bytes.size() / 2] { cut = QFile::resize(path, half); };
-    Reads::counted = [&back, path, bytes, time] { back = writeAgain(path, bytes, time); };
+    const QJsonObject open{{"do", "open"}};
+    QCOMPARE(AnimationReader(path).answer(open).value("count").toInt(), kPictures);
+    bool cut = false;
+    AnimationReader::beforeStep = [&](int found) { if (found == 0) cut = QFile::resize(path, 100); }; // in the first directory
+    QCOMPARE(AnimationReader(path).answer(open).value("phase").toString(), QString("failed"));
+    QVERIFY(cut);
+
+    AnimationTestHooks::program = QCoreApplication::applicationFilePath();
+    AnimationTestHooks::arguments = {"--fake-decoder", "can't read the file"};
     AnimationController controller;
     QSignalSpy loaded(&controller, &AnimationController::loaded);
     controller.load(path, 1);
     UNTIL(loaded.count() == 1);
-    QVERIFY(cut && back);
     QVERIFY(!controller.isActive() && controller.frameCount() == 0);
+    QCOMPARE(controller.problem(), QString("file"));
+}
+
+void AnimationStreamTests::findsPages_data() {
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::addColumn<int>("count");
+    using Places = QList<quint64>;
+    const auto plain = [](int page, const Places& places) { return page + 1 < places.size() ? places[page + 1] : quint64(0); };
+    for (const bool wide : {false, true})
+        for (const bool big : {false, true}) QTest::addRow("%s, %s", wide ? "BigTIFF" : "TIFF", big ? "MM" : "II") << smallPages(5, big, wide, plain) << 5;
+    QTest::newRow("in another order") << smallPages(5, false, false, [](int page, const Places& places) { return QList<quint64>{places[3], 0, places[1], places[4], places[2]}[page]; }) << 5;
+    QTest::newRow("back to the first") << smallPages(5, false, false, [](int page, const Places& places) { return places[(page + 1) % 5]; }) << 5;
+    QTest::newRow("behind the end") << smallPages(5, false, false, [plain](int page, const Places& places) { return page == 2 ? quint64(1000000) : plain(page, places); }) << 3;
+    QTest::newRow("BigTIFF, far behind the end") << smallPages(5, false, true, [plain](int page, const Places& places) { return page == 2 ? ~quint64(0) : plain(page, places); }) << 3;
+    QByteArray cut = smallPages(5, false, false, plain);
+    cut[8 + 118 * 3 + 1] = '\x7F'; // the fourth has more entries than any directory
+    QTest::newRow("no directory") << cut << 3;
+}
+
+// As many as libtiff finds, and each with its own pixels.
+void AnimationStreamTests::findsPages() {
+    QFETCH(QByteArray, bytes);
+    QFETCH(int, count);
+    QBuffer source(&bytes);
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    QVERIFY(source.seek(3));
+    detail::TiffPages pages;
+    for (int steps = 0; !pages.done(); ++steps) {
+        QVERIFY(steps <= count);
+        pages.step(source);
+    }
+    QCOMPARE(source.pos(), 3);
+    QCOMPARE(pages.count(), count);
+    QList<int> shades;
+    for (int page = 0; page < count; ++page) {
+        detail::PatchedSource one(source, pages.offsetSize(), pages.headerFor(page));
+        QImageReader reader(&one, "tiff");
+        const QImage image = reader.read();
+        QCOMPARE(image.size(), QSize(2, 2));
+        QCOMPARE(qGray(image.pixel(1, 1)), 40 + 20 * int((pages.at(page) - pages.at(0)) / ((source.size() - pages.at(0)) / 5)));
+        QVERIFY(!shades.contains(qGray(image.pixel(1, 1))));
+        shades << qGray(image.pixel(1, 1));
+    }
+}
+
+// However many there are, opening looks for two pages, and no request takes much longer than half a second.
+void AnimationStreamTests::looksForPagesInSteps() {
+    using detail::AnimationReader;
+    const int atOnce = AnimationReader::countAtOnce;
+    const auto restore = qScopeGuard([atOnce] {
+        AnimationReader::beforeStep = nullptr;
+        AnimationReader::countAtOnce = atOnce;
+    });
+    int steps = 0;
+    AnimationReader::countAtOnce = 0;
+    AnimationReader::beforeStep = [&](int) {
+        ++steps;
+        QThread::msleep(200); // sleep-ok: a slow drive
+    };
+    const QString path = write("steps.tif", tiff(7));
+    AnimationReader reader(path);
+    QJsonObject answer = reader.answer({{"do", "open"}});
+    QCOMPARE(answer.value("kind").toString(), QString("pages"));
+    QCOMPARE(answer.value("count").toInt(-1), 0);
+    QCOMPARE(steps, 2);
+    answer = reader.answer({{"do", "count"}});
+    QCOMPARE(answer.value("count").toInt(), 3);
+    QVERIFY(!answer.value("done").toBool(true));
+    QCOMPARE(steps, 3);
+    answer = reader.answer({{"do", "read"}, {"number", 2}, {"keep", false}}); // that one was found
+    QCOMPARE(answer.value("phase").toString(), QString("picture"));
+    QCOMPARE(steps, 3);
+    int found = 3, waits = 0;
+    for (;; ++waits) {
+        const int before = steps;
+        answer = reader.answer({{"do", "read"}, {"number", 6}, {"keep", false}});
+        QVERIFY(steps - before <= 3);
+        if (answer.value("phase").toString() != "wait") break;
+        QVERIFY(answer.value("count").toInt() > found);
+        found = answer.value("count").toInt();
+    }
+    QVERIFY(waits > 0);
+    QCOMPARE(answer.value("phase").toString(), QString("picture"));
+    answer = reader.answer({{"do", "read"}, {"number", 9}, {"keep", false}});
+    QCOMPARE(answer.value("phase").toString(), QString("end"));
+    QCOMPARE(answer.value("count").toInt(), 7);
+}
+
+// Finding all of its pages takes longer than one answer may take. The first ones are shown at once, and the number comes.
+void AnimationStreamTests::longDocumentOnASlowDrive() {
+    AnimationTestHooks::program = QCoreApplication::applicationFilePath();
+    AnimationTestHooks::arguments = {"--slow-decoder"};
+    AnimationTestHooks::deadline = 5000;
+    AnimationTestHooks::memoryLimit = 10 * kKept;
+    QVERIFY(kPictures * kSlowStep > AnimationTestHooks::deadline);
+    AnimationController controller;
+    controller.load(m_files["tiff"], 1);
+    UNTIL(controller.isActive());
+    QVERIFY(!controller.isAnimated() && shows(controller, 0));
+    for (const int number : {1, 2}) {
+        controller.nextFrame();
+        UNTIL(shows(controller, number));
+        QCOMPARE(controller.frameCount(), 0); // most of them aren't found yet
+    }
+    controller.jumpToFrame(1000);
+    UNTIL(int(Reads::last) == 1000);
+    controller.jumpToFrame(1); // the user doesn't want to wait for that one. This page isn't kept any more
+    UNTIL(shows(controller, 1));
+    QCOMPARE(controller.frameCount(), 0); // it didn't come after all the others
+    controller.jumpToFrame(1000); // the last one
+    QVERIFY(QTest::qWaitFor([&] { return shows(controller, kPictures - 1); }, 60000));
+    QCOMPARE(controller.frameCount(), kPictures);
+    QCOMPARE(int(AnimationTestHooks::started), 1);
+    QCOMPARE(controller.problem(), QString());
+}
+
+void AnimationStreamTests::pagesFollowTheirOrientation_data() {
+    QTest::addColumn<int>("orientation");
+    for (int orientation = 1; orientation <= 8; ++orientation) QTest::addRow("%d", orientation) << orientation;
+}
+
+// The first page is the photo that was on screen before.
+void AnimationStreamTests::pagesFollowTheirOrientation() {
+    QFETCH(int, orientation);
+    const QByteArray bytes = tiff(2, 0, -1, quint32(orientation));
+    const QString path = write("turned.tif", bytes);
+    QFile source(path);
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    QImageReader reader;
+    reader.setAutoTransform(true);
+    QVERIFY(detail::selectFormat(reader, source));
+    const QImage photo = detail::readImage(reader).convertToFormat(QImage::Format_RGBA8888);
+    source.close();
+    QCOMPARE(photo.size(), orientation > 4 ? QSize(10, 40) : QSize(40, 10));
+    AnimationController controller;
+    controller.load(path, 1);
+    UNTIL(controller.frameCount() == 2);
+    const QImage page = controller.frameImage();
+    QCOMPARE(page.size(), photo.size());
+    for (int y = 0; y < page.height(); ++y)
+        for (int x = 0; x < page.width(); ++x) QCOMPARE(page.pixel(x, y), photo.pixel(x, y));
+    controller.nextFrame();
+    UNTIL(controller.currentFrame() == 1);
+    QCOMPARE(controller.frameImage().size(), photo.size());
+    QVERIFY(controller.frameImage() != page);
 }
 
 // The file can be opened as before, but one place in it can't be read. The counting comes to it once, and not again and
@@ -1502,20 +1795,230 @@ void AnimationStreamTests::playsOnAfterAnError() {
     QCOMPARE(shown.problem(kPictures), QString());
 }
 
-// Once the animation is closed, the reader gets nothing more, however much it still wants.
-void AnimationStreamTests::readsEndEarly() {
-    const QByteArray bytes = gif(18, kLargeCell / 4, true);
-    std::atomic<bool> stop{false};
-    detail::AnimationFile file(write("early.gif", bytes), stop);
-    std::optional<detail::AnimationFile::Identity> identity;
-    QVERIFY(file.start(identity));
-    QImageReader reader(&file, "gif");
-    QVERIFY(!reader.read().isNull());
-    QVERIFY(file.pos() < bytes.size() / 2);
-    stop = true;
-    QVERIFY(file.seek(bytes.size() / 2)); // past what is buffered
-    QVERIFY(file.read(1000).isEmpty());
-    QVERIFY(file.failed());
+// Another photo was opened: at most the picture that is being read is still finished, and nobody waits for the process.
+void AnimationStreamTests::closingEndsTheProcess() {
+    AnimationTestHooks::memoryLimit = 10 * kKept; // never done with reading
+    for (const char* format : {"gif", "webp", "tiff"}) {
+        AnimationController controller;
+        controller.setSpeed(4);
+        const int before = Reads::all;
+        controller.load(m_files[format], 1);
+        UNTIL(Reads::all > before + 5);
+        QCOMPARE(int(AnimationTestHooks::processes), 1);
+        controller.clear();
+        const int reads = Reads::all;
+        UNTIL(int(AnimationTestHooks::processes) == 0);
+        QVERIFY(Reads::all <= reads + 1);
+    }
+}
+
+void AnimationStreamTests::closingDuringAHang() {
+    AnimationTestHooks::program = QCoreApplication::applicationFilePath();
+    AnimationTestHooks::arguments = {"--fake-decoder", "says nothing"};
+    AnimationController controller;
+    controller.load(m_files["gif"], 1);
+    UNTIL(int(Reads::last) == 3 && int(Reads::now) == 0);
+    QElapsedTimer time;
+    time.start();
+    controller.clear();
+    UNTIL(int(AnimationTestHooks::processes) == 0);
+    QVERIFY2(time.elapsed() < AnimationTestHooks::deadline / 2, qPrintable(QString::number(time.elapsed())));
+}
+
+void AnimationStreamTests::decoderFails_data() {
+    QTest::addColumn<int>("shown"); // so many pictures
+    QTest::addColumn<int>("limit"); // for one answer, with the start of the process. Shorter for those that wait for it, three times
+    QTest::newRow("stops") << 3 << 10000;
+    QTest::newRow("says nothing") << 3 << 6000;
+    QTest::newRow("another version") << 3 << 10000;
+    QTest::newRow("answers something else") << 3 << 6000;
+    QTest::newRow("another picture") << 3 << 10000;
+    QTest::newRow("looks for a page and finds no more") << 3 << 10000;
+    QTest::newRow("ends behind the picture") << 3 << 10000;
+    QTest::newRow("more pixels than there is room") << 3 << 10000;
+    QTest::newRow("too wide") << 3 << 10000;
+    QTest::newRow("no size") << 3 << 10000;
+    QTest::newRow("no JSON") << 3 << 10000;
+    QTest::newRow("a line without end") << 3 << 10000;
+    QTest::newRow("wants too much memory") << 0 << 10000;
+    QTest::newRow("stops when it is opened") << 0 << 10000;
+}
+
+// The pictures before it are played. When playback comes to the missing one, it is tried once more. Then playback stops, and
+// the controller says why. After that only the user starts another try.
+void AnimationStreamTests::decoderFails() {
+    QFETCH(int, shown);
+    QFETCH(int, limit);
+    AnimationTestHooks::program = QCoreApplication::applicationFilePath();
+    AnimationTestHooks::arguments = {"--fake-decoder", QTest::currentDataTag()};
+    AnimationTestHooks::deadline = limit;
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    const auto problem = [&] { return controller.problem(); };
+    controller.load(m_files["gif"], 1);
+    QVERIFY(QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000));
+    UNTIL(loaded.count() == 1);
+    QCOMPARE(int(AnimationTestHooks::started), shown ? 2 : 1);
+    QCOMPARE(int(AnimationTestHooks::processes), 0);
+    QCOMPARE(controller.isActive(), shown > 0);
+    QVERIFY(!controller.isPlaying());
+    if (shown) {
+        QVERIFY(shows(controller, shown - 1));
+        controller.play();
+        UNTIL(!controller.isPlaying() && int(AnimationTestHooks::started) == 3);
+        UNTIL(int(AnimationTestHooks::processes) == 0);
+        QVERIFY(shows(controller, shown - 1));
+        QCOMPARE(problem(), QString("decoder"));
+    }
+    AnimationTestHooks::program.clear();
+    AnimationTestHooks::arguments.clear();
+    AnimationTestHooks::deadline = 15000;
+    controller.load(m_files["webp"], 2); // the next file has nothing to do with it
+    UNTIL(controller.isActive() && loaded.count() == 2);
+    QCOMPARE(problem(), QString());
+}
+
+// It had nothing to do when it ended, so nothing went wrong for the user. Another one goes on.
+void AnimationStreamTests::processThatEndsWhileIdle() {
+    AnimationTestHooks::program = QCoreApplication::applicationFilePath();
+    AnimationTestHooks::arguments = {"--fake-decoder", "ends when nothing is read"};
+    AnimationTestHooks::memoryLimit = 10 * kKept;
+    AnimationController controller;
+    Shown shown(controller);
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files["gif"], 1);
+    UNTIL(loaded.count() == 1);
+    UNTIL(shown.entries.size() > 25);
+    QCOMPARE(shown.problem(kPictures), QString());
+    QVERIFY(controller.isPlaying() && controller.problem().isEmpty());
+    QVERIFY(int(AnimationTestHooks::started) > 1);
+}
+
+void AnimationStreamTests::processThatWritesWhileIdle_data() {
+    QTest::addColumn<QString>("scenario");
+    for (const char* scenario : {"writes when nothing is read", "says one thing more"}) QTest::newRow(scenario) << scenario;
+}
+
+// Nobody asked for it. The process ends, and another one goes on when the next picture is wanted.
+void AnimationStreamTests::processThatWritesWhileIdle() {
+    QFETCH(QString, scenario);
+    AnimationTestHooks::program = QCoreApplication::applicationFilePath();
+    AnimationTestHooks::arguments = {"--fake-decoder", scenario};
+    AnimationTestHooks::memoryLimit = 10 * kKept; // so the process is kept
+    AnimationController controller;
+    controller.setSpeed(0.1); // nothing more is read before the pause
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files["gif"], 1);
+    UNTIL(controller.isActive());
+    controller.pause();
+    UNTIL(loaded.count() == 1);
+    UNTIL(int(AnimationTestHooks::processes) == 0);
+    const int at = controller.currentFrame(), started = AnimationTestHooks::started;
+    QVERIFY(shows(controller, at) && controller.problem().isEmpty());
+    controller.jumpToFrame(50);
+    UNTIL(shows(controller, 50));
+    QVERIFY(int(AnimationTestHooks::started) > started);
+    QCOMPARE(controller.problem(), QString());
+}
+
+// Ten times a second, also while nobody sees the animation. But not while it reads, and not once the process has ended.
+void AnimationStreamTests::waitingProcessIsLookedAt() {
+    AnimationTestHooks::memoryLimit = 10 * kKept; // so the process is kept
+    AnimationController controller;
+    controller.setSpeed(0.1); // nothing more is read before the pause
+    const auto checks = [] { return int(AnimationTestHooks::checks); };
+    {
+        Held held;
+        controller.load(m_files["gif"], 1);
+        Reads::permits.release(1);
+        UNTIL(controller.isActive() && int(Reads::now) == 1); // it has come to the second
+        controller.pause();
+        QVERIFY(!QTest::qWaitFor([&] { return checks() > 0; }, 500)); // sleep-ok: nothing may happen
+    }
+    UNTIL(checks() >= 25);
+    controller.setVisible(false);
+    const int seen = checks();
+    UNTIL(checks() >= seen + 25);
+    controller.setVisible(true);
+    QCOMPARE(int(AnimationTestHooks::started), 1);
+    controller.clear();
+    UNTIL(int(AnimationTestHooks::processes) == 0);
+    AnimationTestHooks::memoryLimit = 0; // now all pictures are kept, so the process ends
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files["gif"], 2);
+    UNTIL(loaded.count() == 1 && int(AnimationTestHooks::processes) == 0);
+    const int last = checks();
+    QVERIFY(!QTest::qWaitFor([&] { return checks() > last; }, 500)); // sleep-ok: nothing may happen
+}
+
+void AnimationStreamTests::noMemoryForAPicture_data() {
+    QTest::addColumn<bool>("handed");
+    QTest::newRow("to hand it over") << false;
+    QTest::newRow("for the viewer's own copy") << true;
+}
+
+// That says nothing about the file or the decoder.
+void AnimationStreamTests::noMemoryForAPicture() {
+    QFETCH(bool, handed);
+    (handed ? AnimationTestHooks::noCopy : AnimationTestHooks::noRoom) = true;
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files["gif"], 1);
+    UNTIL(loaded.count() == 1);
+    QVERIFY(!controller.isActive());
+    QCOMPARE(controller.problem(), QString("memory"));
+    AnimationTestHooks::noRoom = AnimationTestHooks::noCopy = false;
+    controller.load(m_files["gif"], 2);
+    UNTIL(controller.isActive());
+    QCOMPARE(controller.problem(), QString());
+}
+
+void AnimationStreamTests::noDecoder() {
+    AnimationTestHooks::program = m_folder.filePath("missing");
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files["gif"], 1);
+    UNTIL(loaded.count() == 1);
+    QVERIFY(!controller.isActive());
+    QCOMPARE(controller.problem(), QString("decoder"));
+}
+
+void AnimationStreamTests::ownProfile_data() {
+    QTest::addColumn<QColorSpace>("space");
+    QTest::newRow("none") << QColorSpace();
+    QTest::newRow("sRGB") << QColorSpace(QColorSpace::SRgb);
+    QTest::newRow("Display P3") << QColorSpace(QColorSpace::DisplayP3);
+    QTest::newRow("Adobe RGB") << QColorSpace(QColorSpace::AdobeRgb);
+}
+
+// Each picture has the colours that the same photo would have.
+void AnimationStreamTests::ownProfile() {
+    QFETCH(QColorSpace, space);
+    const QColor colour(200, 120, 90);
+    QImage expected(1, 1, QImage::Format_RGB32);
+    expected.fill(colour);
+    if (space.isValid()) {
+        expected.setColorSpace(space);
+        expected.convertToColorSpace(QColorSpace::SRgb);
+    }
+    const QRgb wanted = expected.pixel(0, 0);
+    if (space.isValid() && space != QColorSpace(QColorSpace::SRgb)) QVERIFY(qAbs(qRed(wanted) - colour.red()) > 5); // else this shows nothing
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(write("profile.webp", webp(3, -1, colour, space.iccProfile())), 1);
+    UNTIL(loaded.count() == 1);
+    controller.pause();
+    for (const int number : {0, 2}) {
+        controller.jumpToFrame(number);
+        UNTIL(controller.currentFrame() == number);
+        const QImage shown = controller.frameImage();
+        QCOMPARE(shown.format(), QImage::Format_RGBA8888);
+        QCOMPARE(shown.colorSpace(), QColorSpace(QColorSpace::SRgb));
+        const QRgb is = shown.pixel(30, 9); // no cell is dark here
+        const bool same = qAbs(qRed(is) - qRed(wanted)) <= 2 && qAbs(qGreen(is) - qGreen(wanted)) <= 2 && qAbs(qBlue(is) - qBlue(wanted)) <= 2 && qAlpha(is) == 255;
+        QVERIFY2(same, qPrintable(QStringLiteral("%1, not %2").arg(is, 8, 16).arg(wanted, 8, 16)));
+        QCOMPARE(shown.pixel(0, 0), 0xFF000000);
+    }
 }
 
 // The count from the block headers is the reader's own, for whole, cut and damaged files.
@@ -1568,5 +2071,33 @@ void AnimationStreamTests::largeAnimation() {
     QVERIFY(QFile::remove(path));
 }
 
-QTEST_GUILESS_MAIN(AnimationStreamTests)
+// 64 pictures of 256 MiB each, the largest that there are. One is kept at a time.
+void AnimationStreamTests::largestPictures() {
+    constexpr int count = 64, side = 8192;
+    AnimationTestHooks::memoryLimit = qint64(256) << 20;
+    AnimationTestHooks::deadline = 60000;
+    QByteArray bytes = "GIF89a" + le(side, 2) + le(side, 2) + QByteArray("\x80\0\0\0\0\0\xFF\xFF\xFF", 9);
+    for (int n = 0; n < count; ++n) // one pixel each
+        bytes += QByteArray("\x21\xF9\x04\0\2\0\0\0,", 9) + le(quint32(n), 2) + le(0, 2) + QByteArray("\1\0\1\0\0\2\2\x4C\1\0", 10);
+    AnimationController controller;
+    controller.load(write("largest.gif", bytes + ';'), 1);
+    const auto comesTo = [&](int number) { return QTest::qWaitFor([&] { return controller.isActive() && controller.currentFrame() >= number; }, 90000); };
+    QVERIFY(comesTo(2));
+    UNTIL(controller.frameCount() == count);
+    controller.pause();
+    controller.jumpToFrame(count - 1);
+    QVERIFY(comesTo(count - 1));
+    QCOMPARE(controller.frameImage().size(), QSize(side, side));
+    QCOMPARE(controller.frameCount(), count);
+    QCOMPARE(controller.frameImage().pixel(count - 1, 0), 0xFFFFFFFF);
+    QCOMPARE(qint64(AnimationTestHooks::mostBytes), qint64(side) * side * 4 + detail::kPictureCost);
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    if (argc >= 3 && std::strcmp(argv[1], "--fake-decoder") == 0) return fakeDecoder(argv[2]);
+    if (argc >= 4 && std::strcmp(argv[1], "--slow-decoder") == 0) return slowDecoder(app.arguments().at(3));
+    AnimationStreamTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
 #include "animation_stream_tests.moc"

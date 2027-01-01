@@ -1,4 +1,5 @@
 #include "glancelot/filmstrip_model.hpp"
+#include "glancelot/io_scheduler.hpp"
 #include "glancelot/thumbnail_service.hpp"
 #include "thumbnail_id.hpp"
 #include "thumbnail_provider.hpp"
@@ -8,14 +9,18 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointer>
 #include <QProcess>
 #include <QQuickImageResponse>
 #include <QQuickTextureFactory>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtTest>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -81,9 +86,41 @@ struct Collector {
     bool done(quint64 id) const { return calls.value(id) > 0; }
 };
 
+// A worker for photos named "large..." and "huge...": the codec would keep a lot of them. Such a thumbnail is done once there is a file "go" in
+// the folder of the test. What it was asked for is written there.
+int fakeLargeWorker(const QByteArray& mode) {
+    const QString folder = qEnvironmentVariable("GLANCELOT_FAKE_FOLDER");
+    char line[8192];
+    while (std::fgets(line, sizeof(line), stdin)) {
+        const auto request = QJsonDocument::fromJson(QByteArray(line)).object();
+        const QString name = QFileInfo(request.value("path").toString()).fileName();
+        const bool alone = request.value("alone").toBool();
+        if (!folder.isEmpty()) {
+            QFile log(folder + "/log." + QString::number(QCoreApplication::applicationPid()));
+            if (!log.open(QIODevice::Append)) return 3;
+            log.write(name.toUtf8() + (alone ? " alone\n" : "\n"));
+        }
+        QJsonObject answer{{"id", request.value("id")}, {"phase", "thumb"}, {"width", 1}, {"height", 1}, {"bytes", 4}};
+        QByteArray pixel(4, 'x');
+        const bool large = name.startsWith("large") || name.startsWith("huge");
+        if (mode == "large, twice" || (!alone && (large || mode == "large, too much"))) {
+            const double held = mode == "large, too much" ? 1e12 : name.startsWith("huge") ? 3e8 : 1e8; // two of 1e8 have room side by side
+            answer = {{"id", request.value("id")}, {"phase", "large"}, {"held", held}};
+            pixel.clear();
+        } else if (alone && mode == "large") {
+            while (!QFile::exists(folder + "/go")) QThread::msleep(5); // sleep-ok: polls for the file, and the service ends this process
+        }
+        const QByteArray out = QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n' + pixel;
+        std::fwrite(out.constData(), 1, size_t(out.size()), stdout);
+        std::fflush(stdout);
+    }
+    return 0;
+}
+
 // The test binary doubles as a misbehaving worker so protocol violations and hangs are deterministic.
 int fakeWorker() {
     const QByteArray mode = qgetenv("GLANCELOT_FAKE_WORKER");
+    if (mode.startsWith("large")) return fakeLargeWorker(mode);
     char line[8192];
     if (!std::fgets(line, sizeof(line), stdin)) return 0;
     QByteArray id = "0";
@@ -125,6 +162,9 @@ private slots:
     void missingWorkerProgramFails();
     void misbehavingWorkersFailTheJobOnly_data();
     void misbehavingWorkersFailTheJobOnly();
+    void largePhotosAreDecodedAlone();
+    void aLargePhotoGivesWay();
+    void aLargePhotoThatEndsLate();
     void shutdownLeavesNoProcesses();
     void filmstripModelKeepsRowsWhileStepping();
     void revisitingFolderDropsUnwatchedThumbnails();
@@ -373,7 +413,7 @@ void ThumbnailTests::missingWorkerProgramFails() {
 
 void ThumbnailTests::misbehavingWorkersFailTheJobOnly_data() {
     QTest::addColumn<QString>("mode");
-    for (const char* mode : {"hang", "garbage", "badgeometry", "oversize", "wrongid", "truncated", "floodnonewline", "crash"})
+    for (const char* mode : {"hang", "garbage", "badgeometry", "oversize", "wrongid", "truncated", "floodnonewline", "crash", "large, twice", "large, too much"})
         QTest::newRow(mode) << QString::fromLatin1(mode);
 }
 
@@ -391,6 +431,121 @@ void ThumbnailTests::misbehavingWorkersFailTheJobOnly() {
     QCOMPARE(service.active(), 0);
     service.shutdown();
     qunsetenv("GLANCELOT_FAKE_WORKER");
+}
+
+namespace {
+// The service with the worker above, and two processes as for an SSD.
+struct LargePhotos {
+    QTemporaryDir folder;
+    glancelot::IoScheduler& scheduler = glancelot::IoScheduler::instance();
+    ThumbnailService service{QCoreApplication::applicationFilePath()};
+    Collector got{service};
+    LargePhotos() {
+        qputenv("GLANCELOT_FAKE_WORKER", "large");
+        qputenv("GLANCELOT_FAKE_FOLDER", folder.path().toUtf8());
+        scheduler.reset();
+        scheduler.setPathOverride("C:/fake", glancelot::StorageDeviceType::Ssd);
+        service.setWorkerCount(2);
+    }
+    ~LargePhotos() {
+        service.shutdown();
+        scheduler.reset();
+        qunsetenv("GLANCELOT_FAKE_WORKER"); qunsetenv("GLANCELOT_FAKE_FOLDER");
+    }
+    quint64 request(const QString& name) { return service.request("C:/fake/" + name, 64, 1); }
+    bool go() { QFile file(folder.filePath("go")); return file.open(QIODevice::WriteOnly); }
+    QList<QByteArray> asked() const { // for what, in any order
+        QList<QByteArray> lines;
+        for (const auto& name : QDir(folder.path()).entryList({"log.*"}, QDir::Files)) {
+            QFile file(folder.filePath(name));
+            if (file.open(QIODevice::ReadOnly)) lines += file.readAll().split('\n');
+        }
+        lines.removeAll(QByteArray());
+        return lines;
+    }
+    qsizetype alone() const { const auto lines = asked(); return std::count_if(lines.begin(), lines.end(), [](const QByteArray& line) { return line.endsWith(" alone"); }); }
+};
+}
+
+// One after the other, with the memory that they need. The others go first, and aren't asked for twice.
+void ThumbnailTests::largePhotosAreDecodedAlone() {
+    LargePhotos test; QVERIFY(test.folder.isValid());
+    const auto first = test.request("large-1.jpg"), second = test.request("large-2.jpg");
+    QList<quint64> others;
+    for (int i = 0; i < 3; ++i) others << test.request(QString("small-%1.jpg").arg(i));
+    for (const auto id : others) QTRY_VERIFY2_WITH_TIMEOUT(test.got.ready.contains(id), qPrintable(test.got.failed.value(id)), 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(test.alone(), 1, 20000);
+    QVERIFY(test.scheduler.admittedBytes() > 100000000 && test.scheduler.admittedBytes() < 101000000);
+    QCOMPARE(test.service.active(), 1); QCOMPARE(test.service.pending(), 1);
+    QVERIFY(!QTest::qWaitFor([&] { return test.alone() > 1; }, 300)); // sleep-ok: nothing may start
+    QVERIFY(test.got.calls.value(first) == 0 && test.got.calls.value(second) == 0);
+    const auto later = test.request("small-3.jpg"); // they don't hold up the others
+    QTRY_VERIFY_WITH_TIMEOUT(test.got.ready.contains(later), 20000);
+    QVERIFY(test.go());
+    for (const auto id : {first, second}) {
+        QTRY_VERIFY2_WITH_TIMEOUT(test.got.ready.contains(id), qPrintable(test.got.failed.value(id)), 20000);
+        QCOMPARE(test.got.calls[id], 1);
+    }
+    auto asked = test.asked(); std::sort(asked.begin(), asked.end());
+    QCOMPARE(asked, QList<QByteArray>({"large-1.jpg", "large-1.jpg alone", "large-2.jpg", "large-2.jpg alone", "small-0.jpg", "small-1.jpg", "small-2.jpg", "small-3.jpg"}));
+    QTRY_COMPARE_WITH_TIMEOUT(test.scheduler.admittedBytes(), qint64(0), 20000);
+}
+
+// It doesn't start while the photo on screen is decoded, and stops if that finds no room. Then it starts again.
+void ThumbnailTests::aLargePhotoGivesWay() {
+    LargePhotos test; QVERIFY(test.folder.isValid());
+    const auto photo = glancelot::allocateIoJobId();
+    const auto admit = [&](qint64 bytes) { return test.scheduler.tryAdmit(photo, glancelot::JobPriority::Foreground, bytes, "C:/fake/photo.jpg"); };
+    QVERIFY(admit(0));
+    const auto id = test.request("huge-1.jpg");
+    QTRY_COMPARE_WITH_TIMEOUT(test.asked().size(), 1, 20000);
+    QVERIFY(!QTest::qWaitFor([&] { return test.alone() > 0; }, 300)); // sleep-ok: nothing may start
+    test.scheduler.release(photo);
+    QTRY_COMPARE_WITH_TIMEOUT(test.alone(), 1, 20000);
+    QCOMPARE(test.scheduler.admittedBytes(), qint64(240) << 20); // all but what stays for small jobs
+    QVERIFY(!admit(48 << 20));
+    QTRY_COMPARE_WITH_TIMEOUT(test.scheduler.admittedBytes(), qint64(0), 20000);
+    QVERIFY(admit(48 << 20));
+    QCOMPARE(test.service.pending(), 1);
+    QVERIFY(!QTest::qWaitFor([&] { return test.alone() > 1; }, 1500)); // sleep-ok: nothing may start, also after the pause
+    QCOMPARE(test.got.calls.value(id), 0);
+    QVERIFY(test.go());
+    test.scheduler.release(photo);
+    QTRY_VERIFY2_WITH_TIMEOUT(test.got.ready.contains(id), qPrintable(test.got.failed.value(id)), 20000);
+    QCOMPARE(test.got.calls[id], 1); QCOMPARE(test.alone(), 2);
+}
+
+// The process of the one that was stopped seems alive until the test says so. Another large one would fit beside it, but the photo
+// that waits needs that room. Nothing large starts right after the end either: a photo may come back for it a moment later.
+void ThumbnailTests::aLargePhotoThatEndsLate() {
+    LargePhotos test; QVERIFY(test.folder.isValid());
+    const auto first = test.request("large-1.jpg"), second = test.request("large-2.jpg");
+    QTRY_COMPARE_WITH_TIMEOUT(test.alone(), 1, 20000);
+    const auto photo = glancelot::allocateIoJobId(), place = glancelot::allocateIoJobId();
+    const auto restore = qScopeGuard([&] { test.scheduler.release(photo); test.scheduler.release(place); });
+    const auto admit = [&](quint64 id, qint64 bytes) { return test.scheduler.tryAdmit(id, glancelot::JobPriority::Foreground, bytes, "C:/fake/photo.jpg"); };
+    const auto workers = test.service.findChildren<QProcess*>();
+    QVERIFY(!admit(photo, 200 << 20)); // so it is stopped, in this call
+    const auto stopped = std::find_if(workers.begin(), workers.end(), [](const QProcess* process) { return !process->parent(); });
+    QVERIFY(stopped != workers.end());
+    const QPointer<QProcess> late = *stopped; late->blockSignals(true);
+    const auto end = [&] { if (!late || !late->signalsBlocked()) return; late->blockSignals(false); emit late->finished(9, QProcess::CrashExit); };
+    const auto whatever = qScopeGuard(end);
+    QVERIFY(admit(place, 0)); // as a photo does that waits
+    QVERIFY(!QTest::qWaitFor([&] { return test.alone() > 1; }, 1500)); // sleep-ok: nothing may start, also after the pause
+    QVERIFY(late); QVERIFY(test.scheduler.admittedBytes() > 100000000 && test.scheduler.admittedBytes() < 101000000);
+    test.scheduler.release(place); end();
+    QCOMPARE(test.scheduler.admittedBytes(), qint64(0));
+    for (int i = 0; i < 5; ++i) QCoreApplication::processEvents(); // the service hears of both
+    QCOMPARE(test.service.active(), 0);
+    QVERIFY(admit(photo, 200 << 20));
+    QVERIFY(test.go());
+    test.scheduler.release(photo);
+    for (const auto id : {first, second}) {
+        QTRY_VERIFY2_WITH_TIMEOUT(test.got.ready.contains(id), qPrintable(test.got.failed.value(id)), 20000);
+        QCOMPARE(test.got.calls[id], 1);
+    }
+    QCOMPARE(test.alone(), 3);
 }
 
 void ThumbnailTests::shutdownLeavesNoProcesses() {
