@@ -15,5 +15,5 @@ qt_add_resources(tabs_recovery_tests tabs_recovery_catalog PREFIX "/"
   BASE assets FILES assets/themes/catalog.json)
 add_test(NAME tabs_recovery COMMAND tabs_recovery_tests
   -o "${CMAKE_CURRENT_BINARY_DIR}/tabs_recovery-results.txt,txt" -o -,txt)
-set_tests_properties(tabs_recovery PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+set_tests_properties(tabs_recovery PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 glancelot_test_labels(tabs_recovery LABELS process) # EN-03: starts glancelot-decoder

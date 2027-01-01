@@ -44,7 +44,10 @@ RUN set -eu; v="$(/build/glancelot --version)"; printf '%s\n' "$v"; field() { pr
     if [ -n "$GLANCELOT_VERSION" ] && [ "$(printf '%s\n' "$v" | head -n1 | cut -d' ' -f2)" != "$GLANCELOT_VERSION" ]; then echo "GLANCELOT_VERSION=$GLANCELOT_VERSION does not match the build" >&2; exit 1; fi; \
     if [ -n "$GLANCELOT_REVISION" ] && [ "$(field commit)" != "$(printf '%s' "$GLANCELOT_REVISION" | tr 'A-F' 'a-f')" ]; then echo "GLANCELOT_REVISION does not match the build" >&2; exit 1; fi; \
     if [ -n "$GLANCELOT_CREATED" ] && [ "$(field built)" != "$GLANCELOT_CREATED" ]; then echo "GLANCELOT_CREATED=$GLANCELOT_CREATED does not match the build time $(field built); pass SOURCE_DATE_EPOCH for the same instant" >&2; exit 1; fi
-RUN QT_QPA_PLATFORM=offscreen ctest --test-dir /build --output-on-failure
+# Three tests at a time, then the ones that measure time alone (docs/TESTING.md). The script renames these folders before it
+# empties them, and overlayfs refuses to rename a folder of an earlier step (EXDEV): so this same step makes them anew.
+RUN set -eu; for d in test-home Testing; do if [ -e "/build/$d" ]; then cp -a "/build/$d" "/build/$d.new"; rm -rf "/build/$d"; mv "/build/$d.new" "/build/$d"; fi; done; \
+    QT_QPA_PLATFORM=offscreen python3 scripts/ci/ctest_report.py run --build-dir /build -- --output-on-failure
 
 # What the runtime image takes from Qt: without the unused plugin, and with the TIFF plugin of this build and its SBOM.
 # All of it happens here, before the copy, so no layer of the image holds the replaced files.

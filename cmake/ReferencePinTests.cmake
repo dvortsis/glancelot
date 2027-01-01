@@ -30,6 +30,6 @@ if(BUILD_TESTING)
     add_test(NAME reference_pin_native COMMAND reference_pin_tests -o "${CMAKE_CURRENT_BINARY_DIR}/reference_pin_native-results.txt,txt" -o -,txt)
     set_tests_properties(reference_pin_native PROPERTIES TIMEOUT 240
       ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=unset:;QT_QUICK_BACKEND=unset:")
-    glancelot_test_labels(reference_pin_native LABELS ui native process)
+    glancelot_test_labels(reference_pin_native LABELS ui native process LOCKS desktop)
   endif()
 endif()

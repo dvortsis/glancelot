@@ -8,6 +8,7 @@ if(BUILD_TESTING)
   target_link_libraries(asset_group_tests PRIVATE glancelot_core glancelot_platform Qt6::Core Qt6::Test Qt6::Concurrent)
   add_test(NAME asset_group COMMAND asset_group_tests -o "${CMAKE_CURRENT_BINARY_DIR}/asset_group-results.txt,txt" -o -,txt)
   set_tests_properties(asset_group PROPERTIES TIMEOUT 120)
+  glancelot_test_labels(asset_group LOCKS drive-letters)
   # The confirmations through the shipped Main.qml. Sources and environment mirror reference_pin.
   qt_add_executable(asset_group_ui_tests tests/asset_group_ui_tests.cpp
     ${GLANCELOT_VIEWER_SOURCES}

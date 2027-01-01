@@ -17,9 +17,11 @@ import subprocess
 import sys
 
 # What the image is built from, and this script, which the gated branch supplies itself. The image build also runs the
-# tests, and packaging_checks imports artifacts.py and collect_build.py: an error in either one stops the build.
+# tests. ctest_report.py starts them, and packaging_checks imports artifacts.py and collect_build.py: an error in any of
+# the three stops the build.
 IMAGE_PATHS = re.compile(r"^(Dockerfile|\.dockerignore|\.gitattributes|docker/.*|scripts/linux-bootstrap\.sh|"
-                         r"scripts/docker_build_args\.py|scripts/ci/gate_scope\.py|tools/platform/(qt_sbom|fetch_source|artifacts|collect_build)\.py|"
+                         r"scripts/docker_build_args\.py|scripts/ci/(gate_scope|ctest_report)\.py|"
+                         r"tools/platform/(qt_sbom|fetch_source|artifacts|collect_build)\.py|"
                          r"cmake/(TiffSources|ImagePlugins)\.cmake)$")
 # The Dockerfile copies these documents, so losing one breaks the build.
 SHIPPED = {"LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "assets/fonts/geist/OFL.txt"}

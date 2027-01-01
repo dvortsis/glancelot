@@ -135,11 +135,12 @@ jobs:
           'GLANCELOT_TRASH_SMOKE=1' >> $env:GITHUB_ENV
       # One run for the whole suite, budget tests included, then one retry of what failed, for timing noise. The report
       # step lists retried passes with the function that failed first, so a flake stays visible.
+      # These machines have 4 vCPUs, half of what a gate machine has: two tests at a time, not three.
       # The Qt install action points QT_PLUGIN_PATH at Qt's own plugins. The tests must run on the build's (qt.conf).
       - name: Tests
         env:
           QT_PLUGIN_PATH: ''
-        run: python scripts/ci/ctest_report.py run --build-dir build --config Release --retry-failed --opt-in require -- --output-on-failure --output-junit ctest-junit.xml
+        run: python scripts/ci/ctest_report.py run --build-dir build --config Release --jobs 2 --retry-failed --opt-in require -- --output-on-failure --output-junit ctest-junit.xml
       - name: Test report
         if: ${{ !cancelled() }}
         run: python scripts/ci/ctest_report.py --build-dir build --title "Windows viewer tests"
@@ -174,7 +175,7 @@ jobs:
       - name: Packages, Qt and build
         run: scripts/linux-bootstrap.sh --no-tests --jobs 4
       - name: Tests (offscreen)
-        run: QT_QPA_PLATFORM=offscreen python3 scripts/ci/ctest_report.py run --build-dir build --retry-failed -- --output-on-failure --output-junit ctest-junit.xml
+        run: QT_QPA_PLATFORM=offscreen python3 scripts/ci/ctest_report.py run --build-dir build --jobs 2 --retry-failed -- --output-on-failure --output-junit ctest-junit.xml
       - name: Test report
         if: ${{ !cancelled() }}
         run: python3 scripts/ci/ctest_report.py --build-dir build --title "Linux viewer tests"

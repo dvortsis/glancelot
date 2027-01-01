@@ -54,7 +54,13 @@ class Report(unittest.TestCase):
         self.assertIn("::error title=Test failed::folder_grid: G::b()", annotations)
         self.assertIn("::warning title=Passed on retry::fs_watch (Failed then Passed)", annotations)
         self.assertNotIn("cache", "\n".join(annotations))
-        self.assertIn("3 tests, 1 failed, 1 passed only on a retry.", lines)
+        self.assertIn("3 tests, 1 failed, 1 passed only on a retry, 0 skips.", lines)
+
+    def test_the_first_line_counts_every_skipped_function_and_row(self):
+        root = self.build(results={"folder_grid-results.txt": "SKIP   : G::a() no second volume\nPASS   : G::b()\n",
+                                   "cache-results.txt": "SKIP   : C::t(row one) x\nSKIP   : C::t(row two) x\n"})
+        lines, _ = ctest_report.report(root, "Viewer")
+        self.assertIn("3 tests, 1 failed, 1 passed only on a retry, 3 skips.", lines)
 
     def test_dashed_result_file_names_match(self):
         root = self.build(results={"fs-watch-budget-results.txt": "FAIL!  : B::gap() slow\n"})
@@ -66,7 +72,7 @@ class Report(unittest.TestCase):
         (root / "Testing" / "Temporary" / "LastTestsFailed.log").write_text("3:folder_grid\n4:gone\n", encoding="utf-8")
         lines, annotations = ctest_report.report(root, "Viewer")
         self.assertIn("::error title=Test failed::gone", annotations)
-        self.assertIn("4 tests, 2 failed, 1 passed only on a retry.", lines)
+        self.assertIn("4 tests, 2 failed, 1 passed only on a retry, 0 skips.", lines)
 
     def test_an_advisory_budget_miss_is_a_warning(self):
         root = self.build(results={"cache-results.txt":
@@ -207,7 +213,7 @@ class TemporaryFolder(unittest.TestCase):
 
 # A stand-in for a QTest program: argv is its result file, a marker folder and what to do.
 PROBE = '''
-import json, os, sys, tempfile
+import json, os, sys, tempfile, time
 result, marks, what = sys.argv[2].rpartition(",")[0], sys.argv[3], sys.argv[4]
 def write(text):
     failed = text.count("FAIL!")
@@ -232,6 +238,20 @@ elif what == "flaky":
     sys.exit(os.path.exists(settings))
 elif what == "broken":
     write("FAIL!  : P::%s() wrong\\n" % ("second" if again else "first")); sys.exit(1)
+elif what.startswith("beside:"):  # waits for that many tests at once; "beside:0" gives others time to start beside it
+    wanted, name = int(what[7:]), os.path.basename(result)[:-len("-results.txt")]
+    with open(os.path.join(marks, "order"), "a") as handle: handle.write(name + "\\n")
+    open(os.path.join(marks, "running-" + name), "w").close()
+    most, until = 0, time.monotonic() + (20 if wanted else 1)
+    while most < (wanted or 2) and time.monotonic() < until:
+        most = max(most, sum(entry.startswith("running-") for entry in os.listdir(marks)))
+        time.sleep(0.02)  # sleep-ok: polls with a deadline
+    with open(os.path.join(marks, "most-" + name), "w") as handle: handle.write(str(most))
+    if wanted:  # the others must see this one too before it goes
+        while sum(entry.startswith("most-") for entry in os.listdir(marks)) < wanted and time.monotonic() < until:
+            time.sleep(0.02)  # sleep-ok: polls with a deadline
+    os.remove(os.path.join(marks, "running-" + name))
+    write("PASS   : P::beside()\\n")
 elif what.startswith("raw:"):  # exactly this, without a Totals line
     with open(result, "w", encoding="utf-8") as handle: handle.write(what[4:])
 elif what != "silent":
@@ -253,8 +273,9 @@ class Run(unittest.TestCase):
         (root / "probe.py").write_text(PROBE, encoding="utf-8")
         self.probe = root / "probe.py"
 
-    def tests(self, **what):
-        """name="disabled" makes a test with that CTest property. Every other value is for PROBE."""
+    def tests(self, properties={}, **what):
+        """name="disabled" makes a test with that CTest property. Every other value is for PROBE. `properties`: more of
+        CTest's properties by test name."""
         lines = []
         for name, action in what.items():
             home = self.build / "test-home" / name / "config"
@@ -270,6 +291,8 @@ class Run(unittest.TestCase):
                       f'set_tests_properties({name} PROPERTIES ENVIRONMENT "GLANCELOT_CONFIG_DIR={home.as_posix()}")']
             if action == "disabled":
                 lines.append(f"set_tests_properties({name} PROPERTIES DISABLED TRUE)")
+            if name in properties:
+                lines.append(f"set_tests_properties({name} PROPERTIES {properties[name]})")
         (self.build / "CTestTestfile.cmake").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def run_suite(self, *options, ctest=(), variables=None):
@@ -297,7 +320,7 @@ class Run(unittest.TestCase):
         code, output = self.run_suite("--retry-failed", ctest=["--output-junit", "junit.xml"])
         self.assertEqual(code, 0, output)
         self.assertIn("- `flaky`: Failed then Passed; failed first: P::firstTime()", output)
-        self.assertIn("2 tests, 0 failed, 1 passed only on a retry.", output)
+        self.assertIn("2 tests, 0 failed, 1 passed only on a retry, 0 skips.", output)
         first = self.build / "Testing" / "run" / "attempt-1"
         self.assertIn("P::firstTime() wrong", (first / "flaky-results.txt").read_text(encoding="utf-8"))
         self.assertIn("PASS", (self.build / "flaky-results.txt").read_text(encoding="utf-8"))
@@ -333,7 +356,7 @@ class Run(unittest.TestCase):
                 calls.append(command)
                 return subprocess.CompletedProcess(command, 0)
             return real(command, **options)
-        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", retry_failed=True, title="T")
+        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", jobs=3, retry_failed=True, title="T")
         with mock.patch.object(ctest_report.subprocess, "run", once), mock.patch.object(tempfile, "tempdir", str(self.temp)):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ctest_report.run(options, ["-Q"]), 1, "the retry's exit code 0 was believed")
@@ -341,10 +364,89 @@ class Run(unittest.TestCase):
         self.assertTrue((self.build / "Testing" / "run" / "attempt-1" / "flaky-results.txt").exists())
         self.assertFalse((self.build / "flaky-results.txt").exists(), "the first attempt's results pass for the retry's")
 
+    # Several tests at a time. ALONE is what cmake/TestLabels.cmake sets for the label budget.
+
+    ALONE = "LABELS budget RUN_SERIAL TRUE COST -1"
+
+    def most(self, name):
+        return int((self.marks / f"most-{name}").read_text(encoding="utf-8"))
+
+    def test_three_run_at_a_time_and_the_ones_that_measure_time_alone_at_the_end(self):
+        self.tests({"t1": self.ALONE, "t2": self.ALONE}, t1="beside:0", a="beside:3", t2="beside:0", b="beside:3", c="beside:3")
+        code, output = self.run_suite(ctest=["--output-junit", "junit.xml"], variables={"CTEST_PARALLEL_LEVEL": "1"})
+        self.assertEqual(code, 0, output)
+        self.assertEqual([self.most(name) for name in ("a", "b", "c", "t1", "t2")], [3, 3, 3, 1, 1])
+        order = (self.marks / "order").read_text(encoding="utf-8").split()
+        self.assertEqual((set(order[:3]), set(order[3:])), ({"a", "b", "c"}, {"t1", "t2"}))
+        self.assertIn("5 tests, 0 failed, 0 passed only on a retry, 0 skips.", output)
+        self.assertIn("Up to 3 at a time, then 2 alone.", output)
+        self.assertEqual((self.build / "junit.xml").read_text(encoding="utf-8").count("<testcase "), 5)
+
+    def test_the_long_ones_start_first_whatever_failed_last_time(self):
+        self.tests({"long": "COST 9", "middle": "COST 5"}, short="beside:0", middle="beside:2", long="beside:2")
+        logs = self.build / "Testing" / "Temporary"
+        logs.mkdir(parents=True)
+        (logs / "CTestCostData.txt").write_text("short 1 99\n---\nshort\n", encoding="utf-8")
+        code, output = self.run_suite("--jobs", "2")
+        self.assertEqual(code, 0, output)
+        self.assertEqual((self.marks / "order").read_text(encoding="utf-8").split()[2:], ["short"])
+        self.assertEqual(self.most("long"), 2)
+
+    def test_a_run_that_ends_before_the_ones_alone_is_red(self):
+        self.tests({"timed": self.ALONE}, good="PASS   : P::good()", timed="PASS   : P::timed()")
+        real = subprocess.run
+
+        def ends_early(command, **options):  # and ctest's exit code is 0
+            return real(command if "--show-only=json-v1" in command else [*command, "-LE", "budget"], **options)
+        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", jobs=3, retry_failed=True, title="T")
+        output = io.StringIO()
+        with mock.patch.object(ctest_report.subprocess, "run", ends_early), mock.patch.object(tempfile, "tempdir", str(self.temp)):
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(ctest_report.run(options, ["-Q"]), 1)
+        self.assertIn("timed was selected but never started", output.getvalue())
+
+    def test_failures_of_both_kinds_are_retried_one_at_a_time(self):
+        self.tests({"timed": self.ALONE}, plain="flaky", timed="flaky", good="PASS   : P::good()")
+        real, commands = subprocess.run, []
+
+        def record(command, **options):
+            if "--show-only=json-v1" not in command:
+                commands.append(command)
+            return real(command, **options)
+        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", jobs=3, retry_failed=True, title="T")
+        output = io.StringIO()
+        with mock.patch.object(ctest_report.subprocess, "run", record), mock.patch.object(tempfile, "tempdir", str(self.temp)):
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(ctest_report.run(options, ["-Q"]), 0)
+        self.assertEqual([[part for part in command if part.startswith("-j")] for command in commands], [["-j3"], ["-j1"]])
+        self.assertIn("3 tests, 0 failed, 2 passed only on a retry, 0 skips.", output.getvalue())
+
+    def test_a_test_that_measures_time_must_be_set_to_run_alone(self):
+        self.tests({"timed": "LABELS budget"}, timed="PASS   : P::timed()")
+        code, output = self.run_suite()
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("These tests measure time but may run beside others: timed.", output)
+        self.assertEqual(list(self.marks.iterdir()), [], "it ran anyway")
+
+    def test_the_number_at_a_time_has_one_place(self):
+        self.tests(good="PASS   : P::good()")
+        for options, ctest in (([], ["-j8"]), ([], ["-j", "8"]), ([], ["--parallel", "8"]), (["--jobs", "0"], [])):
+            with self.subTest(options=options, ctest=ctest):
+                code, output = self.run_suite(*options, ctest=ctest)
+                self.assertNotEqual(code, 0, output)
+                self.assertIn("--jobs", output)
+        self.assertEqual(list(self.marks.iterdir()), [], "it ran anyway")
+
+    def test_a_selection_is_named(self):
+        self.tests(good="PASS   : P::good()", other="PASS   : P::other()")
+        code, output = self.run_suite(ctest=["-R", "good"])
+        self.assertEqual(code, 0, output)
+        self.assertIn("The ctest arguments leave out 1 of 2 registered tests.", output)
+
     # Tests that never ran. Each case with and without a retry.
 
-    def both(self, *ctest):
-        for options in ([], ["--retry-failed"]):
+    def both(self, *ctest, more=()):
+        for options in ([*more], [*more, "--retry-failed"]):
             with self.subTest(options=options):
                 shutil.rmtree(self.marks)
                 self.marks.mkdir()
@@ -365,7 +467,7 @@ class Run(unittest.TestCase):
 
     def test_tests_that_were_not_started_fail_even_if_the_retry_passes(self):
         self.tests(flaky="flaky", later="PASS   : P::later()")
-        for code, output in self.both("--stop-on-failure"):
+        for code, output in self.both("--stop-on-failure", more=["--jobs", "1"]):
             self.assertNotEqual(code, 0, output)
             self.assertIn("later was selected but never started", output)
 
@@ -402,7 +504,7 @@ class Run(unittest.TestCase):
                 codes.append(done.returncode)
                 done.returncode = -1
             return done
-        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", retry_failed=True, title="T")
+        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", jobs=3, retry_failed=True, title="T")
         with mock.patch.object(ctest_report.subprocess, "run", dies), mock.patch.object(tempfile, "tempdir", str(self.temp)):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ctest_report.run(options, ["-Q"]), -1)
@@ -512,7 +614,7 @@ class Run(unittest.TestCase):
                     os.rename(place, self.build / "moved-away")
                 link_folder(place, self.build.parent / "outside")
             return real(path, *rest)
-        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", retry_failed=False, title="T")
+        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", jobs=3, retry_failed=False, title="T")
         with mock.patch.object(ctest_report, function, hook), mock.patch.object(tempfile, "tempdir", str(self.temp)):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ctest_report.Refused):
                 ctest_report.run(options, ["-Q"])

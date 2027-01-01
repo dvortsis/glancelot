@@ -145,6 +145,8 @@ class Files(unittest.TestCase):
         for path in ("src/new.cpp", "NOTES.md", "docs/a.json"):
             self.assertIsNone(self.reason(path, status="A"), path)
         self.assertTrue(self.reason("scripts/ci/gate_scope.py"))
+        self.assertTrue(self.reason("scripts/ci/ctest_report.py"))  # runs the tests in the image build
+        self.assertIsNone(self.reason("scripts/ci/test_ctest_report.py"))
         self.assertIsNone(gate_scope.file_reason("ui/A.qml", "A", "", "import QtQuick", set(), {1}, {"QtQuick"}))
 
 
