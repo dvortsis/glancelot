@@ -107,7 +107,7 @@ pr_guard: code=True, 0 error(s)
 | `long_paths`, `newFolderWithALongPath` (new, Windows) | 259 characters are made, 260 are refused, both messages |
 | `file_safety_02`, `whichMarksAreLinks` (three rows more) | The tags of DFS, DFSR and NFS |
 
-**Fail-before.** 56 faults are built in and switched on one at a time, 52 on both systems and 4 on Windows only. Each has to make its test fail, and eight runs without a fault have to pass. They reach every new or changed test except the two on names that Windows keeps for itself. Those two describe what the system and the app do today. No code changed for them, so there is no fault for them.
+**Fail-before.** 57 faults are built in and switched on one at a time, 53 on both systems and 4 on Windows only. Each has to make its test fail, and eight runs without a fault have to pass. They reach every new or changed test except the two on names that Windows keeps for itself. Those two describe what the system and the app do today. No code changed for them, so there is no fault for them.
 
 **Recycle Bin.** It is used by `theNeighbourStays` only where `GLANCELOT_TRASH_SMOKE` is set, as in `file_operation_service`. Elsewhere the test moves the file aside itself, and the log says which it was.
 
@@ -143,11 +143,11 @@ Read from the sources of all open pull requests on January 1. Whoever joins seco
 
 Textual conflicts of this branch, most of which the base has too: with 166 `claude/cloud-files` in `file_operations.cpp`, `PhotoGrid.qml`, the translations and others, with 163 in the translations and others, and with 24. `link_policy.hpp` merges with 166 without a conflict. After that join, run `file_safety_02` again.
 
-Two open pull requests listen to `configurationReloaded` and still hear of an import: 150 (`canvas_backdrop.hpp`), and 164 and 165 (`file_opening.cpp`). After joining 150, run `portable_settings` and `monitor_customization_ui` again.
+Three open pull requests listen to `configurationReloaded` and still hear of an import: 150 (`canvas_backdrop.hpp`), and 164 and 165 (`file_opening.cpp`). After joining 150, run `portable_settings` and `monitor_customization_ui` again.
 
 ## Limits
 
-- Some company networks show folders from several servers as one tree (DFS), and some folders point to a Unix server (NFS). Glancelot treats such a folder as a link. It can be opened and browsed. When it lies inside a folder that is copied or moved, it is left where it is and named in the result. To copy its photos, open it and copy them from there.
+- Some company networks show folders from several servers as one tree (DFS), and some folders point to a Unix server (NFS). Glancelot treats such a folder as a link. It should open and browse as before, which was not tried on a real server. When it lies inside a folder that is copied or moved, it is left where it is and named in the result. To copy its photos, open it and copy them from there.
 - An import doesn't arrange the panes of a window that is open. It shows in the next window.
 
 ## Not verified
