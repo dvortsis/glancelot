@@ -14,6 +14,7 @@
 #include "glancelot/directory_entry_model.hpp"
 #include "file_grid_wiring.hpp"
 #include "metadata_keys.hpp"
+#include "resource_limit_probe.hpp"
 #include "file_operation_wiring.hpp"
 #include "viewer_context.hpp"
 #include "glancelot/file_operation_service.hpp"
@@ -224,6 +225,7 @@ int main(int argc,char** argv) {
     glancelot::installSortKeyReader(); // before the controller, which owns the first worker
     // Keep ownership until after the controller destructor has finished its final save.
     ViewerController viewer;
+    const glancelot::resource::LimitProbe memoryLimits; // after the controller, which sets up the ledger
     viewer.setSafeMode(intent.safeMode);
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});

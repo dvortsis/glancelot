@@ -1360,6 +1360,27 @@ private slots:
         QVERIFY2(!bench.viewer->status().startsWith("Scaled"),qPrintable(bench.viewer->status()));
     }
 
+    // E1B: a container may leave a photo at a smaller step, but refuses none that opens without it.
+    void aContainerLeavesAPhotoAtASmallerStep_data() {
+        QTest::addColumn<QJsonObject>("photo");QTest::addColumn<QString>("tier");
+        QTest::newRow("much larger than the window")<<Bench::large()<<"fit";
+        QTest::newRow("a little larger")<<Bench::large({{"width",1300},{"height",975}})<<"fit";
+        QTest::newRow("its format has no smaller step")<<Bench::large({{"scales",false}})<<"full";
+    }
+    void aContainerLeavesAPhotoAtASmallerStep() {
+        QFETCH(QJsonObject,photo);QFETCH(QString,tier);
+        Bench bench;const MemoryScope memory(kAmplePc);DecodeLadder::instance().memoryRetryMs=50;
+        const auto restore=qScopeGuard([]{glancelot::resource::containerBytes=glancelot::resource::kUnknown;});
+        glancelot::resource::containerBytes=1024*1024;
+        QVERIFY(bench.start(photo));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal()&&bench.idle(),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),tier);
+        QCOMPARE(bench.viewer->status().startsWith("Scaled preview"),tier=="fit");
+        glancelot::resource::containerBytes=glancelot::resource::kUnknown;
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->imageTier(),QString("full"),kDeadline);
+    }
+
     void aFailedFullKeepsTheFit_data() {
         QTest::addColumn<QJsonObject>("full");
         QTest::newRow("killed")<<QJsonObject{{"dieAt","attached"}};

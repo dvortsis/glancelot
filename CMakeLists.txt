@@ -50,7 +50,8 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/asset_group.cpp include/glancelot/asset_group.hpp src/app/asset_group_internal.hpp # B1
     src/app/numbered_name.cpp src/app/numbered_name.hpp # B1
     # E1: RESOURCE-LEDGER
-    src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp)
+    src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp
+    src/app/resource_limit_probe.cpp src/app/resource_limit_probe.hpp)
   target_include_directories(glancelot_platform PUBLIC include)
   target_link_libraries(glancelot_platform PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent)
   target_link_libraries(glancelot_platform PUBLIC glancelot_core) # B1: asset grouping uses snapshotTarget

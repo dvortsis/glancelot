@@ -56,6 +56,7 @@ struct ControllerTestHooks {
     std::function<void(QProcess*,const QString&,const QString&)> workerStarted;
     std::function<std::optional<std::filesystem::path>(int,std::stop_token)> discover;
     std::function<void(int,int)> lookaheadState;
+    std::function<void()> beforeNavigation; // on the thread of the steps and listings, before each of them
     std::function<void(std::function<void()>)> captureLookaheadRequest;
     std::function<void(const QString&)> beforeMetadataParse;
 };

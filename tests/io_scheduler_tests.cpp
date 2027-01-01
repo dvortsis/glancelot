@@ -1,15 +1,47 @@
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/thumbnail_service.hpp"
 #include "glancelot/viewer_controller.hpp"
+#include "glancelot/resource_ledger.hpp"
+#include "resource_limit_probe.hpp"
 #include <QTest>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <thread>
 
 #ifndef GLANCELOT_DECODER_PATH
 #define GLANCELOT_DECODER_PATH ""
 #endif
 
 using namespace glancelot;
+namespace res = glancelot::resource;
+
+namespace {
+constexpr qint64 MiB = 1LL << 20;
+// E1B: the process ledger with a limit of its own, and another part of the app that holds some of it.
+struct LedgerScope {
+    res::ResourceLedger& ledger = res::ResourceLedger::instance();
+    res::OwnerId other = ledger.registerOwner("other");
+    const res::ResourceLedger::Snapshot before = ledger.snapshot();
+    const qint64 baseline = before.aggregate;
+    explicit LedgerScope(qint64 room) {
+        ledger.setThresholds({0.80, 0.65, 0.95, 0}); // no cooldown
+        limit(room);
+        QCoreApplication::processEvents();           // what an earlier test left behind
+    }
+    ~LedgerScope() {
+        IoScheduler::instance().reset();
+        ledger.unregisterOwner(other); ledger.setLimitSources({}); ledger.setThresholds({});
+        res::containerBytes = res::kUnknown;
+    }
+    void limit(qint64 room) { res::LimitSources s; s.userCapBytes = baseline + room; s.safetyReserveBytes = 0; ledger.setLimitSources(s); }
+    res::Reservation hold(qint64 bytes) {
+        return ledger.tryReserve({res::Ledger::CpuPixels, res::Priority::Foreground, other, bytes, 0, 0, "other"});
+    }
+    qint64 more(res::Ledger which) const { return ledger.snapshot().ledgers[int(which)].charged - before.ledgers[int(which)].charged; }
+};
+const QString kPhoto = "/fast/photo.jpg";
+}
 
 class IoSchedulerTests : public QObject {
     Q_OBJECT
@@ -241,6 +273,111 @@ private slots:
         QVERIFY(!sched.isPrefetchPermitted("/local_hdd/folder/item.jpg"));
         sched.release(500);
         QVERIFY(sched.isPrefetchPermitted("/local_hdd/folder/item.jpg"));
+    }
+
+    // ---- E1B: the process ledger ----
+    void aJobCountsInTheLedgerUntilItEnds() {
+        LedgerScope scope(1024 * MiB);
+        auto& sched = IoScheduler::instance(); sched.setProfile(StorageProfile::Ssd);
+        QVERIFY(sched.tryAdmit(1, JobPriority::Prefetch, 30 * MiB, kPhoto));
+        QVERIFY(sched.tryAdmit(2, JobPriority::Foreground, 10 * MiB, kPhoto));
+        QVERIFY(sched.tryAdmit(3, JobPriority::Thumbnail, 5 * MiB, kPhoto));
+        QVERIFY(sched.tryAdmit(4, JobPriority::Foreground, 0, kPhoto));
+        QCOMPARE(scope.more(res::Ledger::Transfer), 40 * MiB);
+        QCOMPARE(scope.more(res::Ledger::WorkerScratch), 5 * MiB);
+        QCOMPARE(sched.admittedBytes(), 45 * MiB);
+        for (quint64 id = 1; id <= 4; ++id) sched.release(id);
+        QCOMPARE(scope.ledger.snapshot().aggregate, scope.baseline);
+    }
+    void littleMemoryHoldsBackOnlyBackgroundWork() {
+        LedgerScope scope(100 * MiB);
+        auto& sched = IoScheduler::instance(); sched.setProfile(StorageProfile::Ssd);
+        QSignalSpy throttled(&sched, &IoScheduler::admissionThrottled);
+        const auto held = scope.hold(75 * MiB);
+        QVERIFY(held);
+        QVERIFY(!sched.tryAdmit(1, JobPriority::Prefetch, 1 * MiB, kPhoto));
+        QCOMPARE(throttled.count(), 1);
+        QVERIFY(sched.tryAdmit(2, JobPriority::Thumbnail, 1 * MiB, kPhoto));    // one at a time always goes on
+        QVERIFY(!sched.tryAdmit(3, JobPriority::Thumbnail, 1 * MiB, kPhoto));
+        QVERIFY(!sched.tryAdmit(4, JobPriority::Metadata, 1 * MiB, kPhoto));
+        QCOMPARE(throttled.count(), 3);
+        QVERIFY(sched.tryAdmit(5, JobPriority::Foreground, 200 * MiB, kPhoto)); // more than there is
+        sched.release(5); sched.release(2);
+        QVERIFY(sched.tryAdmit(6, JobPriority::Metadata, 1 * MiB, kPhoto));
+        QCOMPARE(sched.activeJobCount(), 1);
+    }
+    void aJobThatWasHeldBackIsWoken_data() {
+        QTest::addColumn<bool>("released"); QTest::newRow("memory released") << true; QTest::newRow("limit raised") << false;
+    }
+    void aJobThatWasHeldBackIsWoken() {
+        QFETCH(bool, released);
+        LedgerScope scope(100 * MiB);
+        auto& sched = IoScheduler::instance(); sched.setProfile(StorageProfile::Ssd);
+        auto held = scope.hold(75 * MiB);
+        QVERIFY(!sched.tryAdmit(1, JobPriority::Prefetch, 1 * MiB, kPhoto));
+        QSignalSpy available(&sched, &IoScheduler::admissionAvailable);
+        QCoreApplication::processEvents();
+        QCOMPARE(available.count(), 0);
+        if (released) held.release(); else scope.limit(1024 * MiB);
+        QTRY_COMPARE_WITH_TIMEOUT(available.count(), 1, 10000);
+        QVERIFY(sched.tryAdmit(1, JobPriority::Prefetch, 1 * MiB, kPhoto));
+        // Nobody waits any more: what the ledger says is no news.
+        scope.hold(1 * MiB).release();
+        QCoreApplication::processEvents(); QCoreApplication::processEvents();
+        QCOMPARE(available.count(), 1);
+    }
+    void noWakeUpIsLost() {
+        LedgerScope scope(100 * MiB);
+        auto& sched = IoScheduler::instance(); sched.setProfile(StorageProfile::Ssd);
+        bool admitted = true;
+        const auto tryAgain = [&] { if (!admitted) admitted = sched.tryAdmit(1, JobPriority::Prefetch, 1 * MiB, kPhoto); };
+        connect(&sched, &IoScheduler::admissionAvailable, this, tryAgain);
+        const auto leave = qScopeGuard([&] { disconnect(&sched, &IoScheduler::admissionAvailable, this, nullptr); });
+        for (int i = 0; i < 300; ++i) {
+            auto held = scope.hold(75 * MiB);
+            QVERIFY(held);
+            std::thread other([&] { held.release(); });   // while the job asks
+            admitted = false; tryAgain();
+            other.join();
+            QTRY_VERIFY2_WITH_TIMEOUT(admitted, qPrintable(QString::number(i)), 10000);
+            sched.release(1);
+        }
+    }
+    void aLimitThatShrinksLetsRunningWorkFinish() {
+        LedgerScope scope(1024 * MiB);
+        auto& sched = IoScheduler::instance(); sched.setProfile(StorageProfile::Ssd);
+        QVERIFY(sched.tryAdmit(1, JobPriority::Thumbnail, 20 * MiB, kPhoto));
+        QVERIFY(sched.tryAdmit(2, JobPriority::Foreground, 20 * MiB, kPhoto));
+        scope.limit(10 * MiB);
+        QCOMPARE(sched.activeJobCount(), 2);
+        QCOMPARE(scope.more(res::Ledger::WorkerScratch), 20 * MiB);
+        QVERIFY(!sched.tryAdmit(3, JobPriority::Thumbnail, 1 * MiB, kPhoto));
+        sched.release(1); sched.release(2);
+        QCOMPARE(scope.ledger.snapshot().aggregate, scope.baseline);
+        QVERIFY(sched.tryAdmit(3, JobPriority::Thumbnail, 1 * MiB, kPhoto));
+    }
+    void aContainerHoldsBackLookaheadThatCouldEndTheApp() {
+        LedgerScope scope(1024 * MiB);
+        auto& sched = IoScheduler::instance(); sched.setProfile(StorageProfile::Ssd);
+        res::containerBytes = scope.baseline + 100 * MiB;
+        QVERIFY(!sched.tryAdmit(1, JobPriority::Prefetch, 26 * MiB, kPhoto));   // a decode takes four times its picture
+        QVERIFY(sched.tryAdmit(1, JobPriority::Prefetch, 25 * MiB, kPhoto));
+        sched.release(1);
+        QVERIFY(sched.tryAdmit(2, JobPriority::Foreground, 200 * MiB, kPhoto));
+    }
+    // Last: the process ledger stays shut down.
+    void shutdownLetsRunningWorkEnd() {
+        LedgerScope scope(1024 * MiB);
+        auto& sched = IoScheduler::instance(); sched.setProfile(StorageProfile::Ssd);
+        QVERIFY(sched.tryAdmit(1, JobPriority::Foreground, 20 * MiB, kPhoto));
+        QVERIFY(sched.tryAdmit(2, JobPriority::Thumbnail, 1 * MiB, kPhoto));
+        scope.ledger.shutdown();
+        QVERIFY(!sched.tryAdmit(3, JobPriority::Thumbnail, 1 * MiB, kPhoto));
+        sched.release(2);
+        QVERIFY(!sched.tryAdmit(4, JobPriority::Foreground, 1 * MiB, kPhoto));
+        sched.release(1);
+        QCOMPARE(sched.activeJobCount(), 0);
+        QCOMPARE(scope.ledger.snapshot().aggregate, scope.baseline);
     }
 };
 

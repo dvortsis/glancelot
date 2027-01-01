@@ -222,13 +222,16 @@ struct ViewerController::Private {
     std::optional<fs_watch::ControllerTestHooks> testHooks=fs_watch::controllerTestHooks?
         std::optional{*fs_watch::controllerTestHooks}:std::nullopt;
 #endif
-    glancelot::detail::DecodeCache cache;
+    glancelot::detail::DecodeCache cache{[this]{notifyCacheChanged();}};
     bool cacheNotificationPending{},ioNotificationPending{};
     QString storageProfile{"auto"};
     struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}, orderComplete{}; };
     // `stepIn`: the folder that the job only steps in, so it takes the order that shows there without waiting (SortKeyScope).
     struct NavigationJob { quint64 token{}, sequence{}; bool scan{}; std::function<NavigationResult()> work; QString emptyMessage; QString stepIn{}; };
+    // F-123: the search for the next folder ahead has navigationPool to itself, and what the person asked for has stepPool. So a
+    // step never waits for a search that hangs on a slow drive.
     QThreadPool* navigationPool=new QThreadPool;
+    QThreadPool* stepPool=new QThreadPool;
     // F002 path completion: one bounded folder listing at a time; a newer request cancels the older one.
     std::stop_source completionStop;
     quint64 completionGeneration{};
@@ -425,6 +428,7 @@ struct ViewerController::Private {
     explicit Private(ViewerController* owner):q(owner) {
         trace("controller:construct");
         navigationPool->setMaxThreadCount(1);
+        stepPool->setMaxThreadCount(1);
         sortKeyPool->setMaxThreadCount(3); // one may hang on a dead share, one lists the folder again
         for (const auto& command: registry) bindings[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
         confirmedBindings=bindings;
@@ -641,8 +645,9 @@ struct ViewerController::Private {
 #endif
         // A blocked filesystem call cannot honor cancellation. Jobs own only by-value
         // captures, so a stalled thread can be abandoned rather than freezing window close.
-        const QDeadlineTimer deadline(1000); // for both, as both may hang on the same drive
+        const QDeadlineTimer deadline(1000); // for all, as they may hang on the same drive
         if(navigationPool->waitForDone(deadline))delete navigationPool;
+        if(stepPool->waitForDone(deadline))delete stepPool;
         if(sortKeyPool->waitForDone(deadline))delete sortKeyPool;
     }
     void notePosition(const QString& file) {
@@ -1703,6 +1708,7 @@ struct ViewerController::Private {
             if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>allowance) return false; }
             return true;
         };
+        if(!refine)handlers.fits=glancelot::detail::DecodeLadder::forFirstStep(std::move(handlers.fits));
         handlers.revision=[this,token,key,file](const QString& sourceToken) {
             glancelot::detail::DecodeCacheKey hit;glancelot::detail::DecodeFacts about;
             const QImage reused=cache.reuse(key,sourceToken,&hit,&about);
@@ -1824,7 +1830,11 @@ struct ViewerController::Private {
             checkOrder();
             navigationSettling=false; emit q->stateChanged(); // the step has settled (R3-B1): the UI may now read a boundary from an unchanged filePath
         });
-        future->setFuture(QtConcurrent::run(navigationPool,[work=std::move(job.work),stepIn=job.stepIn,sequence]() mutable { glancelot::perf::detail::GenerationContext context(sequence); const glancelot::SortKeyScope scope(stepIn); return work(); }));
+        std::function<void()> hold;
+#ifdef GLANCELOT_FS_WATCH_TESTING
+        if(testHooks)hold=testHooks->beforeNavigation;
+#endif
+        future->setFuture(QtConcurrent::run(stepPool,[work=std::move(job.work),stepIn=job.stepIn,sequence,hold=std::move(hold)]() mutable { if(hold)hold(); glancelot::perf::detail::GenerationContext context(sequence); const glancelot::SortKeyScope scope(stepIn); return work(); }));
     }
     // Applies a new file order on the navigation worker (never the GUI thread); the current image stays current.
     // The navigator the UI shows can be older than a job that is still in flight, so a re-sort is only ever built

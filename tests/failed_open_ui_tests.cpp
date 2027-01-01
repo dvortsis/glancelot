@@ -142,8 +142,9 @@ struct Worker {
         hooks.decoderProgram += ".exe";
 #endif
         hooks.decoderArguments = {"--fixture-config", control.filePath("worker.json")};
-        hooks.discover = [held = held, entered = entered](int, std::stop_token) -> std::optional<std::filesystem::path> { // shares the one thread of the steps
-            while (*held) { *entered = true; QThread::msleep(2); } return std::nullopt; // sleep-ok: test gate on the navigation thread
+        hooks.discover = [](int, std::stop_token) -> std::optional<std::filesystem::path> { return std::nullopt; };
+        hooks.beforeNavigation = [held = held, entered = entered] {
+            while (*held) { *entered = true; QThread::msleep(2); } // sleep-ok: test gate on the thread of the steps
         };
         hooks.workerStarted = [this](QProcess* process, const QString& purpose, const QString& file) {
             if (purpose == "decode") starts << Start{QFileInfo(file).fileName(), clock.elapsed(), process};
@@ -794,10 +795,10 @@ private slots:
     }
     void aRetryWaitsForAPendingStep() { // the folder work of a step hangs, as it can on a slow drive
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
-        FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.setBoundaryMode("continue"); *worker.held = true;
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.setBoundaryMode("continue");
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})"));
-        QTRY_VERIFY_WITH_TIMEOUT(worker.entered->load(), kWait); QVERIFY(refused(h));
-        h.viewer.next(); QVERIFY(h.viewer.navigating());
+        QVERIFY(refused(h)); *worker.held = true;
+        h.viewer.next(); QVERIFY(h.viewer.navigating()); QTRY_VERIFY_WITH_TIMEOUT(worker.entered->load(), kWait);
         const auto before = worker.of("p2.png").size();
         QTest::qWait(5000); // sleep-ok: asserts that nothing reads the old file while the step is pending, past the 3 s of the settling time
         QCOMPARE(worker.of("p2.png").size(), before); QVERIFY(h.viewer.navigating());

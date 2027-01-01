@@ -35,6 +35,9 @@ private slots:
     void insertNeverGoesDown();
     void anotherTokenMissesAndIsReplaced();
     void theCapacityCoversEveryTier();
+    void theLedgerCountsWhatIsKept();
+    void memoryPressureDropsWhatIsKept();
+    void aFullCacheLeavesRoomForThePhoto();
 };
 
 void CacheTests::cacheDefaults() {
@@ -355,6 +358,70 @@ void CacheTests::theCapacityCoversEveryTier() {
     QVERIFY(cache.contains({"p", DecodeTier::Fit, 512}));
     QVERIFY(!cache.insert({"p"}, pixels(6000), kTwo));
     QVERIFY(!cache.contains({"p", DecodeTier::Fit, 512}));
+}
+
+// E1B (CACHE-01, IO-01): the cache in the process ledger.
+namespace res = glancelot::resource;
+namespace {
+constexpr qint64 MiB = 1 << 20;
+struct LedgerScope {
+    res::ResourceLedger& ledger = res::ResourceLedger::instance();
+    res::OwnerId other = ledger.registerOwner("other");
+    const qint64 kept = ledger.snapshot().ledgers[int(res::Ledger::RetainedCache)].charged;
+    LedgerScope() { ledger.setThresholds({0.80, 0.65, 0.95, 0}); } // no cooldown
+    ~LedgerScope() { ledger.unregisterOwner(other); ledger.setLimitSources({}); ledger.setThresholds({}); }
+    qint64 cached() const { return ledger.snapshot().ledgers[int(res::Ledger::RetainedCache)].charged - kept; }
+    res::Reservation hold(qint64 bytes, res::Priority priority = res::Priority::Foreground, quint64 buffer = 0) {
+        return ledger.tryReserve({res::Ledger::CpuPixels, priority, other, bytes, buffer, 0, "other"});
+    }
+};
+}
+
+void CacheTests::theLedgerCountsWhatIsKept() {
+    LedgerScope scope;
+    {
+        DecodeCache cache;
+        const auto large = pixels(1024), small = pixels(64);
+        QVERIFY(cache.insert({"large"}, large, kOne) && cache.insert({"small"}, small, kOne));
+        QCOMPARE(scope.cached(), 4 * MiB);               // the small one isn't worth a reservation
+        {
+            const auto shown = scope.hold(4 * MiB, res::Priority::Foreground, quint64(large.cacheKey()));
+            QVERIFY(shown);
+            QCOMPARE(scope.cached(), 0);                 // one buffer, paid for by the photo on screen
+        }
+        QCOMPARE(scope.cached(), 4 * MiB);
+        QCOMPARE(cache.removeSource("large"), 1);
+        QCOMPARE(scope.cached(), 0);
+        QVERIFY(cache.insert({"large"}, large, kOne));
+    }
+    QCOMPARE(scope.cached(), 0);
+}
+
+void CacheTests::memoryPressureDropsWhatIsKept() {
+    LedgerScope scope;
+    res::LimitSources limit;
+    limit.userCapBytes = scope.ledger.snapshot().aggregate + 100 * MiB; limit.safetyReserveBytes = 0;
+    int told = 0;
+    DecodeCache cache([&] { ++told; });
+    for (const char* name : {"a", "b", "c"}) QVERIFY(cache.insert({name}, pixels(2048), kOne)); // 16 MiB each
+    QCOMPARE(scope.cached(), 48 * MiB);
+    scope.ledger.setLimitSources(limit);
+    auto photo = scope.hold(50 * MiB);                   // the limit is nearly reached, but the photo has its memory
+    QVERIFY(photo);
+    QVERIFY(!cache.insert({"d"}, pixels(8), kOne));      // nothing new is kept now
+    QTRY_COMPARE_WITH_TIMEOUT(cache.count(), 0, 10000);
+    QCOMPARE(scope.cached(), 0); QCOMPARE(told, 1);
+    photo.release();
+    QVERIFY(cache.insert({"d"}, pixels(2048), kOne));    // and now it is again
+}
+
+void CacheTests::aFullCacheLeavesRoomForThePhoto() {
+    LedgerScope scope;
+    DecodeCache cache;
+    for (const char* name : {"a", "b", "c"}) QVERIFY(cache.insert({name}, pixels(3200), kOne)); // 39 MiB each
+    QCOMPARE(scope.hold(512 * MiB, res::Priority::Speculative).refusal(), res::Refusal::AggregateLimit);
+    QVERIFY(scope.hold(256 * MiB));
+    QCOMPARE(cache.count(), 3);
 }
 
 int main(int argc, char** argv) {
