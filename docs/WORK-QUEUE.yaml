@@ -16,7 +16,10 @@ phase0_memory_action: act_mvk70jg4_e555f0e2e57c
 current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
   B3-FOLLOWUPS: "File conflict with a running slice: its Export item for the context menu needs ui/PhotoGrid.qml, which C2A (PR 134) is changing. Starts when that has merged."
-  TEST-MACHINE: "CI queue, December 31, 2026: one gate machine works at a time, and its queue is full. It holds every ready slice that has to be built. Ends when the queue has room."
+  TEST-MACHINE: "CI queue, December 31, 2026: one gate machine works at a time, and its queue is full. It holds every ready slice that has to be built, except small ones: each of those may be written now and queue one targeted run. Started that way: VIEW-05-07 (PR 141), EXPORT-QUESTION-TIMING (PR 142), CONTRAST-AFTER-E6 (PR 143) and A7A (PR 144). PARALLEL-TESTS isn't held, because it shortens the queue. Ends when the queue has room."
+  ICO-FOLLOWUP: "File conflict with a running slice: D1B (PR 130) is changing src/app/icon_picture.hpp. Starts when that has merged."
+  BUTTON-SPACE: "File conflict with a running slice: C2A (PR 134) is changing what Space does at a photo, in ui/Main.qml. Starts when that has merged."
+  GRID-HEADER-STATES: "File conflict with a running slice: C2A (PR 134) is changing ui/PhotoGrid.qml. Starts when that has merged."
   MERGE-RULES-REST: "CI queue: it changes the scripts that the gate and the merge check use, and the gate machines' queue is full. Starts when the queue has room."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
@@ -2166,6 +2169,19 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
     branch: "claude/open-in-file-manager"
     pr: 137
+  - id: FILE-MANAGER-FOLLOWUP
+    title: "One plain message when the file manager can't be opened"
+    state: "integration"
+    wave: 5
+    owner: "track"
+    depends: ["OPEN-IN-FILE-MANAGER"]
+    requirements: ["FS-02"]
+    outcome: "Whenever Show in folder can't be done, the same short message says so, also at a very long path. A loop that did nothing is gone."
+    acceptance: "theMessageIsTheSameForALongPath fails on Windows with the code of batch 18, and twoSlashesAtTheStartAreNoComputer passes on Linux without the loop. Fresh review and a full gate."
+    granted_files: ["the files of OPEN-IN-FILE-MANAGER"]
+    branch: "claude/open-in-file-manager"
+    pr: 137
+    state_note: "Written after batch 18 was put together, so PR 137 stays open for it. Head 4ecad7be, approved by reading. It has not been built or run; it lands with batch 19."
   - id: REVEAL-MARK-LINUX
     title: "Show in folder marks the file on Linux too"
     state: "planned"
@@ -2424,7 +2440,7 @@ tasks:
     outcome: "Dates, times and file sizes formatted through QLocale. If 1.0 is not English-only: the delete dialog and the grid's untranslated strings (audit F-128, A-13) are wrapped and added to the translation coverage test. If it is English-only: the decision file records those surfaces as excluded."
     acceptance: "tests/locale_format_tests.cpp: under a German and a US locale the same file's date and size render in that locale's form in the grid's details view and the metadata HUD (fails on main). If not English-only: the coverage test fails on main for the delete dialog once it is listed, and passes after"
     granted_files: ["ui/*.qml (format calls and string wrapping only)", src/app/*format*, tests/locale_format_tests.cpp, tests/translation_coverage_ui_tests.cpp, translations/glancelot_en_XA.ts, cmake/LocaleTests.cmake, "CMakeLists.txt (one include line)"]
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): English only, with dates, times and sizes in the system's locale."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): English only, with dates, times and sizes in the system's locale. ui/DeleteFlow.qml has visible texts without qsTr(), and ui/FolderTree.qml, ui/ShortcutCheatSheet.qml and ui/PhotoGrid.qml have some too. Before anyone translates, look through all QML files for them."
   - id: F5A
     title: Runbooks for features already built
     requirements: [UX-10, UX-01, UX-11, VIEW-04, IN-03, PERF-05, SYS-05]
@@ -2868,15 +2884,17 @@ tasks:
     state_note: "Low priority. 1.1 by rule 2 of docs/decisions/2026-12-25-scope-and-build-rules.md."
   - id: PARALLEL-TESTS
     title: "The full suite runs several tests at a time"
-    state: "ready"
+    state: "integration"
     wave: 5
     owner: "lead"
     depends: []
     requirements: []
-    outcome: "Tests without a time budget run three at a time, then the budget tests alone, on both gate machines and in the hosted jobs. Today the suite runs one test at a time: 56 minutes on Windows and 33 on Linux in batch 16 (docs/verification/INTEGRATE-16/README.md)."
-    acceptance: "Five runs of `ctest -j3 -LE budget` and then the budget tests on each gate machine, with no failure that the serial suite doesn't have; times before and after in the handoff. Fresh review and a full gate."
+    outcome: "Tests without a time budget run three at a time, then the budget tests alone, on both gate machines. The hosted jobs run two at a time. Today the suite runs one test at a time: 56 minutes on Windows and 33 on Linux in batch 16 (docs/verification/INTEGRATE-16/README.md)."
+    acceptance: "On each gate machine, one build and then five runs of the whole suite, with no failure that the serial suite doesn't have. The five runs are made on the throw-away branch gate/parallel-measure, which only the lead pushes, and don't count as a gate. Times before and after in docs/verification/PARALLEL-TESTS/. Each later gate compares its number of skips with the gate before. Fresh review and a full gate."
     granted_files: ["Dockerfile", "scripts/build.ps1", "scripts/ci/ctest_report.py and its test", ".github/workflows/build.yml", "cmake/TestLabels.cmake"]
-    state_note: "The labels budget and clipboard with their locks, and a settings folder for each test, exist already. In 1.0 because the gate limits how fast packets land; it also saves GitHub minutes."
+    branch: "lead/parallel-tests"
+    pr: 140
+    state_note: "Approved by reading at abecb903 (docs/verification/PARALLEL-TESTS-REVIEW.md). Nothing is measured yet. Calculated from batch 17: Windows 3645 s to between 1726 and 1966 s, Linux 2151 s to between 1018 and 1159 s. Next, after batch 18: merge main, give animation_stream its cost, then the five runs. A new lock or limit that they ask for needs a look at its diff. The labels budget and clipboard with their locks, and a settings folder for each test, exist already. In 1.0 because the gate limits how fast packets land; it also saves GitHub minutes."
   - id: BUILD-ONCE
     title: "The app's sources are compiled once for all test programs"
     state: "planned"
