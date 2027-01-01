@@ -2352,6 +2352,10 @@
         <translation>[Thîs ñàmé màkés thé pàth tõõ lõñg. Çhõõsé à shõrtér õñé.]</translation>
     </message>
     <message>
+        <source>The path is too long to add a folder here. Shorten the name of a folder above it, then try again.</source>
+        <translation>[Thé pàth îs tõõ lõñg tõ àdd à fõldér héré. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>The path is too long to rename this here. Shorten the name of a folder above it, then try again.</source>
         <translation>[Thé pàth îs tõõ lõñg tõ réñàmé thîs héré. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
     </message>
@@ -3101,10 +3105,6 @@
         <translation>[Çõûld ñõt éxpõrt séttîñgs.]</translation>
     </message>
     <message>
-        <source>Settings imported successfully from %1</source>
-        <translation>[Séttîñgs împõrtéd sûççéssfûllý frõm %1]</translation>
-    </message>
-    <message>
         <source>Could not import settings.</source>
         <translation>[Çõûld ñõt împõrt séttîñgs.]</translation>
     </message>
@@ -3447,6 +3447,50 @@
     <message>
         <source>Copied path to clipboard.</source>
         <translation>[Çõpîéd pàth tõ çlîpbõàrd.]</translation>
+    </message>
+    <message>
+        <source>This is the file that holds your settings. Choose another name or another folder for the export.</source>
+        <translation>[Thîs îs thé fîlé thàt hõlds ýõûr séttîñgs. Çhõõsé àñõthér ñàmé õr àñõthér fõldér fõr thé éxpõrt.]</translation>
+    </message>
+    <message>
+        <source>Settings imported.</source>
+        <translation>[Séttîñgs împõrtéd.]</translation>
+    </message>
+    <message>
+        <source>Settings imported. One entry in the file isn&apos;t a preference, so it was left out.</source>
+        <translation>[Séttîñgs împõrtéd. Õñé éñtrý îñ thé fîlé îsñ&apos;t à préféréñçé, sõ ît wàs léft õût.]</translation>
+    </message>
+    <message>
+        <source>Settings imported. %1 entries in the file aren&apos;t preferences, so they were left out.</source>
+        <translation>[Séttîñgs împõrtéd. %1 éñtrîés îñ thé fîlé àréñ&apos;t préféréñçés, sõ théý wéré léft õût.]</translation>
+    </message>
+    <message>
+        <source>Some settings in the file couldn&apos;t be read, so yours stayed.</source>
+        <translation>[Sõmé séttîñgs îñ thé fîlé çõûldñ&apos;t bé réàd, sõ ýõûrs stàýéd.]</translation>
+    </message>
+    <message>
+        <source>The pane layouts in the file couldn&apos;t be read, so yours stayed.</source>
+        <translation>[Thé pàñé làýõûts îñ thé fîlé çõûldñ&apos;t bé réàd, sõ ýõûrs stàýéd.]</translation>
+    </message>
+    <message>
+        <source>Some pane layouts in the file couldn&apos;t be read, so yours stayed.</source>
+        <translation>[Sõmé pàñé làýõûts îñ thé fîlé çõûldñ&apos;t bé réàd, sõ ýõûrs stàýéd.]</translation>
+    </message>
+    <message>
+        <source>Imported pane layouts apply from the next window on.</source>
+        <translation>[Împõrtéd pàñé làýõûts àpplý frõm thé ñéxt wîñdõw õñ.]</translation>
+    </message>
+    <message>
+        <source>Favorites, open tabs and display settings stay as they are on this computer.</source>
+        <translation>[Fàvõrîtés, õpéñ tàbs àñd dîsplàý séttîñgs stàý às théý àré õñ thîs çõmpûtér.]</translation>
+    </message>
+    <message>
+        <source>The layout presets in the file can&apos;t be used, so nothing was imported.</source>
+        <translation>[Thé làýõût préséts îñ thé fîlé çàñ&apos;t bé ûséd, sõ ñõthîñg wàs împõrtéd.]</translation>
+    </message>
+    <message>
+        <source>The layout presets on this computer can&apos;t be read, so nothing was imported.</source>
+        <translation>[Thé làýõût préséts õñ thîs çõmpûtér çàñ&apos;t bé réàd, sõ ñõthîñg wàs împõrtéd.]</translation>
     </message>
     <message>
         <source>Copied %1 paths to clipboard.</source>
@@ -3958,6 +4002,14 @@
         <translation>[Îts pàth îs tõõ lõñg tõ mõvé ît. Çõpý ît, õr shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again.</source>
+        <translation>[Îts pàth wõûld bé tõõ lõñg théré. Shõrtéñ îts ñàmé, õr çhõõsé à fõldér wîth à shõrtér pàth, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.</source>
+        <translation>[Thé pàth õf sõméthîñg îñ ît wõûld bé tõõ lõñg théré. Shõrtéñ à fõldér ñàmé îñ ît, õr çhõõsé à fõldér wîth à shõrtér pàth, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>It&apos;s a link to something that no longer exists, so it was skipped.</source>
         <translation>[Ît&apos;s à lîñk tõ sõméthîñg thàt ñõ lõñgér éxîsts, sõ ît wàs skîppéd.]</translation>
     </message>
@@ -3988,6 +4040,10 @@
     <message>
         <source>Not everything in this folder was copied, because Glancelot could no longer record the change.</source>
         <translation>[Nõt évérýthîñg îñ thîs fõldér wàs çõpîéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was moved, because the folder was replaced or couldn&apos;t be checked. Check both folders before you delete anything.</source>
+        <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé thé fõldér wàs réplàçéd õr çõûldñ&apos;t bé çhéçkéd. Çhéçk bõth fõldérs béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
         <source>Not everything in this folder was moved.</source>
@@ -4060,6 +4116,10 @@
     <message>
         <source>It&apos;s a link to a folder, so it was left where it was.</source>
         <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàs léft whéré ît wàs.]</translation>
+    </message>
+    <message>
+        <source>Glancelot couldn&apos;t check whether it&apos;s a link to another folder, so it was left where it was. You can copy it instead.</source>
+        <translation>[Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît&apos;s à lîñk tõ àñõthér fõldér, sõ ît wàs léft whéré ît wàs. Ýõû çàñ çõpý ît îñstéàd.]</translation>
     </message>
     <message>
         <source>The original couldn&apos;t be checked after copying. The copy is in “%1”. Check the original before you delete anything.</source>

@@ -118,6 +118,17 @@ bool mayNotOpen(const QString& folder) {
 #endif
 }
 
+// Whether something with a path of that length could never be deleted, moved or renamed there.
+bool tooLongForTarget(qsizetype length) {
+    if (const qsizetype limit = copy_safety::targetLimitForTesting.load()) return length >= limit;
+#ifdef Q_OS_WIN
+    return length >= MAX_PATH; // as tooLongForCommands
+#else
+    return false;
+#endif
+}
+const QString kTargetTooLong = QStringLiteral("TargetTooLong: its path would be too long there.");
+
 const QString kCannotWrite = QStringLiteral("Cannot open destination file for writing.");
 const QString kNotSaved = QStringLiteral("Could not save the copy to disk. Source preserved.");
 const QString kFolderNotSaved = QStringLiteral("FolderNotSaved: not moved, because the folder could not be saved to disk. Source preserved."); // of what wasn't tried any more
@@ -336,14 +347,23 @@ bool isShortcut(const QFileInfo& info) {
 
 // Whether `info` is a link to a folder: a symbolic link, a junction, a mounted folder or any other name for a folder elsewhere. A folder
 // that a cloud service keeps is none.
-bool isFolderLink(const QFileInfo& info) {
-    if (isShortcut(info) || !info.isDir()) return false;
-    if (info.isSymbolicLink() || info.isJunction()) return true;
+using glancelot::detail::Leads;
+Leads whereItLeads(const QFileInfo& info) {
+    if (isShortcut(info) || !info.isDir()) return Leads::Nowhere;
+    if (info.isSymbolicLink() || info.isJunction()) return Leads::Elsewhere;
+    if (injectFault(FaultPoint::CheckLink, info.filePath(), 0)) return Leads::Unknown;
+    if (injectFault(FaultPoint::ServerFolder, info.filePath(), 0)) return Leads::ToServer;
 #ifdef Q_OS_WIN
-    return glancelot::detail::leadsElsewhere(std::filesystem::path(winPath(info.absoluteFilePath())));
+    if (QDir(info.absoluteFilePath()).isRoot()) return Leads::Nowhere; // the lookup below needs a folder above it
+    return glancelot::detail::whereItLeads(std::filesystem::path(winPath(info.absoluteFilePath())));
 #else
-    return false;
+    return Leads::Nowhere;
 #endif
+}
+// False too when it can't be told. A move asks whereItLeads().
+bool isFolderLink(const QFileInfo& info) {
+    const Leads leads = whereItLeads(info);
+    return leads == Leads::Elsewhere || leads == Leads::ToServer;
 }
 
 // Whether the worker goes through the contents of `info`: a folder, or a junction to one, but not a symbolic link.
@@ -1725,13 +1745,16 @@ bool alreadyEntered(const std::vector<copy_safety::FileIdentity>& entered, const
     });
 }
 
-void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCount, quint64& pathBytes, std::vector<copy_safety::FileIdentity>& entered, const std::atomic<bool>& cancelled) {
+// `inside`: how much longer `path` is than what was picked. `longest` becomes the most of that, of all that would go along.
+void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCount, quint64& pathBytes, qsizetype inside, qsizetype& longest, std::vector<copy_safety::FileIdentity>& entered, const std::atomic<bool>& cancelled) {
     QFileInfo info(path);
     if (cancelled.load() || (!info.exists() && !copy_safety::isShortcut(info)) || entered.size() > std::size_t(kMaxFolderDepth)) return;
 
     ++itemCount;
     pathBytes += mutation_journal::pathBytes(path);
-    if ((move || !entered.empty()) && copy_safety::isFolderLink(info)) return; // moved as a link or left where it is, never entered
+    if (!move && !entered.empty() && copy_safety::isFolderLink(info)) return; // left out
+    longest = (std::max)(longest, inside);
+    if (move && copy_safety::whereItLeads(info) != copy_safety::Leads::Nowhere) return; // moved as a link or left where it is, never entered
     if (!copy_safety::entersFolder(info)) {
         byteCount += copy_safety::sizeOf(info);
         return;
@@ -1740,7 +1763,8 @@ void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCo
     if (alreadyEntered(entered, id)) return;
     entered.push_back(id);
     std::error_code error; // a folder that can't be listed is reported when its turn comes
-    for (const QString& entry : copy_safety::listFolder(path, error).value_or(QStringList())) collectStats(entry, move, itemCount, byteCount, pathBytes, entered, cancelled);
+    for (const QString& entry : copy_safety::listFolder(path, error).value_or(QStringList()))
+        collectStats(entry, move, itemCount, byteCount, pathBytes, inside + 1 + QFileInfo(entry).fileName().size(), longest, entered, cancelled);
     entered.pop_back();
 }
 } // namespace
@@ -1814,7 +1838,8 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     const bool destinationExists = QFileInfo(destinationDir).isDir();
     if (!destinationExists) summary.insert(QStringLiteral("error"), QStringLiteral("destinationMissing"));
 
-    struct Candidate { assets::Planned planned; MutationTarget snapshot; QString name; bool sameFolder{}; };
+    struct Candidate { assets::Planned planned; MutationTarget snapshot; QString name; bool sameFolder{};
+                       QString chosen; bool taken{}; }; // the name it gets there, and whether its own is taken
     std::vector<std::vector<Candidate>> assetsInOrder;
     std::map<std::string, std::size_t> assetOfKey;
     std::optional<copy_safety::EnclosingFolders> enclosing; // read once, for the first folder
@@ -1858,14 +1883,16 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         }
         const auto [slot, added] = assetOfKey.try_emplace(keyed.assetKeys[i], assetsInOrder.size());
         if (added) assetsInOrder.emplace_back();
-        assetsInOrder[slot->second].push_back({planned, *snapshot, name, sameFolder});
+        assetsInOrder[slot->second].push_back({planned, *snapshot, name, sameFolder, name});
     }
 
-    // A move takes no sidecar away from a photo that stays. A copy parts nothing, so it takes them all.
+    // A move takes no sidecar away from a photo that stays. A copy parts nothing, so it takes them all. Whether any stays now.
     const auto leaveSidecars = [&] {
-        if (mode != CopyMoveService::TransferMode::Move) return;
+        std::size_t stay = 0;
+        if (mode != CopyMoveService::TransferMode::Move) return false;
         for (auto& asset : assetsInOrder)
-            std::erase_if(asset, [&](const Candidate& item) { return goesByName(item.planned) && left.sidecar(item.planned.member.path); });
+            stay += std::erase_if(asset, [&](const Candidate& item) { return !cancel.stop_requested() && goesByName(item.planned) && left.sidecar(item.planned.member.path); });
+        return stay > 0;
     };
     // The companions of a refused file stay with it: they belong to the photo that was meant. The rest is planned anew, because a
     // companion may belong to another requested file as well.
@@ -1901,37 +1928,55 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     for (const auto& row : rejected) // the companions that stay, and what can't be moved for another reason
         if (row.toMap().value(QStringLiteral("reason")).toString() != QLatin1String("missing")) left.photo(nativePath(row.toMap().value(QStringLiteral("path")).toString()));
     leaveSidecars();
-    std::erase_if(assetsInOrder, [](const auto& asset) { return asset.empty(); });
+    if (stopped()) return plan;
 
-    // Names this plan gives out join the set, so two sources can't aim at one target.
-    NameSet names = destinationExists ? NameSet::read(nativePath(destinationDir), cancel) : NameSet(true);
+    const NameSet present = destinationExists ? NameSet::read(nativePath(destinationDir), cancel) : NameSet(true);
     if (stopped()) return plan;
     const QDir target(destinationDir);
+    // The names. An asset stays as a whole when one of its names is too long there or has no free number, and so does every sidecar that
+    // may belong to it, also one of another asset. Then the names are chosen again, without those.
+    for (bool again = true; again;) {
+        bool stays = false;
+        NameSet names = present; // those this plan gives out join the set, so two sources can't aim at one target
+        for (auto& asset : assetsInOrder) {
+            if (stopped()) return plan;
+            const auto partsOf = [&](const Candidate& member) {
+                const bool folder = member.snapshot.kind == TargetKind::Folder;
+                return asset.size() > 1 && !folder ? splitAssetName(member.name, member.planned.member.sidecar) : nameParts(member.name, folder);
+            };
+            for (auto& member : asset) member.taken = names.contains(member.name);
+            const bool collides = std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.taken; });
+            const int shared = !collides ? 0 : firstFreeNumber([&](int n) {
+                return std::none_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(numberedName(partsOf(member), n)); });
+            }, cancel);
+            if (stopped()) return plan;
+            for (auto& member : asset) member.chosen = shared ? numberedName(partsOf(member), shared) : member.name;
+            const bool unnamed = collides && !shared; // keep both can't name it, and skip leaves it: either way it doesn't run
+            if (unnamed || std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return tooLongForTarget(clean(target.filePath(member.chosen)).size()); })) {
+                for (const auto& member : asset) {
+                    rejected.append(rejection(member.planned.member.path, unnamed ? QStringLiteral("noFreeName") : QStringLiteral("targetTooLong")));
+                    left.photo(member.planned.member.path);
+                }
+                asset.clear();
+                stays = true;
+            }
+            for (const auto& member : asset) names.insert(member.chosen);
+        }
+        again = stays && leaveSidecars();
+        if (stopped()) return plan;
+    }
+    std::erase_if(assetsInOrder, [](const auto& asset) { return asset.empty(); });
+
     int files = 0, folders = 0, nextAsset = 0;
     double bytes = 0;
     for (const auto& asset : assetsInOrder) {
         if (stopped()) return plan;
-        const bool collides = std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(member.name); });
-        const auto partsOf = [&](const Candidate& member) {
-            const bool folder = member.snapshot.kind == TargetKind::Folder;
-            return asset.size() > 1 && !folder ? splitAssetName(member.name, member.planned.member.sidecar) : nameParts(member.name, folder);
-        };
-        int shared = 0;
-        if (collides) {
-            shared = firstFreeNumber([&](int n) {
-                return std::none_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(numberedName(partsOf(member), n)); });
-            }, cancel);
-            if (stopped()) return plan;
-            if (!shared) { // keep both can't name it, and skip leaves it: either way it doesn't run
-                for (const auto& member : asset) rejected.append(rejection(member.planned.member.path, QStringLiteral("noFreeName")));
-                continue;
-            }
-        }
+        const bool collides = std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.taken; });
         const int assetIndex = nextAsset++;
         for (const auto& member : asset) {
-            const QString chosen = shared ? numberedName(partsOf(member), shared) : member.name;
+            const QString& chosen = member.chosen;
             const QString source = displayPath(member.planned.member.path);
-            if (names.contains(member.name)) {
+            if (member.taken) {
                 // A copy into the source's own folder collides only with itself (contract, November 12).
                 collisions.append(QVariantMap{{"path", source}, {"target", clean(target.filePath(member.name))},
                                               {"requestedBy", displayPath(member.planned.requestedBy)}, {"name", member.name},
@@ -1943,7 +1988,6 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             (member.snapshot.kind == TargetKind::Folder ? folders : files) += 1;
             bytes += double(member.snapshot.bytes);
         }
-        for (const auto& member : asset) names.insert(shared ? numberedName(partsOf(member), shared) : member.name);
     }
     summary.insert(QStringLiteral("mode"), mode == CopyMoveService::TransferMode::Move ? QStringLiteral("move") : QStringLiteral("copy"));
     summary.insert(QStringLiteral("destination"), destinationDir);
@@ -2291,6 +2335,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         int totalItemsCount = 0;
         qint64 totalBytesCount = 0;
         quint64 sourcePathBytes = 0;
+        QHash<QString, qsizetype> longestInside; // for each item: how much longer than its own the longest path in it is
         for (const auto& item : items) {
             if (item.snapshot && name_guard::ambiguous({item.source})) {
                 ++totalItemsCount;
@@ -2299,7 +2344,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 continue;
             }
             std::vector<copy_safety::FileIdentity> entered;
-            collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, sourcePathBytes, entered, state->cancelled);
+            qsizetype& longest = longestInside[item.source];
+            collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, sourcePathBytes, 0, longest, entered, state->cancelled);
         }
 
         state->resetProgress(totalItemsCount, totalBytesCount);
@@ -2458,14 +2504,15 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         constexpr qint64 ChunkSize = 64 * 1024;
         const auto buffer = std::make_unique<char[]>(ChunkSize); // not on the stack, which processItem's recursion shares
 
+        const auto waitWhilePaused = [&] {
+            while (state->paused.load() && !state->cancelled.load()) QThread::msleep(50);
+        };
         // Helper: recursive copy/move
         std::function<bool(const QString&, const QString&)> processItem;
         processItem = [&](const QString& src, const QString& dstDir) -> bool {
             if (state->cancelled.load() || !stopWhy.isEmpty()) return false;
 
-            while (state->paused.load() && !state->cancelled.load()) {
-                QThread::msleep(50);
-            }
+            waitWhilePaused();
             if (state->cancelled.load()) return false;
 
             QFileInfo srcInfo(src);
@@ -2526,9 +2573,15 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             // A move never takes files out of a linked folder: a link that couldn't be renamed stays where it is. In a folder
             // being moved that isn't a failure of the folder, which then stays, with its warning, because the link is in it.
             // A copy doesn't follow a link inside a folder either, and the folder is copied without it. Only a link that was picked itself is.
-            const auto keepLink = [&] {
-                fail(mode == TransferMode::Move ? QStringLiteral("LinkKept: a link to a folder is not moved file by file.")
-                                                : QStringLiteral("LinkKept: a link inside a copied folder is not followed."));
+            // What can't be told counts as a link.
+            using copy_safety::Leads;
+            const auto whyKept = [&](Leads leads) {
+                return leads == Leads::Unknown ? QStringLiteral("LinkUnknown: it couldn't be checked whether this folder is a link.")
+                     : mode == TransferMode::Move ? QStringLiteral("LinkKept: a link to a folder is not moved file by file.")
+                                                  : QStringLiteral("LinkKept: a link inside a copied folder is not followed.");
+            };
+            const auto keepLink = [&](Leads leads = Leads::Elsewhere) {
+                fail(whyKept(leads));
                 return !entered.empty();
             };
             // The original, or what it links to, couldn't be reached or read. That says nothing about whether it is still there.
@@ -2551,6 +2604,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (srcInfo.isSymLink() || srcInfo.isJunction()) return fail(linkIsBroken() ? brokenLink : unreadable);
                 return fail(copy_safety::presenceOf(src) == copy_safety::Presence::Gone ? QStringLiteral("Missing: it no longer exists.") : unreadable);
             }
+            // Said before anything is written: no command could delete, move or rename it there again. Nor what is in it, which the move of a
+            // whole folder in one step wouldn't look at. What an Overwrite replaces has such a path already.
+            const auto whyTooLong = [&]() -> QString {
+                if (collision == CollisionPolicy::Overwrite && targetPresence(destPath) == copy_safety::Presence::Present) return {};
+                if (tooLongForTarget(destPath.size())) return kTargetTooLong;
+                if (entered.empty() && tooLongForTarget(destPath.size() + longestInside.value(src))) return QStringLiteral("TargetInsideTooLong: the path of something in it would be too long there.");
+                return {};
+            };
             const QString destinationChanged = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
             const QString sourceChanged = mode == TransferMode::Move ? QStringLiteral("Changed: it changed while it was being moved, so it was left in place.")
                                                                      : QStringLiteral("Changed: it changed while it was being copied, so it was not copied.");
@@ -2573,6 +2634,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (resolved.isEmpty()) return skip(); // Policy was Skip
                 destPath = resolved;
             }
+            if (const QString why = whyTooLong(); !why.isEmpty()) return fail(why);
 
             state->updateStatus(targetName, QStringLiteral("%1 %2...").arg(mode == TransferMode::Move ? QStringLiteral("Moving") : QStringLiteral("Copying"), targetName));
             QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
@@ -2605,6 +2667,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         return false;
                     }
                 }
+                // A folder that a server marked as being elsewhere is never moved, not even its name: others reach it by that.
+                if (mode == TransferMode::Move && copy_safety::whereItLeads(srcInfo) == Leads::ToServer) return keepLink();
                 const bool sameVol = isSameVolume(src, dstDir);
                 if (mode == TransferMode::Move && sameVol && nameIsFree) {
                     // Fast atomic directory rename on same volume
@@ -2624,7 +2688,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     settle(journal::Outcome::Skipped, QStringLiteral("its files are moved one by one"));
                 }
 
-                if (mode == TransferMode::Move && copy_safety::isFolderLink(srcInfo)) return keepLink();
+                if (const Leads leads = mode == TransferMode::Move ? copy_safety::whereItLeads(srcInfo) : Leads::Nowhere; leads != Leads::Nowhere) return keepLink(leads);
                 if (alreadyEntered(entered, sourceId)) return fail(QStringLiteral("Loop: this link leads back to a folder it is in."));
                 if (entered.size() >= std::size_t(kMaxFolderDepth)) return fail(QStringLiteral("TooDeep: its folders are nested too deeply."));
 
@@ -2638,6 +2702,19 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     const bool there = now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
                     return fail(there ? QStringLiteral("Cannot open source folder.") : unreadable);
                 }
+                // A move removes what it listed, so it looks at the folder again first, and before each thing in it: the folder must still
+                // be the same one, and no link. Empty: it is.
+                Leads leadsNow = Leads::Nowhere;
+                const auto whyAnother = [&]() -> QString {
+                    leadsNow = copy_safety::whereItLeads(QFileInfo(src));
+                    if (leadsNow != Leads::Nowhere) return whyKept(leadsNow);
+                    const auto now = copy_safety::conditionOf(src, sourceFolder);
+                    if (now == copy_safety::Condition::Unchanged) return {};
+                    if (now == copy_safety::Condition::Gone) return QStringLiteral("Missing: it no longer exists.");
+                    return now == copy_safety::Condition::Unknown || !sourceFolder.item.known ? unreadable : sourceChanged;
+                };
+                if (mode == TransferMode::Move)
+                    if (const QString why = whyAnother(); !why.isEmpty()) return leadsNow == Leads::Nowhere ? fail(why) : keepLink(leadsNow);
 
                 // Create the destination folder. Like a file, it is created new or not at all, so a folder that took the
                 // name since the check above is never merged into; only Overwrite merges.
@@ -2655,6 +2732,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     if (!failure.isEmpty()) return fail(failure);
                     if (next.isEmpty()) return skip();
                     destPath = next;
+                    if (const QString why = whyTooLong(); !why.isEmpty()) return fail(why); // the number made it longer
                 }
                 if (!folderReady) return fail(QStringLiteral("Could not create destination folder."));
                 // Takes our own folder back while it is empty: rmdir takes no other. One that was there before stays.
@@ -2670,10 +2748,17 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (entered.empty()) createdRoot = copy_safety::identify(destPath);
 
                 bool allChildrenOk = true;
+                QString another; // why the rest of this folder stays
                 entered.push_back(sourceId);
                 const auto child = [&](qsizetype i) { return std::pair(entries->at(i), clean(QDir(destPath).filePath(QFileInfo(entries->at(i)).fileName()))); };
                 for (qsizetype i = 0, recordedTo = 0; i < entries->size(); ++i) {
                     if (i >= recordedTo) recordedTo = recordAhead(i, entries->size(), child);
+                    waitWhilePaused(); // before the look, which would be an old one otherwise
+                    if (mode == TransferMode::Move && !state->cancelled.load() && stopWhy.isEmpty()) another = whyAnother();
+                    if (!another.isEmpty()) {
+                        allChildrenOk = false;
+                        break;
+                    }
                     if (!processItem(entries->at(i), destPath)) {
                         allChildrenOk = false;
                     }
@@ -2697,12 +2782,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // Without a stopWhy, this folder may still be one that nothing is moved into.
                 const QString why = mode == TransferMode::Move && !allChildrenOk && stopWhy.isEmpty() && copy_safety::isInUnsavedFolder(destPath) ? kFolderNotSaved : stopWhy;
                 const bool stopped = !allChildrenOk && !state->cancelled.load() && (why == cannotConfirm || why == kFolderNotSaved || why == kFolderNotChecked || why == notRecorded);
+                if (!another.isEmpty() && removeNewFolder()) return fail(another); // nothing of it was moved
                 if (stopped && removeNewFolder()) return fail(why == kFolderNotSaved ? kNotSaved : why == kFolderNotChecked ? notConfirmed : why == notRecorded ? notRecorded : cannotConfirm);
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).
                 // When something stopped the rest, the files in here that didn't run are not reported one by one, so this says why.
-                if (!allChildrenOk) return fail(QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stopped ? why.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ') : QString()));
+                const QString stop = another.isEmpty() && stopped ? why : another;
+                if (!allChildrenOk) return fail(QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stop.isEmpty() ? QString() : stop.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ')));
                 ++successfulCount;
                 QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message = warning.isEmpty() ? notice() : warning]() {
                     if (self) emit self->itemFinished(src, destPath, true, message);
@@ -2813,7 +2900,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (!nameFailure.isEmpty()) return NextName::Failed;
                 if (next.isEmpty()) return NextName::Skip;
                 destPath = next;
-                return NextName::Found;
+                nameFailure = whyTooLong();
+                return nameFailure.isEmpty() ? NextName::Found : NextName::Failed;
             };
             if (!replaceTarget) {
                 for (int attempt = 0; attempt < 3; ++attempt) {

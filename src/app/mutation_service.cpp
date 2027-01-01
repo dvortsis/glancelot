@@ -287,6 +287,10 @@ QVariantMap validateName(const QString& parentDirectory, const QString& newName,
             result[QStringLiteral("isCaseOnly")] = true;
             return result;
         }
+    } else if (glancelot::detail::tooLongForCommands(assets::detail::nativePath(targetPath))) { // a new folder, which no command could change again
+        const bool anyName = glancelot::detail::tooLongForCommands(assets::detail::nativePath(cleanParent + QStringLiteral("/x")));
+        result[QStringLiteral("error")] = anyName ? QCoreApplication::translate("Rename", "The path is too long to add a folder here. Shorten the name of a folder above it, then try again.") : QCoreApplication::translate("Rename", "This name makes the path too long. Choose a shorter one.");
+        return result;
     }
 
     // Check collision with another item in parent directory

@@ -4,6 +4,7 @@
 #include "settings_retry.hpp"
 #include <memory>
 #include "layout_defaults.hpp"
+#include "layout_preset_names.hpp"
 #include "monitor_customization_state.hpp"
 #include <QJsonArray>
 #include <QDir>
@@ -13,12 +14,8 @@
 
 namespace {
 QString savingFeedback(){return QCoreApplication::translate("Layout","Saving layout preferences…");}
-// Only an integer schema above ours is "newer" and preserved; anything else malformed is replaceable.
-bool newerVersion(const QJsonObject& layout) {
-    const auto value=layout.value("version");
-    return value.isDouble()&&std::floor(value.toDouble())==value.toDouble()&&value.toDouble()>1;
-}
-bool currentVersion(const QJsonObject& layout){return layout.value("version").isDouble()&&layout.value("version").toDouble()==1;}
+using glancelot::layout_detail::currentVersion;
+using glancelot::layout_detail::newerVersion;
 const QStringList& stableOrder() {static const QStringList ids{"topbar","statusbar","filmstrip","tree","preview","grid"};return ids;}
 bool modeValid(const QString& value){return value=="preview"||value=="grid"||value=="combined";}
 bool regionValid(const QString& value) {
@@ -238,7 +235,7 @@ bool PaneLayout::setContentMode(const QString& mode) {
 // ---- F049 layout presets
 namespace {
 constexpr int maxUserPresets=12;
-bool presetNameValid(const QString& name){const auto trimmed=name.trimmed();return !trimmed.isEmpty()&&trimmed.size()<=40&&trimmed==name;}
+bool presetNameValid(const QString& name){const auto trimmed=name.trimmed();return !trimmed.isEmpty()&&trimmed.size()<=glancelot::layout_detail::kPresetNameLength&&trimmed==name;}
 const QStringList& presetPaneFields(){static const QStringList keys{"region","order","extent","visible"};return keys;}
 // The placement a preset carries: known geometry and visibility fields only, never "frozen".
 QJsonObject presetPanes(const QJsonObject& panes) {
@@ -255,14 +252,10 @@ QJsonObject presetPanes(const QJsonObject& panes) {
 // has queued, because the file was busy, counts as taken here too; another process's queued save is refused when it lands.
 QObject* displayPresetQueue(const QObject* layout){return layout->property("_glancelotDisplayPresetQueue").value<QObject*>();}
 bool monitorPresetNamed(const QJsonObject& settings,const QString& name) {
-    const auto slotRows=settings.value("monitorCustomization").toObject().value("slots").toObject();
-    for(auto slot=slotRows.begin();slot!=slotRows.end();++slot)
-        for(const auto& row:slot.value().toObject().value("presets").toArray())
-            if(row.toObject().value("name").toString().trimmed().compare(name,Qt::CaseInsensitive)==0)return true;
-    return false;
+    return glancelot::layout_detail::displayPresetNames(settings).contains(name,Qt::CaseInsensitive);
 }
 }
-QStringList PaneLayout::builtIns() const{return {QStringLiteral("Default"),QStringLiteral("Review"),QStringLiteral("Browse")};}
+QStringList PaneLayout::builtIns() const{return glancelot::layout_detail::builtInPresets();}
 QJsonObject PaneLayout::userPresets() const {
     QJsonObject settings;
     if(!glancelot::readSettings(settings).ok())return {};
