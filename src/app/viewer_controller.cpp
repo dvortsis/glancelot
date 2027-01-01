@@ -881,7 +881,7 @@ struct ViewerController::Private {
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
         decodeStart.stop();
         stopWaiting();
-        QObject::disconnect(detailWake); // a call that is on its way ends nothing of the next photo
+        QObject::disconnect(detailWake);
         quietDecode=rereading=false;refinementPending=false;detailRefused=detailRetrying=false;detailRetry.stop();
         if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::Dropped; // moved on: the next status says so
         earlyFull.reset();earlyStep.reset();forgetEarly();
@@ -1510,7 +1510,8 @@ struct ViewerController::Private {
         retire(decodeClient,[this,token=generation,booked=probedBytes]{ // this session's own lease is back by now, so it can't wake itself
             if(token!=generation)return;
             const auto resume=[this,token,booked]{
-                const bool wanted=token==generation&&refinementPending&&!decoding();
+                if(token!=generation)return; // it was on its way when the photo was left: detailWake can be the next one's
+                const bool wanted=refinementPending&&!decoding();
                 if(wanted&&!roomFor(booked))return; // something small has ended
                 QObject::disconnect(detailWake);
                 if(wanted)decode(path,token,true,Step::Refine);
