@@ -3,6 +3,7 @@
 #include "glancelot/navigation.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "instance_router.hpp"
+#include "recovery_ux.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -33,7 +34,7 @@ QString folderKey(const QString& folder) {
 }
 }
 
-OpenRequests::OpenRequests(ViewerController& viewer, QObject* parent) : QObject(parent), m_viewer(viewer) {
+OpenRequests::OpenRequests(ViewerController& viewer, QObject* parent) : QObject(parent), m_viewer(viewer), m_moves(*qobject_cast<RecoveryUx*>(viewer.recovery())) {
     m_patience.setSingleShot(true);
     connect(&m_patience, &QTimer::timeout, this, &OpenRequests::openPhoto);
     m_front.setSingleShot(true);
@@ -44,18 +45,16 @@ OpenRequests::OpenRequests(ViewerController& viewer, QObject* parent) : QObject(
         if (photos != all) say(all == 1 ? QCoreApplication::translate("OpenRequests", "1 more item wasn't opened.") : QCoreApplication::translate("OpenRequests", "%1 more items weren't opened.").arg(all));
         else say(all == 1 ? QCoreApplication::translate("OpenRequests", "1 photo from another folder wasn't opened.") : QCoreApplication::translate("OpenRequests", "%1 photos from other folders weren't opened.").arg(all));
     });
-    // The person's moves: a folder says so at once, a photo when it is opened.
-    connect(&m_viewer, &ViewerController::photoOpened, this, [this] { if (!m_own && !m_settles && !slideshowSteps()) ++m_number; });
-    connect(&m_viewer, &ViewerController::viewCommand, this, [this](const QString& id) { if (!m_own && id == QLatin1String("explicit-navigation")) ++m_number; });
-    connect(&m_viewer, &ViewerController::stateChanged, this, [this] { if (!m_viewer.navigating()) m_settles = false; });
+    // Its own call takes a number too, and so does the next photo of a slideshow. The person hasn't gone anywhere with those.
+    connect(&m_moves, &RecoveryUx::began, this, [this] { if ((m_own || slideshowSteps()) && m_moves.newest().number == m_move + 1) ++m_move; });
 }
 OpenRequests::~OpenRequests() { if (m_router) m_router->stop(); }
 
 void OpenRequests::open(const QStringList& files) {
     if (files.isEmpty()) return;
     if (m_asking && !m_opened && m_path != files.first()) lost(); // its sender has ended, so this window says it
-    const quint64 number = m_asked = ++m_number;
-    m_settles = m_viewer.navigating();
+    const quint64 question = ++m_question;
+    m_move = m_moves.newest().number;
     m_path = files.first();
     m_asking = true;
     m_opened = false;
@@ -76,16 +75,18 @@ void OpenRequests::open(const QStringList& files) {
         std::error_code error;
         *folder = std::filesystem::is_directory(detail::systemPath(path), error);
     });
-    connect(thread, &QThread::finished, this, [this, number, folder] { --m_questions; answered(number, *folder); });
+    connect(thread, &QThread::finished, this, [this, question, folder] { --m_questions; answered(question, *folder); });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();
 }
 
-void OpenRequests::answered(quint64 number, bool folder) {
-    if (number != m_asked || !m_asking) return;
+bool OpenRequests::overtaken() const { return m_moves.newest().number != m_move; }
+
+void OpenRequests::answered(quint64 question, bool folder) {
+    if (question != m_question || !m_asking) return;
     m_patience.stop();
     m_asking = false;
-    if (!folder || number != m_number) { // a photo, or the person has gone on meanwhile
+    if (!folder || overtaken()) { // a photo, or the person has gone on meanwhile
         if (!m_opened) openPhoto();
         return;
     }
@@ -96,7 +97,7 @@ void OpenRequests::answered(quint64 number, bool folder) {
 
 void OpenRequests::openPhoto() {
     m_opened = true;
-    if (m_asked != m_number) { // the newest move wins, and no file is dropped without a word
+    if (overtaken()) { // the newest move wins, and no file is dropped without a word
         lost();
         return;
     }
@@ -119,8 +120,8 @@ void OpenRequests::lost() {
     say(QCoreApplication::translate("OpenRequests", "“%1” wasn't opened, because you went somewhere else meanwhile.").arg(name.isEmpty() ? QDir::toNativeSeparators(m_path) : name));
 }
 
-bool OpenRequests::slideshowSteps() const { // what the controller opens now is the slideshow's next photo, not the person's (ui/Main.qml)
-    return m_window && m_window->property("slideshowOn").toBool() && !m_window->property("slideshowStepFrom").toString().isEmpty();
+bool OpenRequests::slideshowSteps() const { // the step that begins now is the slideshow's, not the person's (ui/Main.qml)
+    return m_window && m_window->property("slideshowSteps").toBool();
 }
 
 void OpenRequests::say(const QString& text) { // in the window, until the person closes it (ui/DeleteFlow.qml)

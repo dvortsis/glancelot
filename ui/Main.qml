@@ -820,6 +820,7 @@ ApplicationWindow {
     property string slideshowDirectory: ""
     property int slideshowTab: 0
     property string slideshowStepFrom: "" // the photo a step left; non-empty from the request until the step has settled
+    property bool slideshowSteps: false // while the slideshow asks for its next photo (src/app/open_requests.cpp)
     property bool slideshowLanding: false // a step landed and its photo has not shown yet; the pace counts from when it does
     function startSlideshow() {
         if (viewer.fileCount < 2 || gridMode) return
@@ -843,7 +844,7 @@ ApplicationWindow {
             return
         }
         const from = viewer.filePath
-        viewer.next()
+        slideshowSteps = true; viewer.next(); slideshowSteps = false
         slideshowStepFrom = from // set once the step is requested, so no observation in between reads it as settled
     }
     function slideshowObserve() {

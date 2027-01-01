@@ -1,6 +1,6 @@
 #pragma once
 // B8A: photos and folders that come from outside the window: the command line, and other processes through the router. open() is the
-// one call that goes somewhere, so the rule for moves (E4) has one place to take it over.
+// one call that goes somewhere. It follows the rule for moves (E4, recovery_ux.hpp): the person's newest one counts.
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
@@ -12,6 +12,7 @@ class ViewerController;
 
 namespace glancelot {
 class InstanceRouter;
+class RecoveryUx;
 
 class OpenRequests final : public QObject {
     Q_OBJECT
@@ -33,7 +34,8 @@ public:
 private:
     void take();
     void comeToFront();
-    void answered(quint64 number, bool folder);
+    void answered(quint64 question, bool folder);
+    bool overtaken() const;
     void openPhoto();
     void count(const QStringList& files);
     void lost(); // says that the one asked about isn't opened
@@ -43,10 +45,11 @@ private:
     InstanceRouter* m_router{};
     QPointer<QWindow> m_window;
     QTimer m_patience, m_front, m_counted;
-    // The newest move: a request from outside has the number that it got when it began, and every move of the person takes the next one.
-    quint64 m_number{}, m_asked{};
-    bool m_own{};     // what the controller says now is about this object's own call
-    bool m_settles{}; // a move from before the request is still on its way, and what it says isn't news
+    // The number of the person's newest move when the request came. One that was under way then may still arrive; a newer one overtakes it.
+    RecoveryUx& m_moves;
+    quint64 m_move{};
+    quint64 m_question{}; // the newest one to a drive
+    bool m_own{};         // the move that begins now is this object's own call
     QString m_path; // the one asked about
     bool m_asking{}, m_opened{};
     int m_questions{};
