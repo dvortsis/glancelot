@@ -20,7 +20,6 @@ slot_holds:
   ICO-FOLLOWUP: "File conflict with a running slice: D1B (PR 130) is changing src/app/icon_picture.hpp. Starts when that has merged."
   BUTTON-SPACE: "File conflict with a running slice: C2A (PR 134) is changing what Space does at a photo, in ui/Main.qml. Starts when that has merged."
   GRID-HEADER-STATES: "File conflict with a running slice: C2A (PR 134) is changing ui/PhotoGrid.qml. Starts when that has merged."
-  MERGE-RULES-REST: "CI queue: it changes the scripts that the gate and the merge check use, and the gate machines' queue is full. Starts when the queue has room."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -2920,13 +2919,15 @@ tasks:
     state_note: "After PARALLEL-TESTS, so that the gain of each is measured by itself."
   - id: MERGE-RULES-REST
     title: "The merge scripts know the files that newer packets build in"
-    state: "ready"
+    state: "review"
+    branch: "lead/merge-rules"
+    pr: 146
     wave: 5
     owner: "lead"
     depends: ["ABOUT-PAGE"]
     requirements: []
-    outcome: "An edit of THIRD_PARTY_NOTICES.md counts as code in scripts/ci/pr_guard.py, scripts/lead-merge.ps1 and scripts/ci/gate_scope.py, because the About page is built from it. The two folders of shared skills are left out of the Docker build's input."
-    acceptance: "The self-tests of the scripts cover both and fail on the present scripts. Fresh review."
+    outcome: "An edit of THIRD_PARTY_NOTICES.md counts as code in scripts/ci/pr_guard.py, scripts/lead-merge.ps1 and scripts/ci/gate_scope.py, because the About page is built from it. The two folders of shared skills are left out of the Docker build's input. scripts/ci/packet_commits.py shows before a batch whether a packet's branch brings commits of other packets."
+    acceptance: "The self-tests of the scripts cover all three and fail on the present scripts. Fresh review."
     granted_files: ["scripts/ci/*", "scripts/lead-merge.ps1", ".dockerignore"]
     state_note: "From docs/verification/ABOUT-PAGE-REVIEW.md, note 5, and the review of PR 133."
   - id: QML-MODULE-CHECK
