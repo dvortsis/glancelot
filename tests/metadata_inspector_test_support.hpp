@@ -136,8 +136,8 @@ inline QByteArray raf(const QByteArray& picture, int at = 148) {
 }
 inline QByteArray orf(const QByteArray& block) { return "IIRO" + block.mid(4); }
 // The low numbers of the main directory are about the sensor. In a GPS directory they would be a position.
-inline QByteArray rw2(const QByteArray& picture, const QList<Entry>& exif) {
-    const QList<Entry> main = QList<Entry>{bytes(1, "0340"), ratio(2, {60, 1, 1, 1, 1, 1}), number(3, 4000), ratio(4, {8, 1, 1, 1, 1, 1}), number(7, 5976)} + mainTags();
+inline QByteArray rw2(const QByteArray& picture, const QList<Entry>& exif, const QList<Entry>& more = {}) {
+    const QList<Entry> main = QList<Entry>{bytes(1, "0340"), ratio(2, {60, 1, 1, 1, 1, 1}), number(3, 4000), ratio(4, {8, 1, 1, 1, 1, 1}), number(7, 5976)} + mainTags() + more;
     const auto withPicture = [&](quint32 at) { return tiff(main + QList<Entry>{{0x002E, 7, quint32(picture.size()), le32(at)}}, exif); };
     return "IIU" + withPicture(quint32(withPicture(0).size())).mid(3) + picture;
 }
