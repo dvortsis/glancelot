@@ -71,7 +71,7 @@ inline glancelot::SeenFile seenFile(const Revision& revision) {
     return {{revision.volume,revision.object},revision.born,revision.changed,std::int64_t(revision.modified),
         revision.directory&&!revision.link?0:revision.size,revision.directory,revision.link,revision.known};
 }
-// The rule for a file between two looks. compare_follow.cpp (C3) has it in the same words, so that the two can become one.
+// The rule for a file between two looks, here and for compared photos (compare_follow.cpp).
 namespace follow {
 inline bool sameContents(const Revision& a,const Revision& b) { return a.size==b.size&&a.modified==b.modified; }
 // The same file, whatever it is called. Linux uses a number again for a new file, so there the creation time has to be the same. NTFS
@@ -162,7 +162,11 @@ struct Snapshot {
     Revision revision,entryRevision;
     QHash<QString,Entry> entries;
     bool complete{}, missing{}, cancelled{};
+    bool numbersLast{}; // what numbersLast() says of the folder, for whoever can't ask. False until the monitor has asked
+    std::shared_ptr<const Snapshot> really{}; // the look as it was, where this one is what was told of it (withNumbersTold()). Else null
 };
+// Only the real numbers tell whether two files have changed places.
+inline std::shared_ptr<const Snapshot> asItWas(const std::shared_ptr<const Snapshot>& told) { return told&&told->really?told->really:told; }
 // A partial/unreadable snapshot is never evidence that an entry was deleted.
 // Limit counts all directory entries, including unsupported files and links.
 inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std::size_t limit=20000,
@@ -226,7 +230,7 @@ inline bool numbersChange(const Snapshot* before,const Snapshot& after) {
 // has stayed as it was keeps the number that it was told with. `before` and `now` are two looks as they were, `told` is what was said
 // of the first one. The looks themselves stay, because only real numbers tell an exchange. Nothing if `now` can be told as it is.
 // Worker only.
-inline std::shared_ptr<const Snapshot> withNumbersTold(const Snapshot& before,const Snapshot& told,const Snapshot& now) {
+inline std::shared_ptr<Snapshot> withNumbersTold(const Snapshot& before,const Snapshot& told,const Snapshot& now) {
     if(before.directory!=now.directory||!follow::numbersChange(&before,now)||numbersLast(now.directory))return {};
     auto result=std::make_shared<Snapshot>(now);
     const auto keep=[](Revision& revision,const Revision& was,const Revision& as){if(follow::sameButNumber(revision,was))revision.object=as.object;};

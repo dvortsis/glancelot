@@ -8,6 +8,9 @@ using fs_watch::Entry;
 using fs_watch::Revision;
 using fs_watch::Snapshot;
 using fs_watch::key;
+using fs_watch::follow::numbersChange;
+using fs_watch::follow::sameButNumber;
+using fs_watch::follow::sameContents;
 namespace {
 constexpr int kOlderListings = 2;   // that can be on their way when the app renames a file: one waits, one is being made
 
@@ -15,34 +18,6 @@ const Entry* entryOf(const Snapshot* listing, const QString& name) {
     if (!listing) return nullptr;
     const auto at = listing->entries.constFind(name);
     return at == listing->entries.cend() || !at->revision.known ? nullptr : &*at;
-}
-bool sameContents(const Revision& a, const Revision& b) { return a.size == b.size && a.modified == b.modified; }
-// The same file, whatever it is called. Linux uses a number again for a new file, so there the creation time has to be the same. NTFS
-// doesn't, but the time can change. FAT has no time of change, and its number is only a place in the folder.
-bool isFile(const Revision& a, const Revision& b, bool bornTravels) {
-    return a.known && b.known && a.volume == b.volume && a.object == b.object
-        && (a.born == b.born || (bornTravels && a.object && a.changed && b.changed && sameContents(a, b)));
-}
-// Only where there is a time of change: on FAT in Windows the number is often all that tells two photos of a burst apart.
-bool sameButNumber(Revision a, const Revision& b) {
-    if (!a.changed) return false;
-    a.object = b.object;
-    return a == b;
-}
-// Some drives give their files other numbers at each look. Then everything that has stayed as it was has a number that no file had
-// before. One that kept its number, or has the one of another file, and the numbers count.
-bool numbersChange(const Snapshot* before, const Snapshot& after) {
-    if (!before) return false;
-    QSet<quint64> old;
-    for (const auto& entry : before->entries) old.insert(entry.revision.object);
-    bool any = false;
-    for (auto entry = after.entries.cbegin(); entry != after.entries.cend(); ++entry) {
-        const auto* was = entryOf(before, entry.key());
-        if (!was || !sameButNumber(was->revision, entry->revision)) continue;
-        if (old.contains(entry->revision.object)) return false;
-        any = true;
-    }
-    return any;
 }
 // The file that the picture was read from, or that is to be read. Unknown if no listing says so. `stayed`: the name still means the same.
 Revision fileOf(const Pane& pane, const Snapshot* before, const Snapshot& after, const Entry* was, const Entry* now, bool stayed) {
@@ -73,6 +48,10 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
         if (!renumbered) renumbered = numbersChange(before, after);
         return *renumbered;
     };
+    // The same number with another creation time or other contents proves nothing where the drive makes its numbers up (same_file.hpp).
+    const auto isFile = [&](const Revision& a, const Revision& b) {
+        return fs_watch::follow::isFile(a, b, bornTravels) && detail::numberProves(a.born == b.born && sameContents(a, b), [&] { return after.numbersLast; });
+    };
     bool search = false;
     for (std::size_t i = 0; i < panes.size(); ++i) {
         const auto& pane = panes[i];
@@ -85,13 +64,13 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
         look.stayed = look.was && look.now && same(look.was->revision, look.now->revision);
         look.mine = fileOf(pane, before, after, look.was, look.now, look.stayed);
         if (!look.mine.known) continue;
-        const bool here = look.now && ((isFile(look.now->revision, look.mine, bornTravels) && sameContents(look.now->revision, look.mine)) || same(look.now->revision, look.mine));
+        const bool here = look.now && ((isFile(look.now->revision, look.mine) && sameContents(look.now->revision, look.mine)) || same(look.now->revision, look.mine));
         if (here && !pane.lost) look.found = look.now;
         else search = true;
     }
     if (search)
         for (const auto& entry : after.entries)
-            for (auto& look : looks) if (!look.found && isFile(entry.revision, look.mine, bornTravels) && !entry.revision.identity().isEmpty()) look.found = &entry;
+            for (auto& look : looks) if (!look.found && isFile(entry.revision, look.mine) && !entry.revision.identity().isEmpty()) look.found = &entry;
 
     // In a listing that isn't complete, a folder with very many files for example, only what is there says something.
     QSet<QString> taken;                     // names of files that have a pane

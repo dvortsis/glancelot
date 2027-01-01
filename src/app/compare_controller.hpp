@@ -49,6 +49,7 @@ public:
         // True: a decode for a pane begins, so nothing is read ahead beside it. False: there is nothing left to decode.
         std::function<void(bool)> working;
         std::function<detail::DecodeFacts(const detail::DecodeClient::Result&)> facts;
+        std::function<SeenFile()> seen;                               // which file the picture of `photo` was read from
         // What names the contents of a file across two decodes; the second for a picture from the cache.
         std::function<QString(const QString& file, const detail::DecodeClient::Result&)> contents;
         std::function<QString(const QString& file, const QString& sourceToken)> cachedContents;
@@ -74,8 +75,9 @@ public:
     void setLinked(bool linked) { if (m_session) m_session->setLinked(linked); }
     QVariantList candidates() const;
     QString activePath() const;
-
     QStringList paths() const;                  // of the photos that are shown or on their way, as they are called now
+    QHash<QString, SeenFile> seen() const;      // which files the pictures in the panes were read from, by fs_watch::key of their names now
+
     // Two photos side by side, three or four in two rows. The open photo comes first if it is one of them. False, and nothing
     // changes, for fewer than two or more than four different files.
     Q_INVOKABLE bool start(const QStringList& paths);
@@ -116,6 +118,7 @@ private:
     struct Job : compare_follow::PaneFile {
         int pane{};                              // where it was asked for; once it is shown, the surface knows
         PhotoImage photo;                        // what was delivered last
+        SeenFile seen;                           // and which file that was read from; unknown if nobody could say
         quint64 revision{1};
         bool shown{};                            // the first picture is there
         bool over{};                             // it can't be had; only a new request tries again
@@ -132,7 +135,7 @@ private:
     void pump();                                 // starts the next decode, if none runs
     bool takeFromViewer(quint64 generation);
     void decode(quint64 generation);
-    void give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents);
+    void give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents, const SeenFile& seen);
     void failed(quint64 generation, detail::DecodeFailure failure, const QString& detail);
     void refuse(quint64 generation, PaneState state, const QString& message);
     void ask(int pane, const QString& path, const fs_watch::Revision& file = {}, bool readAgain = false);   // reads the pane's photo anew

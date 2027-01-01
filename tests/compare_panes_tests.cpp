@@ -1159,6 +1159,41 @@ private slots:
         QCOMPARE(QFileInfo(desk.compare->activePath()).fileName(), QString("y.jpg"));
         QCOMPARE(desk.canvases[1]->image().cacheKey(), shown);
     }
+    // A drive that gives its files other numbers at each look. The viewer is told of a look so that nothing seems to change, and only
+    // the numbers as they were tell that two photos, alike in all else, have changed places.
+    void theNumbersAsTheyWereTellOfAnExchange() {
+        glancelot::detail::numbersForTesting = [](const std::filesystem::path&) { return glancelot::detail::Numbers::Unsure; };
+        const auto asUsual = qScopeGuard([] { glancelot::detail::numbersForTesting = nullptr; });
+        enum { Not, Now, Done };
+        const auto exchange = std::make_shared<std::atomic_int>(Not);
+        Desk desk;
+        desk.config["omitSourceToken"] = desk.config["omitRevisionToken"] = true;
+        desk.hooks.options.read = [exchange, folder = desk.root, looks = std::make_shared<std::atomic<quint64>>(0)](const QString& path, std::stop_token stop) {
+            auto found = fs_watch::snapshot(path, stop);
+            if (path != folder) return found;
+            const bool now = exchange->load() == Now;
+            const quint64 look = now ? looks->load() : ++*looks;
+            const auto a = found.entries.find(fs_watch::key(folder + "/a.jpg")), b = found.entries.find(fs_watch::key(folder + "/b.jpg"));
+            for (auto entry = found.entries.begin(); entry != found.entries.end(); ++entry) entry->revision.object += look << 40;
+            if (a == found.entries.end() || b == found.entries.end()) return found;
+            for (auto* revision : {&a->revision, &b->revision}) revision->born = revision->changed = revision->modified = revision->size = 1000;
+            if (now) { std::swap(a->revision.object, b->revision.object); *exchange = Done; }
+            return found;
+        };
+        QVERIFY(desk.start({"a.jpg", "b.jpg", "open.jpg"}));
+        QVERIFY(desk.open("open.jpg", 3));
+        QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg"})));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.settled(), qPrintable(desk.all()), kDeadline);
+        for (const char* note : {"1.txt", "2.txt", "3.txt"}) {   // each one has the folder looked at again
+            QVERIFY(write(desk.path(note), "a note"));
+            QTRY_VERIFY_WITH_TIMEOUT(desk.sees(note), kDeadline);
+        }
+        QCOMPARE(desk.name(0), QString("a.jpg"));
+        QCOMPARE(desk.decoded.count("a.jpg"), qsizetype(1));
+        *exchange = Now;
+        QVERIFY(write(desk.path("4.txt"), "a note"));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.name(0) == "b.jpg" && desk.name(1) == "a.jpg" && desk.ready(2), qPrintable(desk.all()), kDeadline);
+    }
     // Another program gives the photos new numbers, so that the new name of one is the old name of another, or puts another photo in
     // the place of one. Whatever a pane is called then, its picture is the one of that file. tests/compare_follow_tests.cpp has all
     // the cases; these are the ones with real files.

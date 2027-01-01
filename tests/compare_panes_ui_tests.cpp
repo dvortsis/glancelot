@@ -1,6 +1,8 @@
 // C3 (F026): comparing photos through the shipped Main.qml with the real decoder. Generated photos in folders made here; one window
 // for the whole program. The trash is a stand-in that counts and moves nothing. What a pane decodes: tests/compare_panes_tests.cpp.
 #include "ui_test_support.hpp"
+#include "fs_revision.hpp"
+#include "glancelot/seen_files.hpp"
 #include <QAccessible>
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -465,6 +467,37 @@ private slots:
     }
     void keysInTheInfoPanelsWindowMeanTheComparison() {
         QVERIFY(openPhotos(6)); QVERIFY(openGrid({1, 2, 3, 4}));
+    // A command compares the file that has the name when it runs with the one that the pane shows.
+    void fileCommandsKnowWhichFileIsShown() {
+        QVERIFY(openPhotos(3)); const Media other(2, QSize(600, 400)); // no one watches this folder
+        const auto now = [](const QString& path) { return fs_watch::seenFile(fs_watch::probe(fs_watch::native(path))); };
+        const auto told = [&](const QString& path) { return glancelot::SeenFiles::from(h->viewer.seenFiles()).find(path); };
+        const auto read = now(other.path(0)); QVERIFY(read.known);
+        QVERIFY(!told(other.path(0)).known);
+        QVERIFY(QMetaObject::invokeMethod(flow(), "begin", Q_ARG(QVariant, QStringList({media->path(0), media->path(1), other.path(0)}))));
+        WAIT_FOR(comparing() && photos() == 3 && allReady());
+        QVERIFY(told(media->path(0)) == now(media->path(0))); QVERIFY(told(other.path(0)) == read);
+        QVERIFY(QFile::remove(other.path(0)) && QFile::rename(other.path(1), other.path(0)));
+        QVERIFY(!(now(other.path(0)) == read)); QVERIFY(told(other.path(0)) == read); // its picture still shows
+        press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(!told(other.path(0)).known);
+    }
+    // 144: the folder is listed anew, and that is all.
+    void hiddenFilesComeAndGoBehindIt() {
+        const auto asBefore = qScopeGuard([&] { h->viewer.setHiddenItemsShown(false); });
+        QVERIFY(startWith({1, 2})); QVERIFY(QFile::copy(media->path(0), media->dir.filePath(".p7.png")));
+        for (const int count : {7, 6}) {
+            h->viewer.setHiddenItemsShown(count == 7); WAIT_FOR(h->viewer.fileCount() == count);
+            QVERIFY(comparing() && allReady()); QCOMPARE(names(), QStringList({"p2.png", "p3.png"}));
+        }
+    }
+    // 147: as long as the key is down the pane shows actual size, and then what it showed before.
+    void aHeldKeyShowsActualSize() {
+        QVERIFY(startWith({1, 2})); WAIT_FIRST_KEY(*h, "Z"); run("zoom-200"); WAIT_FOR(qAbs(picture(0)->zoom() - 2) < 0.001);
+        press(Qt::Key_L); WAIT_FOR(!compare()->property("linked").toBool()); press(Qt::Key_Right); WAIT_FOR(active() == 1 && pane(1)->hasActiveFocus());
+        QTest::keyPress(h->window, Qt::Key_Z); WAIT_FOR(qAbs(picture(1)->zoom() - 1) < 0.001); QVERIFY(qAbs(picture(0)->zoom() - 2) < 0.001);
+        QTest::keyPress(h->window, Qt::Key_Shift); QTest::keyRelease(h->window, Qt::Key_Shift); QVERIFY(qAbs(picture(1)->zoom() - 1) < 0.001); // another key
+        QTest::keyRelease(h->window, Qt::Key_Z); WAIT_FOR(qAbs(picture(1)->zoom() - 2) < 0.001);
+    }
         QVERIFY(h->monitor.detachPane("metadata", h->viewer.displayManager()->displays().first().id));
         WAIT_FOR(infoWindow() && infoWindow()->isExposed());
         auto* info = infoWindow(); info->requestActivate(); WAIT_FOR(info->isActive() && h->window->property("keysHost").toString() == "metadata");

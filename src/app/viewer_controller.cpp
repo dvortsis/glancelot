@@ -266,6 +266,7 @@ struct ViewerController::Private {
         viewer.facts=[](const glancelot::detail::DecodeClient::Result& result){return facts(result);};
         viewer.contents=[](const QString& file,const glancelot::detail::DecodeClient::Result& result){return contentsOf(file,result);};
         viewer.cachedContents=[](const QString& file,const QString& sourceToken){return contentsOf(file,sourceToken);};
+        viewer.seen=[this]{return shownSeen;};
         viewer.neighbour=[this](const QString& from,int direction,const std::function<bool(const QString&)>& wanted){return neighbour(from,direction,wanted);};
         viewer.cacheChanged=[this]{notifyCacheChanged();notifyIoStatsChanged();};
         viewer.slot=[this]{return slot;};
@@ -762,7 +763,7 @@ struct ViewerController::Private {
         monitorOptions.manualBaseline=true;
         monitor=std::make_unique<fs_watch::Monitor>(q,[this](fs_watch::Observation value){
             noteFolder(value); // also when it comes too late for the photo that it was about
-            compare.folderChanged(value.before,value.after);
+            compare.folderChanged(fs_watch::asItWas(value.before),fs_watch::asItWas(value.after));
             if(value.scope!=monitor->generation()||value.revision<=observationRevision)return;
             observationRevision=value.revision;
             if(!path.isEmpty()&&value.image==path) {
@@ -2565,8 +2566,8 @@ ViewerController::ViewerController(QObject* parent):QObject(parent),d((glancelot
     auto* culling=&d->culling; // C2A
     connect(this,&ViewerController::stateChanged,culling,&glancelot::CullingController::follow);
     connect(this,&ViewerController::imageChanged,culling,&glancelot::CullingController::follow);
-    connect(this,&ViewerController::filesInvalidated,culling,&glancelot::CullingController::folderChanged);
     connect(&d->compare,&glancelot::CompareController::changed,culling,&glancelot::CullingController::follow); // C3
+    connect(this,&ViewerController::filesInvalidated,culling,&glancelot::CullingController::folderChanged);
     connect(this,&ViewerController::configurationReloaded,culling,&glancelot::CullingController::loadSettings);
     culling->installOverlay();
 }
@@ -2716,9 +2717,11 @@ void ViewerController::copyDirectory() const{QGuiApplication::clipboard()->setTe
 QVariant ViewerController::seenFiles(const QVariant& others) const {
     const auto seen=d->showsCurrentPath()?d->shownSeen:glancelot::SeenFile{};
     const auto other=glancelot::SeenFiles::from(others);
-    if(!seen.known&&!others.isValid()&&!d->folderLook)return {};
-    return QVariant::fromValue(glancelot::SeenFiles([shown=fs_watch::key(d->path),seen,other,folder=d->folderLook](const QString& path) {
+    const auto compared=d->compare.seen(); // C3: these are what the person looks at
+    if(compared.isEmpty()&&!seen.known&&!others.isValid()&&!d->folderLook)return {};
+    return QVariant::fromValue(glancelot::SeenFiles([shown=fs_watch::key(d->path),seen,compared,other,folder=d->folderLook](const QString& path) {
         const auto name=fs_watch::key(path);
+        if(const auto pane=compared.constFind(name);pane!=compared.cend())return *pane;
         if(seen.known&&name==shown)return seen;
         if(const auto found=other.find(path);found.known)return found;
         if(!folder)return glancelot::SeenFile{};

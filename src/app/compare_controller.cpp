@@ -219,6 +219,11 @@ QStringList CompareController::paths() const {
     }
     return found;
 }
+QHash<QString, SeenFile> CompareController::seen() const {
+    QHash<QString, SeenFile> files;
+    if (isOpen()) for (const auto& job : m_jobs) if (job.shown && job.seen.known) files.insert(fs_watch::key(job.path), job.seen);
+    return files;
+}
 
 // ---- what happens to the viewer ----
 void CompareController::viewerChanged() {
@@ -400,17 +405,19 @@ bool CompareController::takeFromViewer(quint64 generation) {
     if (photo.isNull() || photo.sizeInBytes() > m_surface.share()) return false;
     if (job.shown && (photo.sourceToken.isEmpty() || photo.sourceToken != job.photo.sourceToken || photo.pixels.width() <= job.photo.pixels.width())) return false;
     job.path = job.readAs = m_viewer.path();   // one spelling, or the same contents would have two names
-    give(generation, photo.pixels, photo.size(), photo.tier, photo.sourceToken);
+    give(generation, photo.pixels, photo.size(), photo.tier, photo.sourceToken, m_viewer.seen ? m_viewer.seen() : SeenFile{});
     return true;
 }
-void CompareController::give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents) {
+void CompareController::give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents, const SeenFile& seen) {
     auto job = m_jobs.find(generation);
     if (job == m_jobs.end()) return;
     const auto before = job->photo;
+    const auto seenBefore = job->seen;
     // Equal revisions are the same picture with more pixels. Without a proven name for its contents nobody knows that.
     if (!before.isNull() && (contents.isEmpty() || contents != before.sourceToken)) ++job->revision;
     job->photo = PhotoImage(pixels, source, generation, job->revision, tier);
     job->photo.sourceToken = contents;
+    job->seen = seen;
     const bool had = std::exchange(job->shown, true);
     job->file = compare_follow::fileRead(contents, job->file);
     job->wantsDetail = false;
@@ -422,6 +429,7 @@ void CompareController::give(quint64 generation, const QImage& pixels, const QSi
     if (m_surface.photo(pane).cacheKey() == pixels.cacheKey()) { job->detailWaitMs = 0; return; }
     // The ledger had no room. What was there before may still be.
     job->photo = before;
+    job->seen = seenBefore;
     if (had && !m_surface.photo(pane).isNull()) {
         const int now = tierRank(before.tier), next = tierRank(tier);
         if (next > now || (next == now && pixels.width() > before.pixels.width())) laterDetail(*job); else job->noDetail = true;
@@ -563,16 +571,17 @@ void CompareController::decode(quint64 generation) {
         // A cached photo can be larger than a pane may hold. Then it is decoded for the pane.
         const auto contents = m_viewer.cachedContents(file, sourceToken);
         if (cached.sizeInBytes() > m_surface.share() || (job->shown && contents != job->photo.sourceToken)) return;
-        give(generation, cached, about.sourceSize, hit.tier, contents);
+        give(generation, cached, about.sourceSize, hit.tier, contents, about.seen);
     };
     handlers.decoded = [this, generation, source = key.source](DecodeClient::Result result) {
         if (result.pixels.isNull()) { failed(generation, DecodeFailure::TransferBuffer, {}); return; }
         const auto job = m_jobs.constFind(generation);
         if (job == m_jobs.cend()) { stop(); return; }
         const auto contents = m_viewer.contents(job->path, result);
+        const auto about = m_viewer.facts(result);
         const detail::DecodeCacheKey decoded{source, result.tier, result.edge};
         if (m_viewer.cache->reuse(decoded, result.sourceToken).isNull()) {   // never a smaller picture for a larger one
-            m_viewer.cache->insert(decoded, result.pixels, result.sourceToken, m_viewer.facts(result));
+            m_viewer.cache->insert(decoded, result.pixels, result.sourceToken, about);
             m_viewer.cacheChanged();
         }
         if (job->shown && (contents != job->photo.sourceToken || result.sourceSize != job->photo.size())) {
@@ -581,7 +590,7 @@ void CompareController::decode(quint64 generation) {
         }
         m_client.acknowledge();
         m_delivered = true;   // whoever asks for more detail from here on waits until this worker has gone
-        give(generation, result.pixels, result.sourceSize, result.tier, contents);
+        give(generation, result.pixels, result.sourceSize, result.tier, contents, about.seen);
     };
     m_client.start(std::move(request), std::move(handlers));
 }

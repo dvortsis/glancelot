@@ -36,13 +36,7 @@ inline bool wasReadFrom(const QString& contents, const fs_watch::Revision& file)
 inline fs_watch::Revision fileRead(const QString& contents, const fs_watch::Revision& asked) {
     return isProven(contents) && !wasReadFrom(contents, asked) ? fs_watch::Revision{} : asked;
 }
-// Windows gives a file the creation time of another one whose name it takes within 15 seconds ("file system tunneling").
-#ifdef Q_OS_WIN
-inline constexpr bool kBornTravels = true;
-#else
-inline constexpr bool kBornTravels = false;
-#endif
 // An answer for each pane, in their order, all from the same two listings: with numbers moved up, the new name of one photo is the
-// old name of the next. `before` is the listing that was answered last; null: there was none.
-std::vector<Answer> follow(const std::vector<Pane>& panes, const fs_watch::Snapshot* before, const fs_watch::Snapshot& after, bool bornTravels = kBornTravels);
+// old name of the next. `before` is the listing that was answered last; null: there was none. Both as they were (fs_watch::asItWas()).
+std::vector<Answer> follow(const std::vector<Pane>& panes, const fs_watch::Snapshot* before, const fs_watch::Snapshot& after, bool bornTravels = detail::kBornTravels);
 }

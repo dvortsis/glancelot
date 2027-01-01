@@ -46,12 +46,15 @@ fs_watch::Revision revisionOf(const Made& file, const QString& system) {
 }
 // Whether a file there gets the creation time of the one whose name it takes.
 bool bornTravels(const QString& system) { return system != "linux" && system != "nobirth" && system != "changing" && system != "vfat"; }
+// Whether its numbers last (fs_watch::numbersLast).
+bool numbersLast(const QString& system) { return system == "ntfs" || system == "linked" || system == "linux" || system == "nobirth"; }
 // "..." at the end: the listing was cut off. "none": there is no listing yet.
 std::optional<fs_watch::Snapshot> listing(const QString& text, const QString& system) {
     if (text == "none") return {};
     fs_watch::Snapshot all;
     all.directory = "/f";
     all.complete = !text.endsWith("...");
+    all.numbersLast = numbersLast(system);
     for (const auto& one : text.split(' ', Qt::SkipEmptyParts)) {
         if (one == "...") continue;
         const auto file = made(one);
@@ -270,6 +273,7 @@ private:
         fs_watch::Snapshot all;
         all.directory = "/f";
         all.complete = whole;
+        all.numbersLast = numbersLast(m_system);
         const bool failed = !whole && below(3) == 0;
         QStringList seen;
         for (auto& file : m_files) {
@@ -399,6 +403,9 @@ private slots:
         row("renamed", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2", "a:1 c:2", "a:1 c:2"}, {"a b", "a b>c*", "a c"});
         row("renamed at once", "fat", "a:1 b:2", {"a:1 b:2", "a:1 c:2"}, {"a b!"});
         row("replaced", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:5"}, {"a b*"});
+        // Its number may have been given to another file there, so with other contents it proves nothing.
+        row("renamed and saved", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2", "a:1 c:2'"}, {"a b", "a b!"});
+        row("renamed and saved", "changing", "a:1 b:2", {"a:1 b:2", "a:5~1 c:2'"}, {"a b!"});
         row("two change places in the folder", "fat", "b:2 c:3", {"b:2 c:3", "b:2 c:3", "b:2~3 c:3~2"}, {"b c", "b* c*"});
         row("replaced behind a cut", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2", "a:1 ...", "a:1 b:5"}, {"a b", "a b", "a b*"});
         // Nobody can say which file is which.
