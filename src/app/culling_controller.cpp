@@ -40,6 +40,8 @@ constexpr int kFailureMs = 250;                   // failures this close togethe
 constexpr int kLookingMs = 600;                   // how long a search goes on before it says so
 constexpr int kAskAgainMs = 500, kAskAgainMostMs = 30000; // for a sidecar that can't be read now; the wait doubles
 constexpr int kAsks = 8;                          // about a minute and a half. A save takes no longer
+constexpr int kStalledMs = 20000;                 // longer than the service waits for its worker, so what ends by itself isn't called stalled
+constexpr int kStalledPhotoMs = 500;              // one write for a large selection says nothing until all its photos are done
 const QString kAdvanceKey = QStringLiteral("cullingAdvance");
 
 QString nameOf(const QString& path) { return QFileInfo(path).fileName(); } // text only
@@ -188,26 +190,28 @@ struct CullingController::Private {
     QHash<quint64, Sent> sent;
     QHash<QString, Unread> unread;              // by key: a sidecar is there and couldn't be read. The photo shows without it for now
     quint64 asking{};                           // the read that asks for some of them again
-    QTimer folderTimer, failureTimer, lookingTimer, askTimer;
+    QTimer folderTimer, failureTimer, lookingTimer, askTimer, stallTimer;
     std::optional<Search> search;
     std::vector<Failure> failures;              // the first one, for its text
     int failed{};
     QString leaving;                            // the photo that keyboard advance has already left, while its picture still shows
     QString shownKey;
     QVariantMap shownMarks;
-    bool advanceOn{}, saving{}, sessionEnding{}, queueClosed{};
+    bool advanceOn{}, saving{}, stalled{}, sessionEnding{}, queueClosed{};
+    int stalledMs{kStalledMs};
 
     Private(CullingController* owner, SidecarService& writes, Viewer hooks) : q(owner), service(writes), viewer(std::move(hooks)) {
         link->receiver = owner;
         folderPool->setMaxThreadCount(1);
         photoPool->setMaxThreadCount(2);
-        for (QTimer* timer : {&folderTimer, &failureTimer, &lookingTimer, &askTimer}) timer->setSingleShot(true);
+        for (QTimer* timer : {&folderTimer, &failureTimer, &lookingTimer, &askTimer, &stallTimer}) timer->setSingleShot(true);
         folderTimer.setInterval(kFolderMs);
         failureTimer.setInterval(kFailureMs);
         lookingTimer.setInterval(kLookingMs);
         QObject::connect(&folderTimer, &QTimer::timeout, owner, [this] { startFolder(); });
         QObject::connect(&failureTimer, &QTimer::timeout, owner, [this] { reportFailures(); });
         QObject::connect(&askTimer, &QTimer::timeout, owner, [this] { askAgain(); });
+        QObject::connect(&stallTimer, &QTimer::timeout, owner, [this] { stalled = true; emit q->stalledChanged(); });
         QObject::connect(&lookingTimer, &QTimer::timeout, owner, [this] { emit q->notice(QCoreApplication::translate("Culling", "Looking for the next unreviewed photo…"), false); });
     }
     ~Private() {
@@ -556,11 +560,24 @@ struct CullingController::Private {
         readAgain(again);
         if (landed) emit q->ratingsStale();
         emit q->unsavedChanged();
+        watchWrites(true);
         followSaving();
         // pendingChanged() follows at once and tells the views.
     }
+    // A write began, or one finished: `progress`.
+    void watchWrites(bool progress) {
+        if (!progress && (stalled || stallTimer.isActive())) return;
+        stallTimer.stop();
+        if (service.writesPending()) {
+            qsizetype most = 0;
+            for (const auto& write : std::as_const(sent)) most = std::max(most, write.photos.size());
+            stallTimer.start(stalledMs + int(most) * kStalledPhotoMs);
+        }
+        if (!std::exchange(stalled, false)) return;
+        emit q->stalledChanged();
+    }
     void followSaving() {
-        const bool now = !queueClosed && (!sent.isEmpty() || !failures.empty());
+        const bool now = !queueClosed && (service.writesPending() || !failures.empty());
         if (now == saving) return;
         saving = now;
         emit q->savingChanged();
@@ -652,6 +669,7 @@ CullingController::CullingController(SidecarService& service, Viewer viewer, QOb
         for (const QString& path : paths) d->recount(keyFor(path), d->entry(path));
         d->announce();
     });
+    connect(&service, &SidecarService::writesPendingChanged, this, [this] { d->followSaving(); });
     // After the service, which has made its last writes then. Nothing is left to wait for.
     if (auto* app = QCoreApplication::instance()) connect(app, &QCoreApplication::aboutToQuit, this, [this] { d->queueClosed = true; d->followSaving(); });
 #ifndef QT_NO_SESSIONMANAGER
@@ -668,6 +686,8 @@ bool CullingController::advance() const { return d->advanceOn; }
 bool CullingController::progressKnown() const { return d->engaged && d->listing && d->sidecarsDone; }
 bool CullingController::counting() const { return d->engaged && !d->insideDone; }
 bool CullingController::saving() const { return d->saving; }
+bool CullingController::stalled() const { return d->stalled; }
+void CullingController::setStalledAfterForTesting(int ms) { d->stalledMs = ms; }
 bool CullingController::sessionEnding() const { return d->sessionEnding; }
 int CullingController::unsaved() const {
     QSet<QString> photos;
@@ -675,7 +695,7 @@ int CullingController::unsaved() const {
     return int(photos.size());
 }
 void CullingController::finishForSessionEnd() {
-    if (!d->saving || d->sessionEnding) return;
+    if (!d->saving || d->stalled || d->sessionEnding) return;
     d->sessionEnding = true;
     emit sessionEndingChanged();
 #ifdef Q_OS_WIN
@@ -689,6 +709,7 @@ void CullingController::finishForSessionEnd() {
 #endif
     QEventLoop loop;                            // the writes report to this thread
     connect(this, &CullingController::savingChanged, &loop, [this, &loop] { if (!d->saving) loop.quit(); });
+    connect(this, &CullingController::stalledChanged, &loop, [this, &loop] { if (d->stalled) loop.quit(); }); // or no one could sign out
     loop.exec();
 #ifdef Q_OS_WIN
     if (window) ShutdownBlockReasonDestroy(window);
@@ -784,6 +805,7 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
     if (!withStars.stars) withStars.stars = 0;
     write(overruled, withStars);
     emit unsavedChanged();
+    d->watchWrites(false);
     d->followSaving();
     if (!queued) {
         emit notice(QCoreApplication::translate("Culling", "The mark for %1 wasn't saved. Too many changes are waiting to be saved. Try again in a moment.").arg(nameOf(photos.front())), true);

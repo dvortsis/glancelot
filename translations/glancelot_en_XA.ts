@@ -4680,5 +4680,9 @@
         <source>Glancelot closes by itself as soon as they are. If you close it now, they may be lost.</source>
         <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré. Îf ýõû çlõsé ît ñõw, théý màý bé lõst.]</translation>
     </message>
+    <message>
+        <source>The drive isn&apos;t answering. If you close Glancelot now, they may be lost.</source>
+        <translation>[Thé drîvé îsñ&apos;t àñswérîñg. Îf ýõû çlõsé Glàñçélõt ñõw, théý màý bé lõst.]</translation>
+    </message>
 </context>
 </TS>

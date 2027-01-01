@@ -558,6 +558,56 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
         QCOMPARE(inFile(media.path(0)), 5); QVERIFY(media.untouched());
     }
+    // The drive has gone. The dialog says so, and closing once more is enough, as it is while files are being moved.
+    void aDriveThatDoesntAnswerLetsTheWindowClose() {
+        Photos media(1); QVERIFY(openPhotos(media));
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([this] { journal::detail::setHookForTesting({}); culling->setStalledAfterForTesting(20000); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
+        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
+            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
+            return false;
+        });
+        culling->setStalledAfterForTesting(1000);
+        press(Qt::Key_5);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait);
+        h->window->close();
+        QVERIFY(h->window->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarks")->property("opened").toBool(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarksText")->property("text").toString().contains("The drive isn't answering."), kWait);
+        QVERIFY(culling->saving());
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait); QVERIFY(culling->saving());
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
+        QCOMPARE(inFile(media.path(0)), 5); QVERIFY(media.untouched());
+        h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window));
+        QTRY_VERIFY_WITH_TIMEOUT(!h->object("savingMarks")->property("visible").toBool(), kWait);
+    }
+    // Only the main window waits: the marks are written while it is there.
+    void closingTheReferenceWindowDoesntWait() {
+        Photos media(1); QVERIFY(openPhotos(media));
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
+        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
+            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
+            return false;
+        });
+        press(Qt::Key_5);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait);
+        h->viewer.trigger("reference-pin");
+        const auto unpin = qScopeGuard([this] { h->viewer.trigger("reference-close"); h->window->requestActivate(); });
+        auto* canvas = h->window->findChild<ImageCanvas*>("referenceCanvas"); QVERIFY(canvas);
+        QTRY_VERIFY_WITH_TIMEOUT(canvas->window() && canvas->window()->isVisible(), kWait);
+        canvas->window()->close();
+        QVERIFY(!canvas->window()->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(h->viewer.property("referenceName").toString().isEmpty(), kWait);
+        QVERIFY(culling->saving()); QVERIFY(h->window->isVisible());
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
+        QVERIFY(h->window->isVisible()); QCOMPARE(inFile(media.path(0)), 5); QVERIFY(media.untouched());
+    }
     // Whoever doesn't want to wait is told what that costs.
     void closeAnywaySaysHowManyPhotos() {
         Photos media(2); QVERIFY(openPhotos(media));

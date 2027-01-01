@@ -33,6 +33,8 @@ class CullingController final : public QObject {
     // Marks are still being written, or a failure of them isn't told yet. For closing the window.
     Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
     Q_PROPERTY(int unsaved READ unsaved NOTIFY unsavedChanged)              // the photos of those marks
+    // No write has finished for 20 s, and half a second more for each photo of the largest one: the drive may be gone.
+    Q_PROPERTY(bool stalled READ stalled NOTIFY stalledChanged)
     Q_PROPERTY(bool sessionEnding READ sessionEnding NOTIFY sessionEndingChanged) // finishForSessionEnd() is waiting
 public:
     // What it needs to know of the viewer.
@@ -52,7 +54,7 @@ public:
     QVariantMap shown() const;
     bool advance() const; void setAdvance(bool on);
     bool progressKnown() const; bool counting() const; int reviewed() const; int total() const;
-    bool saving() const; int unsaved() const; bool sessionEnding() const;
+    bool saving() const; int unsaved() const; bool stalled() const; bool sessionEnding() const;
 
     // "conflicting" (bool): the saved marks contradict each other. Those that do don't show.
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
@@ -79,9 +81,11 @@ public:
     // Asks the service's reader for the rating of every photo whose keys are read (metadata_keys.hpp). Where the sidecar can't be read at
     // that moment, as while another program saves it, it is asked for again, and ratingsStale() follows.
     void installOverlay();
-    // The system ends the session: returns when the marks are saved. The window stays alive meanwhile, and nobody is asked anything. How
-    // long that may take is up to the system, which shows on Windows what it waits for. It runs by itself on commitDataRequest().
+    // The system ends the session: returns when the marks are saved, or the drive doesn't answer (`stalled`). The window stays alive
+    // meanwhile, and nobody is asked anything. How long that may take is up to the system, which shows on Windows what it waits for. It
+    // runs by itself on commitDataRequest().
     Q_INVOKABLE void finishForSessionEnd();
+    void setStalledAfterForTesting(int ms);
 signals:
     void marksChanged();
     void shownChanged();
@@ -89,6 +93,7 @@ signals:
     void progressChanged();
     void savingChanged();               // when it ends: after notice() of a failure
     void unsavedChanged();
+    void stalledChanged();
     void sessionEndingChanged();
     void ratingsStale();                // some rows of the grid need their rating read again
     // Something was marked: "3 stars", the first photo and how many there are.

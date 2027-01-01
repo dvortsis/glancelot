@@ -284,6 +284,30 @@ private slots:
         QVERIFY2(rig.notices[0].contains("a.jpg and 2 other photos"), qPrintable(rig.notices[0]));
         for (const QString& photo : photos) QVERIFY(!rig.culling->marksOf(photo).value("picked").toBool());
     }
+    // A drive that has gone holds up neither the closing window nor the end of the session for good.
+    void aDriveThatDoesntAnswerIsNoticed() {
+        QSemaphore gate{0};                                              // outlives the writes
+        Rig rig;
+        const QString photo = rig.photo("a.jpg");
+        rig.install(); rig.start(); rig.open(photo);
+        rig.culling->setStalledAfterForTesting(50);
+        const auto release = qScopeGuard([&] { gate.release(1000); });   // before the rig goes, and the hook with it
+        journal::detail::setHookForTesting([&gate](Point point, const QString&) {
+            if (point == Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
+            return false;
+        });
+        QSignalSpy stalled(rig.culling.get(), &CullingController::stalledChanged);
+        QVERIFY(rig.culling->markShown("rate-3"));
+        QVERIFY(rig.culling->saving() && !rig.culling->stalled());
+        rig.culling->finishForSessionEnd();                              // it comes back, and the write still waits
+        QVERIFY(rig.culling->saving() && rig.culling->stalled() && !rig.culling->sessionEnding());
+        rig.culling->finishForSessionEnd();                              // and now it doesn't wait at all
+        QCOMPARE(stalled.size(), 1);
+        gate.release(1000);                                              // the drive is back
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QVERIFY(!rig.culling->stalled()); QCOMPARE(stalled.size(), 2);
+        QCOMPARE(rig.written(photo), std::optional<std::int8_t>(3));
+    }
     // Two sidecars that disagree: what they disagree about doesn't show, and new marks settle it.
     void contradictingSidecarsRejectNothing() {
         Rig rig;

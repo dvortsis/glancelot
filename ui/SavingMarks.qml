@@ -5,7 +5,7 @@ import Glancelot
 
 // C2A: closing the window while marks are still being written. Usually they are done before anyone notices, so the window waits a
 // moment without a word. Only on a slow drive does it say what it waits for, and for how many photos. It closes by itself; a mark that
-// couldn't be saved keeps it open, so that the notice can be read. While the system ends the session, nothing is asked: the
+// couldn't be saved keeps it open, so that the notice can be read. When the drive doesn't answer, closing once more is enough. While the system ends the session, nothing is asked: the
 // controller holds that up itself.
 Item {
     id: flow
@@ -19,6 +19,7 @@ Item {
 
     function mayClose() {
         if (closeAnyway || !viewer.culling.saving) return true
+        if (dialog.visible && viewer.culling.stalled) { stopWaiting(); dialog.close(); return true }
         if (!waiting) { wentWrong = false; waiting = true; patience.restart() }
         return false
     }
@@ -32,11 +33,12 @@ Item {
             dialog.close()
             if (!flow.wentWrong) flow.host.close()
         }
+        function onStalledChanged() { if (dialog.opened && viewer.culling.stalled) body.Accessible.announce(dialog.message) }
     }
     Timer {
         id: patience
         objectName: "savingMarksPatience"
-        interval: 500
+        interval: 1000
         onTriggered: {
             if (viewer.culling.sessionEnding) return
             if (flow.host.visibility === Window.Minimized) flow.host.visibility = flow.shownAs // so that it can be seen
@@ -51,10 +53,12 @@ Item {
         title: qsTr("Saving your marks…")
         readonly property int photos: visible ? Math.max(1, viewer.culling.unsaved) : 1
         message: (photos === 1 ? qsTr("The marks of 1 photo aren't saved yet.") : qsTr("The marks of %1 photos aren't saved yet.").arg(photos.toLocaleString(Qt.locale(), "f", 0)))
-                 + " " + qsTr("Glancelot closes by itself as soon as they are. If you close it now, they may be lost.")
+                 + " " + (viewer.culling.stalled ? qsTr("The drive isn't answering. If you close Glancelot now, they may be lost.")
+                                                 : qsTr("Glancelot closes by itself as soon as they are. If you close it now, they may be lost."))
         onClosed: { flow.stopWaiting(); flow.closed() }
         contentItem: UiDialog.Body {
             Label {
+                id: body
                 objectName: "savingMarksText"
                 textFormat: Text.PlainText
                 text: dialog.message
@@ -75,7 +79,7 @@ Item {
             },
             UiButton {
                 objectName: "savingMarksCloseAnyway"
-                variant: "primary"
+                variant: viewer.culling.stalled ? "primary" : "outline" // until then, waiting is the better answer
                 text: qsTr("Close anyway")
                 Layout.maximumWidth: implicitWidth
                 onClicked: { flow.stopWaiting(); flow.closeAnyway = true; flow.host.close(); flow.closeAnyway = false }
