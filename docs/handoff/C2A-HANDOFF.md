@@ -491,6 +491,5 @@ A mark needs no listing of the folder at all: what the service wrote itself can'
 ## Open questions for the lead
 
 - Marking a whole folder of 19,500 photos holds the window for 140 ms. A function in the grid's model for the selected photos would take off most of 50 ms. Is that worth a change of the shared header now? I recommend leaving it for 1.1: it takes a selection of this size, and the next key doesn't wait.
-None.
 
 Otherwise none. Keyboard advance stays off by default (the lead's decision).
