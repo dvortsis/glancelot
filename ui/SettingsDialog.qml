@@ -15,6 +15,30 @@ UiDialog {
     property string section: "appearance"
     property string bindingMessage: ""
     property bool bindingFailed: false
+    property string bindingAt: "" // the command whose row shows the message; "" puts it above the list
+    function tellBinding(id, message, failed) {
+        bindingAt = id; bindingMessage = message; bindingFailed = failed
+        const row = commandMatches.findIndex(command => command.id === id)
+        if (message.length && row >= 0) Qt.callLater(() => { commandRows.forceLayout(); revealItem(commandRepeater.itemAt(row)) })
+    }
+    function saveBinding(id, label, sequence) {
+        const ok = viewer.setBinding(id, sequence)
+        tellBinding(id, ok ? (sequence.length ? qsTr("Shortcut for “%1” is now %2.").arg(label).arg(sequence) : qsTr("Shortcut for “%1” cleared.").arg(label)) : viewer.status, !ok)
+    }
+    // IN-06: the other commands lose the shortcut first, because two can't have it. If a step fails, they get it back.
+    function takeBinding(id, label, sequence, owners) {
+        const cleared = []
+        let ok = true
+        for (const owner of owners) {
+            ok = viewer.setBinding(owner.id, "")
+            if (!ok) break
+            cleared.push(owner)
+        }
+        ok = ok && viewer.setBinding(id, sequence)
+        const failure = ok ? "" : viewer.status
+        if (!ok) for (const owner of cleared) viewer.setBinding(owner.id, owner.binding)
+        tellBinding(id, ok ? qsTr("Shortcut for “%1” is now %2. Without a shortcut now: %3.").arg(label).arg(sequence).arg(owners.map(owner => owner.label).join(", ")) : failure, !ok)
+    }
     property string settingsFeedback: ""
     // The question before a reset. The command "Reset workspace layout" asks it too, without the settings behind it.
     readonly property bool asking: resetConfirm.visible
@@ -245,7 +269,7 @@ UiDialog {
         interval: 250
         onTriggered: if (commandSearch.activeFocus) commandSearch.Accessible.announce(dialog.highlightAnnouncement())
     }
-    onClosed: { settingsSearch.text = ""; resetCommandList(); bindingMessage = ""; settingsFeedback = ""; presetSaveRefusal = ""; presetApplyRefusal = "" }
+    onClosed: { settingsSearch.text = ""; resetCommandList(); tellBinding("", "", false); settingsFeedback = ""; presetSaveRefusal = ""; presetApplyRefusal = "" }
 
     component SectionLabel: Label {
         textFormat: Text.PlainText
@@ -806,7 +830,7 @@ UiDialog {
                         text: qsTr("Commands that act on the open photo are dimmed while the grid view is showing. Their shortcuts can still be changed.")
                     }
                     Note {
-                        visible: dialog.bindingMessage.length > 0
+                        visible: dialog.bindingMessage.length > 0 && dialog.bindingAt === ""
                         text: dialog.bindingMessage
                         color: dialog.bindingFailed ? Theme.danger : Theme.text
                     }
@@ -821,7 +845,7 @@ UiDialog {
                         Repeater {
                             id: commandRepeater
                             model: viewer.commands.length
-                            delegate: RowLayout {
+                            delegate: GridLayout { // the command and its shortcut, and under both what there is to say about the shortcut
                                 id: commandRow
                                 required property int index
                                 readonly property var command: dialog.commandMatches[index] || null
@@ -839,7 +863,9 @@ UiDialog {
                                     dialog.focusHighlighted()
                                 }
                                 width: commandRows.width
-                                spacing: Theme.gapSm
+                                columns: 2
+                                columnSpacing: Theme.gapSm
+                                rowSpacing: Theme.gapXs
                                 visible: command !== null
                                 // Unavailable rows stay focusable so keyboard and screen-reader users reach the reason;
                                 // run() refuses them.
@@ -892,22 +918,36 @@ UiDialog {
                                 }
                                 // F051: press the keys to record; a refused shortcut explains why and nothing is saved.
                                 ShortcutRecorder {
+                                    id: shortcut
                                     objectName: "shortcutRecorder-" + commandRow.commandId
                                     Layout.preferredWidth: 168
                                     commandId: commandRow.commandId
                                     commandLabel: commandRow.label
                                     binding: commandRow.command ? commandRow.command.binding : ""
                                     onActiveFocusChanged: if (activeFocus) commandRow.follow()
-                                    // Saved after this handler returns, because saving changes the command list this row reads.
-                                    onCommitted: sequence => {
-                                        const id = commandRow.commandId, label = commandRow.label, owner = commandRow.settings
-                                        Qt.callLater(() => {
-                                            const ok = viewer.setBinding(id, sequence)
-                                            owner.bindingMessage = ok ? (sequence.length ? qsTr("Shortcut for “%1” is now %2.").arg(label).arg(sequence) : qsTr("Shortcut for “%1” cleared.").arg(label)) : viewer.status
-                                            owner.bindingFailed = !ok
-                                        })
-                                    }
-                                    onRefused: reason => { commandRow.settings.bindingMessage = reason; commandRow.settings.bindingFailed = true }
+                                    onRecordingChanged: if (recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
+                                    // Saved after these handlers return, because saving changes the command list this row reads.
+                                    onCommitted: sequence => Qt.callLater(commandRow.settings.saveBinding, commandRow.commandId, commandRow.label, sequence)
+                                    onTakenOver: (sequence, owners) => Qt.callLater(commandRow.settings.takeBinding, commandRow.commandId, commandRow.label, sequence, owners)
+                                    onRefused: reason => commandRow.settings.tellBinding(commandRow.commandId, reason, true)
+                                    onAsked: question => commandRow.settings.tellBinding(commandRow.commandId, question, false) // shown by the choice below
+                                    onWantedChanged: if (wanted === "" && !recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
+                                }
+                                ShortcutRecorder.Choice {
+                                    recorder: shortcut
+                                    Layout.columnSpan: 2
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 0 // its text must not widen the columns
+                                    Layout.leftMargin: Theme.gapMd // under the name of the command
+                                }
+                                Note {
+                                    objectName: "shortcutMessage"
+                                    visible: commandRow.commandId !== "" && commandRow.settings.bindingAt === commandRow.commandId && text.length > 0 && shortcut.wanted === ""
+                                    text: commandRow.settings.bindingMessage
+                                    color: commandRow.settings.bindingFailed ? Theme.danger : Theme.text
+                                    Layout.columnSpan: 2
+                                    Layout.preferredWidth: 0
+                                    Layout.leftMargin: Theme.gapMd
                                 }
                             }
                         }
@@ -1023,7 +1063,7 @@ UiDialog {
         function run() {
             close()
             if (what === "layout") paneLayout.reset()
-            else if (what === "shortcuts") { viewer.resetBindings(); dialog.bindingMessage = qsTr("Default shortcuts restored."); dialog.bindingFailed = false }
+            else if (what === "shortcuts") { viewer.resetBindings(); dialog.tellBinding("", qsTr("Default shortcuts restored."), false) }
             else if (what === "all") dialog.settingsFeedback = viewer.resetAllSettings() ? qsTr("All settings have been reset to defaults.") : viewer.status || qsTr("Could not reset settings.")
             else if (viewer.resetSection(what)) dialog.settingsFeedback = ({ appearance: qsTr("Appearance reset to defaults."), viewing: qsTr("Viewing settings reset to defaults."), browsing: qsTr("Browsing settings reset to defaults.") })[what]
             else dialog.settingsFeedback = viewer.status || qsTr("Could not reset settings.")

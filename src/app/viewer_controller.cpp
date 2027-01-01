@@ -18,6 +18,7 @@
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
+#include "key_input.hpp"
 #include "recovery_session.hpp"
 #include "recovery_tabs.hpp"
 #include "window_claim_guard.hpp"
@@ -2385,7 +2386,7 @@ bool ViewerController::setWheelModifier(const QString& modifier,const QString& a
     emit stateChanged();return true;
 }
 QString ViewerController::keyStep(int key,int modifiers) const{
-    return QKeySequence(QKeyCombination(Qt::KeyboardModifiers(modifiers)&~Qt::KeypadModifier,Qt::Key(key))).toString(QKeySequence::PortableText);
+    return glancelot::keys::stepFor(key,Qt::KeyboardModifiers(modifiers));
 }
 QString ViewerController::bindingProblem(const QString& id,const QString& sequence) const{
     if(!d->bindings.contains(id)||sequence.trimmed().isEmpty())return {};
@@ -2513,7 +2514,7 @@ bool ViewerController::setBinding(const QString& id,const QString& sequence){
         // Validate the effective map while holding the writer lock: another window may have
         // assigned this shortcut since our settings were loaded.
         for(auto it=stored.begin();it!=stored.end();++it)
-            if(it.key()!=id&&merged.contains(it.key())&&it.value().isString())merged[it.key()]=it.value();
+            if(it.key()!=id&&merged.contains(it.key())&&it.value().isString())merged[it.key()]=persisted.valid?persisted.effective.value(it.key()):QJsonValue(it.value());
         for(auto it=merged.begin();it!=merged.end();++it)
             if(it.key()!=id&&bindingsCollide(id,parsed,it.key(),QKeySequence::fromString(it.value().toString(),QKeySequence::PortableText))){conflict=it.key();return;}
         if(!usableBindings(merged)){conflict="invalid saved shortcut map; reset default shortcuts";return;}

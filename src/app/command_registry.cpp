@@ -1,5 +1,6 @@
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
+#include "key_rules.hpp"
 #include <vector>
 #include <utility>
 
@@ -165,6 +166,15 @@ BindingResolution resolveCommandBindings(const QJsonObject& stored) {
         for (auto other=stored.begin();other!=stored.end();++other) {
             if (other.key()!=it.key() && candidate.contains(other.key()) && bindingsCollide(other.key(),QKeySequence::fromString(candidate.value(other.key()).toString(),QKeySequence::PortableText),it.key(),QKeySequence::fromString(it.value().toString(),QKeySequence::PortableText))) { it.value()=QString(); break; }
         }
+    }
+    // IN-01: an older "Shift+!" gets the name that a key press has now (key_rules.hpp), unless a command already has that one. The file
+    // keeps its text.
+    for (auto it=candidate.begin();it!=candidate.end();++it) {
+        const auto old=QKeySequence::fromString(it.value().toString(),QKeySequence::PortableText),now=keys::saved(old);
+        bool free=now!=old;
+        for (auto other=candidate.begin();free && other!=candidate.end();++other)
+            free=other.key()==it.key() || !bindingsCollide(other.key(),QKeySequence::fromString(other.value().toString(),QKeySequence::PortableText),it.key(),now);
+        if (free) it.value()=now.toString(QKeySequence::PortableText);
     }
     BindingResolution result;
     result.valid=bindings::usableBindings(candidate);

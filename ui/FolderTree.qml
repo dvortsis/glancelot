@@ -330,7 +330,7 @@ Rectangle {
                     const row = currentIndex
                     const item = favoritesModel.get(row)
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                        viewer.openFolder(item.path)
+                        if (item.available) viewer.openFolder(item.path)
                         event.accepted = true
                     } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
                         favoritesModel.removeAt(row)
@@ -340,6 +340,7 @@ Rectangle {
                         favMenu.path = item.path
                         favMenu.row = row
                         favMenu.alias = item.alias
+                        favMenu.available = item.available
                         favMenu.popup(panel, Theme.gapXl, (row + 1) * Theme.rowHeight)
                         event.accepted = true
                     }
@@ -353,11 +354,13 @@ Rectangle {
                     required property string path
                     required property string alias
                     required property bool isCurrent
+                    required property bool available // false: a folder of the other system, from its settings file (IN-06)
                     readonly property bool cursor: ListView.isCurrentItem && favoritesList.activeFocus
                     width: ListView.view.width - favoritesList.leftMargin - favoritesList.rightMargin
                     height: Theme.rowHeight
                     Accessible.role: Accessible.ListItem
                     Accessible.name: name + (isCurrent ? ", current folder" : "")
+                    Accessible.description: favNote.text
                     Accessible.selected: isCurrent
 
                     Rectangle {
@@ -383,6 +386,7 @@ Rectangle {
                             favMenu.path = favRow.path
                             favMenu.row = favRow.index
                             favMenu.alias = favRow.alias
+                            favMenu.available = favRow.available
                             favMenu.popup(panel, at.x, at.y)
                         }
                     }
@@ -390,7 +394,7 @@ Rectangle {
                         onTapped: {
                             favoritesList.currentIndex = favRow.index
                             favoritesList.forceActiveFocus(Qt.MouseFocusReason)
-                            viewer.openFolder(favRow.path)
+                            if (favRow.available) viewer.openFolder(favRow.path)
                         }
                     }
                     UiIcon {
@@ -404,14 +408,25 @@ Rectangle {
                     Label {
                         textFormat: Text.PlainText
                         id: favLabel
-                        anchors { left: favGlyph.right; leftMargin: Theme.gapXs; right: parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
+                        anchors { left: favGlyph.right; leftMargin: Theme.gapXs; right: favNote.left; rightMargin: favRow.available ? 0 : Theme.gapXs; verticalCenter: parent.verticalCenter }
                         text: favRow.name
                         elide: Text.ElideRight
-                        color: Theme.text
+                        color: favRow.available ? Theme.text : Theme.muted
                         font.pixelSize: Theme.textBody
                         font.weight: favRow.isCurrent ? Font.DemiBold : Font.Normal
                     }
-                    ToolTip.visible: favHover.hovered && (favLabel.truncated || favRow.alias.length > 0)
+                    Label {
+                        id: favNote
+                        objectName: "favoriteNote"
+                        textFormat: Text.PlainText
+                        anchors { right: parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
+                        width: Math.min(implicitWidth, favRow.width / 2)
+                        text: favRow.available ? "" : qsTr("Not available here")
+                        elide: Text.ElideRight
+                        color: Theme.muted
+                        font.pixelSize: Theme.textSmall
+                    }
+                    ToolTip.visible: favHover.hovered && (favLabel.truncated || favRow.alias.length > 0 || !favRow.available)
                     ToolTip.delay: 400
                     ToolTip.text: favRow.alias.length > 0 ? (favRow.alias + " (" + favRow.path + ")") : favRow.path
                 }
@@ -884,6 +899,7 @@ Rectangle {
         property string path: ""
         property int row: -1
         property string alias: ""
+        property bool available: true
         padding: Theme.gapXs
         property bool handedOff: false // the alias dialog owns the focus after that choice
         onOpened: { handedOff = false; panel.focusedControls += 1 }
@@ -898,6 +914,7 @@ Rectangle {
         MenuItem {
             id: miOpen
             text: "Open folder"
+            enabled: favMenu.available
             implicitHeight: Theme.controlHeight
             leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: viewer.openFolder(favMenu.path)
