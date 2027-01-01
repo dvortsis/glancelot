@@ -7,6 +7,7 @@
 #include "restart_report.hpp"
 #include <QAccessible>
 #include <QMetaMethod>
+#include <QPointer>
 #include <QTranslator>
 #include <memory>
 
@@ -252,9 +253,15 @@ private slots:
         QVERIFY(all("/photos/trip")->hasActiveFocus());
         key(Qt::Key_Tab);
         QVERIFY(focused("restartClose"));
-        current()->forceActiveFocus(Qt::TabFocusReason);
+        all("/photos/trip")->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_Down);                              // from the button, to the first row
+        QVERIFY(current() != group("/photos/trip") && current()->hasActiveFocus());
+        QVERIFY(!all("/photos/trip")->activeFocusOnTab());
         for (int presses = 0; current() != group("/photos/home") && presses < 20; ++presses) key(Qt::Key_Down);
         QVERIFY(current() == group("/photos/home") && current()->hasActiveFocus());
+        int stops = 0;                                  // Tab stops at the current entry, and at none that was it before
+        for (auto* each : namedAll(h->window, "restartEntry")) stops += each->isVisible() && each->activeFocusOnTab();
+        QCOMPARE(stops, 1);
         key(Qt::Key_Tab);
         QVERIFY(all("/photos/home")->hasActiveFocus());
         key(Qt::Key_Space);
@@ -272,6 +279,27 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("restartMoveAllDialog") && current()->hasActiveFocus(), kWait);
         QCOMPARE(current(), group("/photos/home"));
         QVERIFY(opened() && fake->asked.isEmpty());
+    }
+    // The list is read again just after the window has opened, and that must not swallow a press that is on its way.
+    void aPressOutlivesTheSameList_data() {
+        QTest::addColumn<bool>("mouse");
+        QTest::newRow("key") << false;
+        QTest::newRow("mouse") << true;
+    }
+    void aPressOutlivesTheSameList() {
+        QFETCH(bool, mouse);
+        openWith(rows(3, "/photos/trip", "a") + rows(2, "/photos/home", "b"));
+        QTRY_VERIFY_WITH_TIMEOUT(all("/photos/home"), kWait);
+        const QPointer<QQuickItem> button = all("/photos/home");
+        const QPoint at = sceneRect(button).center().toPoint();
+        button->forceActiveFocus(Qt::TabFocusReason);
+        if (mouse) QTest::mousePress(h->window, Qt::LeftButton, {}, at); else QTest::keyPress(h->window, Qt::Key_Space);
+        emit fake->keptChanged();
+        QCoreApplication::processEvents();
+        QVERIFY(button && button->hasActiveFocus());
+        if (mouse) QTest::mouseRelease(h->window, Qt::LeftButton, {}, at); else QTest::keyRelease(h->window, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(opened("restartMoveAllDialog") && focused("restartMoveAllCancel"), kWait);
+        QVERIFY(text("restartMoveAllText").contains("/photos/home"));
     }
     // It names the number and the folder, and what comes into the list while it is open isn't moved with the others.
     void theQuestionNamesWhatItIsAbout() {
@@ -348,7 +376,7 @@ private slots:
         fake->kept = rows(3, "/photos/trip", "a");
         fake->answer(2, 0, {stay("a0.xmp", "stays", "noSidecar"), stay("a1.xmp", "stays", "noSidecar"), stay("a2.xmp", "notTrashed")});
         QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), "Moved to the " + bin() + ": 2. Not moved: 3. The list says why.", kWait);
-        const QString needed = "The current file can't be read in full, so this earlier version may still be needed.", none = "The " + bin() + " didn't take it. Try again, or move it by itself.";
+        const QString needed = "The current file can't be read in full, so this earlier version may still be needed.", none = "The " + bin() + " didn't take it. The drive may not have one. Try again, or move it by itself.";
         QTRY_VERIFY_WITH_TIMEOUT(group("/photos/trip"), kWait);
         QCOMPARE(group("/photos/trip")->property("text").toString(), "/photos/trip\nNot moved: 2. " + needed + "\nNot moved: 1. " + none);
         current()->forceActiveFocus(Qt::TabFocusReason);
@@ -358,7 +386,7 @@ private slots:
         const auto off = qScopeGuard([] { QAccessible::setActive(false); });
         QVERIFY2(spoken(current()).contains(needed), qPrintable(spoken(current())));
         for (const auto& [code, reason, said] : std::initializer_list<std::tuple<const char*, const char*, const char*>>{
-                 {"stays", "driveError", "start Glancelot again"}, {"noTrash", "", "so the others weren't tried"}, {"stays", "otherContent", "look at it first"}, {"changed", "", "has changed since"}, {"notTrashed", "pathTooLong", "too long"},
+                 {"stays", "driveError", "start Glancelot again"}, {"noTrash", "", "so the others weren't tried. The drive may not have one."}, {"stays", "otherContent", "look at it first"}, {"changed", "", "has changed since"}, {"notTrashed", "pathTooLong", "too long"},
                  {"notTrashed", "link", "through a link"}, {"notTrashed", "unsupportedPath", "a dot or a space"}, {"notTrashed", "notChecked", "couldn't be checked"},
                  {"busy", "", "in use"}, {"unwritable", "", "can't be written to"}, {"conflict", "", "something has changed"}, {"damaged", "", "can't be read"}}) {
             start("/photos/trip");
@@ -458,10 +486,15 @@ private slots:
         press(item("restartMoveAllConfirm"));
         QTRY_VERIFY_WITH_TIMEOUT(shown("restartStop"), kWait);
         fake->step(120);
-        for (const char* each : {"restartStop", "restartProgress", "restartStatusText", "restartClose"}) QTRY_VERIFY2_WITH_TIMEOUT(inside(window, item(each)), each, kWait);
-        const QRectF stop = sceneRect(item("restartStop"));
-        QVERIFY(!stop.intersects(sceneRect(item("restartProgress"))) && !stop.intersects(sceneRect(item("restartStatusText"))) && !stop.intersects(sceneRect(item("restartClose"))));
-        QVERIFY(list()->height() >= list()->property("closedHeight").toReal());         // and the list is still of use
+        for (const bool stops : {false, true}) {
+            if (stops) fake->stopMoving();
+            for (const char* each : {"restartStop", "restartProgress", "restartStatusText", "restartClose"}) QTRY_VERIFY2_WITH_TIMEOUT(inside(window, item(each)), each, kWait);
+            const QRectF stop = sceneRect(item("restartStop"));
+            QVERIFY(!stop.intersects(sceneRect(item("restartProgress"))) && !stop.intersects(sceneRect(item("restartStatusText"))) && !stop.intersects(sceneRect(item("restartClose"))));
+            QVERIFY2(list()->height() >= list()->property("closedHeight").toReal(),     // and the list is still of use
+                     qPrintable(QString("%1 of %2, status %3").arg(list()->height()).arg(list()->property("closedHeight").toReal()).arg(item("restartStatusText")->height())));
+            if (!large && !stops) QCOMPARE(text("restartStatusText"), scale > 1 ? QString("120 of 300") : "Moving to the " + bin() + ": 120 of 300");
+        }
         fake->answer(300, 0);
         QTRY_VERIFY_WITH_TIMEOUT(!shown("restartStop"), kWait);
     }
@@ -502,7 +535,8 @@ private slots:
         real.check();
         QTRY_VERIFY_WITH_TIMEOUT(!real.busy() && !real.empty(), 30000);
         h->viewer.trigger("kept-files");
-        QTRY_VERIFY_WITH_TIMEOUT(opened(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(opened() && focused("restartClose") && !real.busy(), 30000);     // it reads the list again when it opens
+        (void)h->window->grabWindow();
         const QString shownFolder = QDir::toNativeSeparators(photos);
         start(shownFolder);
         QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), "Moved to the " + bin() + ": 3. Not moved: 1. The list says why.", 30000);
