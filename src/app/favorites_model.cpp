@@ -57,7 +57,7 @@ struct FavoritesModel::Private {
         QString path;
         QString alias;
         QJsonValue saved{QJsonValue::Undefined}; // the other system's entry as it is in the file; undefined for this system's own
-        void rename(const QString& name) {
+        void setAlias(const QString& name) {
             alias = name.trimmed();
             if (saved.isUndefined()) return;
             QJsonObject entry = saved.toObject();
@@ -185,7 +185,7 @@ bool FavoritesModel::addFavorite(const QString& path, const QString& alias) {
     const int existing = d->indexOfPath(clean);
     if (existing >= 0) {
         if (!alias.isEmpty() && d->items[std::size_t(existing)].alias != alias) {
-            d->items[std::size_t(existing)].rename(alias);
+            d->items[std::size_t(existing)].setAlias(alias);
             d->save(this);
             emit dataChanged(index(existing), index(existing), {NameRole, AliasRole});
         }
@@ -243,7 +243,7 @@ bool FavoritesModel::move(int from, int to) {
 bool FavoritesModel::setAlias(const QString& path, const QString& alias) {
     const int idx = d->indexOfPath(path);
     if (idx < 0) return false;
-    d->items[std::size_t(idx)].rename(alias);
+    d->items[std::size_t(idx)].setAlias(alias);
     d->save(this);
     emit dataChanged(index(idx), index(idx), {NameRole, AliasRole});
     return true;
