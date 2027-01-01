@@ -432,7 +432,7 @@ void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record, Pa
 // The size of the photo in a TIFF-based RAW file, or an invalid size if the header doesn't give it. The first directory
 // often describes a small preview, so a directory marked as reduced doesn't count. In order: the crop a DNG asks for,
 // the size in the Exif directory, the largest full image.
-QSize rawPhotoSize(const QByteArray& header) {
+QSize rawSizeOf(const QByteArray& header) {
     TiffReader tiff;
     tiff.data = reinterpret_cast<const uchar*>(header.constData());
     tiff.size = header.size();
@@ -718,6 +718,8 @@ void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record, co
 
 } // namespace
 
+QSize detail::rawPhotoSize(const QByteArray& header) { return rawSizeOf(header); }
+
 void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record) {
     const uchar* raw = reinterpret_cast<const uchar*>(headerBytes.constData());
     const qint64 rawSize = headerBytes.size();
@@ -839,14 +841,15 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
     record.filePath = filePath;
 
     QFileInfo info(filePath);
-    if (!info.exists() || !info.isFile()) {
+    const detail::FileStamp stamp = detail::fileStamp(filePath);
+    if (!stamp.file) {
         record.valid = false;
         return record;
     }
 
     record.valid = true;
     record.fileName = info.fileName();
-    record.fileSize = info.size();
+    record.fileSize = stamp.size;
 
     // The format, the size and the orientation come from the decoder process. A RAW file's come from its header, below.
     const bool raw = isRawFile(filePath);
@@ -864,13 +867,13 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
     // A short-lived shared-delete handle, so that this never blocks deleting or renaming the image away (EN-11). An
     // unreadable file keeps its name and size; the tags stay empty.
     QFile source;
-    openSharedRead(source, filePath);
+    (void)openSharedRead(source, filePath);
     const QByteArray headerBytes = source.isOpen() ? source.read(maxReadBytes) : QByteArray();
     source.close();
 
     detail::parseMetadataHeader(headerBytes, record);
     if (raw) {
-        const QSize photo = rawPhotoSize(headerBytes);
+        const QSize photo = rawSizeOf(headerBytes);
         record.storedWidth = record.displayWidth = photo.width();
         record.storedHeight = record.displayHeight = photo.height();
         setRecordOrientation(record, record.orientationCode); // turns the display size

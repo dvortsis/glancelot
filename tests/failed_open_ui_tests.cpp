@@ -717,7 +717,8 @@ private slots:
         idle = false;
         QVERIFY(write(folder.bad, "not a picture any more"));
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), kWait);
-        QVERIFY2(since.isValid() && since.elapsed() >= 2900, qPrintable(QString("told after %1 ms").arg(since.isValid() ? since.elapsed() : -1)));
+        // 3 s in the app. Its timer is a coarse one, which Qt may end 5 % (150 ms) early, and `since` starts after the app's own handlers.
+        QVERIFY2(since.isValid() && since.elapsed() >= 2500, qPrintable(QString("told after %1 ms").arg(since.isValid() ? since.elapsed() : -1)));
         const QString message = text(h, "changedPhotoText");
         QVERIFY2(message.contains("changed on disk") && message.contains("wrong extension"), qPrintable(message));
         QVERIFY(barsHidden(h)); QVERIFY(shown(h, "changedPhotoNotice")); QVERIFY(shot(h, "photo-changed"));

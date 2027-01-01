@@ -137,7 +137,7 @@ Result merge(const QJsonObject& current,const QJsonObject& source,Selection sele
     }
     if(enabled(GlobalSection::Browsing)) {
         for(const auto* key:{"filmstrip","tree","treePinned"})add({QLatin1String(key)},boolean);
-        add({"sort","key"},[](const QJsonValue& v){return choice(v,{"name","modified","size","shuffle"});});
+        add({"sort","key"},[](const QJsonValue& v){return choice(v,{"name","modified","size","shuffle","captured","dimensions"});});
         add({"sort","descending"},boolean);add({"sort","seed"},[](const QJsonValue& v){return number(v,0,9007199254740991.0,true);});
     }
     if(enabled(GlobalSection::Appearance)) {

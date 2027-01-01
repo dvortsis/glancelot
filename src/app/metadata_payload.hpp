@@ -2,6 +2,7 @@
 #include "glancelot/metadata_model.hpp"
 #include "picture_facts.hpp"
 #include <QByteArray>
+#include <QSize>
 
 namespace glancelot::detail {
 
@@ -23,6 +24,8 @@ inline constexpr int kMaxXmpElementNamespaces = 128;
 inline constexpr int kMaxXmpNamespaces = 1024;
 inline constexpr int kMaxXmpNamespaceLookups = 1 << 22; // names, each times the declarations before it
 void parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record);
+// The stored size of the photo in a TIFF-based RAW file, from its leading bytes; invalid if they don't give it.
+QSize rawPhotoSize(const QByteArray& header);
 
 // All that the information panel shows about a file: what the decoder process said about it, and the metadata in up to
 // maxReadBytes of the file, which are read here. MetadataParser::parse is the same without the decoder's part, so the

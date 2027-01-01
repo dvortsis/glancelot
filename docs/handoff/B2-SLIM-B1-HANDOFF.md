@@ -192,7 +192,6 @@ One place in the engine changed at a time, rebuilt, `operation_journal_tests` ru
 | N29: any file can go back | `stillHeldSaysWhetherItCanGoBack` |
 | N30: `stillHeld` doesn't say that a part is lost | `stillHeldOnlyLooks` |
 | N31: nor that a folder is away | `stillHeldOnlyLooks` |
-
 | R1: the file at the name isn't compared | `heldFileStaysUnlessOurContentHasTheName`, both rows |
 | R2: a damaged line may name anything | `damagedNameIsNoKeptFile`, both rows |
 | R3: `discard` goes on after a stop request in the second look | `acceptUnreadableLooksOnceMore` |

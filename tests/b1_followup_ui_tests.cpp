@@ -422,11 +422,11 @@ private slots:
     // Stop leaves a partial copy that can't be removed: that is shown, so the window stays for it.
     void whatStoppingCouldNotCleanUpIsShownFirst() {
         QTemporaryDir source, target;
-        const QString a = touch(source, "a.jpg", QByteArray(300000, 'x')), copy = target.filePath("a.jpg");
+        const QString a = touch(source, "a.jpg", QByteArray(300000, 'x'));
         Gate gate;
-        Hook hook([&](FaultPoint point, const QString& path, qint64) {
+        Hook hook([&](FaultPoint point, const QString&, qint64) {
             if (point == FaultPoint::AfterChunk) gate.hold();
-            return point == FaultPoint::ReadState && path == copy && gate.entered;
+            return point == FaultPoint::RemovePartial;
         });
         Harness h;
         QVERIFY(h.window && activate(h));
@@ -436,7 +436,10 @@ private slots:
         click(h, "closeStop");
         gate.open = true;
         QTRY_VERIFY_WITH_TIMEOUT(open(h, "transferResults") && !open(h, "closeWhileWorking"), kWait);
-        QVERIFY(h.window->isVisible() && QFile::exists(copy));
+        QVERIFY(h.window->isVisible());
+        // What is left has a temporary name, never the photo's.
+        QVERIFY(!QFile::exists(target.filePath("a.jpg")));
+        QCOMPARE(QDir(target.path()).entryList({".~gl*.tmp"}, QDir::Files | QDir::Hidden | QDir::System).size(), 1);
         h.window->close(); // seen: now it closes
         QVERIFY(!h.window->isVisible());
     }

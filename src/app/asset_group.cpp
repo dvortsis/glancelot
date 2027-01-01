@@ -1,4 +1,7 @@
+#include "../core/revalidation.hpp"
 #include "asset_group_internal.hpp"
+#include "../core/read_target.hpp"
+#include "../core/system_path.hpp"
 #include "copy_safety.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "glancelot/raw_preview.hpp"
@@ -21,20 +24,20 @@ namespace {
 struct RealLookup final : LookupBackend {
     bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
         std::error_code error;
-        fs::directory_iterator it(directory, fs::directory_options::skip_permission_denied, error);
+        fs::directory_iterator it(glancelot::detail::systemPath(directory), fs::directory_options::skip_permission_denied, error);
         if (error) return false;
         for (const fs::directory_iterator end; it != end; it.increment(error)) {
             if (error) return false;
             std::error_code statusError;
             // No-follow: a link is never a member, whatever it points at.
             const auto status = it->symlink_status(statusError);
-            if (!visit({it->path(), !statusError && fs::is_regular_file(status)})) return true;
+            if (!visit({directory / it->path().filename(), !statusError && fs::is_regular_file(status)})) return true;
         }
         return !error;
     }
     std::optional<MutationTarget> snapshot(const fs::path& path) override {
         std::error_code error;
-        auto target = snapshotTarget(path, error);
+        auto target = glancelot::detail::readTarget(path, error);
         return error ? std::nullopt : target;
     }
     bool caseSensitive(const fs::path& directory, const fs::path& sample) override {
@@ -98,12 +101,10 @@ AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar) {
 }
 SnapshotState compareToSnapshot(const MutationTarget& snapshot) {
     std::error_code error;
-    const auto now = snapshotTarget(snapshot.path, error);
+    const auto now = glancelot::detail::readTarget(snapshot.path, error);
     if (error) return SnapshotState::Unknown; // can't confirm it is the same item, so it isn't touched
     if (!now) return copy_safety::presenceOf(displayPath(snapshot.path)) == copy_safety::Presence::Gone ? SnapshotState::Missing : SnapshotState::Unknown;
-    const bool same = now->identity == snapshot.identity && now->kind == snapshot.kind && now->link == snapshot.link
-        && (snapshot.kind != TargetKind::File || (now->bytes == snapshot.bytes && now->modified == snapshot.modified));
-    return same ? SnapshotState::Same : SnapshotState::Changed;
+    return glancelot::detail::stillTheSame(snapshot, *now) ? SnapshotState::Same : SnapshotState::Changed;
 }
 }
 

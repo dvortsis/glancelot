@@ -1,4 +1,5 @@
 #include "glancelot/platform_integration.hpp"
+#include "name_guard.hpp"
 #include "system_programs.hpp"
 #include "terminal_launch.hpp"
 #include <QFileInfo>
@@ -13,7 +14,7 @@
 namespace glancelot {
 
 bool PlatformIntegration::revealInFileManager(const QString& path) {
-    if (path.isEmpty()) return false;
+    if (path.isEmpty() || name_guard::ambiguous({path})) return false; // Explorer would show the neighbour
     const QFileInfo fi(path);
     if (!fi.exists()) return false;
 
@@ -50,7 +51,7 @@ bool PlatformIntegration::revealInFileManager(const QString& path) {
 }
 
 bool PlatformIntegration::openTerminal(const QString& directoryPath) {
-    if (directoryPath.isEmpty()) return false;
+    if (directoryPath.isEmpty() || name_guard::ambiguous({directoryPath})) return false;
     const QFileInfo fi(directoryPath);
     if (!fi.exists()) return false;
     const QString targetDir = fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath();

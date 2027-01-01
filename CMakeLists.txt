@@ -74,7 +74,7 @@ if(GLANCELOT_BUILD_VIEWER)
   set_source_files_properties(ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
   qt_add_qml_module(glancelot URI Glancelot VERSION 1.0 QML_FILES ui/Main.qml ui/Theme.qml ui/ThemePicker.qml ui/Filmstrip.qml ui/FolderTree.qml ui/PhotoGrid.qml
     ui/PaneArrangement.qml ui/SettingsDialog.qml ui/SettingRow.qml ui/UiButton.qml ui/UiComboBox.qml ui/UiDialog.qml ui/UiIcon.qml ui/UiScrollBar.qml ui/UiSwitch.qml ui/UiTextField.qml ui/DeleteFlow.qml ui/ShortcutCheatSheet.qml ui/MetadataHud.qml ui/AnimationBar.qml ui/RenameFlow.qml ui/TransferHud.qml ui/CommandMenuItem.qml ui/ShortcutRecorder.qml
-    ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml) # B1
+    ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml ui/RatingBadge.qml) # B1, RATING-BADGE
   # Interface typefaces (SIL OFL 1.1, assets/fonts/geist/OFL.txt), registered at startup.
   set(ui_fonts assets/fonts/geist/Geist-Light.ttf assets/fonts/geist/Geist-Regular.ttf assets/fonts/geist/Geist-Medium.ttf assets/fonts/geist/Geist-SemiBold.ttf assets/fonts/geist/GeistMono-Regular.ttf)
   qt_add_resources(glancelot ui_fonts PREFIX "/" BASE assets FILES ${ui_fonts})
@@ -358,6 +358,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
   include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/ReaderLimitsTests.cmake) # READER-LIMITS
+  include(cmake/LongPathsTests.cmake) # LONG-PATHS
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/DiagnosticsFolderTests.cmake) # DIAG-OPEN-FOLDER
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
@@ -370,12 +371,17 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
   include(cmake/DockerStartTests.cmake) # DOCKER-START
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
+  include(cmake/MetaRolesTests.cmake) # A2; also adds src/app/metadata_keys.cpp to glancelot_platform
+  include(cmake/StepWithoutListingTests.cmake) # STEP-WITHOUT-LISTING
   include(cmake/FormatGapsTests.cmake) # FORMAT-GAPS
   include(cmake/OpenFilterTests.cmake) # OPEN-FILTER-STRINGS
   include(cmake/CommandListTests.cmake) # COMMAND-LIST-ENTER
   include(cmake/ShortcutsHelpUiTests.cmake) # CHEATSHEET-LABELS
   include(cmake/GifClearPixelsTests.cmake) # GIF-CLEAR-PIXELS
   include(cmake/AnimationStreamTests.cmake) # ANIMATION-STREAM
+  include(cmake/RatingBadgeTests.cmake) # RATING-BADGE
+  include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
+  include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

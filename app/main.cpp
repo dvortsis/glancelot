@@ -13,6 +13,7 @@
 #include "glancelot/folder_history.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "file_grid_wiring.hpp"
+#include "metadata_keys.hpp"
 #include "file_operation_wiring.hpp"
 #include "viewer_context.hpp"
 #include "glancelot/file_operation_service.hpp"
@@ -220,6 +221,7 @@ int main(int argc,char** argv) {
     // reclaimed by the next claim (pid plus process start time).
     std::unique_ptr<WindowSlot> windowSlot;
     if(!intent.noResume)windowSlot=std::make_unique<WindowSlot>(settingsNamespace,0,safeEnvironment.context.lifetime);
+    glancelot::installSortKeyReader(); // before the controller, which owns the first worker
     // Keep ownership until after the controller destructor has finished its final save.
     ViewerController viewer;
     viewer.setSafeMode(intent.safeMode);

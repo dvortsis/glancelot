@@ -2,13 +2,13 @@
 // ANIMATION-STREAM: has the pictures of an animation, or the pages of a document, read by a decoder process and keeps those
 // around the one that is shown, up to a limit in bytes and in number. Qt's GIF and WebP readers only go forward, so an earlier picture
 // that isn't kept any more means reading from the start again.
+#include "name_guard.hpp"
 #include "transfer_segment.hpp"
 #include "../worker/decode_protocol.hpp"
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QFile>
-#include <QFileInfo>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -138,7 +138,7 @@ struct AnimationRead {
 // milliseconds at most. Nothing that the process says is taken on trust.
 class AnimationDecoder {
 public:
-    AnimationDecoder(const QString& path, const std::atomic<bool>& stop) : m_program(program()), m_path(QFileInfo(path).absoluteFilePath()), m_stop(stop) {}
+    AnimationDecoder(const QString& path, const std::atomic<bool>& stop) : m_program(program()), m_path(name_guard::absolutePath(path)), m_stop(stop) {}
     ~AnimationDecoder() { end(); }
     AnimationDecoder(const AnimationDecoder&) = delete;
     AnimationDecoder& operator=(const AnimationDecoder&) = delete;

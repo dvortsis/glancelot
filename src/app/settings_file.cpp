@@ -1,5 +1,6 @@
 #include "glancelot/settings_file.hpp"
 #include "file_lock.hpp"
+#include "name_guard.hpp"
 #include "settings_transaction.hpp"
 #include "settings_raw.hpp"
 #include "settings_retry.hpp"
@@ -358,6 +359,7 @@ bool exportSettings(const QString& targetFilePath, QString* error) {
         if (error) *error = QStringLiteral("Target file path cannot be empty.");
         return false;
     }
+    if (name_guard::ambiguous({targetFilePath})) { if (error) *error = name_guard::text(); return false; }
     QJsonObject root;
     const auto status = readSettings(root);
     if (!status.ok()) {
@@ -408,6 +410,7 @@ void resetMonitorPreferences(QJsonObject& root,bool all) {
 }
 }
 bool importSettings(const QString& sourceFilePath, QString* error) {
+    if (name_guard::ambiguous({sourceFilePath})) { if (error) *error = name_guard::text(); return false; }
     QFile file(sourceFilePath);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error) *error = QStringLiteral("Could not open settings file for import.");

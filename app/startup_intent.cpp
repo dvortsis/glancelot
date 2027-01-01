@@ -1,4 +1,5 @@
 #include "startup_intent.hpp"
+#include "../src/app/name_guard.hpp"
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -82,7 +83,7 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
         if(!parser.positionalArguments().isEmpty())return fail("Settings maintenance does not accept an image.");
         for(const auto& name:viewerOptions+qtValues+qtFlags)if(parser.isSet(name))return fail("Settings maintenance cannot use --"+name+".");
         const auto operand=parser.value(verb);if(!path(operand))return fail("Invalid or ambiguous package directory.");
-        result.packageDirectory=QDir::cleanPath(QFileInfo(operand).absoluteFilePath());
+        result.packageDirectory=QDir::cleanPath(name_guard::absolutePath(operand));
         result.mode=verb=="settings-backup"?Mode::Backup:verb=="settings-diff"?Mode::Diff:Mode::Restore;
         if(result.mode==Mode::Backup) {
             for(const auto& name:selectionOptions)if(parser.isSet(name))return fail("Backup does not accept selection or preview options.");
@@ -124,7 +125,7 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
         bool ok=false;const auto duration=parser.value("quit-after").toInt(&ok);
         if(!ok||duration<100||duration>3600000)return fail("Invalid quit-after duration.");
     }
-    for(const auto* option:{"screenshot","perf-report","report"})if(parser.isSet(option)&&!path(parser.value(option)))return fail("Invalid output path.");
+    for(const auto* option:{"screenshot","perf-report","report"})if(parser.isSet(option)&&(!path(parser.value(option))||name_guard::ambiguous({parser.value(option)})))return fail("Invalid output path.");
     if(parser.isSet("theme-mode")&&!QStringList{"system","dark","light"}.contains(parser.value("theme-mode")))return fail("Invalid theme mode.");
     if(parser.isSet("window-size")) {
         const auto parts=parser.value("window-size").split('x');

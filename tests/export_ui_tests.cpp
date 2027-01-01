@@ -605,18 +605,12 @@ private slots:
         const QString destination = out.filePath("list.csv");
         writeText(destination, "earlier export");
         QVERIFY(setDestination(d.h, destination));
-        (void)d.h.window->grabWindow();
-        const QPoint exportAt = sceneCenter(item(d.h, "exportStart"));
         click(d.h, "exportStart");
         QTRY_COMPARE_WITH_TIMEOUT(phaseOf(d.h), QString("replace"), 10000);
         QCOMPARE(readAll(destination), QByteArray("earlier export"));
-        // A double-click on Export lands on the safe answer, never on Replace.
+        // The safe answer comes first. That the press that started the export can't answer is in dialog_frame_ui_tests.cpp.
         (void)d.h.window->grabWindow();
-        QQuickItem* keep = item(d.h, "exportKeep");
-        QQuickItem* replace = item(d.h, "exportReplace");
-        const auto spanOf = [](QQuickItem* i) { return i->mapRectToScene(QRectF(0, 0, i->width(), i->height())); };
-        QVERIFY(spanOf(keep).left() <= exportAt.x() && exportAt.x() <= spanOf(keep).right());
-        QVERIFY(exportAt.x() < spanOf(replace).left() || exportAt.x() > spanOf(replace).right());
+        QVERIFY(sceneCenter(item(d.h, "exportKeep")).x() < sceneCenter(item(d.h, "exportReplace")).x());
         QCOMPARE(textOf(d.h, "exportReplaceQuestion"), QString("“list.csv” already exists. Replace it with this export?"));
         QVERIFY(visibleItem(d.h, "exportReplaceQuestion"));
         // The safe answer holds the focus, and Escape takes it.
@@ -903,6 +897,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), 10000);
         auto box = [](QQuickItem* i) { return i->mapRectToScene(QRectF(0, 0, i->width(), i->height())); };
         const auto check = [&] {
+            (void)d.h.window->grabWindow(); // lays the buttons out, as the first frame does
             const QRectF frame(dialog->property("x").toReal(), dialog->property("y").toReal(), dialog->property("width").toReal(), dialog->property("height").toReal());
             QVERIFY2(frame.left() >= 0 && frame.right() <= width, qPrintable(QString("dialog %1..%2 of %3").arg(frame.left()).arg(frame.right()).arg(width)));
             QVERIFY2(frame.top() >= 0 && frame.bottom() <= height, qPrintable(QString("dialog %1..%2 of %3").arg(frame.top()).arg(frame.bottom()).arg(height)));

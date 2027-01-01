@@ -14,6 +14,7 @@ Rectangle {
     // The HUD must stay open while the pointer is over the panel or the keyboard cursor is inside it.
     property int focusedControls: 0
     property bool favoritesExpanded: true
+    readonly property bool modal: aliasDialog.visible
     readonly property bool keepOpen: hover.hovered || list.activeFocus || (typeof favoritesList !== "undefined" && favoritesList.activeFocus) || focusedControls > 0 || address.activeFocus || resizer.pressed
     readonly property int indent: 12
     // Drag the trailing edge to resize (this session); the host bounds it so the photo keeps most of the window.
@@ -884,8 +885,9 @@ Rectangle {
         property int row: -1
         property string alias: ""
         padding: Theme.gapXs
-        onOpened: panel.focusedControls += 1
-        onClosed: { panel.focusedControls -= 1; if (panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason) }
+        property bool handedOff: false // the alias dialog owns the focus after that choice
+        onOpened: { handedOff = false; panel.focusedControls += 1 }
+        onClosed: { panel.focusedControls -= 1; if (!handedOff && panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason); handedOff = false }
         background: Rectangle {
             implicitWidth: 200
             radius: Theme.radiusControl
@@ -934,7 +936,9 @@ Rectangle {
             text: favMenu.alias.length > 0 ? "Edit alias…" : "Set alias…"
             implicitHeight: Theme.controlHeight
             leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
+            objectName: "favoriteSetAlias"
             onTriggered: {
+                favMenu.handedOff = true
                 aliasDialog.targetPath = favMenu.path
                 aliasField.text = favMenu.alias
                 aliasDialog.open()
@@ -981,24 +985,24 @@ Rectangle {
         objectName: "favoriteAliasDialog"
         title: "Favorite Alias"
         property string targetPath: ""
-        x: Math.round((panel.width - width) / 2)
-        y: Math.round((panel.height - height) / 2)
-        width: Math.min(360, panel.width - 2 * Theme.gapLg)
-        onOpened: {
-            panel.focusedControls += 1
-            aliasField.forceActiveFocus(Qt.TabFocusReason)
-            aliasField.selectAll()
+        parent: panel.Overlay.overlay // the window the tree is in: a detached tree has its own
+        preferredWidth: 360
+        initialFocus: aliasField
+        message: "Set a custom display name for this folder:"
+        function save() {
+            if (typeof favoritesModel !== "undefined") favoritesModel.setAlias(targetPath, aliasField.text.trim())
+            close()
         }
+        onOpened: panel.focusedControls += 1
+        onInitialFocusGiven: aliasField.selectAll()
         onClosed: {
             panel.focusedControls -= 1
             if (panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason)
         }
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.gapMd
+        contentItem: UiDialog.Body {
             Label {
                 textFormat: Text.PlainText
-                text: "Set a custom display name for this folder:"
+                text: aliasDialog.message
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
                 wrapMode: Text.Wrap
@@ -1008,37 +1012,18 @@ Rectangle {
                 id: aliasField
                 objectName: "favoriteAliasField"
                 placeholderText: "e.g. Vacation 2026"
+                Accessible.name: "Display name"
                 Layout.fillWidth: true
-                onAccepted: {
-                    if (typeof favoritesModel !== "undefined") {
-                        favoritesModel.setAlias(aliasDialog.targetPath, text.trim())
-                    }
-                    aliasDialog.close()
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.gapSm
-                spacing: Theme.gapSm
-                Item { Layout.fillWidth: true }
-                UiButton {
-                    text: "Cancel"
-                    onClicked: aliasDialog.close()
-                }
-                UiButton {
-                    text: "Save"
-                    variant: "primary"
-                    onClicked: {
-                        if (typeof favoritesModel !== "undefined") {
-                            favoritesModel.setAlias(aliasDialog.targetPath, aliasField.text.trim())
-                        }
-                        aliasDialog.close()
-                    }
-                }
+                Keys.onReturnPressed: event => { event.accepted = event.isAutoRepeat } // the Enter that chose the menu item saves nothing
+                Keys.onEnterPressed: event => { event.accepted = event.isAutoRepeat }
+                onAccepted: aliasDialog.save()
             }
         }
+        actions: [
+            UiButton { objectName: "favoriteAliasCancel"; variant: "outline"; text: "Cancel"; onClicked: aliasDialog.close() },
+            UiButton { objectName: "favoriteAliasSave"; variant: "primary"; text: "Save"; onClicked: aliasDialog.save() }
+        ]
     }
-
     Connections {
         target: viewer
         function onViewCommand(command) {

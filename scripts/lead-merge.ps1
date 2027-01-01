@@ -20,8 +20,9 @@ $ErrorActionPreference = 'Stop'
 
 function Test-DocsOnly([string]$Path, [string]$Status = 'modified') {
     # Same rule as is_docs_only in scripts/ci/pr_guard.py. Dockerfile and scripts/build.ps1 copy the two root files.
+    # The skills are instructions for agents, copied from dvortsis/skills; no build reads them.
     if ($Path -in 'README.md', 'THIRD_PARTY_NOTICES.md') { return $Status -ne 'removed' }
-    $Path -like 'docs/*' -or $Path -like '*.md'
+    $Path -like 'docs/*' -or $Path -like '.claude/skills/*' -or $Path -like '.agents/skills/*' -or $Path -like '*.md'
 }
 function Test-Bookkeeping([string]$Path) { $Path -eq 'docs/WORK-QUEUE.yaml' -or $Path -like 'docs/verification/*' -or $Path -like 'docs/handoff/*' -or $Path -like 'docs/decisions/*' }
 function Test-CiTooling([string]$Path) { $Path -like '.github/*' -or $Path -like 'scripts/ci/*' -or $Path -like 'scripts/lead-*' }
@@ -77,6 +78,13 @@ if ($needsGate) {
     }
     git fetch --quiet origin main $sha
     if ($LASTEXITCODE) { throw 'Could not fetch main and the head.' }
+    # The two halves of a gate can be two runs, so a run URL alone doesn't show that both passed.
+    $gateText = "$((@($statuses.statuses) | Where-Object { $_.context -eq 'local-gate' -and $_.state -eq 'success' }).description)"
+    if ($gateText -notmatch '\bWindows passed\b') { $problems.Add("local-gate on $sha doesn't say that Windows passed.") }
+    $scope = @(python (Join-Path $PSScriptRoot 'ci/gate_scope.py') --base origin/main --head $sha)
+    if (($LASTEXITCODE -ne 0 -or -not $scope.Count -or $scope[0] -ne 'docker=false') -and -not $dockerPassed) {
+        $problems.Add("gate_scope.py asks for Docker on $sha, and local-gate doesn't say that Docker passed.")
+    }
     $diff = @(git -c core.quotepath=off diff --name-status --no-renames "$sha...origin/main")
     if ($LASTEXITCODE) { throw 'Could not compare the head with main.' }
     $drift = @($diff | Where-Object {
