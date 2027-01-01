@@ -26,6 +26,7 @@ public:
         int togetherMs = 700;       // files that follow each other faster than this belong to one opening...
         int mostTogetherMs = 15000; // ...for at most this long; a slow machine needs some seconds to start a hundred processes
         int messageMs = 1000;      // for a sender that has connected; its message is ready then
+        int lockMs = 2000;         // nobody waits for a window while holding the lock, but a hundred processes can stand in line for it
 #ifdef GLANCELOT_INSTANCE_TESTING
         std::function<void(int)> waits; // before each wait for an answer, with its time
 #endif

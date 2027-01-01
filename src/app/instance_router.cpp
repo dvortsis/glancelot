@@ -18,7 +18,6 @@ using namespace instance;
 namespace {
 constexpr char kStarting = 's', kRunning = 'r', kTaken = 't', kDeclined = 'n';
 constexpr int kByteMs = 50;     // one byte for a line that is otherwise empty
-constexpr int kLockMs = 2000;   // nobody waits for a window while holding the lock, but a hundred processes can stand in line for it
 constexpr qsizetype kLongestPath = 32768; // as on the command line (app/startup_intent.cpp)
 
 // As name_guard::absolutePath() makes them. On Windows Qt also calls "C:a.png" and "/a.png" absolute, which depend on the process.
@@ -144,7 +143,7 @@ bool InstanceRouter::handOver(const QStringList& paths, bool newWindow) {
             // Whether there is a window is asked and answered under the lock, so that of two first starts only one finds none. No wait
             // for an answer happens in here.
             FileLock lock(d->folder + "/lock");
-            if (!lock.acquire(kLockMs)) break;
+            if (!lock.acquire(d->options.lockMs)) break;
             for (const Entry& entry : entries(d->folder)) {
                 if (asked.contains(entry.name)) continue;
                 bool dead = false;

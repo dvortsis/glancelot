@@ -55,7 +55,7 @@ int window(const QStringList& arguments) {
     say("ready");
     if (!hear()) return 1;
     InstanceRouter::Options options{.settingsDirectory = arguments[0], .answerMs = kLongStart, .startMs = kLongStart,
-                                                 .togetherMs = arguments[2].toInt(), .mostTogetherMs = arguments[2].toInt(), .messageMs = kLongStart};
+                                                 .togetherMs = arguments[2].toInt(), .mostTogetherMs = arguments[2].toInt(), .messageMs = kLongStart, .lockMs = kLongStart};
     if (arguments[1] == "app") options = InstanceRouter::Options{.settingsDirectory = arguments[0]};
     InstanceRouter router(options);
     const QStringList files = arguments.mid(3);
@@ -99,7 +99,7 @@ struct Place { // the settings folder, and on Linux the runtime folder
         return file;
     }
     InstanceRouter::Options options(QList<int>* waits = nullptr) const {
-        InstanceRouter::Options options{.settingsDirectory = settings(), .startMs = kLongStart, .togetherMs = -1, .mostTogetherMs = -1, .messageMs = kLongStart};
+        InstanceRouter::Options options{.settingsDirectory = settings(), .startMs = kLongStart, .togetherMs = -1, .mostTogetherMs = -1, .messageMs = kLongStart, .lockMs = kLongStart};
         if (waits) options.waits = [waits](int ms) { waits->append(ms); };
         return options;
     }
