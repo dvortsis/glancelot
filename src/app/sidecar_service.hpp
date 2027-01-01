@@ -20,7 +20,9 @@ enum class Code : std::uint8_t {
     Written,
     Unchanged,       // the sidecar says so already
     WrittenOverEdit, // written, but another program saved the sidecar in the same moment. `detail` is the file that has its version
-    Unconfirmed,     // the new content is in place, but the drive reported an error when it was told to save it
+    Unconfirmed,     // written, but the drive didn't confirm it: it reported an error for this folder, now or earlier in this run of the
+                     // app, or it couldn't be asked. The earlier sidecar is kept beside it until a write is confirmed. WriteResult::note
+                     // is what to show; nothing needs to be shown for the photo
     Changed,         // a save conflict: another program changed, made or removed the sidecar since it was read, or it is empty and may
                      // be in the middle of a save (`help` is set then). Nothing was written
     Missing,         // the photo isn't there
@@ -37,7 +39,7 @@ enum class Code : std::uint8_t {
                        // program saved it in the same moment. `detail` is that file
 };
 constexpr bool landed(Code code) {
-    return code == Code::Written || code == Code::Unchanged || code == Code::WrittenOverEdit || code == Code::WrittenNotChecked;
+    return code == Code::Written || code == Code::Unchanged || code == Code::WrittenOverEdit || code == Code::WrittenNotChecked || code == Code::Unconfirmed;
 }
 
 struct PhotoResult {
@@ -54,6 +56,8 @@ struct WriteResult {
     quint64 id{};
     int written{}, unchanged{}, failed{};   // photos
     QString why{};               // for Unrecorded: the reason that mutation_journal::unrecordedText explains
+    QString note{};              // for the user, translated: these marks are saved, but the drive reported an error. Once for each folder as
+                                 // long as the app runs, and one folder in each result
     std::vector<PhotoResult> photos{};      // in the order they were passed
 };
 struct PhotoMarks {

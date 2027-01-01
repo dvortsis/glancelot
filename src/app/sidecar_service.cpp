@@ -92,6 +92,26 @@ using Clock = std::chrono::steady_clock;
 QString xmpName(const QString& photo) { return photo + QStringLiteral(".xmp"); }
 QString stemName(const QString& photo) { return assets::detail::splitAssetName(photo, assets::SidecarStyle::None).stem + QStringLiteral(".xmp"); }
 
+// What the writes remember about drives that didn't confirm one, for as long as the service lives. Only the writing thread uses it.
+struct Kept {
+    using Copy = mutation_journal::KeptCopy;
+    QHash<QString, std::vector<Copy>> copies{};     // by sidecar: what is kept of it. Mostly one, the last state that the drive confirmed
+    QHash<QString, QByteArray> own{};               // by sidecar: the checksum of what this service wrote there last, if it isn't confirmed
+    QSet<QString> told{};                           // folders that the user has read about
+    QSet<quint64> seen{};                           // operations of the journal that were searched for copies
+    bool searched{};
+
+    // The sidecar's exact path decides. Another spelling costs one more copy; a wrong match would cost the only one.
+    bool hasCopy(const QString& sidecar) const {
+        const auto known = copies.constFind(sidecar);
+        return known != copies.constEnd() && std::any_of(known->begin(), known->end(), [](const Copy& copy) { return copy_safety::presenceOf(copy.path) != copy_safety::Presence::Gone; });
+    }
+    void search(const mutation_journal::Record& record) {
+        searched = true;
+        for (Copy& copy : record.keptCopies(seen)) copies[copy.sidecar].push_back(std::move(copy));
+    }
+};
+
 // ---- the worker process ----------------------------------------------------------------------------------------------
 // Belongs to one thread, which has no event loop: every step waits for the process itself.
 class Worker {
@@ -512,7 +532,7 @@ void readAndAnswer(Session& session, const QStringList& photos, const std::funct
 // in batches; the order within a batch is the contract's (OPERATION-JOURNAL.md, protocol).
 class WriteRun {
 public:
-    WriteRun(Session& session, quint64 id, const QStringList& photos, const xmp::Edit& edit) : session_(session), edit_(edit) {
+    WriteRun(Session& session, Kept& kept, quint64 id, const QStringList& photos, const xmp::Edit& edit) : session_(session), kept_(kept), edit_(edit) {
         result_.id = id;
         result_.photos.reserve(std::size_t(photos.size()));
         for (const QString& photo : photos) result_.photos.push_back({photo});
@@ -561,6 +581,8 @@ public:
         // Without all outcomes the record stays open, and the next start finds out from the disk what happened.
         if (record_ && !lost_)
             record_->finish(refused_ ? journal::State::Failed : session_.stop().stop_requested() ? journal::State::Cancelled : journal::State::Completed);
+        if (record_) kept_.seen.insert(record_->id().value);   // what it keeps is known already
+        if (record_ && !lost_ && !session_.stop().stop_requested()) release();
         for (std::size_t i = 0; i < result_.photos.size(); ++i) {
             PhotoResult& photo = result_.photos[i];
             PhotoMarks now;                         // what a read would say
@@ -635,7 +657,7 @@ private:
     }
     // What became of one sidecar, for every photo it describes: the first failure, or what is most worth saying.
     void settle(std::size_t target, Code code, const QString& detail = {}, const QString& help = {}) {
-        const auto weight = [](Code one) { return one == Code::WrittenOverEdit ? 3 : one == Code::WrittenNotChecked ? 2 : one == Code::Written ? 1 : 0; };
+        const auto weight = [](Code one) { return one == Code::WrittenOverEdit ? 4 : one == Code::WrittenNotChecked ? 3 : one == Code::Unconfirmed ? 2 : one == Code::Written ? 1 : 0; };
         for (const int index : targets_[target].photos) {
             PhotoResult& photo = result_.photos[std::size_t(index)];
             if (!sidecar::landed(photo.code) || (sidecar::landed(code) && weight(code) <= weight(photo.code))) continue;
@@ -830,20 +852,37 @@ private:
             return fail(taken ? Code::Changed : Code::Failed, taken ? journal::Outcome::Changed : journal::Outcome::Failed, why);
         }
         made = false;                               // it has the sidecar's name now
-        if (!why.isEmpty()) return fail(Code::Unconfirmed, journal::Outcome::Failed, why);
+        // For a new file only an error that is reported now gives a text.
+        const QString folder = QFileInfo(intent.target).absolutePath();
+        const bool failing = (!why.isEmpty() || !exists) && copy_safety::isInUnsavedFolder(folder);
+        const bool confirmed = why.isEmpty() && !failing;
+        if (failing && why.isEmpty()) why = QStringLiteral("the drive reported an error for this folder earlier");
         std::error_code error;
         // A file that is still held is another program's version only if it says something else. The original can be left there too, while
         // another program has it open; the journal remembers it.
-        const bool held = exists && copy_safety::presenceOf(intent.backupPath) != copy_safety::Presence::Gone;
-        Code code = Code::Written;
+        const auto isHeld = [&] { return exists && copy_safety::presenceOf(intent.backupPath) != copy_safety::Presence::Gone; };
+        bool held = isHeld();
+        Code code = confirmed ? Code::Written : Code::Unconfirmed;
         if (held) {
             const auto file = detail::readTarget(assets::detail::nativePath(intent.backupPath), error);
             const auto content = contentOf(intent.backupPath);
             if (content ? hashOf(*content) != item.readHash : file && qint64(file->bytes) != intent.source.bytes) code = Code::WrittenOverEdit;
             else if (!content) code = Code::WrittenNotChecked;
         }
+        if (!confirmed && held && code != Code::WrittenOverEdit) {
+            if (!isLastConfirmed(item)) { record_->removeHeld(intent, session_.stop()); held = isHeld(); }
+            if (!held) code = Code::Unconfirmed;
+            if (held) kept_.copies[intent.target].push_back({record_->id(), intent.index, intent.target, intent.backupPath});
+        }
+        if (confirmed) { kept_.own.remove(intent.target); confirmed_.push_back({intent.target, hashOf(item.bytes)}); }
+        else kept_.own.insert(intent.target, hashOf(item.bytes));
+        if (failing && result_.note.isEmpty() && !kept_.told.contains(folder)) {
+            kept_.told.insert(folder);
+            result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(QDir::toNativeSeparators(folder));
+        }
         targets_[item.target].said = item.said;
-        settle(item.target, code, held ? intent.backupPath : QString());
+        settle(item.target, code, code == Code::Unconfirmed ? why : held ? intent.backupPath : QString());
+        if (!confirmed) return journal::ItemOutcome{intent.index, journal::Outcome::Failed, {}, {}, {}, 0, why};
         const auto now = detail::readTarget(assets::detail::nativePath(intent.target), error);
         journal::ItemOutcome outcome;
         outcome.index = intent.index;
@@ -852,8 +891,26 @@ private:
         outcome.undo = std::uint32_t(exists ? journal::UndoCapability::RestorePreimage : journal::UndoCapability::TrashCopy);
         return outcome;
     }
+    // Whether what this write moved aside is a state that the drive has confirmed and that no earlier copy stands for.
+    bool isLastConfirmed(const Item& item) {
+        const QString& sidecar = item.intent.target;
+        if (kept_.own.value(sidecar) == item.readHash || kept_.hasCopy(sidecar)) return false;
+        if (!std::exchange(searched_, true)) kept_.search(*record_);    // another window may have kept one, or an earlier run of the app
+        return !kept_.hasCopy(sidecar);
+    }
+    // The copies of sidecars that are safely on the drive now. What can't go yet is tried again after the next write of the same sidecar.
+    void release() {
+        if (!confirmed_.empty() && !kept_.searched) kept_.search(*record_);
+        for (const auto& [sidecar, hash] : confirmed_) {
+            const auto known = kept_.copies.find(sidecar);
+            if (known == kept_.copies.end()) continue;
+            std::erase_if(*known, [&, sum = hash.toHex()](const mutation_journal::KeptCopy& copy) { return record_->release(copy, sum).code == journal::Code::Ok; });
+            if (known->empty()) kept_.copies.erase(known);
+        }
+    }
 
     Session& session_;
+    Kept& kept_;
     const xmp::Edit edit_;
     WriteResult result_;
     std::vector<std::vector<std::size_t>> own_;     // by photo: its targets, in its own order
@@ -870,6 +927,8 @@ private:
     quint32 next_{};
     bool refused_{};                                // the journal takes no more, so nothing more is written
     bool lost_{};                                   // an outcome is missing in the record
+    std::vector<std::pair<QString, QByteArray>> confirmed_; // sidecars that the drive has, with the checksum of their content
+    bool searched_{};                               // the journal was searched for copies in this write
 };
 
 // ---- the two threads -------------------------------------------------------------------------------------------------
@@ -909,6 +968,7 @@ struct Started {
 };
 void serve(Lane& lane) {
     Worker worker(lane.options.program);
+    Kept kept;                                      // for all writes
     std::deque<Started> waiting;                    // writes that wait for another program's save, oldest first
     const auto done = [&lane](std::size_t photos) {
         const std::lock_guard lock(lane.mutex);
@@ -962,7 +1022,7 @@ void serve(Lane& lane) {
         }
         auto session = std::make_unique<Session>(worker, lane.options, *lane.replaced, lane.stop.get_token());
         if (work.write) {
-            auto run = std::make_unique<WriteRun>(*session, work.id, work.photos, work.edit);
+            auto run = std::make_unique<WriteRun>(*session, kept, work.id, work.photos, work.edit);
             const bool whole = run->begin();
             Started one{std::size_t(work.photos.size()), std::move(session), std::move(run)};
             if (whole) finish(std::move(one));

@@ -3084,6 +3084,10 @@
         <source>Glancelot can&apos;t read this photo now, so it can&apos;t tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again.</source>
         <translation>[Glàñçélõt çàñ&apos;t réàd thîs phõtõ ñõw, sõ ît çàñ&apos;t téll whîçh stàrs tõ kéép. Çhéçk thàt îts drîvé îs çõññéçtéd àñd thàt thé fîlé îs õñ thîs çõmpûtér, théñ réjéçt thé phõtõ àgàîñ.]</translation>
     </message>
+    <message>
+        <source>Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.</source>
+        <translation>[Ýõûr çhàñgé îs sàvéd, bût thé drîvé répõrtéd àñ érrõr fõr thé fõldér “%1”. Çhéçk thé drîvé, õr màké à bàçkûp õf ýõûr phõtõs.]</translation>
+    </message>
 </context>
 <context>
     <name>Status</name>
