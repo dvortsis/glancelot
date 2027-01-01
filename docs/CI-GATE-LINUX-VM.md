@@ -48,6 +48,16 @@ Keep the suggested answers, except for these:
 
 At the end choose **Reboot Now**. If it asks you to remove the installation medium, press Enter.
 
+### Keep it away from the home network
+
+The gate runs code from a public repository, so the virtual machine needs the internet and nothing at home. Set this up on the server, outside the virtual machine, so that nothing inside can undo it:
+
+- Block what the virtual machine sends to the home network, the server included. Leave only name lookup (DNS) and address assignment (DHCP) at the router.
+- Turn IPv6 off for it, or block it in the same way.
+- Connections that you open to the virtual machine, such as SSH, still work. Reach a port that Docker opens in it through an SSH tunnel.
+
+Check it from inside the virtual machine, now and after each restart of the server: a request to the server or another device at home must time out, and `curl -I https://github.com` must answer.
+
 ## 4. Install Docker in the virtual machine
 
 Sign in and run:
