@@ -1,5 +1,6 @@
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
+#include "decoder_ahead.hpp"
 #include "fs_source_token.hpp"
 #include "../worker/decode_protocol.hpp"
 #include <QColorSpace>
@@ -60,8 +61,10 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
     cancel(process?ioChanged:std::function<void()>{});
     request=std::move(next);
     handlers=std::make_shared<const Handlers>(std::move(nextHandlers));
-    process=new QProcess(owner);
-    process->setStandardErrorFile(QProcess::nullDevice()); // bound memory even if a codec floods diagnostics
+    const bool scaled=request.edge>0&&!request.revisionOnly;
+    auto* ready=request.ahead&&scaled&&request.program.isEmpty()&&request.leadingArguments.isEmpty()?request.ahead->take(request.file,owner):nullptr;
+    process=ready?ready:new QProcess(owner);
+    if(!ready)process->setStandardErrorFile(QProcess::nullDevice()); // bound memory even if a codec floods diagnostics
     auto* candidate=process;
     if(request.admitBeforeStart) {
         auto admission=admitIoJob(request.priority,0,request.file);
@@ -95,6 +98,15 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
         else finish();
     });
     deadline.start();
+    if(ready) {
+        candidate->write(DecoderAhead::requestLine(workerArguments(request)));
+        QMetaObject::invokeMethod(owner,[this,candidate,mine=session] { // as from a process that starts now
+            if(mine!=session||!current(candidate))return;
+            const auto keep=handlers;
+            if(keep->started)keep->started(candidate);
+        },Qt::QueuedConnection);
+        return;
+    }
     candidate->start(request.program.isEmpty()?defaultProgram():request.program,workerArguments(request));
 }
 
@@ -185,7 +197,9 @@ void DecodeClient::readOutput(QProcess* candidate) {
 void DecodeClient::deliver(Result result) {
     if(!result.pixels.isNull())result.pixels.setColorSpace(QColorSpace::SRgb);
     const auto keep=handlers;
+    auto* ahead=request.ahead;
     keep->decoded(std::move(result));
+    if(ahead)ahead->prepare();
 }
 
 bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {

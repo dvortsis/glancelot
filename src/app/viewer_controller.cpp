@@ -17,6 +17,7 @@
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
+#include "decoder_ahead.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
@@ -152,6 +153,7 @@ struct ViewerController::Private {
     QJsonObject confirmedBindings;
     // INPUT-02: explicit modifier -> action entries. "none" lives in `wheel`; an unset "alt" follows it.
     QJsonObject wheelModifiers{{"ctrl","zoom"},{"shift","pan-horizontal"}};
+    glancelot::detail::DecoderAhead decoderAhead; // DECODER-AHEAD: before the client that takes from it
     // EN-12: the foreground decoder session; fenced against `generation`.
     glancelot::detail::DecodeClient decodeClient{q,[this]{return generation;},[this]{notifyIoStatsChanged();}};
     glancelot::detail::DecodeClient fullClient{q,[this]{return generation;},[this]{notifyIoStatsChanged();}}; // startEarlyFull()
@@ -2094,6 +2096,7 @@ struct ViewerController::Private {
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground,revisionOnly,true};
         request.tier=key.tier;request.edge=key.sizeBucket;
         const bool scaled=key.sizeBucket>0&&!revisionOnly;
+        if(scaled&&step==Step::First)request.ahead=&decoderAhead;
         glancelot::detail::DecodeClient::Handlers handlers;
         if(scaled)handlers.raiseToFull=[this,token](const glancelot::detail::DecodeClient::Probe& photo) {
             using glancelot::detail::DecodeLadder;
@@ -2642,6 +2645,7 @@ void ViewerController::setWindowClaim(const glancelot::WindowClaim& identity){
     }
     emit stateChanged();
 }
+void ViewerController::keepDecoderReady(const QString& lockFile){d->decoderAhead.enable(lockFile);}
 void ViewerController::setSafeMode(bool enabled){if(d->safeMode==enabled)return;d->safeMode=enabled;emit stateChanged();}
 void ViewerController::flushWindowPosition(){d->writePosition();}
 void ViewerController::restoreWindow(){

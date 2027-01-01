@@ -269,7 +269,7 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
   - a photo that was zoomed starts at the next pause, before the full detail of the photo on screen has come;
   - when the photo is released, its decode stops;
   - without memory or budget it stays scaled, zooming says so with the usual message, and it is tried again as in "Full detail refused for memory".
-- **Persistent worker: not taken up.** A worker never sees two files. A worker that is started ahead of time and serves one photo was measured, and brings the first step 33 to 90 ms sooner; it comes as a packet of its own, DECODER-AHEAD, with a security review.
+- **Persistent worker: not taken up.** A worker never sees two files. A worker that is started ahead of time and serves one photo was measured, and brings the first step 33 to 90 ms sooner; it comes as a packet of its own, DECODER-AHEAD, with a security review (Amendment 3, "Decoder ahead").
 
 ## Amendment 3 (December 25, 2026, D1B)
 
@@ -288,6 +288,15 @@ Granted by the lead for D1B. It adds to the protocol and to the limits; the rule
 - **`kFitMaxSourceBytes`.** A Fit of a JPEG may start from up to 1 GiB of source pixels (268 megapixels), or 512 MiB (134 megapixels) if the codec has to keep the whole file: a progressive one, or one with its colours in separate scans. Other formats stay at 256 MiB. Thumbnails have the same limits. The codec's own scaled picture stays within 256 MiB, so a Fit of a very large photo can be a little smaller than its bucket. No side is longer than 32,768 pixels.
 - **A photo that can't be decoded in full** keeps its Fit, with the status "Scaled preview: the photo is too large to be shown in full detail." No Full decode of it is started while it is on screen.
 - **Damaged or unknown.** Content that starts like a supported format but can't be read is reported as damaged. Only other content gets the list of supported formats.
+
+### Decoder ahead (DECODER-AHEAD, protocol version 6)
+
+argv `[--ahead]`. After a photo has been shown, the viewer starts one decoder for the next one. It loads the codecs and waits for one line, `{"arguments": [...]}`, with the arguments of a scaled decode and an absolute path. Then it goes on as if it had been started with them: probe, reply, decoded, end. It refuses every other request and ends. So no process sees two files, and there is no state to reset and no request id.
+
+- **Who uses it.** Only the first scaled decode of an opened photo. Everything else starts a decoder of its own: full detail, reading ahead, checks of a file's identity, a comparison, a pinned photo. If none waits, or the path can't be written as JSON, a decoder starts as usual.
+- **One in the whole app.** Each window is a process, so the one that has a decoder waiting holds `decoder-ahead.lock` in the settings folder. The system frees that lock when the process ends. Only the app that the user works with keeps one: it ends as soon as the window is no longer active, after five minutes without a new photo, and when memory is short.
+- **Memory and disk access.** It is counted as 32 MiB of worker memory in the resource ledger, as speculative, which is an estimate. It reads no photo while it waits, so it takes no place in the I/O scheduler. The photo that takes it books its place and its memory like any other.
+- **Failures.** One that ends on its own isn't missed: the next photo starts a decoder as usual, and after three in a row no more are started. If it dies with a photo, that photo is decoded in full by a new one, as after any failed first step. The limit of 15 seconds starts when the photo is given to it. Without the viewer its input ends, and so does it.
 
 ### Animation mode
 

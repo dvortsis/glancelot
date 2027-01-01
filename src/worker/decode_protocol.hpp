@@ -8,7 +8,11 @@ namespace glancelot::detail {
 // The version of the photo protocol (probe, reply, decoded, revision, error). Every message of the worker carries it as
 // "protocol", errors too, so a viewer paired with a worker of another version can say so. Workers up to December 2026 sent
 // none. Raise it with every change to the arguments, to a message or to the reply. The thumbnail server is separate.
-inline constexpr int kDecodeProtocolVersion = 5;
+inline constexpr int kDecodeProtocolVersion = 6;
+
+// A decoder that is started ahead of time gets this argument alone. It takes one line, {"arguments": [...]}, with the arguments of a
+// scaled decode, and goes on as if it had been started with them.
+inline constexpr char kAheadArgument[] = "--ahead";
 
 // The limits that both sides check for themselves: a picture, as RGBA pixels, and the text that one side has to keep.
 inline constexpr int kMaxPictureSide = 32768;

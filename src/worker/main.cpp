@@ -456,6 +456,23 @@ int animationServer(const QString& path) {
     }
     return 0;
 }
+
+// DECODER-AHEAD. It loads the codecs and waits for its one request. Before that it knows no file, and after it it ends like any
+// other decoder. Without a request it ends with the viewer, which closes its input.
+int decodeAhead() {
+    QImageReader::supportedImageFormats();
+    QByteArray line;
+    if (!readRequestLine(line)) return 0;
+    const auto values = QJsonDocument::fromJson(line).object().value("arguments").toArray();
+    QStringList arguments;
+    for (const auto& value : values) {
+        if (!value.isString()) return fail("Invalid request.");
+        arguments << value.toString();
+    }
+    const auto request = photoRequest(arguments);
+    if (!request || request->edge <= 0 || !QDir::isAbsolutePath(request->path)) return fail("Invalid request.");
+    return decodePhoto(*request);
+}
 }
 
 int main(int argc, char** argv) {
@@ -474,6 +491,7 @@ int main(int argc, char** argv) {
         if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
         return animationServer(app.arguments().at(2));
     }
+    if (app.arguments().size() == 2 && app.arguments().at(1) == QLatin1String(glancelot::detail::kAheadArgument)) return decodeAhead();
     const auto request = photoRequest(app.arguments().mid(1));
     if (!request) return fail("Expected one image path.");
     return decodePhoto(*request);
