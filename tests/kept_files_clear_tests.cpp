@@ -568,7 +568,7 @@ private slots:
         const QStringList marks = r.marks(rig.photos());
         QCOMPARE(marks.size(), changes * files);
         const quint64 id = r.service.moveAllToTrash(marks);
-        QVERIFY(time.elapsed() < 1000);                                     // the window goes on at once
+        QVERIFY(r.service.busy());                                          // the window goes on while the files are moved
         const QVariantMap result = r.answer(id, 120000);
         QCOMPARE(result["moved"].toInt(), changes * files);
         qInfo("check %lld ms, moving %d files %lld ms", static_cast<long long>(checked), changes * files, static_cast<long long>(time.elapsed()));
