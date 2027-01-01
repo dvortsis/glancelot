@@ -1,0 +1,57 @@
+# JOURNAL-SPEED review
+
+- Reviewed: `git diff b1369aab7f99841a7269e2438cfa1ee4116346f4 70ac2c938881ad96e96c83cdd53618f3de028411`, PR 148, stacked on `claude/c1b`.
+- Scope: `operation_journal.cpp`, `operation_journal_internal.hpp`, `operation_journal_reconcile.cpp`, `operation_journal_tests.cpp`, the eight planned fault runs and the measurement patch. By reading only; nothing was built or run.
+- Verdict: **CHANGES REQUIRED**, for one point.
+
+## Blocking
+
+**B1. An outcome that comes after the end is no longer recorded.** `Operation::setState()` now closes the log after a terminal state (`operation_journal.cpp:910`), and `Log::close()` marks it as broken (`operation_journal_internal.hpp:125`). `recordOutcomes()` (`operation_journal.cpp:873`) still accepts outcomes after the end, but `Log::append()` now answers `Unwritable` (`operation_journal_format.cpp:379`). This holds for every kind of operation, not only for sidecar writes.
+
+- The contract says under "Generation fencing": "Late outcomes from a cancelled worker are still recorded (that is the truth), but they cannot reopen a terminal state."
+- `recordsRoundTrip` checks it: after `setState(State::Failed)` it expects `Code::Ok` for a late outcome (`operation_journal_tests.cpp:521`). By reading, that line fails now, and with it every run of this program, the fault runs included.
+- No service does this today. All of them record their outcomes before the end, so nothing is lost in the app at this commit. The item would stay without a result, and the next start would judge it from the disk.
+- Possible fix: reopen the log for a late outcome, at its known size, while the operation's lock is still held, and read the entry again afterwards. That keeps the reason for closing it. Leaving the log open until the operation goes also works; on Windows the next measurement may then look at that record once more.
+- The comments that say a finished record doesn't change should mention this case. The decisions built on them stay right: `remove()` reads the record itself under the operation's lock, and `claim()` needs that lock and compares the size.
+
+## Not blocking
+
+**N1. An end between the two loops of `withRoom()` isn't counted.** The records are looked at in one loop (from line 339), and who still runs is asked in a second one (line 371). Take a write whose last line is more than 100 ms older than the listing and whose copy is being made while the folder is listed. If it seals, ends and gives its lock back between the two loops, the entry still says "running", the owner is gone, and size and time are as listed. So line 378 doesn't look at its copies, and its grant isn't counted either. It is missing from the number of writes that run and from the finished ones too. The total is then too small by what the listing missed of that operation's copies, and the history can be one over, until the next measurement. Before, the ending write waited up to 200 ms for `journal.lock` with its own lock held, so this was harder to reach. Looking at the copies also when the entry says "running" and the owner is gone closes it.
+
+**N2. More than 64 items.** For an operation with more items that has just ended, line 380 charges the whole grant, for about 100 ms, or 3 s where times are whole seconds. Near the size limit that can remove history that could have stayed.
+
+**N3. "Once for each write" holds only while there is room.** When the journal is full by size, `begin()` measures, removes and measures again, what is free is then too little for a grant, and sealing does the same. With two windows that write in turn, each one finds the other's new record and lists twice. Both are correct and no worse than before. The measurement covers a history that is full by number, not by size; the handoff should say so.
+
+**N4. Tests that name a line by its number.** `damagedRecordNamesTheHeldFile` writes into `lines[3]`. In the fault run that leaves the grant out of the record there is no such line, only the empty rest after the last line end, so the test writes outside it and may end the program before the rows that this run is about. Finding the seal from the intent's place avoids that.
+
+**N5. Nothing damages the grant any more.** Three tests used to damage the grant line and now damage the seal. That keeps the state they test (the intent can be read, what follows can't). But the grant now stands before the intent, so damage there hides all items from the scanner, and `keptCopies()` then can't name the sidecar of a copy. `damageNeverHidesAFile` puts the old order back before it damages anything. A row with the order that is written now, with the grant damaged and with the line end between grant and intent lost, would cover it. By reading, the held file is still found.
+
+**N6. Expected rows of the fault runs.** `aCopyThatIsFinishedDuringTheListingCounts` also needs the grant, so it is red too on the base and in the run without the grant. `twoWindowsKeepTheLimitOfTheHistory` is probably red too in the run that believes the index without comparing. These are gaps in the lists, not in the tests.
+
+**N7. Documents.** The handoff isn't on the branch yet. The contract's "Bounds" should say that sidecar writes that run count towards the history, and that `begin()` already records a grant. `roomFor()` in the tests says that it leaves nothing behind, but it leaves a finished record.
+
+## What was checked and holds
+
+- **Limits with a second window.** The total, the number and the grant are decided under `journal.lock`, from a listing made under it. Only reading changed records happens before, and the folder is listed again after that. A record that the index knows as running is looked at by its path. A grant is in the record before `journal.lock` is given back. Except for N1, what an operation uses at its end is no more than what was counted for it, so leaving out the measurement at the end doesn't let the journal grow unnoticed.
+- **Number of records.** Running sidecar writes have their place. Between the beginning of a write and the removal of the oldest there is one too many for each window, and after a crash or a failed removal until a later `begin()`.
+- **Pruning.** `remove()` still needs the operation's lock and decides from the record and from a fresh listing of its copies. A record in use, one with an unclear item, and one that holds a file stay.
+- **Crash and versions.** Header and grant are one append. A cut leaves no record, a header, or a header with a torn end, and all three are handled. The scanner didn't change and doesn't depend on the order, so older records are read, and older versions read the new ones.
+- **The one listing of `reconcile()`.** `claim()` uses the copies only to find one that no intent names. It believes the listing only when that came to its end, the record is finished and has the listed size. A record that vanished is skipped, and one that has grown is listed anew.
+- **Grant.** It is at most 1/64 of what is free and is counted with the total. A larger sidecar asks for more. It ends with the operation or its process.
+- **Errors.** When a write to the record fails, the new record is removed and nothing is pruned. When the folder can't be listed to its end, the records are found one by one; copies can be missed, as before. A lock that can't be had answers as before.
+- **Changed tests.** Ten tests were changed, and one comment. `aRecordThatBreaksTheRulesIsDamaged`, `otherVolumeAtTheSamePlaceIsNotJudged`, `stillHeldOnlyLooks`, `discardWaitsForAFolderThatItCannotFind` and `discardRemovesWhatNothingElseCan` look for the intent and check the same. `acceptUnreadableLooksOnceMore` and `folderThatCannotBeListedCountsAsAway` damage the seal instead of the grant, still a line in the middle. In `damagedRecordNamesTheHeldFile` it is now the last line, which is whole, so it still counts as damage; `damageInTheMiddleIsNeverActedOn` covers the middle. `damageNeverHidesAFile`: see N5. `everythingIsSyncedBeforeTheCallerGoesOn` expects one write less at the seal and checks that the grant is there. The rows of `cutRecordKeepsItsPreimages`, where only the comment changed, still cover every cut. None is weaker for what it checked.
+- **New tests and fault runs.** Each fault is aimed at the line that its rows are about, apart from N4 and N6. No fixed sleeps and no deadline under 10 s.
+- **Measurement.** It times one write from `begin()` to the end, with few and with many records, and the existing test times the check at the start. It uses one window at a time on Linux and says nothing about Windows or two windows at once.
+
+## With the newer C1B (looked at up to b4da09a2)
+
+- The merge has no conflict. The tests of both packets have to run on the joined head.
+- `releaseBackup()` there lists the folder once more by itself before `remove()` lists it again. It is correct, and one listing could serve both.
+- `keptCopies()` of a record in `mutation_journal.cpp` is gone, so a limit that names it is out of date.
+- The measurement patch was made for the older `sidecar_write_tests.cpp` and has to be made again. Before and after must be measured on the same C1B commit.
+
+## Unverified
+
+- That it compiles, on Linux and on Windows. No compile error was found by reading.
+- All test results, the eight fault runs, and the numbers before and after.
+- That sizes and times in a Windows listing equal those that the index has. `theListingAgreesWithTheIndex` shows it once it runs there.
