@@ -211,6 +211,26 @@ private slots:
             QCOMPARE(config.root(), together);
         }
     }
+    void layoutsOfOtherWindowsStay_data() {
+        QTest::addColumn<QJsonValue>("file");
+        QTest::addColumn<QJsonObject>("together");
+        const QJsonObject a = preset(100), b = preset(200), c = preset(300);
+        QTest::newRow("the same window and another one") << QJsonValue(QJsonObject{{"1", c}, {"3", a}}) << QJsonObject{{"1", c}, {"2", b}, {"3", a}};
+        QTest::newRow("none") << QJsonValue(QJsonObject{}) << QJsonObject{{"1", a}, {"2", b}};
+        QTest::newRow("unreadable") << QJsonValue(QJsonArray{1, 2}) << QJsonObject{{"1", a}, {"2", b}};
+    }
+    void layoutsOfOtherWindowsStay() {
+        QFETCH(QJsonValue, file);
+        QFETCH(QJsonObject, together);
+        QTemporaryDir files; QVERIFY(files.isValid());
+        const QString source = files.filePath("exported.json");
+        const Config config;
+        QVERIFY(write(config.file, QJsonObject{{"schema", 1}, {"layouts", QJsonObject{{"1", preset(100)}, {"2", preset(200)}}}}));
+        QVERIFY(write(source, QJsonObject{{"schema", 1}, {"layouts", file}}));
+        QString error;
+        QVERIFY2(importSettings(source, &error), qPrintable(error));
+        QCOMPARE(config.root().value("layouts"), QJsonValue(together));
+    }
     void anImportThatFailsChangesNothing_data() {
         QTest::addColumn<QJsonValue>("here");
         QTest::addColumn<QJsonValue>("file");

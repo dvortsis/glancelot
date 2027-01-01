@@ -464,6 +464,13 @@ bool settings_detail::importSettings(const QString& sourceFilePath, QString* err
         if (unreadable) return; // kept, as when a preset is saved
         for (auto it = imported.constBegin(); it != imported.constEnd(); ++it) {
             if (it.key() == QStringLiteral("schema")) continue;
+            if (it.key() == QLatin1String("layouts")) { // one for each window number: those that the file doesn't have stay
+                auto layouts = root.value("layouts").toObject();
+                const auto others = it.value().toObject();
+                for (auto layout = others.constBegin(); layout != others.constEnd(); ++layout) layouts[layout.key()] = layout.value();
+                root["layouts"] = layouts;
+                continue;
+            }
             root[it.key()] = it.key() == QLatin1String("layoutPresets") ? QJsonValue(layout_detail::mergePresets(root, presets.toObject())) : it.value();
         }
     });
