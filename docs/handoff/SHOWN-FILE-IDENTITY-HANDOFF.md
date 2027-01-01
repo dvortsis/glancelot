@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/shown-file-identity`, PR [dvortsis/glancelot#162](https://github.com/dvortsis/glancelot/pull/162) (draft), against `claude/file-safety-02`
 - **Exact base:** `7bf51f3e1c87f1949477334fb7d0fccbc740f58a`, the tip of `claude/file-safety-02`
-- **Code tip:** `4079db2ae9ea9003480ce83a82a57c5388ccf9e0`, after the first review (`docs/verification/SHOWN-FILE-IDENTITY-REVIEW.md` on `claude/review-shown`). Later commits change only this document unless they say otherwise
+- **Code tip:** `a407bd3ccdbd63e6f7e98f27666309aea13e6e5d`, after the first review (`docs/verification/SHOWN-FILE-IDENTITY-REVIEW.md` on `claude/review-shown`). Later commits change only this document unless they say otherwise
 - **State:** neither compiled nor tested yet. Two Linux runs are queued, and the Windows runs are planned. See "Tests"
 
 ## What a person sees
