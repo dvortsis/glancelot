@@ -36,7 +36,7 @@ A first picture that waits holds a place of 0 bytes now. Full detail that waits 
 
 A stays visible, scaled, and nothing wrong is said. The approved `bf57a400` does the same, and it needs a process that is slow to end. So it doesn't block.
 
-**Smallest fix:** take `waitingPlace` in `refineWhenAdmitted` too, and let it go in `resume` after the decode has started, and in `cancel()` through `stopWaiting()`. `fullDetailStartsNoDecoderUntilThereIsRoom` then has to expect one more job. This isn't the case that the handoff decides under F3: there the pinned photo tries again after pauses of up to a minute, here the wait ends with one large job.
+**Smallest fix:** take `waitingPlace` in `refineWhenAdmitted` too. `decode()` begins with `stopWaiting()`, which would drop it too early, so `resume` has to move it into a local variable first, as `endWaiting()` does. `resume` also lets it go when full detail is no longer wanted, and `cancel()` does so already. `fullDetailStartsNoDecoderUntilThereIsRoom` then has to expect one more job. This isn't the case that the handoff decides under F3: there the pinned photo tries again after pauses of up to a minute, here the wait ends with one large job.
 
 ### N2. The test that was corrected last has no run yet, and no fault of its own (low)
 
@@ -62,10 +62,19 @@ Missing from "What Windows has to show" in the handoff:
 - `decode_tier`: `aStepWaitsForTheDecoderBeforeIt`, `aPhotoWaitsForALargeJob` and `theLargestPhotoLeavesRoomForSmallJobs`.
 - The time of `decode_tier`. It took 265 seconds on Linux, with two rows that ran into their limits, after 146 in run 4. Its limit is 600. `failed_open_ui` took 193 of 700.
 
-### N5. Two notes on speed (no change needed)
+### N5. Very large PNG, TIFF and WebP: the first picture comes later while a large thumbnail runs (low)
 
-- Full detail starts 150 ms after the scaled picture. In that gap a large thumbnail can start, which is then stopped for it. So in a folder with many such thumbnails, full detail costs one more start of a decoder. N1's place doesn't cover the gap, unless it is taken when the scaled picture is shown.
-- A very large PNG, TIFF or WebP thumbnail books its pixels now. On a 4K screen the first picture of a photo can need more than what is left beside it. Then it waits until the thumbnail's process is stopped, and starts its decoder a second time. Before, both ran at once, without the memory being counted.
+`src/worker/main.cpp:145-158`, `src/app/viewer_controller.cpp:1682-1687`, `:1729`.
+
+These formats can't be scaled while they are read, so the first step is the whole photo, on any screen. A thumbnail of such a file over 33.5 megapixels books more than 128 MiB now. A photo of that size needs more than 128 MiB too, so the two never fit together. Each photo that is opened while such a thumbnail runs is refused first. Then the thumbnail is stopped, and the photo's decoder starts a second time. With `bf57a400` the thumbnail booked 256 KiB, and both ran side by side.
+
+- **Who notices:** a folder of such files, while its thumbnails are still being made. The price is the end of one process and the start of another, for each such step. A photo of 24 megapixels still fits beside a thumbnail of up to about 43 megapixels.
+- **Why it doesn't block:** the memory of both wasn't counted before, and large progressive JPEG files already work this way. In all other cases the first picture is as early as before.
+- I can't say how long it takes without a run. It is worth a look on Windows, where a process takes longer to start. If it shows, the decoder could be kept waiting for its room instead of being started again. That is a change of its own.
+
+### N6. Full detail can cost one more start of a decoder (no change needed)
+
+Full detail starts 150 ms after the scaled picture. In that gap a large thumbnail can start, which is then stopped for it. `bf57a400` did the same. N1's place only covers the gap if it is taken when the scaled picture is shown.
 
 ## Admission
 
@@ -73,7 +82,7 @@ Followed through each way in and out:
 
 | Case | Result |
 | --- | --- |
-| Booking | `min(bytes + held, 240 MiB)`. The client, the viewer's own check of room and the thumbnails all use `bookedBytes`. Two large ones never fit together |
+| Booking | `min(bytes + held, 240 MiB)`. The client, the viewer's own check of room and the thumbnails all use `bookedBytes`. Two that book 240 MiB never run together. Smaller ones can, if the sum fits |
 | Small jobs beside it | At most two background jobs, of 256 KiB at most. They always fit |
 | Success, refusal, cancel | The lease goes with the process, in `finished`, in `cancel` or in `retireIoProcess`. The share of the pixels replaces the first lease of 0 bytes, so nothing is booked twice |
 | The worker dies or hangs | The deadline stops it. Its share stays booked until the process has ended, and is then given back once |
@@ -85,6 +94,12 @@ Followed through each way in and out:
 | A large thumbnail that is held back | The pause, the end of a photo, the end of another large one and any lease that is given back each wake the queue |
 
 I looked for an order of events that leaves a first picture waiting beside free room, or that books twice, and found none. For full detail there is N1.
+
+## Speed
+
+- **The first picture** is as early as before, except in N5. A photo over 240 MiB is earlier: it no longer fails beside a small job.
+- **Neighbours that are read ahead** are stopped when a photo opens, and none starts while it waits.
+- **Small thumbnails** go before large ones, and run beside one on an SSD. On a hard disk or a network drive there is one place, so a large one that has started holds them up until it is done, as before.
 
 ## A late answer or wake-up
 
@@ -98,7 +113,7 @@ I looked for an order of events that leaves a first picture waiting beside free 
 - `held` of a thumbnail has to be 1 byte to 1.25 GiB, and may be said once. Anything else ends the worker and fails that job. The sum with the pixels can't overflow.
 - Width, height and number of bytes are checked against the size that was asked for, before the pixels are taken.
 - For photos nothing changed: sides, bytes, tier and `held` are checked before anything is booked.
-- `memoryAllowance` moved into the header unchanged. Its hook for tests depends on a macro, and no program mixes files built with and without it.
+- `memoryAllowance` moved into the header unchanged. Its hook for tests depends on a macro. Each program builds the source files that use it itself, with one setting for all of them, and the two shared libraries have none of them. So no program mixes two versions.
 
 ## Tests
 
