@@ -1,6 +1,6 @@
 # D2 review: capability model and its surfaces (PR 158)
 
-- **Verdict:** CHANGES REQUIRED. First round (`ffee9629`): B-1 and B-2, both fixed. Second round (`d2f61589`, at the end): B-3 and B-4.
+- **Verdict:** APPROVED at `07f691a4` (third round, at the end). First round (`ffee9629`): B-1 and B-2. Second round (`d2f61589`): B-3 and B-4. All four are fixed.
 - **Reviewer:** a fresh-context subagent of the lead. I implemented none of this packet.
 - **Reviewed:** `git diff a38fd11a52b24b78d94f6531a0075d61f3372e5c ffee9629ef880544c906c5926f6f64a3ef2ffb92` on `claude/d2-capability`. The last code commit is `714846571fd6f1f4437f39799c29a15880769a80`.
 - **Method:** by reading. I built and ran none of the code. I ran only Python and Git checks.
@@ -107,3 +107,29 @@ Fix: leave `status()` as it was. In `ui/Main.qml`, make the part from `viewer.im
 ## Unverified in this round
 
 Everything that needs a build or a run, B-3 included, and how the status looks with a RAW file.
+
+# Third round
+
+- **Verdict:** APPROVED. Nothing blocking.
+- **Reviewed:** `git diff d2f615892b6434ba77548c12db07d2c2f2c097b9 07f691a4e9c0ef6ba869a141d84db09a093d46e9`, by reading. I built and ran nothing of it.
+- **B-3 is fixed.** The test steps back with `previous()` and waits for each name, so the cache can answer.
+- **B-4 is fixed.** `src/app/viewer_controller.cpp` is again what it was at `ffee9629`. "RAW preview" comes from `ui/Main.qml` only.
+
+## What I looked for
+
+- **A stale binding:** none. `rawPreviewShown` reads properties that all have a signal, and both texts read it through `withRawPreview`. A step sets the new name and `imageReady=false` together, and the new tier is in place before the photo counts as ready. So neither a step from RAW to JPEG nor one between two RAW files leaves the old answer.
+- **The wrong photo while another loads:** no. `imageReady` is false then, and in the Both view `previewState` is "loading". If the file fails or can't be read again, `imageReady` stays false too, so the error texts are as before.
+- **The pill:** it shows for this part alone while the bars are awake, and it goes with them. Before this packet it stood there for every photo. The words of a renderer failure stand alone. Screen readers get no more changes of the text than with the old status.
+- **Other windows:** if the photo has a window of its own and the main window shows the grid, nothing says it; the handoff names that. The reference window and the presentation don't say it either when they hold a RAW photo. They never did.
+- **Settings, the reference notice, the grid:** they read `viewer.status`, which no longer has the part.
+- **The test and the faults:** the steps of `aRawPhotoSaysThatItIsAPreview` fit the code: folders come first in the grid, Home always moves the preview to the cursor, and an invalid shortcut leaves its message in the status. H and O to R each break an assertion of it. No fixed sleep, and every wait has a deadline of more than 10 s.
+- **Translations:** both strings are in the context `Main` with `en_XA` entries, and the old one is gone.
+- `scripts/ci/pr_guard.py` against the base: 0 errors. No conflict with `main`.
+
+## Not blocking
+
+- **N-8. In the Both view the part takes room from the message.** The label in the bar has as little as 120 pixels below a window width of 880 (`ui/Main.qml`, `gridSummary`), and it is cut at its end. With "RAW preview · " in front, hardly anything of the message or of the selection is left there, above all with large text. Look at it in the pictures. If it is too tight, put the part in a label of its own that gives way after the message.
+
+## Unverified in this round
+
+Everything that needs a build or a run, and how the pill and the bar look with a RAW photo. I didn't check the handoff's advice for merging `statusToast` with PR 134 and 157.
