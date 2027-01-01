@@ -24,7 +24,7 @@ vec4 texel(vec2 index) {
     return vec4(straight.rgb*straight.a,straight.a);
 }
 // Smaller than the photo: the mean of everything under the physical pixel, each texel by the area it has there.
-// Eight texels each way are enough for seven to a pixel; the chain of levels keeps it far below that.
+// Eight texels each way are enough for seven to a pixel. Above that the canvas reads a smaller level.
 vec4 area(vec2 p) {
     vec2 from=max(p-params.sampling.xy*0.5,vec2(0.0));
     vec2 to=min(p+params.sampling.xy*0.5,params.extent.xy);
@@ -59,20 +59,9 @@ vec4 cubic(vec2 p) {
     sum.rgb=clamp(sum.rgb,vec3(0.0),vec3(sum.a));
     return sum;
 }
-// VIEW-05-07 experiment: what the canvas did before, and the graphics card's own mip filter.
-vec4 linear(vec2 p) {
-    vec2 first=floor(p-0.5), t=p-0.5-first;
-    return mix(mix(texel(first),texel(first+vec2(1.0,0.0)),t.x),mix(texel(first+vec2(0.0,1.0)),texel(first+vec2(1.0,1.0)),t.x),t.y);
-}
-vec4 trilinear(vec2 p) {
-    float level=max(log2(max(params.sampling.x,params.sampling.y))+params.sampling.w,0.0);
-    vec2 at=p*0.5*params.extent.zw;
-    if (level>=1.0) return textureLod(reducedImage,at,level-1.0);
-    return mix(linear(p),textureLod(reducedImage,at,0.0),level);
-}
 void main() {
     float mode=params.options.z;
-    if (mode>2.5 && mode<3.5) { // the first reduced level: every texel is the mean of four
+    if (mode>2.5) { // the first reduced level: every texel is the mean of four
         vec2 p=floor(gl_FragCoord.xy)*2.0;
         fragColor=0.25*(texel(p)+texel(p+vec2(1.0,0.0))+texel(p+vec2(0.0,1.0))+texel(p+vec2(1.0,1.0)));
         return;
@@ -81,9 +70,7 @@ void main() {
     vec4 source;
     if (mode<0.5) source=texel(floor(p));
     else if (mode<1.5) source=area(p);
-    else if (mode<2.5) source=cubic(p);
-    else if (mode<4.5) source=linear(p);
-    else source=trilinear(p);
+    else source=cubic(p);
     if (params.options.y>0.5 && source.a>0.0) source.rgb=outputColor(source.rgb/source.a)*source.a;
     vec3 backdrop=params.background.rgb;
     if (params.options.x>0.5) {

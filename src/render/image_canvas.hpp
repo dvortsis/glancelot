@@ -30,9 +30,6 @@ class ImageCanvas : public QQuickRhiItem {
 public:
 #ifdef GLANCELOT_CANVAS_TESTING
     static inline bool testRefuseTextures{}; // the graphics card has no memory for a better tier
-    // VIEW-05-07 experiment. 0: the canvas's own filter, 1: linear as before, 2: the graphics card's mip filter.
-    static inline int testFilter{};
-    static inline double testRest{2}, testBias{}; // texels left to one pixel at most; added to the mip level
 #endif
     explicit ImageCanvas(QQuickItem* parent = nullptr);
     ~ImageCanvas() override;

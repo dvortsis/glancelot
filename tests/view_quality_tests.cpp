@@ -1,5 +1,6 @@
-// VIEW-05-07: how a photo looks when the canvas shows it smaller or larger than it is. This first version is the experiment:
-// it prints numbers and decides nothing.
+// VIEW-05-07: how a photo looks when the canvas shows it smaller or larger than it is, and the switch between smooth and exact
+// pixels. Run with QT_QUICK_BACKEND=software the program tests the window (ViewQualityUi), otherwise the drawn pixels.
+// Limits and the numbers they come from: docs/handoff/VIEW-05-07-HANDOFF.md.
 #include <QtTest>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
@@ -11,10 +12,12 @@
 #include <rhi/qrhi.h>
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <memory>
 #include <vector>
-#include "image_canvas.hpp"
+#include "fs_monitor.hpp"
+#include "ui_test_support.hpp"
+#include "../src/app/settings_policy.hpp"
+#include "glancelot/command_registry.hpp"
 #ifdef Q_OS_LINUX
 #include <csignal>
 #include <sys/prctl.h>
@@ -68,7 +71,6 @@ public:
         QImage frame = QImage(reinterpret_cast<const uchar*>(result.data.constData()), result.pixelSize.width(), result.pixelSize.height(), QImage::Format_RGBA8888).copy();
         return rhi->isYUpInFramebuffer() ? frame.mirrored() : frame;
     }
-    double redraw() { QElapsedTimer clock; clock.start(); canvas->update(); draw(); return double(clock.nsecsElapsed()) / 1e6; }
 private:
     QSize size;
     std::unique_ptr<QRhiTexture> texture;
@@ -114,25 +116,16 @@ Plane plane(const QImage& frame, const ImageCanvas& canvas) {
     return result;
 }
 
-// What a slow and exact program would draw at the places of `like`. `reach` is the filter's half width in physical pixels.
-struct Kernel { const char* name; double reach; std::function<double(double)> weight; };
-double bicubic(double x, double b, double c) {
-    x = std::abs(x);
-    if (x < 1) return ((12 - 9 * b - 6 * c) * x * x * x + (-18 + 12 * b + 6 * c) * x * x + 6 - 2 * b) / 6;
-    return x < 2 ? ((-b - 6 * c) * x * x * x + (6 * b + 30 * c) * x * x + (-12 * b - 48 * c) * x + 8 * b + 24 * c) / 6 : 0;
-}
-double sinc(double x) { return std::abs(x) < 1e-9 ? 1 : std::sin(kPi * x) / (kPi * x); }
-Plane exact(const QImage& photo, const Plane& like, const Kernel& kernel) {
+// What a slow and exact program would draw at the places of `like`: the mean of the area under each physical pixel.
+Plane exact(const QImage& photo, const Plane& like) {
     struct Taps { int first{}; std::vector<float> weights; };
     const double ratio = like.step;
     const auto taps = [&](double centre, int edge) {
-        Taps result; result.first = std::max(0, int(std::floor(centre - kernel.reach * ratio)));
-        const int last = std::min(edge - 1, int(std::floor(centre + kernel.reach * ratio)));
+        Taps result; result.first = std::max(0, int(std::floor(centre - ratio / 2)));
+        const int last = std::min(edge - 1, int(std::floor(centre + ratio / 2)));
         double sum = 0;
         for (int i = result.first; i <= last; ++i) {
-            double weight = 0;
-            if (kernel.weight) weight = kernel.weight((i + 0.5 - centre) / ratio);
-            else weight = std::max(0.0, std::min(i + 1.0, centre + ratio / 2) - std::max(double(i), centre - ratio / 2)); // area
+            const double weight = std::max(0.0, std::min(i + 1.0, centre + ratio / 2) - std::max(double(i), centre - ratio / 2));
             result.weights.push_back(float(weight)); sum += weight;
         }
         for (float& weight : result.weights) weight = float(weight / (sum == 0 ? 1 : sum));
@@ -190,170 +183,282 @@ double shimmer(const Plane& one, const Plane& two, const Zone& zone) {
     }
     return count ? 100 * std::sqrt(sum / double(count)) / kFull : -1;
 }
-struct Way { const char* name; int filter; double rest; double bias; bool chain; };
-constexpr Way kWays[]{{"as before (linear)", 1, 2, 0, true}, {"trilinear", 2, 2, 0, true}, {"trilinear, bias -0.5", 2, 2, -0.5, true},
-                      {"area, 1 to 2 left", 0, 2, 0, true}, {"area, 2 to 4 left", 0, 4, 0, true}, {"area, no chain", 0, 2, 0, false}};
-void choose(const Way& way) { ImageCanvas::testFilter = way.filter; ImageCanvas::testRest = way.rest; ImageCanvas::testBias = way.bias; }
-double middle(std::vector<double> values) { std::sort(values.begin(), values.end()); return values[values.size() / 2]; }
-void printLine(const QString& text) { qInfo("%s", qPrintable(text)); }
-QString number(double value, int digits = 1) { return QString::number(value, 'f', digits); }
+constexpr int kWait = 20000;
+// In per cent of the pattern's strength, from the experiment in the handoff.
+constexpr double kAlias = 2, kShimmer = 22, kLost = 2, kApart = 1.5;
+constexpr double kLostBetween = 5, kApartBetween = 10; // read from something smaller than the photo: a decode or a smaller level
+QImage solid(QSize size, QColor color) { QImage image(size, QImage::Format_RGBA8888); image.fill(color); return image; }
+// Every pixel has a colour of its own, so a pixel that is shown in the wrong place can't go unseen.
+QImage pixelArt() {
+    QImage image(16, 12, QImage::Format_RGBA8888);
+    for (int y = 0; y < image.height(); ++y) for (int x = 0; x < image.width(); ++x)
+        image.setPixelColor(x, y, QColor(x * 16, y * 20, (x * 7 + y * 5) % 16 * 16));
+    return image;
+}
+int farthest(const QImage& one, const QImage& two) { // the largest difference of one channel anywhere
+    if (one.size() != two.size()) return 256;
+    int most = 0;
+    for (int y = 0; y < one.height(); ++y) for (int i = 0; i < one.width() * 4; ++i) most = std::max(most, std::abs(one.constScanLine(y)[i] - two.constScanLine(y)[i]));
+    return most;
+}
+int colours(const QImage& image) {
+    QSet<QRgb> found;
+    for (int y = 0; y < image.height(); ++y) for (int x = 0; x < image.width(); ++x) found.insert(image.pixel(x, y));
+    return int(found.size());
+}
+// Counts the decoder processes that were started for the photo on screen.
+struct Decodes {
+    fs_watch::ControllerTestHooks hooks;
+    const fs_watch::ControllerTestHooks* before{fs_watch::controllerTestHooks};
+    int count{};
+    Decodes() {
+        hooks.workerStarted = [this](QProcess*, const QString& purpose, const QString&) { if (purpose == "decode") ++count; };
+        fs_watch::controllerTestHooks = &hooks;
+    }
+    ~Decodes() { fs_watch::controllerTestHooks = before; }
+};
+void setUpUi() {
+    QQuickStyle::setStyle("Basic");
+    for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+        QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+    qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+    qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+}
 }
 
+// What is drawn, read back from the graphics card (or from the processor that stands in for it).
 class ViewQualityTests : public QObject {
     Q_OBJECT
 private slots:
-    void init() { choose(kWays[3]); }
-    void device() {
+    void initTestCase() {
         Stage stage({64, 64});
         QVERIFY2(stage.ready, "No graphics device for drawing off screen.");
-        printLine(QString("backend %1, device \"%2\", type %3, largest texture %4, rows from below %5").arg(QString::fromLatin1(stage.rhi->backendName()), QString::fromUtf8(stage.rhi->driverInfo().deviceName))
-            .arg(int(stage.rhi->driverInfo().deviceType)).arg(stage.rhi->resourceLimit(QRhi::TextureSizeMax)).arg(stage.rhi->isYUpInFramebuffer()));
+        qInfo("backend %s, device \"%s\"", stage.rhi->backendName(), stage.rhi->driverInfo().deviceName.constData());
+        setUpUi();
     }
-    // The chain must not be turned or moved, whichever way the graphics card counts its rows.
-    void corners() {
-        for (const auto& way : kWays) for (const double ratio : {1.0, 2.5, 9.0}) {
-            choose(way);
-            Stage stage({400, 300}); QVERIFY(stage.ready);
-            QImage photo(int(400 * ratio), int(300 * ratio), QImage::Format_RGBA8888); photo.fill(Qt::black);
-            for (int y = 0; y < photo.height() / 2; ++y) for (int x = 0; x < photo.width() / 2; ++x) photo.setPixelColor(x, y, Qt::red);
-            for (int y = photo.height() / 2; y < photo.height(); ++y) for (int x = 0; x < photo.width() / 2; ++x) photo.setPixelColor(x, y, Qt::green);
-            if (!way.chain) stage.canvas->setTextureBudget(photo.sizeInBytes());
-            stage.canvas->setImage(photo);
-            const auto frame = stage.draw();
-            printLine(QString("corners %1, %2: %3 %4 %5, held %6 bytes of %7").arg(QLatin1String(way.name)).arg(ratio).arg(frame.pixelColor(100, 75).name(), frame.pixelColor(100, 225).name(), frame.pixelColor(300, 75).name())
-                .arg(stage.canvas->admittedTextureBytes()).arg(photo.sizeInBytes()));
-            QCOMPARE(stage.canvas->rendererError(), QString());
-        }
+    void photoShownSmallerIsClean_data() {
+        QTest::addColumn<double>("ratio"); QTest::addColumn<int>("decoded"); // decoded: the long edge of a smaller decode, 0 for the whole photo
+        for (const double ratio : {1.3, 1.95, 2.05, 2.5, 3.9, 4.1, 7.0}) QTest::addRow("whole photo at 1/%g", ratio) << ratio << 0;
+        for (const double ratio : {7.5, 10.0, 16.0}) QTest::addRow("whole photo at 1/%g, from a smaller level", ratio) << ratio << 0;
+        for (const auto& [ratio, edge] : {std::pair{4.0, 2048}, std::pair{6.0, 4096}}) QTest::addRow("at 1/%g, decoded to %d", ratio, edge) << ratio << edge;
     }
-    void minification() {
-        const Kernel kernels[]{{"CPU area (reference)", 0.5, {}}, {"CPU triangle", 1, [](double x) { return std::max(0.0, 1 - std::abs(x)); }},
-            {"CPU Mitchell", 2, [](double x) { return bicubic(x, 1 / 3., 1 / 3.); }}, {"CPU Catmull-Rom", 2, [](double x) { return bicubic(x, 0, .5); }},
-            {"CPU Lanczos3", 3, [](double x) { return std::abs(x) < 3 ? sinc(x) * sinc(x / 3) : 0.0; }}};
-        for (const double ratio : {1.05, 1.3, 1.6, 1.95, 2.05, 2.5, 3.9, 4.1, 7.0}) {
-            const Zone zone{{int(800 * ratio) | 1, int(600 * ratio) | 1}};
-            const auto pixels = zone.pixels();
-            Plane reference;
-            printLine(QString("--- %1 x %2 shown at 1/%3").arg(zone.size.width()).arg(zone.size.height()).arg(ratio));
-            const auto show = [&](const QString& name, const Plane& drawn, const QString& rest) {
-                const auto r = measure(drawn, zone, &reference);
-                printLine(QString("%1 | alias %2 | kept %3 | fine %4 | apart from area %5 | places %6%7").arg(name, -22).arg(number(r.alias, 2)).arg(number(r.kept)).arg(number(r.fine)).arg(number(r.apart, 2)).arg(r.places).arg(rest));
-            };
-            for (const auto& way : kWays) {
-                choose(way);
-                Stage stage({800, 600}); QVERIFY(stage.ready);
-                if (!way.chain) stage.canvas->setTextureBudget(pixels.sizeInBytes());
-                stage.canvas->setImage(pixels); stage.canvas->zoomTo(1 / ratio);
-                const auto first = plane(stage.draw(), *stage.canvas);
-                QCOMPARE(stage.canvas->rendererError(), QString());
-                if (reference.values.empty()) for (const auto& kernel : kernels) {
-                    auto drawn = exact(pixels, first, kernel);
-                    if (!kernel.weight) reference = drawn;
-                    show(QLatin1String(kernel.name), drawn, {});
-                }
-                const auto held = stage.canvas->admittedTextureBytes();
-                stage.canvas->panBy(.25, 0);
-                const auto moved = plane(stage.draw(), *stage.canvas);
-                show(QLatin1String(way.name), first, QString(" | shimmer %1 | texture bytes x %2").arg(number(shimmer(first, moved, zone), 2)).arg(number(double(held) / double(pixels.sizeInBytes()), 3)));
-            }
-        }
-    }
-    // A scaled decode, as the worker makes it, compared with the area filter on the whole photo.
-    void fitSizedTexture() {
-        const Zone zone{{6000, 4000}};
+    void photoShownSmallerIsClean() {
+        QFETCH(double, ratio); QFETCH(int, decoded);
+        const bool levels = !decoded && ratio > 7;                  // more than the filter reads at once
+        const QSize view = levels ? QSize(400, 300) : QSize(800, 600);
+        const Zone zone{{int(view.width() * ratio) | 1, int(view.height() * ratio) | 1}};
         const auto pixels = zone.pixels();
-        for (const int edge : {2048, 4096}) for (const int width : {600, 1000, 1500, 1900}) {
-            const auto fit = pixels.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
-            for (const auto& way : kWays) {
-                if (way.filter == 2 && way.bias == 0) continue;
-                choose(way);
-                Stage stage({width, width * 2 / 3}); QVERIFY(stage.ready);
-                if (!way.chain) stage.canvas->setTextureBudget(fit.sizeInBytes());
-                stage.canvas->setPhoto(PhotoImage{fit, zone.size, 7, 1, DecodeTier::Fit});
-                const auto drawn = plane(stage.draw(), *stage.canvas);
-                const auto reference = exact(pixels, drawn, {"", 0.5, {}});
-                const auto r = measure(drawn, zone, &reference);
-                printLine(QString("fit %1 at %2 | %3 | alias %4 | kept %5 | fine %6 | apart %7").arg(edge).arg(width).arg(QLatin1String(way.name), -22).arg(number(r.alias, 2)).arg(number(r.kept)).arg(number(r.fine)).arg(number(r.apart, 2)));
-            }
-        }
+        Stage stage(view); QVERIFY(stage.ready);
+        if (decoded) {
+            const auto fit = pixels.scaled(decoded, decoded, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
+            stage.canvas->setPhoto(PhotoImage{fit, zone.size, 7, 1, DecodeTier::Fit});
+        } else stage.canvas->setImage(pixels);
+        stage.canvas->zoomTo(1 / ratio);
+        auto frame = stage.draw();
+        QCOMPARE(stage.canvas->admittedTextureBytes(), stage.canvas->photo().sizeInBytes()); // the first picture waits for nothing else
+        if (levels) frame = stage.draw();                           // the canvas asked for this one itself
+        QCOMPARE(stage.canvas->admittedTextureBytes() > stage.canvas->photo().sizeInBytes(), levels);
+        const auto drawn = plane(frame, *stage.canvas);
+        QCOMPARE(stage.canvas->rendererError(), QString());
+        const auto reference = exact(pixels, drawn);
+        stage.canvas->panBy(.25, 0);
+        const auto moved = plane(stage.draw(), *stage.canvas);
+        const auto r = measure(drawn, zone, &reference), best = measure(reference, zone, nullptr);
+        const double restless = shimmer(drawn, moved, zone);
+        const auto numbers = QString("alias %1 (exact filter %2), kept %3 (%4), apart %5, shimmer %6").arg(r.alias).arg(best.alias).arg(r.kept).arg(best.kept).arg(r.apart).arg(restless);
+        qInfo("%s", qPrintable(numbers));
+        if (ratio > 1.5) { QVERIFY(r.places > 1000); QVERIFY2(r.alias < best.alias + kAlias, qPrintable(numbers)); QVERIFY2(restless < kShimmer, qPrintable(numbers)); }
+        QVERIFY2(r.kept > best.kept - (decoded || levels ? kLostBetween : kLost), qPrintable(numbers));
+        QVERIFY2(r.apart < (decoded || levels ? kApartBetween : kApart), qPrintable(numbers));
     }
     // White on white: whatever is darker is a fringe. Clear pixels are black, as most programs write them.
-    void fringes() {
-        for (const double ratio : {0.3, 1.5, 3.0, 7.0}) for (const auto& way : kWays) {
-            choose(way);
-            QImage photo(qMax(200, int(400 * ratio)), qMax(150, int(300 * ratio)), QImage::Format_RGBA8888); photo.fill(Qt::transparent);
+    void clearEdgesHaveNoDarkFringe() {
+        for (const double ratio : {0.3, 1.5, 3.0, 9.0}) {
+            auto photo = solid({qMax(200, int(400 * ratio)), qMax(150, int(300 * ratio))}, Qt::transparent);
             for (int y = 0; y < photo.height(); ++y) for (int x = 0; x < photo.width(); ++x)
                 if (std::hypot(x - photo.width() / 2., y - photo.height() / 2.) < photo.height() * .4) photo.setPixelColor(x, y, Qt::white);
             Stage stage({400, 300}); QVERIFY(stage.ready);
-            if (!way.chain) stage.canvas->setTextureBudget(photo.sizeInBytes());
             stage.canvas->setBackground(Qt::white); stage.canvas->setImage(photo); stage.canvas->zoomTo(1 / ratio);
-            const auto frame = stage.draw(); int darkest = 255;
-            for (int y = 0; y < frame.height(); ++y) for (int x = 0; x < frame.width(); ++x) darkest = std::min(darkest, int(frame.constScanLine(y)[x * 4]));
-            printLine(QString("fringe at 1/%1, %2: darkest %3").arg(ratio).arg(QLatin1String(way.name)).arg(darkest));
+            stage.draw(); stage.canvas->update();
+            const int most = farthest(stage.draw(), solid({400, 300}, Qt::white));
+            QVERIFY2(most <= 1, qPrintable(QString("at 1/%1 a pixel is %2 darker").arg(ratio).arg(most)));
+            stage.canvas->setBackground(Qt::black);
+            QVERIFY(farthest(stage.draw(), solid({400, 300}, Qt::black)) > 200); // the disc is there
         }
     }
-    void times() {
-        const auto picture = [](QSize size, int seed) {
-            QImage image(size, QImage::Format_RGBA8888);
-            for (int y = 0; y < size.height(); ++y) {
-                auto* line = reinterpret_cast<quint32*>(image.scanLine(y));
-                for (int x = 0; x < size.width(); ++x) line[x] = 0xff000000u | (quint32(x * 7 + seed) * 2654435761u ^ quint32(y) * 40503u) >> 8;
-            }
-            return image;
-        };
-        const auto large = picture({8192, 5464}, 1), other = picture({8192, 5464}, 2);
-        for (const auto& way : kWays) {
-            choose(way);
-            Stage stage({1600, 1000}); QVERIFY(stage.ready);
-            if (!way.chain) stage.canvas->setTextureBudget(large.sizeInBytes());
-            stage.canvas->setImage(picture({64, 64}, 1)); stage.draw();
-            std::vector<double> first, again, upload;
-            for (int i = 0; i < 4; ++i) {
-                QElapsedTimer clock; clock.start();
-                stage.canvas->setImage(i % 2 ? large : other); stage.draw(); first.push_back(double(clock.nsecsElapsed()) / 1e6);
-                again.push_back(stage.redraw()); again.push_back(stage.redraw());
-            }
+    // The smaller levels must not be turned or moved, whichever way the graphics card counts its rows.
+    void cornersStayWhereTheyAre() {
+        for (const double ratio : {1.0, 2.5, 9.0}) for (const int turn : {0, 90}) {
+            auto photo = solid({int(300 * ratio), int(300 * ratio)}, Qt::black);
+            for (int y = 0; y < photo.height(); ++y) for (int x = 0; x < photo.width() / 2; ++x) photo.setPixelColor(x, y, y < photo.height() / 2 ? Qt::red : Qt::blue);
+            Stage stage({300, 300}); QVERIFY(stage.ready);
+            stage.canvas->setImage(photo); if (turn) stage.canvas->rotateClockwise();
+            stage.draw(); stage.canvas->update();
+            const auto frame = stage.draw(); // from the smaller levels, where there are any
+            const QColor red = frame.pixelColor(turn ? 225 : 75, 75), blue = frame.pixelColor(75, turn ? 75 : 225);
+            QVERIFY2(red == QColor(Qt::red) && blue == QColor(Qt::blue), qPrintable(QString("at 1/%1, turned %2: %3 %4").arg(ratio).arg(turn).arg(red.name(), blue.name())));
+        }
+    }
+    void exactPixelsAreExact() {
+        const auto art = pixelArt();
+        for (const double zoom : {2.0, 3.0, 8.0}) for (const int turn : {0, 90}) {
+            Stage stage({200, 150}); QVERIFY(stage.ready);
+            stage.canvas->setBackground(Qt::black); stage.canvas->setNearest(true); stage.canvas->setImage(art);
+            if (turn) stage.canvas->rotateClockwise();
+            stage.canvas->zoomTo(zoom);
+            const auto shown = turn ? art.transformed(QTransform().rotate(90)) : art;
+            const auto big = shown.scaled(shown.size() * int(zoom), Qt::IgnoreAspectRatio, Qt::FastTransformation);
+            const auto frame = stage.draw();
+            const QPoint corner((200 - big.width()) / 2, (150 - big.height()) / 2);
+            QCOMPARE(farthest(frame.copy(QRect(corner, big.size())), big.convertToFormat(QImage::Format_RGBA8888)), 0);
+        }
+    }
+    void theSwitchDrawsWhatIsThere() {
+        Stage stage({400, 300}); QVERIFY(stage.ready);
+        const auto art = pixelArt();
+        stage.canvas->setImage(art); stage.canvas->zoomTo(16);
+        const auto smooth = stage.draw(); const auto key = stage.canvas->photo().cacheKey(); const auto held = stage.canvas->admittedTextureBytes();
+        stage.canvas->setNearest(true); const auto exactly = stage.draw();
+        QVERIFY(farthest(smooth, exactly) > 20);
+        QCOMPARE(stage.canvas->photo().cacheKey(), key); QCOMPARE(stage.canvas->admittedTextureBytes(), held);
+        stage.canvas->setNearest(false); QCOMPARE(farthest(stage.draw(), smooth), 0);
+        // At its own size the photo is the same either way, and smaller it stays clean.
+        for (const double zoom : {1.0, 0.5}) {
+            stage.canvas->setNearest(false); stage.canvas->zoomTo(zoom); const auto one = stage.draw();
+            stage.canvas->setNearest(true); QCOMPARE(farthest(stage.draw(), one), 0);
+        }
+        // The pixels of a smaller decode are not the photo's, so they are not shown as if they were.
+        const auto half = Zone{{200, 150}}.pixels();
+        stage.canvas->setNearest(false); stage.canvas->setPhoto(PhotoImage{half, {400, 300}, 7, 1, DecodeTier::Fit}); stage.canvas->zoomTo(2);
+        const auto one = stage.draw(); stage.canvas->setNearest(true); QCOMPARE(farthest(stage.draw(), one), 0);
+    }
+    // Too little room for the smaller levels: the photo is there all the same, and no message.
+    void photoWithoutRoomForSmallerLevels() {
+        const Zone zone{{4001, 3001}}; const auto pixels = zone.pixels();
+        for (const bool room : {true, false}) {
+            Stage stage({400, 300}); QVERIFY(stage.ready);
+            stage.canvas->setTextureBudget(pixels.sizeInBytes() + (room ? pixels.sizeInBytes() * 2 / 5 : 0));
+            stage.canvas->setImage(pixels); stage.canvas->zoomTo(.1);
+            QImage frame;
+            for (int i = 0; i < 3; ++i) { stage.canvas->update(); frame = stage.draw(); }
+            QCOMPARE(stage.canvas->rendererError(), QString());
             const auto held = stage.canvas->admittedTextureBytes();
-            for (int i = 0; i < 4; ++i) {
-                QElapsedTimer clock; clock.start();
-                stage.canvas->setImage(i % 2 ? large : other); stage.canvas->zoomTo(1); stage.draw(); upload.push_back(double(clock.nsecsElapsed()) / 1e6);
-            }
-            printLine(QString("45 MP in 1600 x 1000 (1/%1), %2: first frame %3 ms, again %4 ms, first frame at 1:1 %5 ms, textures %6 MiB").arg(number(8192 / 1499.0, 2), QLatin1String(way.name))
-                .arg(number(middle(first)), number(middle(again)), number(middle(upload)), number(double(held) / 1048576)));
+            if (room) { QVERIFY(held > pixels.sizeInBytes() * 5 / 4); QVERIFY(held < pixels.sizeInBytes() * 7 / 5); }
+            else QCOMPARE(held, qint64(pixels.sizeInBytes()));
+            const auto drawn = plane(frame, *stage.canvas);
+            const auto r = measure(drawn, zone, nullptr);
+            QVERIFY2(r.kept > 80 && r.alias < 30, qPrintable(QString("room %1: kept %2, alias %3").arg(room).arg(r.kept).arg(r.alias)));
         }
-        const auto one = picture({2048, 1366}, 1), two = picture({2048, 1366}, 2);
-        for (const auto& way : kWays) {
-            choose(way);
-            Stage stage({1600, 1000}); QVERIFY(stage.ready);
-            std::vector<double> steps;
-            stage.canvas->setImage(one); stage.draw();
-            for (int i = 0; i < 9; ++i) { QElapsedTimer clock; clock.start(); stage.canvas->setImage(i % 2 ? one : two); stage.draw(); steps.push_back(double(clock.nsecsElapsed()) / 1e6); }
-            stage.canvas->zoomTo(2.5); stage.draw(); std::vector<double> enlarged, whole;
-            for (int i = 0; i < 5; ++i) enlarged.push_back(stage.redraw());
-            stage.canvas->setNearest(true); for (int i = 0; i < 5; ++i) whole.push_back(stage.redraw());
-            printLine(QString("step between 2048 x 1366 photos, %1: %2 ms; redraw at 250 %: %3 ms, whole pixels %4 ms").arg(QLatin1String(way.name)).arg(number(middle(steps)), number(middle(enlarged)), number(middle(whole))));
+    }
+    // The same through the shipped window and the real decoder.
+    void theCommandChangesTheWindowWithoutDecoding() {
+        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        Decodes decodes; QTemporaryDir media; QVERIFY(pixelArt().save(media.filePath("art.png")));
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+        h.viewer.open(media.filePath("art.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.imageFinal(), kWait);
+        h.canvas()->zoomTo(16);
+        const auto picture = [&] { // the middle of the photo, away from everything that lies over it
+            const auto frame = h.window->grabWindow().convertToFormat(QImage::Format_RGBA8888);
+            const auto at = sceneCenter(h.canvas()); return frame.copy(at.x() - 60, at.y() - 40, 120, 80);
+        };
+        QImage smooth;
+        QTRY_VERIFY_WITH_TIMEOUT((smooth = picture(), colours(smooth) > 100), kWait);
+        const int before = decodes.count; QVERIFY(before > 0);
+        QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QVariant("exact-pixels"))));
+        QTRY_VERIFY_WITH_TIMEOUT(colours(picture()) <= 9 * 6, kWait); // at 16 times its size that part shows 8 by 5 pixels and a rest
+        QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QVariant("exact-pixels"))));
+        QTRY_COMPARE_WITH_TIMEOUT(farthest(picture(), smooth), 0, kWait);
+        QCOMPARE(decodes.count, before);
+    }
+};
+
+// The switch itself: key, Settings, file. Nothing is drawn here.
+class ViewQualityUi : public QObject {
+    Q_OBJECT
+    std::unique_ptr<QTemporaryDir> config;
+    QJsonObject saved() const { QFile file(config->filePath("settings.json")); return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject(); }
+private slots:
+    void initTestCase() { setUpUi(); }
+    void init() { config = std::make_unique<QTemporaryDir>(); QVERIFY(config->isValid()); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); }
+    void cleanup() { qunsetenv("GLANCELOT_CONFIG_DIR"); config.reset(); }
+    void keySwitchesAndTheChoiceStays() {
+        Media media(2);
+        {
+            Decodes decodes; Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+            QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+            QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal(), kWait);
+            QVERIFY(!h.canvas()->nearest());
+            QCOMPARE(h.viewer.bindingFor("exact-pixels"), QString("E"));
+            WAIT_FIRST_KEY(h, "E");
+            const auto file = h.viewer.filePath(); const auto image = h.viewer.image().cacheKey(); const int started = decodes.count;
+            QTest::keyClick(h.window, Qt::Key_E);
+            QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->nearest(), kWait);
+            QTRY_COMPARE_WITH_TIMEOUT(saved().value("nearest"), QJsonValue(true), kWait);
+            QCOMPARE(h.viewer.filePath(), file); QCOMPARE(h.viewer.image().cacheKey(), image); QCOMPARE(decodes.count, started);
+            auto* flow = h.object("deleteFlow"); QVERIFY(flow);
+            QCOMPARE(flow->property("noticeText").toString(), QString("Enlarged photos show exact pixels."));
         }
+        {
+            Harness h; QVERIFY(h.window); h.window->resize(1180, 780); // the next start
+            QVERIFY(h.viewer.exactPixels()); QVERIFY(h.canvas()->nearest());
+            QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+            QVERIFY(h.viewer.setBinding("exact-pixels", "Ctrl+Alt+E"));
+            WAIT_FIRST_KEY(h, "Ctrl+Alt+E");
+            QTest::keyClick(h.window, Qt::Key_E, Qt::ControlModifier | Qt::AltModifier);
+            QTRY_VERIFY_WITH_TIMEOUT(!h.canvas()->nearest(), kWait);
+            QTRY_COMPARE_WITH_TIMEOUT(saved().value("nearest"), QJsonValue(false), kWait);
+        }
+    }
+    void settingsShowsTheSameChoice() {
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
+        auto* dialog = h.object("settingsDialog"); QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openSection", Q_ARG(QVariant, QVariant("viewing")), Q_ARG(QVariant, QVariant(false))));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), kWait);
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((row = named(h.window, "exactPixels")) && row->isVisible(), kWait);
+        QVERIFY(!row->property("checked").toBool());
+        row->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h.window, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.exactPixels() && h.canvas()->nearest(), kWait);
+        h.viewer.setExactPixels(false); QVERIFY(!row->property("checked").toBool()); // and back from elsewhere
+        h.viewer.setExactPixels(true); QVERIFY(row->property("checked").toBool());
+        QVERIFY(h.viewer.resetSection("viewing"));
+        QVERIFY(!h.viewer.exactPixels()); QVERIFY(!h.canvas()->nearest()); QVERIFY(!saved().contains("nearest"));
+    }
+    void aRestoredCopyCarriesIt() {
+        namespace policy = glancelot::recovery::policy;
+        policy::Selection viewing; viewing.global = glancelot::recovery::GlobalSection::Viewing;
+        const QJsonObject current{{"schema", 1}, {"nearest", false}, {"textScale", 1.5}};
+        const auto good = policy::merge(current, {{"schema", 1}, {"nearest", true}}, viewing);
+        QVERIFY(good.replacement); QCOMPARE(good.replacement->value("nearest"), QJsonValue(true)); QCOMPARE(good.replacement->value("textScale"), QJsonValue(1.5));
+        QVERIFY(!policy::merge(current, {{"schema", 1}, {"nearest", "yes"}}, viewing).replacement);
+        QVERIFY(good.ownedPaths.contains(QStringList{"nearest"}));
     }
 };
 
 int main(int argc, char** argv) {
     qputenv("QSG_RHI_DISABLE_DISK_CACHE", "1");
-    QQuickWindow::setSceneGraphBackend("rhi"); // off screen, Qt would choose its software renderer, which has no canvas
+    const bool ui = qgetenv("QT_QUICK_BACKEND") == "software";
+    if (!ui) QQuickWindow::setSceneGraphBackend("rhi"); // off screen, Qt would choose its software renderer, which has no canvas
 #ifdef Q_OS_WIN
-    qputenv("QT_QPA_PLATFORM", "offscreen");
-    QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+    if (!ui) QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
 #endif
 #ifdef VIEW_QUALITY_XVFB
-    // Only this program uses the server, and it ends with it, also after a crash.
+    // Qt's offscreen platform has no OpenGL without an X server. Only this program uses this one, which also ends with it after a crash.
     QProcess server;
-    server.setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGKILL); });
-    server.start(QStringLiteral(VIEW_QUALITY_XVFB), {"-displayfd", "1", "-screen", "0", "640x480x24", "-nolisten", "tcp", "-noreset"});
-    QByteArray display;
-    while (!display.contains('\n') && server.waitForReadyRead(30000)) display += server.readAllStandardOutput();
-    if (display.trimmed().isEmpty()) { qCritical("Xvfb did not start: %s", server.readAllStandardError().constData()); return 1; }
-    qputenv("DISPLAY", ":" + display.trimmed()); qputenv("QT_QPA_PLATFORM", "xcb"); qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
-    const auto stop = qScopeGuard([&] { server.kill(); server.waitForFinished(10000); });
+    const auto stop = qScopeGuard([&] { if (server.state() != QProcess::NotRunning) { server.kill(); server.waitForFinished(10000); } });
+    if (!ui) {
+        server.setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGKILL); });
+        server.start(QStringLiteral(VIEW_QUALITY_XVFB), {"-displayfd", "1", "-screen", "0", "640x480x24", "-nolisten", "tcp", "-noreset"});
+        QByteArray display;
+        while (!display.contains('\n') && server.waitForReadyRead(30000)) display += server.readAllStandardOutput();
+        if (display.trimmed().isEmpty()) { qCritical("Xvfb did not start: %s", server.readAllStandardError().constData()); return 1; }
+        qputenv("DISPLAY", ":" + display.trimmed()); qputenv("QT_QPA_PLATFORM", "xcb"); qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
+    }
 #endif
     QGuiApplication app(argc, argv);
+    if (ui) { ViewQualityUi tests; return QTest::qExec(&tests, argc, argv); }
     ViewQualityTests tests;
     return QTest::qExec(&tests, argc, argv);
 }

@@ -22,7 +22,7 @@ QShader shader(const char* path) {
 }
 constexpr qint64 defaultTextureBudget = 256LL * 1024 * 1024;
 // What image.frag does with the texels (options.z).
-enum class Sampling { Point, Area, Cubic, Reduce, Linear, Trilinear };
+enum class Sampling { Point, Area, Cubic, Reduce };
 constexpr int kAreaTexels = 7;        // the widest pixel that image.frag's area() covers, in texels of the level it reads
 constexpr int kReducedStep = 16;      // the first reduced level is padded to a multiple of this, so that four halvings are exact
 constexpr int kReducedLevels = 5;
@@ -40,15 +40,6 @@ qint64 chainBytes(QSize first) {
         if (size==QSize(1,1)) return bytes;
     }
 }
-#ifdef GLANCELOT_CANVAS_TESTING
-int experimentFilter() { return ImageCanvas::testFilter; }
-double experimentRest() { return ImageCanvas::testRest; }
-double experimentBias() { return ImageCanvas::testBias; }
-#else
-constexpr int experimentFilter() { return 0; }
-constexpr double experimentRest() { return 2; }
-constexpr double experimentBias() { return 0; }
-#endif
 }
 
 class ImageRenderer final : public QQuickRhiItemRenderer {
@@ -70,7 +61,7 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
     std::unique_ptr<QRhiSampler> sampler;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
     std::unique_ptr<QRhiGraphicsPipeline> pipeline;
-    // VIEW-05-07: the photo at half its size and smaller, for a view that shows less than half of its pixels. It is made on the
+    // VIEW-05-07: the photo at half its size and smaller, for a view where more than kAreaTexels meet in a pixel. It is made on the
     // graphics card from `texture`, when such a view draws the photo a second time, and is only ever extra: without room for it
     // the photo is drawn from `texture` alone.
     std::unique_ptr<QRhiTexture> reduced;
@@ -324,10 +315,8 @@ protected:
         }
         if (drawable && !sampler) {
             // The shader reads whole texels and weighs them itself.
-            const bool own=experimentFilter()!=2;
-            const auto filter=own?QRhiSampler::Nearest:QRhiSampler::Linear;
             sampler.reset(rhi()->newSampler(QRhiSampler::Nearest,QRhiSampler::Nearest,QRhiSampler::None,QRhiSampler::ClampToEdge,QRhiSampler::ClampToEdge));
-            reducedSampler.reset(rhi()->newSampler(filter,filter,filter,QRhiSampler::ClampToEdge,QRhiSampler::ClampToEdge));
+            reducedSampler.reset(rhi()->newSampler(QRhiSampler::Nearest,QRhiSampler::Nearest,QRhiSampler::Nearest,QRhiSampler::ClampToEdge,QRhiSampler::ClampToEdge));
             if (!sampler->create() || !reducedSampler->create()) { sampler.reset(); reducedSampler.reset(); drawable=false; fail(QStringLiteral("GPU sampler creation failed.")); }
         }
         if (drawable && !colorTexture) {
@@ -348,14 +337,15 @@ protected:
         int level=-1; // of `reduced`; -1 reads `texture`
         if (drawable) {
             perPixel={texture->pixelSize().width()/(source.width()*zoom),texture->pixelSize().height()/(source.height()*zoom)};
-            const qreal most=std::max(perPixel.width(),perPixel.height()),rest=experimentRest();
-            // Stepping through photos never waits for the smaller levels: the first frame of a photo is drawn from the photo itself,
-            // which covers up to kAreaTexels for a pixel. The levels are made when the same photo is drawn once more.
-            const bool first=!keepsTexture && (upload || imageKey!=image.cacheKey()) && experimentFilter()==0;
-            const bool wanted=experimentFilter()==2 ? most>1 : experimentFilter()==0 && most>=rest;
-            if (wanted && first) { if (most>kAreaTexels) update(); }
-            else if (wanted)
-                if (ensureReduced() && (!reducedStale || prepareReduce())) level=std::clamp(int(std::floor(std::log2(most*2/rest)))-1,0,kReducedLevels-1);
+            const qreal most=std::max(perPixel.width(),perPixel.height());
+            // Up to kAreaTexels the photo itself gives the best picture. Above that the first frame does without the smaller levels,
+            // so that stepping through photos never waits for them, and asks for a second one. That reads the level with two to
+            // four texels for a pixel.
+            const bool first=!keepsTexture && (upload || imageKey!=image.cacheKey());
+            if (most>kAreaTexels+.01) {
+                if (first) update();
+                else if (ensureReduced() && (!reducedStale || prepareReduce())) level=std::clamp(int(std::floor(std::log2(most/2)))-1,0,kReducedLevels-1);
+            }
         }
         if (drawable && !bindings) {
             bindings=bind(uniforms.get(),reduced?reduced.get():colorTexture.get());
@@ -405,15 +395,9 @@ protected:
             values.background[2]=float(background.blueF());
             values.options[0]=checker?1.f:0.f;
             values.options[1]=colorLut.isNull()?0.f:1.f;
-            auto how=actual || whole ? Sampling::Point : std::max(perPixel.width(),perPixel.height())<=1 ? Sampling::Cubic : Sampling::Area;
-            if (experimentFilter()==1) how=Sampling::Linear;
-            if (experimentFilter()==2 && level>=0) how=Sampling::Trilinear;
+            const auto how=actual || whole ? Sampling::Point : std::max(perPixel.width(),perPixel.height())<=1 ? Sampling::Cubic : Sampling::Area;
             const QSizeF texels=texture->pixelSize();
-            if (how==Sampling::Trilinear) {
-                values.read(texture->pixelSize(),texels,perPixel,-1);
-                values.extent[2]=1.f/reduced->pixelSize().width(); values.extent[3]=1.f/reduced->pixelSize().height();
-                values.sampling[3]=float(experimentBias());
-            } else if (level>=0) {
+            if (level>=0) {
                 const qreal part=1.0/(2<<level);
                 values.read(levelSize(reduced->pixelSize(),level),texels*part,perPixel*part,level);
             } else values.read(texture->pixelSize(),texels,perPixel,-1);
