@@ -1,0 +1,105 @@
+# C3 handoff
+
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `bd9e802e32fe09088f07ebc1f00863feef53ab9f`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, on top of that exact commit: the view, the commands, the keys. This document covers both.
+- Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
+- **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
+- The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
+
+## What a person sees
+
+- Select two to four photos in the grid and press Alt+C, or take "Compare the selected photos" from the menu. In the filmstrip, Ctrl+click or Ctrl+Space chooses photos; the first one brings the open photo along. Alt+Shift+C compares what is selected with the open photo.
+- The photos stand side by side: two beside each other (one above the other in a tall window), three and four in two rows. Each has its name above it, its zoom, and "Scaled" while it has fewer pixels than the file. A frame and a mark show which one is selected.
+- A bar above them: previous and next photo of the folder for the selected place, Fit, 100%, Move together, Close. Status bar, filmstrip and info panel are away meanwhile, and the top bar stays.
+- Left, Right, Tab, Shift+Tab or a click select a photo. The wheel zooms, dragging moves. All move together until L or the button ends that. W swaps the photo with the next one, Page Up and Page Down put another photo of the folder in its place, Enter or a double click opens it on its own.
+- Delete, Backspace or the cross take a photo out. The file stays. The last photo can't be taken out that way: a notice says so, and a held Delete never reaches the grid, where it deletes.
+- Esc ends it. The view from before comes back: the grid with its selection, or the photo with its zoom.
+- With too few or too many selected, a notice says what to select.
+- A photo that can't be shown says why in its own pane and what helps, with a button. The others stay.
+
+## What each command does meanwhile
+
+`ui/CompareFlow.qml` has every command of the registry in one of its lists, and `everyCommandHasItsPlace` fails for one that is in none. Such a command does nothing and says so.
+
+| Commands | While photos are compared |
+|---|---|
+| `fit`, `actual`, `hold-actual`, `zoom-in`, `zoom-out`, `rotate` | All photos, or the selected one if they don't move together |
+| `zoom-50`, `zoom-200`, `zoom-400` | The selected photo; the others follow if they move together |
+| `next`, `previous` | Another photo of the folder in the selected place |
+| `copy-path`, `copy-file`, `reveal-in-file-manager`, `rename`, `cut-selection`, `copy-selection`, `delete-current-file`, `export-selection` | The file of the selected photo. Nothing, with a notice, while its picture isn't shown |
+| `delete-selection` | The same, with its question. Its key, Delete, takes the photo out of the comparison instead |
+| `copy-image` | The selected photo if it is also the open one. Otherwise a notice: open it on its own first. The viewer has only its own photo's pixels |
+| `rename`, `delete-selection`, `cut-selection`, `copy-selection` with the keys in the folder tree | The folder there, as always |
+| `compare-*` | The comparison |
+| `compare`, `compare-with-current` | Nothing, with a notice: these photos are being compared already |
+| `filmstrip`, `arrange-panes`, selection and view of the grid (`select-all`, `grid-*`, `view-details`, `filter` ...), `toggle-metadata`, `slideshow*`, `zoom-lock`, `navigator`, `reference-pin`, `monitor-enable`, `presentation-toggle`, `-mirror`, `-pin`, `-compare`, detaching, docking and freezing of grid, preview and info | Nothing, with a notice: close the comparison first |
+| `animation-*` | Nothing. Their keys are quiet |
+| Views, folders, tabs, `open` | As always. They end the comparison as soon as another view, photo, folder or tab is there |
+| `new-folder`, `paste`, `refresh`, `sort`, `delete-current-folder`, settings, palette, help, tree, `focus-mode`, full screen, other displays | As always. They concern the folder, the window or another display |
+
+There is no "open with" command in the registry.
+
+## Joining C2A (PR 134)
+
+The file that the person means is `viewer.compare.activePath`: empty while the selected pane shows no photo. In C++ it is `compare.activePath()`.
+
+1. `ViewerController::Private::culling`: with `compare.isOpen()`, `shown` and `current` return `compare.activePath()`, and `settled` returns false. So a key marks the selected photo, and keyboard advance never moves the viewer, which would end the comparison.
+2. `CompareController::changed` also calls `culling.follow()`, so `viewer.culling.shown` is the selected photo's.
+3. `ui/Main.qml`: `cullingBar.allowed` gets `&& !app.comparing`. The place for the marks is the caption of each pane (`ui/CompareView.qml`, beside `compareTier`) with `viewer.culling.marksOf(pane.row.path)`.
+4. `ui/CompareFlow.qml` has the commands in its lists already: marks with the file commands, `next-unreviewed` with those that don't work.
+5. `tests/shortcuts_help_tests.cpp` counts 65 rows with both (40, 11 here, 14 there).
+6. One test more: 1 to 5 and 0 rate the selected photo, and the others keep their stars.
+
+## Where it meets other branches (`git merge-tree`, part 2)
+
+| Branch | Conflicts |
+|---|---|
+| `claude/c2a` | `CMakeLists.txt` (include lines), `src/app/viewer_controller.cpp` (two accessors side by side), `ui/Main.qml` (one condition each in `hideHud` and `statusToast`), `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`. `src/worker/main.cpp` conflicts without C3 too |
+| `claude/view-05-07` | `CMakeLists.txt` (include lines). Its `exact-pixels` is in the lists already and works for the panes |
+| `claude/e5-req`, `claude/a7a` | none |
+
+## Tests
+
+Part 1, `compare_panes` (tests/compare_panes_tests.cpp): 32 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 21 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
+
+| Run | Result |
+|---|---|
+| Linux, part 1, `c3-bd9e802e` | queued |
+| Linux, part 2, `c3v-65689c79` | queued |
+| Linux, faults and pictures in one build | prepared; it starts when part 2 is green |
+| Windows | prepared for the lead: plan of two steps |
+
+Fail-before: both programs are new and don't compile on the base. The faults run takes out one rule at a time, 17 in the C++ of part 1, one in `activePath` and 20 in the QML, each against the test that guards it.
+
+## Failures and cancellation covered
+
+- A late picture for a photo that was replaced, swapped or removed; a removed photo whose decode runs.
+- No memory for the last pane; other reads that hold the memory; a photo beyond a pane's share, and beyond the decoder's limit; a damaged, missing or changing file; a worker that hangs or is missing.
+- A file that is renamed, moved, deleted here or gone by itself while it is compared; another photo, folder or tab; the window closing in the middle.
+
+## Grant check
+
+`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. For the lead to confirm: `CMakeLists.txt`'s list of QML files and `tests/shortcuts_help_tests.cpp`.
+
+## Decisions taken
+
+1. The digits stay free for the stars (lead). Left and Right are `next` and `previous` only on the canvas, which isn't there meanwhile, so they collide with nothing. They follow the places on the screen, also right to left, and go round.
+2. The wheel always zooms. Going through the folder with it, as the setting can say, would throw a photo out of the comparison.
+3. Buttons inside a pane are no stops of Tab, because each has a key. So Tab goes from photo to photo.
+4. The selection of a grid that isn't visible is never used. In the photo view the notice says where to select.
+5. The open photo comes first only if it is among the chosen ones. Its picture is shared with the viewer if it fits a pane.
+6. One decode at a time, the selected pane first. More detail comes when somebody zooms in: the whole photo if it fits the pane's share, otherwise up to 4096 pixels. After a lack of memory it is tried again after 2 s, doubling to a minute.
+7. A photo waits up to 15 s for other reads that hold the memory, then its pane says so.
+8. A deleted file leaves the comparison. One that vanishes by itself stays as a pane that says so.
+9. The canvas behind stays visible without a photo, because only a canvas that is drawn frees its texture. The view is loaded for a comparison and unloaded after it.
+10. Not while the grid or the preview has its own window; a notice says what to do. Alternative: compare in the detached preview. That needs the keys and the commands of that window, and is for later.
+11. No animation of the panes: two photos are compared best when nothing moves by itself.
+
+## Limits
+
+- An info panel in its own window goes on showing the open photo, not the selected one.
+- D1B's text for photos beyond the decoder's limit ("67 megapixels") has to change if that limit does.
+- What the panes look like on a graphics card, how smooth linked zoom is, and the video memory that is freed: unverified, for the user's runbook.
+
+## Open questions for the lead
+
+None that holds anything up.
