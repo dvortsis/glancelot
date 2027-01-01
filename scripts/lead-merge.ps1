@@ -21,9 +21,10 @@ $ErrorActionPreference = 'Stop'
 function Select-Code([string[]]$Lines) {
     # Of "<status><tab><path>" lines, the ones that aren't only documents. pr_guard.py uses the same rule, is_docs_only.
     if (-not $Lines) { return }
-    $code = @($Lines | python (Join-Path $PSScriptRoot 'ci/gate_scope.py') --code)
-    if ($LASTEXITCODE) { throw 'gate_scope.py could not tell code from documents.' }
-    $code
+    $answer = @($Lines | python (Join-Path $PSScriptRoot 'ci/gate_scope.py') --code)
+    # The first line says how many it judged: no answer must not read as "only documents".
+    if ($LASTEXITCODE -or $answer[0] -ne "judged=$($Lines.Count)") { throw 'gate_scope.py could not tell code from documents.' }
+    $answer | Select-Object -Skip 1
 }
 function Test-Bookkeeping([string]$Path) { $Path -eq 'docs/WORK-QUEUE.yaml' -or $Path -like 'docs/verification/*' -or $Path -like 'docs/handoff/*' -or $Path -like 'docs/decisions/*' }
 function Test-CiTooling([string]$Path) { $Path -like '.github/*' -or $Path -like 'scripts/ci/*' -or $Path -like 'scripts/lead-*' }

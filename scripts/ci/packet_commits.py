@@ -6,10 +6,10 @@
 
 Lists the commits that origin/main lacks, grouped by their "Task:" line. It changes nothing and doesn't fetch.
 Exit code 0: only the branch's own task. 1: also other tasks, commits that name none, or, with --prs, another open
-pull request. 2: it could not tell.
+pull request. 2: it could not tell, also when --prs gets no answer from GitHub and nothing else was found.
 The own task is the one whose queue row names the branch, or whose ID begins the branch name; --task says it outright.
 --prs also names the open pull requests of the other tasks, and those whose newest commit is on the branch. Without it,
-or when GitHub doesn't answer, branches stacked within one task look like one.
+branches stacked within one task look like one.
 It needs PyYAML, as pr_guard.py does.
 """
 import argparse
@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import pr_guard  # noqa: E402
 
 # Not Git's own trailers: it overlooks a "Task:" line that isn't in the last paragraph, and sessions write those.
-TASK = re.compile(r"^Task:[ \t]*([A-Za-z0-9][\w-]*)", re.M)
+TASK = re.compile(r"^Task:(.*)$", re.M)
+TASK_ID = re.compile(r"\b(?=[0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]*\b")  # a line may name several
 NONE = "(no Task: line)"
 
 
@@ -33,7 +34,7 @@ def commits_by_task(base, head):
     for record in pr_guard.git("log", "--no-merges", "--format=%h%x1f%s%x1f%B%x1e", f"{base}..{head}").split("\x1e"):
         if record.strip():
             sha, subject, message = record.strip("\n").split("\x1f", 2)
-            for task in dict.fromkeys(TASK.findall(message)) or [NONE]:
+            for task in dict.fromkeys(TASK_ID.findall(" ".join(TASK.findall(message)))) or [NONE]:
                 found.setdefault(task, []).append(f"{sha} {subject}")
     return found
 
@@ -44,8 +45,9 @@ def named_after(branch, task):
 
 def own_task(branch, tasks, rows):
     """The task of the branch: the one whose queue row names it, else the longest ID that the branch name begins with."""
-    named = [task for task in tasks if rows.get(task, {}).get("branch") == branch]
-    return max(named or [task for task in tasks if named_after(branch, task)], key=len, default=None)
+    named = [task for task, row in rows.items() if row.get("branch") == branch]
+    return max([task for task in tasks if task in named] or named or [task for task in tasks if named_after(branch, task)],
+               key=len, default=None)
 
 
 def open_pulls():
@@ -76,12 +78,12 @@ def report(branch, task=None, prs=False):
         print(f"{branch} contains the open PR {pull['number']} ({pull['headRefName']})")
     if not others:
         print(f"{branch}: " + (f"only its own task, {own}" if found else "nothing that main lacks"))
-        return 1 if inside else 0
+        return 1 if inside else 2 if pulls is None else 0
     if not own:
         print("No task fits the branch name; name its own with --task.")
     for name in others:
         numbers = sorted(pull["number"] for pull in pulls or [] if pull["headRefName"] != branch
-                         and own_task(pull["headRefName"], [name], rows))
+                         and own_task(pull["headRefName"], [name], rows) == name)
         print(f"{branch} also brings {name}, commits: {len(found[name])}" + "".join(f", PR {number}" for number in numbers))
     return 1
 

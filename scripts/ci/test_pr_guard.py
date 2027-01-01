@@ -90,18 +90,19 @@ function git {
     if ($args -contains 'diff') { return $env:FAKE_MAIN -split ';' | Where-Object { $_ } }
     throw "unexpected call: git $args"
 }
+if ($env:FAKE_PYTHON) { Set-Item function:global:python ([scriptblock]::Create($env:FAKE_PYTHON)) }
 try { & $env:MERGE_SCRIPT -Pr 1 -Check } catch { Write-Host "REFUSED: $_" }
 """
     GATE = "Windows passed https://github.com/o/r/actions/runs/1, Docker passed, run 2"
 
-    def check(self, files, main=(), gate="", review="docs/verification/X-REVIEW.md"):
+    def check(self, files, main=(), gate="", review="docs/verification/X-REVIEW.md", python=""):
         pwsh = shutil.which("pwsh")
         if not pwsh:
             self.assertNotIn("GITHUB_ACTIONS", os.environ, "the hosted machine has PowerShell")
             self.skipTest("no PowerShell 7 here")
         script = Path(__file__).resolve().parents[1] / "lead-merge.ps1"
         env = {**os.environ, "MERGE_SCRIPT": str(script), "FAKE_FILES": ";".join(files), "FAKE_MAIN": ";".join(main),
-               "FAKE_GATE": gate, "FAKE_REVIEW": review}
+               "FAKE_GATE": gate, "FAKE_REVIEW": review, "FAKE_PYTHON": python}
         result = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", self.SESSION], env=env,
                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
         return result.stdout + result.stderr
@@ -116,6 +117,12 @@ try { & $env:MERGE_SCRIPT -Pr 1 -Check } catch { Write-Host "REFUSED: $_" }
 
     def test_a_text_that_is_part_of_the_program_needs_the_gate(self):
         self.assertIn("No local-gate status", self.check(["modified\tTHIRD_PARTY_NOTICES.md\t"]))
+
+    def test_a_rule_that_does_not_answer_stops_the_check(self):
+        for python in ("$global:LASTEXITCODE = 0", "'judged=0'; $global:LASTEXITCODE = 0", "'judged=1'; $global:LASTEXITCODE = 1"):
+            out = self.check(["modified\tsrc/a.cpp\t"], python=python)
+            self.assertIn("REFUSED: gate_scope.py could not tell code from documents", out, python)
+        self.assertIn("meets the merge gate", self.check(["modified\tdocs/a.md\t"], python="'judged=1'; $global:LASTEXITCODE = 0"))
 
     def test_skills_and_code_need_a_real_review(self):
         waived = "not applicable: docs only"
@@ -202,6 +209,24 @@ class PacketCommits(unittest.TestCase):
         self.assertEqual(1, self.check("claude/other")[0])
         self.assertEqual(0, self.check("claude/other", "--task", "A1")[0])
 
+    def test_the_row_of_the_branch_counts_before_its_name(self):
+        queue = QUEUE + "  - id: A1-FOLLOWUP\n    state: ready\n    branch: claude/a1-followup\n"
+        Path(pr_guard.QUEUE).write_text(queue, encoding="utf-8")
+        self.git("add", "-A")
+        self.commit("feat: below", "Task: A1")
+        self.push("claude/a1-followup")
+        code, out = self.check("claude/a1-followup")
+        self.assertEqual((1, True), (code, "also brings A1, commits: 1" in out), out)
+
+    def test_every_id_of_a_line_counts(self):
+        for line in ("C2, C1B", "C2 and C1B (part 2)", "C2/C1B"):
+            self.git("reset", "-q", "--hard", "refs/remotes/origin/main")
+            self.commit("feat: both", f"Task: {line}")
+            self.push("claude/c2a")
+            code, out = self.check("claude/c2a")
+            self.assertEqual((1, 1), (code, out.count("also brings")), out)
+            self.assertIn("also brings C1B, commits: 1", out)
+
     def test_a_commit_without_a_task_fails(self):
         self.commit("feat: one", "Task: C2")
         self.commit("feat: two")
@@ -224,6 +249,11 @@ class PacketCommits(unittest.TestCase):
         with mock.patch.object(packet_commits, "open_pulls", return_value=None):
             code, out = self.check("claude/c2a", "--prs")
             self.assertEqual((1, True), (code, "also brings C1B" in out), out)
+            self.git("reset", "-q", "--hard", "refs/remotes/origin/main")
+            self.commit("feat: alone", "Task: C2")
+            self.push("claude/c2a")
+            self.assertEqual(2, self.check("claude/c2a", "--prs")[0], "without GitHub it can't tell")
+            self.assertEqual(0, self.check("claude/c2a")[0])
 
     def test_a_pull_request_below_it_within_the_same_task_is_named(self):
         def head():

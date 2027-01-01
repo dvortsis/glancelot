@@ -67,6 +67,24 @@ class Files(unittest.TestCase):
             for status in "AMD":
                 self.assertTrue(self.reason(path, status=status), f"{status} {path}")
 
+    def test_the_lists_of_documents(self):
+        for path in ("third_party_notices.MD", "License"):
+            self.assertTrue(self.reason(path), path)
+        for path in ("readme.md", "tools/platform/LINUX-PACKAGE.md"):
+            self.assertTrue(self.reason(path, status="D"), path)
+        self.assertTrue(self.reason("tools/platform/LINUX-PACKAGE.md"), "a Linux file by its name")
+        self.assertIsNone(self.reason("docs/RELEASING.md"), "the image's build stage doesn't have it")
+        for path in ("THIRD_PARTY_NOTICES.md", "third_party_notices.md", "docs/RELEASING.md", "docs/Releasing.md"):
+            self.assertFalse(gate_scope.is_docs_only(path), path)
+        for path in ("README.md", "Readme.md", "tools/platform/LINUX-PACKAGE.md", "tools/platform/linux-package.md"):
+            self.assertTrue(gate_scope.is_docs_only(path), path)
+            for status in ("D", "removed"):
+                self.assertFalse(gate_scope.is_docs_only(path, status), path)
+
+    def test_every_listed_document_exists(self):
+        files = set(gate_scope.git("ls-files").split("\n"))
+        self.assertEqual(set(), (gate_scope.COMPILED_IN | gate_scope.READ_BY_TESTS | gate_scope.SHIPPED) - files)
+
     def test_code_by_line(self):
         line = min(lines_with(SOURCE, "other"))
         self.assertTrue(self.reason("src/a.cpp", SOURCE, SOURCE, added=[line]))
