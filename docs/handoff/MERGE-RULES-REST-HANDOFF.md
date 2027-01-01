@@ -4,8 +4,8 @@
 | --- | --- |
 | Branch | `lead/merge-rules`, PR 146 (draft), not stacked |
 | Exact base | `d3abeefe07cc42a3851c252973946f5dd9123d32` (`main`) |
-| Code tip | `4de5b51c4b64756063b28ebe2a4786dc683f699a` |
-| To review | `git diff d3abeefe..4de5b51c`. The commit after it has only this file and the queue row |
+| Code tip | `db1a781d8dd9668d99a87957e24a6541c9910828` |
+| To review | `git diff d3abeefe..db1a781d`. The commit after it has only this file |
 
 **For the lead first:** this PR changes `.dockerignore` and `scripts/ci/gate_scope.py`, so it isn't a tooling-only PR. It needs the full gate, with Docker.
 
@@ -16,7 +16,9 @@
    - For the gate's scope, every change of the two files asks for Docker. Before, only deleting them did.
    - `README.md` is as before: only deleting or moving it is code.
 2. **Docker input.** `.dockerignore` names `.claude/skills` and `.agents/skills`, not the folders above them.
-3. **New `scripts/ci/packet_commits.py <branch>`.** It groups the commits that `origin/main` lacks by their `Task:` line. Exit code 0: only the branch's own task. 1: also other tasks, or commits without a task. 2: it could not tell. `--prs` adds the open pull requests of the other tasks, with one `gh pr list`. It changes nothing and doesn't fetch. `AGENTS.md` has the one sentence about it.
+3. **New `scripts/ci/packet_commits.py <branch>`.** It groups the commits that `origin/main` lacks by their `Task:` line. Exit code 0: only the branch's own task. 1: also other tasks, commits without a task or, with `--prs`, another open pull request. 2: it could not tell. `--prs` names the open pull requests of the other tasks, and those whose newest commit is on the branch, also within one task. It costs one `gh pr list`. It changes nothing and doesn't fetch. `AGENTS.md` has the one sentence about it.
+4. **Skills need a real review.** `lead-merge.ps1` refuses a waived `fresh-review` on a PR that changes `.claude/skills` or `.agents/skills`, as it does for code.
+5. **Texts.** The sentence in `AGENTS.md`, "Merging", and an amendment in `docs/decisions/2026-12-22-docker-gate-scope.md` say what counts now. The entry of this packet under `slot_holds` is gone.
 
 ## What reads the source folder
 
@@ -53,9 +55,20 @@ Ran 13 tests in 2.207s
 FAILED (failures=1)
 ```
 
-These new tests also pass on the old scripts. They guard what must stay the same: `test_docs_and_tooling_need_no_gate`, `test_code_needs_the_gate`, `test_docs_on_main_need_no_new_gate`, `test_license_texts_do_not_count_toward_the_size` and `test_no_image_copies_them`.
+The two tests of the second round, on `bbeb5684`:
 
-`packet_commits.py` is new, so its tests were run against broken copies of it:
+```text
+FAIL: test_skills_and_code_need_a_real_review (__main__.MergeScript.test_skills_and_code_need_a_real_review)
+AssertionError: 'is waived' not found in 'PR 1 meets the merge gate at 1111111111111111111111111111111111111111. Nothing was merged.\n' : .claude/skills/
+FAIL: test_a_pull_request_below_it_within_the_same_task_is_named (__main__.PacketCommits.test_a_pull_request_below_it_within_the_same_task_is_named)
+AssertionError: Tuples differ: (1, True) != (0, False)
+Ran 65 tests in 20.112s
+FAILED (failures=2)
+```
+
+These new tests of the first round also pass on the old scripts. They guard what must stay the same: `test_docs_and_tooling_need_no_gate`, `test_code_needs_the_gate`, `test_docs_on_main_need_no_new_gate`, `test_license_texts_do_not_count_toward_the_size` and `test_no_image_copies_them`.
+
+`packet_commits.py` is new, so its first 7 tests were run against broken copies of it:
 
 | Broken on purpose | Tests that fail |
 | --- | --- |
@@ -71,31 +84,37 @@ These new tests also pass on the old scripts. They guard what must stay the same
 
 ```text
 $ python scripts/ci/test_pr_guard.py
-Ran 63 tests in 14.865s
+Ran 65 tests in 21.397s
 OK
 $ python scripts/ci/test_gate_scope.py
-Ran 13 tests in 2.274s
+Ran 13 tests in 2.426s
 OK
 $ python scripts/ci/packet_commits.py claude/c2a --prs      (last lines; exit code 1)
 claude/c2a also brings C1B, commits: 31, PR 131
 claude/c2a also brings B2-SLIM-B, commits: 38, PR 125, PR 128, PR 129
 claude/c2a also brings COPY-DURABLE, commits: 13, PR 126
+$ python scripts/ci/packet_commits.py claude/b2-slim-b3-report --prs      (last lines; exit code 1)
+claude/b2-slim-b3-report contains the open PR 128 (claude/b2-slim-b3-flows)
+claude/b2-slim-b3-report contains the open PR 126 (claude/copy-durable)
+claude/b2-slim-b3-report contains the open PR 125 (claude/b2-slim-b3)
+claude/b2-slim-b3-report also brings COPY-DURABLE, commits: 37, PR 126
 $ python scripts/ci/packet_commits.py claude/open-in-file-manager      (last line; exit code 0)
 claude/open-in-file-manager: only its own task, OPEN-IN-FILE-MANAGER
 ```
 
-On the open packets, PRs 24, 27, 118, 137 and 141 to 144 give 0. PRs 12, 125, 126, 128, 129, 130, 131 and 134 give 1. PR 12 has old commits without a `Task:` line; the others bring other tasks. `lead-merge.ps1 -Check` ended with the same last message before and after the change on PRs 119 and 139.
+On the open packets, PRs 24, 27, 118, 137 and 141 to 144 give 0. PRs 12, 125, 126, 128, 129, 130, 131 and 134 give 1. PR 12 has old commits without a `Task:` line; the others bring other tasks. In the first round, `lead-merge.ps1 -Check` ended with the same last message before and after the change on PRs 119 and 139. PR 119 changes only skills, but it has no `fresh-review` status yet, so it can't show the refused waiver; the self-test does.
 
 No app code changed, so there is no `ctest` run.
 
 ## Files
 
-`.dockerignore`, `AGENTS.md` (the one sentence), `scripts/lead-merge.ps1`, `scripts/ci/gate_scope.py`, `scripts/ci/pr_guard.py`, `scripts/ci/packet_commits.py`, `scripts/ci/test_gate_scope.py`, `scripts/ci/test_pr_guard.py`, this file and the packet's queue row. All are granted. `docs/CI-GATE-RUNNER.md` doesn't name the rule, so it is unchanged.
+`.dockerignore`, `AGENTS.md` (two sentences), `docs/decisions/2026-12-22-docker-gate-scope.md`, `scripts/lead-merge.ps1`, `scripts/ci/gate_scope.py`, `scripts/ci/pr_guard.py`, `scripts/ci/packet_commits.py`, `scripts/ci/test_gate_scope.py`, `scripts/ci/test_pr_guard.py`, this file, and the packet's row and hold in the queue. All are granted, some of them by the lead after the first round. `docs/CI-GATE-RUNNER.md` doesn't name the rule, so it is unchanged.
 
 ## Decisions taken
 
 - The rule is in `gate_scope.py` and not in a new file. That script runs without PyYAML, and a change to it already asks for Docker.
-- An edit of the two texts asks for Docker, as the packet says. The other reading would be to treat them like ordinary code, which the hosted Linux job covers. They change rarely, so the cost is small.
+- Any change to the two texts asks for Docker. The lead confirmed this.
+- With `--prs`, an open pull request below the branch gives exit code 1, also within the same task. It would bring that pull request into the batch too. The sentence in `AGENTS.md` therefore names `--prs`.
 - `THIRD_PARTY_NOTICES.md` still doesn't count toward the size limit of a pull request, because nobody writes its text by hand.
 - Commits without a `Task:` line give exit code 1, because nobody can tell whose they are.
 - `packet_commits.py` reads the `Task:` line itself. Git's own parser overlooks it when it isn't in the last paragraph: that is so for 6 of the 12 commits on PR 137.
@@ -104,12 +123,9 @@ No app code changed, so there is no `ctest` run.
 
 ## Open questions for the lead
 
-1. Two texts are now out of date, and neither is granted. Proposed wording:
-   - `AGENTS.md`, "Merging": "Any change to root `LICENSE` or `THIRD_PARTY_NOTICES.md` counts as code, because the program is built from them. So does deleting or moving root `README.md`, because the packaging copies it."
-   - `docs/decisions/2026-12-22-docker-gate-scope.md`, sixth point: "a document that the image copies, when it is deleted, and any change to a text that is part of the program (`LICENSE`, `THIRD_PARTY_NOTICES.md`);"
-2. The entry for this packet under `slot_holds` in the queue is yours to remove.
+`AGENTS.md`, "Merging", says that the merge script refuses a waived `fresh-review` "on a PR that changes code". That is still true, but it now does so for skills too. Proposed: "on a PR that changes code or the shared skills, `scripts/lead-merge.ps1` refuses a waived `fresh-review`, and on one that changes code also a `local-gate` whose description names neither `docs/verification/` nor a run URL".
 
 ## Not verified
 
 - A Docker build with the new `.dockerignore`. Nothing is built on the PC; the gate does it.
-- Packets stacked within one task can't be told apart. PRs 125, 128 and 129 all use `B2-SLIM-B`.
+- `packet_commits.py` finds packets stacked within one task only with `--prs`, and only while the lower pull request is open and its newest commit is on the branch.
