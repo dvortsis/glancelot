@@ -2,6 +2,7 @@
 #include "copy_safety.hpp"
 #include "operation_journal_internal.hpp"
 #include "../core/system_path.hpp"
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QScopeGuard>
@@ -14,10 +15,35 @@
 
 namespace glancelot::mutation_journal {
 namespace {
+// Waits for another program, each time a little longer, and `most` milliseconds in all.
+class Patience {
+public:
+    Patience(const std::stop_token& stop, int most) : stop_(stop), most_(most) {}
+    bool waits() {                                          // false when it is over
+        if (!waited_.isValid()) waited_.start();
+        const qint64 left = most_ - waited_.elapsed();
+        if (left <= 0 || stop_.stop_requested()) return false;
+        QThread::msleep((std::min)(pause_, (unsigned long)(left)));
+        pause_ = (std::min)(pause_ * 2, 100ul);
+        return true;
+    }
+    int left() const { return waited_.isValid() ? int((std::max<qint64>)(0, most_ - waited_.elapsed())) : most_; }
+private:
+    const std::stop_token stop_;
+    const int most_;
+    QElapsedTimer waited_;
+    unsigned long pause_{5};
+};
+journal::Status removeBackup(journal::Operation& operation, quint32 index, Patience& patience) {
+    for (;;) {
+        journal::Status status = operation.removeBackup(index);
+        if (status.code != journal::Code::Busy || !patience.waits()) return status;
+    }
+}
 class RealRecord final : public Record {
 public:
-    RealRecord(std::shared_ptr<journal::OperationJournal> journal, std::unique_ptr<journal::Operation> operation)
-        : journal_(std::move(journal)), operation_(std::move(operation)) {}
+    RealRecord(std::shared_ptr<journal::OperationJournal> journal, std::unique_ptr<journal::Operation> operation, const QString& directory)
+        : journal_(std::move(journal)), operation_(std::move(operation)), directory_(directory) {}
     journal::Status intents(const std::vector<journal::ItemIntent>& batch) override {
         batch_.clear();
         sealed_.clear();
@@ -54,12 +80,55 @@ public:
         patience_ -= before - patience;
         return replaced;
     }
+    journal::Status removeHeld(const journal::ItemIntent& intent, const std::stop_token& stop) override {
+        const int before = (std::min)(patience_, copy_safety::patienceMs.load());
+        Patience patience(stop, before);
+        journal::Status status = removeBackup(*operation_, intent.index, patience);
+        patience_ -= before - patience.left();
+        return status;
+    }
+    std::vector<KeptCopy> keptCopies(QSet<quint64>& seen) const override {
+        const quint64 own = id().value;
+        bool news = false;
+        for (QDirIterator it(directory_, {QStringLiteral("op-*.gjl")}, QDir::Files | QDir::Hidden); !news && it.hasNext();) {
+            bool ok = false;
+            const quint64 one = QStringView(QFileInfo(it.next()).completeBaseName()).sliced(3).toULongLong(&ok, 16);
+            news = ok && one != own && !seen.contains(one);
+        }
+        std::vector<KeptCopy> kept;
+        if (!news) return kept;
+        for (const journal::OperationSummary& operation : journal_->list(std::size_t(-1))) {
+            // One that runs, or that nobody has checked after a crash, may say something else later.
+            if (operation.id.value == own || operation.inUse || seen.contains(operation.id.value) || (!journal::detail::terminal(operation.state) && !operation.reconciled)) continue;
+            bool whole = true;
+            std::vector<KeptCopy> found;
+            if (operation.header.kind == journal::Kind::SidecarWrite && operation.heldBackups > 0) {
+                for (quint32 first = 0;;) {
+                    journal::Status status;
+                    const auto page = journal_->items(operation.id, first, journal::kMaxIntentBatch, &status);
+                    whole = status.code != journal::Code::Busy;
+                    if (page.empty() || !whole) break;
+                    first = page.back().intent.index + 1;
+                    for (const auto& item : page)
+                        if (item.outcome && item.outcome->outcome == journal::Outcome::Failed && !item.intent.backupPath.isEmpty())
+                            found.push_back({operation.id, item.intent.index, item.intent.target, item.intent.backupPath});
+                }
+            }
+            if (!whole) continue;                                   // the next call reads it again
+            seen.insert(operation.id.value);
+            kept.insert(kept.end(), found.begin(), found.end());
+        }
+        return kept;
+    }
+    journal::Status release(const KeptCopy& copy, const QByteArray& sha256) override { return journal_->releaseBackup(copy.operation, copy.index, sha256); }
+    journal::OperationId id() const override { return operation_->id(); }
 private:
     std::vector<journal::ItemIntent> batch_;                // the last one that became durable
     std::set<quint32> sealed_;                              // of that batch, and not replaced yet
     int patience_{5 * copy_safety::patienceMs.load()};      // for a folder where every file is in use
     std::shared_ptr<journal::OperationJournal> journal_;    // outlives the operation
     std::unique_ptr<journal::Operation> operation_;
+    const QString directory_;
 };
 class RealJournal final : public Journal {
 public:
@@ -83,7 +152,7 @@ public:
         if (!journal_) { if (status) *status = unusable(); return nullptr; }
         auto operation = journal_->begin(header, status);
         if (!operation) return nullptr;
-        return std::make_unique<RealRecord>(journal_, std::move(operation));
+        return std::make_unique<RealRecord>(journal_, std::move(operation), directory_);
     }
 private:
     static journal::Status unusable() { return {journal::Code::Unwritable, QStringLiteral("the journal folder can't be used")}; }
@@ -106,18 +175,8 @@ bool heldOpen([[maybe_unused]] const QString& path) {
 bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error, bool* originalDisplaced, const std::stop_token& stop, int* patience) {
     // Nothing had the name when it was recorded. What another program put there since isn't ours to replace.
     if (intent.backupPath.isEmpty()) return copy_safety::placeNewFile(intent.partialPath, intent.target, error);
-    const int most = patience ? *patience : copy_safety::patienceMs.load();
-    QElapsedTimer waited;
-    unsigned long pause = 5;
-    const auto waits = [&] {
-        if (!waited.isValid()) waited.start();
-        const qint64 left = most - waited.elapsed();
-        if (left <= 0 || stop.stop_requested()) return false;
-        QThread::msleep((std::min)(pause, (unsigned long)(left)));
-        pause = (std::min)(pause * 2, 100ul);
-        return true;
-    };
-    const auto counted = qScopeGuard([&] { if (patience && waited.isValid()) *patience = int((std::max<qint64>)(0, most - waited.elapsed())); });
+    Patience scanner(stop, patience ? *patience : copy_safety::patienceMs.load());
+    const auto counted = qScopeGuard([&] { if (patience) *patience = scanner.left(); });
     QString why, first;                      // `first`: why it is tried once more, which says more than what comes of that
     bool replaced = false, away = false;
     bool again = true;                       // one more attempt, for a file that was closed before heldOpen() could ask
@@ -127,7 +186,7 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
         replaced = copy_safety::replaceFileAtomically(intent.partialPath, intent.target, &why, &away, intent.backupPath);
         if (replaced || away) break;
         if (heldOpen(intent.target) || heldOpen(intent.partialPath)) {
-            if (!waits()) break;
+            if (!scanner.waits()) break;
             again = true;
         } else if (std::exchange(again, false)) {
             first = why;
@@ -143,7 +202,7 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
     if (!replaced) return false;
     if (!why.isEmpty()) return true; // the new file isn't confirmed, so the original stays where it is
     // A file that this leaves is another program's version or still in use. recordOutcomes records it as held.
-    while (operation.removeBackup(intent.index).code == journal::Code::Busy && waits()) {}
+    removeBackup(operation, intent.index, scanner);
     return true;
 }
 std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal, const QString& directory) {

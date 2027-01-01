@@ -7,6 +7,7 @@
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
 #include <QCoreApplication>
+#include <QSet>
 #include <QStringList>
 #include <QVariantMap>
 #include <atomic>
@@ -18,6 +19,8 @@
 #include <vector>
 
 namespace glancelot::mutation_journal {
+// An earlier version of a sidecar beside it, kept because the drive didn't confirm the write that replaced it.
+struct KeptCopy { journal::OperationId operation{}; quint32 index{}; QString sidecar{}, path{}; };
 struct Record {
     virtual ~Record() = default;
     virtual journal::Status intents(const std::vector<journal::ItemIntent>& batch) = 0;
@@ -39,6 +42,20 @@ struct Record {
         if (error) *error = cannotSeal();
         return false;
     }
+    // After a replaceInPlace() that returned true with a text, and before outcomes(): removes what the replace moved aside, when that is no
+    // state the drive ever confirmed or an earlier one is kept already. Operation::removeBackup with its proof, so another program's version
+    // stays (Conflict). It waits for other programs as replaceInPlace does, within the same limits.
+    virtual journal::Status removeHeld([[maybe_unused]] const journal::ItemIntent& intent, [[maybe_unused]] const std::stop_token& stop = {}) {
+        return {journal::Code::Unwritable, cannotSeal()};
+    }
+    // The kept copies, of every window and every earlier run, that finished sidecar writes still name. They are here and not in Journal
+    // because a write that needs them has a record. Reads the journal only, so a copy may be gone by now, and asks no drive anything.
+    // `seen` are the operations that were looked at before, and those of this call are added; without a new one this is one listing of
+    // the journal's folder. This record's own operation isn't looked at.
+    virtual std::vector<KeptCopy> keptCopies([[maybe_unused]] QSet<quint64>& seen) const { return {}; }
+    // OperationJournal::releaseBackup, once a later write of the same sidecar was saved with content of this checksum (hex).
+    virtual journal::Status release([[maybe_unused]] const KeptCopy& copy, [[maybe_unused]] const QByteArray& sha256) { return {journal::Code::Unwritable, cannotSeal()}; }
+    virtual journal::OperationId id() const { return {}; }
     static QString cannotSeal() { return QStringLiteral("this record can't keep the earlier content of a file"); }
 };
 struct Journal {
