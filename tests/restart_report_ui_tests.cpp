@@ -1042,7 +1042,12 @@ private slots:
         for (int presses = 0; rest() > 0.5 && presses < 60; ++presses) key(Qt::Key_Down);
         QVERIFY2(rest() <= 0.5, qPrintable(QString::number(rest())));
         press("deleteNoticeOffer");
-        QTRY_VERIFY_WITH_TIMEOUT(opened() && focused("restartClose"), kWait);
+        const auto keys = [&] { // where they are instead
+            QStringList all{isOpen() ? opened() ? "opened" : "opening" : "closed"};
+            for (QQuickItem* at = h->window->activeFocusItem(); at; at = at->parentItem()) all << (at->objectName().isEmpty() ? QString(at->metaObject()->className()) : at->objectName());
+            return all.join(" < ");
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(opened() && focused("restartClose"), qPrintable(keys()), kWait);
     }
     // In a small window a row is often only partly in view. What has left the list isn't drawn beside or above it. The pixels are looked at,
     // from an icon that is just inside to one that is well outside, because Qt draws an item differently once its clip is empty.

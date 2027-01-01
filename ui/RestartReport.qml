@@ -245,9 +245,15 @@ Item {
         entries = all
         list.model = all
         list.forceLayout()
-        list.contentY = list.originY + Math.max(0, Math.min(top, list.contentHeight - list.height))
-        choose(next, false)
-        if (atStart) { list.toReveal = -1; list.contentY = list.originY }
+        if (atStart) { // by index: while the first entry isn't in sight, originY is only an estimate
+            if (next !== list.currentIndex) dialog.noteNewButtons()
+            list.currentIndex = next
+            list.toReveal = -1
+            list.positionViewAtBeginning()
+        } else {
+            list.contentY = list.originY + Math.max(0, Math.min(top, list.contentHeight - list.height))
+            choose(next, false)
+        }
         if (focus) focusCurrent()
     }
     function reachable(entry) { return entry !== undefined && entry.kind !== "heading" }
