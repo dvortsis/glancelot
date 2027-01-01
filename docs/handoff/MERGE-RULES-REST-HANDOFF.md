@@ -5,8 +5,8 @@
 | Branch | `lead/merge-rules`, PR 146 (draft), not stacked |
 | Exact base | `d3abeefe07cc42a3851c252973946f5dd9123d32` (`main`) |
 | Code tip | `4a7913302db82cfa07099dc965cd4bad5a846d25` |
-| Merged in | `34293cb9273c2c3d831a97068d61923e1ecc6b3a` (`main` with batch 18), without conflicts, in `8c434f0c` |
-| To review | Without `main`'s own changes. Everything: `git diff d3abeefe..4a791330`. The fixes after the review of `63c000fc`: `git diff 63c000fc..4a791330`. After that come only the merge and this file |
+| Merged in | `34293cb9273c2c3d831a97068d61923e1ecc6b3a` (`main` with batch 18), without conflicts, in `8c434f0c`. Then `f4e12ffd` (`main` with the records of batch 18, documents only) in `68b6f760`. That one had a conflict under `slot_holds` in the queue: the lines of `main` stay, without the entry of this packet |
+| To review | Without `main`'s own changes. Everything: `git diff d3abeefe..4a791330`. The fixes after the review of `63c000fc`: `git diff 63c000fc..4a791330`. After that come only the two merges and this file |
 
 **For the lead first:** this PR changes `.dockerignore` and `scripts/ci/gate_scope.py`, so it isn't a tooling-only PR. It needs the full gate, with Docker.
 
@@ -115,7 +115,7 @@ These new tests of the first round also pass on the old scripts. They guard what
 
 ## Test output
 
-After the merge of batch 18, on `8c434f0c`, the two programs pass again with 68 and 15 tests, `test_every_listed_document_exists` among them.
+After the merges, on `68b6f760`, the two programs pass again with 68 and 15 tests, `test_every_listed_document_exists` among them.
 
 ```text
 $ python scripts/ci/test_pr_guard.py
