@@ -293,8 +293,8 @@ Item {
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
         return error
     }
-    // Whether a failure says nothing certain about where its original is now.
-    function originalUncertain(error) { return ["Missing", "Unreadable", "Interrupted", "PartialLeft", "CopyUnconfirmed"].some(code => error.startsWith(code)) }
+    // Whether a failure says nothing certain about where its original is now. A folder that was replaced or went away partway is one.
+    function originalUncertain(error) { return /^(Missing|Unreadable|Interrupted|PartialLeft|CopyUnconfirmed|Incomplete: (Unreadable|Changed|LinkKept|LinkUnknown))/.test(error) }
     // ---- Closing the window while files are being copied, moved or taken to the Recycle Bin (F-114): it asks first, and stopping
     // happens with the window still there, so nothing freezes and what couldn't be cleaned up can still be shown.
     // A rename or a new folder is one step that can't be stopped. So when nothing else runs, the window closes by itself as soon as
@@ -479,7 +479,7 @@ Item {
             if (pasted) {
                 if (success) ++flow.transferredCount
                 if (incomplete) flow.someIncomplete = true
-            } else if (incomplete || error.startsWith("SourceKept: the original folder") || error.startsWith("SourceUnknown: the original folder")) return // the pasted folder around it says so
+            } else if ((incomplete && !flow.originalUncertain(error)) || error.startsWith("SourceKept: the original folder") || error.startsWith("SourceUnknown: the original folder")) return // the pasted folder around it says so
             const row = { name: flow.leaf(source), path: source, destination: destination, error: error, warning: success, incomplete: incomplete }
             if (!success) flow.failures = flow.failures.concat([row])
             else {

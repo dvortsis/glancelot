@@ -2751,13 +2751,13 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 entered.push_back(sourceId);
                 const auto child = [&](qsizetype i) { return std::pair(entries->at(i), clean(QDir(destPath).filePath(QFileInfo(entries->at(i)).fileName()))); };
                 for (qsizetype i = 0, recordedTo = 0; i < entries->size(); ++i) {
+                    if (i >= recordedTo) recordedTo = recordAhead(i, entries->size(), child);
                     waitWhilePaused(); // before the look, which would be an old one otherwise
                     if (mode == TransferMode::Move && !state->cancelled.load() && stopWhy.isEmpty()) another = whyAnother();
                     if (!another.isEmpty()) {
                         allChildrenOk = false;
                         break;
                     }
-                    if (i >= recordedTo) recordedTo = recordAhead(i, entries->size(), child);
                     if (!processItem(entries->at(i), destPath)) {
                         allChildrenOk = false;
                     }
