@@ -544,6 +544,17 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing"), kWait);
         QVERIFY(h.viewer.isCurrentImage(a.path("p1.png")) && h.viewer.imageReady());
     }
+    // What is wrong with the open photo is no matter of those that are compared. It is said again when they go.
+    void nothingIsSaidOfTheOpenPhotoBesideOthers_data() { QTest::addColumn<bool>("changed"); QTest::newRow("it didn't open") << false; QTest::newRow("it can't be read again") << true; }
+    void nothingIsSaidOfTheOpenPhotoBesideOthers() {
+        QFETCH(bool, changed); App& h = *app; Folder a("a"); QVERIFY(a.good("p4.png")); QVERIFY(start(a)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 4, kWait);
+        if (changed) QVERIFY(a.spoil("p1.png")); else h.viewer.open(a.path("p2.png"));
+        const auto said = [&] { return changed ? shown(h, "changedPhotoNotice") : !buttons(h).isEmpty(); }; QTRY_VERIFY_WITH_TIMEOUT(said(), kWait);
+        QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({a.path("p3.png"), a.path("p4.png")})));
+        const auto ready = [&] { int found = 0; for (const auto& one : h.viewer.compare()->property("candidates").toList()) found += one.toMap()["state"] == "ready"; return found == 2; };
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "comparing") && ready(), kWait); QVERIFY(!said()); QVERIFY(!shown(h, "statusToast"));
+        QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing") && said(), kWait);
+    }
     void twoQuickPressesOfBackGoTwoSteps() {
         App& h = *app; Folder a("a"), b("b"), c("c"); QVERIFY(start(a, "p3.png")); h.history.clear(); h.history.recordVisit(a.root, a.path("p3.png"));
         QVERIFY(start(b, "p3.png")); QVERIFY(start(c)); STANDS("c", "p1.png", "b", 2, "-", 0);

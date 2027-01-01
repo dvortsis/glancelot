@@ -481,6 +481,36 @@ private slots:
         QVERIFY(!(now(other.path(0)) == read)); QVERIFY(told(other.path(0)) == read); // its picture still shows
         press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(!told(other.path(0)).known);
     }
+    // None of them touches another file that has got the name of the selected photo since its picture was read.
+    void fileCommandsLeaveAnotherFileAlone() {
+        QVERIFY(openPhotos(3)); const Media other(2, QSize(600, 400)); const QString photo = other.path(0);
+        const QTemporaryDir away; QVERIFY(away.isValid());
+        QVERIFY(QMetaObject::invokeMethod(flow(), "begin", Q_ARG(QVariant, QStringList({media->path(0), photo})))); WAIT_FOR(comparing() && allReady());
+        press(Qt::Key_Right); WAIT_FOR(QDir::cleanPath(compare()->property("activePath").toString()) == QDir::cleanPath(photo) && pane(active())->hasActiveFocus());
+        run("cut-selection"); // it is the photo on screen then, however much later it is pasted
+        QVERIFY(QFile::remove(photo) && QFile::rename(other.path(1), photo)); const QByteArray bytes = contentsOf(photo); QVERIFY(!bytes.isEmpty());
+        const auto refused = [&](QObject* asks) {
+            const QVariantMap plan = asks->property("summary").toMap(); const QVariantList rejected = plan["rejected"].toList();
+            return asks->property("phase").toString() == "confirm" && plan["targets"].toList().isEmpty() && rejected.size() == 1 && rejected[0].toMap()["reason"].toString() == "anotherFile";
+        };
+        const int before = trashed->load();
+        for (const char* command : {"delete-current-file", "delete-selection"}) {
+            run(command); QTRY_VERIFY2_WITH_TIMEOUT(refused(deleteFlow()), command, kWait);
+            QMetaObject::invokeMethod(deleteFlow(), "confirmPlan"); QVERIFY(QMetaObject::invokeMethod(deleteFlow(), "closeConfirm")); WAIT_FOR(!flag(*h, "modalOpen"));
+        }
+        run("rename"); WAIT_FOR(h->object("renameDialog")->property("opened").toBool()); part("renameField")->setProperty("text", "new.png");
+        QVERIFY(QMetaObject::invokeMethod(h->object("renameFlow"), "executeRename", Q_ARG(QVariant, true)));
+        WAIT_FOR(h->object("renameFlow")->property("renameFailure").toString().startsWith("It's another file by now")); QVERIFY(QMetaObject::invokeMethod(h->object("renameDialog"), "close"));
+        WAIT_FOR(!flag(*h, "modalOpen")); auto* transfer = h->object("transferFlow"); QVERIFY(QMetaObject::invokeMethod(transfer, "paste", Q_ARG(QVariant, away.path())));
+        WAIT_FOR(refused(transfer)); QVERIFY(QMetaObject::invokeMethod(h->object("transferConfirmation"), "close")); WAIT_FOR(!flag(*h, "modalOpen"));
+        run("export-selection"); auto* exporting = h->object("exportFlow")->property("item").value<QObject*>(); QVERIFY(exporting);
+        WAIT_FOR(exporting->property("phase").toString() != "checking" && !exporting->property("summary").toMap().isEmpty());
+        QCOMPARE(exporting->property("summary").toMap()["files"].toInt(), 0); QCOMPARE(exporting->property("summary").toMap()["notSeen"].toInt(), 1);
+        QVERIFY(QMetaObject::invokeMethod(exporting->findChild<QObject*>("exportDialog"), "close")); WAIT_FOR(!flag(*h, "modalOpen"));
+        QCOMPARE(trashed->load(), before); QCOMPARE(contentsOf(photo), bytes); QVERIFY(!QFileInfo::exists(other.dir.filePath("new.png")));
+        QVERIFY(QDir(away.path()).entryList(QDir::Files).isEmpty()); QVERIFY(comparing());
+        transfer->setProperty("clipboardPaths", QStringList());
+    }
     // 144: the folder is listed anew, and that is all.
     void hiddenFilesComeAndGoBehindIt() {
         const auto asBefore = qScopeGuard([&] { h->viewer.setHiddenItemsShown(false); });

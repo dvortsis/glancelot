@@ -1225,6 +1225,12 @@ private slots:
         QCOMPARE(rig.rating(sidecar), 4);
         QVERIFY(rig.rating(open) <= 0);
         QCOMPARE(rig.steps, 0);
+        // The open photo's folder gives way to another one behind them, and they are still on screen.
+        rig.files.clear();
+        rig.folder = rig.temp.filePath("elsewhere");
+        rig.culling->follow();
+        QCOMPARE(rig.rating(sidecar), 4);
+        QCOMPARE(rig.rating(inside), 5);
         // What changed there while nobody looked shows when the photo is compared again.
         rig.shown = open;
         rig.together.clear();
