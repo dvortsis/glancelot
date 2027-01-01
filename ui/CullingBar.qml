@@ -189,6 +189,20 @@ Item {
             Row {
                 id: stepRow
                 spacing: Theme.gapXs
+                Item {
+                    id: conflict
+                    objectName: "cullingConflict"
+                    visible: bar.marks.conflicting === true
+                    width: bar.target; height: bar.target
+                    readonly property string text: qsTr("The saved marks of this photo contradict each other. Set its stars, flag and label again to settle that.")
+                    UiIcon { anchors.centerIn: parent; name: "alert" }
+                    HoverHandler { id: conflictHover }
+                    ToolTip.visible: conflictHover.hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: text
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
                 Label {
                     objectName: "cullingProgress"
                     visible: bar.culling.progressKnown && implicitWidth <= bar.room - 2 * bar.target - 2 * parent.spacing

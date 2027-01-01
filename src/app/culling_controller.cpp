@@ -154,6 +154,7 @@ struct CullingController::Private {
         QString path;                   // as it is passed to the service, always the same
         xmp::Marks marks{};             // of the sidecars
         bool hasStars{}, hasFlag{}, hasLabel{};
+        bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{}; // the sidecars disagree about it, or one contradicts itself
         bool looked{}, asked{};         // the sidecars have been read, or are being read for this photo alone
         bool insideKnown{};
         std::optional<std::int8_t> inside{};
@@ -162,7 +163,7 @@ struct CullingController::Private {
     };
     struct Read { quint64 at{}; bool changedOnDisk{}; };
     struct Search { QString fromPath, from, current; int at{}; };
-    struct Failure { QString name; Code code{}; QString why; };
+    struct Failure { QString name; Code code{}; QString why, help; };
     struct Sent { xmp::Edit edit{}; QStringList photos{}; };
     struct Unread { QString path; int asked{}; QDeadlineTimer due{}; };
 
@@ -232,6 +233,10 @@ struct CullingController::Private {
     // What the user sees: the sidecar, else the rating inside the photo, with what isn't written yet on top.
     xmp::Marks effective(const Photo& photo) const {
         xmp::Marks marks = photo.marks;
+        // What isn't certain doesn't show, and each mark stands for itself: stars that differ behind a rejection don't undo it.
+        if (photo.starsInDoubt) marks.stars = marks.starsBeforeReject = 0;
+        if (photo.flagInDoubt) marks.flag = xmp::Flag::None;
+        if (photo.labelInDoubt) { marks.label = xmp::Label::None; marks.labelText.clear(); }
         if (!photo.hasStars && marks.flag != xmp::Flag::Reject && photo.inside) {
             if (*photo.inside > 0) marks.stars = *photo.inside;
             else if (*photo.inside < 0 && !photo.hasFlag) marks.flag = xmp::Flag::Reject;
@@ -275,11 +280,15 @@ struct CullingController::Private {
         if (photo.settled > at) return false;
         photo.looked = true;
         if (!said.known) { couldNotRead(photo.path); return false; } // what was known stays for now
-        const bool news = !(photo.marks == said.marks) || photo.hasStars != said.hasStars || photo.hasFlag != said.hasFlag || photo.hasLabel != said.hasLabel;
+        const bool news = !(photo.marks == said.marks) || photo.hasStars != said.hasStars || photo.hasFlag != said.hasFlag || photo.hasLabel != said.hasLabel
+            || photo.starsInDoubt != said.starsInDoubt || photo.flagInDoubt != said.flagInDoubt || photo.labelInDoubt != said.labelInDoubt;
         photo.marks = said.marks;
         photo.hasStars = said.hasStars;
         photo.hasFlag = said.hasFlag;
         photo.hasLabel = said.hasLabel;
+        photo.starsInDoubt = said.starsInDoubt;
+        photo.flagInDoubt = said.flagInDoubt;
+        photo.labelInDoubt = said.labelInDoubt;
         if (said.rating()) photo.inside.reset(); // the keys that were read may have had the sidecar's rating, through the overlay
         recount(keyFor(said.photo), photo);
         return news;
@@ -496,7 +505,7 @@ struct CullingController::Private {
 
     // ---- writing
     void finished(const sidecar::WriteResult& result) {
-        const xmp::Edit edit = sent.take(result.id).edit;
+        sent.remove(result.id);
         const quint64 now = ++link->clock;
         QStringList again;
         QSet<QString> written;
@@ -508,18 +517,24 @@ struct CullingController::Private {
             if (sidecar::landed(one.code) && one.marks) {
                 landed = true;
                 photo.marks = *one.marks;
-                photo.hasStars = photo.hasStars || edit.stars || photo.marks.stars > 0 || photo.marks.starsBeforeReject > 0;
-                photo.hasFlag = photo.hasFlag || edit.flag || photo.marks.flag != xmp::Flag::None;
-                photo.hasLabel = photo.hasLabel || edit.label || !photo.marks.labelText.isEmpty();
+                photo.hasStars = one.hasStars;
+                photo.hasFlag = one.hasFlag;
+                photo.hasLabel = one.hasLabel;
+                photo.starsInDoubt = one.starsInDoubt;
+                photo.flagInDoubt = one.flagInDoubt;
+                photo.labelInDoubt = one.labelInDoubt;
                 photo.looked = true;
                 written.insert(key);
                 unread.remove(key);
                 if (one.code == Code::WrittenOverEdit)
                     emit q->notice(QCoreApplication::translate("Culling", "Another program saved the sidecar file of %1 at the same moment. Your mark is saved. The other version is kept beside it as %2.")
                                        .arg(nameOf(one.photo), nameOf(one.detail)), true);
+                if (one.code == Code::WrittenNotChecked)
+                    emit q->notice(QCoreApplication::translate("Culling", "Your mark for %1 is saved. The earlier sidecar file is kept beside it as %2, because Glancelot couldn't check it for changes of another program.")
+                                       .arg(nameOf(one.photo), nameOf(one.detail)), true);
             } else {
                 if (one.code != Code::Missing && one.code != Code::BadPath && one.code != Code::Cancelled) again << photo.path;
-                if (one.code != Code::Cancelled && !sidecar::landed(one.code)) fail({nameOf(one.photo), one.code, result.why});
+                if (one.code != Code::Cancelled && !sidecar::landed(one.code)) fail({nameOf(one.photo), one.code, result.why, one.help});
             }
             recount(key, photo);
         }
@@ -556,6 +571,7 @@ struct CullingController::Private {
         if (!failureTimer.isActive()) failureTimer.start();
     }
     static QString remedy(const Failure& failure) {
+        if (!failure.help.isEmpty()) return failure.help;
         switch (failure.code) {
         case Code::Changed: return QCoreApplication::translate("Culling", "Another program changed the sidecar file at the same moment. The photo shows that program's marks now. Mark it again to replace them.");
         case Code::Unconfirmed: return QCoreApplication::translate("Culling", "The drive reported an error while saving. The photo shows what its sidecar file says now. Check the drive.");
@@ -701,7 +717,13 @@ void CullingController::loadSettings() {
 void CullingController::installOverlay() {
     setRatingOverlay([read = d->service.reader(), link = d->link, d = d.get()](const QString& photo) -> std::optional<std::int8_t> {
         const auto said = read({photo}, {});
-        if (!said.empty() && said.front().known) return said.front().rating();
+        if (!said.empty() && said.front().known) {
+            const auto& one = said.front();     // as effective() has it
+            const bool stars = one.hasStars && !one.starsInDoubt;
+            if (one.hasFlag && one.marks.flag == xmp::Flag::Reject && !one.flagInDoubt) return std::int8_t(-1);
+            if (one.hasStars) return std::int8_t(stars ? one.marks.stars : 0);
+            return std::nullopt;
+        }
         post(link, [d, photo] { d->couldNotRead(photo); }); // the row has the rating inside the photo until then
         return std::nullopt;
     });
@@ -710,13 +732,15 @@ void CullingController::installOverlay() {
 QVariantMap CullingController::marksOf(const QString& path) const {
     const auto found = d->photos.constFind(keyFor(path));
     QVariantMap result{{QStringLiteral("picked"), false}, {QStringLiteral("rejected"), false}, {QStringLiteral("label"), QString()},
-                       {QStringLiteral("labelInitial"), QString()}, {QStringLiteral("labelId"), QString()}};
+                       {QStringLiteral("labelInitial"), QString()}, {QStringLiteral("labelId"), QString()}, {QStringLiteral("conflicting"), false}};
     if (found == d->photos.constEnd()) return result;
     const xmp::Marks marks = d->effective(*found);
     const auto edit = d->service.pendingEdit(found->path);
     const bool rejected = marks.flag == xmp::Flag::Reject;
     result[QStringLiteral("picked")] = marks.flag == xmp::Flag::Pick;
     result[QStringLiteral("rejected")] = rejected;
+    result[QStringLiteral("conflicting")] = (found->starsInDoubt && !rejected && !(edit && edit->stars)) || (found->flagInDoubt && !(edit && edit->flag))
+        || (found->labelInDoubt && !(edit && edit->label));
     const LabelName label = nameOf(marks);
     result[QStringLiteral("label")] = label.name;
     result[QStringLiteral("labelInitial")] = label.initial;

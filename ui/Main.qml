@@ -646,13 +646,18 @@ ApplicationWindow {
         }
         return { firsts: firsts, seconds: seconds }
     }
+    // Space and Enter press the button that the keyboard has gone to, whatever command has such a key. Buttons take no other key, and one
+    // that was only clicked leaves these to the photo too.
+    readonly property bool onButton: !!inputFocusItem && inputFocusItem.visualFocus === true && typeof inputFocusItem.toggle === "function"
+    function pressesButton(step) { return onButton && (step === "Space" || step === "Return" || step === "Enter") }
     // The command a key reaches right now ("" when none): scope-allowed candidates, narrowest scope first. With
     // `firstStep`, only chords that started with it. Two scopes that are never active together may share a key.
     function resolveKey(ids, firstStep) {
         let best = "", rank = 99
         for (const id of ids) {
             const info = commandInfo[id]
-            if (!info || (firstStep !== undefined && (info.steps.length !== 2 || info.steps[0] !== firstStep)) || !scopeAllows(id)) continue
+            if (!info || (firstStep !== undefined && (info.steps.length !== 2 || info.steps[0] !== firstStep)) || !scopeAllows(id)
+                || pressesButton(info.steps[firstStep === undefined ? 0 : 1])) continue
             const value = scopeRank[info.scope] === undefined ? 4 : scopeRank[info.scope]
             if (value < rank) { best = id; rank = value }
         }

@@ -19,6 +19,12 @@ Row {
         border.width: Theme.borderWidth
         border.color: Theme.border
     }
+    Chip { // the saved marks contradict each other
+        objectName: "gridConflict"
+        visible: !!chips.marks && chips.marks.conflicting
+        width: height
+        UiIcon { anchors.centerIn: parent; name: "alert"; visible: chips.drawn }
+    }
     Chip {
         objectName: "gridPick"
         visible: chips.picked

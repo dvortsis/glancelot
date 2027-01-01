@@ -433,6 +433,7 @@ Rectangle {
     function cursorPhoto() { return !awaitsPhoto() && fileGrid.kindAt(fileGrid.cursorRow) === "image" ? targetPath() : "" }
     function markText(marks) {
         const words = []
+        if (marks && marks.conflicting) words.push(qsTr("Saved marks contradict each other"))
         if (marks && marks.picked) words.push(qsTr("Picked"))
         if (marks && marks.label.length) words.push(qsTr("%1 label").arg(marks.label))
         return words.join(", ")

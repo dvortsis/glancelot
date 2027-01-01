@@ -284,6 +284,23 @@ private slots:
         QVERIFY2(rig.notices[0].contains("a.jpg and 2 other photos"), qPrintable(rig.notices[0]));
         for (const QString& photo : photos) QVERIFY(!rig.culling->marksOf(photo).value("picked").toBool());
     }
+    // Two sidecars that disagree: what they disagree about doesn't show, and new marks settle it.
+    void contradictingSidecarsRejectNothing() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.jpg");
+        QVERIFY(writeBytes(rig.file("IMG.jpg.xmp"), sample("darktable-list"))); // rejected
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"))); // four stars
+        rig.start();
+        rig.open(photo);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).value("conflicting").toBool(), kWait);
+        QVERIFY(!rig.culling->marksOf(photo).value("rejected").toBool());
+        QVERIFY(rig.rating(photo) >= 0);
+        for (const char* id : {"rate-2", "flag-pick", "label-blue"}) QVERIFY(rig.culling->markShown(id));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({photo}), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->marksOf(photo).value("conflicting").toBool(), kWait);
+        QCOMPARE(rig.rating(photo), 2);
+    }
     // A label says nothing about the stars that a camera or a program wrote into the photo.
     void aLabelLeavesTheStarsInsideThePhoto() {
         Rig rig;

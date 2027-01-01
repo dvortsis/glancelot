@@ -5,11 +5,18 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | | |
 | --- | --- |
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
-| Exact base | `claude/c1b` at `9c1f896e9fd89b95e15bda7f93a6bf813fa239c2`, with `claude/rating-badge` at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd` merged in as `e83b4c77`, and later at `be484383` as `7c64aae4` |
-| To see only this part | `git diff e83b4c77 HEAD` |
-| State | Work in progress, paused on December 30, 2026. Built and tested on Linux up to 083b9af0, see "Runs"; the commits after it were never built. Never built on Windows. Waits for C1B's next version. Not ready for review |
+| Exact base | `claude/c1b` at `fb6ebf7e3b3aa32637d22f8617987eb93c18dbb9`, merged as `1f99bb32`; it has `main` at `5bcb9bdf` in it. Before that `9c1f896e`, and `claude/rating-badge` at `f1e1e656` and `be484383`, which `main` has now too |
+| To see only this part | `git diff fb6ebf7e HEAD` |
+| State | Built and tested on Linux, see "Runs". Never built on Windows. Not reviewed yet |
 
-`claude/dialog-frame` is contained. `lead/integrate-16` itself isn't an ancestor; what it has beyond that is documents, evidence and CI, so it wasn't merged.
+## The merge of C1B and main
+
+Two places were resolved by hand, both by keeping both sides:
+
+- `src/app/command_registry.cpp`: the C2A block stays before the About command.
+- `src/app/viewer_controller.cpp`, `reconcileObservation()`: `main` now notes here that the folder's order is in doubt. A change that is only about sidecars returns before that, because photos neither come nor go with it. The other order would list the folder for every mark that the watcher reports.
+
+`app/main.cpp` has nothing of this branch. Its one line for the sidecars, `QObject::connect(viewer.sidecarService(), &glancelot::SidecarService::finished, &restartReport, [&]{restartReport.refresh();});` with the include of `sidecar_service.hpp`, comes from C1B. Whoever merges B2's branches keeps it.
 
 ## What changed
 
@@ -27,14 +34,12 @@ In `qt_add_qml_module(glancelot …)`, the last line becomes:
 
 ```cmake
     ui/RestartReport.qml # B2-SLIM-B
-    ui/RatingBadge.qml # RATING-BADGE
     ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml) # C2A
 ```
 
-After `include(cmake/DialogFrameTests.cmake)`:
+After `include(cmake/AboutPageTests.cmake)`:
 
 ```cmake
-  include(cmake/RatingBadgeTests.cmake) # RATING-BADGE
   include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
 ```
 
@@ -68,6 +73,8 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 - Failures of quick marks are collected for a quarter of a second into one notice.
 - A saved binding of actual size to 1 is dropped once, if the file doesn't know `rate-1` yet: "Restore defaults" of older versions saved every default. Any other key that a user has set wins over the new commands.
 
+- With the keyboard on a button, Space and Enter press that button, also when one of them is a command's key. Before, Space at a photo went to "Play or pause animation" and never reached the button. X, P, U, N and the digits still mark then: a button does nothing with them, and a person who has just tabbed to the top bar still looks at the photo. A button that was only clicked doesn't count, so a click in the bar takes no key from the photo. Behind a dialog, no key marks.
+
 ## Outside the grant
 
 | File | Why |
@@ -76,7 +83,7 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 | `src/app/binding_validation.hpp` | the migration of the old key |
 | `src/app/settings_policy.cpp`, `settings_file.cpp` | the new setting's type, and "Reset browsing" |
 | `ui/ShortcutCheatSheet.qml` | the brief names the sheet; its categories are a list |
-| `ui/Main.qml`, `ui/SavingMarks.qml` | besides the instance and the key: the reference window's own keys, the wait at closing (asked for by the lead), the controls don't hide while the bar is in use, and the status note sits above the bar |
+| `ui/Main.qml`, `ui/SavingMarks.qml` | besides the instance and the key: the reference window's own keys, the wait at closing (asked for by the lead), the controls don't hide while the bar is in use, a focused button keeps its keys (asked for by the lead), and the status note sits above the bar |
 | `include/glancelot/viewer_controller.hpp` | the property |
 | `tests/window_slot_tests.cpp`, `tests/folder_tree_tests.cpp` | they used X as a free key; now V |
 | `tests/rating_badge_ui_tests.cpp` | the details list has the badge now; the controller reads headers and asks sidecars, see "Red tests" |
@@ -105,6 +112,7 @@ Each line is one change. Patch A, on `culling_controller` and the closing tests 
 | `progress` | it is shown before culling begins |
 | `aPickEndsARejectionInsideThePhoto` | zero stars aren't written with the pick |
 | `aLabelLeavesTheStarsInsideThePhoto` | a label counts as stars |
+| `contradictingSidecarsRejectNothing` | a doubt about the flag isn't looked at |
 | `theDefaultKeysDontCollide` | actual size stays on 1 |
 | `aSavedOldDefaultGivesTheKeyBack` | no migration |
 | `aSidecarThatIsBeingSavedIsAskedForAgain` | the overlay doesn't report what it couldn't read |
@@ -127,6 +135,8 @@ Patch B, on `culling_ui`:
 | `theBarFits` | targets of 20 px |
 | `aMarkThatCantBeRecordedIsTakenBack` | the notice isn't shown |
 | `theSettingIsInBrowsing` | the switch does nothing |
+| `aButtonKeepsItsKeys` | the shortcut takes the key |
+| `aRejectionShowsWithTwoSidecars` | a doubt about the stars hides the rejection too |
 | `theReferenceWindowHasTheNewKey` | the main window gets the keys |
 | `closingWaitsForTheMarks` | the window doesn't ask |
 | `theListShowsTheMarksInTheRow` | the row keeps its padding |
@@ -158,13 +168,11 @@ Missing, because work was paused on December 30, 2026 before they had their turn
 - `theStatusSaysWhenTheOrderIsWhole` and `theWholeOrderKeepsALaterStatus` in `meta_roles`: the test lets two headers through its gate, and the controller took the first one for the photo that is shown. The order now needs one read less, and the test waits for the controller's read first.
 - `quickKeysMarkThePhotoThatWasShown` stayed green without the check that it was meant for, because the stand-in for the viewer always stepped at once. It now also steps late, as the real one does.
 
-## When C1B's changes come in
+## What C1B says, and what shows
 
-C1B's next version says for stars, flag and label one by one whether the photo's sidecars agree (`starsInDoubt` and so on), brings `help` and the code `WrittenNotChecked`. The change on this side is prepared as a patch and isn't part of this branch:
-
-- The controller takes these fields instead of working them out, and shows `help` when there is one.
-- Each mark stands for itself: only the one that the sidecars disagree about isn't shown. A warning sign on the tile, in the list and in the bar says so, with words, until the user sets that mark again. A rejected photo shows as rejected whatever stars its sidecars hide (`aRejectionShowsWithTwoSidecars`).
-- A label leaves the stars inside the photo as they are. This holds already, and `aLabelLeavesTheStarsInsideThePhoto` checks it.
+- Each mark stands for itself: only the one that the photo's sidecars disagree about (`starsInDoubt`, `flagInDoubt`, `labelInDoubt`) isn't shown. A warning sign on the tile, in the list and in the bar says so, with words, until the user sets that mark again. A rejected photo shows as rejected whatever stars its sidecars hide.
+- `PhotoResult::help` is shown instead of this side's text for the code when there is one. `WrittenNotChecked` has a text of its own.
+- A label leaves the stars inside the photo as they are.
 
 ## Unverified
 
@@ -178,15 +186,14 @@ C1B's next version says for stars, flag and label one by one whether the photo's
 
 - A sidecar that another program deletes takes the watcher's normal way, with a new listing.
 - A new `.xmp` file appears as a row of its own in the grid only at the next refresh.
+- After a mark, the folder's time of change is newer than the known order, so the background listing of STEP-WITHOUT-LISTING runs once more at the next step. It waits for nobody, takes at most half of the time, and nobody hears of it when the photos are the same. The grid isn't listed again.
+- While a menu is open, the keys of the window still act on the photo, as all of them do there.
 - Above 20,000 entries the folder watcher works differently, and a mark there still lists the folder again.
 
 ## Next steps
 
-1. Run `culling_controller`, `culling_ui`, `rating_badge_ui`, `perf_enum_ui`, `shortcuts_help` and `translation_coverage_ui` at the head. The fixes for the three red neighbours were never run.
-2. Run patches A, B and C. Look at each row that stays green.
-3. When C1B is approved: merge it, apply the prepared change (see "When C1B's changes come in"), and run the same list with `sidecar_write`.
-4. Lead: the CMake lines above, then the full offscreen suite and the first Windows build.
-5. Mark the pull request ready, fresh review.
+1. Lead: the CMake lines above, then the full offscreen suite and the first Windows build.
+2. Mark the pull request ready, fresh review.
 
 ## Open questions for the lead
 

@@ -2167,6 +2167,10 @@
         <source>%1 of %2 reviewed</source>
         <translation>[%1 õf %2 révîéwéd]</translation>
     </message>
+    <message>
+        <source>Saved marks contradict each other</source>
+        <translation>[Sàvéd màrks çõñtràdîçt éàçh õthér]</translation>
+    </message>
 </context>
 <context>
     <name>Rename</name>
@@ -4435,6 +4439,10 @@
         <source>%1: %2</source>
         <translation>[%1: %2]</translation>
     </message>
+    <message>
+        <source>The saved marks of this photo contradict each other. Set its stars, flag and label again to settle that.</source>
+        <translation>[Thé sàvéd màrks õf thîs phõtõ çõñtràdîçt éàçh õthér. Sét îts stàrs, flàg àñd làbél àgàîñ tõ séttlé thàt.]</translation>
+    </message>
 </context>
 <context>
     <name>Culling</name>
@@ -4640,6 +4648,10 @@
     <message>
         <source>Saving your marks…</source>
         <translation>[Sàvîñg ýõûr màrks…]</translation>
+    </message>
+    <message>
+        <source>Your mark for %1 is saved. The earlier sidecar file is kept beside it as %2, because Glancelot couldn&apos;t check it for changes of another program.</source>
+        <translation>[Ýõûr màrk fõr %1 îs sàvéd. Thé éàrlîér sîdéçàr fîlé îs képt bésîdé ît às %2, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk ît fõr çhàñgés õf àñõthér prõgràm.]</translation>
     </message>
 </context>
 <context>

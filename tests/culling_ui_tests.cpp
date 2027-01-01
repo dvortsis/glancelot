@@ -431,8 +431,57 @@ private slots:
         QTest::keyClick(canvas->window(), Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(h->viewer.property("referenceName").toString().isEmpty(), kWait);
     }
-    // The last one, because the window is gone afterwards. Closing waits for the marks, says so when it takes long,
-    // and keeps the window when one couldn't be saved.
+    // With the keyboard on a button of the top bar: what presses the button doesn't mark, what doesn't press it still does. And no key
+    // marks behind a dialog.
+    void aButtonKeepsItsKeys_data() {
+        QTest::addColumn<int>("key"); QTest::addColumn<QString>("pick");
+        QTest::newRow("Space, the key of an animation") << int(Qt::Key_Space) << QString();
+        QTest::newRow("Return, given to a mark") << int(Qt::Key_Return) << QString("Return");
+    }
+    void aButtonKeepsItsKeys() {
+        QFETCH(int, key); QFETCH(QString, pick);
+        Photos media(2); QVERIFY(openPhotos(media));
+        const auto restore = qScopeGuard([&] { if (!pick.isEmpty()) h->viewer.resetBindings(); });
+        if (!pick.isEmpty()) {
+            QVERIFY(h->viewer.setBinding("flag-pick", pick)); WAIT_FIRST_KEY(*h, pick);
+            press(key); QTRY_VERIFY_WITH_TIMEOUT(culling->shown().value("picked").toBool(), kWait); // on the photo it marks
+            press(Qt::Key_U); QTRY_VERIFY_WITH_TIMEOUT(!culling->shown().value("picked").toBool(), kWait);
+        }
+        h->window->setProperty("hudVisible", true);
+        auto* button = part("settingsButton"); QVERIFY(button); QTRY_VERIFY_WITH_TIMEOUT(button->isVisible(), kWait);
+        button->forceActiveFocus(Qt::TabFocusReason); QTRY_VERIFY_WITH_TIMEOUT(button->hasActiveFocus() && button->property("visualFocus").toBool(), kWait);
+        press(Qt::Key_X); QTRY_VERIFY_WITH_TIMEOUT(culling->shown().value("rejected").toBool(), kWait);
+        press(Qt::Key_U); QTRY_VERIFY_WITH_TIMEOUT(!culling->shown().value("rejected").toBool(), kWait);
+        press(Qt::Key_3); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait);
+        QVERIFY(button->hasActiveFocus() && !flag(*h, "modalOpen"));
+        QSignalSpy marked(culling, &CullingController::marked);
+        press(key);
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool(), kWait);
+        for (const int mark : {Qt::Key_X, Qt::Key_P, Qt::Key_5, Qt::Key_6, Qt::Key_0}) press(mark);
+        QCOMPARE(marked.size(), 0); QCOMPARE(shownStars(), 3); QVERIFY(!culling->shown().value("picked").toBool());
+        QMetaObject::invokeMethod(h->object("settingsDialog"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+        QVERIFY(allWritten(media));
+    }
+    // A photo with two sidecars, of which only one has stars. They stay different behind a rejection, and that is no reason to hide it.
+    void aRejectionShowsWithTwoSidecars() {
+        Photos media(2);
+        const QByteArray plain = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                                 "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" dc:format=\"image/png\"/></rdf:RDF></x:xmpmeta>";
+        QVERIFY(writeAll(media.path(0) + ".xmp", contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/lightroom-attributes-handwritten.xmp"))));
+        QVERIFY(writeAll(media.dir.filePath("p1.xmp"), plain));
+        QVERIFY(openPhotos(media));
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 4, kWait);
+        QVERIFY(!marks(media.path(0), "conflicting").toBool());
+        press(Qt::Key_X);
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(media.path(0)) && !culling->saving(), kWait);
+        QVERIFY(culling->shown().value("rejected").toBool());
+        QVERIFY(!marks(media.path(0), "conflicting").toBool());
+        QCOMPARE(inFile(media.path(0)), -1);
+        h->viewer.trigger("grid");
+        QTRY_VERIFY_WITH_TIMEOUT(tile(media.path(0)) && tileStars(media.path(0)) == -1, kWait);
+        QVERIFY(!showsOnTile(media.path(0), "gridConflict")); QVERIFY(media.untouched());
+    }
     // Log-off and shutdown: the system is held up until the marks are saved, and nobody is asked, not even about a close meanwhile.
     void theEndOfTheSessionWaitsWithoutAsking() {
         Photos media(1); QVERIFY(openPhotos(media));
@@ -463,6 +512,7 @@ private slots:
         QCOMPARE(inFile(media.path(0)), 3); QVERIFY(media.untouched());
         QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
     }
+    // Closing waits for the marks, says so when it takes long, and keeps the window when one couldn't be saved.
     void closingWaitsForTheMarks_data() {
         QTest::addColumn<bool>("command");
         QTest::addColumn<bool>("fails");
