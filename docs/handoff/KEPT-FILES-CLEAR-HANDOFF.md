@@ -8,7 +8,7 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | Exact base | `a975192021264ee4a99c8c4a6308ca20db447ac2`, the tip of PR 131 |
 | To see only this part | `git diff a9751920 HEAD` |
 | Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in, and its confirmation at `db77cc32`. Then `lead/integrate-20` at `0fe98563` was merged in. New since then: `git diff 0fe98563 HEAD`, see "After the first run". `KEPT-FILES-CLEAR-REVIEW-B20.md` on `claude/review-kept-b20`: APPROVED at `301be072` by reading. New since then: `git diff 301be072 888d20a7`, see "After the third review", and `git diff 888d20a7 HEAD`, see "After the first run on Windows". `KEPT-FILES-CLEAR-REVIEW-SPEED.md` on `claude/review-kept-speed`: CHANGES REQUIRED at `2215da8c`, one condition, which is in since `e1937f97`. The same reviewer confirms `git diff 2215da8c e1937f97`. `KEPT-FILES-CLEAR-REVIEW-SIGHT.md` on `claude/review-kept-sight`: APPROVED at `0cb74c7a` by reading |
-| State | In batch 20 with its tip `0cb74c7a`. The normal runs are green on both systems, see "Test output". The faults and the pictures haven't run |
+| State | In batch 20 with its tip `0cb74c7a`. The normal runs are green, see "Test output". Of the faults, only U25 and U26 have run, and the pictures haven't |
 
 ## What a person sees
 
@@ -87,13 +87,13 @@ Lesson: a test with many items counts the work for two sizes. A time limit only 
 
 **At `0c6b0473` on Windows**, 500 files of one change take 13.3 seconds and 1,000 take 26.2, so the time grows in step with the files, about 26 ms for each. On Linux, 500 take 3.8 seconds (27.2 before). The aim of 5 seconds on Windows is missed, and the lead accepted that for 1.0. A file that the trash refuses takes about 4.4 ms, all checks included. So about 22 of the 26 ms come only with a file that really goes: its move, and its entry in the record. That is worked out from the times, not measured apart.
 
-**Known limit: changes of one file each got slower on Windows.** 250 of them took 2.7 seconds at `0fe98563`, about 11 ms for each file, and take 8.4 seconds at `0c6b0473`, about 33 ms. It is one run each. Culling makes one change for each key press, so this is the usual case. The follow-up is KEPT-FILES-SINGLE-SPEED, PR 172.
+**Known limit: changes of one file each got slower on Windows.** 250 of them took 2.7 seconds at `0fe98563`, about 11 ms for each file, and take 8.4 seconds at `0c6b0473`, about 33 ms. It is one run each. Culling makes one change for each key press, so this is the usual case. The follow-up is KEPT-FILES-SINGLE-SPEED, PR 172: with it, they take 2.8 seconds.
 
 ### After the run of batch 20
 
 `0c6b0473`, `restart_report_ui`, `itFitsASmallWindowWithLargeText` with text at 200 %, large targets and longer texts: **Put back** had the focus and was partly out of sight.
 
-- **Cause:** the program. Tab from below the list goes to a button of a row that isn't on the screen yet. Qt only estimates the place of such a row, and the list was moved to that place.
+- **Cause:** the program, read from the code and from Qt's. Which part of the fix does the work is open: U26 failed as it should, but U25 passed, so `aButtonComesIntoSightWithTheFocus` didn't reach the state that it is about. PR 172 changes that test and has the faults that tell. Tab from below the list goes to a button of a row that isn't on the screen yet. Qt only estimates the place of such a row, and the list was moved to that place.
 - **Now:** the row comes into sight first, then its button is measured. What has the focus also stays in sight when the result of an action takes some of the list's height.
 - `aButtonComesIntoSightWithTheFocus` and `aResultLeavesTheFocusInSight`, faults U25 and U26. The row "the row" of the second test also passes without the fix: it guards against a later mistake and is no evidence for this one.
 
@@ -177,7 +177,7 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 
 ## Fail-before evidence
 
-**Not run yet.** One patch is ready with 64 faults, each behind its own name: 38 in the service, the journal and the sweep (K01 to K38), 26 in the window (U01 to U26). Each `mut_` entry has to fail, and the four `ok_` entries, the same tests without a fault, have to pass.
+At `0cb74c7a` on Linux, U26 failed as it should, and U25 passed, see "After the run of batch 20". **The others haven't run yet.** One patch is ready with 64 faults, each behind its own name: 38 in the service, the journal and the sweep (K01 to K38), 26 in the window (U01 to U26). Each `mut_` entry has to fail, and the four `ok_` entries, the same tests without a fault, have to pass.
 
 | Fault | Test that should fail |
 | --- | --- |
@@ -238,7 +238,8 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 - `0cb74c7a` on Windows.
 - The comparison of the size on the open file has no row of its own: in the tests both comparisons give the same answer, so K28 takes both away.
 - No fault and no row shows by itself that an entry that failed ends what is known: the record has another time then as well, so it is read again in any case.
-- The faults and the pictures, until their runs are through. On Windows, twenty of the faults are ready to run.
+- The step to the row by index, which fault U25 takes away. Its test passed without it.
+- The other faults and the pictures, until their runs are through. On Windows, twenty of the faults are ready to run.
 - The real Recycle Bin and the real trash with this button: all tests use a stand-in. It is the path of the single button.
 - A real drive that reports errors, and a real screen reader.
 - With text at 200 %, in the smallest window and with longer texts, a result of several lines leaves the list less than one row, as any long result in this window does. No test covers it.
