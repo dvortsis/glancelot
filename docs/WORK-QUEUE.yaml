@@ -2075,7 +2075,9 @@ tasks:
     title: Single instance and file associations (F068)
     requirements: [UX-08, SYS-04]
     owner: lead
-    state: planned
+    state: implementing
+    branch: claude/b8a-single-instance
+    pr: 164
     state_note: "After SAFETY-02 (audit F-119, detail withheld until SAFETY-02 merges, is to be fixed before B8A). Owns app/main.cpp among the Wave 4 packets."
     depends: ["EN-07", "SAFETY-02", "DIALOG-FRAME"]
     wave: 4

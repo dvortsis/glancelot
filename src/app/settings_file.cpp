@@ -481,6 +481,7 @@ bool resetSection(const QString& sectionName, QString* error) {
             root.remove(QStringLiteral("tree"));
             root.remove(QStringLiteral("treePinned"));
             root.remove(QStringLiteral("sort"));
+            root.remove(QStringLiteral("openInNewWindow"));
         } else if (sec == QStringLiteral("panes")) {
             root.remove(QStringLiteral("layouts"));
             resetMonitorPreferences(root,false);
@@ -501,6 +502,7 @@ bool resetSection(const QString& sectionName, QString* error) {
             root.remove(QStringLiteral("tree"));
             root.remove(QStringLiteral("treePinned"));
             root.remove(QStringLiteral("sort"));
+            root.remove(QStringLiteral("openInNewWindow"));
             root.remove(QStringLiteral("layouts"));
             root.remove(QStringLiteral("bindings"));
         }

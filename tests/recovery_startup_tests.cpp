@@ -95,7 +95,7 @@ private slots:
         row("huge-slot",{"--settings-diff","one","--settings-scope","layout","--settings-slot","1000001"});
         row("unknown-source",{"--settings-diff","one","--settings-source","backup"});
         row("repeated-scope",{"--settings-diff","one","--settings-scope","viewing","--settings-scope","appearance"});
-        row("two-images",{"one.png","two.png"});row("bad-timer",{"--quit-after","99"});
+        row("empty-second-image",{"one.png",""});row("bad-timer",{"--quit-after","99"});
         row("bad-window-size",{"--window-size","540xbig"});row("empty-output",{"--report="});
         row("help-verb",{"--help","--settings-backup","one"});row("version-reset",{"--version","--reset-settings"});
         row("alias-repeat",{"-h","--help"});
@@ -125,6 +125,19 @@ private slots:
 #else
         QVERIFY(native.isEmpty());
 #endif
+    }
+    void earlyParserTakesSeveralFiles() { // B8A
+        using namespace glancelot::startup;
+        const QString here=QDir::currentPath()+'/',address=QUrl::fromLocalFile(here+"three #1.png").toString(QUrl::FullyEncoded);
+        QCommandLineParser parser;configure(parser);
+        const auto intent=parse({"glancelot","one.png","folder/../two.png",address},parser);
+        QCOMPARE(intent.mode,Mode::Viewer);QVERIFY(intent.onlyFiles);
+        QCOMPARE(intent.files,(QStringList{here+"one.png",here+"two.png",here+"three #1.png"}));
+        QCommandLineParser timed;configure(timed);
+        const auto other=parse({"glancelot","--quit-after","100","one.png"},timed);
+        QCOMPARE(other.files,QStringList{here+"one.png"});QVERIFY(!other.onlyFiles); // an option is for a window of its own
+        QCommandLineParser none;configure(none);
+        QVERIFY(!parse({"glancelot"},none).onlyFiles);
     }
     void earlyParserKeepsQtGuiOptionsBeforeConstruction() {
         QCommandLineParser parser;glancelot::startup::configure(parser);
