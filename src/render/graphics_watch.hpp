@@ -46,7 +46,7 @@ public:
         m_titleArea={kMargin,kMargin,inside,height(m_titleFont,m_title)};
         m_textArea={kMargin,m_titleArea.bottom()+kGap,inside,height(m_font,m_text)};
         const QFontMetricsF metrics(m_font);
-        const QSizeF button(std::min(inside,std::ceil(metrics.horizontalAdvance(m_action))+4*kGap),std::ceil(metrics.height())+2*kGap);
+        const QSizeF button(std::min(inside,std::ceil(metrics.horizontalAdvance(m_action))+4*kGap),std::max(32.0,std::ceil(metrics.height())+2*kGap)); // 32 and the corner of 8: Theme.qml
         const bool mirrored=QGuiApplication::layoutDirection()==Qt::RightToLeft;
         m_button={QPointF(mirrored?kMargin:width-kMargin-button.width(),m_textArea.bottom()+kMargin),button};
         const QSize size(int(width),int(std::ceil(m_button.bottom()+kMargin)));
@@ -67,7 +67,7 @@ protected:
         painter.setFont(m_font); painter.drawText(m_textArea,kWords,m_text);
         painter.setPen(QPen(colours.color(QPalette::Highlight),2)); // the only control, so it always has the keyboard
         painter.setBrush(colours.button());
-        painter.drawRoundedRect(m_button.adjusted(1,1,-1,-1),6,6);
+        painter.drawRoundedRect(m_button.adjusted(1,1,-1,-1),8,8);
         painter.setPen(colours.color(QPalette::ButtonText)); painter.drawText(m_button,Qt::AlignCenter,m_action);
     }
     void keyPressEvent(QKeyEvent* event) override {
