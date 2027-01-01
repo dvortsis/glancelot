@@ -388,14 +388,16 @@ private slots:
         if (error.isEmpty()) QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(place.file("new.jpg")), kWait);
         else QVERIFY(QFileInfo::exists(b) && !QFileInfo::exists(place.file("new.jpg")));
     }
-    // A companion belongs to the photo that was meant. It stays with a refused one, unless another photo of the selection has it too.
+    // A companion belongs to the photo that was meant. It stays with a refused one, unless another photo of the selection has it too. A
+    // sidecar stays even then, and the question names it with the photo.
     void companionsOfARefusedFile_data() {
         QTest::addColumn<QString>("command");
         QTest::addColumn<QStringList>("picked");
         QTest::addColumn<QStringList>("planned");
-        for (const char* command : {"delete", "copy"}) {
+        for (const char* command : {"delete", "move", "copy"}) {
             QTest::addRow("%s, its own", command) << command << QStringList{"b.jpg", "c.jpg"} << QStringList{"c.jpg", "c.xmp"};
-            QTest::addRow("%s, shared", command) << command << QStringList{"b.cr2", "b.jpg"} << QStringList{"b.cr2", "b.xmp"};
+            // Only a copy may take the sidecar along, because it doesn't part it from the photo that stays.
+            QTest::addRow("%s, shared", command) << command << QStringList{"b.cr2", "b.jpg"} << (qstrcmp(command, "copy") == 0 ? QStringList{"b.cr2", "b.xmp"} : QStringList{"b.cr2"});
         }
     }
     void companionsOfARefusedFile() {
@@ -403,9 +405,8 @@ private slots:
         QFETCH(QStringList, picked);
         QFETCH(QStringList, planned);
         Place place;
-        QStringList names = picked + planned, paths;
+        QStringList names = picked + planned + QStringList{"b.cr2", "b.xmp"}, paths;
         names.removeDuplicates();
-        if (!names.contains("b.xmp")) names << "b.xmp";
         QVERIFY(place.make(names));
         for (const auto& name : picked) paths << place.file(name);
         const QVariant seen = shownNow(paths);
@@ -416,11 +417,75 @@ private slots:
             summary = awaitMap(&service, &FileOperationService::planReady, [&] { return service.planScoped(paths, "grid", "asset", seen); });
         } else {
             CopyMoveService service;
-            summary = awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return service.planTransfer(paths, place.to, Mode::Copy, "asset", seen); });
+            summary = awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return service.planTransfer(paths, place.to, command == "move" ? Mode::Move : Mode::Copy, "asset", seen); });
         }
         QCOMPARE(said(summary).planned, planned);
         QCOMPARE(said(summary).refused, (QMap<QString, QString>{{"b.jpg", "anotherFile"}}));
         QCOMPARE(int(summary["rejected"].toList().size()), 1); // named once
+        QCOMPARE(summary["rejected"].toList()[0].toMap()["sidecars"].toString(), command == "copy" ? QString() : QString("b.xmp"));
+    }
+    // b.jpg and b.cr2 are a pair, and another file has the name b.cr2 by now. A sidecar that may belong to it stays with it, unless
+    // the command is a copy. The one that belongs to b.jpg alone goes along.
+    void aPairWithARefusedHalf_data() {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<bool>("both"); // the selection, or b.jpg alone
+        for (const char* command : {"delete", "move", "copy"}) for (const bool both : {false, true})
+            QTest::addRow("%s, %s", command, both ? "both selected" : "one selected") << command << both;
+        QTest::newRow("rename, one selected") << "rename" << false;
+    }
+    void aPairWithARefusedHalf() {
+        QFETCH(QString, command);
+        QFETCH(bool, both);
+        Place place;
+        const QStringList all{"b.cr2", "b.cr2.xmp", "b.jpg", "b.jpg.xmp", "b.xmp"};
+        QVERIFY(place.make(all));
+        const QString jpg = place.file("b.jpg"), raw = place.file("b.cr2");
+        const QStringList paths = both ? QStringList{jpg, raw} : QStringList{jpg};
+        const QVariant seen = shownNow({jpg, raw});
+        QVERIFY(QFile::rename(raw, place.away + "/b.cr2") && QFile::rename(place.away + "/other.jpg", raw));
+        if (command == "rename") { // nothing of the pair
+            MutationService service;
+            quint64 id = 0;
+            const auto summary = awaitMap(&service, &MutationService::renamePlanReady, [&] { return id = service.planRename(jpg, "new.jpg", "asset", seen); });
+            QVERIFY2(!summary.isEmpty(), "no preview");
+            QVERIFY(!service.confirmRename(id));
+            QCOMPARE(entriesIn(place.from), all);
+            return;
+        }
+        const bool copy = command == "copy";
+        const QStringList planned = copy ? QStringList{"b.cr2.xmp", "b.jpg", "b.jpg.xmp", "b.xmp"} : QStringList{"b.jpg", "b.jpg.xmp"};
+        const auto check = [&](const QVariantMap& summary) {
+            QCOMPARE(said(summary).planned, planned);
+            QCOMPARE(said(summary).refused, (QMap<QString, QString>{{"b.cr2", "anotherFile"}}));
+            QCOMPARE(int(summary["rejected"].toList().size()), 1);
+            QCOMPARE(summary["rejected"].toList()[0].toMap()["sidecars"].toString(), copy ? QString() : QString("b.cr2.xmp, b.xmp"));
+            QStringList left; // what the list of companions says of them
+            for (const auto& row : summary["companions"].toList())
+                if (!row.toMap()["included"].toBool() && row.toMap()["name"].toString() != "b.cr2") left << row.toMap()["name"].toString();
+                else if (row.toMap()["name"].toString() == "b.cr2") QVERIFY(!row.toMap()["included"].toBool());
+            left.sort();
+            QCOMPARE(left, copy ? QStringList() : (QStringList{"b.cr2.xmp", "b.xmp"}));
+        };
+        quint64 id = 0;
+        if (command == "delete") {
+            FileOperationService service(std::make_unique<FakeTrash>(place.bin));
+            check(awaitMap(&service, &FileOperationService::planReady, [&] { return id = service.planScoped(paths, "grid", "asset", seen); }));
+            if (QTest::currentTestFailed()) return;
+            QSignalSpy done(&service, &FileOperationService::finished);
+            QVERIFY(service.confirm(id));
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kWait);
+        } else {
+            CopyMoveService service;
+            check(awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return id = service.planTransfer(paths, place.to, copy ? Mode::Copy : Mode::Move, "asset", seen); }));
+            if (QTest::currentTestFailed()) return;
+            QSignalSpy done(&service, &CopyMoveService::batchFinished);
+            QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth, false));
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kWait);
+            QCOMPARE(done[0][2].toInt(), 0);
+        }
+        QCOMPARE(entriesIn(command == "delete" ? place.bin : place.to), planned);
+        QCOMPARE(entriesIn(place.from), copy ? all : (QStringList{"b.cr2", "b.cr2.xmp", "b.xmp"}));
+        QCOMPARE(bytesOf(raw), QByteArray("another photo"));
     }
     // A sidecar goes with its photo by name, whatever another program has written into it. The other photo of a pair has to be the
     // one that was seen itself.

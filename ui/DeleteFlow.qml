@@ -457,7 +457,7 @@ Item {
                         required property var modelData
                         spacing: 0
                         Layout.fillWidth: true
-                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Label { textFormat: Text.PlainText; text: modelData.sidecars ? modelData.name + ", " + modelData.sidecars : modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
                         Caption { text: flow.rejectionText(modelData.reason, modelData.message) }
                     }
                 }

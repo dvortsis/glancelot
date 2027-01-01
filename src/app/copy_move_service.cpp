@@ -1790,7 +1790,8 @@ QVariantMap rejection(const std::filesystem::path& path, const QString& reason) 
 // either scope; anything ungrouped is its own (contract, "What counts as one asset"). The destination is read once, and every
 // collision below is a lookup in that set (contract, "Plan cost and cancel").
 TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& requested, const QString& destination,
-                               CopyMoveService::TransferMode mode, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel) {
+                               CopyMoveService::TransferMode mode, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel,
+                               assets::detail::LeftInPlace left = {}) { // `left`: what stays by an earlier pass
     namespace fs = std::filesystem;
     using namespace assets::detail;
     TransferPlan plan;
@@ -1860,6 +1861,12 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         assetsInOrder[slot->second].push_back({planned, *snapshot, name, sameFolder});
     }
 
+    // A move takes no sidecar away from a photo that stays. A copy parts nothing, so it takes them all.
+    const auto leaveSidecars = [&] {
+        if (mode != CopyMoveService::TransferMode::Move) return;
+        for (auto& asset : assetsInOrder)
+            std::erase_if(asset, [&](const Candidate& item) { return goesByName(item.planned) && left.sidecar(item.planned.member.path); });
+    };
     // The companions of a refused file stay with it: they belong to the photo that was meant. The rest is planned anew, because a
     // companion may belong to another requested file as well.
     if (!refused.empty() && std::any_of(expansion.included.begin(), expansion.included.end(), [&](const assets::Planned& p) { return p.companion && refused.contains(p.requestedBy); })) {
@@ -1879,15 +1886,22 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             rest.clear();
             for (const auto& item : expansion.included) if (!item.companion && !refused.contains(item.member.path)) rest.push_back(item.member.path);
         }
-        plan = buildTransferPlan(rest, destination, mode, scope, seen, cancel);
+        for (const auto& path : refused) left.photo(path);
+        leaveSidecars(); // for their names
+        plan = buildTransferPlan(rest, destination, mode, scope, seen, cancel, left);
         if (plan.cancelled) return plan;
         const QVariantList again = plan.summary.value(QStringLiteral("rejected")).toList(); // also one that is a companion of what is left
         std::set<QString> named;
         for (const auto& refusal : again) named.insert(refusal.toMap().value(QStringLiteral("path")).toString());
         erase_if(refusals, [&](const QVariant& refusal) { return named.contains(refusal.toMap().value(QStringLiteral("path")).toString()); });
         plan.summary.insert(QStringLiteral("rejected"), refusals + again);
+        left.describe(plan.summary);
         return plan;
     }
+    for (const auto& row : rejected) // the companions that stay, and what can't be moved for another reason
+        if (row.toMap().value(QStringLiteral("reason")).toString() != QLatin1String("missing")) left.photo(nativePath(row.toMap().value(QStringLiteral("path")).toString()));
+    leaveSidecars();
+    std::erase_if(assetsInOrder, [](const auto& asset) { return asset.empty(); });
 
     // Names this plan gives out join the set, so two sources can't aim at one target.
     NameSet names = destinationExists ? NameSet::read(nativePath(destinationDir), cancel) : NameSet(true);
@@ -1935,6 +1949,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     summary.insert(QStringLiteral("destination"), destinationDir);
     summary.insert(QStringLiteral("targets"), targets);
     summary.insert(QStringLiteral("rejected"), rejected);
+    left.describe(summary);
     summary.insert(QStringLiteral("collisions"), collisions);
     summary.insert(QStringLiteral("fileCount"), files);
     summary.insert(QStringLiteral("folderCount"), folders);

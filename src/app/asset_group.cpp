@@ -584,6 +584,47 @@ QString exclusionName(Exclusion reason) {
     }
 }
 }
+namespace {
+std::string sidecarKey(const fs::path& beside, const QString& photo) { return keyOf(displayPath(beside.parent_path()) + QLatin1Char('/') + photo, false); }
+}
+void LeftInPlace::photo(const fs::path& path) {
+    const QString name = leaf(path);
+    if (const Role role = classify(name).role; role == Role::Sidecar || role == Role::Other) return;
+    const QString shown = displayPath(path);
+    photos_.try_emplace(sidecarKey(path, name), shown);
+    photos_.try_emplace(sidecarKey(path, splitAssetName(name, SidecarStyle::None).stem), shown);
+}
+bool LeftInPlace::sidecar(const fs::path& path) {
+    const QString name = leaf(path);
+    const auto photo = photos_.find(sidecarKey(path, splitAssetName(name, SidecarStyle::None).stem));
+    if (photo == photos_.end()) return false;
+    if (sidecars_.insert(displayPath(path)).second) names_[photo->second].append(name);
+    return true;
+}
+void LeftInPlace::describe(QVariantMap& summary) const {
+    QVariantList rejected = summary.value(QStringLiteral("rejected")).toList(), companions = summary.value(QStringLiteral("companions")).toList();
+    if (rejected.isEmpty() && sidecars_.empty()) return;
+    std::set<QString> staying = sidecars_;
+    for (QVariant& value : rejected) {
+        QVariantMap row = value.toMap();
+        const QString path = row.value(QStringLiteral("path")).toString();
+        if (!companions.isEmpty()) staying.insert(path);
+        const auto names = names_.find(path);
+        if (names == names_.end() || row.contains(QStringLiteral("sidecars"))) continue;
+        QStringList sorted = names->second;
+        sorted.sort();
+        row.insert(QStringLiteral("sidecars"), sorted.join(QStringLiteral(", ")));
+        value = row;
+    }
+    for (QVariant& value : companions) {
+        QVariantMap row = value.toMap();
+        if (!staying.contains(row.value(QStringLiteral("path")).toString())) continue;
+        row.insert(QStringLiteral("included"), false);
+        value = row;
+    }
+    summary.insert(QStringLiteral("rejected"), rejected);
+    summary.insert(QStringLiteral("companions"), companions);
+}
 void addCompanionSummary(QVariantMap& summary, const Expansion& expansion, Scope scope) {
     QVariantList companions;
     qsizetype notListed = qsizetype(expansion.excludedNotListed);

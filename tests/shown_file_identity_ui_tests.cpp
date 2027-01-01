@@ -276,16 +276,24 @@ private slots:
         }
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
     }
-    // The question is open, and then another set of files is chosen in it: what was shown when it was asked still counts.
+    // The question is open, and then another set of files is chosen in it: what was shown when it was asked still counts. The sidecar
+    // that stays with its photo is named in the same line.
+    void anotherChoiceInTheSameQuestion_data() {
+        QTest::addColumn<bool>("move");
+        QTest::newRow("delete") << false;
+        QTest::newRow("move") << true;
+    }
     void anotherChoiceInTheSameQuestion() {
+        QFETCH(bool, move);
         Album album;
         QVERIFY(album.make());
         QVERIFY(show(album, true));
         QFile sidecar(album.file("b.xmp"));
         QVERIFY(sidecar.open(QIODevice::WriteOnly) && sidecar.write("sidecar") == 7);
         sidecar.close();
-        QObject* flow = h().object("deleteFlow");
-        h().viewer.trigger("delete-selection");
+        QObject* flow = h().object(move ? "transferFlow" : "deleteFlow");
+        h().viewer.trigger(move ? "cut-selection" : "delete-selection");
+        if (move) QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, album.to)));
         QVERIFY(inPhase(flow, "confirm"));
         QCOMPARE(names(summaryOf(flow)["targets"]), QStringList{"b.jpg"});
         QVERIFY(album.anotherTakesTheName());
@@ -293,8 +301,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(summaryOf(flow)["scope"].toString(), QString("asset"), kWait);
         QCOMPARE(names(summaryOf(flow)["targets"]), QStringList());
         QCOMPARE(names(summaryOf(flow)["rejected"]), QStringList{"b.jpg"});
-        QVERIFY(!named(h().window, "deleteConfirm")->isEnabled());
-        QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, move ? "transferRejected" : "deleteRejected")).contains("b.jpg, b.xmp"), kWait);
+        QVERIFY(!named(h().window, move ? "transferConfirm" : "deleteConfirm")->isEnabled());
+        QVERIFY(move ? QMetaObject::invokeMethod(h().object("transferConfirmation"), "close") : QMetaObject::invokeMethod(flow, "closeConfirm"));
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
     }
 };

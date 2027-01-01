@@ -235,11 +235,13 @@ QString reasonName(const RejectedTarget& rejected) {
     default: return "inaccessible";
     }
 }
-struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; };
+struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; assets::detail::LeftInPlace left{}; };
 // Worker: what the confirmation shows. A requested file that isn't the one that was seen takes its companions with it: they belong to
-// the photo that was meant. The rest is then planned anew, because a companion may belong to another requested file as well.
+// the photo that was meant. The rest is then planned anew, because a companion may belong to another requested file as well. A sidecar
+// doesn't come back that way: it stays when any photo that it may belong to stays.
 ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel) {
     std::vector<RejectedTarget> refused;
+    assets::detail::LeftInPlace left;
     for (;;) {
         ScopedPlan result;
         const auto expansion = assets::expand(requested, scope, assets::Operation::Trash, nullptr, cancel);
@@ -250,10 +252,12 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const
         else for (const auto& item : expansion.included) included.push_back(item.member.path);
         std::vector<SeenFile> expected;
         expected.reserve(included.size());
+        std::set<fs::path> sidecars; // those that go along by name
         for (std::size_t i = 0; i < included.size(); ++i) {
             if (cancel.stop_requested()) { result.plan.cancelled = true; return result; }
             const bool byName = scope != assets::Scope::FileOnly && assets::detail::goesByName(expansion.included[i]);
             expected.push_back(byName ? SeenFile{} : seen.find(displayPath(included[i])));
+            if (byName) sidecars.insert(included[i]);
         }
         result.plan = planDeletion(included, cancel, 100000, expected);
         if (result.plan.cancelled) return result;
@@ -272,12 +276,19 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const
             }
             requested = std::move(rest);
         }
+        for (std::size_t i = before; i < refused.size(); ++i) left.photo(refused[i].path);
+        if (refused.size() == before) { // the last pass: also the companions that stay, and what can't be moved for another reason
+            for (const auto& rejected : result.plan.rejected)
+                if (rejected.reason != PlanRejection::Missing && rejected.reason != PlanRejection::Duplicate) left.photo(rejected.path);
+        }
+        std::erase_if(result.plan.targets, [&](const MutationTarget& target) { return sidecars.contains(target.path) && left.sidecar(target.path); });
         if (refused.size() > before) continue;
         // One that is a companion of what is left is in this plan's list already.
         std::set<fs::path> named;
         for (const auto& rejected : result.plan.rejected) named.insert(rejected.path);
         std::erase_if(refused, [&](const RejectedTarget& r) { return named.contains(r.path); });
         result.plan.rejected.insert(result.plan.rejected.begin(), refused.begin(), refused.end());
+        result.left = std::move(left);
         return result;
     }
 }
@@ -448,6 +459,7 @@ quint64 FileOperationService::planScoped(const QStringList& paths, const QString
         d->ready = std::move(scoped.plan); d->readyId = id;
         QVariantMap summary = d->summary(id, origin, *d->ready);
         summary.insert(scoped.companions);
+        scoped.left.describe(summary);
         mutation_journal::markUnrecorded(summary, scoped.unrecorded);
         d->readySummary = summary;
         emit planReady(id, summary);
