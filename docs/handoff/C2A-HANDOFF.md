@@ -28,13 +28,20 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 
 ## After the third review
 
-`git diff 296b6c05 HEAD` has all of it.
+`git diff 296b6c05 HEAD` has all of it, and `git diff 4c7e80f3 HEAD` what the same reviewer asked for after that.
+
+**A RAW file and its JPEG.** Both have `IMG.xmp`, so what waits for one half will be in the other's sidecar too. `pendingEdit(photo)` in `src/app/culling_controller.cpp` is now the one place that says what a photo waits for: the edits of both halves, in the order of the keys. Everything asks it: what shows, the progress, the next photo without a mark, whether a label is removed, and the stars that go along with a pick or U.
+
+- **Stars** had the hole that the review names: 3 on the RAW file and P on the JPEG ended with 0, and 3 on the JPEG, 5 on the RAW file and P on the JPEG with 3. A rejection of the other half that still waits had it too, because it keeps that half's stars.
+- **Flags and labels** were written in the right order before, so the last key won in the file. But the other half showed its old mark until it was read again, so a label key there could add a label that was there already, or remove one that the person had just replaced. Now both halves show each key at once.
+- An edit that is saved counts on for the other half until that one's sidecars have been read.
+- Who belongs together is the grouping's decision (`groupListing()`), as in the service: one RAW file and one picture. With two RAW files, or a JPEG and a PNG, each has a sidecar of its own and nothing is shared. The same goes for a photo that has only a sidecar of its own.
 
 | Point | What changed |
 | --- | --- |
-| Blocking 1: 3 and then P wrote 0 stars | On a photo whose only rejection is inside it, a pick or U still brings a 0, but not when stars are waiting to be saved. Then it brings those stars. So they are saved even if their own write fails, and the rejection doesn't come back in the grid. Nobody asked for the 0, so it isn't named when it fails and makes up for no lost stars |
+| Blocking 1: 3 and then P wrote 0 stars | On a photo whose only rejection is inside it, a pick or U still brings a 0, but not when stars are waiting to be saved. Then it brings those stars, the ones asked for last. So they are saved even if their own write fails, and the rejection doesn't come back in the grid. Nobody asked for the 0, so it isn't named when it fails and makes up for no lost stars. A 0 that somebody asked for does |
 | Blocking 2: marks that fail behind Windows' sign-out screen | After a no, marks that fail hold the session up as well, with "Some ratings couldn't be saved" as the reason, until the person has closed the notice or has marked the photos again. A failure that was told before the question holds nothing up, and without a failure nothing changes. An app that closes lets go of it at once |
-| A notice names a photo that needs nothing more | Saved stars, a pick or U make up for a lost rejection, because each ends one. After a write, the other half of a RAW and JPEG pair is made up for too, if all of its sidecars were written. With a sidecar of its own it stays in the notice |
+| A notice names a photo that needs nothing more | Saved stars, a pick or U make up for a lost rejection, because each ends one. After a write, the other half of a RAW and JPEG pair is made up for too, if all of its sidecars were written. With a sidecar of its own it stays in the notice. One small thing is left: the window that waits to close decides before the other half has been read, so after a loss for a pair it can stay open although the notice then goes. Closing it again works |
 | The window stays open and doesn't say why | If the marks that failed while it waited are made up for, it closes. Otherwise the notice is there |
 | `probe()` | lists the folder through `systemPath()`, as the helper does. Only Windows shows the difference, and no test does |
 | Marks for other folders wait during that check | As it was: nothing is lost, and after 60 s the dialog says that the drive isn't answering |
@@ -248,7 +255,8 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `aMarkShowsAtOnceAndIsWritten` | four stars show only once they are written |
 | `aSavedMarkStaysWhenTheDriveReportsAnError` | the service's note isn't shown |
 | `aDriveThatDoesntAnswerIsNoticed`, `theEndOfTheSessionIsPutOff`, `lostMarksAreToldBeforeTheSessionEnds` (all rows but the last), `nothingHoldsTheSessionUpOnceTheAppCloses` | only the first question gets a no |
-| `aPickKeepsTheStarsThatWait`, both rows | the pick always brings a 0 |
+| `aPickKeepsTheStarsThatWait`, the rows with 3 stars and "a 0 fails on its own" | the pick always brings a 0 that nobody asked for |
+| `theLastKeyWinsForAPair`, `aPickRightAfterTheOtherHalfIsSaved`, `photosWithOneSidecarShareTheMark` | no photo has another half |
 | `whatMakesUpForALostMark`, the first five rows | a saved mark makes up for the other kinds instead of its own |
 | `aWindowDoesntStayOpenForALossThatIsMadeUpFor` | the window takes "made up for" and "still lost" for each other |
 | `portionsFollowTheSpeed`, both rows | the size never changes |
@@ -281,7 +289,7 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `theConflictSignWorksWithTheKeyboard` | the text shows under the pointer only |
 | `aChangedPhotoIsNoticedBesideASidecar`, "the photo too" | the changed photo isn't looked at |
 
-`culling_large_ui` has no such change: it measures, and its limits are far off on purpose. Two rows have none either, because only the opposite of a change above would make them fail: "it was told before" in `lostMarksAreToldBeforeTheSessionEnds`, and "the other half has a sidecar of its own too" in `whatMakesUpForALostMark`.
+`culling_large_ui` has no such change: it measures, and its limits are far off on purpose. Three have none either, because only the opposite of a change above would make them fail: "it was told before" in `lostMarksAreToldBeforeTheSessionEnds`, "the other half has a sidecar of its own too" in `whatMakesUpForALostMark` (it would fail if one written sidecar were enough; it now waits for an answer that was asked for after the write), and `photosWithASidecarEachShareNothing`.
 
 ## Runs
 

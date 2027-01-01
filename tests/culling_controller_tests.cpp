@@ -669,15 +669,20 @@ private slots:
         rig.start(); rig.open(first);
         QTRY_COMPARE_WITH_TIMEOUT(rig.culling->total(), int(all.size()), kWait);
         if (photo == "rejected inside") QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(first).value("rejected").toBool(), kWait);
+        int answers = 0;                                                 // about the last photo, after the controller has had them
+        QObject::connect(rig.service.get(), &SidecarService::marksRead, rig.culling.get(), [&](quint64, const std::vector<sidecar::PhotoMarks>& marks) {
+            answers += std::any_of(marks.begin(), marks.end(), [&](const auto& one) { return directory_scan::keyFor(one.photo) == directory_scan::keyFor(all.last()); });
+        });
         QCOMPARE(rig.culling->mark(lost, all), 1);
-        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && !rig.ids.isEmpty(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && !rig.ids.isEmpty() && (all.size() < 2 || answers > 0), kWait);
+        const int before = answers;
         const int id = rig.ids[0];
         QVERIFY(rig.culling->stillLost(id));
         rig.install();                                                   // the journal works again
-        QSignalSpy finished(rig.service.get(), &SidecarService::finished), read(rig.service.get(), &SidecarService::marksRead);
+        QSignalSpy finished(rig.service.get(), &SidecarService::finished);
         QCOMPARE(rig.culling->mark(later, {first}), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty() && !rig.culling->saving(), kWait);
-        if (all.size() > 1) QTRY_VERIFY_WITH_TIMEOUT(!read.isEmpty(), kWait); // what the sidecars say for the other one
+        if (all.size() > 1) QTRY_VERIFY_WITH_TIMEOUT(answers > before, kWait); // what the sidecars say for the other one
         if (gone) QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->stillLost(id), kWait);
         QCOMPARE(rig.culling->stillLost(id), !gone);
         QCOMPARE(rig.culling->toldSince(id).isEmpty(), gone);
@@ -685,9 +690,14 @@ private slots:
     }
     // 3 and then P at once, on a photo whose only rejection is inside it. The pick must not take the stars away that are still waiting,
     // also when their own write fails.
-    void aPickKeepsTheStarsThatWait_data() { QTest::addColumn<bool>("fails"); QTest::newRow("all goes well") << false; QTest::newRow("the stars fail on their own") << true; }
+    void aPickKeepsTheStarsThatWait_data() {
+        QTest::addColumn<int>("stars"); QTest::addColumn<bool>("fails");
+        QTest::newRow("all goes well") << 3 << false;
+        QTest::newRow("the stars fail on their own") << 3 << true;
+        QTest::newRow("a 0 fails on its own") << 0 << true;              // the notice about it goes as well
+    }
     void aPickKeepsTheStarsThatWait() {
-        QFETCH(bool, fails);
+        QFETCH(int, stars); QFETCH(bool, fails);
         QSemaphore gate{0};                                              // these outlive the writes
         std::atomic_int began{0};
         std::atomic_bool broken{fails};
@@ -701,10 +711,10 @@ private slots:
             journal::detail::setHookForTesting([&](Point point, const QString&) { if (point == Point::IntentsDurable) { ++began; gate.tryAcquire(1, 4 * kWait); } return false; });
             copy_safety::setFaultHookForTesting([&broken](FaultPoint point, const QString&, qint64) { return broken && point == FaultPoint::Replace; });
         }
-        QVERIFY(rig.culling->markShown("rate-3"));
+        QVERIFY(rig.culling->markShown(QString("rate-%1").arg(stars)));
         if (fails) QTRY_COMPARE_WITH_TIMEOUT(began.load(), 1, kWait);    // so the pick is a write of its own
         QVERIFY(rig.culling->markShown("flag-pick"));
-        const auto right = [&] { return rig.rating(photo) == 3 && rig.culling->marksOf(photo).value("picked").toBool(); };
+        const auto right = [&] { return rig.rating(photo) == stars && rig.culling->marksOf(photo).value("picked").toBool(); };
         QVERIFY(right());
         if (fails) {
             gate.release();
@@ -715,9 +725,105 @@ private slots:
         }
         QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
         QVERIFY(right()); if (fails) QCOMPARE(finished.size(), 2);
-        QCOMPARE(rig.written(photo), std::optional<std::int8_t>(3));
+        QCOMPARE(rig.written(photo), std::optional<std::int8_t>(std::int8_t(stars)));
         QVERIFY(!rig.culling->stillLost(0));                             // the stars are saved after all
         QVERIFY(rig.photosAreUntouched());
+    }
+    // A RAW file and its JPEG have one sidecar, so the last key wins there, whichever of the two it was pressed on. Both show it at once,
+    // and both have it when all is written.
+    void theLastKeyWinsForAPair_data() {
+        QTest::addColumn<QByteArray>("rawFile"); QTest::addColumn<QByteArray>("jpgFile"); QTest::addColumn<QStringList>("keys");
+        QTest::addColumn<int>("rating"); QTest::addColumn<bool>("picked"); QTest::addColumn<QString>("label");
+        Exif four;
+        four.rating = 4;
+        const QByteArray plain = photoBytes(), raw = "not really a photo";
+        const auto row = [](const char* name, const QByteArray& rawFile, const QByteArray& jpgFile, const QStringList& keys, int rating, bool picked, const char* label) {
+            QTest::newRow(name) << rawFile << jpgFile << keys << rating << picked << QString(label);
+        };
+        row("3 on the RAW, P on the JPEG", raw, rejectedInside(), {"raw rate-3", "jpg flag-pick"}, 3, true, "");
+        row("3 on the RAW, P on both", raw, rejectedInside(), {"raw rate-3", "both flag-pick"}, 3, true, "");
+        row("3 on the JPEG, 5 on the RAW, P on the JPEG", raw, rejectedInside(), {"jpg rate-3", "raw rate-5", "jpg flag-pick"}, 5, true, "");
+        row("3 on the RAW, U on the JPEG", raw, rejectedInside(), {"raw rate-3", "jpg flag-none"}, 3, false, "");
+        row("X on a RAW with 4 inside, P on the JPEG", tiffBlock(four), rejectedInside(), {"raw flag-reject", "jpg flag-pick"}, 4, true, "");
+        row("P on the RAW, X on the JPEG", raw, plain, {"raw flag-pick", "jpg flag-reject"}, -1, false, "");
+        row("X on the JPEG, 2 on the RAW", raw, plain, {"jpg flag-reject", "raw rate-2"}, 2, false, "");
+        row("red on the JPEG, green on the RAW, blue on the JPEG", raw, plain, {"jpg label-red", "raw label-green", "jpg label-blue"}, 0, false, "blue");
+        row("red on the RAW, red again on the JPEG", raw, plain, {"raw label-red", "jpg label-red"}, 0, false, "");
+    }
+    void theLastKeyWinsForAPair() {
+        QFETCH(QByteArray, rawFile); QFETCH(QByteArray, jpgFile); QFETCH(QStringList, keys);
+        QFETCH(int, rating); QFETCH(bool, picked); QFETCH(QString, label);
+        QSemaphore gate{0};                                              // outlives the writes
+        Rig rig;
+        const QString raw = rig.photo("IMG.CR2", rawFile), jpg = rig.photo("IMG.jpg", jpgFile);
+        const QString other = rig.photo("other.jpg");                    // its mark makes the controller read the ratings inside all photos
+        rig.install(); rig.start(); rig.open(jpg);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.culling->total(), 3, kWait);
+        QCOMPARE(rig.culling->mark("rate-1", {other}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && rig.culling->progressKnown() && !rig.culling->counting(), kWait);
+        if (jpgFile == rejectedInside()) QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(jpg).value("rejected").toBool(), kWait);
+        if (!rawFile.startsWith("not")) QTRY_COMPARE_WITH_TIMEOUT(rig.rating(raw), 4, kWait);
+        const auto release = qScopeGuard([&] { gate.release(1000); });
+        holdWrites(gate);
+        for (const QString& key : std::as_const(keys)) {
+            const QString where = key.section(' ', 0, 0);
+            QVERIFY(rig.culling->mark(key.section(' ', 1), where == "both" ? QStringList{raw, jpg} : QStringList{where == "raw" ? raw : jpg}) != 0);
+        }
+        const auto wrong = [&]() -> QString {
+            for (const QString& photo : {raw, jpg}) {
+                const QVariantMap marks = rig.culling->marksOf(photo);
+                const int shown = marks.value("rejected").toBool() ? -1 : std::max(0, marks.value("rating", 0).toInt());
+                if (shown != rating || marks.value("picked").toBool() != picked || marks.value("labelId").toString() != label)
+                    return QStringLiteral("%1 shows %2, picked %3, label '%4'").arg(QFileInfo(photo).fileName()).arg(shown).arg(marks.value("picked").toBool()).arg(marks.value("labelId").toString());
+            }
+            return {};
+        };
+        QVERIFY2(wrong().isEmpty(), qPrintable("at once: " + wrong()));
+        QStringList between;                                             // after each write, before the other half has been read
+        QObject::connect(rig.service.get(), &SidecarService::finished, rig.culling.get(), [&] { between << wrong(); });
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QVERIFY2(std::all_of(between.begin(), between.end(), [](const QString& one) { return one.isEmpty(); }), qPrintable(between.join("; ")));
+        QVERIFY2(wrong().isEmpty(), qPrintable("saved: " + wrong()));
+        const auto files = rig.service->reader()({raw, jpg}, {});
+        QCOMPARE(files.size(), std::size_t(2));
+        for (const auto& file : files) {
+            QVERIFY(file.known); QCOMPARE(file.sidecars, QStringList{files.front().sidecars.value(0)});
+            QCOMPARE(file.marks.flag, rating < 0 ? xmp::Flag::Reject : picked ? xmp::Flag::Pick : xmp::Flag::None);
+            QCOMPARE(int(file.marks.stars), std::max(rating, 0));
+            QCOMPARE(file.marks.label == xmp::Label::None, label.isEmpty());
+        }
+        QVERIFY(rig.photosAreUntouched());
+    }
+    // P on the JPEG at the very moment when the 3 of its RAW file is saved, and the JPEG hasn't been read again.
+    void aPickRightAfterTheOtherHalfIsSaved() {
+        Rig rig;
+        const QString raw = rig.photo("IMG.CR2", "not really a photo"), jpg = rig.photo("IMG.jpg", rejectedInside());
+        rig.install(); rig.start(); rig.open(jpg);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->total() == 2 && rig.culling->marksOf(jpg).value("rejected").toBool(), kWait);
+        int done = 0;
+        QObject::connect(rig.service.get(), &SidecarService::finished, rig.culling.get(), [&] { if (++done == 1) QCOMPARE(rig.culling->mark("flag-pick", {jpg}), 1); });
+        QCOMPARE(rig.culling->mark("rate-3", {raw}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(done == 2 && !rig.culling->saving(), kWait);
+        for (const QString& photo : {raw, jpg}) {
+            QCOMPARE(rig.written(photo), std::optional<std::int8_t>(3));
+            QVERIFY(rig.rating(photo) == 3 && rig.culling->marksOf(photo).value("picked").toBool());
+        }
+    }
+    // Two RAW files of one name have a sidecar each, and so has a JPEG with them. A mark for one is no mark for the others.
+    void photosWithASidecarEachShareNothing() {
+        QSemaphore gate{0};                                              // outlives the writes
+        Rig rig;
+        const QString one = rig.photo("IMG.CR2", "not really a photo"), two = rig.photo("IMG.NEF", "not really a photo"), jpg = rig.photo("IMG.jpg", rejectedInside());
+        rig.install(); rig.start(); rig.open(jpg);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->total() == 3 && rig.culling->marksOf(jpg).value("rejected").toBool(), kWait);
+        const auto release = qScopeGuard([&] { gate.release(1000); });
+        holdWrites(gate);
+        QCOMPARE(rig.culling->mark("rate-5", {one}), 1); QCOMPARE(rig.culling->mark("flag-pick", {jpg}), 1);
+        QCOMPARE(rig.rating(one), 5); QVERIFY(rig.rating(two) <= 0); QCOMPARE(rig.rating(jpg), 0);
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QCOMPARE(rig.written(one), std::optional<std::int8_t>(5)); QVERIFY(!rig.written(two)); QCOMPARE(rig.written(jpg), std::optional<std::int8_t>(0));
     }
     // How long the window stands still. The photos are made up, so only this thread's own work counts, and no write takes long. The
     // limits are only there to notice something that grows with the square of the number; what is measured is printed.
@@ -815,9 +921,11 @@ private slots:
         MetaKeys old;
         old.state = MetaState::Ready;
         MetadataKeyCache::instance().store(directory_scan::keyFor(jpg), 1, 1, old);
+        stale.clear();
         QVERIFY(rig.culling->markShown("rate-2"));
-        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(jpg), 2, kWait);
-        QVERIFY(!stale.isEmpty());
+        QCOMPARE(rig.rating(jpg), 2);                                    // before any event ran
+        QTRY_VERIFY_WITH_TIMEOUT(!stale.isEmpty(), kWait);
+        QCOMPARE(rig.rating(jpg), 2);
         QVERIFY(!MetadataKeyCache::instance().find(directory_scan::keyFor(jpg), 1, 1).has_value());
     }
     // Another program rates a photo while it is open here.
