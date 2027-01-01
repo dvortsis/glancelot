@@ -116,7 +116,7 @@ Checked with `git merge-tree` on January 1, 2027.
 
 | Point | Answer |
 | --- | --- |
-| The record | Gone: `directoryPending`, `tabSettling`, `settleAny`, `tabUnavailable`, `settleFolder`, `settleNavigation`, `restoreNavigation`, `tabLook`, `visitLook`, `moveNavigation`, `moveFolder`, `moveDeep`, `stepNavigation` and `openingNote` in the controller; seven members of `RecoveryUx`; `asking`, `sent` and `sentSteps` in the history; the state of the wiring. In their place: the record, `Private::Tab` and `unavailableDenied`, which stays. |
+| The record | Gone: `directoryPending`, `tabSettling`, `settleAny`, `tabUnavailable`, `settleFolder`, `settleNavigation`, `restoreNavigation`, `tabLook`, `visitLook`, `moveNavigation`, `moveFolder`, `moveDeep`, `stepNavigation` and `openingNote` in the controller; eight members of `RecoveryUx`; `asking`, `sent` and `sentSteps` in the history; the state of the wiring. In their place: the record, `Private::Tab` and `unavailableDenied`, which stays. |
 | Size | The five files had 3,990 lines and have 4,011 with the new header (`viewer_controller.cpp` 3,407 to 3,396, `recovery_ux.*` 167 to 186, `folder_history.cpp` 371 to 386, the wiring 45 to 33). So it isn't shorter, but it has one state in place of about ten. |
 | 1 | `aPlaceThatHasNotArrivedIsKept` for a tab and for the last folder, with what is saved. |
 | 2 | `theSlideshowWaitsForAMove`. |
