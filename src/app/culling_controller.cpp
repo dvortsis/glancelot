@@ -104,7 +104,8 @@ QString describe(const QString& command, const xmp::Edit& edit) {
          : command == QLatin1String("label-green") ? QCoreApplication::translate("Culling", "Green label") : QCoreApplication::translate("Culling", "Blue label");
 }
 // ---- what the user is told about single photos ---------------------------------------------------------------------------
-enum class About { Lost, KeptOver, KeptUnchecked };  // the mark was taken back; or it is saved, and another program's sidecar is kept
+// The mark was taken back; or it is saved, and another program's sidecar is kept, or there are no stars because a file couldn't be read.
+enum class About { Lost, KeptOver, KeptUnchecked, NoStars };
 // What a command asks for, and what it makes up for when it is saved, as bits. Stars, a pick and U each end a rejection, so a rejection
 // that was lost before them is of no interest any more.
 struct Kinds {
@@ -164,6 +165,10 @@ QString say(const std::vector<Told>& parts) {
         for (const auto& [name, reason] : reasons) text += QLatin1Char('\n') + QCoreApplication::translate("Culling", "%1: %2").arg(name, reason);
         return text;
     }
+    if (about == About::NoStars)
+        return others <= 0 ? QCoreApplication::translate("Culling", "Your mark for %1 is saved without stars, because Glancelot can't read all of its files now. If it had stars, set them again.").arg(first)
+             : others == 1 ? QCoreApplication::translate("Culling", "Your marks for %1 and 1 other photo are saved without stars, because Glancelot can't read all of their files now. If they had stars, set them again.").arg(first)
+                           : QCoreApplication::translate("Culling", "Your marks for %1 and %2 other photos are saved without stars, because Glancelot can't read all of their files now. If they had stars, set them again.").arg(first, number);
     QString names = files.join(QStringLiteral(", "));
     if (const qsizetype more = kept.size() - files.size(); more > 0) names += QLatin1Char(' ') + QCoreApplication::translate("Culling", "and %L1 more").arg(more);
     if (about == About::KeptOver)
@@ -324,7 +329,7 @@ struct CullingController::Private {
     quint64 asking{};                           // the read that asks for some of them again
     QTimer folderTimer, failureTimer, lookingTimer, askTimer, stallTimer;
     std::optional<Search> search;
-    Told failure, over{About::KeptOver}, unchecked{About::KeptUnchecked}; // what isn't told yet
+    Told failure, over{About::KeptOver}, unchecked{About::KeptUnchecked}, noStars{About::NoStars}; // what isn't told yet
     QElapsedTimer toldAt;                       // the last time
     Code lastCode{};                            // of the last one, for its reason
     int lastReason{-1};
@@ -483,7 +488,10 @@ struct CullingController::Private {
         photo.counted = now;
         reviewed += now ? 1 : -1;
     }
-    template <typename Marks> static void know(Photo& photo, const xmp::Marks& marks, const Marks& said) { // a PhotoMarks or a PhotoResult
+    template <typename Marks> void know(Photo& photo, const xmp::Marks& marks, const Marks& said, bool written) { // a PhotoMarks or a PhotoResult
+        const auto decided = [&photo] { return photo.hasStars || photo.marks.flag == xmp::Flag::Reject; }; // the sidecar, for the rating
+        // A rejection that was taken for one inside may be a sidecar's, through the overlay, as long as no sidecar had been read.
+        const bool doubtful = decided() || (written && !photo.looked && photo.inside && *photo.inside < 0);
         photo.looked = true;
         photo.marks = marks;
         photo.hasStars = said.hasStars;
@@ -492,7 +500,8 @@ struct CullingController::Private {
         photo.starsInDoubt = said.starsInDoubt;
         photo.flagInDoubt = said.flagInDoubt;
         photo.labelInDoubt = said.labelInDoubt;
-        if (photo.hasStars || marks.flag == xmp::Flag::Reject) photo.inside.reset(); // what was read inside may be the sidecar's, through the overlay
+        if (decided() || doubtful) photo.inside.reset();
+        if (!decided() && doubtful) photo.insideKnown = false; // it counts again, see lookAtShown(). The grid's rows read it themselves
         const QStringList& files = said.sidecars;
         const QString name = nameOf(photo.path) + QStringLiteral(".xmp");
         photo.filesKnown = true;
@@ -527,7 +536,7 @@ struct CullingController::Private {
         if (!said.known) { couldNotRead(photo.path); return false; } // what was known stays for now
         const bool news = !(photo.marks == said.marks) || photo.hasStars != said.hasStars || photo.hasFlag != said.hasFlag || photo.hasLabel != said.hasLabel
             || photo.starsInDoubt != said.starsInDoubt || photo.flagInDoubt != said.flagInDoubt || photo.labelInDoubt != said.labelInDoubt;
-        know(photo, said.marks, said);
+        know(photo, said.marks, said, false);
         recount(keyFor(said.photo), photo);
         return news;
     }
@@ -583,6 +592,7 @@ struct CullingController::Private {
         reads.erase(read);
         bool stale = false;
         for (const auto& said : marks) stale = takeRow(said, asked.at, asked.changedOnDisk) || stale;
+        lookAtShown();
         if (id == asking) { asking = 0; planAsking(); }
         if (stale) emit q->ratingsStale();
         announce();
@@ -608,6 +618,10 @@ struct CullingController::Private {
         });
     }
 
+    void lookAtShown() {
+        if (const auto shown = photos.constFind(shownKey); shown != photos.constEnd() && !shown->insideKnown) lookInside({{shownKey, shown->path}});
+    }
+
     // ---- the folder
     bool listedOrderHolds(const std::vector<fs::path>& files) const {
         return files.size() == fileCount && (files.empty()
@@ -625,7 +639,7 @@ struct CullingController::Private {
         sidecarsDone = insideDone = false;
         // The files may be others now. What was read counts until it is read again, but the grid's own reading is newer.
         for (Photo& photo : photos) photo.insideKnown = false;
-        if (const auto shown = photos.constFind(shownKey); shown != photos.constEnd()) lookInside({{shownKey, shown->path}});
+        lookAtShown();
         folder = std::make_shared<Folder>();
         folder->id = ++lastFolder;
         folder->files = files;
@@ -913,12 +927,13 @@ struct CullingController::Private {
             const bool landed = sidecar::landed(one.code) && one.marks;
             drop(photo.path, [id = result.id](const Wait& wait) { return wait.sent == id; });
             if (landed) {
-                know(photo, *one.marks, one);
+                know(photo, *one.marks, one, true);
                 saved.insert(key);
                 for (const QString& file : one.sidecars) files.insert(file);
                 unread.remove(key);
                 if (one.code == Code::WrittenOverEdit) keep(over, key, one);
                 if (one.code == Code::WrittenNotChecked) keep(unchecked, key, one);
+                if (one.starsUnread) { noStars.photos.push_back({key, one.photo}); tellSoon(); }
             } else {
                 if (one.code != Code::Missing && one.code != Code::BadPath && one.code != Code::Cancelled) again << photo.path;
                 if (one.code != Code::Cancelled && !sidecar::landed(one.code)) fail({key, one.photo, -1, done.mark, done.kinds.asked}, one.code, result.why, one.help);
@@ -930,7 +945,7 @@ struct CullingController::Private {
             Photo& photo = entry(key, half.photo);
             if (!half.known) { again << photo.path; continue; }
             photo.settled = now;
-            know(photo, half.marks, half);
+            know(photo, half.marks, half, true);
             unread.remove(key);
             // It has the mark as well, unless it has a sidecar of its own that this write left alone.
             if (std::all_of(half.sidecars.begin(), half.sidecars.end(), [&files](const QString& file) { return files.contains(file); })) saved.insert(key);
@@ -951,6 +966,7 @@ struct CullingController::Private {
         // The marks are saved, and the drive isn't well. The service says it once for each folder, so it stays until it has been read.
         if (!result.note.isEmpty()) emit q->notice(result.note, true, true);
         readAgain(again);
+        lookAtShown();
         if (!saved.isEmpty() || !result.halves.empty()) emit q->ratingsStale();
         written(!noHelper && !unreadable);      // neither is a sign of a drive that works
         // pendingChanged() follows at once and tells the views.
@@ -1010,7 +1026,7 @@ struct CullingController::Private {
         if (!ShutdownBlockReasonCreate(reasonWindow, reinterpret_cast<const wchar_t*>(reason.utf16()))) reasonWindow = nullptr;
 #endif
     }
-    bool untold() const { return !failure.photos.empty() || !over.photos.empty() || !unchecked.photos.empty(); }
+    bool untold() const { return !failure.photos.empty() || !over.photos.empty() || !unchecked.photos.empty() || !noStars.photos.empty(); }
     void tellSoon() {
         if (failureTimer.isActive()) return;
         const bool more = !sent.isEmpty() && toldAt.isValid() && toldAt.elapsed() < kFailureAgainMs;
@@ -1021,7 +1037,8 @@ struct CullingController::Private {
         part.id = ++lastTold;
         const QString text = say({part});
         const int id = part.id;
-        const QString about = part.about == About::Lost ? QStringLiteral("lost") : part.about == About::KeptOver ? QStringLiteral("kept over") : QStringLiteral("kept unchecked");
+        const QString about = part.about == About::Lost ? QStringLiteral("lost") : part.about == About::KeptOver ? QStringLiteral("kept over")
+            : part.about == About::KeptUnchecked ? QStringLiteral("kept unchecked") : QStringLiteral("no stars");
         told.push_back(std::move(part));
         emit q->told(id, text, about);
     }
@@ -1059,7 +1076,7 @@ struct CullingController::Private {
     void reportFailures() {
         if (!untold()) return;
         toldAt.start();
-        for (Told* part : {&over, &unchecked, &failure}) tell(std::exchange(*part, Told{part->about}));
+        for (Told* part : {&over, &unchecked, &noStars, &failure}) tell(std::exchange(*part, Told{part->about}));
         followSaving();
     }
 

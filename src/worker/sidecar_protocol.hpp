@@ -15,12 +15,13 @@
 //   read     {bytes} + document               -> {refusal, marks, hasStars, starsUnknown, hasFlag, hasLabel, ratingInDoubt, labelInDoubt}
 //            has...: the sidecar says something about it. ...InDoubt: it says two things about it that can't both be true. Stars and
 //            flag go together there, because a rejection is a rating. `starsUnknown`: as in xmp::ReadResult
-//   rewrite  {bytes, stars, flag, label, photoStars} + document
+//   rewrite  {bytes, stars, flag, label, photoStars, starsUnknown} + document
 //                                             -> {refusal, changed, hadStars, hadUnknown, bytes, and the rest as for `read`} + the new
 //                                                document if it changed
 //            `photoStars`: stars that nobody asked for. They go along with a flag if the edit has no stars and the sidecar doesn't say
-//            any. `hadStars`: it did before the edit, also 0 behind a rejection. `hadUnknown`: it was rejected, with `starsUnknown`.
-//            marks, has... and ...InDoubt say what holds after it
+//            any. `starsUnknown`: nobody could tell them, as in xmp::Edit, under the same condition. `hadStars`: it did before the
+//            edit, also 0 behind a rejection. `hadUnknown`: it was rejected, with `starsUnknown`. marks, has... and ...InDoubt say
+//            what holds after it
 //   any      -> {error} when the request can't be answered: "protocol", "request", "folder" or "folder-too-large"
 #include "../app/xmp_engine.hpp" // types only: the viewer doesn't link the engine
 #include <QByteArray>

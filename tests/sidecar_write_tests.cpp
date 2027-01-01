@@ -2621,28 +2621,75 @@ private slots:
         QCOMPARE(client.read(one).rating(), std::optional<std::int8_t>(0));
         QVERIFY(client.read(other).sidecars.isEmpty());
     }
-    // A pick is saved also when nobody can look inside the photo, and then it says nothing about stars. And the other half, which may be
-    // only online, never keeps a photo from being rejected.
-    void whatCantBeReadBringsNoStars() {
+    // A file that is only online, or that another program has locked, may have stars. Nothing may say that it has none.
+    void whatCantBeReadIsNoZero_data() {
+        QTest::addColumn<QByteArray>("rawFile");     // empty for none
+        QTest::addColumn<QByteArray>("jpgFile");
+        QTest::addColumn<QByteArray>("shared");
+        QTest::addColumn<QString>("closed");         // the one that can't be read
+        QTest::addColumn<QStringList>("keys");
+        QTest::addColumn<int>("rating");             // what the sidecar says in the end, -9 for nothing
+        QTest::addColumn<bool>("told");
+        Exif exif;
+        exif.rating = 4;
+        const QByteArray none, raw = "not really a photo", plain = jpeg(QSize(9, 9)), four = tiffBlock(exif), rejected = rejectedInside();
+        const QByteArray theirs = sidecarWith("xmp:Rating=\"-1\" xmp:CreatorTool=\"Other\"");
+        QTest::newRow("X") << four << plain << none << "raw" << QStringList{"jpg X"} << -1 << false;
+        QTest::newRow("X on both") << four << plain << none << "raw" << QStringList{"both X"} << -1 << false;
+        QTest::newRow("X, and U when it can be read") << four << plain << none << "raw" << QStringList{"jpg X", "open", "jpg U"} << 4 << false;
+        QTest::newRow("X, and X again when it can be read, and U") << four << plain << none << "raw" << QStringList{"jpg X", "open", "jpg X", "jpg U"} << 4 << false;
+        QTest::newRow("X, and U when it can be read and has none") << raw << plain << none << "raw" << QStringList{"jpg X", "open", "jpg U"} << 0 << false;
+        QTest::newRow("X and U") << four << plain << none << "raw" << QStringList{"jpg X", "jpg U"} << -9 << false;
+        QTest::newRow("X and P") << four << plain << none << "raw" << QStringList{"jpg X", "jpg P"} << -9 << false;
+        QTest::newRow("another program's rejection, U") << four << plain << theirs << "raw" << QStringList{"jpg U"} << -9 << false;
+        QTest::newRow("another program's rejection, P") << four << plain << theirs << "raw" << QStringList{"jpg P"} << -9 << false;
+        QTest::newRow("another program's rejection, U on that photo") << none << jpeg(QSize(9, 9), exifSegment(exif)) << theirs << "jpg" << QStringList{"jpg U"} << -9 << false;
+        QTest::newRow("another program's rejection, P on that photo") << none << jpeg(QSize(9, 9), exifSegment(exif)) << theirs << "jpg" << QStringList{"jpg P"} << -9 << false;
+        QTest::newRow("P on a photo that may be rejected inside") << none << rejected << none << "jpg" << QStringList{"jpg P"} << -9 << false;
+        QTest::newRow("the JPEG is rejected inside, P") << four << rejected << none << "raw" << QStringList{"jpg P"} << 0 << true;
+        QTest::newRow("the JPEG is rejected inside, X and U") << four << rejected << none << "raw" << QStringList{"jpg X", "jpg U"} << 0 << true;
+    }
+    void whatCantBeReadIsNoZero() {
+        QFETCH(QByteArray, rawFile);
+        QFETCH(QByteArray, jpgFile);
+        QFETCH(QByteArray, shared);
+        QFETCH(QString, closed);
+        QFETCH(QStringList, keys);
+        QFETCH(int, rating);
+        QFETCH(bool, told);
         if (!InUse::works()) QSKIP("this account can read every file");
         Rig rig;
         rig.install();
-        Exif exif;
-        exif.rating = 4;
-        const QString a = rig.photo("a.jpg", rejectedInside()), b = rig.photo("b.jpg", rejectedInside()), c = rig.photo("c.jpg", jpeg(QSize(9, 9)));
-        const QString rawB = rig.photo("b.CR2", tiffBlock(exif)), rawC = rig.photo("c.CR2", tiffBlock(exif));
+        const QString raw = rawFile.isEmpty() ? QString() : rig.photo("IMG.CR2", rawFile), jpg = rig.photo("IMG.jpg", jpgFile);
+        if (!shared.isEmpty()) QVERIFY(writeBytes(rig.file("IMG.xmp"), shared));
+        auto use = std::make_unique<InUse>(closed == "raw" ? raw : jpg, false);
         Client client;
-        {
-            const InUse first(a, false), second(rawB, false), third(rawC, false);
-            for (const QString& photo : {a, b}) {
-                const WriteResult result = client.write({photo}, flag(xmp::Flag::Pick));
-                QCOMPARE(result.written, 1);
-                QVERIFY(result.photos.at(0).marks->flag == xmp::Flag::Pick && !result.photos.at(0).hasStars);
-            }
-            QCOMPARE(client.write({c}, flag(xmp::Flag::Reject)).written, 1);
+        xmp::Flag last{};
+        for (const QString& key : std::as_const(keys)) {
+            if (key == "open") { use.reset(); continue; }
+            last = key.endsWith('X') ? xmp::Flag::Reject : key.endsWith('P') ? xmp::Flag::Pick : xmp::Flag::None;
+            const QStringList photos = key.startsWith("both") ? QStringList{raw, jpg} : QStringList{jpg};
+            const WriteResult result = client.write(photos, flag(last));
+            QCOMPARE(result.written, int(photos.size()));
+            QCOMPARE(result.photos.at(0).starsUnread, told && key == keys.last());
+            for (const PhotoMarks& half : result.halves) QCOMPARE(half.rating(), client.read(half.photo).rating());
         }
-        QCOMPARE(client.read(c).rating(), std::optional<std::int8_t>(-1));
-        QCOMPARE(client.write({b}, flag(xmp::Flag::Pick)).photos.at(0).marks->stars, 4); // the same key again, now that it can be read
+        const PhotoMarks said = client.read(jpg);
+        QVERIFY(said.known);
+        QCOMPARE(int(said.rating().value_or(-9)), rating);
+        QCOMPARE(said.marks.flag, last);
+        const QByteArray file = contentOf(rig.file("IMG.xmp"));
+        QCOMPARE(file.contains("RatingBeforeReject=\"-1\""), last == xmp::Flag::Reject); // "not known"
+        QCOMPARE(file.contains("xmp:Rating="), rating != -9);
+        if (last != xmp::Flag::Reject) QVERIFY(!file.contains("Rating=\"-1\"") && !file.contains("pick=\"-1\"")); // no program finds a rejection
+        if (!shared.isEmpty()) QVERIFY(file.contains("xmp:CreatorTool=\"Other\""));
+        use.reset();
+        if (rating == -9) {                          // what is inside shows again
+            letTheGridAsk(client.service);
+            const auto photo = listedFile(closed == "raw" ? raw : jpg);
+            QVERIFY(photo);
+            QCOMPARE(ratingInTheGrid(*photo), jpgFile == rejectedInside() ? -1 : 4);
+        }
         QVERIFY(rig.photosAreUntouched());
     }
     // Another program is saving the RAW file's own sidecar, with 4 stars. The JPEG is rejected inside, so a pick for both needs a number

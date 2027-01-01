@@ -74,7 +74,7 @@ Net effect for 1.0: no new library. What follows is the October 22 estimate for 
 **Second amendment, December 23, 2026 (lead, after the C1A review).**
 
 - Two more limits: 256 bytes for the name of an element, an attribute or a namespace, and 2^23 comparisons of names in a document. The parser looks every name up in a list of the namespaces in scope and compares every two attributes of an element. Without these limits, a file inside all the others could take minutes. Real names stay under 100 bytes, and a real sidecar needs well under a million comparisons (estimate).
-- `RatingBeforeReject` is always written with our rejection, as 0 when there were no stars, so it also says that the rejection is ours. The rules are the table in `docs/handoff/C1A-HANDOFF.md`.
+- `RatingBeforeReject` is always written with our rejection, as 0 when there were no stars and as -1 when nobody could tell (C2A), so it also says that the rejection is ours. The rules are the table in `docs/handoff/C1A-HANDOFF.md`.
 - Only the properties an edit plans to change, and the namespace declarations it adds, are left out of the final comparison.
 
 The caveat below describes the writer and no longer applies.

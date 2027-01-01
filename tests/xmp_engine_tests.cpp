@@ -601,6 +601,59 @@ private slots:
         QCOMPARE(labelled.contains("pick=\"-1\""), pick == "-1" && (minus || ours.isEmpty()));
         if (rating.isEmpty()) QCOMPARE(labelled.contains("xmp:Rating"), kept > 0); // the stars move there
     }
+    // A rejection whose stars nobody could tell. Its end takes the rating out of the file, so what is inside the photo counts again.
+    void starsThatNobodyCouldTell_data() {
+        QTest::addColumn<QByteArray>("document");
+        const QByteArray all = kXmp + " " + kMedia + " " + kOwn, more = " xmp:CreatorTool=\"Other\" xmp:Label=\"Red\"";
+        Edit reject = flag(Flag::Reject);
+        reject.starsUnknown = true;
+        QTest::newRow("ours, in a new file") << rewrite({}, reject).bytes;
+        QTest::newRow("ours, in another program's file") << rewrite(described(all + more), reject).bytes;
+        QTest::newRow("another program's") << described(all + more + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\" xmpDM:good=\"false\"");
+        QTest::newRow("only its rating") << described(all + more + " xmp:Rating=\"-1\"");
+        QTest::newRow("as an element") << described(all + more, "\n <xmp:Rating>-1</xmp:Rating>\n <xmpDM:pick>-1</xmpDM:pick>\n");
+        QTest::newRow("twice") << described(all + more + " xmp:Rating=\"-1\"", "<xmp:Rating>-1</xmp:Rating>");
+        QTest::newRow("darktable's") << sample("darktable-list");
+    }
+    void starsThatNobodyCouldTell() {
+        QFETCH(QByteArray, document);
+        const QStringList rejection{"Rating", "pick", "good", "RatingBeforeReject"};
+        const ReadResult before = read(document);
+        QVERIFY(before.marks.flag == Flag::Reject && before.starsUnknown && !before.conflicting);
+        for (const Flag value : {Flag::None, Flag::Pick}) {
+            Edit edit = flag(value);
+            edit.starsUnknown = true;
+            const RewriteResult result = rewrite(document, edit);
+            QCOMPARE(refusalName(result.refusal), "none");
+            const ReadResult now = read(result.bytes);
+            QCOMPARE(now.marks.flag, value);
+            QVERIFY(!now.hasStars && !now.starsUnknown && !now.conflicting);
+            QCOMPARE(now.marks.labelText, before.marks.labelText);
+            QVERIFY(detail::differOnlyIn(rejection, document, result.bytes));
+            // No other program finds a rejection either.
+            QVERIFY(!result.bytes.contains("Rating=\"") && !result.bytes.contains("<xmp:Rating>") && !result.bytes.contains("pick=\"-1\"") && !result.bytes.contains("RatingBeforeReject"));
+            QVERIFY(!rewrite(result.bytes, edit).changed);
+        }
+        QCOMPARE(read(rewrite(document, flag(Flag::None)).bytes).hasStars, true); // without that word it is a 0, as before
+    }
+    void aRejectionWithoutKnownStars() {
+        Edit reject = flag(Flag::Reject), pick = flag(Flag::Pick);
+        reject.starsUnknown = pick.starsUnknown = true;
+        const QByteArray ours = rewrite({}, reject).bytes;
+        QVERIFY(ours.contains("RatingBeforeReject=\"-1\""));
+        QVERIFY(!rewrite(ours, reject).changed);
+        // It is still ours: when another program rates the photo, it is over.
+        const QByteArray rated = QByteArray(ours).replace("xmp:Rating=\"-1\"", "xmp:Rating=\"3\"");
+        QVERIFY(rated != ours);
+        QCOMPARE(read(rated).marks, (Marks{3, Flag::None, 0, Label::None, {}}));
+        QVERIFY(!read(rated).conflicting && !read(rated).starsUnknown);
+        // Once the stars are known, they go in, and so does a 0.
+        for (const int known : {4, 0}) QCOMPARE(read(rewrite(rewrite(ours, {known, Flag::Reject, {}}).bytes, flag(Flag::None)).bytes).marks.stars, known);
+        // A document that says its stars keeps them, and a rating that can't be read stays.
+        QCOMPARE(rewrite(described(kXmp + " xmp:Rating=\"4\""), reject).after.starsBeforeReject, 4);
+        QCOMPARE(rewrite(rewrite(described(kXmp + " xmp:Rating=\"4\""), reject).bytes, pick).after.stars, 4);
+        QVERIFY(rewrite(described(kXmp + " xmp:Rating=\"x\""), pick).bytes.contains("xmp:Rating=\"x\""));
+    }
     void anotherProgramRatesARejectedPhoto() {
         for (const QByteArray& was : {QByteArray(" xmp:Rating=\"4\""), QByteArray()}) {
             const QByteArray rejected = rewrite(described(kXmp + was), flag(Flag::Reject)).bytes;

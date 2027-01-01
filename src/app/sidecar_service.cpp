@@ -631,6 +631,7 @@ public:
                 photo.starsInDoubt = now.starsInDoubt;
                 photo.flagInDoubt = now.flagInDoubt;
                 photo.labelInDoubt = now.labelInDoubt;
+                photo.starsUnread = std::any_of(own_[i].begin(), own_[i].end(), [this](std::size_t target) { return targets_[target].starsUnread; });
             }
             ++(photo.code == Code::Unchanged ? result_.unchanged : sidecar::landed(photo.code) ? result_.written : result_.failed);
             MetadataKeyCache::instance().invalidate(directory_scan::keyFor(photo.photo));
@@ -660,6 +661,7 @@ private:
         std::vector<int> photos{};
         std::optional<Half> half{};         // another photo that it belongs to, if that one isn't in this write
         std::optional<Said> said{};         // once it has the edit
+        bool starsUnread{};                 // as in PhotoResult
     };
     struct Item {
         std::size_t target{};
@@ -769,15 +771,17 @@ private:
             }
             if (rejects && there.stars == 0) {
                 if (there.sidecarUnknown) return none(there.workerFailed ? session_.failure() : Code::Unreadable, QStringLiteral("another sidecar"));
-                if (there.photoUnknown)
+                if (there.photoUnknown && !there.photoKnown) // of a pair that was passed, one is enough
                     return none(Code::Unreadable, QStringLiteral("photo"), QCoreApplication::translate("Sidecar", "Glancelot can't read this photo now, so it can't tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again."));
             }
-            // A pick or U is saved in any case. But it brings no 0 that might hide stars.
+            // What can't be read never counts as 0 stars. A rejection says then that they aren't known, and its end takes the rating out.
+            // Only a rejection inside a file needs a number to end, and the person is told.
             const bool certain = !there.sidecarUnknown && !there.photoUnknown && !there.halfUnknown;
-            if (there.stars > 0 ? rejects || unknown || there.rejected : there.rejected && !rejects && certain) {
-                request["photoStars"] = there.stars;
-                answer = session_.ask(request, document, &item.bytes, session_.options().deadlineMs);
-            }
+            const bool number = there.stars > 0 ? rejects || unknown || there.rejected : there.rejected && !rejects;
+            if (number) request["photoStars"] = there.stars;
+            else if (there.stars == 0 && !certain && (rejects || unknown)) request["starsUnknown"] = true;
+            targets_[index].starsUnread = number && there.stars == 0 && !certain;
+            if (number || request.contains("starsUnknown")) answer = session_.ask(request, document, &item.bytes, session_.options().deadlineMs);
         }
         if (!answer) return none(session_.failure());
         const QString refusal = answer->value("refusal").toString();
@@ -805,13 +809,14 @@ private:
     // What the photos of this sidecar show, which says no stars itself: the stars that one of them has in another sidecar, also behind a
     // rejection, or else inside. And whether one of them is rejected only inside. What this write did to its other sidecars by now
     // changes nothing, because a rejection keeps their stars. With `onlyStars`, the first stars end the search.
-    struct There { int stars{}; bool rejected{}, photoUnknown{}, halfUnknown{}, sidecarUnknown{}, workerFailed{}; };
+    struct There { int stars{}; bool rejected{}, photoKnown{}, photoUnknown{}, halfUnknown{}, sidecarUnknown{}, workerFailed{}; };
     There starsThere(std::size_t index, bool onlyStars) {
         const Target& target = targets_[index];
         There there;
         const auto lookInside = [&](const QString& photo, bool& unknown) {
             const auto rating = ratingIn(photo, session_.stop());
             unknown = unknown || !rating;
+            there.photoKnown = there.photoKnown || (rating && &unknown == &there.photoUnknown);
             there.rejected = there.rejected || (rating && *rating < 0);
             if (there.stars == 0) there.stars = std::max(0, rating.value_or(0));
         };

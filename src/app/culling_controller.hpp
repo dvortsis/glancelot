@@ -118,8 +118,9 @@ signals:
     void noneUnreviewed(const QString& text);
     void notice(const QString& text, bool alert, bool keep = false);
     // `about`: "lost", marks that were taken back because they couldn't be saved; or "kept over" and "kept unchecked", marks that are
-    // saved, with another program's or the earlier sidecar kept beside them. It stays until the user closes it, and a later one about the
-    // same joins it: toldSince(the id of the first that still shows) is what stands there then.
+    // saved, with another program's or the earlier sidecar kept beside them; or "no stars", marks that are saved with 0 stars because a
+    // file couldn't be read. It stays until the user closes it, and a later one about the same joins it: toldSince(the id of the first
+    // that still shows) is what stands there then.
     void told(int id, const QString& text, const QString& about);
     // Some marks that told() called "lost" have been made up for by later ones: toldSince() says what is left, or nothing.
     void lostChanged();

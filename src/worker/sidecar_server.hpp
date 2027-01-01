@@ -216,6 +216,7 @@ inline int run() {
             // Otherwise the end of a rejection would write 0 stars, which hides the ones inside the photo, or a rejection there would stay.
             const auto photoStars = protocol::whole(request.value("photoStars"), 0, 5);
             if (photoStars && edit->flag && !edit->stars && !hadStars) edit->stars = int(*photoStars);
+            edit->starsUnknown = request.value("starsUnknown").toBool();
             const xmp::RewriteResult result = xmp::rewrite(document, *edit);
             const QByteArray body = result.refusal == xmp::Refusal::None && result.changed ? result.bytes : QByteArray();
             if (body.size() > protocol::kMaxBodyBytes) return 2;

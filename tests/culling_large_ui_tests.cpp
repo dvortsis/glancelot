@@ -1,20 +1,21 @@
 // C2A: how long the window stands still when many selected photos get a mark, in a large folder, with the grid and its tiles. What is
 // measured is printed. The limit is only there for what grows with the square of the number.
 #include "culling_ui_support.hpp"
+#include "meta_roles_test_support.hpp"
 #include <numeric>
 
 class CullingLargeUiTests : public QObject, private CullingWindow {
     Q_OBJECT
     // With the 300 sidecars it stays below the 20,000 files up to which the folder's watcher looks at single ones. The waits together
     // stay below the limit that CTest has for the program.
-    static constexpr int kMany = 19500, kSome = 300, kLimitMs = 5000, kLong = 60000;
+    static constexpr int kMany = 19500, kSome = 300, kPairs = 2000, kLimitMs = 5000, kLong = 60000, kVeryLong = 240000;
     std::unique_ptr<Photos> media;
 
     // Until everything is written or taken back. Nothing here waits, so all of the time is work.
-    qint64 longestWait() const {
+    qint64 longestWait(int atMost = kLong) const {
         qint64 longest = 0;
         QElapsedTimer clock;
-        QDeadlineTimer limit(kLong);
+        QDeadlineTimer limit(atMost);
         while (culling->saving() && !limit.hasExpired()) {
             clock.restart();
             QCoreApplication::processEvents();
@@ -25,7 +26,7 @@ class CullingLargeUiTests : public QObject, private CullingWindow {
 private slots:
     void initTestCase() {
         openWindow(); if (QTest::currentTestFailed()) return;
-        for (const char* key : {"3", "4"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
+        for (const char* key : {"3", "4", "P", "U", "X"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
         media = std::make_unique<Photos>(1);
         const QByteArray bytes = contentOf(media->path(0));
         for (int i = 1; i < kMany; ++i) if (!writeAll(media->path(i), bytes)) QFAIL("can't create the photos");
@@ -83,6 +84,54 @@ private slots:
         QCOMPARE(files.size(), std::size_t(kSome));
         for (const auto& file : files) { QVERIFY(file.known && file.rating() == std::optional<std::int8_t>(4)); QCOMPARE(culling->marksOf(file.photo).value("rating").toInt(), 4); }
         QVERIFY(key < kLimitMs && longest < kLimitMs); QVERIFY(media->untouched());
+    }
+    // A rejection and its end have to look inside both files of each pair, for stars that no sidecar has. What the person sees doesn't
+    // wait for that: the flags change with the key, and so does the next key's mark while the one before it is being written.
+    void rejectedPairsGetTheirStarsBack() {
+        Photos pairs(1);
+        Exif exif;
+        exif.rating = 4;
+        const QByteArray raw = tiffBlock(exif), jpg = jpeg(QSize(9, 9));
+        QStringList photos;
+        for (int i = 0; i < kPairs; ++i) for (const char* type : {"CR2", "jpg"}) {
+            photos << pairs.dir.filePath(QStringLiteral("IMG_%1.%2").arg(i, 4, 10, QLatin1Char('0')).arg(QLatin1String(type)));
+            const QByteArray& bytes = pairs.bytes[photos.last()] = type[0] == 'C' ? raw : jpg;
+            if (!writeAll(photos.last(), bytes)) QFAIL("can't create the photos");
+        }
+        pairs.count = 1 + int(photos.size());
+        h->viewer.open(pairs.path(0));
+        QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady() && h->viewer.fileCount() == pairs.count && shownPath() == pairs.path(0), kLong);
+        if (!flag(*h, "gridScope")) h->viewer.trigger("grid");
+        auto* grid = h->window->findChild<QQuickItem*>("photoGridView"); QVERIFY(grid);
+        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == pairs.count && grid->hasActiveFocus(), kLong);
+        h->fileGrid.select(h->fileGrid.rowOf(photos.first()));
+        h->fileGrid.select(h->fileGrid.rowOf(photos.last()), DirectoryEntryModel::Range);
+        QCOMPARE(h->fileGrid.selectedCount(), int(photos.size()));
+        const auto show = [&](const char* what, bool value) { return std::all_of(photos.begin(), photos.end(), [&](const QString& photo) { return marks(photo, what).toBool() == value; }); };
+        QElapsedTimer clock;
+        const auto timed = [&](int key) { clock.start(); press(key); return clock.elapsed(); };
+        const auto number = [](qint64 value) { return static_cast<long long>(value); };
+
+        const qint64 reject = timed(Qt::Key_X);
+        QVERIFY(culling->saving() && show("rejected", true));
+        const qint64 whileRejecting = longestWait(kVeryLong), rejected = clock.elapsed();
+        QVERIFY(!culling->saving());
+        qInfo("2,000 pairs rejected: the key press %lld ms, all written after %lld ms, the longest wait meanwhile %lld ms", number(reject), number(rejected), number(whileRejecting));
+
+        const qint64 unmark = timed(Qt::Key_U);
+        QVERIFY(culling->saving() && show("rejected", false));
+        const qint64 pick = timed(Qt::Key_P);                     // while the rejections are being ended
+        QVERIFY(culling->saving() && show("picked", true));
+        const qint64 whilePicking = longestWait(kVeryLong), picked = clock.elapsed();
+        QVERIFY(!culling->saving());
+        qInfo("and unmarked, then picked at once: the key presses %lld and %lld ms, all written after %lld ms, the longest wait meanwhile %lld ms",
+              number(unmark), number(pick), number(picked), number(whilePicking));
+        const auto files = h->viewer.sidecarService()->reader()(photos, {});
+        QCOMPARE(files.size(), std::size_t(photos.size()));
+        for (const auto& file : files) QVERIFY2(file.known && file.rating() == std::optional<std::int8_t>(4) && file.marks.flag == xmp::Flag::Pick, qPrintable(file.photo));
+        QVERIFY(show("picked", true));
+        for (const qint64 time : {reject, unmark, pick, whileRejecting, whilePicking}) QVERIFY(time < kLimitMs);
+        QVERIFY(pairs.untouched());
     }
 };
 

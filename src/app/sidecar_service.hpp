@@ -31,7 +31,7 @@ enum class Code : std::uint8_t {
     BadPath,         // not a photo's full path, or one that ends in a dot or a space
     NotAFile,        // the sidecar is a link or a folder
     ReadOnly,        // the sidecar is write-protected
-    Unreadable,      // the folder or a sidecar can't be read, or the photo for a rejection that has to keep its stars (`help` is set)
+    Unreadable,      // the folder or a sidecar can't be read, or none of the photos for a rejection that has to keep their stars (`help` is set)
     Refused,         // the sidecar can't be edited safely; `detail` is xmp::refusalName
     Unrecorded,      // the journal can't record the change; WriteResult::why says more. Nothing was written
     WorkerFailed,    // the worker process ended, hung or answered nonsense. Nothing was written
@@ -53,6 +53,7 @@ struct PhotoResult {
     bool hasStars{}, hasFlag{}, hasLabel{};                // about `marks`, as in PhotoMarks
     bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{};    // the same
     QString help{};              // for the user, translated: what helps when the code alone doesn't say it. Mostly empty
+    bool starsUnread{};          // `marks` has 0 stars because a rejection inside a file had to end, and the other half couldn't be read
 };
 struct PhotoMarks {
     QString photo;

@@ -39,10 +39,9 @@ QByteArray photoBytes(int rating = -100) {
 }
 
 // A camera or a program has rejected it, and it has no sidecar.
-QByteArray rejectedInside() {
-    return jpeg(QSize(9, 9), xmpSegment("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
-                                        "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"-1\"/></rdf:RDF></x:xmpmeta>"));
-}
+const QByteArray kRejected = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                             "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"-1\"/></rdf:RDF></x:xmpmeta>";
+QByteArray rejectedInside() { return jpeg(QSize(9, 9), xmpSegment(kRejected)); }
 // Each write stops before its first file until the gate lets it go on. The gate outlives the writes, and the rig takes the hook away.
 void holdWrites(QSemaphore& gate) {
     journal::detail::setHookForTesting([&gate](Point point, const QString&) {
@@ -355,6 +354,17 @@ private slots:
         QVERIFY2(rig.culling->toldSince(rig.ids[0]).endsWith(": kept-a.xmp, kept-b.xmp, kept-c.xmp."), qPrintable(rig.culling->toldSince(rig.ids[0])));
         const QString unchecked = rig.notices[1].contains("old-b.xmp") ? rig.notices[1] : rig.notices[2];
         QVERIFY2(unchecked.startsWith("Your mark for b.jpg is saved.") && unchecked.contains("as old-b.xmp,"), qPrintable(unchecked));
+        // A rejection inside a file ended with a 0, and another file couldn't be read.
+        rig.notices.clear(); rig.ids.clear();
+        auto unread = kept(a, sidecar::Code::Written, {});
+        unread.starsUnread = true;
+        says({unread, kept(b, sidecar::Code::Written, {})});
+        QTRY_COMPARE_WITH_TIMEOUT(rig.notices.size(), 1, kWait);
+        QVERIFY2(rig.notices[0].startsWith("Your mark for a.jpg is saved without stars,"), qPrintable(rig.notices[0]));
+        unread.photo = c;
+        says({unread});
+        QTRY_COMPARE_WITH_TIMEOUT(rig.notices.size(), 2, kWait);
+        QVERIFY2(rig.culling->toldSince(rig.ids[0]).startsWith("Your marks for a.jpg and 1 other photo are saved without stars,"), qPrintable(rig.culling->toldSince(rig.ids[0])));
     }
     // Too much is waiting already. The selection gets the mark as a whole or not at all.
     void aSelectionThatFindsNoRoomIsRefusedAsAWhole() {
@@ -1010,6 +1020,35 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->marksOf(photo).value("conflicting").toBool(), kWait);
         QCOMPARE(rig.rating(photo), 2);
     }
+    // A rejection has ended, and nobody could tell the stars. The sidecar has no rating any more, so the one inside shows.
+    void whatIsInsideShowsAgain() {
+        Rig rig;
+        const QString photo = rig.photo("IMG.jpg", photoBytes(4)), other = rig.photo("other.jpg", photoBytes(3)), third = rig.photo("third.jpg");
+        const QString sidecar = rig.file("IMG.xmp"), beside = rig.file("other.xmp");
+        rig.install(); rig.start(); rig.open(photo);
+        QCOMPARE(rig.culling->mark("flag-pick", {third}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && rig.culling->progressKnown() && !rig.culling->counting(), kWait); // all has been read
+        QVERIFY(rig.rating(photo) == 4 && rig.rating(other) == 3);
+        for (const QString& file : {sidecar, beside}) QVERIFY(writeBytes(file, kRejected));
+        rig.culling->sidecarsChanged({sidecar, beside});
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rejected").toBool() && rig.culling->marksOf(other).value("rejected").toBool(), kWait);
+        sidecar::WriteResult result;                                     // as the service says it
+        result.id = 1000000;
+        for (const QString& one : {photo, other}) {
+            sidecar::PhotoResult ended{one, sidecar::Code::Written};
+            ended.marks = xmp::Marks{};
+            ended.hasFlag = true;
+            ended.sidecars << (one == photo ? sidecar : beside);
+            result.photos.push_back(ended);
+        }
+        emit rig.service->finished(result);
+        QVERIFY(!rig.culling->marksOf(other).contains("rating"));        // the grid's own reading counts
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);          // and the open photo is looked at once more
+        QVERIFY(!rig.culling->marksOf(photo).value("rejected").toBool());
+        rig.open(other);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(other), 3, kWait);
+        QVERIFY(rig.notices.isEmpty());
+    }
     // A label says nothing about the stars that a camera or a program wrote into the photo.
     void aLabelLeavesTheStarsInsideThePhoto() {
         Rig rig;
@@ -1168,9 +1207,7 @@ private slots:
     void aPickEndsARejectionInsideThePhoto() {
         Rig rig;
         rig.install();
-        const QByteArray packet = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
-                                  "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"-1\"/></rdf:RDF></x:xmpmeta>";
-        const QString photo = rig.photo("IMG.jpg", jpeg(QSize(9, 9), xmpSegment(packet)));
+        const QString photo = rig.photo("IMG.jpg", rejectedInside());
         rig.start();
         rig.open(photo);
         QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rejected").toBool(), kWait);

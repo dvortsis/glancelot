@@ -43,6 +43,8 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 
 **What the person sees until the write is done.** The flag goes or comes at once. Stars show what is known: the photo's own, else the other half's. The result corrects them. The bar shows no stars and unknown stars alike, so nothing looks like a loss. In the grid a rejection that the tile has read itself goes at once too (`rejectionEnds` in `marksOf()`).
 
+**A large selection of pairs.** The flags of all photos change with the key, before anything is written. The service writes in portions on its own thread, and a second key doesn't wait for the first one: what hasn't been handed over yet takes both edits together. The stars of each photo are corrected when its portion is done. `rejectedPairsGetTheirStarsBack` in `culling_large_ui` does this with 2,000 pairs (4,000 files, stars only inside the RAW files) and prints the time of each key, the longest wait of the window and the time until all is written.
+
 **What the result brings.** `WriteResult::halves` has the marks of the other photo, as a read after the write would say them. So the controller reads nothing again after a write, and the handling of saved edits is gone. The window that waits to close knows at once that a loss is made up for, also for a pair.
 
 **Also in this round**
@@ -53,19 +55,24 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 
 | Lines | 8fe25ffa | now |
 | --- | --- | --- |
-| `culling_controller.cpp` | 1406 | 1345 |
-| `sidecar_service.cpp` | 1215 | 1282 |
-| `sidecar_service.hpp` | 147 | 155 |
-| `sidecar_protocol.hpp` | 112 | 115 |
-| `sidecar_server.hpp` | 221 | 240 |
+| `culling_controller.cpp` | 1406 | 1362 |
+| `sidecar_service.cpp` | 1215 | 1287 |
+| `sidecar_service.hpp` | 147 | 156 |
+| `sidecar_protocol.hpp` | 112 | 116 |
+| `sidecar_server.hpp` | 221 | 241 |
+| `xmp_engine.cpp` | 1216 | 1225 |
 
-**More than mechanical:** `prepare()`, `starsThere()`, `findTargets()` and `finish()` in the service; `resolve()` and `rewrite` in the worker (the protocol is version 4); `effective()`, `otherHalf()`, `finished()` and `mark()` in the controller.
+**More than mechanical:** `prepare()`, `starsThere()`, `findTargets()` and `finish()` in the service; `resolve()` and `rewrite` in the worker (the protocol is version 4); `planOf()` and `stateOf()` in the engine; `effective()`, `otherHalf()`, `know()`, `finished()` and `mark()` in the controller.
 
 **Decisions**
 
-- Another program's rating of -1 doesn't say which stars it hides, so the photos are looked at then. The engine says so with the new field `ReadResult::starsUnknown`. `src/app/xmp_engine.{cpp,hpp}` is outside the grant: one line each, which only adds a field. Without it the service can't tell this rejection from one of ours that kept 0.
-- If the other half can't be read, X is saved all the same. Refusing it would stop the culling of JPEG files whose RAW files are only online. Its stars inside are then unknown, and U writes 0. If the photo itself can't be read, X is refused as before.
-- P and U are always saved. If one of the two photos can't be read and no stars are known, they carry no number. A rejection inside the photo then shows on in the grid, until the key is pressed again. The exception is another program's -1 in the sidecar: its end needs a number, and that is 0.
+- Another program's rating of -1 doesn't say which stars it hides, so the photos are looked at then. The engine says so with the new field `ReadResult::starsUnknown`.
+- **X when a file can't be read** (the lead's decision): it is saved, so that the JPEG files of a folder whose RAW files are only online can be culled. But "not known" never becomes 0. The rejection says so: `glancelot:RatingBeforeReject="-1"`. A kept 0 is written only if everything could be read and there are no stars.
+- **U or P after that**, also on another program's -1: both halves are looked at again. Stars that are found are written, and 0 if everything could be read and there are none. If something still can't be read, `xmp:Rating` is taken out of the sidecar, with the other marks of the rejection. So no program finds a rejection any more, every other field stays, and what is inside the files shows again.
+- **Only if a half that could be read is rejected inside**, a number is needed to end that, and it is 0. `PhotoResult::starsUnread` says so, and the person gets one line that stays until it is closed: "Your mark for … is saved without stars, because Glancelot can't read all of its files now. If it had stars, set them again." Several photos join in one notice.
+- Why -1 and not simply no kept number: `RatingBeforeReject` also says that the rejection is ours. Without it, our rejection would look like another program's, and C1B's promise would break that it is over as soon as another program rates the photo (`xmpDM:pick="-1"` alone rejects). Our engine has read any value outside 0 to 5 as "ours, 0 stars" from the start, so an older build reads the new value as 0. No release has it.
+- X on a RAW file and its JPEG together is saved if one of them can be read; it was refused before if either couldn't. Nothing that can be read is refused on account of the other. If none of the photos that were passed can be read, X is refused as before, with the same text. That is C1B's decision 18, which now holds only for that case.
+- After a rating was taken out, the controller no longer trusts what it knew about the inside of that photo: it looks again at the one that is open, and the grid's rows read theirs (`know()`, `lookAtShown()`).
 - Stars that the other half has in a sidecar of its own stay there.
 - A 3 that fails on its own is told as lost, and a pick after it doesn't carry it. The pick says what was pressed.
 
@@ -235,7 +242,8 @@ The behaviour of Windows in the last row comes from its documentation and Qt's s
 | --- | --- |
 | `src/app/viewer_controller.cpp`, `reconcileObservation` | every written sidecar made the watcher drop the decoded photos and list the folder again. If only `.xmp` files or our own temporary files differ, the controller reads those sidecars instead |
 | `src/app/sidecar_service.{cpp,hpp}`, `src/worker/sidecar_protocol.hpp`, `src/worker/sidecar_server.hpp`, `tests/sidecar_write_tests.cpp`, `docs/contracts/ASSET-GROUP.md` | C1B's files, granted by the lead after the fourth review. `Options::beforeReadForTesting` lets a test hold the reads back |
-| `src/app/xmp_engine.{cpp,hpp}`, `tests/xmp_engine_tests.cpp` | C1A's engine, not granted: the field `starsUnknown`, see "After the fourth review" |
+| `src/app/xmp_engine.{cpp,hpp}`, `tests/xmp_engine_tests.cpp` | C1A's engine, granted by the lead for this branch: `ReadResult::starsUnknown`, `Edit::starsUnknown` and the kept value -1, see "After the fourth review" |
+| `docs/DEP-DECISIONS.md`, `docs/handoff/C1A-HANDOFF.md` | one sentence each about the kept value -1, which they describe |
 | `src/app/binding_validation.hpp` | the migration of the old key |
 | `src/app/settings_policy.cpp`, `settings_file.cpp` | the new setting's type, and "Reset browsing" |
 | `ui/SettingsDialog.qml` | the row "Next photo after a mark" (the brief names the settings page, not the file), and "Reset browsing" names it |
@@ -304,7 +312,9 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `aDriveThatDoesntAnswerIsNoticed`, `theEndOfTheSessionIsPutOff`, `lostMarksAreToldBeforeTheSessionEnds` (all rows but the last), `nothingHoldsTheSessionUpOnceTheAppCloses` | only the first question gets a no |
 | `starsThatNobodyAskedFor` and `whatIsWrittenDoesntDependOnWhatWasRead`, the rows with 4 inside the RAW and a key on the JPEG | the service doesn't look at the other half (ways 3 and 4) |
 | `starsThatNobodyAskedFor`, both rows with another program's rejection | its -1 counts like one without stars |
-| `whatCantBeReadBringsNoStars` | a 0 is written although a photo can't be read |
+| `whatCantBeReadIsNoZero`, `starsThatNobodyCouldTell`, `aRejectionWithoutKnownStars` | "not known" is written as 0, or the end of the rejection writes 0 instead of taking the rating out (two changes in the engine); the service takes everything for readable; X on a pair is refused when one file can't be read |
+| `whatIsInsideShowsAgain` | what was known before stays after the rating was taken out |
+| `whatIsToldNamesReasonsAndFiles`, the part about stars that couldn't be read | the notice isn't told |
 | `aPickWaitsForTheStarsThatAreBeingSaved` | a pick doesn't wait for the other sidecar, and with the change above it then brings a 0 |
 | `theOtherHalfComesWithTheResult`, `theLastKeyWinsForAPair`, `photosWithOneSidecarShareTheMark` | the other half's marks in the result aren't used |
 | `aLabelIsOnlyTakenFromWhoHasIt` | two photos count as a pair before their sidecars are known |
@@ -359,7 +369,7 @@ All on Linux, offscreen, with the software renderer, on the commit named. Up to 
 | 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
 | 841c011d | patches A and B | see "Fail-before changes" |
 | 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches. The branch builds by itself | 16 of 16 pass |
-| the head | the same 16 programs, `culling_large_ui` and `xmp_engine` | queued, no result yet |
+| the head | the same 16 programs, `culling_large_ui`, `xmp_engine` and `path_writes` | queued, no result yet |
 | the head | the joined patch, label `mut-joined` | queued, no result yet |
 | the head | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
@@ -390,13 +400,14 @@ Missing: the full offscreen suite, and everything on Windows.
 - The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours.
 - The look with real GPU rendering. The pictures come from the software renderer, with a stand-in for the photo.
 - The tile of a photo that isn't open and hasn't been read yet, at the moment when U or P ends its rejection (`knownRating` in `ui/PhotoGrid.qml`): the controller's part is tested, the line in QML is only read.
-- The cost of X, P and U on a large selection: where the sidecar says no stars, the service reads the headers of both halves. That is on its own thread, and `culling_large_ui` measures it only for photos without a pair.
+- The cost of X, P and U on a large selection: where the sidecar says no stars, the service reads the headers of both halves, on its own thread. `culling_large_ui` measures it with 2,000 pairs. No result yet.
+- The rows of `whatCantBeReadIsNoZero` close a file by its permissions on Linux. An administrator reads it all the same, so they are skipped for one. Whether a file that is only online behaves like a closed one hasn't been tried with a real cloud drive; the service asks for its state before it opens it, as C1B does.
 - Screen readers; a drive that is slow or disconnects; folders of tens of thousands of photos (nothing was measured).
 
 ## Known limits
 
 - When another program saves a sidecar after a mark of ours, and the watcher doesn't report it, its marks show only when the folder is opened again (point 3 of the fourth review).
-- X on a photo whose other half can't be read keeps no stars of that half, see "After the fourth review".
+- A rejection whose stars weren't known, ended while a file still can't be read: the sidecar has no rating then, and the photo counts as not reviewed after U until its file can be read.
 - A sidecar that another program deletes takes the watcher's normal way, with a new listing.
 - A new `.xmp` file appears as a row of its own in the grid only at the next refresh.
 - After a mark, the folder's time of change is newer than the known order, so the background listing of STEP-WITHOUT-LISTING runs once more, at the next step or the watcher's next report. Nobody waits for it: it takes at most half of the time, and nobody hears of it when the photos are the same. The grid isn't listed again.
@@ -415,6 +426,6 @@ A mark needs no listing of the folder at all: what the service wrote itself can'
 
 ## Open questions for the lead
 
-X on a photo whose other half can't be read now, for example a RAW file that is only online: it is saved, and stars that only that other file has inside are then behind a 0 after U. The photo itself isn't touched, and a star key settles it. The alternative is to refuse X there, as for a photo that can't be read itself. I chose to save it, because else nobody could cull the JPEG files of such a folder.
+None.
 
 Otherwise none. Keyboard advance stays off by default (the lead's decision).
