@@ -748,7 +748,7 @@ private slots:
 
         QMutex mutex;                                                       // for everything up to `clock`
         QSet<QString> written;                                              // the records that have the entry of their file
-        int whole = 0, parts = 0, again = 0;
+        int whole = 0, parts = 0, again = 0;                                // openings to read. The one to write is always one for each file
         QMap<QString, qint64> spent;                                        // from one of these moments to the next one, whichever it is
         QString last;
         QElapsedTimer clock;
@@ -770,7 +770,7 @@ private slots:
             if (reads) at("reading the record");
             else if (point == Point::Append) at("writing the entry");
             else if (point == Point::Sync) at("flushing and closing it");
-            else if (point == Point::Look) at("looking at the record");
+            else if (point == Point::Look) at(written.contains(path) ? "looking at the record after its entry" : "looking at the record before");
             return false;
         });
         const auto noHook = qScopeGuard([] { journal::detail::setHookForTesting({}); });

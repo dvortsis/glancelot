@@ -716,6 +716,7 @@ std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId op
     bool damaged = scan.health == Health::Corrupt;
     auto it = std::lower_bound(scan.items.begin(), scan.items.end(), first, [](const ItemState& item, quint32 index) { return item.index < index; });
     const std::size_t count = std::min({max, kMaxIntentBatch, std::size_t(scan.items.end() - it)});
+    if (count > 0) hook(Point::ReadPart, file.fileName());
     if (count > 0 && !file.open(QIODevice::ReadOnly)) { give(status, {Code::Busy, kNotNow}); return page; }
     for (; it != scan.items.end() && page.size() < count; ++it) {
         if (openOnly && it->outcome != Outcome::Unknown && it->outcome != Outcome::OriginalDisplaced) continue;

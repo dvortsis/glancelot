@@ -35,7 +35,7 @@ enum class Point {
     AskOwners,       // all records were read, and now each one that runs is asked whether its window is still there
     Scan,            // a record is about to be read from start to end
     Compare,         // part of a held file was read, to compare it before it is removed
-    ReadPart,        // trashBackup is about to open a record to read a few of its lines, not all of it as for Scan
+    ReadPart,        // items or trashBackup is about to open a record to read a few of its lines, not all of it as for Scan
 };
 using Hook = std::function<bool(Point point, const QString& path)>;
 void setHookForTesting(Hook hook);
