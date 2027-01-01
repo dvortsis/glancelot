@@ -143,7 +143,7 @@ ColumnLayout {
                         rightPadding: leftPadding
                         topPadding: entry.isFact ? 0 : Theme.gapXxs
                         bottomPadding: topPadding
-                        Layout.maximumWidth: page.narrow ? page.width : Math.round(page.width / 2)
+                        Layout.maximumWidth: page.narrow ? cells.width : Math.round(cells.width / 2)
                         Layout.alignment: (page.narrow ? Qt.AlignLeft : Qt.AlignRight) | Qt.AlignVCenter
                         background: Rectangle {
                             visible: !entry.isFact

@@ -134,6 +134,7 @@ struct ParseWork {
     bool xmpKeywords = false;  // the record's keywords came from XMP
     bool uncalibrated = false; // the current payload: EXIF names no colour space, and the interoperability index is Adobe RGB's
     bool adobeRgb = false;
+    qsizetype colorSpaceRow = -1; // its row in the record
     QStringList languages;     // names of the interface language, best first; filled when first needed
 };
 
@@ -154,7 +155,7 @@ bool hasAdobeRgbIndex(const TiffReader& tiff, qint64 directory) {
 void nameAdobeRgb(MetadataRecord& record, const ParseWork& work) {
     if (!work.uncalibrated || !work.adobeRgb) return;
     if (record.colorSpace.isEmpty()) record.colorSpace = QStringLiteral("Adobe RGB"); // a profile says more
-    for (MetadataItem& item : record.items) if (item.key == QLatin1String("Exif.Photo.ColorSpace")) item.value = QStringLiteral("Adobe RGB");
+    record.items[work.colorSpaceRow].value = QStringLiteral("Adobe RGB");
 }
 
 void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& record,
@@ -343,6 +344,7 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
                 const QString name = cs == 1 ? QStringLiteral("sRGB") : cs == 2 ? QStringLiteral("Adobe RGB") : QString();
                 if (!name.isEmpty()) record.colorSpace = name;
                 work.uncalibrated = cs == 0xFFFF;
+                work.colorSpaceRow = record.items.size();
                 record.items.append(MetadataItem{QStringLiteral("Exif.Photo.ColorSpace"), QStringLiteral("Color Space"),
                     !name.isEmpty() ? name : cs == 0xFFFF ? QStringLiteral("Not calibrated") : QStringLiteral("Unknown"), QString::number(cs), QStringLiteral("Image")});
                 nameAdobeRgb(record, work);
@@ -455,6 +457,7 @@ void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record, Pa
     const quint32 firstIfd = tiff.u32(4);
     work.visited.clear();
     work.uncalibrated = work.adobeRgb = false;
+    work.colorSpaceRow = -1;
     parseTiffIFD(tiff, firstIfd, record, work, 0);
 }
 

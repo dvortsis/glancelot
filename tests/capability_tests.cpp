@@ -1,6 +1,7 @@
 // D2 (docs/contracts/CAPABILITY.md): the capability model, the decoder's own answer, and what fills each section. This program is also
 // the decoder that hangs, lies or talks nonsense: started with --capabilities it does what GLANCELOT_TEST_CAPABILITIES names.
 #include "capability_service.hpp"
+#include "output_color.hpp"
 #include "../src/worker/decode_protocol.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/metadata_parser.hpp"
@@ -27,6 +28,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <thread>
 
@@ -91,6 +93,16 @@ QByteArray exifPhoto(quint16 space, const QByteArray& index, bool indexFirst = f
     const QByteArray payload = QByteArray("Exif\0\0", 6) + tiff;
     QByteArray header("\xFF\xE1"); header += char((payload.size() + 2) >> 8); header += char((payload.size() + 2) & 255);
     return jpeg.insert(2, header + payload);
+}
+// A RAW file with nothing but its preview, a JPEG photo.
+QByteArray rawFile(const QColorSpace& profile = {}) {
+    QImage image(64, 48, QImage::Format_RGB32); image.fill(QColor(200, 90, 40)); if (profile.isValid()) image.setColorSpace(profile);
+    QByteArray jpeg; QBuffer buffer(&jpeg); buffer.open(QIODevice::WriteOnly); image.save(&buffer, "JPEG"); buffer.close();
+    if (jpeg.size() < 1024) jpeg.append(QByteArray(1024 - jpeg.size(), '\0'));
+    QByteArray tiff; QDataStream out(&tiff, QIODevice::WriteOnly); out.setByteOrder(QDataStream::LittleEndian);
+    out.writeRawData("II", 2); out << quint16(42) << quint32(8) << quint16(2) << quint16(0x201) << quint16(4) << quint32(1) << quint32(38)
+        << quint16(0x202) << quint16(4) << quint32(1) << quint32(jpeg.size()) << quint32(0);
+    return tiff + jpeg;
 }
 DisplayInfo monitor(const QString& id, const QString& model) {
     DisplayInfo info;
@@ -391,6 +403,28 @@ private slots:
         auto& scheduler = IoScheduler::instance(); // the drive is back, and the person looks at the folder's settings
         QVERIFY(QTest::qWaitFor([&] { emit scheduler.profileChanged(scheduler.profile()); return service.sourceReadOnly() == "yes"; }, kWait));
     }
+    void thumbnailsDoNotKeepTheDriveWaiting() {
+        const QString a = folder("crowded"); QVERIFY(!a.isEmpty());
+        auto& scheduler = IoScheduler::instance();
+        const quint64 thumbnail = allocateIoJobId(); QVERIFY(scheduler.tryAdmit(thumbnail, JobPriority::Thumbnail, 0, {})); // takes the only place
+        const auto release = qScopeGuard([&] { scheduler.release(thumbnail); });
+        Drive drive; drive.facts = [](const QString&) { return here(true); }; drive.gate.release(100);
+        {   // as long as it has patience, it waits
+            ViewerController viewer; auto options = quiet(); options.sourcePatienceMs = kLong; options.lookAtSource = drive.look();
+            CapabilityService service(viewer, options);
+            viewer.navigateDirectory(a); QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(viewer.directory()).fileName(), QString("crowded"), kWait);
+            QCOMPARE(drive.looks.load(), 0); QCOMPARE(service.sourceSummary(), QString("Not checked yet."));
+        }
+        ViewerController viewer; auto options = quiet(); options.sourcePatienceMs = 50; options.lookAtSource = drive.look();
+        CapabilityService service(viewer, options);
+        viewer.navigateDirectory(a);
+        QTRY_COMPARE_WITH_TIMEOUT(service.sourceReadOnly(), QString("yes"), kWait); // though the place is still taken
+        QCOMPARE(drive.looks.load(), 1);
+    }
+    void theSchedulerOutlivesEveryThread() { // a drive can answer while the program ends
+        QProcess ending; ending.start(QCoreApplication::applicationFilePath(), {"--end-with-the-scheduler"});
+        QVERIFY(ending.waitForFinished(kWait)); QCOMPARE(ending.exitStatus(), QProcess::NormalExit); QCOMPARE(ending.exitCode(), 0);
+    }
     void aDriveThatWakesUpIsAskedOnceMore() { // as a disk does that was asleep
         const QString a = folder("asleep"); QVERIFY(!a.isEmpty());
         Drive drive; drive.facts = [](const QString&) { return here(true); };
@@ -471,6 +505,20 @@ private slots:
         QCOMPARE(service.support("display.DEL-1.icc"), QString("unknown"));
         for (const char* never : {"DEL-1", "ACME", "U2720Q", "SN12345"}) QVERIFY2(!service.exportText().contains(QLatin1String(never)), never);
     }
+    void theSearchForProfilesEnds() {
+        ViewerController viewer; auto options = quiet(); options.askAfterStartMs = 0; options.profileRetryMs = 10;
+        options.displays = [] { return QList<DisplayInfo>{monitor("DEL-1", "U2720Q")}; };
+        output_color::workerBusy.store(true); // the presentation window asks, and its answer doesn't come
+        const auto release = qScopeGuard([] { output_color::workerBusy.store(false); });
+        CapabilityService service(viewer, options);
+        QTRY_COMPARE_WITH_TIMEOUT(service.support("decoder.jpeg.still"), QString("supported"), kWait); // the search began with this question
+        QTest::qWait(1000); // sleep-ok: past the last try, which comes 310 ms after the first
+        output_color::workerBusy.store(false);
+        QTest::qWait(1000); // sleep-ok: no further try comes
+        QCOMPARE(value(service, "display.DEL-1.icc", "detail"), QString("Not checked yet."));
+        emit viewer.displayManager()->displaysChanged(); // a new reason to look
+        QTRY_VERIFY_WITH_TIMEOUT(value(service, "display.DEL-1.icc", "detail") != "Not checked yet.", kWait);
+    }
     void theRealDisplaySystemAllowsAReferenceWindow() {
         const SecondaryWindowFacts facts = CapabilityService::currentWindowFacts();
         QVERIFY2(facts.multipleWindows, qPrintable(QGuiApplication::platformName())); QVERIFY(!facts.containerDeployment);
@@ -537,6 +585,22 @@ private slots:
         viewer.setSafeMode(true); QCOMPARE(viewer.status(), "Safe mode · " + notice + '.');
         viewer.open(path + "/b.png"); QTRY_VERIFY_WITH_TIMEOUT(shows("b.png"), kWait); QCOMPARE(viewer.status(), QString("Safe mode"));
     }
+    void aRawFileAlwaysSaysThatItIsAPreview() {
+        const QString path = media->filePath("raw"); QVERIFY(QDir().mkpath(path));
+        QVERIFY(write(path + "/a.dng", rawFile()) && write(path + "/b.dng", rawFile(QColorSpace(QColorSpace::DisplayP3))) && photo(path + "/c.png"));
+        ViewerController viewer; CapabilityService service(viewer, quiet());
+        const auto shows = [&](const QString& name) { return viewer.imageReady() && viewer.fileName() == name; };
+        viewer.open(path + "/a.dng"); QTRY_VERIFY_WITH_TIMEOUT(shows("a.dng"), kWait);
+        QCOMPARE(viewer.status(), QString("RAW preview")); QCOMPARE(value(service, "colour.source", "value"), QString("sRGB"));
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 3, kWait);
+        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("b.dng"), kWait);
+        QCOMPARE(viewer.status(), QString("RAW preview")); QCOMPARE(value(service, "colour.source", "value"), QString("profile"));
+        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("c.png"), kWait); QCOMPARE(viewer.status(), QString());
+        viewer.open(path + "/a.dng"); QTRY_VERIFY_WITH_TIMEOUT(shows("a.dng"), kWait);
+        QVERIFY(viewer.isLastDecodeCacheHit()); QCOMPARE(viewer.status(), QString("RAW preview"));
+        QVERIFY(viewer.copyFilePath()); QCOMPARE(viewer.status(), QString("RAW preview · Copied path to clipboard.")); // no message takes its place
+        viewer.setSafeMode(true); QCOMPARE(viewer.status(), QString("Safe mode · RAW preview · Copied path to clipboard."));
+    }
     void theMetadataInventsNothing() {
         const QString path = media->filePath("plain.png"); QVERIFY(photo(path));
         const auto record = MetadataParser::parse(path);
@@ -559,6 +623,13 @@ private slots:
         QCOMPARE(record.colorSpace, space);
         QStringList lines; for (const auto& item : record.items) if (item.key == "Exif.Photo.ColorSpace") lines << item.value;
         QCOMPARE(lines, QStringList(line));
+    }
+    void anotherExifBlockKeepsItsOwnLine() {
+        const QByteArray first = exifPhoto(1, {}), second = exifPhoto(0xFFFF, "R03");
+        const qsizetype length = 2 + (uchar(first[4]) << 8 | uchar(first[5])); // of the block, with its marker
+        const QString path = media->filePath("blocks.jpg"); QVERIFY(write(path, QByteArray(second).insert(2, first.mid(2, length))));
+        QStringList lines; for (const auto& item : MetadataParser::parse(path).items) if (item.key == "Exif.Photo.ColorSpace") lines << item.value;
+        QCOMPARE(lines, (QStringList{"sRGB", "Adobe RGB"}));
     }
 
     // ---- the texts
@@ -586,6 +657,10 @@ private slots:
 
 int main(int argc, char** argv) {
     if (argc == 2 && qstrcmp(argv[1], "--capabilities") == 0) return fakeDecoder();
+    if (argc == 2 && qstrcmp(argv[1], "--end-with-the-scheduler") == 0) {
+        QObject::connect(&IoScheduler::instance(), &QObject::destroyed, [] { std::_Exit(7); });
+        return 0;
+    }
     QGuiApplication app(argc, argv);
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
     CapabilityTests tests;

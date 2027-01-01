@@ -1654,6 +1654,10 @@
         <source>Read-only drive: this photo can&apos;t be renamed, moved or deleted.</source>
         <translation>[Réàd-õñlý drîvé: thîs phõtõ çàñ&apos;t bé réñàméd, mõvéd õr délétéd.]</translation>
     </message>
+    <message>
+        <source>First page: %1. %2</source>
+        <translation>[Fîrst pàgé: %1. %2]</translation>
+    </message>
 </context>
 <context>
     <name>MonitorSettings</name>
@@ -3380,6 +3384,10 @@
         <source>CMYK without a colour profile; colours may differ.</source>
         <translation>[ÇMÝK wîthõût à çõlõûr prõfîlé; çõlõûrs màý dîffér.]</translation>
     </message>
+    <message>
+        <source>RAW preview</source>
+        <translation>[RÀW prévîéw]</translation>
+    </message>
 </context>
 <context>
     <name>Theme</name>
@@ -4893,8 +4901,8 @@
         <translation>[Thîs fõldér çàñ&apos;t bé fõûñd àñý mõré.]</translation>
     </message>
     <message>
-        <source>Folder can be opened</source>
-        <translation>[Fõldér çàñ bé õpéñéd]</translation>
+        <source>Folder found</source>
+        <translation>[Fõldér fõûñd]</translation>
     </message>
     <message>
         <source>Read-only drive</source>

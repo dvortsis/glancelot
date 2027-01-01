@@ -537,7 +537,7 @@ void FormatFixtureTests::decodes() {
         QCOMPARE(problem(thumbnail, fixture.now), QString());
     }
     // Only inks without a profile get a word of warning. The first page of the file with pages is in colour.
-    const bool plainInk = fixture.name.contains("cmyk") && !fixture.name.contains("icc") && !fixture.name.contains("pages");
+    const bool plainInk = (fixture.name.contains("cmyk") || fixture.name.contains("ycck")) && !fixture.name.contains("icc") && !fixture.name.contains("pages");
     if (!photo.image.isNull()) QCOMPARE(photo.colours == QLatin1String(glancelot::detail::kPlainInk), plainInk);
     if (gap) QEXPECT_FAIL("", qPrintable("Known gap: " + fixture.gap), Continue);
     QCOMPARE(problem(photo, expected), QString());

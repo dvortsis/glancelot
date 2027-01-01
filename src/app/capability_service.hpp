@@ -30,6 +30,8 @@ public:
         int askAfterStartMs = 3000;         // without a photo
         int decoderDeadlineMs = 5000;
         int sourceDeadlineMs = 2000;
+        int sourcePatienceMs = 1000;        // for a free place among the reads; then the question goes ahead without one
+        int profileRetryMs = 500;           // twice as long each time
         std::function<detail::SourceFacts(const QString&)> lookAtSource = detail::lookAtSource; // on a thread
         std::function<SecondaryWindowFacts()> windowFacts;
         std::function<QList<DisplayInfo>()> displays;
@@ -56,8 +58,9 @@ private:
     void publishSource(const std::optional<detail::SourceFacts>& facts, const QString& reason);
     void ask();
     void askForProfiles();
+    void retryProfiles();
     void followFolder();
-    void lookAtFolder();
+    void lookAtFolder(bool waitedLong = false);
     void endQuestion();
     bool silent(const QString& scope) const;
     QList<DisplayInfo> displays() const;
@@ -77,13 +80,14 @@ private:
     QHash<QString, QString> m_profiles;     // by the system's name of the screen: the name of its colour profile, empty if none was found
     bool m_askingProfiles{}, m_profilesChanged{};
     QTimer m_profileRetry;
+    int m_profileTries{};
     // Source: one question at a time. A newer folder takes the place of the one that waits.
     QString m_folder, m_scope;              // the folder and its key
     quint64 m_question{}, m_lastQuestion{}; // 0: nothing is asked
     QString m_questionScope;
     bool m_folderWaits{}, m_askedAgain{};   // the second: a late answer has led to another question about this folder
     std::shared_ptr<detail::IoJobLease> m_lease;
-    QTimer m_sourceDeadline;
+    QTimer m_sourceDeadline, m_sourcePatience;
     QSet<QString> m_silent;                 // keys of folders whose question hasn't come back. Each holds a thread, so they are few
 };
 }

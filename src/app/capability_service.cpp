@@ -87,10 +87,11 @@ CapabilityService::CapabilityService(ViewerController& viewer, Options options, 
     connect(displays, &DisplayManager::outputColorStatusChanged, this, &CapabilityService::publishColour);
     connect(displays, &DisplayManager::displaysChanged, this, [this] {
         publishDisplay();
-        if (m_asked) askForProfiles();
+        if (!m_asked) return;
+        m_profileTries = 0;
+        askForProfiles();
     });
     m_profileRetry.setSingleShot(true);
-    m_profileRetry.setInterval(500);
     connect(&m_profileRetry, &QTimer::timeout, this, &CapabilityService::askForProfiles);
 
     m_askTimer.setSingleShot(true);
@@ -111,6 +112,8 @@ CapabilityService::CapabilityService(ViewerController& viewer, Options options, 
         if (current) publishSource(std::nullopt, QCoreApplication::translate("Capabilities", "The drive didn't answer in time."));
         if (m_folderWaits) lookAtFolder();
     });
+    m_sourcePatience.setSingleShot(true);
+    connect(&m_sourcePatience, &QTimer::timeout, this, [this] { if (m_folderWaits) lookAtFolder(true); });
     auto& scheduler = IoScheduler::instance();
     connect(&scheduler, &IoScheduler::admissionAvailable, this, [this] { if (m_folderWaits) lookAtFolder(); });
     connect(&scheduler, &IoScheduler::profileChanged, this, [this] { lookAtFolder(); }); // the person said what kind of drive it is
@@ -299,7 +302,7 @@ void CapabilityService::publishDisplay() {
 void CapabilityService::askForProfiles() {
     if (m_askingProfiles) { m_profilesChanged = true; return; }
     bool expected = false; // the presentation window asks the same way; whoever comes second tries again
-    if (!output_color::workerBusy.compare_exchange_strong(expected, true)) { m_profileRetry.start(); return; }
+    if (!output_color::workerBusy.compare_exchange_strong(expected, true)) { retryProfiles(); return; }
     QStringList screens;
     for (const DisplayInfo& display : displays()) screens.append(display.name);
     m_askingProfiles = m_work.run([screens] {
@@ -313,11 +316,17 @@ void CapabilityService::askForProfiles() {
         return profiles;
     }, [this](const QHash<QString, QString>& profiles) {
         m_askingProfiles = false;
+        m_profileTries = 0;
         m_profiles = profiles;
         publishDisplay();
         if (std::exchange(m_profilesChanged, false)) askForProfiles();
     });
-    if (!m_askingProfiles) { output_color::workerBusy.store(false); m_profileRetry.start(); }
+    if (!m_askingProfiles) { output_color::workerBusy.store(false); retryProfiles(); }
+}
+// A few times only. The next change of a monitor asks again.
+void CapabilityService::retryProfiles() {
+    constexpr int kTries = 5;
+    if (m_profileTries < kTries) m_profileRetry.start(m_options.profileRetryMs << m_profileTries++);
 }
 
 void CapabilityService::setWindow(QQuickWindow* window) {
@@ -351,7 +360,7 @@ bool CapabilityService::silent(const QString& scope) const {
     return std::any_of(m_silent.cbegin(), m_silent.cend(), [&](const QString& other) { return QString(scope + QLatin1Char('/')).startsWith(driveOf(other)); });
 }
 
-void CapabilityService::lookAtFolder() {
+void CapabilityService::lookAtFolder(bool waitedLong) {
     m_folderWaits = false;
     if (m_scope.isEmpty()) return;
     if (m_question) { m_folderWaits = true; return; }
@@ -359,7 +368,12 @@ void CapabilityService::lookAtFolder() {
     if (silent(m_scope)) { publishSource(std::nullopt, notChecked); return; } // it still doesn't
     // Without the path: with it, the scheduler would ask the drive right here, on the interface thread.
     m_lease = detail::admitIoJob(JobPriority::Metadata, 0, {});
-    if (!m_lease) { m_folderWaits = true; return; } // admissionAvailable comes
+    if (!m_lease && !waitedLong) { // admissionAvailable comes, but thumbnails can take every free place
+        m_folderWaits = true;
+        if (!m_sourcePatience.isActive()) m_sourcePatience.start(m_options.sourcePatienceMs);
+        return;
+    }
+    m_sourcePatience.stop();
     const quint64 question = ++m_lastQuestion;
     const bool asked = m_work.run([look = m_options.lookAtSource, folder = m_folder] { return look(folder); },
         [this, question, scope = m_scope](const detail::SourceFacts& facts) {
@@ -396,7 +410,7 @@ void CapabilityService::publishSource(const std::optional<detail::SourceFacts>& 
     const QString gone = QCoreApplication::translate("Capabilities", "This folder can't be found any more.");
     const QString why = found.reach == Reach::Gone ? gone : reason;
     add("source.reachable", found.reach == Reach::Here ? Support::Supported : found.reach == Reach::Gone ? Support::Unsupported : Support::Unknown,
-        Evidence::RuntimeProbe, QCoreApplication::translate("Capabilities", "Folder can be opened"), found.reach == Reach::Here ? QString() : why);
+        Evidence::RuntimeProbe, QCoreApplication::translate("Capabilities", "Folder found"), found.reach == Reach::Here ? QString() : why);
     add("source.readOnly", !found.readOnly ? Support::Unknown : *found.readOnly ? Support::Supported : Support::Unsupported, Evidence::RuntimeProbe,
         QCoreApplication::translate("Capabilities", "Read-only drive"), !found.readOnly ? why : *found.readOnly
             ? QCoreApplication::translate("Capabilities", "This folder is on a read-only drive. Its photos can't be renamed, moved or deleted.") : QString());

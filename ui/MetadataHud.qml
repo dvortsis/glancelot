@@ -187,6 +187,8 @@ Rectangle {
             // Reading the summary is what makes this look again when a fact changes.
             readonly property string colours: root.capabilities ? root.capabilities.colourSummary : ""
             readonly property var source: root.capabilities && root.capabilities.colourSummary.length ? root.capabilities.item("colour.source") : ({})
+            // The decoder tells only of the first page of a document.
+            readonly property bool pages: viewer.animationController.frameCount > 1 && !viewer.animationController.isAnimated
             visible: root.capabilities !== null && viewer.imageTier.length > 0 // there is a photo
             spacing: Theme.gapXxs
             Layout.fillWidth: true
@@ -198,7 +200,7 @@ Rectangle {
             }
             Fact {
                 objectName: "metadataColours"
-                text: shownAs.source.detail ? qsTr("%1. %2").arg(shownAs.source.detail).arg(shownAs.colours) : shownAs.colours
+                text: shownAs.source.detail ? (shownAs.pages ? qsTr("First page: %1. %2") : qsTr("%1. %2")).arg(shownAs.source.detail).arg(shownAs.colours) : shownAs.colours
             }
             Fact {
                 objectName: "metadataBitDepth"

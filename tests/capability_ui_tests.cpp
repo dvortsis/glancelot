@@ -6,6 +6,7 @@
 #include <QAccessible>
 #include <QBuffer>
 #include <QColorSpace>
+#include <QDataStream>
 #include <QDirIterator>
 #include <QSignalSpy>
 #include <cstdio>
@@ -100,6 +101,20 @@ QStringList cutOff(QQuickItem* root) {
         places.append({box, text});
     }
     return problems;
+}
+// A TIFF file with two small grey pages.
+QByteArray twoPages() {
+    QByteArray bytes; QDataStream out(&bytes, QIODevice::WriteOnly); out.setByteOrder(QDataStream::LittleEndian);
+    out.writeRawData("II", 2); out << quint16(42) << quint32(8);
+    constexpr quint32 kEntries = 9, kDirectory = 2 + 12 * kEntries + 4, kPage = kDirectory + 64;
+    for (const quint32 at : {8u, 8u + kPage}) {
+        out << quint16(kEntries);
+        for (const auto& [tag, number] : {std::pair<int, quint32>{256, 8}, {257, 8}, {258, 8}, {259, 1}, {262, 1}, {273, at + kDirectory}, {277, 1}, {278, 8}, {279, 64}})
+            out << quint16(tag) << quint16(tag == 273 || tag == 279 ? 4 : 3) << quint32(1) << number;
+        out << (at == 8 ? at + kPage : 0u);
+        out.writeRawData(QByteArray(64, char(90)).constData(), 64);
+    }
+    return bytes;
 }
 void shot(Harness& h, const QString& name) {
     if (qEnvironmentVariableIsEmpty("GLANCELOT_CAPABILITY_SHOTS")) return;
@@ -232,7 +247,9 @@ private slots:
         });
         if (!shared) {
             kept = std::move(config); media = std::make_unique<Media>(1, QSize(1200, 800)); shared = std::make_unique<App>(); QVERIFY(shared->window);
-            shared->facts.readOnly = 1; QVERIFY(activate(*shared)); QVERIFY(openFolder(*shared, *media)); QVERIFY(shared->decoderAnswered());
+            shared->facts.readOnly = 1; shared->facts.displays[0].colorSpace = "Adobe RGB (1998), measured by the maker for print work at 120 nits"; // wider than a narrow page
+            QVERIFY(activate(*shared)); QVERIFY(openFolder(*shared, *media)); QVERIFY(shared->decoderAnswered());
+            emit shared->viewer.displayManager()->displaysChanged();
             QTRY_COMPARE_WITH_TIMEOUT(shared->service->sourceReadOnly(), QString("yes"), kWait);
         }
         App& h = *shared;
@@ -274,6 +291,14 @@ private slots:
         QCOMPARE(h.viewer.status(), QString()); QVERIFY(!shown(h, "statusToast")); // all is as expected, so nothing lies over the photo
         h.viewer.next();
         QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "metadataColours"), QString("Converted from its colour profile. Colours are shown in sRGB."), kWait);
+    }
+    void theColoursAreThoseOfTheFirstPage() {
+        Media media(1, QSize(64, 48)); const QString path = QFileInfo(media.path(0)).dir().filePath("pages.tif");
+        { QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); const QByteArray bytes = twoPages(); QCOMPARE(file.write(bytes), bytes.size()); }
+        App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h)); QVERIFY(showInspector(h));
+        h.viewer.open(path);
+        QTRY_COMPARE_WITH_TIMEOUT(h.viewer.animationController()->frameCount(), 2, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "metadataColours"), QString("First page: It has no colour profile, so sRGB is assumed. Colours are shown in sRGB."), kWait);
     }
     void readOnlyIsShownOnlyWhenItIsSure() {
         Media media(1, QSize(64, 48)); App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h)); QVERIFY(showInspector(h)); QVERIFY(openFolder(h, media));
