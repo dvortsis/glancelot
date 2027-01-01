@@ -306,7 +306,10 @@ Item {
             if (failed.length === 0)
                 flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName), "success")
             else if (flow.questionOpen || flow.otherResults) flow.resultsWait = true
-            else resultsDialog.open()
+            else {
+                if (resultsDialog.visible) failureList.Accessible.announce(resultsDialog.title) // the open list has changed
+                resultsDialog.open()
+            }
         }
     }
 
