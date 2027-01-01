@@ -380,3 +380,42 @@ causes:
     lesson: "Compile a new test before handing it over. Until then, take each type's full name from its header."
     fix: "The test names the namespace."
     fixed_in: "d5d281ea"
+
+  - id: rights-of-a-remote-session
+    match: "FAIL: permission-denied folder is inaccessible"
+    example: "FAIL: permission-denied folder is inaccessible"
+    cause: "A targeted Windows run was started in a remote administrator session. Its backup rights read past access lists, so files and folders that the tests had made unreadable could be read (directory_listing, and aMoveWithFailures in operation_journal_service)."
+    lesson: "Give a targeted run the same rights as the gate's runner. When only tests of refused access fail, look at the rights of the session first."
+    fix: "The script that starts targeted runs gives these rights up. red_runs.py doesn't read this line, which comes from a program without QTest, so this entry is only here for its lesson."
+
+  - id: hook-tied-to-an-order
+    match: "LongPathsTests::copyingOutAChangedFile: .*after the first look, with the same size and time"
+    example: "test LongPathsTests::copyingOutAChangedFile: (after the first look, with the same size and time) '!items.value(0).value(2).toBool()' returned FALSE. ()"
+    cause: "One packet keeps a folder's state between files and so looked at the folder before the file. A test of another packet changes the file at the look at the folder, which was then too early. They merged without a conflict."
+    lesson: "After a merge, also one without conflicts, run the tests of every packet that hooks into a function that the other packet changes."
+    fix: "A copy looks at the file first again, then at its folder."
+    fixed_in: "4b14e5ba"
+
+  - id: reference-into-a-plan-that-is-gone
+    match: "^test asset_group_ui: Exception"
+    example: "test asset_group_ui: Exception"
+    cause: "The signal for a finished plan handed out a reference to the plan that the service keeps. The first receiver withdrew the plan, and the next one read freed memory. Shown with an address sanitizer on Windows; the crash on Linux fits it."
+    lesson: "Emit a local copy when a receiver may change or discard the sender's state. Test it with a first receiver that does so and a second one that reads the argument."
+    fix: "All five plan signals carry a copy; aWithdrawnPlanCanStillBeRead checks it."
+    fixed_in: "4b8ed045"
+
+  - id: shortcut-takes-a-buttons-key
+    match: "RestartReportUiTests::closingTheNoticeCountsAsSeen: \\(its button\\)"
+    example: "test RestartReportUiTests::closingTheNoticeCountsAsSeen: (its button) Compared values are not the same"
+    cause: "Space is a shortcut for the whole window while a photo is open, so the focused button never got it. A fault in the app."
+    lesson: "A window-wide shortcut with a plain key takes that key from every button. Test a button's Space and Return with a photo open too, not only in the grid."
+    fix: "The button of the notice takes the key. The top bar's buttons are queue row BUTTON-SPACE."
+    fixed_in: "65bf2ecf"
+
+  - id: tab-stops-at-the-photo
+    match: "aNoticeThatAsksForSomethingStays: \\(view-preview\\) 'close->hasActiveFocus\\(\\)'"
+    example: "test AssetGroupUiTests::aNoticeThatAsksForSomethingStays: (view-preview) 'close->hasActiveFocus()' returned FALSE. ()"
+    cause: "Keys.onTabPressed takes the key unless it says otherwise, so without the filmstrip Tab did nothing on the photo. A fault in the app."
+    lesson: "In a QML handler for one key, set event.accepted = false on each path that does nothing. Test that Tab reaches a new control in every view."
+    fix: "Tab goes on from the photo, and from the folder path when there is no suggestion."
+    fixed_in: "6a04fc17"
