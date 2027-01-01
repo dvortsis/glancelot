@@ -59,9 +59,10 @@ class ExportQuestionUiTests : public QObject {
         }
     }
     void tap(QPoint at, bool touch = false) { pointer(at, true, touch); pointer(at, false, touch); }
+    // As the keyboard sends it, so shortcuts see it too.
     void key(QEvent::Type type, int which, bool repeat = false) {
-        QKeyEvent event(type, which, Qt::NoModifier, which == Qt::Key_Space ? " " : "\r", repeat);
-        QGuiApplication::sendEvent(h->window, &event);
+        QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, type, which, Qt::NoModifier,
+            which == Qt::Key_Space ? " " : which == Qt::Key_Escape ? "\x1b" : "\r", repeat);
     }
 
     // Starts an export onto a file that exists, and stops where "Cancel export" shows. `where` is a place on that button.
@@ -252,21 +253,26 @@ private slots:
     }
 
     // The same when the export ends with a result, with an error or because the user cancelled it. A late press would close the result
-    // unseen, start a second export or, as Space in the field, type over the file's name.
+    // unseen, start a second export or, as Space in the field, type over the file's name. Escape meant "Cancel export" before, so it
+    // doesn't close the dialog either. Every key is held past the moment.
     void aPressWhenTheExportEndsDoesNothing_data() {
         using Status = glancelot::ExportStatus;
         QTest::addColumn<Status>("ends"); QTest::addColumn<QString>("on"); QTest::addColumn<int>("with"); QTest::addColumn<bool>("touch");
-        const int enter = Qt::Key_Return, space = Qt::Key_Space;
+        const int enter = Qt::Key_Return, space = Qt::Key_Space, escape = Qt::Key_Escape;
         QTest::newRow("ends, mouse") << Status::Written << "exportDone" << 0 << false;
         QTest::newRow("ends, touch") << Status::Written << "exportDone" << 0 << true;
         QTest::newRow("ends, Enter") << Status::Written << "exportDone" << enter << false;
         QTest::newRow("ends, Space") << Status::Written << "exportDone" << space << false;
+        QTest::newRow("ends, Escape") << Status::Written << "exportDone" << escape << false;
         QTest::newRow("fails, mouse") << Status::Failed << "exportStart" << 0 << false;
         QTest::newRow("fails, touch") << Status::Failed << "exportStart" << 0 << true;
         QTest::newRow("fails, Enter in the field") << Status::Failed << "exportDestination" << enter << false;
         QTest::newRow("fails, Space in the field") << Status::Failed << "exportDestination" << space << false;
+        QTest::newRow("fails, Escape") << Status::Failed << "exportDestination" << escape << false;
+        QTest::newRow("fails, Escape on another control") << Status::Failed << "exportBrowse" << escape << false;
         QTest::newRow("cancelled, mouse") << Status::Cancelled << "exportStart" << 0 << false;
         QTest::newRow("cancelled, Enter") << Status::Cancelled << "exportCancel" << enter << false;
+        QTest::newRow("cancelled, Escape") << Status::Cancelled << "exportCancel" << escape << false;
     }
     void aPressWhenTheExportEndsDoesNothing() {
         QFETCH(glancelot::ExportStatus, ends); QFETCH(QString, on); QFETCH(int, with); QFETCH(bool, touch);
@@ -280,7 +286,8 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(phase(), after, kWait);
         (void)h->window->grabWindow();
         QVERIFY(item(name.constData())->isVisible() && item(name.constData())->isEnabled());
-        if (with) QVERIFY(item(name.constData())->hasActiveFocus()); // it got the focus by itself
+        if (on == "exportBrowse") item(name.constData())->forceActiveFocus(Qt::TabFocusReason);
+        if (with) QVERIFY(item(name.constData())->hasActiveFocus()); // all others got the focus by themselves
         const QPoint at = sceneCenter(item(name.constData())); // the dialog's height may have changed, so this is not always where "Cancel export" was
         const auto text = [&] { return item("exportDestination")->property("text").toString(); };
         const auto nothingHappened = [&] {
@@ -302,10 +309,41 @@ private slots:
         now += kApart;
         if (with) { key(QEvent::KeyPress, with); key(QEvent::KeyRelease, with); } else tap(at, touch);
         if (on == "exportDestination" && with == Qt::Key_Space) QCOMPARE(text(), files.filePath(" .csv"));
-        else QTRY_COMPARE_WITH_TIMEOUT(phase(), on == "exportDone" || on == "exportCancel" ? QString() : QString("running"), kWait);
+        else QTRY_COMPARE_WITH_TIMEOUT(phase(), on == "exportDone" || on == "exportCancel" || with == Qt::Key_Escape ? QString() : QString("running"), kWait);
     }
 
-    // Escape is the safe answer at any time. It ends the moment, so the form that comes back takes a press at once.
+    // An Escape that is held does what it was pressed for, and its repeats don't close the dialog over what that did.
+    void aHeldEscapeDoesOneThing_data() {
+        QTest::addColumn<bool>("question"); QTest::addColumn<bool>("early");
+        QTest::newRow("cancels the export") << false << true;
+        QTest::newRow("cancels the export, first repeat after the moment") << false << false;
+        QTest::newRow("keeps the file") << true << true; // after Tab, which is a key press of its own
+    }
+    void aHeldEscapeDoesOneThing() {
+        QFETCH(bool, question); QFETCH(bool, early);
+        startExport();
+        if (QTest::currentTestFailed()) return;
+        if (question) ask(); else QGuiApplication::styleHints()->setMouseDoubleClickInterval(kLongMoment);
+        if (QTest::currentTestFailed()) return;
+        const auto repeats = [&] { for (int i = 0; i < 5; ++i) key(QEvent::KeyPress, Qt::Key_Escape, true); };
+        if (question) QTest::keyClick(h->window, Qt::Key_Tab);
+        key(QEvent::KeyPress, Qt::Key_Escape);
+        QTRY_COMPARE_WITH_TIMEOUT(phase(), QString("ready"), kWait);
+        QCOMPARE(justEnded(), !question); // the answer to the question ended the moment
+        if (early) repeats();
+        endTheMoment();
+        repeats();
+        key(QEvent::KeyRelease, Qt::Key_Escape);
+        QCoreApplication::processEvents();
+        QCOMPARE(phase(), QString("ready"));
+        QVERIFY(dialog()->property("opened").toBool());
+        QCOMPARE(script->replaced.load(), 0);
+        key(QEvent::KeyPress, Qt::Key_Escape); // a press of its own closes the form
+        key(QEvent::KeyRelease, Qt::Key_Escape);
+        QTRY_COMPARE_WITH_TIMEOUT(phase(), QString(), kWait);
+    }
+
+    // At the question, Escape is the safe answer at any time. It ends the moment, so the form that comes back takes a press at once.
     void escapeKeepsTheFileAtOnce() {
         startExport();
         if (QTest::currentTestFailed()) return;
