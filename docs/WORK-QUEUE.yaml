@@ -2100,6 +2100,7 @@ tasks:
     owner: lead
     state: implementing
     branch: claude/e4-recovery
+    pr: 159
     state_note: "Rider, proposed and not yet decided by the lead (audit F-128): a photo-less folder in photo view shows the folder's name and two actions in place of the first-run welcome."
     depends: ["D2", "DIALOG-FRAME"]
     wave: 4
