@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QtTest/qtestspontaneevent.h>
 #include <private/qguiapplication_p.h>
 #include <qpa/qplatformintegration.h>
 #include <qpa/qplatformkeymapper.h>
@@ -133,17 +134,19 @@ private:
     QPlatformIntegration* real_;
     mutable Mapper mapper_;
 };
+// A key event as the system's own comes to the window, after the shortcuts. Qt Quick takes one without that mark for a made-up press and
+// looks for a shortcut a second time, now without the native modifiers. Then nothing tells AltGr from Ctrl+Alt any more.
+void deliver(Harness& h, QKeyEvent&& event) {
+    QSpontaneKeyEvent::setSpontaneous(&event);
+    qApp->notify(h.window, &event); // sendEvent() would take the mark away
+}
 // As a platform plugin sends a press: the shortcuts first, then the window. True when a shortcut ran.
 bool strike(Harness& h, const Stroke& stroke) {
     const Keyboard keyboard(stroke);
     static ulong time = 1000;
     const bool ran = QWindowSystemInterface::handleShortcutEvent(h.window, ++time, stroke.key, stroke.modifiers, 0, 0, stroke.native, stroke.text);
-    if (!ran) {
-        QKeyEvent down(QEvent::KeyPress, stroke.key, stroke.modifiers, 0, 0, stroke.native, stroke.text);
-        QCoreApplication::sendEvent(h.window, &down);
-    }
-    QKeyEvent up(QEvent::KeyRelease, stroke.key, stroke.modifiers, 0, 0, stroke.native, stroke.text);
-    QCoreApplication::sendEvent(h.window, &up);
+    if (!ran) deliver(h, QKeyEvent(QEvent::KeyPress, stroke.key, stroke.modifiers, 0, 0, stroke.native, stroke.text));
+    deliver(h, QKeyEvent(QEvent::KeyRelease, stroke.key, stroke.modifiers, 0, 0, stroke.native, stroke.text));
     return ran;
 }
 
@@ -417,8 +420,7 @@ private slots:
         auto* canvas = h.canvas();
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && flag(h, "keysLive"), kWait);
         const auto release = [&h](const Stroke& stroke, quint32 scan, bool repeat) {
-            QKeyEvent up(QEvent::KeyRelease, stroke.key, stroke.modifiers, scan, 0, stroke.native, stroke.text, repeat);
-            QCoreApplication::sendEvent(h.window, &up);
+            deliver(h, QKeyEvent(QEvent::KeyRelease, stroke.key, stroke.modifiers, scan, 0, stroke.native, stroke.text, repeat));
         };
         for (const auto& row : rows) {
             QVERIFY2(h.viewer.setBinding("hold-actual", row.step), row.name);
@@ -428,8 +430,7 @@ private slots:
             }
             QVERIFY2(canvas->loupeActive(), row.name);
             release(row.up, row.scan, true); QVERIFY2(canvas->loupeActive(), row.name);
-            QKeyEvent tap(QEvent::KeyPress, Qt::Key_F24, Qt::NoModifier, 0x76, 0, 0);
-            QCoreApplication::sendEvent(h.window, &tap);
+            deliver(h, QKeyEvent(QEvent::KeyPress, Qt::Key_F24, Qt::NoModifier, 0x76, 0, 0));
             release(::named(Qt::Key_F24), 0x76, false); QVERIFY2(canvas->loupeActive(), row.name);
             release(row.up, row.scan, false); QVERIFY2(!canvas->loupeActive(), row.name);
         }
@@ -452,8 +453,7 @@ private slots:
             return QWindowSystemInterface::handleShortcutEvent(h.window, 1, stroke.key, stroke.modifiers, scan, 0, stroke.native, stroke.text);
         };
         const auto sendKeyEvent = [&h](QEvent::Type type, const Stroke& stroke) {
-            QKeyEvent event(type, stroke.key, stroke.modifiers, scan, 0, stroke.native, stroke.text);
-            QCoreApplication::sendEvent(h.window, &event);
+            deliver(h, QKeyEvent(type, stroke.key, stroke.modifiers, scan, 0, stroke.native, stroke.text));
         };
         QVERIFY(shortcutRuns(here(kUs1, kShift))); QVERIFY(canvas->loupeActive());
         for (int i = 0; i < 2; ++i) {
@@ -584,8 +584,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(h.viewer.bindingFor("sort-reverse"), QString("F7"), kWait);
         // Alt+Tab never arrives on a real system: the window just loses the keyboard while Alt is down.
         QVERIFY(record(h, "sort-reverse"));
-        QKeyEvent alt(QEvent::KeyPress, Qt::Key_Alt, kAlt);
-        QCoreApplication::sendEvent(h.window, &alt);
+        deliver(h, QKeyEvent(QEvent::KeyPress, Qt::Key_Alt, kAlt));
         ::named(h.window, "commandSearch")->forceActiveFocus(Qt::ActiveWindowFocusReason);
         QVERIFY(!recorder(h, "sort-reverse")->property("recording").toBool());
         QVERIFY2(message(h).contains("The system used that combination"), qPrintable(message(h)));
