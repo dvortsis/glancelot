@@ -4,13 +4,14 @@
 | --- | --- |
 | Branch | `claude/d3-render-reuse`, stacked on `claude/view-05-07`. Draft PR 163 |
 | Base | `d5a31a19f73f34222076fd6db85f47f957de255f`, the tip of `claude/view-05-07` (PR 141) |
-| Code | `293e0668f149f70020f4b60d82884439fe047fb2` |
-| Status | In progress. The code is complete. **Nothing has been compiled or tested yet:** the Linux runs are in the line, the Windows plan is ready |
+| Code | `10fcdbc77596a24b2e6a10409f7696522085078b` (the first review read `62090665`) |
+| Status | In review. The first review asked for changes ([D3-REVIEW.md](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r1/docs/verification/D3-REVIEW.md)); they are in. **Nothing has been compiled or tested yet:** the Linux runs are in the line, the Windows plan is ready |
 
 - Stepping through photos reuses what is on the graphics card.
 - A still photo draws no frame.
 - After a lost graphics card the same photo comes back, at the same zoom and place, without a new decode.
-- If the card stays away, a message says so and offers "Try again".
+- If the card stays away, or comes back and goes again five times, a message says so and offers "Try again".
+- A photo that stops the card each time is left out. A notice in its place says so, with a "Try again" of its own.
 
 ## Counts before and after
 
@@ -36,9 +37,30 @@ Reading found nothing that wakes a still window for ever. The bars hide once aft
 - **Upload memory.** One upload for each photo. The canvas holds no copy beyond the photo on screen.
 - **After a loss.** Qt destroys the scene graph and its renderers, so every reservation is given back. The next renderer uploads from the photo that the canvas still holds.
 - **Photo too large for the card.** A smaller decode is on screen then. Its pixels are now held, and counted in `CpuPixels`, because nothing else could be drawn after a loss.
-- **`src/render/graphics_watch.hpp`.** One for each window with a canvas. Qt asks for one frame after a loss and then gives up silently. The watch asks five times in 8 seconds, then shows the message. A hidden window waits until it is shown.
-- **The message** is painted by the processor in a small window of its own, since QML can't draw without a card. There is one for the whole app. "Try again" asks for every window that waits, and the message goes when the last of them is back.
-- **Three losses within a minute** stop the drawing in that window, with a line of text. Choosing a photo goes on.
+- **One incident** (`src/render/graphics_watch.hpp`) lasts from the first loss until the card is believed. That takes a shown frame, 3 seconds without a loss, and one more frame in every window that can be seen. Until then each further loss belongs to the incident.
+- **Five tries for each incident:** at once, then after 0.25, 0.5, 1 and 2 seconds. Then the message comes, after about 8 seconds if the card never answers. Between two tries Qt's own requests for a frame are held back. A hidden window waits until it is shown.
+- **Several windows** lose the same card. A window that notices a loss late doesn't count it a second time.
+- **Keys, mouse and wheel** do nothing in a window that can't be seen. The system can still close it. After Escape the next key or click brings the message again.
+- **The message** (`src/render/graphics_message.hpp`) is painted by the processor in a small window of its own, since QML can't draw without a card. It has the colours of the app's theme, and a screen reader finds its text and its button. There is one for each process, so each window slot has its own.
+
+**Which photo is left out** is found by trying, not by counting:
+
+1. After the first loss everything comes back as it was.
+2. After the second loss of the same incident the window comes back without the photos that were drawn.
+3. If the card goes again without them, they are innocent and are not suspected again in this incident.
+4. If it holds, they come back one at a time. The one at which the card goes again is left out, in every window.
+
+It stays left out for as long as the app runs, also after other photos, until "Try again" or until the file changes. Another photo is shown at once. Frames of an animation count as their photo.
+
+**Windows without a device.** Every Qt Quick window is watched before its first frame, whether or not it has a canvas, so Qt never ends the program for lack of a listener.
+
+| Window | What the person can do |
+| --- | --- |
+| Reference window | It is made anew for each try, because Qt never draws in a window again whose first try failed. It joins the five tries and the same message |
+| Panels, presentation | "Close the window". They are new windows each time they open, so opening them again works |
+| The very first window | "Close Glancelot", with the advice to restart the computer or install a newer driver |
+
+**A left-out photo** in the main and the reference window: the notice stands in its place and is the next stop of the Tab key. The presentation shows no text. If the main window doesn't show the same photo, it says what happened on the other screen.
 
 Two old faults went with it: the message of a photo that can't be shown appeared only for the first of several, and it could stay after the scene graph was made anew.
 
@@ -46,9 +68,13 @@ Two old faults went with it: the message of a photo that can't be shown appeared
 
 `ImageRenderer::takeColour()` is the only place that takes the output table, and slot 2 in `bind()` is where the shader reads it. Another table of the same size costs one small upload: no pipeline, no new photo upload. A table of another size also makes one texture.
 
+Two things D4 changes: the table's format is fixed to RGBA8, and the canvas has no reservation for it in the ledger. Only the presentation has one.
+
+The canvas keeps the photo's name (`m_graphicsName`), not its colours, so a new table never makes a photo a suspect.
+
 ## For C3
 
-Each pane has its own canvas, so each keeps its own pipeline and, inside its own share of the limit, one spare texture. A pane never takes room from another one through it. The lines that C3 changes in `image_canvas.{hpp,cpp}` were left alone. A pane that hides gives the spare back with the rest.
+Each pane has its own canvas, so each keeps its own pipeline and, inside its own share of the limit, one spare texture. A pane never takes room from another one through it. The lines that C3 changes in `image_canvas.{hpp,cpp}` were left alone. A pane that hides gives the spare back with the rest. Each pane needs a `LeftOutPhoto { view: <its canvas> }` beside its canvas; without one, a left-out photo is an empty pane.
 
 ## Tests
 
@@ -60,28 +86,47 @@ Each pane has its own canvas, so each keeps its own pipeline and, inside its own
 | A loss while the photo changes, or with no photo | `aLossWhileThePhotoChanges` |
 | Two canvases that share a limit | `twoPhotosSideBySideComeBack` |
 | The presentation window, and the shipped window while hidden | `thePresentationWindow`, `theShippedWindow` (also: no new decode) |
-| The card stays away, comes back late, or the window is hidden or closed | The six tests from `aCardThatStaysAwayIsSaidOnce` to `aPhotoThatStopsTheCardIsLeftAlone` |
+| The card stays away, comes back late, or the window is hidden or closed | `aCardThatStaysAwayIsSaidOnce`, `theMessageGoesWhenTheCardIsBack`, `twoWindowsShareOneMessage`, `aHiddenWindowWaits`, `aClosedWindowIsNoLoss` |
+| The card comes back and goes, before or after the photo is drawn | `aCardThatComesAndGoes`: the message comes, and nothing is left out |
+| Which photo is left out, and the way back | `aPhotoThatStopsTheCardIsLeftAlone`, `anInnocentPhotoComesBack`, `onlyOneOfTwoPhotosIsLeftOut`, `theWayBackFromALeftOutPhoto` |
+| A photo is pinned while no device can be made | `aReferenceWindowWithoutADevice` (shipped window); other windows: `aWindowWithoutADevice` |
+| A photo too large for the card arrives during the loss | `aTooLargePhotoArrivesDuringALoss` |
+| Screen reader, keys during the loss, flicker | `aScreenReaderFindsTheMessage`, `nothingHappensUnseen`, `aMessageBelongsToItsPhoto` |
+| The spare texture goes before a photo is refused | `theKeptTextureGoesForTheNextPhoto` |
 | A still photo draws no frame for 2 seconds | `theShippedWindow` |
 
-**Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 19 faults back, one at a time, in 24 runs that must fail. The first fault is the base's own pipeline behaviour. A control run of the same build must pass. Not covered by a fault: that a loss starts no new decode.
+The losses in real windows are only announced: the card goes on. So the tests don't show `isDeviceLost()` returning true, a failing Present, a device that really can't be made, or Qt's own clean-up.
 
-Results: to come, from the Linux runs `d3-293e0668` and `d3-293e0668-faults`. They draw with a software renderer.
+**Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 31 faults back, one at a time, in 37 runs that must fail. Among them are the base's own pipeline behaviour, both findings of the review (tries that start again with each new device, no new window for the reference) and a new decode after a loss. A control run of the same build must pass. No run has confirmed this yet.
+
+Results: to come, from the Linux runs `d3-10fcdbc7` and `d3-10fcdbc7-faults`. They draw with a software renderer.
 
 ## Only a real graphics card can show
 
-1. Restart the graphics driver (Windows: Ctrl+Win+Shift+B) with a photo zoomed in, and with the presentation and compare views open. The same view comes back in every window.
-2. Install or disable the driver while the app is open. Either the photo comes back, or the message appears once after about 8 seconds; "Try again" works once the driver is back.
+1. Restart the graphics driver (Windows: Ctrl+Win+Shift+B) with a photo zoomed in, and with the presentation and compare views open. First don't touch mouse or keyboard: does the still window notice the restart by itself? Then move the photo. The same view comes back in every window.
+2. Install or disable the driver while the app is open. The photo comes back, and after a driver that comes and goes it isn't left out. On Windows Qt falls back to its software device (WARP) when no device can be made. So you will usually see slow drawing instead of the message, until the app is restarted or the card is lost again.
 3. Sleep and wake, and connect or remove a dock or external graphics card.
 4. Hold Next through large photos of mixed shape: no flash of an earlier photo, and not slower than before.
 5. Upload time and frame pacing at 60 and 144 Hz (F5B).
+6. The message with a real screen reader and at 200 percent scale.
+
+## Limits
+
+- **OpenGL on Linux** may not report that the card was reset, because Qt Quick doesn't ask for it. Then nothing here starts.
+- **A window that draws nothing** notices a loss only with its next frame.
+- **A photo that stops the card later than 3 seconds after each return** is never left out: each loss is an incident of its own. The photo comes back each time.
+- **A message from Qt's fallback** can't be given: WARP counts as a working card.
 
 ## Decisions taken
 
 - **One spare texture, not a pool.** It covers the common change between upright and wide. A pool would hold memory that the next photo may need.
 - **A message window of its own,** not a window title or the text in the canvas. Neither can be seen without a card, and keys pressed blindly could reach file commands. It takes the input until it is closed.
+- **No text while photos are held back.** The window is empty for about 3 seconds after a second loss. A text would appear and go again.
+- **A left-out photo stays left out when the person comes back to it.** Trying it again costs a loss of the card, so it is asked for. One loss is then enough to leave it out again.
+- **The message opens again with the next key or click after Escape,** instead of a silent try.
 - **Five tries, then only by hand.** No endless loop, and no polling of a broken driver.
-- **No change in `ui/Main.qml`, `app/main.cpp` or the controller.**
-- **A window opened while the card is away** gets a message instead of ending the app, as soon as some window has worked before. At the very first start Qt still ends the app and names the reason.
+- **`ui/Main.qml`: nine lines.** The notice in two windows, the note for the other screen, one line for the Tab key, and the reference window inside an `Instantiator`, so that it can be made anew. `app/main.cpp` and the controller are unchanged.
+- **At the very first start** the app now says what is wrong and closes from the button, instead of Qt ending it.
 
 ## Decided by the lead
 
@@ -91,8 +136,14 @@ Results: to come, from the Linux runs `d3-293e0668` and `d3-293e0668-faults`. Th
 
 **Upload time.** The row takes its thresholds from PERF-QUAL's first run. That run doesn't exist yet, so the row has none.
 
+## Conflicts to expect
+
+`claude/e5-req` (PR 147) changes the include lines of `src/render/image_canvas.cpp` too. Keep both. Every open branch that is newer than the base meets this one in `CMakeLists.txt` (one include line each), and those with new texts in `translations/glancelot_en_XA.ts` (keep both blocks). `claude/c3-view`'s canvas files and `ui/Main.qml` merge cleanly. `claude/e4-recovery` (PR 134) also meets it in `ui/Main.qml`.
+
 ## Files
 
-In the grant: `src/render/image_canvas.{cpp,hpp}`, `src/render/graphics_watch.hpp` (new), the test, `cmake/RenderReuseTests.cmake`, one line in `CMakeLists.txt`, the own queue row (with the `state_note` that the lead asked for), this document. Outside it: `translations/glancelot_en_XA.ts`, one block for the six new texts.
+In the grant: `src/render/image_canvas.{cpp,hpp}`, `src/render/graphics_watch.hpp` and `graphics_message.hpp` (new), one line in `src/render/presentation_window.cpp`, the test, `cmake/RenderReuseTests.cmake`, one line in `CMakeLists.txt`, the own queue row (with the `state_note` that the lead asked for), this document.
+
+Outside it, for the lead's review points: `ui/LeftOutPhoto.qml` (new), nine lines in `ui/Main.qml`, and `translations/glancelot_en_XA.ts` for the ten new texts.
 
 UI skills read: application-interface-design, layout-spacing, and parts of component-geometry and typography-ui.
