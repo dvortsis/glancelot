@@ -188,6 +188,11 @@ bool closeList(Harness& h) {
     focusCanvas(h);
     return QTest::qWaitFor([&] { return flag(h, "keysLive"); }, kWait);
 }
+// The folder panel takes the keyboard one turn of the event loop after it appears. Before that, it would take it from what a test focuses.
+bool showTree(Harness& h) {
+    h.viewer.setTreeVisible(true);
+    return QTest::qWaitFor([&] { auto* list = ::named(h.window, "folderList"); return list && list->isVisible() && list->hasActiveFocus(); }, kWait);
+}
 bool record(Harness& h, const QString& id) { // starts recording by the keyboard
     auto* item = recorder(h, id);
     if (!item) return false;
@@ -532,13 +537,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen"), kWait);
 
         // A field outside a dialog: Enter would open the folder, Escape would put the old path back.
-        h.viewer.setTreeVisible(true);
-        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "folderAddress"), kWait);
-        auto* address = shown(h, "folderAddress");
+        QVERIFY(showTree(h));
+        auto* address = shown(h, "folderAddress"); QVERIFY(address);
         address->forceActiveFocus(Qt::TabFocusReason);
-        QTRY_VERIFY_WITH_TIMEOUT(address->hasActiveFocus(), kWait);
-        address->setProperty("text", QString("x"));
-        address->setProperty("cursorPosition", 1);
+        QTest::keyClick(h.window, 'x');
+        QVERIFY(address->hasActiveFocus());
+        QCOMPARE(address->property("text").toString(), QString("x"));
         commands.clear();
         QVERIFY(compose(typed));
         QVERIFY(!strike(h, ::named(Qt::Key_F5)));                       // no shortcut either
@@ -716,16 +720,31 @@ private slots:
     void aFavoriteOfTheOtherSystemIsNotOpened() {
         for (const auto& file : settingsFiles()) if (!fromThisSystem(file)) QVERIFY(writeSettings(file.bytes));
         Harness h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
-        h.viewer.setTreeVisible(true);
+        QVERIFY(showTree(h));
         QTRY_VERIFY_WITH_TIMEOUT(!namedAll(h.window, "favoriteNote").isEmpty() && namedAll(h.window, "favoriteNote").first()->isVisible(), kWait);
         auto* note = namedAll(h.window, "favoriteNote").first();
         QCOMPARE(note->property("text").toString(), QString("Not available here"));
         QQuickItem* row = note->parentItem(); QVERIFY(row); QCOMPARE(row->objectName(), QString("favoriteRow"));
         QCOMPARE(QAccessible::queryAccessibleInterface(row)->text(QAccessible::Description), QString("Not available here"));
-        QTRY_VERIFY_WITH_TIMEOUT(row->height() > 0 && row->width() > 0, kWait);
+        // The row is there before the panel has put it in its place. So the click waits until another layout pass leaves it where it is.
+        auto* list = ::named(h.window, "favoritesList"); QVERIFY(list);
+        const auto area = [](QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        QRectF before;
+        const auto placed = [&] {
+            (void)h.window->grabWindow(); // runs the pending layout
+            const QRectF last = before; before = area(row);
+            return !before.isEmpty() && before == last && area(list).contains(before.center());
+        };
+        const auto state = [&] {
+            QString says; auto* focus = h.window->activeFocusItem();
+            QDebug(&says) << "row" << area(row) << "list" << area(list) << "focus" << focus << (focus ? focus->objectName() : QString());
+            return says.toUtf8();
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(placed(), state().constData(), kWait);
+        QVERIFY(!list->hasActiveFocus());
         QSignalSpy commands(&h.viewer, &ViewerController::viewCommand);
         QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(row));
-        QTRY_VERIFY_WITH_TIMEOUT(row->parentItem()->parentItem()->hasActiveFocus(), kWait); // the click arrived
+        QTRY_VERIFY2_WITH_TIMEOUT(list->hasActiveFocus(), state().constData(), kWait); // the click arrived
         press(h, Qt::Key_Return);
         QCOMPARE(commands.count(), 0); QVERIFY(!h.viewer.directoryPending()); QVERIFY(h.viewer.directory().isEmpty());
     }
