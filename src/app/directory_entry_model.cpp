@@ -33,6 +33,7 @@ constexpr qint64 kDrainBudgetMs = 6;
 // every file's row, and this keeps that insert from rewriting the index. See Private::rowOfKey.
 constexpr int kMetaTickMs = 16, kMetaTickBudgetMs = 4, kMetaRowsPerSignal = 64;
 constexpr int kFolderSegment = 1 << 30;
+constexpr int kOnlineOnlyRole = Qt::UserRole + 100; // "onlineOnly", CLOUD-FILES: a photo whose content isn't on this computer
 
 glancelot::SortSpec sortSpec(const QString& key, bool descending) {
     glancelot::SortSpec spec;
@@ -257,7 +258,7 @@ struct DirectoryEntryModel::Private {
             std::size_t to = from + 1;
             while (to < changed.size() && to - from < std::size_t(kMetaRowsPerSignal) && changed[to] == changed[to - 1] + 1) ++to;
             emit q->dataChanged(q->index(changed[from]), q->index(changed[to - 1]),
-                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole});
+                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole, kOnlineOnlyRole});
             from = to;
         }
     }
@@ -780,6 +781,7 @@ QVariant DirectoryEntryModel::data(const QModelIndex& index, int role) const {
     case KindRole: return kindAt(index.row());
     case LinkRole: return row.link;
     case HiddenRole: return row.hidden;
+    case kOnlineOnlyRole: return row.remote && row.kind == glancelot::EntryKind::Image;
     case SizeRole: return row.size;
     case ModifiedRole: return row.modified < 0 ? QVariant{} : QVariant(QDateTime::fromMSecsSinceEpoch(row.modified));
     case SelectedRole: return d->selected.contains(row.key);
@@ -799,7 +801,7 @@ QVariant DirectoryEntryModel::data(const QModelIndex& index, int role) const {
     }
 }
 QHash<int, QByteArray> DirectoryEntryModel::roleNames() const {
-    return {{NameRole, "name"}, {PathRole, "path"}, {KindRole, "kind"}, {LinkRole, "isLink"}, {HiddenRole, "isHidden"},
+    return {{NameRole, "name"}, {PathRole, "path"}, {KindRole, "kind"}, {LinkRole, "isLink"}, {HiddenRole, "isHidden"}, {kOnlineOnlyRole, "onlineOnly"},
             {SizeRole, "size"}, {ModifiedRole, "modified"}, {SelectedRole, "isSelected"}, {CursorRole, "isCursor"},
             {CurrentRole, "isCurrent"}, {CaptureTimeRole, "captureTime"}, {PixelWidthRole, "pixelWidth"},
             {PixelHeightRole, "pixelHeight"}, {RatingRole, "rating"}, {MetaStateRole, "metaState"}};

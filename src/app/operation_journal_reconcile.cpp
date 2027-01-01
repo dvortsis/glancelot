@@ -1,6 +1,7 @@
 #include "operation_journal_internal.hpp"
 #include "copy_safety.hpp"
 #include "name_guard.hpp"
+#include "../core/link_policy.hpp"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -916,8 +917,9 @@ Status removeIfContent(const QString& path, const QByteArray& sha256) {
     if (handle == INVALID_HANDLE_VALUE) return {Code::Busy, systemError(GetLastError())};
     const auto close = qScopeGuard([handle] { CloseHandle(handle); });
     BY_HANDLE_FILE_INFORMATION info{};
-    if (!GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+    if (!GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || glancelot::detail::leadsElsewhere(handle, info.dwFileAttributes))
         return {Code::Conflict, QStringLiteral("another item has the held name")};
+    if (glancelot::detail::contentIsRemote(info.dwFileAttributes)) return {Code::Busy, QStringLiteral("its content is only online")};
     QCryptographicHash hash(QCryptographicHash::Sha256);
     QByteArray chunk(1 << 20, Qt::Uninitialized);
     for (DWORD read = 0;;) {

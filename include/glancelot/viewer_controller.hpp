@@ -106,6 +106,9 @@ public:
     QVariantList commands() const;
     QString boundaryMode() const; QString wheelMode() const;
     Q_INVOKABLE void open(const QString& file);
+    // CLOUD-FILES: open() for a cursor that came to rest on a photo. They differ only for one whose content is only online: that is
+    // downloaded only when it is `wanted`, because a person put the cursor there. open() is always a person's wish.
+    Q_INVOKABLE void preview(const QString& file, bool wanted);
     Q_INVOKABLE void next(); Q_INVOKABLE void previous();
     Q_INVOKABLE void nextFolder(); Q_INVOKABLE void previousFolder();
     Q_INVOKABLE void trigger(const QString& id);

@@ -1344,7 +1344,9 @@ tasks:
     acceptance: "Generated headers for each format, damaged and cut-off ones included, plus the user's samples when they exist. Fresh review and a full gate."
   - id: CLOUD-FILES
     title: "Photos in synchronised folders such as OneDrive"
-    state: "planned"
+    state: "implementing"
+    branch: "claude/cloud-files"
+    pr: 166
     wave: 3
     owner: "track"
     depends: ["A2"]

@@ -1,6 +1,7 @@
 #include "../core/perf_context.hpp"
 #include "glancelot/thumbnail_service.hpp"
 #include "glancelot/io_scheduler.hpp"
+#include "opened_online.hpp"
 #include "io_job_lease.hpp"
 #include "decode_client.hpp"
 #include "../worker/decode_protocol.hpp"
@@ -307,6 +308,7 @@ struct ThumbnailService::Private {
             }
             QJsonObject request{{"id", double(idleWorker->job.id)}, {"path", idleWorker->job.path}, {"edge", idleWorker->job.edge}};
             if (idleWorker->job.held > 0) request["alone"] = true;
+            if (const auto opened = glancelot::detail::OpenedOnline::version(idleWorker->job.path); !opened.isEmpty()) request["opened"] = opened;
             idleWorker->process->write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
             idleWorker->deadline->start(deadline);
         }

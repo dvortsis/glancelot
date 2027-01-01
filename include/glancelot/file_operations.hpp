@@ -24,7 +24,7 @@ enum class TargetKind { File, Folder };
 struct MutationTarget {
     std::filesystem::path path;      // absolute, lexically normal; as shown to the user
     TargetKind kind{TargetKind::File};
-    bool link{};                     // symlink / junction / other reparse point: the link alone is the target
+    bool link{};                     // symlink / junction / volume mount: the link alone is the target
     FileIdentity identity;
     std::int64_t modified{};         // file_time ticks; revalidated for File targets only
     std::uintmax_t bytes{};          // File targets only

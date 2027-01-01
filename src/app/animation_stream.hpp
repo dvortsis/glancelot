@@ -3,6 +3,7 @@
 // around the one that is shown, up to a limit in bytes and in number. Qt's GIF and WebP readers only go forward, so an earlier picture
 // that isn't kept any more means reading from the start again.
 #include "name_guard.hpp"
+#include "opened_online.hpp"
 #include "transfer_segment.hpp"
 #include "../worker/decode_protocol.hpp"
 #include <QColorSpace>
@@ -252,7 +253,8 @@ private:
         m_process->setStandardErrorFile(QProcess::nullDevice()); // a codec can write a lot there
         ++AnimationTestHooks::processes;
         ++AnimationTestHooks::started;
-        m_process->start(m_program, AnimationTestHooks::arguments + QStringList{"--animation", m_path});
+        const QString opened = OpenedOnline::version(m_path);
+        m_process->start(m_program, AnimationTestHooks::arguments + (opened.isEmpty() ? QStringList{} : QStringList{"--opened", opened}) + QStringList{"--animation", m_path});
     }
     // The answer to this request, or an empty one if there is none or the file can't be read.
     QJsonObject ask(QJsonObject request) {

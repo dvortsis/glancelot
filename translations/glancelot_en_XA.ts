@@ -318,6 +318,18 @@
         <source>you don&apos;t have permission to change its folder</source>
         <translation>[ýõû dõñ&apos;t hàvé pérmîssîõñ tõ çhàñgé îts fõldér]</translation>
     </message>
+    <message>
+        <source>it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it</source>
+        <translation>[ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Õpéñ ît fîrst, õr délété ît wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
+    </message>
+    <message>
+        <source>“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it</source>
+        <translation>[“%1” îñ ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Dõwñlõàd sûçh fîlés fîrst, õr délété thé fõldér wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
+    </message>
+    <message>
+        <source>Windows couldn&apos;t tell whether its content is on this computer. Check that you can open its folder, then try again</source>
+        <translation>[Wîñdõws çõûldñ&apos;t téll whéthér îts çõñtéñt îs õñ thîs çõmpûtér. Çhéçk thàt ýõû çàñ õpéñ îts fõldér, théñ trý àgàîñ]</translation>
+    </message>
 </context>
 <context>
     <name>DeleteFlow</name>
@@ -396,6 +408,10 @@
     <message>
         <source>Close this message</source>
         <translation>[Çlõsé thîs méssàgé]</translation>
+    </message>
+    <message>
+        <source>Glancelot first checks that everything in a folder is on this computer. This can take a while for a large folder.</source>
+        <translation>[Glàñçélõt fîrst çhéçks thàt évérýthîñg îñ à fõldér îs õñ thîs çõmpûtér. Thîs çàñ tàké à whîlé fõr à làrgé fõldér.]</translation>
     </message>
 </context>
 <context>
@@ -1511,6 +1527,14 @@
         <source>There are no kept files.</source>
         <translation>[Théré àré ñõ képt fîlés.]</translation>
     </message>
+    <message>
+        <source>Stop</source>
+        <translation>[Stõp]</translation>
+    </message>
+    <message>
+        <source>Stop the download</source>
+        <translation>[Stõp thé dõwñlõàd]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -2158,6 +2182,18 @@
     <message>
         <source>Sorting by date taken…</source>
         <translation>[Sõrtîñg bý dàté tàkéñ…]</translation>
+    </message>
+    <message>
+        <source>online only</source>
+        <translation>[õñlîñé õñlý]</translation>
+    </message>
+    <message>
+        <source>Press Enter or double-click to download and open it.</source>
+        <translation>[Préss Éñtér õr dõûblé-çlîçk tõ dõwñlõàd àñd õpéñ ît.]</translation>
+    </message>
+    <message>
+        <source>Online only</source>
+        <translation>[Õñlîñé õñlý]</translation>
     </message>
 </context>
 <context>
@@ -3339,6 +3375,50 @@
     <message>
         <source>date modified</source>
         <translation>[dàté mõdîfîéd]</translation>
+    </message>
+    <message>
+        <source>This photo is only online. Press F5 to download it.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé. Préss F5 tõ dõwñlõàd ît.]</translation>
+    </message>
+    <message>
+        <source>Downloading this photo: %1 of %2 MB. Press Esc to stop.</source>
+        <translation>[Dõwñlõàdîñg thîs phõtõ: %1 õf %2 MB. Préss Ésç tõ stõp.]</translation>
+    </message>
+    <message>
+        <source>Downloading this photo. Press Esc to stop.</source>
+        <translation>[Dõwñlõàdîñg thîs phõtõ. Préss Ésç tõ stõp.]</translation>
+    </message>
+    <message>
+        <source>You stopped the download. Press F5 to download this photo.</source>
+        <translation>[Ýõû stõppéd thé dõwñlõàd. Préss F5 tõ dõwñlõàd thîs phõtõ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and the program that syncs its folder isn&apos;t running. Start that program, such as OneDrive, then press F5 to try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd thé prõgràm thàt sýñçs îts fõldér îsñ&apos;t rûññîñg. Stàrt thàt prõgràm, sûçh às ÕñéDrîvé, théñ préss F5 tõ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and the program that syncs its folder isn&apos;t signed in. Sign in there, then press F5 to try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd thé prõgràm thàt sýñçs îts fõldér îsñ&apos;t sîgñéd îñ. Sîgñ îñ théré, théñ préss F5 tõ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and there is no connection. Check your internet connection, then press F5 to try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd théré îs ñõ çõññéçtîõñ. Çhéçk ýõûr îñtérñét çõññéçtîõñ, théñ préss F5 tõ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and the download took too long. Check your internet connection, then press F5 to try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd thé dõwñlõàd tõõk tõõ lõñg. Çhéçk ýõûr îñtérñét çõññéçtîõñ, théñ préss F5 tõ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and the download wasn&apos;t allowed. Check the program that syncs its folder and “Automatic file downloads” in Windows Settings, then press F5 to try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd thé dõwñlõàd wàsñ&apos;t àllõwéd. Çhéçk thé prõgràm thàt sýñçs îts fõldér àñd “Àûtõmàtîç fîlé dõwñlõàds” îñ Wîñdõws Séttîñgs, théñ préss F5 tõ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online, and there isn&apos;t enough free space on this drive for it. Free up some space, then press F5 to try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé, àñd théré îsñ&apos;t éñõûgh fréé spàçé õñ thîs drîvé fõr ît. Fréé ûp sõmé spàçé, théñ préss F5 tõ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is only online and couldn&apos;t be downloaded. Check your internet connection and the program that syncs its folder, then press F5 to try again.</source>
+        <translation>[Thîs phõtõ îs õñlý õñlîñé àñd çõûldñ&apos;t bé dõwñlõàdéd. Çhéçk ýõûr îñtérñét çõññéçtîõñ àñd thé prõgràm thàt sýñçs îts fõldér, théñ préss F5 tõ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>

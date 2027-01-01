@@ -324,7 +324,8 @@ bool isShortcut(const QFileInfo& info) {
     if (info.suffix().compare(QLatin1String("lnk"), Qt::CaseInsensitive) != 0) return false;
     if (injectFault(FaultPoint::ReadState, info.filePath(), 0)) return false;
     const DWORD attributes = GetFileAttributesW(winPath(info.absoluteFilePath()).c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    return !(attributes & FILE_ATTRIBUTE_REPARSE_POINT) || !glancelot::detail::isLink(std::filesystem::path(winPath(info.absoluteFilePath())));
 #else
     Q_UNUSED(info)
     return false;
@@ -1033,7 +1034,7 @@ Removal removeIfUnchanged(const QString& source, const Recorded& before, const R
     const bool busy = !opened && GetLastError() == ERROR_SHARING_VIOLATION;
     if (opened) {
         BY_HANDLE_FILE_INFORMATION info{};
-        const bool link = !GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+        const bool link = !GetFileInformationByHandle(handle, &info) || glancelot::detail::leadsElsewhere(handle, info.dwFileAttributes);
         const bool same = asKept(stateOf(handle), source) == copied;
         const bool compare = !link && same && copied.known && recheck.always;
         const Condition compared = !compare ? Condition::Unchanged : compareWithCopy(source, recheck, [handle](char* to, qint64 most) {
@@ -1601,7 +1602,7 @@ constexpr qint64 kLeftoverAgeMs = 24LL * 60 * 60 * 1000;
 bool isOld(HANDLE file) {
     FILE_BASIC_INFO times{};
     if (file == INVALID_HANDLE_VALUE || !GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof(times))) return false;
-    if (times.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+    if ((times.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) || glancelot::detail::leadsElsewhere(file, times.FileAttributes)) return false;
     const qint64 newest = (std::max)(times.ChangeTime.QuadPart, times.CreationTime.QuadPart);
     return newest > 0 && QDateTime::currentMSecsSinceEpoch() + sweepClockAheadForTesting.load() - (newest / 10000 - 11644473600000) >= kLeftoverAgeMs;
 }

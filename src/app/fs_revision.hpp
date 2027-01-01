@@ -1,5 +1,6 @@
 #pragma once
 // FS-WATCH-01 private worker-only identity/revision probes. Never call on the GUI thread.
+#include "../core/link_policy.hpp"
 #include "../core/system_path.hpp"
 #include <QString>
 #include <QDir>
@@ -79,7 +80,7 @@ inline Revision probeAsGiven(const std::filesystem::path& path) {
         result.born=(std::uint64_t(info.ftCreationTime.dwHighDateTime)<<32)|info.ftCreationTime.dwLowDateTime;
         result.links=info.nNumberOfLinks;
         result.directory=(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)!=0;
-        result.link=(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)!=0;
+        result.link=glancelot::detail::leadsElsewhere(handle,info.dwFileAttributes);
         result.regular=!result.directory&&!result.link&&GetFileType(handle)==FILE_TYPE_DISK;
         FILE_BASIC_INFO basic{};
         if(GetFileInformationByHandleEx(handle,FileBasicInfo,&basic,sizeof(basic)))
@@ -105,6 +106,25 @@ inline Revision probeAsGiven(const std::filesystem::path& path) {
 }
 inline Revision probe(const std::filesystem::path& path) {
     std::filesystem::path made;return probeAsGiven(glancelot::detail::systemPath(path,made));
+}
+// By which a version of a file's content is known again (opened_online.hpp): its size and its time, and on Windows also the room that it
+// takes on the drive, because a sync program that frees it up changes nothing else. Empty for anything but a file. It fetches nothing.
+inline QString contentVersion(const std::filesystem::path& path) {
+    const auto file=probe(path);
+    if(!file.known||!file.regular)return {};
+    auto version=QString::number(file.size)+QLatin1Char(':')+QString::number(file.modified);
+#ifdef Q_OS_WIN
+    std::filesystem::path made;
+    const HANDLE handle=CreateFileW(glancelot::detail::systemPath(path,made).c_str(),FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(handle==INVALID_HANDLE_VALUE)return {};
+    FILE_STANDARD_INFO facts{};
+    const bool told=GetFileInformationByHandleEx(handle,FileStandardInfo,&facts,sizeof(facts))!=0;
+    CloseHandle(handle);
+    if(!told)return {};
+    version+=QLatin1Char(':')+QString::number(facts.AllocationSize.QuadPart);
+#endif
+    return version;
 }
 // Scope membership belongs to the resolved directory, while callers retain the
 // requested alias spelling. Ordinary entries still use the no-follow probe.
