@@ -1,8 +1,38 @@
 # E5-REQ review: PR 147
 
-**Verdict: CHANGES REQUIRED** at `0d2fa3e88825e5ab86f9dd554b4c20e8274729c3`, for one finding. The three findings of the first pass are fixed. What is left is a point that I missed there: on Windows, a hold on a key with Shift runs a second command when Shift goes up first (R2-B1). The runbook also has steps that can't come out as written (R2-N1). No test of this head has run.
+**Verdict: APPROVED** at `7c41b04fe52f64e127fddb044b133a81cf12eb19`, by reading. All four blocking findings of the three passes are fixed. One check of the runbook can't fail as written (R3-N1). No test of this head has run, and the handoff is still missing.
 
-# Second pass: the fixes, `0d2fa3e8`
+# Third pass: the fix of R2-B1, `7c41b04f`
+
+- **Reviewed:** `git diff 0d2fa3e88825e5ab86f9dd554b4c20e8274729c3 7c41b04fe52f64e127fddb044b133a81cf12eb19`, one commit, 4 files. Same reviewer.
+- **How:** by reading, against the sources of Qt 6.8.3. I built and ran nothing.
+
+## The fix
+
+- **R2-B1, fixed.** While a key holds the view, the filter takes each `ShortcutOverride` and `KeyPress` of that key. An accepted `ShortcutOverride` makes `handleShortcutEvent()` return before it looks for a shortcut, so `1` runs nothing. The press that follows reaches no item either.
+- **The release still comes.** Qt's Windows plugin stores the new press before it sends it, so the key going up is reported and ends the hold.
+- **Can a lost release keep a key for good? No.** At most one press is lost:
+  - The filter takes keys only while the hold is on. Losing the window's focus, a dialog, another photo and nearly every other command end it.
+  - If the release got lost in a window that stays active, as in the system menu, the next tap of the key runs nothing, and its release ends the hold. After that the key is free. A hold on `Z` already worked like this before the fix.
+- **The test** `aHeldKeyRunsNothingElse` sends the second press without the repeat mark. With the old filter `shortcutRuns()` returns true there, so the test fails on `0d2fa3e8` as it should. It also covers a release that never comes, and that `1` runs its own command afterwards.
+- **R2-N1, done.** The steps about Alt+F4, Print Screen, the copied text, the French `1` and the languages are right now.
+- **R2-N2, done.** The row about dead keys is right.
+
+## Not blocking
+
+- **R3-N1. Runbook, section 3, step 4 can't show the fault it is there for.** In section 2, "Cycle canvas background" takes `1` from "Actual size", and then moves on to `K` and to `T`. After that no command has `1`, so nothing could change in step 4 even without the fix. Before step 3, record `1` for "Cycle canvas background" again.
+- **R3-N2. When something else ends the hold first, the key isn't held back any more.** Hold `!`, turn the wheel to the next photo, and let go of Shift before 1: Windows then sends a new press of `1`, which runs its command on the next photo. With PR 134 that is one star. Qt does this on Windows for every shortcut with Shift or Ctrl whose key stays down, so it isn't specific to this packet, and it needs a shortcut of one's own. Consider it with PR 134, for all shortcuts at once.
+- **Still missing:** `docs/handoff/E5-REQ-HANDOFF.md` with the fail-before evidence. It has to exist before the merge.
+
+## For the fresh reviewer of the batch
+
+To the list in the second pass add `ImageCanvas::eventFilter()` in `src/render/image_canvas.cpp` and the test `aHeldKeyRunsNothingElse`.
+
+---
+
+# Second pass: the fixes, `0d2fa3e8`, CHANGES REQUIRED
+
+**Verdict: CHANGES REQUIRED** at `0d2fa3e88825e5ab86f9dd554b4c20e8274729c3`, for one finding. The three findings of the first pass are fixed. What is left is a point that I missed there: on Windows, a hold on a key with Shift runs a second command when Shift goes up first (R2-B1). The runbook also has steps that can't come out as written (R2-N1). No test of this head has run.
 
 - **Reviewed:** `git show --remerge-diff 0d2fa3e8`, which is the resolution of the merge with `main` (`f4e12ffd`) and the author's changes in the same commit. Same reviewer as the first pass.
 - **How:** by reading, against the sources of Qt 6.8.3. I built and ran nothing.
