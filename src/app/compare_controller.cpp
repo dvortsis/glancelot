@@ -24,6 +24,7 @@ constexpr int kRoomWaitMs = 15000;       // other reads end, or are stopped, lon
 constexpr int kDetailWaitMs = 2000;      // doubles up to a minute
 constexpr int kYieldMs = 500;            // how often a pane that gave way looks whether the open photo is there
 constexpr int kEndingMs = 5000;          // a worker that hasn't ended by then hangs, and the other panes don't wait for it
+constexpr int kOlderListings = 2;        // that can be on their way when the app renames a file: one waits, one is being made
 constexpr int kMaxHanging = 2;           // each is a process that nobody can end, so there are never more
 constexpr int kUnknownPaneEdge = 1024;
 qint64 bytesOf(const QSize& size) { return qint64(size.width()) * size.height() * 4; }
@@ -236,7 +237,7 @@ void CompareController::renamed(const QString& from, const QString& to) {
         const auto& job = m_jobs[generation];
         const auto now = remapped(job.path, from, to);
         if (now.isEmpty()) continue;
-        if (job.shown) { rename(generation, now); any = true; }
+        if (job.shown) { rename(generation, now); m_jobs[generation].older = 0; any = true; }
         else unread.emplace_back(generation, now);
     }
     // Without a picture it begins again: a worker may have looked for the old name, or the watcher has called the photo gone.
@@ -302,11 +303,11 @@ void CompareController::folderChanged(const QString& folder, const std::shared_p
             for (auto& look : looks) if (!look.found && isFile(entry.revision, look.mine) && !entry.revision.identity().isEmpty()) look.found = &entry;
     QSet<QString> taken;                         // names of files that have a pane
     for (auto& look : looks) {
-        const auto& job = m_jobs[look.generation];
+        auto& job = m_jobs[look.generation];
         if (look.found && look.answer != Answer::Keep) {
             const auto name = fs_watch::key(look.found->path);
-            // The app has renamed it since this listing was made. The next one has the new name.
-            const bool older = name == fs_watch::key(job.readAs) && name != fs_watch::key(job.path);
+            // The app may have renamed it since this listing was made. Then one of the next has the new name.
+            const bool older = name == fs_watch::key(job.readAs) && name != fs_watch::key(job.path) && job.older++ < kOlderListings;
             look.answer = older ? Answer::Keep : job.shown && sameContents(look.found->revision, look.mine) ? Answer::Follow : Answer::Read;
             if (older) { look.found = nullptr; continue; }
         }
@@ -325,6 +326,7 @@ void CompareController::folderChanged(const QString& folder, const std::shared_p
         if (fs_watch::key(job.readAs) != fs_watch::key(job.path) && isProven(job.photo.sourceToken))
             if (const auto token = fs_watch::sourceToken(look.found->revision); !token.isEmpty()) job.photo.sourceToken = token + ':' + job.path;
         job.readAs = job.path;
+        job.older = 0;
         job.file = look.found->revision;
     }
     for (const auto& look : looks) {
