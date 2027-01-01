@@ -9,15 +9,16 @@
 ## Set up
 
 1. In Windows, open **Settings**, **Time & language**, **Language & region**.
-2. Add these keyboards: **German**, **Polish (Programmers)**, **French (Legacy, AZERTY)**, **Russian** and **United States-Dvorak**. Under **Japanese**, add **Microsoft IME**. Windows downloads what it lacks.
-3. Write down which ones you added, so that you can remove them at the end.
-4. Drag `C:\GlancelotTest\photos\photo-01.jpg` onto the Glancelot window and click the picture once.
+2. Add the languages **German**, **Polish**, **French (France)**, **Russian** and **Japanese**, if you don't have them. Each brings its usual keyboard, and Japanese brings **Microsoft IME**. Windows downloads what it lacks.
+3. Open the options of your **English (United States)** language and add two keyboards there, if they're missing: **US** and **United States-Dvorak**.
+4. Write down what you added, so that you can remove it at the end.
+5. Drag `C:\GlancelotTest\photos\photo-01.jpg` onto the Glancelot window and click the picture once.
 
 **Win+Space** switches the layout. Keys below are named by the place they have on a US keyboard, so "the Q key" is the one to the right of Tab.
 
 "Record a shortcut" means:
 
-1. With **United States** on, press **Ctrl+Shift+P** and type `background`.
+1. With **US** on, press **Ctrl+Shift+P** and type `background`.
 2. Switch to the layout of the step.
 3. Click the field beside **Cycle canvas background**, press the keys and then **Enter**.
 4. Press **Escape** and try the shortcut on the photo. The background should change.
@@ -28,26 +29,30 @@
 2. Press **Escape**. Record **AltGr+Q** as a shortcut and try it.
 3. Record **left Ctrl+left Alt+Q** and try it. Then press **AltGr+Q** on the photo.
 4. On the photo press **AltGr+C**, open another program and paste.
-5. Switch to **Polish**. Press **Ctrl+Shift+P** and press **AltGr+C**.
+5. Copy some text in the other program. Switch to **Polish**, press **AltGr+C** on the photo, and paste in the other program.
+6. In Glancelot press **Ctrl+Shift+P** and then **AltGr+C**.
 
-**You should see:** step 1 types `@` and nothing else happens. Step 2 shows `@`, and it works. In step 3 the field shows `Ctrl+Alt+Q`, and AltGr+Q doesn't change the background. Step 4 copies the photo, because AltGr types nothing with C on a German keyboard. Step 5 types `ć`, and the photo isn't copied.
+**You should see:** step 1 types `@` and nothing else happens. Step 2 shows `@`, and it works. In step 3 the field shows `Ctrl+Alt+Q`, and AltGr+Q doesn't change the background. Step 4 copies the photo, because AltGr types nothing with C on a German keyboard. Step 5 pastes your text, not the photo. Step 6 types `ć`.
 
 ## 2. Other layouts
 
-1. Switch to **French**. Record the key **1** without Shift, then the same key with **Shift**. Try each.
-2. Switch to **Russian**. Record the **K** key, and try it. Switch to **United States** and press **K**.
+1. Switch to **French**. Record the key **1** without Shift and try it. Then record the same key with **Shift** and try that.
+2. Switch to **Russian**. Record the **K** key, and try it. Switch to **US** and press **K**.
 3. Switch to **Dvorak**. Record the **K** key, which types `t` there, and try it.
-4. Switch to **United States** and record **Shift+/**.
+4. Switch to **US** and record **Shift+/**.
 
-**You should see:** step 1 shows `&` and then `1`. In step 2 the field shows `K`, and it works on both layouts. Step 3 shows `T` and may ask first, because another command has it. Step 4 says that `?` opens the list of shortcuts, and saves nothing.
+When Glancelot asks because another command has the key, choose **Take it over**.
+
+**You should see:** step 1 shows `&`, which works. The second time Glancelot asks about `1`, which "Actual size" has. After **Take it over** the field shows `1`, and Shift with the key works. In step 2 the field shows `K`, and it works on both layouts. Step 3 asks about `T`, which the filmstrip has, and then shows `T`. Step 4 says that `?` opens the list of shortcuts, and saves nothing.
 
 ## 3. Actual size while the key is held
 
 1. Switch to **Russian** and click the photo.
 2. Hold the **Z** key for two seconds, then let go.
-3. Switch to **United States**. Record **Shift+1** for **Show actual size while held**. On the photo hold both keys, let go of **Shift** first, then of **1**.
+3. Switch to **US**. Record **Shift+1** for another command: type `held` instead of `background`, and use the field beside **Show actual size while held**.
+4. Press **F** on the photo. Hold **Shift+1**, let go of **Shift** first, wait two seconds, and then let go of **1**.
 
-**You should see:** actual size while the key is down, and the earlier view at once when it goes up.
+**You should see:** actual size while the key is down, and the earlier view at once when it goes up. In step 4 nothing else may change meanwhile, the background included.
 
 ## 4. An input method
 
@@ -60,12 +65,13 @@
 
 ## 5. What Windows keeps
 
-1. Switch to **United States** and start recording a shortcut.
+1. Switch to **US** and start recording a shortcut.
 2. Press **Alt+Tab** and come back.
-3. Start again and press **Print Screen**, then **Alt+F4**.
-4. Start again and press **Win+D**. Press it again to come back.
+3. Start again and press **Win+D**. Press it again to come back.
 
-**You should see:** nothing is saved. A message says that the system or Windows uses the combination. Windows may still act on it. If Glancelot closes, that's a fail.
+**You should see:** nothing is saved, and the field shows the earlier shortcut. A message says that the system or Windows uses the combination. Windows still acts on it.
+
+Leave out **Alt+F4**: Windows closes the app before it sees the key, and that is right. **Print Screen** gives no message either, because the app only hears that the key goes up.
 
 ## Clean up
 

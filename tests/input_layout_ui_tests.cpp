@@ -429,6 +429,44 @@ private slots:
             release(row.up, row.scan, false); QVERIFY2(!canvas->loupeActive(), row.name);
         }
     }
+    // Shift goes up first while "!" holds the view: on Windows the key's next repeat arrives as a new press of "1", without the mark of a
+    // repeat. It must not run the command of "1". A release that never comes doesn't keep the key: the window's focus ends the hold too.
+    void aHeldKeyRunsNothingElse() {
+        QVERIFY(onlyBindings({{"hold-actual", "!"}, {"actual", "1"}}));
+        Media media(1);
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+        QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+        auto* canvas = h.canvas();
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && flag(h, "keysLive"), kWait);
+        WAIT_FIRST_KEY(h, "!"); WAIT_FIRST_KEY(h, "1");
+        const qreal zoom = canvas->zoom();
+        QCOMPARE(canvas->fitMode(), QString("shrink")); QVERIFY(zoom < 1);
+        const quint32 scan = 0x02;
+        const auto shortcutRuns = [&h](const Stroke& stroke) { // never marked as a repeat
+            const Keyboard keyboard(stroke);
+            return QWindowSystemInterface::handleShortcutEvent(h.window, 1, stroke.key, stroke.modifiers, scan, 0, stroke.native, stroke.text);
+        };
+        const auto sendKeyEvent = [&h](QEvent::Type type, const Stroke& stroke) {
+            QKeyEvent event(type, stroke.key, stroke.modifiers, scan, 0, stroke.native, stroke.text);
+            QCoreApplication::sendEvent(h.window, &event);
+        };
+        QVERIFY(shortcutRuns(here(kUs1, kShift))); QVERIFY(canvas->loupeActive());
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(!shortcutRuns(here(kUs1))); sendKeyEvent(QEvent::KeyPress, here(kUs1));
+            QVERIFY(canvas->loupeActive());
+        }
+        sendKeyEvent(QEvent::KeyRelease, here(kUs1));
+        QVERIFY(!canvas->loupeActive());
+        QCOMPARE(canvas->zoom(), zoom); QCOMPARE(canvas->fitMode(), QString("shrink"));
+        // No release this time.
+        QVERIFY(shortcutRuns(here(kUs1, kShift))); QVERIFY(canvas->loupeActive());
+        QEvent deactivate(QEvent::WindowDeactivate);
+        QCoreApplication::sendEvent(h.window, &deactivate);
+        QVERIFY(!canvas->loupeActive());
+        QCOMPARE(canvas->zoom(), zoom); QCOMPARE(canvas->fitMode(), QString("shrink"));
+        QVERIFY(shortcutRuns(here(kUs1))); // the key is free again, and runs its own command
+        QTRY_COMPARE_WITH_TIMEOUT(canvas->fitMode(), QString("actual"), kWait);
+    }
     // Settings of an earlier version: "Shift+!" runs, also after another shortcut is changed, and the file keeps its text.
     void anOldShiftedSymbolWorksAgain() {
         QVERIFY(onlyBindings({{"sort-reverse", "Shift+!"}}));

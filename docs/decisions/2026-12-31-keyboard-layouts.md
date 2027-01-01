@@ -19,7 +19,7 @@ Why: Qt compares a shortcut with a list of names for the pressed key. For US Shi
 | German, Polish and others with AltGr | characters with AltGr can be shortcuts, and typing them runs no Ctrl+Alt command | if `@` and `Ctrl+Alt+Q` both have a command, AltGr+Q runs neither. The recorder asks before that can happen |
 | Russian, Greek and others with a Latin letter on each key | the default shortcuts work without switching the layout, on Windows always | on Linux only if a Latin layout is set up too; otherwise the key is recorded as its own letter |
 | Keys without a Latin letter (Б on the comma key) | recorded as their own letter | that shortcut works only while this layout is on |
-| Dead keys (´, ^ on many layouts) | on Windows, recorded as the accent itself. The next letter typed in a field still gets the accent | on Linux refused with a reason: the key only adds an accent to the next letter |
+| Dead keys (´, ^ on many layouts) | | can't be a shortcut. On Linux the recorder refuses them with a reason: the key only adds an accent to the next letter. On Windows Qt drops the press, so the recorder sees nothing and goes on waiting |
 | Shift with a key of the number pad | | refused with a reason: Shift changes nothing there, so the press has no name of its own |
 
 A capital letter stands for the key, as before: the French é key is shown as `É`.
@@ -36,7 +36,7 @@ Other symbols written by hand with Shift, such as `Shift+/` or `Ctrl+Shift+=`, d
 
 ## Commands that last while a key is down
 
-"Actual size while held" ends when the same physical key goes up. The release can report another character than the shortcut, as on a Russian keyboard or when Shift goes up first. Where the system gives no scan code, the key code decides, as before. It is the only command of this kind.
+"Actual size while held" ends when the same physical key goes up. The release can report another character than the shortcut, as on a Russian keyboard or when Shift goes up first. Where the system gives no scan code, the key code decides, as before. Until then that key runs nothing else: when Shift goes up first, Windows repeats a held `!` as a new press of `1`. Losing the window's focus, a dialog or another photo ends the hold too. It is the only command of this kind.
 
 ## Text that is still being composed
 

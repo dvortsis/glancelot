@@ -501,12 +501,15 @@ void ImageCanvas::unwatchHold() {
 }
 bool ImageCanvas::eventFilter(QObject* watched,QEvent* event) {
     if (m_loupe && watched==m_holdWindow) {
-        if (event->type()==QEvent::KeyRelease) {
-            const auto* key=static_cast<QKeyEvent*>(event);
+        const auto type=event->type();
+        if (type==QEvent::KeyRelease || type==QEvent::KeyPress || type==QEvent::ShortcutOverride) {
+            auto* key=static_cast<QKeyEvent*>(event);
             // The same physical key, because its code can differ by now (key_rules.hpp); by the code where there is no scan code.
-            const bool same=m_holdScanCode && key->nativeScanCode() ? key->nativeScanCode()==m_holdScanCode : key->key()==m_holdKey;
-            if (!key->isAutoRepeat() && m_holdKey!=0 && same) endLoupe();
-        } else if (event->type()==QEvent::WindowDeactivate) endLoupe();
+            const bool same=m_holdKey!=0 && (m_holdScanCode && key->nativeScanCode() ? key->nativeScanCode()==m_holdScanCode : key->key()==m_holdKey);
+            // The held key runs nothing else. When Shift goes up first, Windows repeats the "!" as a "1", which Qt sends as a new press.
+            if (same && type!=QEvent::KeyRelease) { key->accept(); return true; }
+            if (same && !key->isAutoRepeat()) endLoupe();
+        } else if (type==QEvent::WindowDeactivate) endLoupe();
     }
     return false;
 }
