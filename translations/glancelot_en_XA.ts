@@ -3618,6 +3618,14 @@
         <translation>[Mõvéd, wîth %L1 thîñgs tõ çhéçk]</translation>
     </message>
     <message>
+        <source>Copied, with 1 thing to check</source>
+        <translation>[Çõpîéd, wîth 1 thîñg tõ çhéçk]</translation>
+    </message>
+    <message>
+        <source>Copied, with %L1 things to check</source>
+        <translation>[Çõpîéd, wîth %L1 thîñgs tõ çhéçk]</translation>
+    </message>
+    <message>
         <source>%L1 of %L2 items were moved.</source>
         <translation>[%L1 õf %L2 îtéms wéré mõvéd.]</translation>
     </message>
@@ -3788,6 +3796,14 @@
     <message>
         <source>It changed after you confirmed, so it was left in place. An older copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé. Àñ õldér çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It changed while it was being copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It changed after you confirmed, so it wasn&apos;t copied.</source>
+        <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàsñ&apos;t çõpîéd.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>

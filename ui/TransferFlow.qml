@@ -231,6 +231,8 @@ Item {
         if (error.startsWith("CopyNotChecked"))
             return qsTr("The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything.").arg(folder)
         if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
+        if (error.startsWith("ChangedCopyLeft: it changed while it was being copied"))
+            return qsTr("It changed while it was being copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("ChangedCopyLeft"))
             return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("PartialLeftSourceGone"))
@@ -241,7 +243,7 @@ Item {
         if (error.startsWith("Interrupted")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked.")
         if (error.startsWith("Unreadable")) return qsTr("It couldn't be read.")
         if (error.startsWith("Changed: it changed while it was being copied")) return qsTr("It changed while it was being copied, so it wasn't copied. Try again.")
-        if (error.startsWith("Changed")) return qsTr("It changed after you confirmed, so it was left in place.")
+        if (error.startsWith("Changed")) return resultIsMove ? qsTr("It changed after you confirmed, so it was left in place.") : qsTr("It changed after you confirmed, so it wasn't copied.")
         if (error.startsWith("UnsupportedPath")) return rejectionText("unsupportedPath")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
@@ -773,7 +775,9 @@ Item {
                                          : (n === 1 ? qsTr("1 item wasn't fully copied") : qsTr("%L1 items weren't fully copied").arg(n))
             if (n > 0) return flow.resultIsMove ? (n === 1 ? qsTr("1 item wasn't moved") : qsTr("%L1 items weren't moved").arg(n))
                                                 : (n === 1 ? qsTr("1 item wasn't copied") : qsTr("%L1 items weren't copied").arg(n))
-            return flow.results.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.results.length)
+            const all = flow.results.length
+            return flow.resultIsMove ? (all === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(all))
+                                     : (all === 1 ? qsTr("Copied, with 1 thing to check") : qsTr("Copied, with %L1 things to check").arg(all))
         }
         onVisibleChanged: if (flow.trashFlow) flow.trashFlow.otherResults = visible
         onClosed: { if (flow.trashFlow) flow.trashFlow.showWaiting(); flow.flowClosed() } // its results may have waited for these

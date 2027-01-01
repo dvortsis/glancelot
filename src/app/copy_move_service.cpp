@@ -38,6 +38,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <winioctl.h>
 #include <aclapi.h>
 #include <fcntl.h>
 #include <io.h>
@@ -827,13 +828,34 @@ bool keepsChangeTime(const QString& path, const FileState& state) {
 #endif
 }
 
-// Opens a source so that nobody can write to it until `file` is closed; reading it stays possible. Only on a card or drive of this computer
-// that Windows itself runs: behind a server or another driver, a file can change without Windows being asked. False when it can't be had,
-// for one because another program has the file open for writing.
+#ifdef Q_OS_WIN
+// Whether the volume `path` is on can name the disk it is on. Asked without any access to it, so it needs no rights.
+bool namesItsDisk(const QString& path) {
+    const HANDLE file = openForIdentity(path);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    std::wstring name(32768, L'\0'); // \\?\Volume{...}\ and the path on it
+    const DWORD length = GetFinalPathNameByHandleW(file, name.data(), DWORD(name.size()), FILE_NAME_OPENED | VOLUME_NAME_GUID);
+    CloseHandle(file);
+    const auto end = length > 0 && length < name.size() ? name.find(L'}') : std::wstring::npos;
+    if (end == std::wstring::npos) return false;
+    name.resize(end + 1); // without the backslash: the volume, not its top folder
+    const HANDLE volume = CreateFileW(name.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (volume == INVALID_HANDLE_VALUE) return false;
+    STORAGE_DEVICE_NUMBER disk{};
+    DWORD size = 0;
+    const bool named = DeviceIoControl(volume, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &disk, sizeof(disk), &size, nullptr) && disk.DeviceType == FILE_DEVICE_DISK;
+    CloseHandle(volume);
+    return named;
+}
+#endif
+// Opens a source so that nobody can write to it until `file` is closed; reading it stays possible. Only on a volume that calls its file
+// system FAT, FAT32 or exFAT, isn't on a server, and can name its disk: behind a server or another driver, a file can change without Windows
+// being asked. That is what the volume says of itself; it doesn't prove whose driver runs it. False when the source can't be had, for one
+// because another program has it open for writing.
 bool openHeld([[maybe_unused]] QFile& file, [[maybe_unused]] const QString& path) {
 #ifdef Q_OS_WIN
     const FileSystem on = fileSystemOf(path);
-    if (!looksWithoutChangeTime(path) && (on.remote || !(on.is(L"FAT") || on.is(L"FAT32") || on.is(L"exFAT")))) return false;
+    if (!looksWithoutChangeTime(path) && (on.remote || !(on.is(L"FAT") || on.is(L"FAT32") || on.is(L"exFAT")) || !namesItsDisk(path))) return false;
     const HANDLE handle = CreateFileW(winPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (handle == INVALID_HANDLE_VALUE) return false;
     const int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY | _O_NOINHERIT);
@@ -2873,7 +2895,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             // A copy compares its source at the end, before it is saved and gets its name. A move does so before it
             // replaces a file, and right before its source goes.
             if (mode == TransferMode::Copy && complete && !state->cancelled.load()) {
-                const auto now = copy_safety::conditionAfterReading(srcFile, src, opened, {temporary->path(), false, goOnComparing});
+                const auto compareOn = [&, said = false]() mutable { // only asked when the contents have to be compared
+                    if (!std::exchange(said, true)) state->updateStatus(targetName, checking);
+                    return goOnComparing();
+                };
+                const auto now = copy_safety::conditionAfterReading(srcFile, src, opened, {temporary->path(), false, compareOn});
                 if (now != copy_safety::Condition::Unchanged && !state->cancelled.load()) {
                     srcFile.close();
                     return takeBack(now == copy_safety::Condition::Changed ? sourceChanged : unreadable);
@@ -2885,13 +2911,16 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 destFile->close();
                 if (!held) srcFile.close();
 
-                // For a move, checked here too: once the target is replaced, an outdated copy can't be taken back.
-                // A source that is gone or can't be read doesn't stop it: the copy is good, and may be the only one left.
+                // For a move, checked here too: once the target is replaced, an outdated copy can't be taken back. When the contents had
+                // to be compared and couldn't be, nothing is replaced. Otherwise a source that is gone or can't be read doesn't stop
+                // it: the copy is good, and may be the only one left.
                 const bool compare = mode == TransferMode::Move && synced && !state->cancelled.load() && ((noChangeTime && !untouched()) || copy_safety::isOpenForWriting(src));
                 if (compare) state->updateStatus(targetName, checking);
-                const bool changed = mode == TransferMode::Move
-                    && (compare ? copy_safety::conditionOf(src, before, {writePath, noChangeTime, goOnComparing}) : copy_safety::conditionOf(src, before)) == copy_safety::Condition::Changed;
-                const bool verified = synced && !state->cancelled.load() && !changed
+                const auto now = mode != TransferMode::Move ? copy_safety::Condition::Unchanged
+                    : compare ? copy_safety::conditionOf(src, before, {writePath, noChangeTime, goOnComparing}) : copy_safety::conditionOf(src, before);
+                const bool changed = now == copy_safety::Condition::Changed;
+                const bool notCompared = compare && !changed && now != copy_safety::Condition::Unchanged;
+                const bool verified = synced && !state->cancelled.load() && !changed && !notCompared
                     && complete && copy_safety::stateOf(writePath).size == sourceState.size;
                 QString replaceError;
                 bool originalDisplaced = false;
@@ -2913,6 +2942,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         : !verified
                         ? (state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source and destination preserved.")
                            : changed                 ? sourceChanged
+                           : notCompared             ? unreadable
                            : stopWhy == cannotConfirm ? cannotConfirm
                            : gaveUp || (complete && !synced) ? QStringLiteral("Could not save the copy to disk. Source and destination preserved.")
                                                      : QStringLiteral("Copy verification failed. Source and destination preserved."))

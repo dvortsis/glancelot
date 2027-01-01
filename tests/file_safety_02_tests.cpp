@@ -277,7 +277,9 @@ private slots:
         QVERIFY(place.make(name));
         if (overwrite) QVERIFY(cstest::writeBytes(copy, "older"));
         bool done = false;
-        const Ran ran = transfer(place.from + (inAFolder ? "/Album" : "/p.bin"), place.to, Mode::Copy, [&](FaultPoint point, CopyMoveService&) {
+        QString status;
+        const Ran ran = transfer(place.from + (inAFolder ? "/Album" : "/p.bin"), place.to, Mode::Copy, [&](FaultPoint point, CopyMoveService& service) {
+            if (point == FaultPoint::ReadAgain) status = service.statusMessage();
             if (point != FaultPoint::AfterChunk || std::exchange(done, true)) return false;
             if (what.startsWith("edited")) untilItShows(photo, [&] { edit(photo, what != "edited"); });
             if (what == "attribute") untilItShows(photo, [&] { touchAttributes(photo); });
@@ -300,6 +302,7 @@ private slots:
             QCOMPARE(contents(photo), edited());
         }
         if (what == "nothing") QCOMPARE(ran.again, 0); // and costs no second read
+        if (what == "attribute") QCOMPARE(status, QString("Checking p.bin..."));
     }
     // A program that keeps the source open: on Windows its times may not say yet what was written.
     void aSourceThatIsOpenForWriting_data() {
@@ -467,16 +470,21 @@ private slots:
     void theComparisonDoesNotEnd_data() {
         QTest::addColumn<bool>("move");
         QTest::addColumn<bool>("cancel");
-        QTest::newRow("copy, unreadable") << false << false;
-        QTest::newRow("copy, cancelled") << false << true;
-        QTest::newRow("move, unreadable") << true << false;
-        QTest::newRow("move, cancelled") << true << true;
+        QTest::addColumn<bool>("overwrite");
+        QTest::newRow("copy, unreadable") << false << false << false;
+        QTest::newRow("copy, cancelled") << false << true << false;
+        QTest::newRow("move, unreadable") << true << false << false;
+        QTest::newRow("move, cancelled") << true << true << false;
+        QTest::newRow("move, unreadable, overwrite") << true << false << true;
+        QTest::newRow("move, cancelled, overwrite") << true << true << true;
     }
     void theComparisonDoesNotEnd() {
         QFETCH(bool, move);
         QFETCH(bool, cancel);
+        QFETCH(bool, overwrite);
         Place place;
         QVERIFY(place.make());
+        if (overwrite) QVERIFY(cstest::writeBytes(place.to + "/p.bin", "older"));
         std::optional<NoChangeTime> drive;
         if (move) drive.emplace(place.from, true); // so that it is compared everywhere
         const QString photo = place.from + "/p.bin";
@@ -486,13 +494,48 @@ private slots:
             if (point != FaultPoint::ReadAgain) return false;
             if (cancel) service.cancel();
             return !cancel;
-        });
+        }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
         QCOMPARE(ran.again, 1);
-        const bool kept = move && !cancel; // the copy is whole, and the original stays beside it
-        QCOMPARE(ran.failures, kept ? QStringList{} : QStringList{cancel ? "p.bin: Cancelled: stopped before it finished. Source preserved." : "p.bin: Unreadable: it couldn't be checked."});
+        const bool kept = move && !cancel && !overwrite; // the copy is whole, and the original stays beside it
+        const QString cancelled = overwrite ? "p.bin: Cancelled: stopped before it finished. Source and destination preserved." : "p.bin: Cancelled: stopped before it finished. Source preserved.";
+        QCOMPARE(ran.failures, kept ? QStringList{} : QStringList{cancel ? cancelled : "p.bin: Unreadable: it couldn't be checked."});
         QCOMPARE(ran.warnings, kept ? QStringList{"p.bin: SourceUnknown: copied successfully, but the original source could not be checked."} : QStringList{});
-        QCOMPARE(entriesIn(place.to), kept ? QStringList{"p.bin"} : QStringList{});
+        QCOMPARE(entriesIn(place.to), kept || overwrite ? QStringList{"p.bin"} : QStringList{});
+        if (overwrite) QCOMPARE(contents(place.to + "/p.bin"), QByteArray("older"));
         QCOMPARE(contents(photo), kBytes);
+    }
+    // With Overwrite, and the source can't be reached any more when it has to be compared: both files stay, each under its own name.
+    void anOverwriteWhoseSourceGoesAway_data() {
+        QTest::addColumn<bool>("removed");
+        QTest::newRow("its drive doesn't answer") << false;
+        QTest::newRow("it was removed") << true;
+    }
+    void anOverwriteWhoseSourceGoesAway() {
+        QFETCH(bool, removed);
+        Place place;
+        QVERIFY(place.make());
+        QVERIFY(cstest::writeBytes(place.to + "/p.bin", "older"));
+        const NoChangeTime drive(place.from, true);
+        const QString photo = place.from + "/p.bin";
+        std::atomic<bool> gone{false};
+        CopyMoveService service;
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::Sync && !gone.exchange(true) && removed) QFile::remove(photo);
+            return point == FaultPoint::BeforeRename || (point == FaultPoint::ReadState && gone && !removed && path.startsWith(place.from));
+        });
+        const auto clear = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({photo}, place.to, Mode::Move, Policy::Overwrite);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, 3 * kWait);
+        QVERIFY(gone);
+        QCOMPARE(batch[0][2].toInt(), 1);
+        QCOMPARE(items.count(), 1);
+        QVERIFY2(items[0][3].toString().contains("the source could not be checked. The copy is kept as "), qPrintable(items[0][3].toString()));
+        QCOMPARE(contents(place.to + "/p.bin"), QByteArray("older"));
+        const QStringList names = entriesIn(place.to);
+        QCOMPARE(names.size(), 2);
+        for (const QString& name : names) if (name != "p.bin") { QCOMPARE(contents(place.to + '/' + name), kBytes); QVERIFY(!name.startsWith(".~gl")); }
+        QCOMPARE(QFileInfo::exists(photo), !removed);
     }
 };
 

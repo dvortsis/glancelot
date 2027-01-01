@@ -539,6 +539,35 @@ private slots:
         QVERIFY(shown.contains("The original folder couldn't be removed."));
         capture(h, "move-results-link");
     }
+    // A copied folder counts as copied without the links in it. Each of them is listed, under a title that speaks of a copy.
+    void aLinkLeftOutOfACopyIsSaid_data() {
+        QTest::addColumn<QStringList>("links");
+        QTest::addColumn<QString>("title");
+        QTest::newRow("one") << QStringList{"link"} << "Copied, with 1 thing to check";
+        QTest::newRow("two") << QStringList{"link", "other"} << "Copied, with 2 things to check";
+    }
+    void aLinkLeftOutOfACopyIsSaid() {
+        QFETCH(QStringList, links);
+        QFETCH(QString, title);
+        Scene scene;
+        QVERIFY(QDir(scene.media.path()).mkpath("Album") && QDir(scene.media.path()).mkpath("Elsewhere"));
+        scene.touch("Album/p.jpg");
+        const QString album = scene.media.filePath("Album");
+        const auto removeLinks = qScopeGuard([&] { for (const QString& link : links) cstest::removeFolderAlias(album + '/' + link); });
+        for (const QString& link : links) QVERIFY(cstest::makeFolderAlias(scene.media.filePath("Elsewhere"), album + '/' + link));
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        startPaste(h, {album}, scene.target.path(), "markCopy");
+        waitForResults(h);
+        QCOMPARE(h.object("transferResults")->property("title").toString(), title);
+        const QString shown = textIn(h.window->contentItem());
+        QVERIFY2(shown.contains(title), qPrintable(shown));
+        QVERIFY(shown.contains("1 of 1 items were copied."));
+        QVERIFY(shown.contains("It's a link to a folder, so it wasn't copied.") && shown.contains("Not copied"));
+        QVERIFY(!shown.contains("Moved, with") && !shown.contains("were moved"));
+        QVERIFY(QFileInfo::exists(scene.target.filePath("Album/p.jpg")) && QFileInfo::exists(album + "/p.jpg"));
+        capture(h, "copy-results-link");
+    }
     // Round 5: the original couldn't be reached after copying. Said once per file and folder, with where the copy is.
     void anUncheckedOriginalIsSaidWithItsCopysFolder() {
         Scene scene;
@@ -681,13 +710,20 @@ private slots:
         Scene scene;
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
-        for (const auto& [error, text] : {std::pair<QString, QString>{"LinkKept: a link inside a copied folder is not followed.", "It's a link to a folder, so it wasn't copied."},
-                                          {"LinkKept: a link to a folder is not moved file by file.", "It's a link to a folder, so it was left where it was."},
-                                          {"Changed: it changed while it was being copied, so it was not copied.", "It changed while it was being copied, so it wasn't copied. Try again."},
-                                          {"Changed: it changed while it was being moved, so it was left in place.", "It changed after you confirmed, so it was left in place."},
-                                          {"Changed: it isn't the file you confirmed.", "It changed after you confirmed, so it was left in place."}}) {
+        struct Said { bool move; QString error, text; };
+        const QString left = "It changed while it was being copied, and the unfinished copy couldn't be removed. Check “%1” for it.", later = "Changed: it changed after you confirmed, so it was left in place.";
+        const QString folder = scene.target.path();
+        for (const auto& [move, error, text] : {Said{false, "LinkKept: a link inside a copied folder is not followed.", "It's a link to a folder, so it wasn't copied."},
+                                                {true, "LinkKept: a link to a folder is not moved file by file.", "It's a link to a folder, so it was left where it was."},
+                                                {false, "Changed: it changed while it was being copied, so it was not copied.", "It changed while it was being copied, so it wasn't copied. Try again."},
+                                                {true, "Changed: it changed while it was being moved, so it was left in place.", "It changed after you confirmed, so it was left in place."},
+                                                {false, "Changed: it isn't the file you confirmed.", "It changed after you confirmed, so it wasn't copied."},
+                                                {false, later, "It changed after you confirmed, so it wasn't copied."},
+                                                {true, later, "It changed after you confirmed, so it was left in place."},
+                                                {false, "ChangedCopyLeft: it changed while it was being copied, and the unfinished copy could not be removed. It is x/.~gl0123abcd.tmp.", left.arg(QDir::toNativeSeparators(folder + "/.~gl0123abcd.tmp"))}}) {
+            h.object("transferFlow")->setProperty("resultIsMove", move);
             QVariant shown;
-            QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, error), Q_ARG(QVariant, QString("x"))));
+            QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, error), Q_ARG(QVariant, folder + "/a.jpg")));
             QCOMPARE(shown.toString(), text);
         }
     }
