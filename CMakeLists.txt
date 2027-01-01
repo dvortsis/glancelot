@@ -49,6 +49,7 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/display_manager.cpp include/glancelot/display_manager.hpp
     src/app/asset_group.cpp include/glancelot/asset_group.hpp src/app/asset_group_internal.hpp # B1
     src/app/numbered_name.cpp src/app/numbered_name.hpp # B1
+    src/app/asset_snapshot.cpp src/app/file_name_rules.cpp # apart from the services, so that the decoder stays small
     # E1: RESOURCE-LEDGER
     src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp
     src/app/resource_limit_probe.cpp src/app/resource_limit_probe.hpp)
