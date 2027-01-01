@@ -399,6 +399,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/RawDatesTests.cmake) # RAW-DATES
   include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
   include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
+  include(cmake/ShownFileIdentityTests.cmake) # SHOWN-FILE-IDENTITY
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

@@ -38,6 +38,7 @@ Item {
     // ASSET-GROUP: what the rename leaves behind, from a worker, and the choice. File-only every time, never remembered.
     property string renameScope: "file"
     property var renamePlan: null
+    property var renameSeen
     property real renamePlanId: 0
     readonly property var renamePreviews: {
         const names = {}
@@ -94,7 +95,7 @@ Item {
         function onViewCommand(id) {
             if (id === "rename") {
                 const target = root.host.actionTarget().current
-                if (target.length > 0) root.openRename(target)
+                if (target.length > 0) root.openRenameSeen(target, root.host.actionSeen())
                 else root.host.nothingToTake()
             }
             else if (id === "new-folder") {
@@ -112,10 +113,13 @@ Item {
         }
     }
 
-    function openRename(targetPath) {
+    function openRename(targetPath) { openRenameSeen(targetPath, undefined) }
+    // `seen`: the file that was shown under this path (SeenFiles), which every preview of this dialog is compared with.
+    function openRenameSeen(targetPath, seen) {
         if (!targetPath || targetPath.length === 0) return
         if (!mutationService) return
 
+        renameSeen = seen
         renameTargetPath = targetPath.replace(/\\/g, "/")
         // Extract parent directory and name
         const cleanPath = renameTargetPath.replace(/\/+$/, "")
@@ -174,7 +178,7 @@ Item {
 
     function planPreview() {
         previewDelay.stop()
-        renamePlanId = mutationService.planRename(renameTargetPath, renameField.text, renameScope)
+        renamePlanId = mutationService.planRename(renameTargetPath, renameField.text, renameScope, renameSeen)
     }
     function setRenameScope(next) {
         if (next === renameScope || renameBusy) return
@@ -210,7 +214,9 @@ Item {
         if (!mutationService.confirmRename(id)) {
             renameWaiting = false
             endedBadly = true
-            renameFailure = renameErrorText(renamePlan.error)
+            renameFailure = renamePlan.notShown && fileGrid.ticksBehind && fileGrid.standsForEarlier(renameTargetPath)
+                ? qsTr("It was replaced or changed after you selected it, so it wasn't renamed. Cancel, check it, select it again, then try again.")
+                : renameErrorText(renamePlan.error)
             sayRenameFailure()
             return
         }

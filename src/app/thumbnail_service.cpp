@@ -4,6 +4,7 @@
 #include "io_job_lease.hpp"
 #include "decode_client.hpp"
 #include "resource_limit_probe.hpp"
+#include "fs_source_token.hpp"
 #include "../worker/decode_protocol.hpp"
 
 using namespace glancelot;
@@ -40,6 +41,7 @@ struct ThumbnailService::Private {
         // Body state: after a "thumb" header, exactly bodyBytes of RGBA follow.
         qint64 bodyBytes{-1};
         int width{}, height{};
+        SeenFile seen;
     };
     struct Immediate { QImage image; QString error; };
 
@@ -132,6 +134,7 @@ struct ThumbnailService::Private {
         if (deliverable(job)) {
             if (error.isEmpty()) {
                 cache.insert(key(job.path, job.edge), new QImage(image), int(std::min<qint64>(image.sizeInBytes(), kCacheBytes)));
+                emit q->pictureRead(job.path, job.epoch, worker.seen);
                 emit q->ready(job.id, image);
             } else emit q->failed(job.id, error);
         }
@@ -218,6 +221,7 @@ struct ThumbnailService::Private {
                     breakWorker(worker, "Thumbnail worker returned invalid geometry."); return;
                 }
                 worker.bodyBytes = bytes; worker.width = int(w); worker.height = int(h);
+                worker.seen = fs_watch::seenFrom(message.value("seen").toObject());
             }
             if (worker.buffer.size() < worker.bodyBytes) return;
             // Copy into an image-owned, aligned buffer; the QByteArray offset after remove() may be unaligned.

@@ -1112,6 +1112,13 @@ Rectangle {
             required property var rating // -1 to 5; undefined until it is known, and for a photo without one
             readonly property bool selected: isSelected
             readonly property bool image: kind === "image"
+            property bool pictureShown: false // set like the next one
+            // A selected row that stood for an earlier file means what its tile shows once that is on screen. The middle of the tile
+            // lies in the picture. At its edge there can be nothing but the name.
+            readonly property real middle: y + height / 2
+            readonly property int ticksShown: fileGrid.ticksBehind && isSelected && pictureShown
+                && middle > grid.contentY && middle < grid.contentY + grid.height ? fileGrid.ticksBehind : 0
+            onTicksShownChanged: if (ticksShown) fileGrid.tileShown(path)
             property bool previewFailed: false // set by the tile's image (it lives in the tile component, absent in details mode)
             readonly property string extension: panel.fileExtension(name)
             // C2A: what the user marked shows here before it is written, and before the row's rating is read again.
@@ -1175,8 +1182,8 @@ Rectangle {
                         sourceSize.height: panel.thumbEdge
                         fillMode: Image.PreserveAspectFit
                         visible: status === Image.Ready
-                        onStatusChanged: cell.previewFailed = cell.image && status === Image.Error
-                        Component.onDestruction: cell.previewFailed = false
+                        onStatusChanged: { cell.previewFailed = cell.image && status === Image.Error; cell.pictureShown = cell.image && status === Image.Ready }
+                        Component.onDestruction: { cell.previewFailed = false; cell.pictureShown = false }
                     }
                     Label {
                         textFormat: Text.PlainText

@@ -3,6 +3,7 @@
 #include "read_target.hpp"
 #include "link_policy.hpp"
 #include "revalidation.hpp"
+#include "same_file.hpp"
 #include <algorithm>
 #include <cwctype>
 #include <exception>
@@ -12,6 +13,7 @@
 #else
 #include <cerrno>
 #include <cstring>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #endif
@@ -100,6 +102,8 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     const bool disk = GetFileType(handle) == FILE_TYPE_DISK;
     const bool ok = disk && GetFileInformationByHandle(handle, &info);
     const DWORD last = GetLastError();
+    FILE_BASIC_INFO basic{};
+    if (ok && !GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic))) basic = {};
     CloseHandle(handle);
     if (!disk) { result.special = true; result.target.path = path; return result; }
     if (!ok) { error = std::error_code(int(last), std::system_category()); return std::nullopt; }
@@ -112,6 +116,8 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     // FILETIME ticks are file_clock ticks on MSVC (the same unit directory_listing publishes).
     t.modified = std::int64_t((std::uint64_t(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime);
     t.bytes = t.kind == TargetKind::File ? ((std::uintmax_t(info.nFileSizeHigh) << 32) | info.nFileSizeLow) : 0;
+    t.born = (std::uint64_t(info.ftCreationTime.dwHighDateTime) << 32) | info.ftCreationTime.dwLowDateTime;
+    t.changed = std::uint64_t(basic.ChangeTime.QuadPart);
     result.special = (info.dwFileAttributes & FILE_ATTRIBUTE_DEVICE) != 0;
     if (volumeFacts) {
         // The volume (or mounted folder) that holds the item. An item that is its own volume path is a root.
@@ -136,6 +142,18 @@ std::int64_t ticks(const struct stat& st) {
     return std::int64_t(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec;
 #endif
 }
+// Creation and change time, as in fs_watch::Revision.
+void addTimes(MutationTarget& target, [[maybe_unused]] const struct stat& st) {
+#ifndef __APPLE__
+    target.changed = std::uint64_t(st.st_ctim.tv_sec) * 1000000000ULL + std::uint64_t(st.st_ctim.tv_nsec);
+#endif
+#ifdef __linux__
+    struct statx extended{};
+    if (::statx(AT_FDCWD, target.path.c_str(), AT_SYMLINK_NOFOLLOW, STATX_BTIME | STATX_INO, &extended) == 0
+        && (extended.stx_mask & STATX_BTIME) && extended.stx_ino == st.st_ino) // not of a file that took the name in between
+        target.born = std::uint64_t(extended.stx_btime.tv_sec) * 1000000000ULL + std::uint64_t(extended.stx_btime.tv_nsec);
+#endif
+}
 std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool volumeFacts, bool = false) {
     error.clear();
     struct stat st{};
@@ -151,6 +169,7 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     t.identity = {std::uint64_t(st.st_dev), std::uint64_t(st.st_ino)};
     if (const auto none = detail::noFileIndexForTesting.load(); none && none(path)) t.identity.file = 0;
     t.modified = ticks(st);
+    addTimes(t, st);
     if (t.link) {
         // Classify a link by what it names, for wording only; its contents are never read or counted.
         struct stat target{};
@@ -292,7 +311,8 @@ std::optional<MutationTarget> detail::readTarget(const fs::path& path, std::erro
     return found->target;
 }
 
-DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_token cancel, std::uint64_t contentLimit) {
+DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_token cancel, std::uint64_t contentLimit,
+                          const std::vector<SeenFile>& seen) {
     DeletionPlan plan;
     const auto cancelled = [&] { plan = DeletionPlan{}; plan.cancelled = true; return plan; };
     struct Candidate { MutationTarget target; std::size_t order; };
@@ -327,6 +347,13 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
         if (found->special) { reject(path, PlanRejection::Special, "special files cannot be moved to the trash"); continue; }
         if (found->root) { reject(path, PlanRejection::Root, "filesystem roots cannot be moved to the trash"); continue; }
         if (found->readOnlyVolume) { reject(path, PlanRejection::ReadOnlyVolume, "the drive is read-only"); continue; }
+        switch (i < seen.size() ? detail::matchSeen(seen[i], found->target) : detail::SeenMatch::Same) {
+        case detail::SeenMatch::Other:
+            reject(path, PlanRejection::AnotherFile, found->target.kind == TargetKind::Folder ? detail::kAnotherFolder : "it is another file than the one that was shown");
+            continue;
+        case detail::SeenMatch::Changed: reject(path, PlanRejection::ChangedSinceSeen, "it changed after it was shown"); continue;
+        case detail::SeenMatch::Same: break;
+        }
         accepted.push_back({found->target, i});
     }
     // Duplicates: the same item twice (same spelling or same identity, where the volume has one), or an item inside another target.
