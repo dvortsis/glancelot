@@ -3,7 +3,7 @@
 - **Branch:** `claude/e4-recovery`, PR [#159](https://github.com/dvortsis/glancelot/pull/159). The tip is the head of the PR.
 - **Base:** `07f691a4e9c0ef6ba869a141d84db09a093d46e9`, the head of `claude/d2-capability` (PR 158). Nothing else is stacked in between.
 - **Review:** `docs/verification/E4-REVIEW.md` on `claude/review-e4`, CHANGES REQUIRED at `8db99fd4`. Its six points and its notes are answered in `8db99fd4..HEAD` (see "After the review").
-- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, at the last commit that changes code. Their output follows here.
+- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `210f455d3d23368a8f19000ed1adab782be74099`. The commits after it change only this document. Their output follows here.
 
 ## What a person sees
 
@@ -82,9 +82,9 @@ Checked with `git merge-tree` on January 1, 2027.
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Targeted tests | `e4-<head>.log` | waits |
-| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-<head>-shots.log` | waits |
-| 33 faults and the control | `e4-<head>-faults.log` | waits |
+| Targeted tests | `e4-210f455d.log` | waits |
+| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-210f455d-shots.log` | waits |
+| 34 faults and the control | `e4-210f455d-faults.log` | waits |
 | Windows, plain and faults | the lead's plan | not started |
 
 ## After the review
