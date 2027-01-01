@@ -7,8 +7,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
 | Exact base | `ac400e00`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
 | To see only this part | `git diff ac400e00 HEAD` |
-| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading |
-| New since the last review | `git diff 66fef92c HEAD`: the four notes of that review and two small fixes, see "After the last review" |
+| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading. `B2-RESULT-DIALOGS-REVIEW.md`, CHANGES REQUIRED for one small point, at `272af9aa`: see "After the review of the results" |
+| New since the last review | `git diff 272af9aa HEAD`: that point, its five notes and a sentence |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
@@ -28,16 +28,29 @@ Compared afterwards: in `ui/`, the difference to `03fc03ad` is exactly what `mai
 - **The whole stack was built and run on Linux** at `03fc03ad`, before the merge of `main`: 28 of 30 programs passed. The causes of the other two are fixed; see "Test output".
 - **With `main` merged in, it hasn't been built yet.** Runs of this branch's head are queued.
 - **Never built or run on Windows.**
-- The changes under "Fail-before evidence" and the pictures are ready as patches for this head, and queued as well.
+- The changes under "Fail-before evidence" and the pictures are ready as patches for this head. They are queued when the run of this head is green.
 - **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) the lead's merge. This lands last, after PR 126, 125 and 128, because it switches recording on.
+
+## After the review of the results
+
+| Point | What changed | Test |
+| --- | --- | --- |
+| R1, the folder tree in a window of its own | The window remembers whether the tree had the keyboard when a dialog opens. Looking at it after the dialog has closed is too late, because Qt gives the focus to the main window's own item first | `theKeyboardGoesBackToATreeInItsOwnWindow` |
+| A command from the command search keeps its target | Also with the folder tree in its own window: cut, copy, paste, rename and new folder | `aCommandFromTheCommandSearchKeepsItsTarget` |
+| Note 1, a third result | It joins the list that waits. The same goes for a list that is open | `aLaterResultJoinsTheListBeforeIt` |
+| Note 2, the second list and a pane in its own window | Whether a dialog is open is looked at again in the next turn of the event loop | By reading only |
+| Note 3, the sentence for something that couldn't be checked | "… because not all of it could be checked. If it's a folder, make sure you can open every folder in it, then try again." | `whatAnActionSays` |
+| Note 4, the results of a deletion behind those of a paste | The test lets a batch end, as the service does, and no longer sets the state by hand | `resultsAreShownOneAfterTheOther` |
+| Note 5, a question that comes back behind the results | It gets the keyboard after them | `theResultsInFrontKeepTheKeyboard` |
+| The question before closing, with a move that waits | "The last move to the Recycle Bin hasn't started yet." It said that nothing was moved, also after an earlier move | `noDialogOpensOverAnother`, and the test beside it that closes the window during a rename |
 
 ## After the last review
 
 | Point | What changed | Test |
 | --- | --- | --- |
 | Note 1, the sentence for a link | "… because its folder can't be read, or is reached through a link." | `whatIsSaidAfterTheWindowClosed` |
-| Note 2, the sentence for something that couldn't be checked | "… because its path couldn't be checked. Make sure you can open it, then try again." It fits a file and a folder | `whatIsSaidAfterTheWindowClosed` |
-| Note 3, the folder tree in a window of its own | That window comes to the front again, and the item in it that had the keyboard gets it back. The Settings dialog has this now as well | `theKeyboardGoesBackToATreeInItsOwnWindow` |
+| Note 2, the sentence for something that couldn't be checked | Changed again since, see note 3 above | `whatAnActionSays` |
+| Note 3, the folder tree in a window of its own | That window comes to the front again, and the item in it that had the keyboard gets it back. The Settings dialog has this now as well. It worked only when the main window had no focused item; see R1 above | `theKeyboardGoesBackToATreeInItsOwnWindow` |
 | Note 4, the reasons | The two that the core has as constants are compared with those | `moveToTrashChecksWhatDeleteChecks` |
 | The question before closing, with a paste that waits | "What you pasted last wasn't copied yet." It said that nothing was copied, also after an earlier paste | `noDialogOpensOverAnother` |
 | The results of a paste and of a deletion | One list after the other, whichever comes second. If the window is closed meanwhile, the question names the one that nobody has read | `resultsAreShownOneAfterTheOther`, `whatStoppedByItselfIsShownBeforeTheWindowGoes` |
@@ -175,6 +188,8 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 19. **`focusBack()` is for windows that can open from anywhere.** The other dialogs keep `focusContent()`, because changing them isn't part of this packet.
 20. **The list of results that comes second waits,** also when both end without Stop. Alternative: one list for both, which would have two kinds of sentences.
 
+21. **A later result joins a list that nobody has closed yet,** and then there is no short notice about what went well, because the title of the list counts it. Alternative: a third list after the second.
+
 ## Grant check
 
 `git diff --name-only ac400e00 HEAD`:
@@ -193,6 +208,7 @@ src/app/operation_journal_reconcile.cpp
 src/app/restart_report.cpp
 src/app/restart_report.hpp
 src/app/viewer_controller.cpp
+tests/b1_followup_opened_ui_tests.cpp
 tests/operation_journal_service_tests.cpp
 tests/operation_journal_tests.cpp
 tests/operation_journal_ui_tests.cpp
@@ -202,7 +218,9 @@ tests/restart_report_ui_tests.cpp
 tests/shortcuts_help_tests.cpp
 translations/glancelot_en_XA.ts
 ui/DeleteFlow.qml
+ui/FolderTree.qml
 ui/Main.qml
+ui/RenameFlow.qml
 ui/RestartReport.qml
 ui/ShortcutCheatSheet.qml
 ui/TransferFlow.qml
@@ -215,6 +233,7 @@ Granted for this step by the lead, and confirmed after the first review:
 - Second round, confirmed on December 30: three lines in the `Loader`'s `Connections` in `ui/Main.qml`, which pass the notice on, and the second button of the notice in `ui/DeleteFlow.qml`.
 - Third round: `tests/shortcuts_help_tests.cpp`, the number of lines in the Help sheet and a check for the new one. It follows from the line granted above.
 - After the last review: the lines in `ui/TransferFlow.qml` and `ui/DeleteFlow.qml` named above, with `tests/operation_journal_ui_tests.cpp`.
+- After the review of the results, with the lead's grant for the lines that a command from the command search needs: one condition each in `ui/FolderTree.qml`, `ui/RenameFlow.qml` and `ui/TransferFlow.qml`, and a test in `tests/b1_followup_opened_ui_tests.cpp`.
 - After the review of the merge, confirmed by the lead: `focusBack()` in `ui/Main.qml`, its use here and in the line of the Settings dialog that had the same rule, and one row less in `tests/path_writes_tests.cpp`, for a line that is gone.
 - `CMakeLists.txt`: `ui/RestartReport.qml` in `qt_add_qml_module`, and the journal's sources with `restart_report` in the app's target.
 - `include/glancelot/viewer_controller.hpp`, `src/app/viewer_controller.cpp`: the property `restartReport` in its frozen form, with a setter for `main.cpp`.
@@ -288,6 +307,11 @@ Granted for this step by the lead, and confirmed after the first review:
 | Z69, Z70: The results of a deletion open over those of a paste; the other way round | `resultsAreShownOneAfterTheOther` |
 | Z71: The window closes without a word about results that nobody has read | `resultsAreShownOneAfterTheOther` |
 | Z72: The question says that nothing was moved yet | `noDialogOpensOverAnother` |
+| Z73: Who had the keyboard is looked at after the dialog has closed | `theKeyboardGoesBackToATreeInItsOwnWindow` |
+| Z74, Z75, Z76, Z77: One of the four changed conditions is the old one | `aCommandFromTheCommandSearchKeepsItsTarget`, Z76 in its row "paste", Z77 in its row "new-folder" |
+| Z78, Z79: A later result takes the place of a list that waits; of one that is open | `aLaterResultJoinsTheListBeforeIt` |
+| Z80: The results of a deletion don't wait when their batch ends | `resultsAreShownOneAfterTheOther` |
+| Z81: The question behind the results takes the keyboard | `theResultsInFrontKeepTheKeyboard` |
 | Z62, Z63: No number of files that are back; numbers although a result isn't known | `aFolderThatWasDoneInPart`; `nothingLeftIsSaidOnce` |
 
 ## Test output
@@ -345,6 +369,9 @@ Red runs on the way, and why:
 | `ea1b22a7`, `6d4cc5b7` | Home and Page Up at a heading; the test looked before the window had its new size | Test the first and the last row with every key; wait for the size |
 
 ## Unverified
+
+- **Z76 and Z77 may stay green:** they depend on how fast the window system makes another window the active one. The two conditions then stand on reading.
+- **Note 2** of the review of the results has no test.
 
 - **On Windows only:** the row "a path in it is too long" of `moveToTrashChecksWhatDeleteChecks` in `restart_report`. Linux skips it, and Windows skips "its folder is reached through a link". The real trash isn't part of any test.
 - **On Windows, when its machine is ready:** the programs above, and `long_paths`, `long_paths_ui` and `long_paths_journal` from `main`. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
