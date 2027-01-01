@@ -7,7 +7,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
 | To see only this part | `git diff a9751920 HEAD` |
-| State | The code is complete. 841c011d is built and tested on Linux. **What came after it, closing with a drive that doesn't answer, held keys and the merge of C1B, has never been built**: its three runs at `fd9e2125` are queued, see "Runs". Never built on Windows. Not reviewed yet |
+| State | The code is complete. 841c011d is built and tested on Linux. **What came after it, closing with a drive that doesn't answer, held keys and the merge of C1B, has never been built**: its three runs at `0a27fa2a` are queued, see "Runs". Never built on Windows. Not reviewed yet |
 
 ## The merges of C1B and main
 
@@ -36,22 +36,9 @@ Changed in the same commit without a conflict, because C1B's service changed: `C
 - Settings, Browsing: "Next photo after a mark". The shortcut sheet has a category "Rating & Sorting".
 - Runbooks and `docs/F040-PLAN.md` name Ctrl+1. The pseudo-locale has the new strings; they were added by hand and run through `pseudolocalize.py`, because `lupdate` isn't available on the PC.
 
-## For the lead: root `CMakeLists.txt`
+## Root `CMakeLists.txt`
 
-In `qt_add_qml_module(glancelot …)`, the last line becomes:
-
-```cmake
-    ui/RestartReport.qml # B2-SLIM-B
-    ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml) # C2A
-```
-
-After `include(cmake/AboutPageTests.cmake)`:
-
-```cmake
-  include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
-```
-
-Without them **nothing on this branch builds**: `viewer_controller.cpp` needs the controller.
+The lead granted exactly two places, in a commit of their own: the five QML files at the end of `qt_add_qml_module(glancelot …)`, and `include(cmake/CullingTests.cmake)` after the last of the other includes. So the branch builds by itself.
 
 ## Decisions taken
 
@@ -120,7 +107,7 @@ The behaviour of Windows in the last row comes from its documentation and was ne
 
 ## Fail-before changes
 
-Each line is one change to the code of 841c011d, and what the test then said on Linux. Lines are those of the test file there. Patches A and B ran there. What is still open runs as one patch at `fd9e2125`, in the last table.
+Each line is one change to the code of 841c011d, and what the test then said on Linux. Lines are those of the test file there. Patches A and B ran there. What is still open runs as one patch at `0a27fa2a`, in the last table.
 
 Patch A, `culling_controller`: 17 rows fail, 11 pass.
 
@@ -161,7 +148,7 @@ Patch B, on `culling_ui`:
 | `theSettingIsInBrowsing` | the switch does nothing | 408: keyboard advance is still off |
 | `theListShowsTheMarksInTheRow` | the row keeps its padding | 392: the badge sticks out of the row |
 
-The joined patch at `fd9e2125`, on `culling_controller`, `culling_ui` and `rating_badge_ui`. **Its output isn't there yet**, so none of these rows is shown to fail before the run is through:
+The joined patch at `0a27fa2a`, on `culling_controller`, `culling_ui` and `rating_badge_ui`. **Its output isn't there yet**, so none of these rows is shown to fail before the run is through:
 
 | Test | Change |
 | --- | --- |
@@ -185,7 +172,7 @@ The joined patch at `fd9e2125`, on `culling_controller`, `culling_ui` and `ratin
 
 ## Runs
 
-All on Linux, offscreen, with the software renderer, on the commit named, with the CMake lines above added.
+All on Linux, offscreen, with the software renderer, on the commit named. Up to 841c011d the lines for the root `CMakeLists.txt` were added as a patch.
 
 | Commit | What | Result |
 | --- | --- | --- |
@@ -197,9 +184,9 @@ All on Linux, offscreen, with the software renderer, on the commit named, with t
 | e3e3f977 | the new programs and the three red neighbours, with their fixes | `culling_controller`, `culling_ui`, `shortcuts_help`, `translation_coverage_ui`, `rating_badge_ui`, `perf_enum_ui` pass |
 | 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
 | 841c011d | patches A and B | see "Fail-before changes" |
-| fd9e2125 | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches | queued, no result yet |
-| fd9e2125 | the joined patch, label `mut-joined` | queued, no result yet |
-| fd9e2125 | the pictures, label `shots`. It ends red by design | queued, no result yet |
+| 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches | queued, no result yet |
+| 0a27fa2a | the joined patch, label `mut-joined` | queued, no result yet |
+| 0a27fa2a | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
 Missing: the full offscreen suite, and everything on Windows.
 
@@ -237,12 +224,16 @@ Missing: the full offscreen suite, and everything on Windows.
 - While a menu is open, the keys of the window still act on the photo, as all of them do there.
 - Above 20,000 entries the folder watcher works differently, and a mark there still lists the folder again.
 
+## Later improvement
+
+A mark needs no listing of the folder at all: what the service wrote itself can't change the order. The one background listing after a mark (see the limits) could go by telling the order the folder's new time of change after an own write. The lead accepted it for now, because nobody waits for it.
+
 ## Next steps
 
-1. Read the three runs at `fd9e2125`: fill in the output of the joined patch, and look at the pictures.
-2. Lead: the CMake lines above, then the full offscreen suite and the first Windows build.
+1. Read the three runs at `0a27fa2a`: fill in the output of the joined patch, and look at the pictures.
+2. Lead: the full offscreen suite, and the first Windows build with the plan that the lead has: the programs above, two faults that only Windows shows (the watcher, and paths that differ in case), and real key presses and the question at log-off on the machine's desktop.
 3. Mark the pull request ready, fresh review.
 
 ## Open questions for the lead
 
-None that block. The default of keyboard advance is a product choice that the user may want to know about.
+None. Keyboard advance stays off by default (the lead's decision).
