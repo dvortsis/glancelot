@@ -871,7 +871,9 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
     // download it.
     QFile source;
     const auto native = QFileInfo(filePath).filesystemFilePath();
-    if (!isOnlineOnly(native) || OpenedOnline::has(filePath, fs_watch::contentVersion(fs_watch::probe(native)))) (void)openSharedRead(source, filePath);
+    const bool online = isOnlineOnly(native);
+    if (!online) OpenedOnline::forget(filePath); // its mark has gone
+    if (!online || OpenedOnline::has(filePath, fs_watch::contentVersion(fs_watch::probe(native)))) (void)openSharedRead(source, filePath);
     const QByteArray headerBytes = source.isOpen() ? source.read(maxReadBytes) : QByteArray();
     source.close();
 

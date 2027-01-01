@@ -101,12 +101,15 @@ ApplicationWindow {
         function onViewCommand(id) {
             if (id === "open-failed") {
                 if (canvas.zoomLock && viewer.imageWidth > 0 && canvas.fitMode === "") app.keptZoom = canvas.zoom
-                app.noteFailure(); app.fetchPath = "" // a download that was stopped or failed is over too
+                app.noteFailure()
             } else if (id === "fetch-begins") { app.failurePath = ""; app.fetchPath = viewer.filePath }
             else if (id === "fetch-ends") app.fetchPath = ""
             else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
         }
-        function onStateChanged() { if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = "" }
+        function onStateChanged() {
+            if (!viewer.loading) app.fetchPath = "" // a download that was stopped or failed is over too
+            if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = ""
+        }
     }
     // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
     // ("loading") keeps the message, so it does not blink.

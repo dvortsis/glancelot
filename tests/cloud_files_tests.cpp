@@ -546,6 +546,12 @@ private slots:
         QVERIFY(thumbnails.request(place.path(1), 64, thumbnails.epoch())); QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait); thumbnails.shutdown();
         image.fill(Qt::red); image.setText("Title", "Another boat"); QVERIFY(image.save(place.path(1)) && setOffline(place.path(1), true)); // a new version
         QCOMPARE(title(), QString()); QVERIFY(!stream());
+        // When the mark goes, the file is like any other, and when it comes back, the content has left.
+        viewer->open(place.path(1));
+        QTRY_COMPARE_WITH_TIMEOUT(title(), QString("Another boat"), kWait);
+        VERIFY_SHOWS(viewer, place, 1);
+        QVERIFY(setOffline(place.path(1), false)); QCOMPARE(title(), QString("Another boat"));
+        QVERIFY(setOffline(place.path(1), true)); QCOMPARE(title(), QString()); QVERIFY(!stream());
     }
 
     // ---- A folder goes to the Recycle Bin only when everything in it is on this computer
@@ -611,6 +617,7 @@ private slots:
         Viewer viewer(place); viewer->open(synced->path("open.png"));
         QTRY_VERIFY2_WITH_TIMEOUT(viewer->imageReady() && !viewer->loading(), qPrintable(viewer.now()), kWait);
         QCOMPARE(viewer->image().width(), 120); QVERIFY(!synced->fetched("open.png").isEmpty());
+        QCOMPARE(detail::OpenedOnline::version(synced->path("open.png")), QString()); // it has lost its mark, so it isn't remembered
     }
     void aSyncedDownloadCanBeStopped() {
         NEED_SYNC_ROOT;

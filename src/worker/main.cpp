@@ -286,11 +286,11 @@ int thumbnailServer() {
         const qint64 id = request.value("id").toInteger(-1);
         if (parse.error != QJsonParseError::NoError || id < 0) return 2;
         const QString path = request.value("path").toString();
+        openedVersion = request.value("opened").toString(); // of this file only
         const int edge = request.value("edge").toInt();
         if (path.isEmpty() || edge < kMinEdge || edge > kMaxEdge) { sendThumbnailError(id, "Invalid thumbnail request."); continue; }
         QString error;
         qint64 held = 0;
-        openedVersion = request.value("opened").toString();
         const QImage image = makeThumbnail(path, edge, request.value("alone").toBool(), held, error);
         if (held > 0) { send({{"id", double(id)}, {"phase", "large"}, {"held", double(held)}}); continue; }
         if (image.isNull()) { sendThumbnailError(id, error); continue; }
@@ -503,6 +503,14 @@ int animationServer(const QString& path) {
     }
     return 0;
 }
+// [--opened version] before a path, as above, or before --animation and one: a file that a person has opened and that has kept its mark.
+int readOpened(const QStringList& arguments) {
+    openedVersion = arguments.value(0);
+    const QStringList asked = arguments.mid(1);
+    if (asked.value(0) == "--animation") return asked.size() == 2 && QDir::isAbsolutePath(asked.at(1)) ? animationServer(asked.at(1)) : fail("Expected an absolute source path.");
+    const auto request = photoRequest(asked);
+    return request ? decodePhoto(*request) : fail("Expected one image path.");
+}
 }
 
 int main(int argc, char** argv) {
@@ -510,27 +518,22 @@ int main(int argc, char** argv) {
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
     QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
-    QStringList arguments = app.arguments();
-    if (arguments.value(1) == "--opened") {
-        if (arguments.size() < 4 || arguments.at(3) == "--opened") return fail("Expected one image path.");
-        openedVersion = arguments.at(2);
-        arguments.remove(1, 2);
-    }
-    if (arguments.size() == 2 && arguments.at(1) == "--thumbnail-server") return thumbnailServer();
-    if (arguments.size() >= 2 && arguments.at(1) == "--source-revision") {
-        if(arguments.size()!=3||!QDir::isAbsolutePath(arguments.at(2)))return fail("Expected an absolute source path.");
-        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(arguments.at(2))}});
+    if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
+    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
+        if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
+        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
         return 0;
     }
-    if (arguments.size() >= 2 && arguments.at(1) == "--animation") {
-        if (arguments.size() != 3 || !QDir::isAbsolutePath(arguments.at(2))) return fail("Expected an absolute source path.");
-        return animationServer(arguments.at(2));
+    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--animation") {
+        if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
+        return animationServer(app.arguments().at(2));
     }
-    if (arguments.size() >= 2 && arguments.at(1) == "--fetch") {
-        if (arguments.size() != 3 || !QDir::isAbsolutePath(arguments.at(2))) return fail("Expected an absolute source path.");
-        return fetchFile(arguments.at(2));
+    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--fetch") {
+        if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
+        return fetchFile(app.arguments().at(2));
     }
-    const auto request = photoRequest(arguments.mid(1));
+    if (app.arguments().value(1) == "--opened") return readOpened(app.arguments().mid(2));
+    const auto request = photoRequest(app.arguments().mid(1));
     if (!request) return fail("Expected one image path.");
     return decodePhoto(*request);
 }

@@ -1,9 +1,9 @@
 #include "../core/perf_context.hpp"
 #include "glancelot/thumbnail_service.hpp"
 #include "glancelot/io_scheduler.hpp"
+#include "opened_online.hpp"
 #include "io_job_lease.hpp"
 #include "decode_client.hpp"
-#include "opened_online.hpp"
 #include "../worker/decode_protocol.hpp"
 
 using namespace glancelot;

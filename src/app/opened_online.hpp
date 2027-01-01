@@ -1,7 +1,8 @@
 #pragma once
 // CLOUD-FILES: files that keep their mark "only online" after a download, as some sync programs and archives leave it. What a person
 // has opened counts as being here until Glancelot ends, as long as it is the same version of the file (fs_watch::contentVersion).
-// Files that lose the mark aren't in here, so one whose content leaves later is only online again. For every thread.
+// A file without the mark isn't in here, and one that loses it is taken out again (readMetadata), so that it is only online when its
+// content leaves later. For every thread.
 #include <QDir>
 #include <QHash>
 #include <QMutex>
@@ -20,6 +21,10 @@ public:
     static QString version(const QString& file) {
         const QMutexLocker lock(&guard);
         return files.isEmpty()?QString():files.value(key(file));
+    }
+    static void forget(const QString& file) {
+        const QMutexLocker lock(&guard);
+        if(!files.isEmpty())files.remove(key(file));
     }
     static bool has(const QString& file,const QString& now) { return !now.isEmpty()&&version(file)==now; }
 private:

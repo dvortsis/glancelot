@@ -113,13 +113,13 @@ HRESULT place(const fs::path& root, const fs::path& item) {
     const HRESULT result = CfCreatePlaceholders((root / item).parent_path().c_str(), &made, 1, CF_CREATE_FLAG_NONE, &done);
     return FAILED(result) ? result : made.Result;
 }
-enum class Owner { None, Own, Other }; // of the sync root that this path is in. Other: also if it can't be told
+enum class Owner { None, Own, Other, Unknown }; // of the sync root that this path is in. Unknown: Windows doesn't say
 Owner ownerOf(const fs::path& path, const std::wstring& own) {
     alignas(CF_SYNC_ROOT_STANDARD_INFO) static char buffer[sizeof(CF_SYNC_ROOT_STANDARD_INFO) + 4096];
     DWORD length = 0;
     const HRESULT result = CfGetSyncRootInfoByPath(path.c_str(), CF_SYNC_ROOT_INFO_STANDARD, buffer, sizeof(buffer), &length);
     if (result == HRESULT_FROM_WIN32(ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT) || result == HRESULT_FROM_WIN32(ERROR_NOT_A_CLOUD_FILE)) return Owner::None;
-    if (FAILED(result)) { failed("CfGetSyncRootInfoByPath", result); return Owner::Other; }
+    if (FAILED(result)) { failed("CfGetSyncRootInfoByPath", result); return Owner::Unknown; }
     const auto* info = reinterpret_cast<const CF_SYNC_ROOT_STANDARD_INFO*>(buffer);
     const std::size_t bytes = own.size() * sizeof(wchar_t);
     return info->SyncRootIdentityLength == bytes && std::memcmp(info->SyncRootIdentity, own.data(), bytes) == 0 ? Owner::Own : Owner::Other;
@@ -144,6 +144,7 @@ int clean(const fs::path& home, const std::wstring& own) {
         if (fs::exists(root, error)) {
             const auto owner = ownerOf(root, own);
             if (owner == Owner::Other) { say("left alone: not a sync root of this program"); continue; }
+            if (owner == Owner::Unknown && !RemoveDirectoryW(root.c_str())) { say("left alone: it can't be told whose it is"); continue; } // only an empty one goes
             if (owner == Owner::Own) {
                 const HRESULT result = CfUnregisterSyncRoot(root.c_str());
                 if (FAILED(result)) { failed("CfUnregisterSyncRoot", result); continue; } // the next run tries again
@@ -171,7 +172,9 @@ int wmain(int argc, wchar_t** argv) {
     const fs::path root = argv[1];
     content = argv[2];
     if (!isTestHome(root.parent_path().parent_path())) { say("not a folder of the test"); return 2; }
-    if (ownerOf(root, ownIdentity) != Owner::None) { say("the folder is in a sync root already"); return 2; }
+    CF_SYNC_ROOT_BASIC_INFO facts{};
+    DWORD length = 0;
+    if (SUCCEEDED(CfGetSyncRootInfoByPath(root.c_str(), CF_SYNC_ROOT_INFO_BASIC, &facts, sizeof(facts), &length))) { say("the folder is in a sync root already"); return 2; }
 
     CF_SYNC_REGISTRATION registration{};
     registration.StructSize = sizeof(registration);
