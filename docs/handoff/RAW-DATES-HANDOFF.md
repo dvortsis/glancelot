@@ -1,8 +1,8 @@
 # RAW-DATES: date taken for CR3, RAF, ORF and RW2
 
 - Branch `claude/raw-dates`, PR 149 (draft). Base: `f4e12ffd4269d366a3b109b52006ebd97c2b7313` (`origin/main`), not stacked.
-- Code and tests: `26985e872e6abeac4beb4ebbed368244ef74f2c9`. Later commits change only this document and the packet's queue row.
-- **Nothing has been compiled or run yet.** Two Linux runs wait in the line of the gate machine. Their output goes under "Test output" before the review.
+- Code and tests: `cb183392afe12999f78fcd86aa8c3866fa340de0`. Later commits change only this document.
+- **Nothing has been compiled or run yet.** Two Linux runs of that commit wait in the line of the gate machine. Their output goes under "Test output" before the review. Two older runs, of `26985e87`, are superseded: its test file has an ambiguous call and doesn't compile.
 
 ## What it does
 
@@ -53,7 +53,7 @@ The reader works on bytes in memory and has no cancellation of its own. Cancelli
 
 ### Fail-before evidence
 
-A patch outside the repository builds in 41 faults, one at a time, and has 43 checks that must fail. Faults 1 and 2 switch the reader off, which is `main` today. The run is queued.
+A patch outside the repository builds in 42 faults, one at a time, and has 44 checks that must fail. Faults 1 and 2 switch the reader off, which is `main` today. The run is queued.
 
 ### Test output
 
