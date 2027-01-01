@@ -27,9 +27,9 @@ Fix: leave `keysHost === ""` out of the condition. The tree is already excluded 
 
 ### 3. Photos marked in the filmstrip count as not selected once the strip has hidden itself (ui/CompareFlow.qml:83, ui/Filmstrip.qml:12)
 
-In the photo view: Ctrl+click two photos, move the pointer onto the photo, look for three seconds, press Alt+C. The strip has gone with the other bars after 2.4 s, because `keepOpen` doesn't know about marks, and a Ctrl+click gives no cell the focus. `chosen()` asks for `strip.visible`, so the answer is "Select 2 to 4 photos in the grid to compare them, or Ctrl+click them in the filmstrip", which is what the person just did. The marks are still there. A second press works, because the first one brought the bars back, which makes it look random.
+In the photo view, with the normal window frame and the strip not pinned: Ctrl+click two photos, move the pointer onto the photo, look for three seconds, press Alt+C. The strip has gone with the other bars after 2.4 s, because `keepOpen` doesn't know about marks, and a Ctrl+click gives no cell the focus. `chosen()` asks for `strip.visible`, so the answer is "Select 2 to 4 photos in the grid to compare them, or Ctrl+click them in the filmstrip", which is what the person just did. The marks are still there. A second press works, because the first one brought the bars back, which makes it look random.
 
-Fix: `|| marked.length > 0` in `keepOpen`. Then the marks stay in sight and the rule "never use a selection that nobody sees" still holds. `photosAreChosenInTheFilmstripToo` clicks and runs at once, so it can't see this; it needs a step in which the bars would hide.
+Fix: `|| (visible && marked.length > 0)` in `keepOpen` (with `visible`, because a strip that was switched off must not keep the other bars up). Then the marks stay in sight and the rule "never use a selection that nobody sees" still holds. `photosAreChosenInTheFilmstripToo` clicks and runs at once, so it can't see this; it needs a step in which the bars would hide.
 
 ### 4. A fixed sleep that waits for something to happen (tests/compare_panes_ui_tests.cpp:274)
 
@@ -45,8 +45,7 @@ Fix: `|| marked.length > 0` in `keepOpen`. Then the marks stay in sight and the 
 6. **Screen readers.** The selected pane has no state of its own; only focus tells it, and that is elsewhere while a button of the bar has it. `Accessible.selectable` and `Accessible.selected` on the pane would say it. `compareStatus` is static text, so "copied" and the like aren't announced, unlike the status message it replaces.
 7. **`zoom-50`, `zoom-200`, `zoom-400` and holding Z** act on the selected pane's canvas directly. If that pane shows no photo, the linked others don't follow, while `fit` and `zoom-in` do.
 8. **Enter on the photo that is open already** decodes it again (`openAlone`), and its zoom isn't restored, because the image isn't ready yet when `onEnded` looks. `viewer.isCurrentImage()` is there for this, as the grid uses it.
-9. **Command search opened from the folder tree** gives the keyboard back to the tree after `compare`, so Delete then means the folder (with its question). `begin()` should win.
-10. **Escape held down** closes the comparison and goes on to leave the grid. The cascade is older than this packet; here it is easier to hit.
+9. **Escape held down** closes the comparison and goes on to leave the grid. The cascade is older than this packet; here it is easier to hit.
 
 ## Read and found right
 
@@ -67,10 +66,10 @@ Further for PR 134:
 - All of this has to come in the same join: `shown` from `compare.activePath()` (empty marks nothing), `culling.follow()` on `CompareController::changed`, and the test that 1 to 5 and 0 mark the selected photo and leave the others alone.
 - `CullingBar` is inside `previewVisuals`, behind the comparison, and so is its "what the key did" label. Until the captions show the marks, a star key has no visible effect. So the marks in the captions belong to the join, not to a later packet.
 - `bar.hasPhoto` also depends on `host.previewState`. Check that it doesn't refuse because of the open photo's state.
-- `actual` moves from 1 to Ctrl+1; the comparison's buttons show the live shortcut. `scopeAllows` and `resolveKey` change in both branches without a conflict: keep the `compare` lines before C2A's. Text conflicts in Main are `hideHud` and `statusToast`; both conditions are needed. The count in `shortcuts_help_tests.cpp` becomes 65.
+- `actual` moves from 1 to Ctrl+1; the comparison's buttons show the live shortcut. `scopeAllows` and `resolveKey` change in both branches without a conflict: keep the `compare` lines before C2A's. Conflicts (`git merge-tree`) are in `CMakeLists.txt`, `viewer_controller.cpp`, `src/worker/main.cpp`, the translations, `ui/Main.qml` (`hideHud` and `statusToast`; both conditions are needed) and `shortcuts_help_tests.cpp` (the count becomes 65).
 
-**PR 147** (keyboard layouts): merges cleanly. Holding Z in a pane uses the same `beginHold`, so try it there once. **PR 144** (hidden files): merges cleanly. The switch in Settings lists the folder again during a comparison; that must neither end it nor change a pane. **PR 141** (`claude/view-05-07`): merges without conflicts in code; `exact-pixels` is in the lists, and the panes follow `nearest`.
+**PR 147** (keyboard layouts): merges cleanly. Holding Z in a pane uses the same `beginHold`, so try it there once. **PR 144** (hidden files): merges cleanly. The switch in Settings lists the folder again during a comparison; that must neither end it nor change a pane. **PR 141** (`claude/view-05-07`): conflicts only in the include lines of `CMakeLists.txt`; `exact-pixels` is in the lists, and the panes follow `nearest`.
 
 ## Unverified
 
-Compiling, all test results and the run time of the new test program; how it looks in light, dark and high contrast, right to left and with large text; smoothness of linked zoom; video memory that is really freed; what a screen reader says; the real effect of the keyboard focus described in point 1 of the second list.
+Compiling, all test results and the run time of the new test program; how it looks in light, dark and high contrast, right to left and with large text; smoothness of linked zoom; video memory that is really freed; what a screen reader says; that the keys stay with the info window after Alt+C (blocking point 2; the plain way, clicking that window during a comparison and pressing Delete, follows from the condition itself); where the keyboard goes in point 1 of the second list.
