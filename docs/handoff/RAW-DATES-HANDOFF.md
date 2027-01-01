@@ -67,6 +67,15 @@ Pending.
   - ORF: [libopenraw](https://libopenraw.freedesktop.org/formats/orf/)
   - RW2: [ExifTool's tag list](https://exiftool.org/TagNames/PanasonicRaw.html) and [a change in another viewer](https://github.com/storytold/lightcraft/pull/3518)
 - Whether real files have the date within the first 64 KiB. RAF and RW2 depend on where the camera puts its JPEG, and CR3 on `moov` being near the start. If it is further back, the order has no date and the panel may still show one.
+- Where the date is expected in a real file, to compare with the user's samples:
+
+  | Format | Expected place | Basis |
+  |---|---|---|
+  | CR3 | in the first few KiB: `moov` begins at byte 24, and `CMT2` at about byte 832 | the example in canon_cr3 |
+  | RAF | in the first few KiB of the camera's JPEG, which is expected right behind the header of some hundred bytes | the header's layout is described; the JPEG's place is an assumption |
+  | ORF | in the first few KiB: the main directory near the start, the Exif directory soon after | assumption |
+  | RW2 | in the first few KiB of the camera's JPEG, which is expected soon after the main directory; the file's own Exif directory lies before it | assumption |
+
 - The libraries in the project (Qt, libtiff) neither read nor describe these formats' dates.
 - Windows, and the fuzz target with its new seeds.
 
@@ -79,7 +88,11 @@ Pending.
 - **A JPEG that is longer than the file** counts up to the file's end, so a file that was cut short keeps its date, as a JPEG file does.
 - **A header-only reader**, so no target's list of sources changes.
 
+## Answered by the lead
+
+1. The order keeps its one read of up to 64 KiB. If the user's real files show the date further back, the lead decides again.
+2. The panel shows only the date. Camera, lens, exposure and position for these formats belong to META-01-FULL.
+
 ## Open questions for the lead
 
-1. If real files have the date further back than 64 KiB: may the order read a second small piece of the file? That changes the contract.
-2. Should the panel also show camera, lens, exposure and position for these formats? The same blocks hold them.
+None.
