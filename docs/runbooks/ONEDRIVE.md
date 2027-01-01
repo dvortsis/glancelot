@@ -17,7 +17,7 @@ Only copies of the test pictures are used. First do "Prepare once" in the [READM
 | 5 | Hold the **right arrow key** until `photo-08.jpg` or so, and let go. | The photo where you stopped appears. In Explorer, the ones that you passed still have the cloud. |
 | 6 | Turn on airplane mode. Step to a photo that still has the cloud and wait. | A message that names the cause and what helps. Write down its words, also if they don't fit the cause. |
 | 7 | Turn airplane mode off, wait until OneDrive is connected, and press **F5**. | The picture. |
-| 8 | Select a photo that still has the cloud and press **Delete**. | The photo stays, and the message says that it is only online and that opening it first helps. |
+| 8 | Select a photo that still has the cloud, press **Delete** and confirm. Then do the same with the folder `GlancelotTest` itself, in the folder tree. | Both stay. The messages say what is only online and what helps; for the folder, the message names one photo in it. |
 | 9 | Delete `photo-03.jpg`, which you opened in step 4. | It is in the Recycle Bin of this PC. |
 | 10 | In the grid, select a photo that still has the cloud and press **Ctrl+X**. Open `C:\GlancelotTest` and press **Ctrl+V**. | The photo is there and opens. It is gone from the OneDrive folder. |
 
