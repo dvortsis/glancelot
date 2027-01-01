@@ -7,9 +7,9 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | | |
 | --- | --- |
 | Branch | `lead/parallel-tests`, PR 140 (draft) |
-| Base | `d3abeefe` (`origin/main`), nothing merged in |
-| Code tip | `9b8b36bb`; after it only this document |
-| Review diff | `git diff d3abeefe..<tip>` |
+| Base | `d3abeefe`; `main` at `34293cb9` (batch 18) is merged in |
+| Code tip | `dec248de`, the merge of `main`; after it only this document |
+| Review diff | `git diff 34293cb9..<tip>`: everything of this packet, and nothing of `main` |
 
 ## What changed
 
@@ -90,8 +90,10 @@ From the recorded times of each test, with the real locks and order. "+25%" assu
 
 | Machine, batch | One at a time | Three at a time | +25% | Saves |
 | --- | --- | --- | --- | --- |
+| Windows, 18 | 3674 s | 1742 s | 1984 s | 28 to 32 min |
 | Windows, 17 | 3645 s | 1737 s | 1976 s | 28 to 32 min |
 | Windows, 16 | 3388 s | 1653 s | 1870 s | 25 to 29 min |
+| Linux, 18 | 2139 s | 1012 s | 1153 s | 16 to 19 min |
 | Linux, 17 | 2151 s | 1026 s | 1166 s | 16 to 19 min |
 | Linux, 16 | 1978 s | 957 s | 1085 s | 15 to 17 min |
 
@@ -101,21 +103,18 @@ From the recorded times of each test, with the real locks and order. "+25%" assu
 
 ## Batch 18
 
-Read at `2fe28c8e`. The branch merges with it without a conflict. None of the three new programs needs a lock:
+It is on `main` and merged in, without a conflict. The times are from its gates: [Linux](https://github.com/dvortsis/glancelot/actions/runs/53074906990), 114 tests in 2139 s, and [Windows](https://github.com/dvortsis/glancelot/actions/runs/53083930805), 117 tests in 3674 s, one at a time. None of its new or changed programs needs a lock:
 
-| Test | Why not | Time |
-| --- | --- | --- |
-| `animation_stream` | Starts no process and opens no window. Its pictures have at most 1920 × 1080 pixels, and the test sets the memory limits. Its one time check has only a lower bound | 62 s on Windows, 53 s on Linux, limit 240 s |
-| `animation_visibility_ui` | Offscreen, one small GIF, waits with room | 9 s, limit 120 s |
-| `open_in_file_manager_ui` | The file manager is a stand-in, and the one child process gets 10 and 20 s | 4 s, limit 120 s |
+| Test | Labels and cost | Windows | Linux | Limit | Why no lock |
+| --- | --- | --- | --- | --- | --- |
+| `animation_stream` (new) | `fast`, `COST 62` | 64 s | 52 s | 240 s | Starts no process and opens no window. Its pictures have at most 1920 × 1080 pixels, and the test sets the memory limits. Its one time check has only a lower bound |
+| `animation_visibility_ui` (new) | `ui process` | 9 s | 5 s | 120 s | Offscreen, one small GIF, waits with room |
+| `open_in_file_manager_ui` (new) | `process` | 4 s | 1 s | 120 s | The file manager is a stand-in, and the one child process gets 10 and 20 s |
+| `step_without_listing` (changed) | `native process`, cost 71 | 65 s | 69 s | 300 s | Only the direction of two steps changed |
+| `platform_integration` (changed) | `native process`, `ALONE` | 4 s | 1 s | 30 s | Runs alone. The new rows use a stand-in shell and folders of their own |
+| `platform_terminal_launch` (changed) | `fast` | 3 s | under 1 s | 30 s | Copies one program less |
 
-When `main` is merged in, `animation_stream` gets its seconds, so that it starts early. In `cmake/AnimationStreamTests.cmake`:
-
-```cmake
-  set_tests_properties(animation_stream PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240 COST 62)
-```
-
-Batch 18 also makes `platform_integration` longer, 3 to 4 s. It already runs alone.
+I compared all 117 tests with the recorded times: each one of 20 s or more has a cost or runs alone, and none takes more than a third of its limit. The one cost that is well off is `own_plugins`, 48 for 38 s. Only the order counts, so it stays.
 
 **D1B changes this.** There `animation_stream` starts decoder processes, and took 133 s beside two large tests in a targeted Linux run. That is 55% of its limit: with D1B the line should be at least `TIMEOUT 400 COST 133`. Its time on Windows is not known, so check it there. It still needs no lock.
 
@@ -129,13 +128,13 @@ Nothing of this has run. The lead decided on one build per machine and five suit
 - The first red run ends the job. Its failed tests then run once more, one at a time. If they pass, company was the cause, and the test needs a lock, `ALONE` or more room.
 - `ctest_report.py` empties the tests' settings and cache folders before each suite, so the later suites start as clean as the first. Only the system's file cache is warm.
 - Each run keeps its log, `LastTest.log`, JUnit file, QTest files and free memory every 5 seconds.
-- A script compares them with batch 17. It names a red run, a missing test, a skip that batch 17 didn't have (a lost drive letter shows only there), a test that is slower by half and by 5 s, one over a third of its limit, and less than 2 GB of free memory. It also checks that there are five runs, and that the job itself said green. For Linux, batch 17 kept no list of skips, so there the runs are compared with each other.
+- A script compares them with batch 18. It names a red run, a missing test, a skip that batch 18 didn't have (a lost drive letter shows only there), a test that is slower by half and by 5 s, one over a third of its limit, and less than 2 GB of free memory. It also checks that there are five runs, and that the job itself said green. For Linux, batch 18 kept no list of skips, so there the runs are compared with each other.
 
 | | Linux | Windows |
 | --- | --- | --- |
-| One build and the rest, as in batches 16 and 17 | 27 to 29 min | 38 to 39 min |
-| Five suites, calculated | 85 to 97 min | 145 to 165 min |
-| Together | about 2 h | 3 h to 3 h 25 min |
+| One build and the rest, as in batch 18 | 31 min | 40 min |
+| Five suites, calculated | 84 to 96 min | 145 to 165 min |
+| Together | about 2 h | 3 h 5 min to 3 h 25 min |
 
 Before that, the PR is marked ready, on a head without `[skip ci]`: the hosted `viewer` and `linux-viewer` jobs are the first to configure the CMake lines of the viewer's tests, and the only check of two at a time.
 
@@ -177,11 +176,11 @@ One existing test now passes `--jobs 1`: it checks `--stop-on-failure`, and its 
 - All times in company, memory use, and whether any test fails in company.
 - The CMake lines of the viewer's tests: only hosted `viewer` and `linux-viewer`, or a gate, configure them.
 - The patch for the measurement on the machines. Its script and the comparison were tried with small stand-ins.
-- The test step of the Dockerfile, with the fix of B-1, and `-TestJobs` of `scripts/build.ps1`: written, not run. The lead has a small check of B-1 for the Linux machine, which runs that step on a stand-in build folder.
+- The test step of the Dockerfile, with the fix of B-1, and `-TestJobs` of `scripts/build.ps1`: written, not run. On the Linux gate machine, a small image ran that step on a stand-in build folder, and it passed there.
 
 ## Grant check
 
-`git diff --name-only d3abeefe..<tip>`: `.github/workflows/build.yml`, `.github/workflows/windows-gate.yml`, `CMakeLists.txt`, `Dockerfile`, thirteen `cmake/*.cmake` files, `docs/CI-GATE-RUNNER.md`, `docs/TESTING.md`, `scripts/build.ps1`, `scripts/ci/ctest_report.py`, `scripts/ci/test_ctest_report.py`, `scripts/ci/gate_scope.py`, `scripts/ci/test_gate_scope.py` and this document. All are granted; the lead added `windows-gate.yml` and the `gate_scope.py` files later. In `CMakeLists.txt` and four of the `cmake` files, `TIMEOUT` changed too: the grant names only labels and locks, but point 3 of the task orders it.
+`git diff --name-only 34293cb9..<tip>`: `.github/workflows/build.yml`, `.github/workflows/windows-gate.yml`, `CMakeLists.txt`, `Dockerfile`, fourteen `cmake/*.cmake` files, `docs/CI-GATE-RUNNER.md`, `docs/TESTING.md`, `scripts/build.ps1`, `scripts/ci/ctest_report.py`, `scripts/ci/test_ctest_report.py`, `scripts/ci/gate_scope.py`, `scripts/ci/test_gate_scope.py` and this document. All are granted; the lead added `windows-gate.yml` and the `gate_scope.py` files later. In `CMakeLists.txt` and four of the `cmake` files, `TIMEOUT` changed too: the grant names only labels and locks, but point 3 of the task orders it.
 
 ## Decisions taken
 
@@ -192,7 +191,9 @@ One existing test now passes `--jobs 1`: it checks `--stop-on-failure`, and its 
 
 ## After the review
 
-The review of `91fb9c58` asked for changes. Done since then, `git diff 91fb9c58..<tip>`: B-1 (the Dockerfile's test step), note 1 (the number of skips), note 2 (`recovery` runs alone, the rest is on the watch list), note 3 (`format`) and note 4 (the hosted machines). Note 5 is in the lead's comparison script. Its document is `docs/verification/PARALLEL-TESTS-REVIEW.md` on `claude/review-parallel-tests`, and comes to `main` with the evidence PR.
+The review (`docs/verification/PARALLEL-TESTS-REVIEW.md` on `claude/review-parallel-tests`) asked for changes at `91fb9c58` and approved `abecb903`. A small check on the Linux gate machine showed B-1 and its fix in the image build.
+
+After `abecb903` there are the merge of `main`, `COST 62` for `animation_stream`, and this document. To see that without what `main` brought: `git diff 34293cb9..<tip>` beside `git diff d3abeefe..abecb903`, or `git show --remerge-diff` of the merge.
 
 ## Open questions for the lead
 
