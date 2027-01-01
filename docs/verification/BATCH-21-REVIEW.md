@@ -69,3 +69,20 @@ There is no compile log for this head. Linux built `dbcf6d63`, the commit before
 - The fuzz run with the new RAW seeds, and copies to FAT and exFAT drives.
 - The open fault runs of E1B.
 - Real keyboards and input methods, a real container limit, and RAW files from real cameras.
+
+## The fix for note 1, `268c1e422d8d1ddc85ea0cde13ce46080be145c4` (PR 173): right by reading, approval waits for a green Linux run
+
+Reviewed: `git diff 432590a8 268c1e42`, which is five lines in `src/core/navigation.cpp`, one test with two rows, and a note in the handoff of A7A. Nothing blocks. It wasn't built when this was written.
+
+- **The right case only.** `takeWith()` is called only when a listing broke off and the photo isn't in it. The mark is then set only for a hidden photo, in a folder that was listed without hidden items. With the switch on, or for an ordinary photo, nothing changes.
+- **It leaves after a step.** `take()` removes the marked photo with the step that leaves it, and corrects the position.
+- **It leaves after a change of the order too.** The new listing drops the old mark. If that listing misses the photo, `takeWith()` sets the mark again; if it reaches it, the listing sets it itself.
+- **The other users don't change.** An older mark is gone before the new one is set, because `take(order, -1)` clears it, so there is never more than one. `amend()` keeps the mark for the current photo and clears it when that photo is gone. `adopt()` and `openKnown()` work only with whole listings.
+- **Both rows can fail.** Without the fix, the photo stays after the step: "opened" gives 2/3 instead of 1/2, and "another order" gives 1/3 instead of 0/2.
+- **Linux only.** The test breaks the reading off as `step_without_listing` does, and Windows skips it. The fix itself has no code for one system only.
+
+Not verified: the run at `268c1e42`, and the run without the fix (`guest-off`), in which both rows should fail.
+
+## The handoff of E5-REQ, `4f9b0fdd`
+
+It closes the point of section 1, apart from the results that it marks as pending, as soon as the commit is on `main` or in the batch. It changes only documents. Its change in `docs/runbooks/keyboards.md` also settles R3-N1 of `E5-REQ-REVIEW.md`: the check now gives the plain **1** a command, so it can fail.
