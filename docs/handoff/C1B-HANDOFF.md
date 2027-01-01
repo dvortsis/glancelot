@@ -210,7 +210,7 @@ Each run has the code of `0035c86d` with the changes below and must fail in the 
 | m | an unconfirmed write is recorded as `Done` | `aChangeCountsAlsoWhenTheDriveReportsAnError` |
 | m | `releaseBackup` leaves the record | `releaseRemovesOnlyTheProvenOriginal` (the original; gone already), `aSavedChangeRemovesTheCopy` |
 | m | the identity of the replaced file isn't compared with the last one of the chain | `aFileThatIsNotOursEndsTheChain` (another file, and the next write is confirmed; another file, and the next write isn't) |
-| n | neither content nor identity is compared, so the chain goes on after any file | `anotherWindowsWritesAreNotOurs`, `aSidecarThatWasLostAndMadeAnewLeavesTheCopy` (in one run) |
+| n | neither content nor identity is compared, so the chain goes on after any file | `anotherWindowsWritesAreNotOurs`, `aSidecarThatWasLostAndMadeAnewLeavesTheCopy` (in one run), `twoSpellingsOfAFolderShareNothing` |
 
 The runs j to n are for the section "After an error of the drive". The identity is compared in two places; the changes m and n take it out of both. Without the end of a chain at a confirmed write nothing would fail alone: the next write always compares the file with the last one of the chain, and that isn't there any more. What follows is from the runs at `8beb0656`, before that section; the runs at `0035c86d` are queued. At `8beb0656` every row of the runs a, b, c, g, h and i failed on Linux, and no row failed that no change explains. Three expectations were wrong at first:
 
@@ -435,8 +435,10 @@ Lead decision of December 31, 2026. The base gives a text after a replace when t
 2. **One kept copy for each unbroken chain.** What the replace moved aside goes only if it is the last file of the service's own chain and the chain's copy is still there. `Record::removeHeld()` removes it before the outcome is recorded, with `Operation::removeBackup()` and its proof. In every other case it stays and is the copy of a new chain. A sidecar that was made after the error keeps its first version like that.
 3. **The copy goes after a confirmed write that goes on from the chain's last file.** Confirmed is a replace without a text. `OperationJournal::releaseBackup(operation, index, sha256)` removes it only while the sidecar has the new content, and only if the held file has the content that `sealPreimage` copied; the comparison and the removal are `removeIfContent()`, as in `removeBackup()`. A record without a `Done` item goes with its last copy, unless it has the sealed copy of another item. Any other stays in the history. A new file releases nothing.
 4. **A restart ends every chain.** Nothing is searched, and nothing is taken over from an earlier run or another window. An error that the drive reports counts for its folder until the program is started again, so after a real error nothing in that folder is confirmed in the same run, and the copies of that run stay until the person clears them. A copy goes by itself only when nobody could ask the drive for a moment and the next write of that sidecar is confirmed.
-5. **A photo that isn't marked again keeps its copy** (lead). Nothing asks the drive about it at the next start.
-6. **Speed.** All of it runs on the service's own thread. The drive gets no further question, and the outcomes of a write are recorded in one step as before.
+5. **The price is accepted** (lead, December 31, 2026): after an error that the drive really reports, one copy for each photo changed in that folder stays until the person clears it.
+6. **One odd case is accepted** (lead). This window writes S1 without a confirmation and keeps S0. Another window, or the same folder by another path, writes S2 and keeps S1. The person deletes the sidecar and puts S1 back. When this window writes again without a confirmation, S1 is exactly the last file of its chain, so it goes, although its name may have been saved by then. S0 stays, and S1 is still sealed in the journal until that record is pruned.
+7. **A photo that isn't marked again keeps its copy** (lead). Nothing asks the drive about it at the next start.
+8. **Speed.** All of it runs on the service's own thread. The drive gets no further question, and the outcomes of a write are recorded in one step as before.
 
 ## Known limit
 
@@ -464,6 +466,7 @@ Open:
 
 1. Decision 18 and the known limit need a change of the sidecar format, in CLOUD-FILES.
 2. The time with many records ("Time with many kept copies"). JOURNAL-SPEED (PR 148) is the packet for it; what follows is why. The smallest remedy, in `src/app/operation_journal.cpp`: `begin()` writes a small grant for the earlier content of a sidecar write into the record when there is room, so `reserve()` needs no measurement of its own, and a sidecar write doesn't measure again at its end, because the next `begin()` does. That leaves one of three measurements, by calculation about 170 ms instead of 357, and two of four once the history is full. To come near the 20 ms that the lead named, that one has to take size and time from a single listing and look at each record once. For the check at the start: one listing before the loop, passed on to `claim()`, as `list()` and `unnamedFiles()` do it.
+3. The window for kept files has to offer clearing these copies together, see step 9 of the contract. Today it has one entry for each file, and Move to Trash, Put back and the others act on one entry. Not built here.
 
 Answered on December 31, 2026: the decision above replaces the earlier plan to refuse a write in such a folder; no text from the replace counts as confirmed; `releaseBackup()` has its grant; a photo that isn't marked again keeps its copy.
 
