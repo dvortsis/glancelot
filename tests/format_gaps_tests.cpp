@@ -8,8 +8,8 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include "glancelot/animation_controller.hpp"
-#include "glancelot/metadata_parser.hpp"
-#include "image_formats.hpp"
+#include "metadata_payload.hpp"
+#include "../src/worker/picture_reader.hpp"
 
 using namespace glancelot;
 
@@ -41,6 +41,7 @@ struct Read {
     QImage image;
     QSize size;
     QImageIOHandler::Transformations turns;
+    detail::PictureFacts facts = {};
 };
 
 Read read(QByteArray bytes, QSize scaled = {}, bool turn = true) {
@@ -52,6 +53,7 @@ Read read(QByteArray bytes, QSize scaled = {}, bool turn = true) {
     Read result;
     result.size = reader.size();
     result.turns = detail::transformation(reader);
+    result.facts = detail::factsOf(reader);
     if (scaled.isValid()) reader.setScaledSize(scaled);
     result.image = detail::readImage(reader);
     return result;
@@ -334,9 +336,11 @@ void FormatGapsTests::infoSaysHowThePngIsTurned() {
     QFile file(m_folder.filePath("info.png"));
     for (int orientation = 1; orientation <= 8; ++orientation) {
         QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write(pngWith(m_picture, pngChunk("eXIf", exif({{0x112, 3, 1, quint32(orientation)}})), true));
+        const QByteArray png = pngWith(m_picture, pngChunk("eXIf", exif({{0x112, 3, 1, quint32(orientation)}})), true);
+        file.write(png);
         file.close();
-        const auto record = MetadataParser::parse(file.fileName(), 1, 64);
+        const auto record = detail::readMetadata(file.fileName(), read(png).facts, 1, 64);
+        QCOMPARE(record.fileFormat, QStringLiteral("PNG"));
         QCOMPARE(record.orientationCode, orientation);
         QCOMPARE(QSize(record.storedWidth, record.storedHeight), QSize(12, 8));
         QCOMPARE(QSize(record.displayWidth, record.displayHeight), orientation > 4 ? QSize(8, 12) : QSize(12, 8));

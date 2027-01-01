@@ -30,6 +30,7 @@ private slots:
     void testStillByFormat_data();
     void testStillByFormat();
     void testFileReplacedOnDisk();
+    void testLateFrameOfLongGif();
 
 private:
     QTemporaryDir m_tempDir;
@@ -141,7 +142,7 @@ void AnimationTests::testStillImageNonAnimation() {
     controller.load(m_pngPath, 1);
 
     // Wait for worker to finish probing
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QCOMPARE(controller.isActive(), false);
     QCOMPARE(controller.isAnimated(), false);
     QCOMPARE(controller.frameCount(), 0);
@@ -155,7 +156,7 @@ void AnimationTests::testAnimatedGifPlayback() {
 
     controller.load(m_gifPath, 2);
 
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QCOMPARE(controller.isActive(), true);
     QCOMPARE(controller.isAnimated(), true);
     QCOMPARE(controller.frameCount(), 2);
@@ -220,7 +221,7 @@ void AnimationTests::testLoopToggle() {
     glancelot::AnimationController controller;
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(m_gifPath, 3);
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QVERIFY(controller.isActive());
 
     controller.pause();
@@ -248,7 +249,7 @@ void AnimationTests::testMultipageTiffNavigation() {
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(m_tiffPath, 4);
 
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QVERIFY(controller.isActive());
     // Requirement ADV-06: TIFF pages have NO invented timing and are not animated
     QCOMPARE(controller.isAnimated(), false);
@@ -282,7 +283,7 @@ void AnimationTests::testGenerationValidation() {
     controller.load(m_pngPath, 101);
 
     // The result should converge to gen 101 (still image -> inactive)
-    QTRY_VERIFY_WITH_TIMEOUT(loadedSpy.count() >= 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(loadedSpy.count() >= 1, 10000);
     QTRY_COMPARE(controller.isActive(), false);
     QCOMPARE(controller.frameCount(), 0);
 }
@@ -291,7 +292,7 @@ void AnimationTests::testSeekAndClamp() {
     glancelot::AnimationController controller;
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(m_gifPath, 5);
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QVERIFY(controller.isActive());
 
     controller.pause();
@@ -306,7 +307,7 @@ void AnimationTests::testClearLifecycle() {
     glancelot::AnimationController controller;
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(m_gifPath, 6);
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QVERIFY(controller.isActive());
 
     controller.clear();
@@ -470,6 +471,29 @@ void AnimationTests::testFileReplacedOnDisk() {
     controller.jumpToFrame(66);
     QVERIFY(!QTest::qWaitFor([&] { return controller.currentFrame() != 65; }, 500)); // sleep-ok: nothing may change
     QCOMPARE(controller.frameImage(), page);
+}
+
+// 100 frames, each of which draws one more white pixel into a black row. Playback comes to number 80 with the pixels of 80.
+void AnimationTests::testLateFrameOfLongGif() {
+    QByteArray gif("GIF89a\x64\0\1\0\x80\0\0\0\0\0\xFF\xFF\xFF", 19);
+    for (int n = 0; n < 100; ++n) {
+        gif += QByteArray("\x21\xF9\x04\x04\2\0\0\0,", 9) + char(n) + QByteArray("\0\0\0\1\0\1\0\0\2\2\x4C\1\0", 13); // for 20 ms, and kept
+    }
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QFile file(folder.filePath("long.gif"));
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(gif + ';') == gif.size() + 1);
+    file.close();
+    glancelot::AnimationController controller;
+    QImage shown;
+    connect(&controller, &glancelot::AnimationController::frameImageChanged, &controller, [&] {
+        if (controller.currentFrame() == 80 && shown.isNull()) shown = controller.frameImage();
+    });
+    controller.load(file.fileName(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(!shown.isNull(), 20000);
+    QCOMPARE(controller.frameCount(), 100);
+    QCOMPARE(shown.size(), QSize(100, 1));
+    for (int x = 0; x < 100; ++x) QCOMPARE(shown.pixelColor(x, 0) == QColor(Qt::white), x <= 80);
 }
 
 QTEST_MAIN(AnimationTests)

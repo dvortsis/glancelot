@@ -14,6 +14,7 @@ Written for: the lead, the tester and reviewers.
 - a dependency, a linked library, an install rule, a QML import that is new to the app, or a `Qt.platform` check;
 - a new file outside the folders that the image copies or the build never reads;
 - a document that the image copies, when it is deleted;
+  - Amended December 31, 2026: also any change to `LICENSE` or `THIRD_PARTY_NOTICES.md`, because the program is built from them;
 - the script itself.
 
 It also asks for Docker when there is nothing to compare or it fails. One known limit: a test that starts to read a file outside the copied folders isn't noticed. The lead may always run Docker (`-f docker=always`).

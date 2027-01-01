@@ -109,8 +109,8 @@ bool reveal(const QString& path) {
 bool reveal(const QString& path) {
     const QFileInfo item(path);
     if (!item.exists()) return false;
-    QString folder = item.isDir() ? path : item.absolutePath();
-    while (folder.startsWith(QLatin1String("//"))) folder.remove(0, 1); // a URL would take the first name for a computer
+    // The path is absolute and clean. With "//" at the start, a URL would take the first name for a computer.
+    const QString folder = item.isDir() ? path : item.absolutePath();
     const QString opener = detail::findInstalledProgram(QStringLiteral("xdg-open"));
     return !opener.isEmpty() && QProcess::startDetached(opener, {QUrl::fromLocalFile(folder).toString(QUrl::FullyEncoded)});
 }

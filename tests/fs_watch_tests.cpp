@@ -196,6 +196,26 @@ private slots:
         QTest::qWait(750);QCOMPARE(viewer.filePath(),fixture.path("c.png"));
         QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));QVERIFY(!viewer.isLastDecodeCacheHit());
     }
+    // A large picture is only made into a thumbnail if the PC has the memory for it. The others are made, and it can be asked for again.
+    void largeThumbnailNeedsFreeMemory() {
+        QTemporaryDir media;QVERIFY(media.isValid());const auto path=media.filePath("large.png"),other=media.filePath("a.png");QVERIFY(png(other,Qt::red));
+        QImage picture(6000,6000,QImage::Format_Mono);picture.fill(0);QVERIFY(picture.save(path)); // 137 MiB once it is read
+        auto& scheduler=glancelot::IoScheduler::instance();scheduler.reset();
+        using glancelot::detail::DecodeClient;
+        const auto cleanup=qScopeGuard([&]{scheduler.reset();DecodeClient::testMemory.reset();});
+        const quint64 mib=1024*1024;
+        DecodeClient::testMemory=DecodeClient::MemoryFigures{16384*mib,256*mib,8192*mib};
+        ThumbnailService service(decoder());QSignalSpy ready(&service,&ThumbnailService::ready),failed(&service,&ThumbnailService::failed);
+        const auto first=service.request(path,64,service.epoch()),second=service.request(other,64,service.epoch());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count()+failed.count()==2,20000);
+        QCOMPARE(failed.count(),1);QCOMPARE(failed.first().first().toULongLong(),first);
+        QCOMPARE(ready.first().first().toULongLong(),second);
+        QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(),0,20000);
+        DecodeClient::testMemory=DecodeClient::MemoryFigures{16384*mib,8192*mib,8192*mib};
+        service.request(path,64,service.epoch());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count()+failed.count()==3,20000);
+        QCOMPARE(failed.count(),1);service.shutdown();
+    }
     void thumbnailMemoryReleaseWakesPendingWork() {
         QTemporaryDir media;QVERIFY(media.isValid());const auto path=media.filePath("a.png");QVERIFY(png(path,Qt::red));
         auto& scheduler=glancelot::IoScheduler::instance();scheduler.reset();

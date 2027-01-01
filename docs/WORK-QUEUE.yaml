@@ -20,7 +20,6 @@ slot_holds:
   ICO-FOLLOWUP: "File conflict with a running slice: D1B (PR 130) is changing src/app/icon_picture.hpp. Starts when that has merged."
   BUTTON-SPACE: "File conflict with a running slice: C2A (PR 134) is changing what Space does at a photo, in ui/Main.qml. Starts when that has merged."
   GRID-HEADER-STATES: "File conflict with a running slice: C2A (PR 134) is changing ui/PhotoGrid.qml. Starts when that has merged."
-  MERGE-RULES-REST: "CI queue: it changes the scripts that the gate and the merge check use, and the gate machines' queue is full. Starts when the queue has room."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -1924,7 +1923,7 @@ tasks:
     wave: 4
     outcome: "The lines of the B2-slim decision marked B: the protocol in FileOperationService, CopyMoveService and MutationService; ordinary copies written to a partial and renamed into place; the sweep change; the trash token and recorded capabilities; the notice when the journal cannot record; one restart report with Show in folder, Put back and Move to Trash. No undo, retry, Overwrite, asset-scope rename or history list."
     acceptance: "Tests 14 to 28 of the B2-slim decision in tests/operation_journal_service_tests.cpp and tests/operation_journal_ui_tests.cpp, including the error 1177 check (test 17) recorded in the handoff, the exact notice sentence and its once-per-session rule (test 23), and a string search that finds no promise of undo or history in the UI. Fresh review and a full gate; docs/handoff/B2-SLIM-B-HANDOFF.md"
-    granted_files: ["include/glancelot/file_operations.hpp (the frozen diff)", "src/app/copy_safety.hpp (the frozen diff for the backup name)", "src/app/copy_move_service.cpp (after B1-FOLLOWUP merges)", src/app/mutation_service.cpp, src/app/file_operation_service.cpp, ui/RestartReport.qml, src/app/restart_report.*, "ui/Main.qml (one Loader)", "src/app/viewer_controller.{cpp,hpp} (one member and one construction line)", tests/operation_journal_service_tests.cpp, tests/operation_journal_ui_tests.cpp, "cmake/ViewerSources.cmake (B2-SLIM block)"]
+    granted_files: ["include/glancelot/file_operations.hpp (the frozen diff)", "src/app/copy_safety.hpp (the frozen diff for the backup name)", "src/app/copy_move_service.cpp (after B1-FOLLOWUP merges)", src/app/mutation_service.cpp, src/app/file_operation_service.cpp, ui/RestartReport.qml, src/app/restart_report.*, "ui/Main.qml (one Loader)", "src/app/viewer_controller.{cpp,hpp} (one member and one construction line)", tests/operation_journal_service_tests.cpp, tests/operation_journal_ui_tests.cpp, "cmake/ViewerSources.cmake (B2-SLIM block)", ui/DeleteFlow.qml, ui/RenameFlow.qml, ui/TransferFlow.qml, "ui/Main.qml (the lines that B2-SLIM-B3-FLOWS-HANDOFF.md names)", src/app/mutation_journal.hpp, translations/glancelot_en_XA.ts, cmake/OperationJournalTests.cmake, tests/b1_followup_ui_tests.cpp, tests/asset_group_ui_tests.cpp]
     state_note: "Part 1 landed with batch 14 and part 2 (PR 106) with batches 16 and 17 (PR 135, docs/verification/INTEGRATE-16/README.md); part 3 is PRs 125, 128 and 129, after COPY-DURABLE (PR 126). From the reviews of December 22: prune reconciled operations that hold no file and have nothing unknown; report an item on a drive that never returns once per operation; find the leftover backup beside a finished operation; list() must not drop old Corrupt operations; a read-only source moved across drives. User, December 22: Overwrite and pair rename are 1.1 (docs/decisions/2026-12-22-overwrite-and-pair-rename-1.1.md). Lead, December 22: the report offers Save a copy for a held original whose result is unknown, and Discard behind a confirmation; after a crash between seal and partial, an unchanged file index reads as Unknown; an unreachable drive is reported once, and again only when its state changes. To settle before a service uses the journal (B2-SLIM-A-REVIEW-R3.md): Discard needs an engine and header change, because six kinds of kept records can't be pruned or dismissed and a full journal refuses sidecar writes for good; record OriginalDisplaced before removing the partial; measuring blocks list() and other windows; the contract and the report cover cut records; an Unknown failed replace followed by another program's file at the name must not let pruning remove the last copy; a test for a held original that was edited before it is put back."
     branch: "claude/b2-slim-b3"
     pr: 125
@@ -2337,7 +2336,7 @@ tasks:
     owner: "track"
     depends: ["B2-SLIM-A"]
     requirements: ["SYS-06", "META-07"]
-    outcome: "Copies are flushed in groups before they are reported as done; lands before the restart report is switched on."
+    outcome: "Each copy is flushed to the drive before it is reported as done; lands before the restart report is switched on."
     acceptance: "A test that the flush precedes the report, and measured times for many small and few large files. Fresh review and a full gate."
     branch: "claude/copy-durable"
     pr: 126
@@ -2922,13 +2921,15 @@ tasks:
     state_note: "After PARALLEL-TESTS, so that the gain of each is measured by itself."
   - id: MERGE-RULES-REST
     title: "The merge scripts know the files that newer packets build in"
-    state: "ready"
+    state: "review"
+    branch: "lead/merge-rules"
+    pr: 146
     wave: 5
     owner: "lead"
     depends: ["ABOUT-PAGE"]
     requirements: []
-    outcome: "An edit of THIRD_PARTY_NOTICES.md counts as code in scripts/ci/pr_guard.py, scripts/lead-merge.ps1 and scripts/ci/gate_scope.py, because the About page is built from it. The two folders of shared skills are left out of the Docker build's input."
-    acceptance: "The self-tests of the scripts cover both and fail on the present scripts. Fresh review."
+    outcome: "An edit of THIRD_PARTY_NOTICES.md counts as code in scripts/ci/pr_guard.py, scripts/lead-merge.ps1 and scripts/ci/gate_scope.py, because the About page is built from it. The two folders of shared skills are left out of the Docker build's input. scripts/ci/packet_commits.py shows before a batch whether a packet's branch brings commits of other packets."
+    acceptance: "The self-tests of the scripts cover all three and fail on the present scripts. Fresh review."
     granted_files: ["scripts/ci/*", "scripts/lead-merge.ps1", ".dockerignore"]
     state_note: "From docs/verification/ABOUT-PAGE-REVIEW.md, note 5, and the review of PR 133."
   - id: QML-MODULE-CHECK

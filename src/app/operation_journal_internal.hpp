@@ -20,11 +20,15 @@ namespace glancelot::journal::detail {
 enum class Point {
     Append,          // before a write to an operation file; true writes half the bytes and fails, as a full disk does
     Sync,            // before a file is synced to the device; true makes the sync fail
+    SyncFolder,      // before the names in a folder are synced; true makes the drive report an error
     IntentsDurable,  // recordIntents is about to return Ok
     PreimageCopied,  // the preimage file is complete and synced, its record is not written yet
     PreimageDurable, // sealPreimage is about to return Ok
+    List,            // before the copies in the journal's folder are listed; true makes the listing fail
+    CopySize,        // before the size of a listed copy is read; true makes that fail
     Look,            // before a path is examined; true means its folder can't be read (an unplugged drive)
     MoveBack,        // before a held original is moved back; true makes the move fail
+    AddName,         // before a file gets a second name; true makes the drive have no second names
     MoveBackLinked,  // POSIX: the original name exists again, the held name is not unlinked yet
     OutcomeDurable,  // reconcile has recorded outcomes and has not removed the preimages it no longer needs
     MakeRoom,        // the whole journal is about to be measured
@@ -43,9 +47,12 @@ inline constexpr qint64 kMaxLineBytes = 4 << 20;   // eight 32767-character path
 QByteArray sealLine(const QJsonObject& record);                     // compact JSON, crc and '\n'
 bool openLine(QByteArrayView line, QJsonObject* record);            // false when the crc or the JSON is wrong
 QByteArray headerLine(quint64 id, const OperationHeader& header, qint64 now);
-// `folderVolume` is the volume of the folder the item changes, 0 when unknown. It is extra to the contract's fields: a target that
-// doesn't exist yet has no identity to recognise its volume by, and another card may be at the same path later.
-QByteArray intentLine(const ItemIntent& intent, quint64 folderVolume = 0);
+// Where the folder is that the item changes. It is extra to the contract's fields: a target that doesn't exist yet has no identity to
+// recognise its volume by, and another card may be at the same path later. Except on Windows, a volume can have another number after it
+// was mounted again, so the folder where it was mounted is recorded too, and that of the source.
+struct Where { quint64 volume{}; QString mount, sourceMount; };     // 0 and empty when unknown
+QByteArray intentLine(const ItemIntent& intent, const Where& where = {});
+QString mountPoint(const QString& folder);                          // of a folder that is there; empty on Windows
 // `result` is the checksum of the new content. `sha256` is empty for a new sidecar, which has no earlier content.
 QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes, const QByteArray& result);
 // `held` is the BackupState of an original still at backupPath or replacedPath. It is extra to the contract's fields, so that
@@ -57,7 +64,12 @@ QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now, co
 QByteArray reserveLine(qint64 bytes, qint64 now);   // what a running operation may use for preimages; others count it as used
 QJsonObject headerJson(const OperationHeader& header);
 bool readHeader(const QJsonObject& record, OperationHeader* header);
-bool readIntent(const QJsonObject& record, ItemIntent* intent, quint64* folderVolume = nullptr);
+bool readIntent(const QJsonObject& record, ItemIntent* intent, Where* where = nullptr);
+inline bool inPlace(Kind kind) { return kind == Kind::SidecarWrite || kind == Kind::LosslessTransform; }
+// Why these paths can't be recorded, or null. It is what reconcile relies on after a crash. The same rules hold when a record is read:
+// one that breaks them is damaged, whatever its checksums say. `record` is the operation's file. Doesn't look at the disk.
+const char* intentProblem(const ItemIntent& intent, const OperationHeader& header, const QString& record);
+bool inside(const QString& folder, const QString& path);    // whether `path` is somewhere below `folder`, by name. Both are clean
 bool readOutcome(const QJsonObject& record, ItemOutcome* outcome, std::optional<BackupState>* held);
 
 struct ItemState {                  // one item without its strings; the records are read again at these offsets
@@ -96,7 +108,10 @@ bool readRecordAt(QFile& file, qint64 offset, QJsonObject* record);
 
 // ---- files -----------------------------------------------------------------------------------------------------------
 bool syncFile(QFile& file);
-void syncFolder(const QString& folder);     // POSIX: makes a new name durable. Windows: nothing to do
+enum class Synced { Yes, CannotTell, No };   // CannotTell: there is no such command here. No error was reported
+// POSIX: makes a new name durable. Windows: nothing to do. `reported` is set when the drive reported an error, and not when the folder
+// couldn't be opened.
+Synced syncFolder(const QString& folder, bool* reported = nullptr);
 // The append-only operation file. A failed write is cut off again, so it can't become damage in the middle of the file; when
 // that isn't certain, or a sync failed, the log takes nothing more and the operation ends as interrupted.
 class Log {
@@ -129,11 +144,15 @@ public:
     std::unique_ptr<FileLock> own(quint64 id, Status* status) const;     // the operation's lock, when no window runs it
     struct Preimage { qint64 index{}, bytes{}; };       // index -1 for a name that can't be read
     using Preimages = QHash<quint64, std::vector<Preimage>>;
-    Preimages preimages(std::optional<quint64> only = {}) const;        // on the disk, by operation
+    // On the disk, by operation. `whole` is false when the folder couldn't be listed to its end: then there may be more.
+    Preimages preimages(std::optional<quint64> only = {}, bool* whole = nullptr) const;
+    // Whether the item with this copy has no clear result, or can't be read: such a copy may be the last one.
+    static bool openItem(const Scan& scan, qint64 index);
     // A preimage no intent names: the end of the record is lost. Needs a free operation lock.
     static bool cutShort(const Scan& scan, const std::vector<Preimage>& kept);
     struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}, reserve{};
-                   std::shared_ptr<const Scan> scan; };     // only while it needs attention or runs
+                   std::shared_ptr<const Scan> scan;        // only while it needs attention or runs
+                   bool sure{}; };                          // as in lastScan
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
     // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit, then calls `commit` under
     // journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
@@ -150,7 +169,10 @@ public:
     QHash<quint64, Entry> index;
     bool indexLoaded{};
     int indexStale{};
-    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; } lastScan;   // so that paging doesn't read the file for every page
+    std::shared_ptr<const Scan> scanned(quint64 id);    // the last scan while the record is the same. For reading only
+    // So that paging doesn't read the file for every page. `sure`: a later change would have another time, because the last one was over
+    // when this was read.
+    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; bool sure{}; } lastScan;
 private:
     void loadIndex();                                   // needs the mutex
 };
@@ -165,18 +187,24 @@ struct Claim {
 std::unique_ptr<Claim> claim(const Core& core, quint64 id);
 // Files that only this record points to, of the items it can't show to be finished: at a held name, or a partial copy whose source
 // isn't proven untouched. Reads on past damage. Looks at the user's drives.
-struct HeldName { quint32 index{}; QString original, path; bool partial{}; };
+// own: the path is the item's own, not a hidden one. otherDrive: BackupFinding::otherDrive.
+struct HeldName { quint32 index{}; QString original, path; bool partial{}, own{}, otherDrive{}; };
 struct HeldNames {
+    bool foreign{};                     // a line breaks the path rules, so no file of this record is touched
     std::vector<HeldName> found;
-    std::optional<HeldName> away;       // the first one whose folder can't be read now
+    std::optional<HeldName> away;       // the first one whose folder can't be read now, or else an item's own name there
     QStringList harmless;               // partials that are there and hold nothing of value
     bool lost{};                        // part of the record can't be read, so it may have named more
-    bool unreadable{};                  // the record can't be opened or read now, so nothing above means anything
+    bool unreadable{};                  // the record or the journal's folder can't be read now, so nothing above means anything
+    bool renumbered{};                  // a volume has another number than was recorded, so a check can't settle its items
+    quint32 copies{}, openCopies{};     // the preimages on the disk, and those of items without a clear result
 };
-HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {});
+HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {}, const Core::Preimages* listed = nullptr);
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away);
+const Core::Preimages* listed(const OperationJournal::Listing* listing);    // null without a whole one
 // Files under a name that only Glancelot gives, in the folders the record can still name, that no other record mentions.
-std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel = {});
+// `away`: a folder that couldn't be searched because its drive isn't there, has another number, or can't be read now.
+std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::optional<HeldName>* away, std::stop_token cancel = {});
 // Of these files, the ones that no record in this journal folder mentions. None at all when any record can't be read whole, because
 // it might mention one of them. Reads every record, so it is for the rare case that there is something to ask about.
 QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files, const std::stop_token& stop = {});
