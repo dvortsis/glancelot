@@ -35,6 +35,7 @@ enum class Point {
     AskOwners,       // all records were read, and now each one that runs is asked whether its window is still there
     Scan,            // a record is about to be read from start to end
     Compare,         // part of a held file was read, to compare it before it is removed
+    ReadPart,        // trashBackup is about to open a record to read a few of its lines, not all of it as for Scan
 };
 using Hook = std::function<bool(Point point, const QString& path)>;
 void setHookForTesting(Hook hook);
@@ -220,11 +221,14 @@ public:
     static KnownRecord* here();                                 // the one of this thread, or null
     bool isStill(const Core& core, quint64 id) const;           // for a change, ask while the operation's lock is held
     bool copyIsStill(quint32 index) const;                      // the kept copy of this item is as it was listed, or there is none as before
-    // Both with the operation's lock held, and both keep nothing when the record isn't exactly what is expected.
+    // Both with the operation's lock held, and both keep nothing when the record isn't exactly what is expected. The entry that was added
+    // isn't read back at once. Whoever needs the record next asks isStill() first, which compares the end of the file with this entry.
     void wasRead(const Core& core, quint64 id, const Claim& claim);
     void wasAdded(const Core& core, quint64 id, const Claim& claim, const QByteArray& entry);     // once the log is closed
-    void forget() { scan_.reset(); }
-    const std::shared_ptr<const Scan>& scan() const { return scan_; }
+    void forget() { scan_.reset(); added_ = false; }
+    // Of a record that isStill(), with what was added. Null when the file doesn't end right after that.
+    std::shared_ptr<const Scan> scan() const;                   // keeps nothing, so that it can be asked without the lock, for a look
+    bool read();                                                // the same with the lock held, for a change, and keeps it
     const std::vector<Core::Preimage>& kept() const { return kept_; }
     const MutationTarget& at() const { return at_; }
 private:
@@ -232,7 +236,8 @@ private:
     quint64 id_{};
     MutationTarget at_;
     QByteArray last_;                                           // the last line, with its end
-    std::shared_ptr<const Scan> scan_;
+    std::shared_ptr<const Scan> scan_;                          // null: nothing is known
+    bool added_{};                                              // scan_ is the one from before the last line, which was added here
     std::vector<Core::Preimage> kept_;
 };
 // The same file with the same size and time. False when its drive has no file numbers.
