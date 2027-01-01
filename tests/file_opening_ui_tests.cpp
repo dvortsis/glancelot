@@ -22,6 +22,7 @@ using glancelot::FileAssociations;
 using glancelot::FileOpening;
 using glancelot::InstanceRouter;
 using glancelot::OpenRequests;
+using glancelot::RecoveryUx;
 
 namespace {
 constexpr int kWait = 20000;
@@ -289,7 +290,7 @@ private slots:
     // Nor does the last folder, when the start goes back to it only after the request.
     void theLastFolderIsNotThePersons() {
         const Media last(2), there(2);
-        QVERIFY(updateSettings([&](QJsonObject& root) { root["windows"] = QJsonObject{{"9", QJsonObject{{"folder", last.dir.path()}, {"image", last.path(1)}}}}; }).ok());
+        QVERIFY(glancelot::updateSettings([&](QJsonObject& root) { root["windows"] = QJsonObject{{"9", QJsonObject{{"folder", last.dir.path()}, {"image", last.path(1)}}}}; }).ok());
         Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
         InstanceRouter router(options());
         OpenRequests requests(h.viewer);
