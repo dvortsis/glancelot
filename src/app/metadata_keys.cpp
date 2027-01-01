@@ -603,6 +603,7 @@ void readFolder(const std::shared_ptr<FolderPass>& pass) {
         const FileMeta wanted = found->second.wanted;
         const QString path = pass->folder + (pass->folder.endsWith('/') ? "" : "/") + fs_watch::display(fs::path(name)), key = fs_watch::key(path);
         lock.unlock();
+        const std::uint64_t since = cache.stamp();
         auto keys = cache.find(key, wanted.size, wanted.modified);
         bool taken = true, read = false, remote = false;
         if (keys) turn.end(); // no slot is held for what is known. Never under the pass's lock: a turn's wait takes both.
@@ -611,7 +612,7 @@ void readFolder(const std::shared_ptr<FolderPass>& pass) {
             if (taken) keys = cache.find(key, wanted.size, wanted.modified); // another reader may have been here meanwhile
             if (taken && !keys && (remote = remoteNow(path))) {
                 keys = cache.find(key, wanted.size, wanted.modified, true);
-                if (keys) { cache.store(key, wanted.size, wanted.modified, *keys); remote = false; } else keys = MetaKeys{};
+                if (keys) { cache.store(key, wanted.size, wanted.modified, *keys, since); remote = false; } else keys = MetaKeys{};
             }
             else if (taken && !keys) {
                 keys = readMetaKeys(path, {});
@@ -675,6 +676,8 @@ struct MetadataKeyCache::Private {
     mutable QMutex mutex;
     std::uint64_t clock{};
     QHash<QString, std::uint64_t> forgotten; // folders, and up to when
+    QHash<QString, std::uint64_t> invalidated; // photos, and when. Only for what is being read at that moment, so it needs no history
+    std::uint64_t oldest{};                  // what was read before this counts as invalidated, for whatever photo
     using Entries = QCache<QString, Entry>;
     std::shared_ptr<Entries> entries = std::make_shared<Entries>(qsizetype(kMaxEntries));
 };
@@ -691,6 +694,13 @@ void MetadataKeyCache::store(const QString& pathKey, std::uintmax_t size, std::i
     const QMutexLocker lock(&d->mutex);
     d->entries->insert(pathKey, new Private::Entry{size, modified, keys, ++d->clock});
 }
+std::uint64_t MetadataKeyCache::stamp() const { const QMutexLocker lock(&d->mutex); return d->clock; }
+bool MetadataKeyCache::store(const QString& pathKey, std::uintmax_t size, std::int64_t modified, const MetaKeys& keys, std::uint64_t readSince) {
+    const QMutexLocker lock(&d->mutex);
+    if (readSince < d->oldest || readSince < d->invalidated.value(pathKey)) return false;
+    d->entries->insert(pathKey, new Private::Entry{size, modified, keys, ++d->clock});
+    return true;
+}
 void MetadataKeyCache::forgetFolder(const QString& folderKey) {
     const QMutexLocker lock(&d->mutex);
     if (d->forgotten.size() >= 64) { // rare, and only costs reading again
@@ -699,8 +709,19 @@ void MetadataKeyCache::forgetFolder(const QString& folderKey) {
     }
     d->forgotten.insert(folderKey.endsWith('/') ? folderKey.chopped(1) : folderKey, d->clock);
 }
-void MetadataKeyCache::invalidate(const QString& pathKey) { const QMutexLocker lock(&d->mutex); d->entries->remove(pathKey); }
-void MetadataKeyCache::clear() { const QMutexLocker lock(&d->mutex); d->entries->clear(); d->forgotten.clear(); }
+void MetadataKeyCache::invalidate(const QString& pathKey) {
+    const QMutexLocker lock(&d->mutex);
+    d->entries->remove(pathKey);
+    if (d->invalidated.size() >= 4096) { d->invalidated.clear(); d->oldest = ++d->clock; } // only costs reading again
+    d->invalidated.insert(pathKey, ++d->clock);
+}
+void MetadataKeyCache::clear() {
+    const QMutexLocker lock(&d->mutex);
+    d->entries->clear();
+    d->forgotten.clear();
+    d->invalidated.clear();
+    d->oldest = ++d->clock;
+}
 std::size_t MetadataKeyCache::size() const { const QMutexLocker lock(&d->mutex); return std::size_t(d->entries->size()); }
 
 namespace {
@@ -727,6 +748,7 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
     std::unordered_set<const MetaFile*> remote;
     for (const auto& file : files) {
         if (cancel.stop_requested()) return true;
+        std::uint64_t since = cache.stamp();
         auto keys = cache.find(file.key, file.size, file.modified);
         if (keys && keys->overlay == generation) { done(file.key); continue; }
         if (keys && keys->overlay) keys.reset(); // another overlay's rating replaced the embedded one
@@ -734,9 +756,10 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
         if (!keys) {
             // Another pass may have read it during the wait.
             keys = cache.find(file.key, file.size, file.modified);
-            if (keys && keys->overlay && keys->overlay != generation) keys.reset();
+            if (keys && keys->overlay == generation) { done(file.key); continue; } // stored again, it could be older than an invalidation
+            if (keys && keys->overlay) keys.reset();
             if (!keys && remoteNow(file.path)) {
-                if (const auto kept = cache.find(file.key, file.size, file.modified, true)) cache.store(file.key, file.size, file.modified, *kept);
+                if (const auto kept = cache.find(file.key, file.size, file.modified, true)) cache.store(file.key, file.size, file.modified, *kept, since);
                 remote.insert(&file); done(file.key); continue;
             }
             if (!keys) {
@@ -746,11 +769,21 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
                 if (!unchanged(path, {file.modified, file.size, true})) { done(file.key); continue; }
             }
         }
-        if (overlay && keys->overlay != generation) {
-            if (const auto rating = (*overlay)(file.path)) { keys->rating = rating; keys->state = MetaState::Ready; }
-            keys->overlay = generation;
+        // A sidecar can be written between the overlay's answer and the store, and the answer is old then. It is asked again, and what
+        // comes in between again and again leaves the photo unknown.
+        const MetaKeys inside = *keys;
+        for (int attempt = 0; attempt < 5; ++attempt) {
+            if (attempt > 0 && cancel.stop_requested()) return true;
+            since = cache.stamp();
+            keys = inside;
+            if (overlay && keys->overlay != generation) {
+                // A number that is no rating counts as none, as it does inside a photo.
+                const auto asked = (*overlay)(file.path);
+                if (const auto rating = asked ? ratingFrom(*asked) : std::nullopt) { keys->rating = rating; keys->state = MetaState::Ready; }
+                keys->overlay = generation;
+            }
+            if (cache.store(file.key, file.size, file.modified, *keys, since)) break;
         }
-        cache.store(file.key, file.size, file.modified, *keys);
         done(file.key);
     }
     return pass == MetaPass::Window || std::all_of(files.begin(), files.end(), [&](const MetaFile& file) {
