@@ -3,7 +3,7 @@
 - **Branch:** `claude/d2-capability`, PR [#158](https://github.com/dvortsis/glancelot/pull/158). The tip is the head of the PR.
 - **Base:** `a38fd11a52b24b78d94f6531a0075d61f3372e5c`, the head of `lead/integrate-19`. Nothing else is stacked in between.
 - **Contract:** `docs/contracts/CAPABILITY.md` and `include/glancelot/capability_model.hpp`. The header is unchanged. In the document the lead granted two sentences: where the sources are listed, and what the status says.
-- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `e7511bb0dfe0c8cf4738ee73b0cd041f72c7642a`; the commits after it change only this document. Their output follows here.
+- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `714846571fd6f1f4437f39799c29a15880769a80`; the commits after it change only this document. Their output follows here.
 
 ## What a person sees
 
@@ -110,14 +110,15 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 | C | the worker doesn't notice CMYK without a profile | `onlyAColourProblemIsInTheStatus`, `format_fixtures` (3 rows) |
 | D | the status says "Cached" again | `onlyAColourProblemIsInTheStatus` |
 | E, F | a late answer leads to no new question; to a new one each time | `aDriveThatWakesUpIsAskedOnceMore`, `aDriveThatIsAlwaysLateIsNotAskedForEver` |
+| G (Linux only) | the new question is used up while another late answer is still out | `theNewQuestionWaitsForAllLateAnswers` |
 
 ## Runs
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Both new programs and 27 existing tests | `d2-e7511bb0.log` | queued |
-| Pictures of the page and the inspector | `d2-e7511bb0-shots.log` | queued |
-| The faults above, and the rows that must pass | `d2-e7511bb0-faults.log` | queued |
+| Both new programs and 28 existing tests | `d2-71484657.log` | queued |
+| Pictures of the page and the inspector | `d2-71484657-shots.log` | queued |
+| The faults above, and the rows that must pass | `d2-71484657-faults.log` | queued |
 
 ## Failure and cancellation cases covered
 
