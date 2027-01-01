@@ -54,8 +54,10 @@
 
 ## Where it meets other open changes
 
-Checked with `git merge-tree` on January 1, 2027. No conflict with PR 144 (A7A) or `main`.
+Checked with `git merge-tree` on January 1, 2027.
 
+- **PR 144 (A7A): `navigateDirectory()` and `openFolder()`. Not only text.** Their bodies are now in `listFolder()` and `searchFolder()`. A7A's `noPhotos(target)` goes into the first and its message for `found.hidden` into the second. `ui/Main.qml` knows an empty folder by the words "No supported images in this folder." (`onCanvas` of the status toast). If `noPhotos()` says something else, the empty folder is announced twice, so add those words there.
+- PR 154: only `src/worker/main.cpp`, which this packet doesn't touch. That conflict is with the base (D2).
 - **PR 153 (E1B), 156 and 157 (C3): `submitNavigation` in `viewer_controller.cpp`. Not only text.** They run the folder jobs on a pool of their own (`stepPool`). `roomForNavigation()` must then set the size of `stepPool` instead of `navigationPool`, and `stuckLookahead` is no longer needed. Keep both `hold` and `started->store(true)` in the job. Their tests that hold a job with `beforeNavigation` while another one waits need `glancelot::drive_look::testStuckMs = 60000`, as `late_baseline_tests` here.
 - PR 153, 156 and 157 also: `next()`, `previous()`, `navigateDirectory()`, `openFolder()` and `cancelDirectoryNavigation()` are now short and call `step()`, `listFolder()`, `searchFolder()` and `stopJobs()`. Anything they add to the old bodies belongs there.
 - PR 156 and 157: `cmake/ViewerSources.cmake`. Keep both sides.

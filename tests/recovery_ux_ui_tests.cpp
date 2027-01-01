@@ -42,7 +42,7 @@ struct Hold {
     explicit Hold(const QString& below = {}) {
         drive_look::testHook = [state = state, below, gui = QThread::currentThread()](const QString& path) {
             if (QThread::currentThread() == gui) { ++state->onGui; return; } // it would never end
-            if (!path.startsWith(below)) return;
+            if (!QDir::fromNativeSeparators(path).startsWith(below)) return;
             ++state->inside; ++state->asked;
             while (state->held) QThread::msleep(2); // sleep-ok: a drive that doesn't answer, on its own thread
             --state->inside;
@@ -106,7 +106,7 @@ QString layoutProblem(Harness& h, bool both) {
     QList<std::pair<QString, QRectF>> places;
     const QRectF window(0, 0, h.window->width(), h.window->height());
     for (const char* name : {"previewStateTitle", "previewStateDetail", "recoveryRetry", "recoverySkip", "recoveryFolder", "recoveryOpen", "lostFolderNotice", "lostFolderRetry",
-                             "tabUnavailableTitle", "emptyStateReason", "emptyStateAction", "emptyStateOpen", "emptyStateHint"}) {
+                             "tabUnavailableTitle", "tabUnavailableFolder", "emptyStateReason", "emptyStateAction", "emptyStateOpen", "emptyStateHint"}) {
         if (!shown(h, name)) continue;
         auto* what = item(h, name); const QRectF box = place(what);
         if (box.width() < 8 || box.height() < 8) return QString("%1 has no room").arg(name);
@@ -117,7 +117,7 @@ QString layoutProblem(Harness& h, bool both) {
         QList<QQuickItem*> pending{what};
         while (!pending.isEmpty()) {
             auto* at = pending.takeFirst(); pending << at->childItems();
-            if (QString(name).contains("Title") || !at->isVisible()) continue; // a long name may be shortened
+            if (QString(name).contains("Title") || QString(name) == "tabUnavailableFolder" || !at->isVisible()) continue; // a long name or path may be shortened
             if (at->property("truncated").toBool()) return QString("%1 is shortened: %2").arg(name, at->property("text").toString());
         }
         places.append({name, box});
@@ -407,6 +407,13 @@ private slots:
             QCOMPARE(h.viewer.status(), QString("Glancelot can't reach %1. Check that its drive or network share is connected, then try again.").arg(name));
             QVERIFY(!textOf(h, "statusText").contains("Opening"));
         } else {
+            // Esc also works from the folder list, where a click leaves the keys.
+            const bool tree = h.viewer.treeVisible(); const auto back = qScopeGuard([&] { h.viewer.setTreeVisible(tree); });
+            if (click) {
+                h.viewer.setTreeVisible(true); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "folderList"), 10000);
+                QCoreApplication::processEvents(); item(h, "folderList")->forceActiveFocus(Qt::MouseFocusReason);
+                QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("folderList"), 10000);
+            }
             if (end == "cancelled") QTest::keyClick(h.window, Qt::Key_Escape); else QVERIFY(h.history.navigateForward()); // Forward takes the Back back
             QTRY_VERIFY_WITH_TIMEOUT(atRest(), kWait); QVERIFY(hold.state->held); QVERIFY(textOf(h, "statusText") != waiting); QVERIFY(answersTooLate(hold));
         }
@@ -446,7 +453,10 @@ private slots:
         App& h = *app; Folder folder("share/photos"); QVERIFY(start(folder, "p3.png")); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
         if (!QDir(folder.dir.path()).rename("share", "share-away")) QSKIP("This system keeps a folder that is watched in its place");
         QMetaObject::invokeMethod(h.window, "wakeHud"); h.viewer.next(); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.status(), RecoveryUx::lostFolderText(), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "lostFolderNotice"), 10000); QVERIFY(h.viewer.imageReady()); QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "statusToast"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "lostFolderNotice"), 10000); QVERIFY(h.viewer.imageReady());
+        // While the bars show, or the toast would be away for another reason.
+        QMetaObject::invokeMethod(h.window, "wakeHud"); QVERIFY(flag(h, "hudVisible")); QCOMPARE(h.viewer.status(), RecoveryUx::lostFolderText());
+        QVERIFY(!shown(h, "statusToast"));
         QVERIFY(QDir(folder.dir.path()).rename("share-away", "share"));
     }
     // It is there but may not be read. That is no matter of a drive, also after Retry.

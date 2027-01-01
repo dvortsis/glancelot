@@ -2340,7 +2340,7 @@ ApplicationWindow {
         arrangementMode: app.layoutEditing
         onResizeCommitted: extent => paneLayout.resize("tree", extent)
         visible: width > 0 && height > 0
-        onDismissed: { if(app.layoutEditing)app.layoutEditing=false;app.focusContent() }
+        onDismissed: { if(app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;app.focusContent() }
         // Hiding a focused panel must not strand keyboard input on an invisible item.
         onVisibleChanged: if (!visible && !app.modalOpen) app.focusContent()
     }
