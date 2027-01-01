@@ -307,8 +307,8 @@ bool CompareController::pending(quint64 generation) const {
 }
 bool CompareController::wholeFits(const QSize& source) const { return !source.isEmpty() && bytesOf(source) <= m_surface.share(); }
 int CompareController::maxEdge() const {
-    int edge = detail::kFitBucketMaxEdge;
-    while (edge > detail::kFitBucketMinEdge && qint64(edge) * edge * 4 > m_surface.share()) edge /= 2;
+    int edge = kFitBucketMaxEdge;
+    while (edge > kFitBucketMinEdge && qint64(edge) * edge * 4 > m_surface.share()) edge /= 2;
     return edge;
 }
 bool CompareController::canRefine(const Job& job) const {
