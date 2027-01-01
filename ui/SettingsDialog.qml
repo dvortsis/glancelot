@@ -19,7 +19,11 @@ UiDialog {
     function tellBinding(id, message, failed) {
         bindingAt = id; bindingMessage = message; bindingFailed = failed
         const row = commandMatches.findIndex(command => command.id === id)
-        if (message.length && row >= 0) Qt.callLater(() => { commandRows.forceLayout(); revealItem(commandRepeater.itemAt(row)) })
+        if (message.length && row >= 0) Qt.callLater(() => {
+            commandRows.forceLayout()
+            const item = commandRepeater.itemAt(row)
+            if (item) revealItem(item)
+        })
     }
     function saveBinding(id, label, sequence) {
         const ok = viewer.setBinding(id, sequence)

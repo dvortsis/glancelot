@@ -102,7 +102,7 @@ UiButton {
         id: choice
         required property Item recorder // a ShortcutRecorder
         objectName: "shortcutChoice"
-        visible: recorder.wanted.length > 0
+        visible: choice.recorder.wanted.length > 0
         spacing: Theme.gapXs
         onVisibleChanged: if (visible) Qt.callLater(() => { if (choice.visible) keep.forceActiveFocus(Qt.TabFocusReason) })
         Label {
@@ -120,8 +120,8 @@ UiButton {
         Flow { // large text in a narrow window puts one button under the other
             spacing: Theme.gapSm
             Layout.fillWidth: true
-            Answer { id: keep; objectName: "shortcutKeep"; recorder: choice.recorder; text: qsTr("Keep it as it is"); onClicked: recorder.answer(false) }
-            Answer { objectName: "shortcutTake"; recorder: choice.recorder; text: qsTr("Take it over"); onClicked: recorder.answer(true) }
+            Answer { id: keep; objectName: "shortcutKeep"; recorder: choice.recorder; text: qsTr("Keep it as it is"); onClicked: choice.recorder.answer(false) }
+            Answer { objectName: "shortcutTake"; recorder: choice.recorder; text: qsTr("Take it over"); onClicked: choice.recorder.answer(true) }
         }
     }
     component Answer: UiButton {
@@ -129,7 +129,7 @@ UiButton {
         required property Item recorder
         variant: "outline"
         ignoreKeyRepeat: true // the key that was recorded may still be down
-        Accessible.description: recorder.question
+        Accessible.description: button.recorder.question
         Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true }
         Keys.onEscapePressed: button.recorder.answer(false) // and not the dialog's
     }
