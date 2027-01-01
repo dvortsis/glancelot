@@ -84,7 +84,7 @@ public:
     Q_INVOKABLE QStringList selectedPaths() const;     // listing order
     // For a command that acts on rows: which files the listing on screen found under its names, as a SeenFiles
     // (glancelot/seen_files.hpp). It shares the listing's own record, so it costs the same for one row and for all. A row without a
-    // record is unknown in it: while a folder is still being read, and past the limit on that record (directory_scan).
+    // record is unknown in it.
     Q_INVOKABLE QVariant seenFiles() const;
     Q_INVOKABLE int rowOf(const QString& path) const;  // -1 when absent
     Q_INVOKABLE QString pathAt(int row) const;
