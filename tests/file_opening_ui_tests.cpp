@@ -184,6 +184,27 @@ private slots:
         QVERIFY(showing(h, asked));
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing") && !h.viewer.compare()->property("open").toBool() && h.canvas()->isVisible(), kWait);
     }
+    // One that came before the comparison is the older wish, even if nobody knows yet that it is a folder. The window says so.
+    void aFolderHandedBeforeAComparisonDoesNotEndIt() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        const Media here(3, QSize(600, 400)), there(2, QSize(600, 400));
+        QVERIFY(openFolder(h, here));
+        QVERIFY(showing(h, here.path(0)));
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
+        InstanceRouter router(options());
+        holdDrive();
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        requests.open({there.dir.path()});
+        QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({here.path(0), here.path(1)})));
+        const bool began = flag(h, "comparing");
+        letDriveGo(1);
+        QVERIFY(began);
+        QVERIFY(says(h, QFileInfo(there.dir.path()).fileName()));
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
+        QCOMPARE(h.viewer.filePath(), here.path(0));
+        QVERIFY(flag(h, "comparing") && h.viewer.compare()->property("open").toBool());
+    }
     void whatCameDuringTheStartOpens() {
         Harness h; QVERIFY(h.window); QVERIFY(activate(h));
         const Media there(2);

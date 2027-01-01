@@ -287,7 +287,8 @@ private slots:
             for (int i = 0; i < 4; ++i) {
                 const QRectF all = place(pane(i)), photo = place(within(pane(i), "compareCanvas")), name = place(within(pane(i), "compareName"));
                 if (name.width() < 24 || !all.contains(name)) return QString("the name in pane %1 has %2").arg(i).arg(name.width());
-                if (size == kLarge && text < 2 && !showsInPane(i, "compareMarks")) return QString("no marks in pane %1").arg(i);
+                if (!all.contains(place(within(pane(i), "compareRemove")))) return QString("the button of pane %1 is outside").arg(i);
+                if (all.width() >= 200 && text < 2 && !showsInPane(i, "compareMarks")) return QString("no marks in pane %1").arg(i);
                 if (!showsInPane(i, "compareMarks")) continue;
                 for (const char* mark : {"compareRating", "gridPick", "gridLabel"}) {
                     const QRectF box = place(within(pane(i), mark));
@@ -298,6 +299,13 @@ private slots:
         };
         QString last; if (!QTest::qWaitFor([&] { last = problem(); return last.isEmpty(); }, kWait)) QFAIL(qPrintable(last));
         QVERIFY2(spoken(pane(3)).endsWith("Rated 5 of 5, Picked, Yellow label"), qPrintable(spoken(pane(3))));
+        // Panes that are narrower than the smallest window makes them, as beside open panels.
+        for (const int narrow : {200, 180, 160, 140, 120}) {
+            part("compareView")->setWidth(2 * narrow + 4);
+            const auto fits = [&] { last = place(pane(0)).width() > narrow + 1 ? QString("the pane is too wide") : problem(); return last.isEmpty(); };
+            if (!QTest::qWaitFor(fits, kWait)) QFAIL(qPrintable(QString("%1 wide: %2").arg(narrow).arg(last)));
+            if (narrow == 120) QVERIFY(!showsInPane(0, "compareMarks"));
+        }
         QVERIFY(allWritten(media));
     }
     void theBarWorksWithThePointer() {

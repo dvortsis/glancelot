@@ -555,14 +555,37 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing"), kWait);
         QVERIFY(h.viewer.isCurrentImage(a.path("p1.png")) && h.viewer.imageReady());
     }
-    // A tab on its way has nothing on screen yet, so there is nothing to compare, as there is nothing to step from.
+    // A step before the comparison is older too, whether it waits for the list, runs, or waits behind one that runs.
+    void aStepAndAComparison_data() {
+        QTest::addColumn<QString>("step"); for (const char* step : {"waits", "runs", "waits behind another"}) QTest::newRow(step) << step;
+    }
+    void aStepAndAComparison() {
+        QFETCH(QString, step); App& h = *app; Folder a("a"); QVERIFY(a.good("p2.png")); QVERIFY(QDir(a.root).mkdir("sub") && a.good("sub/p1.png"));
+        QVERIFY(start(a)); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.fileCount() == 3 && !h.viewer.navigating(), kWait);
+        const auto ready = [&] { int found = 0; for (const auto& one : h.viewer.compare()->property("candidates").toList()) found += one.toMap()["state"] == "ready"; return found; };
+        // No events from here to the comparison, so nothing can arrive before it.
+        if (step == "waits") { h.viewer.open(a.path("p1.png")); h.viewer.next(); } else h.viewer.nextFolder();
+        if (step == "waits behind another") h.viewer.next();
+        QVERIFY(h.viewer.navigating() && h.viewer.filePath() == a.path("p1.png"));
+        QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({a.path("p1.png"), a.path("p3.png")})));
+        QVERIFY(flag(h, "comparing"));
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
+        QTest::qWait(400); // sleep-ok: nothing may happen now
+        QCOMPARE(h.viewer.filePath(), a.path("p1.png")); QVERIFY(flag(h, "comparing")); QTRY_COMPARE_WITH_TIMEOUT(ready(), 2, kWait);
+        QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing"), kWait); QVERIFY(opened(h, a.path("p1.png")));
+        if (step == "waits") h.viewer.next(); else h.viewer.nextFolder(); // and the same press goes there now
+        QVERIFY(opened(h, a.path(step == "waits" ? "p2.png" : "sub/p1.png")));
+    }
+    // A tab on its way has nothing on screen yet, so there is nothing to compare, as there is nothing to step from. A press that waits for it still counts.
+    void aTabOnItsWayIsNotHeldUpByAComparison_data() { QTest::addColumn<bool>("pressed"); QTest::newRow("the tab") << false; QTest::newRow("and a press") << true; }
     void aTabOnItsWayIsNotHeldUpByAComparison() {
-        App& h = *app; Folder a("a"), b("b"); QVERIFY(start(a)); QVERIFY(h.viewer.newTab()); h.viewer.open(b.path("p1.png")); QVERIFY(opened(h, b.path("p1.png")));
+        QFETCH(bool, pressed); App& h = *app; Folder a("a"), b("b"); QVERIFY(a.good("p2.png")); QVERIFY(start(a)); QVERIFY(h.viewer.newTab()); h.viewer.open(b.path("p1.png")); QVERIFY(opened(h, b.path("p1.png")));
         h.object("deleteFlow")->setProperty("noticeText", "");
         QVERIFY(h.viewer.activateTab(0)); QVERIFY(h.viewer.directoryPending()); // no events from here on, so it can't arrive
+        if (pressed) h.viewer.next();
         QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({b.path("p1.png"), b.path("p3.png")})));
         QVERIFY(!flag(h, "comparing")); QVERIFY2(h.object("deleteFlow")->property("noticeText").toString().contains("can't be compared now"), qPrintable(h.object("deleteFlow")->property("noticeText").toString()));
-        QVERIFY(opened(h, a.path("p1.png"))); QCOMPARE(h.viewer.activeTab(), 0); QVERIFY(!flag(h, "comparing"));
+        QVERIFY(opened(h, a.path(pressed ? "p2.png" : "p1.png"))); QCOMPARE(h.viewer.activeTab(), 0); QVERIFY(!flag(h, "comparing"));
     }
     // What is wrong with the open photo is no matter of those that are compared. It is said again when they go.
     void nothingIsSaidOfTheOpenPhotoBesideOthers_data() { QTest::addColumn<bool>("changed"); QTest::newRow("it didn't open") << false; QTest::newRow("it can't be read again") << true; }

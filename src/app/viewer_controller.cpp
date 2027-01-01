@@ -317,6 +317,7 @@ struct ViewerController::Private {
     quint64 navigationRun{};                           // of the job whose result counts
     std::shared_ptr<std::atomic_bool> navigationStarted; // whether that one has its thread yet
     quint64 navigationSequence{};                      // and which one it is
+    quint64 stepJob{};                                 // that of the last step which began to run; a newer press may wait behind it
     int stuckMs{kStuckMs};
     int stuckRuns{};
     glancelot::SortSpec sortSpec;
@@ -470,13 +471,17 @@ struct ViewerController::Private {
         noteUserMove(Move::Kind::Step);listAgain();
         emit q->stateChanged();
     }
-    // C3: a comparison is newer than a folder that was asked for before it, so that folder doesn't arrive any more. It can also begin in the
-    // grid with no photo open. Like a step, it can't overtake a tab. One that is asked for during the comparison is the newer one again.
+    // C3: a comparison is newer than a folder or a step that was asked for before it, here or by another instance, so that doesn't arrive any
+    // more. It can also begin in the grid with no photo open. Like a step, it can't overtake a tab: then it is refused, and a press that waits
+    // for the tab still counts. A folder that is asked for during the comparison is the newer one again.
     bool staysHere() {
-        if(!recoveryUx.moving())return true;
-        if(away())return false;
+        if(recoveryUx.moving()&&away())return false;
         explicitPositionIntent=true;
-        noteUserMove(Move::Kind::Step);listAgain();
+        if(counts(stepJob))stopJobs();
+        navigationIntents.clear();
+        if(away())recoveryUx.begin(Move::Kind::Step); // a tab that can't be reached stays one, and this still has a number
+        else noteUserMove(Move::Kind::Step);
+        listAgain();
         emit q->stateChanged();
         return true;
     }
@@ -893,6 +898,7 @@ struct ViewerController::Private {
         for(const auto changed:{&ViewerController::stateChanged,&ViewerController::imageChanged})QObject::connect(q,changed,q,[this]{compare.viewerChanged();});
     }
     ~Private() {
+        QObject::disconnect(&compare,nullptr,&culling,nullptr); // C3: its end is no reason to read marks now
         monitor.reset();writePosition(true);navigationStop.request_stop();sortKeyStop.request_stop();orderStop.request_stop();metadataStop.request_stop();
 #ifndef Q_OS_WIN
         // A killed worker's segment is released when it has stopped (retireIoProcess). The event loop that would see that is
@@ -2569,7 +2575,7 @@ struct ViewerController::Private {
             }
             return result;
         },{},displayPath(nav.snapshot().directory)});
-        recoveryUx.steps(navigationGeneration);
+        recoveryUx.steps(navigationGeneration);stepJob=navigationGeneration;
     }
 };
 

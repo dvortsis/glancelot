@@ -158,7 +158,11 @@ Rectangle {
                     anchors { left: parent.left; right: parent.right; top: parent.top }
                     height: Math.min(view.captionHeight, parent.height)
                     color: Theme.surface
-                    readonly property real room: width / Theme.textScale - (pane.marksText.length ? 80 : 0) // for the name and the two texts
+                    // The marks show only if they leave the name some room beside the button.
+                    readonly property real marksRoom: markRow.implicitWidth + Theme.gapSm
+                    readonly property real buttonRoom: view.taken.length > 1 ? Theme.rowHeight - Theme.gapXs + Theme.gapSm : 0
+                    readonly property bool marksFit: width - Theme.gapMd - Theme.gapXs - buttonRoom - marksRoom >= 32 * Theme.textScale
+                    readonly property real room: (width - (markRow.visible ? marksRoom : 0)) / Theme.textScale // for the name and the two texts
                     Rectangle { anchors.fill: parent; color: pane.current ? Theme.selection : "transparent" }
                     Rectangle { // the selected photo is marked by shape too, not only by colour
                         objectName: "compareMark"
@@ -183,9 +187,10 @@ Rectangle {
                             font.pixelSize: Theme.textSmall
                             Accessible.ignored: true // the pane says it
                         }
-                        Row { // as in the grid
+                        Row { // as in the grid. Its implicit width doesn't depend on whether it is shown
+                            id: markRow
                             objectName: "compareMarks"
-                            visible: pane.marksText.length > 0 && caption.width >= 120 * Theme.textScale
+                            visible: pane.marksText.length > 0 && caption.marksFit
                             spacing: Theme.gapXxs
                             RatingBadge { objectName: "compareRating"; visible: pane.stars !== 0; rating: pane.stars; description: view.flow.grid.starsText(pane.stars) }
                             MarkChips { marks: pane.marks }
