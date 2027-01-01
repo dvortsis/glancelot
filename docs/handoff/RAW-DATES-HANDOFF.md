@@ -1,8 +1,8 @@
 # RAW-DATES: date taken for CR3, RAF, ORF and RW2
 
 - Branch `claude/raw-dates`, PR 149 (draft). Base: `f4e12ffd4269d366a3b109b52006ebd97c2b7313` (`origin/main`), not stacked.
-- Code and tests: `cb183392afe12999f78fcd86aa8c3866fa340de0`. Later commits change only this document.
-- **Nothing has been compiled or run yet.** Two Linux runs of that commit wait in the line of the gate machine. Their output goes under "Test output" before the review. Two older runs, of `26985e87`, are superseded: its test file has an ambiguous call and doesn't compile.
+- Code and tests: `530b5e1a70d8a4e61167c74fd44afd66eadb6059`. Later commits change only this document.
+- **Nothing has been compiled or run yet.** Two Linux runs of that commit wait in the line of the gate machine. Their output goes under "Test output" before the merge. `docs/verification/RAW-DATES-REVIEW.md` approved `57b2d65f` by reading. The runs of older commits were withdrawn before they started.
 
 ## What it does
 
@@ -13,7 +13,7 @@ A CR3, RAF, ORF or RW2 photo had no date taken: it went last in the order by dat
 | CR3 | boxes `moov`, Canon's `uuid`, `CMT2` (a TIFF block whose first directory is the Exif directory) |
 | RAF | offset and length of the camera's JPEG at bytes 84 and 88 (big-endian), then that JPEG's Exif block |
 | ORF | a TIFF file that begins with `IIRO`, `IIRS` or `MMOR`; its Exif directory |
-| RW2 | a TIFF file that begins with `IIU`; the Exif block of the camera's JPEG (tag 0x002E), and the file's own Exif directory if that has no date |
+| RW2 | a TIFF file that begins with `IIU`; the Exif block of the camera's JPEG (tag 0x002E), and the file's own Exif directory if that has no date, or only the blanks or zeros of a clock that was never set |
 
 From each: DateTimeOriginal, its fraction of a second and its offset, always from one block.
 
@@ -44,6 +44,7 @@ Both packets change `MetadataParser::parse` in `metadata_parser.cpp`. D1B turns 
 
 - each format in both byte orders, against the same Exif block in a JPEG
 - missing, blank, zero, impossible and short dates
+- files that begin almost like one of the four (TIFF, BigTIFF, a camera profile, HEIC), which the reader leaves alone
 - every file cut at every byte, once as the file's end and once as the read limit
 - wrong offsets, huge lengths, loops and the limits on boxes and entries
 - dates past the 64 KiB
@@ -53,7 +54,7 @@ The reader works on bytes in memory and has no cancellation of its own. Cancelli
 
 ### Fail-before evidence
 
-A patch outside the repository builds in 42 faults, one at a time, and has 44 checks that must fail. Faults 1 and 2 switch the reader off, which is `main` today. The run is queued.
+A patch outside the repository builds in 44 faults, one at a time, and has 51 checks that must fail. Faults 1 and 2 switch the reader off, which is `main` today. The run is queued.
 
 ### Test output
 
@@ -83,7 +84,7 @@ Pending.
 
 - **One read, no second one.** The contract of the sort keys is one read of at most 64 KiB. The alternative is a second read at the JPEG's place.
 - **Only the date.** Size and rating stay unknown, and the panel shows no other new row. The size in the JPEG's Exif block is the small picture's. Camera, lens, exposure and position would be new behaviour.
-- **RW2: the JPEG's block first.** It is described as the fuller one. The alternative, the file's own directory first, would often lose the fraction of a second.
+- **RW2: the JPEG's block first.** It is described as the fuller one. The alternative, the file's own directory first, would often lose the fraction of a second. If the JPEG has only blanks or zeros and the file's own directory has a real date, that one counts (review note 4).
 - **RW2's main directory never goes to the general tag reader.** Its tags 1 to 7 are about the sensor, and that reader would take them for a GPS position.
 - **A JPEG that is longer than the file** counts up to the file's end, so a file that was cut short keeps its date, as a JPEG file does.
 - **A header-only reader**, so no target's list of sources changes.
