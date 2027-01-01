@@ -409,6 +409,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ComparePanesTests.cmake) # C3
   include(cmake/GridHeaderTests.cmake) # GRID-HEADER-STATES
   include(cmake/FolderPanelTests.cmake) # FOLDER-PANEL-OVERLAY
+  include(cmake/MenuTargetTests.cmake) # MENU-TARGET
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

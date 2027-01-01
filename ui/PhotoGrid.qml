@@ -130,13 +130,16 @@ Rectangle {
         const picked = fileGrid.selectedPaths()
         return picked.length === 0 || (picked.length === 1 && picked[0] === fileGrid.pathAt(fileGrid.cursorRow))
     }
+    // While a command of the grid's menu runs: what the menu was opened for, as actionTarget() says it, and how it was shown (`seen`).
+    property var menuChoice: null
     // What a command in this pane takes. This is the one place that decides it: the selected paths, or the cursor's item when
     // nothing is selected. targetPath() is for commands that take one item.
     function deletionTargets() {
+        if (menuChoice) return menuChoice.paths
         const selected = awaitsPhoto() && onlyCursorSelected() ? [] : fileGrid.selectedPaths()
         return selected.length ? selected : (targetPath().length ? [targetPath()] : [])
     }
-    function targetPath() { return awaitsPhoto() ? "" : fileGrid.pathAt(fileGrid.cursorRow) }
+    function targetPath() { return menuChoice ? menuChoice.current : awaitsPhoto() ? "" : fileGrid.pathAt(fileGrid.cursorRow) }
     Accessible.role: Accessible.Pane
     Accessible.name: "Folder grid"
 
@@ -340,9 +343,9 @@ Rectangle {
         else restoreViewport(saved)
     }
     function activate() {
-        const row = fileGrid.cursorRow
+        const row = menuChoice ? fileGrid.rowOf(menuChoice.current) : fileGrid.cursorRow
         if (!inputEnabled || row < 0) return
-        if (awaitsPhoto()) { host.nothingToTake(); return }
+        if (!menuChoice && awaitsPhoto()) { host.nothingToTake(); return }
         const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
         if (kind === "folder") { enterFolder(path); return }
         if (kind === "image") { if (!viewer.isCurrentImage(path)) viewer.open(path); itemActivated(path); return }
@@ -399,10 +402,11 @@ Rectangle {
     }
     // Comes with the second press, when the two are within the system's time and distance. It is for the first press's file,
     // whatever is under the second. Only a zoom, a resize or a key that chose another file makes the second a click of its own.
-    // So does a first press that went to something else, such as a menu that it closed: the click noted here is an older one.
+    // So does a first press that went to something else, such as a menu that it closed: the click noted here is an older one. While
+    // a finger rests in the window or another button is held, pressCount stands still, and both presses have the same number.
     function doubleClick(modifiers) {
         const first = clickedOn
-        if (!first || first.press !== pressCount - 1) return
+        if (!first || first.press < pressCount - 1) return
         const row = fileGrid.rowOf(first.path), sameFile = pressedOn && pressedOn.path === first.path
         if (row >= 0 && (first.cursor !== selectedPath || (!sameFile && first.layout !== cellLayout))) return
         forgetPresses()
@@ -1665,31 +1669,13 @@ Rectangle {
             // C2A. On the canvas they belong to CullingBar.
             else if (id === "next-unreviewed") { if (panel.host.gridScope) viewer.culling.findUnreviewed(panel.cursorPhoto()) }
             else if (viewer.culling.isMark(id)) { if (panel.host.gridScope) panel.markPhotos(id) }
-            else if (id === "reveal-in-file-manager") {
-                let target = ""
-                const hasGridFocusOrSelection = panel.host.focusWithin(panel) || panel.host.gridScope || panel.selectedCount > 0
-                const targets = panel.deletionTargets()
-                if (hasGridFocusOrSelection && targets.length > 0) {
-                    target = panel.targetPath().length > 0 ? panel.targetPath() : targets[0]
-                } else if (viewer.filePath.length > 0) {
-                    target = viewer.filePath
-                } else {
-                    target = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
-                }
-                viewer.revealInFileManager(target)
-            }
-            else if (id === "copy-path" || id === "copy-file") {
-                let targets = []
-                const gridActive = panel.host.focusWithin(panel) || panel.host.gridScope || panel.host.gridMode || (panel.host.paneAvailable("grid") && fileGrid.count > 0) || panel.selectedCount > 0
-                if (gridActive) {
-                    const dt = panel.deletionTargets()
-                    if (dt.length > 0) targets = dt
-                }
-                if (targets.length === 0 && viewer.filePath.length > 0) {
-                    targets = [viewer.filePath]
-                }
-                if (id === "copy-path") viewer.copyFilePath(targets)
-                else viewer.copyFileUrls(targets)
+            else if (id === "reveal-in-file-manager" || id === "copy-path" || id === "copy-file") {
+                const target = panel.host.namedTarget(), none = target.paths.length === 0
+                if (id === "reveal-in-file-manager") // with nothing there, the folder that is shown
+                    viewer.revealInFileManager(!none ? target.current || target.paths[0] : panel.host.gridScope ? fileGrid.directory : "")
+                else if (none) panel.host.nothingToTake()
+                else if (id === "copy-path") viewer.copyFilePath(target.paths)
+                else viewer.copyFileUrls(target.paths)
             }
         }
     }
