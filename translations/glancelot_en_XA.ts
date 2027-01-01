@@ -397,6 +397,18 @@
         <source>Close this message</source>
         <translation>[Çlõsé thîs méssàgé]</translation>
     </message>
+    <message>
+        <source>It&apos;s another photo by now, so it stays in place. Check it, then try again.</source>
+        <translation>[Ît&apos;s àñõthér phõtõ bý ñõw, sõ ît stàýs îñ plàçé. Çhéçk ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s another folder by now, so it stays in place. Check it, then try again.</source>
+        <translation>[Ît&apos;s àñõthér fõldér bý ñõw, sõ ît stàýs îñ plàçé. Çhéçk ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It changed after it was shown here, so it stays in place. Check it, then try again.</source>
+        <translation>[Ît çhàñgéd àftér ît wàs shõwñ héré, sõ ît stàýs îñ plàçé. Çhéçk ît, théñ trý àgàîñ.]</translation>
+    </message>
 </context>
 <context>
     <name>DetachedPaneHost</name>
@@ -718,6 +730,22 @@
     <message>
         <source>Nothing could be exported, so “%1” was not created.</source>
         <translation>[Ñõthîñg çõûld bé éxpõrtéd, sõ “%1” wàs ñõt çréàtéd.]</translation>
+    </message>
+    <message>
+        <source>Another item has its name by now.</source>
+        <translation>[Àñõthér îtém hàs îts ñàmé bý ñõw.]</translation>
+    </message>
+    <message>
+        <source>It changed after it was shown here.</source>
+        <translation>[Ît çhàñgéd àftér ît wàs shõwñ héré.]</translation>
+    </message>
+    <message>
+        <source>1 selected item isn&apos;t included, because it was replaced or changed after it was shown here.</source>
+        <translation>[1 séléçtéd îtém îsñ&apos;t îñçlûdéd, béçàûsé ît wàs réplàçéd õr çhàñgéd àftér ît wàs shõwñ héré.]</translation>
+    </message>
+    <message>
+        <source>%1 selected items aren&apos;t included, because they were replaced or changed after they were shown here.</source>
+        <translation>[%1 séléçtéd îtéms àréñ&apos;t îñçlûdéd, béçàûsé théý wéré réplàçéd õr çhàñgéd àftér théý wéré shõwñ héré.]</translation>
     </message>
 </context>
 <context>
@@ -2189,6 +2217,18 @@
     <message>
         <source>The rename stopped halfway, and the old name couldn&apos;t be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.</source>
         <translation>[Thé réñàmé stõppéd hàlfwàý, àñd thé õld ñàmé çõûldñ&apos;t bé pût bàçk. Thé îtém îs ñõw çàlléd “%1”, îñ “%2”. Ñõthîñg îñ ît wàs çhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>It changed after it was shown here, so it wasn&apos;t renamed. Cancel, check it, then try again.</source>
+        <translation>[Ît çhàñgéd àftér ît wàs shõwñ héré, sõ ît wàsñ&apos;t réñàméd. Çàñçél, çhéçk ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s another folder by now, so it wasn&apos;t renamed. Cancel, check it, then try again.</source>
+        <translation>[Ît&apos;s àñõthér fõldér bý ñõw, sõ ît wàsñ&apos;t réñàméd. Çàñçél, çhéçk ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s another photo by now, so it wasn&apos;t renamed. Cancel, check it, then try again.</source>
+        <translation>[Ît&apos;s àñõthér phõtõ bý ñõw, sõ ît wàsñ&apos;t réñàméd. Çàñçél, çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>
@@ -3936,6 +3976,18 @@
     <message>
         <source>Keep Glancelot open</source>
         <translation>[Kéép Glàñçélõt õpéñ]</translation>
+    </message>
+    <message>
+        <source>It&apos;s another photo by now. Check it, then copy or cut it again.</source>
+        <translation>[Ît&apos;s àñõthér phõtõ bý ñõw. Çhéçk ît, théñ çõpý õr çût ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s another folder by now. Check it, then copy or cut it again.</source>
+        <translation>[Ît&apos;s àñõthér fõldér bý ñõw. Çhéçk ît, théñ çõpý õr çût ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It changed after you copied or cut it. Check it, then copy or cut it again.</source>
+        <translation>[Ît çhàñgéd àftér ýõû çõpîéd õr çût ît. Çhéçk ît, théñ çõpý õr çût ît àgàîñ.]</translation>
     </message>
 </context>
 <context>

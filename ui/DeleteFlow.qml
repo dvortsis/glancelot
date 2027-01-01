@@ -26,6 +26,7 @@ Item {
     property bool replanning: false
     property var requestPaths: []
     property string requestOrigin: ""
+    property var requestSeenFiles
     property int done: 0
     property int total: 0
     property bool stopping: false
@@ -95,6 +96,9 @@ Item {
                   pathTooLong: "Its path is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
                   pathInsideTooLong: "The path of “" + inside + "” in it is too long for the " + trashName + ". Shorten a folder name in that path, then try again.",
                   notChecked: "Not everything in it could be checked, so it can't be moved. Make sure you can open every folder in it, then try again.",
+                  anotherFile: qsTr("It's another photo by now, so it stays in place. Check it, then try again."),
+                  anotherFolder: qsTr("It's another folder by now, so it stays in place. Check it, then try again."),
+                  changedSinceSeen: qsTr("It changed after it was shown here, so it stays in place. Check it, then try again."),
                   special: "It's a device or system file." })[reason] || "It can't be moved."
     }
     function outcomeText(outcome, message) {
@@ -127,16 +131,19 @@ Item {
     }
 
     // Entry point for every origin (grid header, tree row menu, command). Nothing is touched until confirm.
-    function request(paths, origin, folder) {
+    function request(paths, origin, folder) { requestSeen(paths, origin, folder, undefined) }
+    // `seen`: the files that were shown under these paths (SeenFiles), from the pane the command came from. Every plan of this request
+    // is compared with it, also a later one for another scope.
+    function requestSeen(paths, origin, folder, seen) {
         if (!paths || paths.length === 0) return
         if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish."); return }
         summary = null; stopping = false; held = false; offerWaits = false; done = 0; total = 0
         scope = "file"; replanning = false
-        requestPaths = paths; requestOrigin = origin
+        requestPaths = paths; requestOrigin = origin; requestSeenFiles = seen
         requestedCount = paths.length
         requestFolder = folder || ""
         phase = "planning"
-        planId = fileOperations.planScoped(paths, origin, scope)
+        planId = fileOperations.planScoped(paths, origin, scope, seen)
         confirmDialog.open()
     }
     // A new immutable plan, which supersedes the one on screen. Move to the Trash waits for it, so what's confirmed is what's shown.
@@ -144,7 +151,7 @@ Item {
         if (phase !== "confirm" || next === scope) return
         scope = next
         replanning = true
-        planId = fileOperations.planScoped(requestPaths, requestOrigin, scope)
+        planId = fileOperations.planScoped(requestPaths, requestOrigin, scope, requestSeenFiles)
     }
     function confirmPlan() {
         if (phase !== "confirm" || replanning || targets.length === 0 || summary.id !== planId) return
@@ -250,13 +257,13 @@ Item {
                 const blocked = flow.host.commandBlockedReason(id)
                 if (blocked.length) { flow.showNotice(blocked); return }
                 const target = flow.host.actionTarget()
-                if (target.paths.length > 0) flow.request(target.paths, target.origin, target.folder)
+                if (target.paths.length > 0) flow.requestSeen(target.paths, target.origin, target.folder, flow.host.actionSeen())
                 else flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
             }
             else if (id === "delete-current-file") {
                 const item = flow.host.previewItem // what the preview shows, whichever pane has the keys
                 if (item.length > 0) {
-                    flow.request([item], "command", viewer.directory)
+                    flow.requestSeen([item], "command", viewer.directory, viewer.seenFiles())
                 } else {
                     flow.showNotice(qsTranslate("Main", "No photo is currently open to move to the %1.").arg(flow.trashName))
                 }

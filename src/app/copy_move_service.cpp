@@ -1,6 +1,8 @@
 #include "glancelot/copy_move_service.hpp"
 #include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
+#include "../core/same_file.hpp"
+#include "glancelot/seen_files.hpp"
 #include "name_guard.hpp"
 #include "shared_file_read.hpp"
 #include "asset_group_internal.hpp"
@@ -31,6 +33,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <system_error>
 #include <utility>
 #include <optional>
@@ -1709,6 +1712,11 @@ bool isPlanned(const QFile& file, const MutationTarget& target, const copy_safet
 #else
 bool isPlanned(const QFile&, const MutationTarget&, const copy_safety::FileState&) { return false; }
 #endif
+// Whether the file about to be read is the one that the confirmation named. A link's snapshot is of the link itself.
+bool isConfirmed(const copy_safety::FileState& now, const MutationTarget& target) {
+    return target.link || (now.volume == target.identity.volume && (now.file == 0 || target.identity.file == 0 || now.file == target.identity.file)
+        && now.size == qint64(target.bytes) && now.modified == qint64(target.modified));
+}
 // Whether `id` is one of the folders already entered on the way here. A junction can lead back to a folder around it, and
 // following it would go through the same files again and again.
 bool alreadyEntered(const std::vector<copy_safety::FileIdentity>& entered, const copy_safety::FileIdentity& id) {
@@ -1782,7 +1790,7 @@ QVariantMap rejection(const std::filesystem::path& path, const QString& reason) 
 // either scope; anything ungrouped is its own (contract, "What counts as one asset"). The destination is read once, and every
 // collision below is a lookup in that set (contract, "Plan cost and cancel").
 TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& requested, const QString& destination,
-                               CopyMoveService::TransferMode mode, assets::Scope scope, std::stop_token cancel) {
+                               CopyMoveService::TransferMode mode, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel) {
     namespace fs = std::filesystem;
     using namespace assets::detail;
     TransferPlan plan;
@@ -1809,6 +1817,8 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     std::vector<std::vector<Candidate>> assetsInOrder;
     std::map<std::string, std::size_t> assetOfKey;
     std::optional<copy_safety::EnclosingFolders> enclosing; // read once, for the first folder
+    std::set<fs::path> refused; // requested files that aren't the ones that were seen
+    QVariantList refusals;
     for (std::size_t i = 0; i < expansion.included.size(); ++i) {
         if (stopped()) return plan;
         const assets::Planned& planned = expansion.included[i];
@@ -1821,6 +1831,12 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         if (!snapshot) {
             const bool gone = copy_safety::presenceOf(displayPath(planned.member.path)) == copy_safety::Presence::Gone;
             rejected.append(rejection(planned.member.path, gone ? QStringLiteral("missing") : QStringLiteral("inaccessible")));
+            continue;
+        }
+        if (const auto match = glancelot::detail::matchSeen(seen.find(displayPath(planned.member.path)), *snapshot); match != glancelot::detail::SeenMatch::Same) {
+            rejected.append(rejection(planned.member.path, match == glancelot::detail::SeenMatch::Changed ? QStringLiteral("changedSinceSeen")
+                : snapshot->kind == TargetKind::Folder ? QStringLiteral("anotherFolder") : QStringLiteral("anotherFile")));
+            if (!planned.companion && refused.insert(planned.member.path).second) refusals.append(rejected.last());
             continue;
         }
         // Out of such a folder only files are copied, each proven by its identity (isPlanned).
@@ -1842,6 +1858,16 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         const auto [slot, added] = assetOfKey.try_emplace(keyed.assetKeys[i], assetsInOrder.size());
         if (added) assetsInOrder.emplace_back();
         assetsInOrder[slot->second].push_back({planned, *snapshot, name, sameFolder});
+    }
+
+    // The companions of a refused file stay with it: they belong to the photo that was meant. The rest is planned anew, because a
+    // companion may belong to another requested file as well.
+    if (!refused.empty() && std::any_of(expansion.included.begin(), expansion.included.end(), [&](const assets::Planned& p) { return p.companion && refused.contains(p.requestedBy); })) {
+        std::vector<fs::path> rest;
+        for (const auto& item : expansion.included) if (!item.companion && !refused.contains(item.member.path)) rest.push_back(item.member.path);
+        plan = buildTransferPlan(rest, destination, mode, scope, seen, cancel);
+        if (!plan.cancelled) plan.summary.insert(QStringLiteral("rejected"), refusals + plan.summary.value(QStringLiteral("rejected")).toList());
+        return plan;
     }
 
     // Names this plan gives out join the set, so two sources can't aim at one target.
@@ -2146,7 +2172,7 @@ quint64 CopyMoveService::enqueueTransfer(const QStringList& sourcePaths,
     return d->startBatch(items, destinationDirectory, mode, collision);
 }
 
-quint64 CopyMoveService::planTransfer(const QStringList& sourcePaths, const QString& destinationDirectory, TransferMode mode, const QString& scope) {
+quint64 CopyMoveService::planTransfer(const QStringList& sourcePaths, const QString& destinationDirectory, TransferMode mode, const QString& scope, const QVariant& seen) {
     // A newer request supersedes the plan being built and the one waiting for confirmation.
     d->planStop.request_stop();
     d->planStop = std::stop_source{};
@@ -2172,8 +2198,8 @@ quint64 CopyMoveService::planTransfer(const QStringList& sourcePaths, const QStr
         emit transferPlanReady(id, summary);
     });
     watcher->setFuture(QtConcurrent::run(d->planPool, [requested = std::move(requested), destinationDirectory, mode,
-                                                       scope = assets::detail::scopeFromName(scope), cancel = d->planStop.get_token()] {
-        TransferPlan plan = buildTransferPlan(requested, destinationDirectory, mode, scope, cancel);
+                                                       scope = assets::detail::scopeFromName(scope), expected = SeenFiles::from(seen), cancel = d->planStop.get_token()] {
+        TransferPlan plan = buildTransferPlan(requested, destinationDirectory, mode, scope, expected, cancel);
         if (!plan.cancelled && !plan.items.empty()) mutation_journal::markUnrecorded(plan.summary, mutation_journal::cannotRecord());
         return plan;
     }));
@@ -2473,6 +2499,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             };
             // The original, or what it links to, couldn't be reached or read. That says nothing about whether it is still there.
             const QString unreadable = QStringLiteral("Unreadable: it couldn't be checked.");
+            const QString notConfirmed = QStringLiteral("Changed: it isn't the file you confirmed.");
+            // Right before a rename, after the journal was written: what has the name must still be what the confirmation named.
+            // Empty: it is.
+            const auto whyNotConfirmed = [&] {
+                const auto now = confirmed ? assets::detail::compareToSnapshot(*confirmed) : assets::detail::SnapshotState::Same;
+                return now == assets::detail::SnapshotState::Same ? QString() : now == assets::detail::SnapshotState::Changed ? notConfirmed
+                    : now == assets::detail::SnapshotState::Missing ? QStringLiteral("Missing: it no longer exists.") : unreadable;
+            };
             const QString notComparable = QStringLiteral("Unreadable: it couldn't be compared with its copy."); // whichever of the two it was
             const QString brokenLink = QStringLiteral("BrokenLink: what this link points to no longer exists.");
             const auto linkIsBroken = [&] {
@@ -2541,6 +2575,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (mode == TransferMode::Move && sameVol && nameIsFree) {
                     // Fast atomic directory rename on same volume
                     if (!claim(journal::Kind::Move)) return fail(notRecorded);
+                    if (const QString why = whyNotConfirmed(); !why.isEmpty()) return fail(why);
                     if (copy_safety::renameNoReplace(src, destPath)) {
                         settle(journal::Outcome::Done, {}, identityAt(destPath), journal::UndoCapability::ReverseMove);
                         state->completedItems.fetch_add(1);
@@ -2660,6 +2695,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             if (mode == TransferMode::Move && sameVol && (replaceTarget || targetPresence(destPath) == copy_safety::Presence::Gone)) {
                 // Fast atomic rename on same volume (under Overwrite it replaces the target in one step)
                 if (!claim(transferKind)) return fail(notRecorded);
+                if (const QString why = replaceTarget ? QString() : whyNotConfirmed(); !why.isEmpty()) return fail(why);
                 QString replaceError;
                 bool originalDisplaced = false;
                 const bool renamed = replaceTarget
@@ -2707,6 +2743,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const copy_safety::Recorded before{firstLook, recordedState, false};
             const copy_safety::FileState& sourceState = before.item;
             if (!sourceState.known) return fail(unreadable);
+            if (!replaceTarget && confirmed && !isConfirmed(sourceState, *confirmed)) return fail(notConfirmed); // from here on, `before` proves it
             const auto sourceIsThere = [&] {
                 const auto now = copy_safety::conditionOf(src, before);
                 return now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
@@ -2724,7 +2761,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             };
             if (!held && !(proven ? glancelot::detail::openSharedRead(srcFile, src) : srcFile.open(QIODevice::ReadOnly))) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
 
-            if (proven && !isPlanned(srcFile, *confirmed, sourceState)) return fail(QStringLiteral("Changed: it isn't the file you confirmed."));
+            if (proven && !isPlanned(srcFile, *confirmed, sourceState)) return fail(notConfirmed);
 
             const copy_safety::FileState opened = copy_safety::stateOf(srcFile, src); // a copy compares it after the last read
             const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);

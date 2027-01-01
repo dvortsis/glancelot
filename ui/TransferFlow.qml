@@ -26,6 +26,7 @@ Item {
     property string scope: "file"
     property bool keepBoth: true
     property var clipboardPaths: []
+    property var clipboardSeen          // the files that were shown under them when they were cut or copied (SeenFiles)
     property var request: null // {paths, destination, move}
     // The outcome of the batch this flow started, kept until the user closes its summary (F-008).
     property var failures: []          // [{name, path, destination, error}]: not copied or moved
@@ -85,8 +86,10 @@ Item {
     signal flowClosed()
     signal noticeRequested(string text)
 
-    function markCut(paths) { clipboardPaths = paths; service.markCut(paths) }
-    function markCopy(paths) { clipboardPaths = paths; service.markCopy(paths) }
+    function markCut(paths) { markCutSeen(paths, undefined) }
+    function markCopy(paths) { markCopySeen(paths, undefined) }
+    function markCutSeen(paths, seen) { clipboardPaths = paths; clipboardSeen = seen; service.markCut(paths) }
+    function markCopySeen(paths, seen) { clipboardPaths = paths; clipboardSeen = seen; service.markCopy(paths) }
     function paste(destination) {
         if (!service.hasClipboardTargets || clipboardPaths.length === 0) return
         if (service.active) { noticeRequested(qsTr("Wait for the current copy or move to finish.")); return }
@@ -96,7 +99,7 @@ Item {
         scope = "file" // never remembered: every operation starts file-only
         keepBoth = true
         replanning = false
-        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut" }
+        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen }
         phase = "planning"
         plan()
         progressDelayTimer.interval = progressDelay
@@ -118,7 +121,7 @@ Item {
     function alreadyHere(plan) {
         return plan.targets.length === 0 && plan.rejected.length > 0 && !plan.error && plan.rejected.every(r => r.reason === "sameFolder")
     }
-    function plan() { planId = service.planTransfer(request.paths, request.destination, request.move ? 1 : 0, scope) }
+    function plan() { planId = service.planTransfer(request.paths, request.destination, request.move ? 1 : 0, scope, request.seen) }
     function setScope(next) {
         if (phase !== "confirm" || next === scope) return
         scope = next
@@ -160,7 +163,7 @@ Item {
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
         cutSpent = wasMove && sameList(clipboardPaths, pasted)
-        if (cutSpent) { service.clearClipboard(); clipboardPaths = [] }
+        if (cutSpent) { service.clearClipboard(); clipboardPaths = []; clipboardSeen = undefined }
         phase = ""
         confirmDialog.close()
         if (unseen.length > 0) trashFlow.showNotice(unseen, "warning")
@@ -169,7 +172,7 @@ Item {
     function offerAgain(id, plan) {
         confirmedId = 0
         awaitingBatch = false
-        if (cutSpent && !service.hasClipboardTargets) markCut(request.paths) // still there to paste
+        if (cutSpent && !service.hasClipboardTargets) markCutSeen(request.paths, request.seen) // still there to paste
         cutSpent = false
         held = true
         summary = plan
@@ -211,6 +214,9 @@ Item {
                   unsupportedPath: qsTr("A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again."),
                   copyOnly: qsTr("A name in its path ends in a dot or a space, so it can't be moved. Copy it instead."),
                   pathTooLong: qsTr("Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again."),
+                  anotherFile: qsTr("It's another photo by now. Check it, then copy or cut it again."),
+                  anotherFolder: qsTr("It's another folder by now. Check it, then copy or cut it again."),
+                  changedSinceSeen: qsTr("It changed after you copied or cut it. Check it, then copy or cut it again."),
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }
     function failureText(error, destination) {
@@ -411,8 +417,8 @@ Item {
             if (id === "cut-selection" || id === "copy-selection") {
                 const targets = flow.host.actionTarget().paths
                 if (targets.length === 0) { flow.host.nothingToTake(); return }
-                if (id === "cut-selection") flow.markCut(targets)
-                else flow.markCopy(targets)
+                if (id === "cut-selection") flow.markCutSeen(targets, flow.host.actionSeen())
+                else flow.markCopySeen(targets, flow.host.actionSeen())
             } else if (id === "paste") {
                 let dest = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
                 const treeFolder = flow.treePane.currentSelectedFolder()
@@ -478,7 +484,7 @@ Item {
             flow.awaitingBatch = false
             flow.confirmedId = 0
             // Cancelled before it began: what was cut stays cut.
-            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCut(flow.request.paths)
+            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCutSeen(flow.request.paths, flow.request.seen)
             flow.cutSpent = false
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays

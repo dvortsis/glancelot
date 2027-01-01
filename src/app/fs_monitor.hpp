@@ -159,13 +159,23 @@ class Monitor {
                 const auto parentPath=QDir::cleanPath(QDir(scope.directory).absolutePath()+"/..");
                 auto currentParent=std::make_shared<Snapshot>(state->options.read(parentPath,cancellation));
                 if(cancellation.stop_requested())return;
+                {
+                    std::shared_ptr<const Snapshot> last,lastParent;
+                    {
+                        std::lock_guard guard(state->mutex);
+                        if(state->acceptedFolder==scope.directory){last=state->accepted;lastParent=state->acceptedParent;}
+                    }
+                    if(last)keepNumbers(*current,*last);
+                    if(lastParent)keepNumbers(*currentParent,*lastParent);
+                }
                 folderNow=current;parentNow=currentParent;
                 // At most directory, its parent and current image. Remove obsolete native
                 // registrations, then rearm names dropped after an atomic replace.
                 QStringList wanted;
                 if(current->revision.known&&current->revision.directory)wanted<<scope.directory;
                 if(currentParent->revision.known&&currentParent->revision.directory)wanted<<parentPath;
-                const auto currentImage=scope.image.isEmpty()?Revision{}:probe(native(scope.image));
+                auto currentImage=scope.image.isEmpty()?Revision{}:probe(native(scope.image));
+                keepImageNumber(currentImage,scope,*current);
                 if(currentImage.known)wanted<<scope.image;
                 wanted.removeDuplicates();
                 wanted.removeIf([](const QString& path){return !watchable(path);});
@@ -241,12 +251,25 @@ class Monitor {
             poll.start(50);exec();
         }
     private:
+        // The photo is compared with its entry in the folder, and with its own last look where that is missing.
+        void keepImageNumber(Revision& image,const Request& of,const Snapshot& folder) {
+            if(!image.known)return;
+            Revision last;
+            const auto entry=folder.entries.constFind(key(of.image));
+            if(entry!=folder.entries.cend())last=entry->revision;
+            else {
+                std::lock_guard guard(state->mutex);
+                if(state->acceptedScope==of.scope)last=state->acceptedImage;
+            }
+            keepNumber(image,last,[&]{return glancelot::detail::numbersOf(native(of.image))==glancelot::detail::Numbers::Unsure;});
+        }
         // The next photo of the folder that is watched already: only the photo is looked at and watched, and the last look at the
         // folder serves as its baseline. False if that can't be: the folder is then read as for any new place.
         bool nextImage(const Request& latest,Request& scope,QFileSystemWatcher& watcher,const std::shared_ptr<const Snapshot>& folder,
                        const std::shared_ptr<const Snapshot>& parent,bool folderCoverage,quint64& revision,bool& folderEvent,bool& newFolder,bool& fileEvent) {
             if(!folder||!parent||latest.image.isEmpty()||latest.directory.isEmpty()||latest.directory!=scope.directory)return false;
-            const auto image=probe(native(latest.image));
+            auto image=probe(native(latest.image));
+            keepImageNumber(image,latest,*folder);
             if(!image.known||(folder->complete&&!folder->entries.contains(key(latest.image))))return false;
             const bool nativeEnabled=state->options.registerNative&&(!state->options.registrationGate||state->options.registrationGate->load());
             if(scope.image!=latest.image&&watcher.files().contains(scope.image))watcher.removePath(scope.image);

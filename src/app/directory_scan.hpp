@@ -499,8 +499,8 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
     const auto directoryIdentity = directoryEntryRevision.identity();
     const auto& prior = request.prior;
     result.renamedDirectory = keyFor(prior.directory) != keyFor(request.directory) && !directoryIdentity.isEmpty() &&
-        directoryIdentity == prior.entryRevision.identity() &&
-        fs_watch::directoryProbe(nativePath(prior.directory)).identity() != directoryIdentity;
+        fs_watch::renamedItem(prior.entryRevision, directoryEntryRevision) &&
+        !fs_watch::renamedItem(fs_watch::directoryProbe(nativePath(prior.directory)), directoryEntryRevision);
     if (keyFor(prior.directory) == keyFor(request.directory) || result.renamedDirectory)
         result.renamed = fs_watch::renames(prior, result.identities);
     return result;

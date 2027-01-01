@@ -5,7 +5,10 @@
 #include <QDir>
 #include <QHash>
 #include <QSet>
+#include "../core/same_file.hpp"
 #include <filesystem>
+#include <optional>
+#include <utility>
 #include <stop_token>
 #include <cstdint>
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -62,6 +65,26 @@ struct Revision {
         return QString::number(volume,16)+':'+QString::number(object,16)+':'+QString::number(born,16);
     }
 };
+// What a command compares with the file that has the name when it runs.
+inline glancelot::SeenFile seenFile(const Revision& revision) {
+    return {{revision.volume,revision.object},revision.born,revision.changed,std::int64_t(revision.modified),
+        revision.directory&&!revision.link?0:revision.size,revision.directory,revision.link,revision.known};
+}
+// Whether two looks, each at its own name, saw one item that was renamed in between. Hard links, reparse points and unknown
+// identities are ambiguous. Where the creation time goes to the next file with a name (same_file.hpp), another one doesn't make it
+// another item, as long as its contents are the same: some shares give out a number again.
+inline bool renamedItem(const Revision& before,const Revision& after,bool bornTravels=glancelot::detail::kBornTravels) {
+    if(before.identity().isEmpty()||after.identity().isEmpty()||before.directory!=after.directory||
+       before.volume!=after.volume||before.object!=after.object)return false;
+    return before.born==after.born||(bornTravels&&before.changed&&after.changed&&before.size==after.size&&before.modified==after.modified);
+}
+// Some drives make the numbers up and change them while nothing happens to the file, and everything that compares two looks would
+// take that for another file. Then the number of the earlier look stays. `unsure` is asked only when it matters.
+template<class Unsure> void keepNumber(Revision& now,const Revision& before,Unsure&& unsure) {
+    if(now.object==before.object||!now.changed)return;
+    auto same=now;same.object=before.object;
+    if(same==before&&unsure())now.object=before.object;
+}
 // `path` goes to the system as it is: the caller knows that no name in it needs the other form, or that it has it already.
 inline Revision probeAsGiven(const std::filesystem::path& path) {
     Revision result;
@@ -169,22 +192,37 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
     result.cancelled=stop.stop_requested();
     return result;
 }
-// Match only unique native identities in two complete snapshots. Hard links,
-// reparse points, unknown identities and truncated observations are ambiguous.
-inline QHash<QString,QString> renames(const Snapshot& before,const Snapshot& after) {
+// keepNumber() for everything in `now`. Worker only.
+inline void keepNumbers(Snapshot& now,const Snapshot& before) {
+    std::optional<bool> known; // one folder, one volume
+    const auto unsure=[&]{
+        if(!known)known=glancelot::detail::numbersOf(native(now.directory+QStringLiteral("/.")))==glancelot::detail::Numbers::Unsure;
+        return *known;
+    };
+    keepNumber(now.revision,before.revision,unsure);keepNumber(now.entryRevision,before.entryRevision,unsure);
+    for(auto it=now.entries.begin();it!=now.entries.end();++it) {
+        const auto old=before.entries.constFind(it.key());
+        if(old!=before.entries.cend())keepNumber(it->revision,old->revision,unsure);
+    }
+}
+// Match only unique items in two complete snapshots, by renamedItem().
+inline QHash<QString,QString> renames(const Snapshot& before,const Snapshot& after,bool bornTravels=glancelot::detail::kBornTravels) {
     QHash<QString,QString> result;
     if(!before.complete||!after.complete)return result;
-    QHash<QString,QString> oldNames,newNames;QSet<QString> ambiguous;
+    using Number=std::pair<std::uint64_t,std::uint64_t>;
+    QHash<Number,const Entry*> oldNames,newNames;QSet<Number> ambiguous;
     auto collect=[&](const auto& entries,auto& names) {
         for(const auto& entry:entries) {
-            const auto id=entry.revision.identity();if(id.isEmpty())continue;
-            if(names.contains(id))ambiguous.insert(id);else names.insert(id,entry.path);
+            if(entry.revision.identity().isEmpty())continue;
+            const Number number{entry.revision.volume,entry.revision.object};
+            if(names.contains(number))ambiguous.insert(number);else names.insert(number,&entry);
         }
     };
     collect(before.entries,oldNames);collect(after.entries,newNames);
     for(auto it=oldNames.cbegin();it!=oldNames.cend();++it) {
-        if(!ambiguous.contains(it.key())&&newNames.contains(it.key())&&key(it.value())!=key(newNames[it.key()]))
-            result.insert(key(it.value()),newNames[it.key()]);
+        const auto* to=newNames.value(it.key());
+        if(!to||ambiguous.contains(it.key())||!renamedItem(it.value()->revision,to->revision,bornTravels))continue;
+        if(key(it.value()->path)!=key(to->path))result.insert(key(it.value()->path),to->path);
     }
     return result;
 }

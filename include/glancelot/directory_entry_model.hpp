@@ -2,6 +2,7 @@
 #include <QAbstractListModel>
 #include <QSet>
 #include <QStringList>
+#include <QVariant>
 #include <memory>
 
 // Lead-frozen FILE-GRID-01 model contract: the mixed file-manager grid (folders + all regular files).
@@ -81,6 +82,10 @@ public:
     QString selectedBytesFormatted() const;
     QString selectedSummary() const;
     Q_INVOKABLE QStringList selectedPaths() const;     // listing order
+    // For a command that acts on rows: which files the listing on screen found under its names, as a SeenFiles
+    // (glancelot/seen_files.hpp). It shares the listing's own record, so it costs the same for one row and for all. A row without a
+    // record is unknown in it: while a folder is still being read, and past the limit on that record (directory_scan).
+    Q_INVOKABLE QVariant seenFiles() const;
     Q_INVOKABLE int rowOf(const QString& path) const;  // -1 when absent
     Q_INVOKABLE QString pathAt(int row) const;
     Q_INVOKABLE QString kindAt(int row) const;         // "folder" | "image" | "file" | ""

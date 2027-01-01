@@ -617,6 +617,9 @@ ApplicationWindow {
         }
         return paneAvailable("preview") && previewItem.length > 0 ? { origin: "command", folder: viewer.directory, current: previewItem, paths: [previewItem] } : none
     }
+    // The files that pane showed under those paths, for the service to compare with what has the names when it gets there. Asked for
+    // together with actionTarget(), before any question: a question can stay open for long. The tree only shows names.
+    function actionSeen() { return focusRegion === "tree" ? undefined : gridScope ? fileGrid.seenFiles() : viewer.seenFiles() }
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
@@ -1542,7 +1545,7 @@ ApplicationWindow {
         tabHandler: app.combinedMode ? (() => app.focusPane("preview")) : null
         Keys.onPressed: event => { if (app.combinedMode && event.key === Qt.Key_F6) { app.focusPane("preview"); event.accepted = true } }
         deleteBlocked: deleteFlow.isReadOnly(fileGrid.directory)
-        onDeleteRequested: paths => { if (paths.length) deleteFlow.request(paths, "grid", fileGrid.directory); else app.nothingToTake() }
+        onDeleteRequested: paths => { if (paths.length) deleteFlow.requestSeen(paths, "grid", fileGrid.directory, fileGrid.seenFiles()); else app.nothingToTake() }
     }
     // ---- INPUT-02 context menus (F055): canvas and grid here; the tree row and path bar menus live in FolderTree.
     // Every row is a registered command with its live binding. Right click, the Menu key and Shift+F10 open them.
@@ -2585,11 +2588,12 @@ ApplicationWindow {
             const selected = photoGrid.deletionTargets()
             return selected.length ? selected : (viewer.filePath.length ? [viewer.filePath] : [])
         }
+        function seen() { return photoGrid.deletionTargets().length ? fileGrid.seenFiles() : viewer.seenFiles() }
         function request() {
             active = true
             if (item) item.request(targets(), fileGrid.directory.length ? fileGrid.directory : viewer.directory)
         }
-        onLoaded: { item.host = app; item.targetsProvider = targets }
+        onLoaded: { item.host = app; item.targetsProvider = targets; item.seenProvider = seen }
         Connections { // here, not in ExportDialog.qml: the dialog does not exist until this first request
             target: viewer
             function onViewCommand(id) { if (id === "export-selection") exportFlow.request() }

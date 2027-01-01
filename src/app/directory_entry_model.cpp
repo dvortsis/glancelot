@@ -3,6 +3,7 @@
 #include "../core/perf_context.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filter_state.hpp"
+#include "glancelot/seen_files.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "directory_scan.hpp"
 #include "metadata_keys.hpp"
@@ -73,6 +74,7 @@ struct DirectoryEntryModel::Private {
     QSet<QString> previousSelection;
     QString previousAnchor,previousCursor;
     fs_watch::Snapshot identities;
+    QHash<QString, fs_watch::Entry> shown; // of the last listing, complete or not: `identities` can be of an earlier one
     QString anchorKey, cursorKey;
     glancelot::SortSpec sort;
     bool includeHidden{}, active{}, loading{}, accessible{true}, truncated{}, wanted{};
@@ -581,6 +583,7 @@ struct DirectoryEntryModel::Private {
         }
         // An incomplete identity scan cannot replace the last complete baseline
         // for this scope. Do not carry that baseline across unrelated navigation.
+        shown=listing.identities.entries;
         if(listing.identities.complete)identities=listing.identities;
         else if(keyFor(identities.directory)!=directoryKey)identities={};
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -744,10 +747,10 @@ struct DirectoryEntryModel::Private {
         q->beginResetModel();
         endProvisional();
         // Freeing 100,000 rows takes several frames, so a worker does it.
-        struct Rows { std::vector<Row> rows, raw; QHash<QString, int> index, rawIndex; };
+        struct Rows { std::vector<Row> rows, raw; QHash<QString, int> index, rawIndex; QHash<QString, fs_watch::Entry> shown; };
         auto old = std::make_shared<Rows>();
         old->rows.swap(rows); old->raw.swap(rawListing.rows);
-        old->index.swap(index); old->rawIndex.swap(rawListing.index);
+        old->index.swap(index); old->rawIndex.swap(rawListing.index); old->shown.swap(shown);
         q->endResetModel();
         emit q->countChanged();
         if (old->raw.size() > 1000) QThreadPool::globalInstance()->start([old = std::move(old)]() mutable { old.reset(); });
@@ -976,6 +979,15 @@ QString DirectoryEntryModel::selectedSummary() const {
     return QCoreApplication::translate("Grid","Selected: %1").arg(countStr);
 }
 int DirectoryEntryModel::cursorRow() const { return d->rowOfKey(d->cursorKey); }
+QVariant DirectoryEntryModel::seenFiles() const {
+    if (d->shown.isEmpty()) return {};
+    return QVariant::fromValue(glancelot::SeenFiles([shown = d->shown](const QString& path) {
+        const auto found = shown.constFind(keyFor(path));
+        // Two names in a folder that tells case apart can share a key. Only the one that is recorded is known.
+        if (found == shown.cend() || QDir::cleanPath(found->path) != QDir::cleanPath(path)) return glancelot::SeenFile{};
+        return fs_watch::seenFile(found->revision);
+    }));
+}
 QStringList DirectoryEntryModel::selectedPaths() const {
     QStringList paths;
     if (d->selected.isEmpty()) return paths;

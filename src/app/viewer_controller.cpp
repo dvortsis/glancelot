@@ -12,6 +12,7 @@
 #include <QWindow>
 #include <QMimeData>
 #include "glancelot/viewer_controller.hpp"
+#include "glancelot/seen_files.hpp"
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
@@ -200,6 +201,7 @@ struct ViewerController::Private {
     // program is often in the middle of saving it) keeps the picture; the reason is published only if no newer attempt
     // starts for kReloadSettleMs, which spans the watcher's next poll.
     QString shownPath;                    // the file whose pixels `image` holds
+    glancelot::SeenFile shownSeen;        // and which file that was, for the commands that act on it
     bool reloadOpen{},reloading{},retryRequested{};
     QTimer reloadSettle;
     QString reloadFailure;
@@ -715,7 +717,7 @@ struct ViewerController::Private {
         return {cacheKey(file),RawPreviewExtractor::isRawExtension(file)?DecodeTier::Preview:DecodeTier::Full};
     }
     static glancelot::detail::DecodeFacts facts(const glancelot::detail::DecodeClient::Result& result) {
-        return {result.sourceSize,{{"tagged",result.message.value("tagged").toBool()},{"description",result.message.value("color").toString()}},glancelot::detail::PictureFacts::from(result.message),result.pictures,result.held};
+        return {result.sourceSize,{{"tagged",result.message.value("tagged").toBool()},{"description",result.message.value("color").toString()}},glancelot::detail::PictureFacts::from(result.message),result.pictures,result.held,fs_watch::seenFrom(result.message.value("seen").toObject())};
     }
     // An animation or a document can't show the next picture. The one on screen stays, and the status says why.
     void animationProblemChanged() {
@@ -1497,7 +1499,7 @@ struct ViewerController::Private {
     }
     void show(QImage pixels,DecodeTier tier,int bucket,const glancelot::detail::DecodeFacts& about,const QString& sourceToken,const QString& contents) {
         if(shownGeneration!=generation||shownToken.isEmpty()||shownToken!=sourceToken||!better(tier,bucket))++shownRevision;
-        image=std::move(pixels);shownTier=tier;shownBucket=bucket;shownSource=about.sourceSize;shownColour=about.colour;shownFacts=about.file;shownPictures=about.pictures;shownHeld=about.held;
+        image=std::move(pixels);shownTier=tier;shownBucket=bucket;shownSource=about.sourceSize;shownColour=about.colour;shownFacts=about.file;shownPictures=about.pictures;shownHeld=about.held;shownSeen=about.seen;
         shownPath=path;shownToken=sourceToken;shownContents=contents;shownGeneration=generation;refinementPending=bucket>0;
     }
     // One decode at a time: the whole photo starts when the worker of the step before is gone.
@@ -2184,6 +2186,12 @@ QString ViewerController::directory() const{return d->path.isEmpty()?displayPath
 QString ViewerController::directoryError() const{return d->directoryError;}
 bool ViewerController::directoryPending() const{return d->directoryPending;}
 void ViewerController::copyDirectory() const{QGuiApplication::clipboard()->setText(directory());}
+QVariant ViewerController::seenFiles() const {
+    if(!d->showsCurrentPath()||!d->shownSeen.known)return {};
+    return QVariant::fromValue(glancelot::SeenFiles([shown=fs_watch::key(d->path),seen=d->shownSeen](const QString& path) {
+        return fs_watch::key(path)==shown?seen:glancelot::SeenFile{};
+    }));
+}
 bool ViewerController::copyFilePath(const QStringList& paths) {
     QStringList resolved;
     for (const QString& p : paths) {
