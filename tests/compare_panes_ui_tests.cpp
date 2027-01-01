@@ -3,6 +3,7 @@
 #include "ui_test_support.hpp"
 #include <QCryptographicHash>
 #include <QDirIterator>
+#include <qpa/qwindowsysteminterface.h>
 #include <atomic>
 
 namespace {
@@ -71,6 +72,17 @@ class ComparePanesUiTests final : public QObject {
     void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) { QTest::keyClick(h->window, key, modifiers); }
     void click(QQuickItem* item, Qt::MouseButton button = Qt::LeftButton, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
         QTest::mouseMove(h->window, sceneCenter(item)); QTest::mouseClick(h->window, button, modifiers, sceneCenter(item));
+    }
+    // As the system reports a key that stays down: one press, then its repeats, through the window's shortcuts.
+    void holdKey(Qt::Key key, int repeats) {
+        using Input = QWindowSystemInterface;
+        for (int i = 0; i <= repeats; ++i) { Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyPress, key, Qt::NoModifier, QString(), i > 0); QCoreApplication::processEvents(); }
+        Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyRelease, key, Qt::NoModifier);
+    }
+    QQuickItem* withText(QQuickItem* root, const QString& text) {
+        QList<QQuickItem*> pending{root};
+        while (!pending.isEmpty()) { auto* item = pending.takeFirst(); if (item->isVisible() && item->property("text").toString() == text && item->property("checkable").isValid()) return item; pending << item->childItems(); }
+        return nullptr;
     }
     bool size(QSize wanted) {
         h->window->resize(wanted);
@@ -247,6 +259,16 @@ private slots:
         h->viewer.open(media->path(4));
         WAIT_FOR(closed() && h->viewer.imageReady()); QCOMPARE(QFileInfo(h->viewer.filePath()).fileName(), QString("p5.png"));
     }
+    void theReferenceWindowStaysAsItIs() {
+        QVERIFY(openPhotos(6)); h->viewer.trigger("view-preview"); run("reference-pin");
+        WAIT_FOR(h->viewer.referenceName() == "p1.png" && !h->viewer.referenceImage().isNull());
+        auto* other = qobject_cast<QWindow*>(h->object("referenceWindow")); QVERIFY(other); WAIT_FOR(other->isVisible());
+        const auto shown = h->viewer.referenceImage().cacheKey();
+        QVERIFY(activate(*h)); QVERIFY(openGrid({1, 2})); run("compare"); WAIT_FOR(comparing() && allReady());
+        QVERIFY(other->isVisible()); QCOMPARE(h->viewer.referenceImage().cacheKey(), shown);
+        run("compare-close"); WAIT_FOR(closed()); QVERIFY(other->isVisible()); QCOMPARE(h->viewer.referenceImage().cacheKey(), shown);
+        run("reference-close"); WAIT_FOR(!other->isVisible()); QVERIFY(activate(*h));
+    }
     void nothingIsSavedByIt() {
         QVERIFY(openPhotos(6)); QVERIFY(openGrid({1, 2, 3}));
         QTest::qWait(1500); // sleep-ok: what opening the folder saves is written by then
@@ -273,11 +295,17 @@ private slots:
         part("compareFit")->forceActiveFocus(Qt::TabFocusReason); press(Qt::Key_Backspace); // from a button of the bar as well
         WAIT_FOR(photos() == 1); QVERIFY(untouched());
         // The last one stays, however long the key is held. Otherwise the next press would delete in the grid.
-        for (int i = 0; i < 12; ++i) sendKey(h->window, i % 2 ? Qt::Key_Delete : Qt::Key_Backspace, i > 0);
-        press(Qt::Key_Delete);
+        for (const auto key : {Qt::Key_Delete, Qt::Key_Backspace, Qt::Key_Delete}) { holdKey(key, 10); press(key); }
         QCOMPARE(photos(), 1); QVERIFY(comparing()); QVERIFY(untouched());
         QVERIFY2(notice().contains("last photo"), qPrintable(notice()));
         QVERIFY(!in(pane(active()), "compareRemove")->isVisible());
+    }
+    void aKeyThatStaysDownTakesOnePhotoOut() {
+        QVERIFY(startWith({0, 1, 2, 3}));
+        holdKey(Qt::Key_Delete, 10); QCOMPARE(photos(), 3);
+        WAIT_FOR(pane(active())->hasActiveFocus()); holdKey(Qt::Key_Backspace, 10); QCOMPARE(photos(), 2);
+        QCOMPARE(trashed->load(), 0); QVERIFY(!flag(*h, "modalOpen"));
+        for (int i = 0; i < 4; ++i) QVERIFY(QFileInfo::exists(media->path(i)));
     }
     void deletingAFileIsAskedAndMeansTheSelectedPhoto() {
         QVERIFY(startWith({1, 2, 3}));
@@ -325,6 +353,9 @@ private slots:
         for (const QString& id : blocked) { clearNotice(); run(id); QVERIFY2(!notice().isEmpty(), qPrintable(id)); }
         QVERIFY(comparing()); QCOMPARE(names(), before); QCOMPARE(h->viewer.filePath(), open);
         clearNotice(); run("a-command-of-tomorrow"); QVERIFY(!notice().isEmpty());
+        // The button of the bar above, which stays, goes the same way.
+        auto* info = withText(part("topBar"), "Info"); QVERIFY(info); clearNotice(); click(info);
+        WAIT_FOR(!notice().isEmpty()); QVERIFY(!h->viewer.isMetadataVisible()); QVERIFY(!info->property("checked").toBool()); QVERIFY(comparing());
     }
 
     // ---- choosing and moving ----
