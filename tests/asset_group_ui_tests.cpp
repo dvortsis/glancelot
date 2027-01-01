@@ -679,6 +679,8 @@ private slots:
         QTest::newRow("a folder in part, the drive can't confirm") << "Incomplete: CannotConfirm: not everything in this folder was transferred." << "Not everything in this folder was moved, because this drive can't confirm that files are saved. You can copy the rest there instead." << true;
         QTest::newRow("a folder in part, the folder is unchecked") << "Incomplete: FolderNotChecked: not everything in this folder was transferred." << "Not everything in this folder was moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy the rest there instead." << true;
         QTest::newRow("a folder in part, no longer recorded") << "Incomplete: NotRecorded: not everything in this folder was transferred." << "Not everything in this folder was moved, because Glancelot could no longer record the change." << false;
+        for (const char* code : {"Missing", "Unreadable", "Changed", "LinkKept", "LinkUnknown"})
+            QTest::addRow("a folder in part, %s", code) << QString("Incomplete: %1: not everything in this folder was transferred.").arg(code) << "Not everything in this folder was moved, because the folder was replaced or couldn't be checked. Check both folders before you delete anything." << false;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
         QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be checked whether the copy is saved." << "It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead." << true;
         QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything." << true;
@@ -706,6 +708,38 @@ private slots:
         QVERIFY2(shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text), qPrintable(shown));
         QCOMPARE(shown.contains("still where they were"), whereTheyWere);
     }
+    // The folder around it says only that it is incomplete. So one inside it that was replaced, or went away, is named itself.
+    void aFolderInsideThatStoppedIsNamed_data() {
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<bool>("named");
+        QTest::newRow("no reason") << "" << false;
+        QTest::newRow("unreadable") << "Unreadable: " << true;
+        QTest::newRow("replaced") << "Changed: " << true;
+    }
+    void aFolderInsideThatStoppedIsNamed() {
+        QFETCH(QString, code);
+        QFETCH(bool, named);
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QObject* flow = h.object("transferFlow");
+        const QString album = scene.media.filePath("Album"), rest = "not everything in this folder was transferred.";
+        flow->setProperty("awaitingBatch", true); // as confirmPlan leaves it for a move
+        flow->setProperty("resultIsMove", true);
+        flow->setProperty("batchItems", QVariantMap{{album, true}});
+        flow->setProperty("batchTotal", 1);
+        auto* service = h.viewer.copyMoveService();
+        const auto finish = [&](const QString& folder, const QString& error) {
+            return QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, scene.media.filePath(folder)), Q_ARG(QString, scene.target.filePath(folder)), Q_ARG(bool, false), Q_ARG(QString, error));
+        };
+        QVERIFY(finish("Album/Harbour", "Incomplete: " + code + rest) && finish("Album", "Incomplete: " + rest));
+        QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 0), Q_ARG(int, 2)));
+        waitForResults(h);
+        const QString shown = textIn(h.window->contentItem());
+        QVERIFY2(shown.contains("Album"), qPrintable(shown));
+        QCOMPARE(shown.contains("Harbour"), named);
+        QCOMPARE(shown.contains("still where they were"), !named);
+    }
     void aCopySaysWhatItLeftOut() { // in its own words: in a copy nothing was going to leave its place
         Scene scene;
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
@@ -720,6 +754,9 @@ private slots:
                                                 {false, "Changed: it isn't the file you confirmed.", "It changed after you confirmed, so it wasn't copied."},
                                                 {false, later, "It changed after you confirmed, so it wasn't copied."},
                                                 {true, later, "It changed after you confirmed, so it was left in place."},
+                                                {true, "LinkUnknown: it couldn't be checked whether this folder is a link.", "Glancelot couldn't check whether it's a link to another folder, so it was left where it was. You can copy it instead."},
+                                                {false, "TargetTooLong: its path would be too long there.", "Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again."},
+                                                {true, "TargetInsideTooLong: the path of something in it would be too long there.", "The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again."},
                                                 {false, "Unreadable: it couldn't be compared with its copy.", "It couldn't be compared with its copy, so the copy was removed. Try again."}}) {
             h.object("transferFlow")->setProperty("resultIsMove", move);
             QVariant shown;

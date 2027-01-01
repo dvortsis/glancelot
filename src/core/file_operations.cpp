@@ -1,12 +1,15 @@
 #include "glancelot/file_operations.hpp"
 #include "system_path.hpp"
 #include "read_target.hpp"
+#include "plan_probe.hpp"
 #include "link_policy.hpp"
 #include "revalidation.hpp"
 #include "same_file.hpp"
 #include <algorithm>
 #include <cwctype>
 #include <exception>
+#include <string_view>
+#include <unordered_set>
 #include <utility>
 #ifdef _WIN32
 #include <vector>
@@ -51,14 +54,17 @@ std::wstring fold(const fs::path& path) {
 #else
 std::string fold(const fs::path& path) { return path.native(); }
 #endif
-// `a` is `b` or an ancestor of `b`, on normal() paths.
-bool sameOrAncestor(const fs::path& a, const fs::path& b) {
-    const auto ka = fold(a), kb = fold(b);
-    if (ka == kb) return true;
-    if (kb.size() <= ka.size() || kb.compare(0, ka.size(), ka) != 0) return false;
-    const auto sep = fs::path::preferred_separator;
-    return ka.back() == sep || kb[ka.size()] == sep;
-}
+// Folded normal() paths, which can be asked for a part of one.
+using Key = fs::path::string_type;
+using KeyView = std::basic_string_view<fs::path::value_type>;
+struct KeyHash {
+    using is_transparent = void;
+    std::size_t operator()(KeyView key) const { return std::hash<KeyView>{}(key); }
+};
+using Keys = std::unordered_set<Key, KeyHash, std::equal_to<>>;
+struct IdentityHash {
+    std::size_t operator()(const FileIdentity& id) const { return std::hash<std::uint64_t>{}(id.file * 31 + id.volume); }
+};
 // Lexical roots: "/", "C:\", "\\server\share". Also device-namespace paths, which are never targets.
 bool lexicalRoot(const fs::path& p) {
     if (!p.has_relative_path()) return true;
@@ -313,15 +319,23 @@ std::optional<MutationTarget> detail::readTarget(const fs::path& path, std::erro
 
 DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_token cancel, std::uint64_t contentLimit,
                           const std::vector<SeenFile>& seen) {
+    return detail::planDeletion(requested, std::move(cancel), contentLimit, seen, nullptr);
+}
+// One pass over what was asked for, and one over what is left of it. Each looks at `cancel` for every item.
+DeletionPlan detail::planDeletion(const std::vector<fs::path>& requested, std::stop_token cancel, std::uint64_t contentLimit,
+                                  const std::vector<SeenFile>& seen, const PlanProbe* generated) {
     DeletionPlan plan;
+    const auto step = [&] { if (generated && generated->step) generated->step(); };
     const auto cancelled = [&] { plan = DeletionPlan{}; plan.cancelled = true; return plan; };
-    struct Candidate { MutationTarget target; std::size_t order; };
+    struct Candidate { MutationTarget target; Key key; };
     std::vector<Candidate> accepted;
+    Keys folders; // those that take along what is in them
     const auto reject = [&](const fs::path& path, PlanRejection reason, std::string message) {
         plan.rejected.push_back({path, reason, std::move(message)});
     };
     for (std::size_t i = 0; i < requested.size(); ++i) {
         if (cancel.stop_requested()) return cancelled();
+        step();
         const fs::path& raw = requested[i];
         if (deviceNamespace(raw)) { reject(raw, PlanRejection::Special, "device paths are not supported"); continue; }
         if (raw.empty() || !raw.is_absolute()) { reject(raw, PlanRejection::Inaccessible, "not an absolute path"); continue; }
@@ -330,7 +344,7 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
         if (detail::ambiguousName(path)) { reject(path, PlanRejection::UnsupportedPath, "a name in its path ends in a dot or a space"); continue; }
         if (detail::tooLongForCommands(path)) { reject(path, PlanRejection::UnsupportedPath, detail::kPathTooLong); continue; }
         // Never through a link: every ancestor must be the real folder it names.
-        if (!detail::safePath(path.parent_path(), cancel)) {
+        if (!generated && !detail::safePath(path.parent_path(), cancel)) {
             if (cancel.stop_requested()) return cancelled();
             std::error_code parentError;
             if (!fs::exists(fs::symlink_status(path.parent_path(), parentError))) reject(path, PlanRejection::Missing, "its folder no longer exists");
@@ -338,7 +352,9 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
             continue;
         }
         std::error_code error;
-        const auto found = probe(path, error, true);
+        std::optional<Probe> found;
+        if (!generated) found = probe(path, error, true);
+        else if (auto item = generated->item(path)) found.emplace().target = std::move(*item);
         if (!found) {
             if (error) reject(path, PlanRejection::Inaccessible, error.message());
             else reject(path, PlanRejection::Missing, "it no longer exists");
@@ -354,24 +370,39 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
         case detail::SeenMatch::Changed: reject(path, PlanRejection::ChangedSinceSeen, "it changed after it was shown"); continue;
         case detail::SeenMatch::Same: break;
         }
-        accepted.push_back({found->target, i});
+        accepted.push_back({found->target, fold(path)});
+        if (found->target.kind == TargetKind::Folder && !found->target.link) folders.insert(accepted.back().key);
     }
-    // Duplicates: the same item twice (same spelling or same identity, where the volume has one), or an item inside another target.
+    // Duplicates: the same item again (same spelling or same identity, where the volume has one), or an item inside a folder that was
+    // asked for too. Each item is looked up, never compared with all the others. A folder that is a duplicate itself counts as well,
+    // because what is in it goes with the one that it repeats.
+    const auto inAFolder = [&](const Key& key) {
+        if (folders.empty()) return false;
+        for (auto end = key.find(fs::path::preferred_separator, 1); end != Key::npos; end = key.find(fs::path::preferred_separator, end + 1)) {
+            step();
+            if (folders.contains(KeyView(key).substr(0, end))) return true;
+        }
+        return false;
+    };
+    Keys names;
+    std::unordered_set<FileIdentity, IdentityHash> identities;
     std::vector<bool> drop(accepted.size());
     for (std::size_t i = 0; i < accepted.size(); ++i) {
-        for (std::size_t j = 0; j < accepted.size() && !drop[i]; ++j) {
-            if (i == j || drop[j]) continue;
-            const auto& a = accepted[j].target; const auto& b = accepted[i].target;
-            const bool same = fold(a.path) == fold(b.path) || detail::provenSame(a.identity, b.identity);
-            if (same ? j < i : (a.kind == TargetKind::Folder && !a.link && sameOrAncestor(a.path, b.path))) drop[i] = true;
-        }
-        if (drop[i]) reject(accepted[i].target.path, PlanRejection::Duplicate, "it is already included");
+        if (cancel.stop_requested()) return cancelled();
+        step();
+        const auto& [target, key] = accepted[i];
+        drop[i] = names.contains(key) || (target.identity.file != 0 && identities.contains(target.identity)) || inAFolder(key);
+        if (drop[i]) { reject(target.path, PlanRejection::Duplicate, "it is already included"); continue; }
+        names.insert(key); // only of what stays: another name of a file in a folder that goes is asked for on its own
+        identities.insert(target.identity);
     }
     for (std::size_t i = 0; i < accepted.size(); ++i) {
+        if (cancel.stop_requested()) return cancelled();
         if (drop[i]) continue;
+        step();
         auto target = accepted[i].target;
         fs::path tooLong;
-        const Look found = lookAt(target, contentLimit, cancel, tooLong);
+        const Look found = generated ? Look::Fine : lookAt(target, contentLimit, cancel, tooLong);
         if (found == Look::Cancelled) return cancelled();
         if (found == Look::Fine) { plan.targets.push_back(std::move(target)); continue; }
         const auto inside = tooLong.u8string(); // the message then, for the confirmation to name it

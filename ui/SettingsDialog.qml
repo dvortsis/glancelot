@@ -993,13 +993,14 @@ UiDialog {
 
     FileDialog {
         id: importDialog
+        objectName: "importSettings"
         title: qsTr("Import Settings")
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("JSON settings files (*.json)"), qsTr("All files (*)")]
         onAccepted: {
             const path = dialog.cleanPath(selectedFile)
             if (viewer.importSettings(path)) {
-                dialog.settingsFeedback = qsTr("Settings imported successfully from %1").arg(path)
+                dialog.settingsFeedback = viewer.status // also says what was left out
             } else {
                 dialog.settingsFeedback = viewer.status || qsTr("Could not import settings.")
             }

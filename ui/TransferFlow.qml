@@ -217,6 +217,7 @@ Item {
                   unsupportedPath: qsTr("A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again."),
                   copyOnly: qsTr("A name in its path ends in a dot or a space, so it can't be moved. Copy it instead."),
                   pathTooLong: qsTr("Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again."),
+                  targetTooLong: qsTr("Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again."),
                   anotherFile: qsTr("It's another file by now. Check it, then copy or cut it again."),
                   anotherFolder: qsTr("It's another folder by now. Check it, then copy or cut it again."),
                   changedSinceSeen: qsTr("It changed after you copied or cut it. Check it, then copy or cut it again."),
@@ -255,12 +256,15 @@ Item {
         if (error.startsWith("Changed: it changed while it was being copied")) return qsTr("It changed while it was being copied, so it wasn't copied. Try again.")
         if (error.startsWith("Changed")) return resultIsMove ? qsTr("It changed after you confirmed, so it was left in place.") : qsTr("It changed after you confirmed, so it wasn't copied.")
         if (error.startsWith("UnsupportedPath")) return rejectionText("unsupportedPath")
+        if (error.startsWith("TargetTooLong")) return rejectionText("targetTooLong")
+        if (error.startsWith("TargetInsideTooLong")) return qsTr("The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
         if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
         if (error.startsWith("LinkKept: a link inside a copied folder")) return qsTr("It's a link to a folder, so it wasn't copied.")
         if (error.startsWith("LinkKept")) return qsTr("It's a link to a folder, so it was left where it was.")
+        if (error.startsWith("LinkUnknown")) return qsTr("Glancelot couldn't check whether it's a link to another folder, so it was left where it was. You can copy it instead.")
         if (error.startsWith("Loop")) return qsTr("It leads back to a folder it's in, so it was skipped.")
         if (error.startsWith("TooDeep")) return qsTr("Its folders are nested too deeply.")
         if (error.startsWith("Cancelled")) return qsTr("Stopped before it finished. The original is unchanged.")
@@ -271,6 +275,7 @@ Item {
         if (error.startsWith("Incomplete: NotRecorded"))
             return resultIsMove ? qsTr("Not everything in this folder was moved, because Glancelot could no longer record the change.")
                                 : qsTr("Not everything in this folder was copied, because Glancelot could no longer record the change.")
+        if (stoppedAtFolder(error)) return qsTr("Not everything in this folder was moved, because the folder was replaced or couldn't be checked. Check both folders before you delete anything.")
         if (error.startsWith("Incomplete")) return resultIsMove ? qsTr("Not everything in this folder was moved.") : qsTr("Not everything in this folder was copied.")
         if (error.startsWith("SourceKept: the original folder"))
             return qsTr("The original folder couldn't be removed. Check it for anything left behind.")
@@ -289,8 +294,10 @@ Item {
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
         return error
     }
+    // Whether a move stopped partway because the folder isn't known to be the same one any more.
+    function stoppedAtFolder(error) { return /^Incomplete: (Missing|Unreadable|Changed|LinkKept|LinkUnknown)/.test(error) }
     // Whether a failure says nothing certain about where its original is now.
-    function originalUncertain(error) { return ["Missing", "Unreadable", "Interrupted", "PartialLeft", "CopyUnconfirmed"].some(code => error.startsWith(code)) }
+    function originalUncertain(error) { return stoppedAtFolder(error) || /^(Missing|Unreadable|Interrupted|PartialLeft|CopyUnconfirmed)/.test(error) }
     // ---- Closing the window while files are being copied, moved or taken to the Recycle Bin (F-114): it asks first, and stopping
     // happens with the window still there, so nothing freezes and what couldn't be cleaned up can still be shown.
     // A rename or a new folder is one step that can't be stopped. So when nothing else runs, the window closes by itself as soon as
@@ -475,7 +482,7 @@ Item {
             if (pasted) {
                 if (success) ++flow.transferredCount
                 if (incomplete) flow.someIncomplete = true
-            } else if (incomplete || error.startsWith("SourceKept: the original folder") || error.startsWith("SourceUnknown: the original folder")) return // the pasted folder around it says so
+            } else if ((incomplete && !flow.originalUncertain(error)) || error.startsWith("SourceKept: the original folder") || error.startsWith("SourceUnknown: the original folder")) return // the pasted folder around it says so
             const row = { name: flow.leaf(source), path: source, destination: destination, error: error, warning: success, incomplete: incomplete }
             if (!success) flow.failures = flow.failures.concat([row])
             else {

@@ -591,6 +591,73 @@ private slots:
         QCOMPARE(calls, 0);
         QCOMPARE(pathtest::read(photo), std::optional<QByteArray>("mine"));
     }
+    // Nor does a copy or a move make a path that long, which nobody could delete there again.
+    void copyingToALongPath_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<bool>("folder");
+        for (const bool move : {false, true})
+            for (const bool folder : {false, true}) QTest::addRow("%s, %s", move ? "move" : "copy", folder ? "folder" : "file") << move << folder;
+    }
+    void copyingToALongPath() {
+        QFETCH(bool, move);
+        QFETCH(bool, folder);
+        for (const int length : {259, 260}) {
+            pathtest::Folder root; QVERIFY(root.valid());
+            const QString target = deepen(root.path(), 230), photo = named(target, length).mid(target.size() + (folder ? 7 : 1)); // "/Album/", "/"
+            const QString source = root.path(folder ? QString("Album") : photo), file = folder ? source + '/' + photo : source;
+            QVERIFY(!target.isEmpty() && (!folder || pathtest::makeFolder(source)) && pathtest::write(file, "mine"));
+            CopyMoveService service;
+            QSignalSpy finished(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
+            quint64 id = 0;
+            const QVariantMap plan = transferPlan(service, {source}, target, move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy, &id);
+            const bool fits = length < 260;
+            if (!folder) QCOMPARE(reasonOf(plan), fits ? QString() : QString("targetTooLong"));
+            if (folder || fits) {
+                QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
+                QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+                QCOMPARE(finished[0][2].toInt(), fits ? 0 : 1);
+            }
+            if (folder && !fits) QVERIFY2(items[0][3].toString().startsWith("TargetInsideTooLong: "), qPrintable(items[0][3].toString()));
+            const QString made = target + '/' + (folder ? QString("Album") : photo);
+            QCOMPARE(pathtest::exists(made), fits);
+            QCOMPARE(pathtest::exists(file), !fits || !move);
+            QCOMPARE(pathtest::read(fits ? target + (folder ? "/Album/" : "/") + photo : file), std::optional<QByteArray>("mine"));
+        }
+    }
+    // A short name fits where the longer, temporary name of its copy has more than 260 characters.
+    void copyingWithALongTemporaryName_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<bool>("closedFirst"); // as on a drive that can't rename an open file
+        QTest::newRow("copy") << false << false;
+        QTest::newRow("move to another drive") << true << false;
+        QTest::newRow("move, closed before it gets its name") << true << true;
+    }
+    void copyingWithALongTemporaryName() {
+        QFETCH(bool, move);
+        QFETCH(bool, closedFirst);
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString target = deepen(root.path(), 250), photo = root.path("a.png"), made = target + "/a.png";
+        QVERIFY(!target.isEmpty() && pathtest::write(photo, "mine"));
+        QVERIFY(copy_safety::temporaryPathFor(made).size() > 260);
+        CopyMoveService service;
+        QSignalSpy finished(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
+        quint64 id = 0;
+        QCOMPARE(reasonOf(transferPlan(service, {photo}, target, move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy, &id)), QString());
+        std::atomic<bool> closed{false};
+        copy_safety::setFaultHookForTesting([&](copy_safety::FaultPoint point, const QString&, qint64) {
+            if (point == copy_safety::FaultPoint::RenameClosed) closed = true;
+            return point == copy_safety::FaultPoint::BeforeRename || (closedFirst && point == copy_safety::FaultPoint::RenameOpen); // as between two drives
+        });
+        const auto clear = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY2(items.value(0).value(2).toBool(), qPrintable(items.value(0).value(3).toString()));
+        QCOMPARE(items[0][3].toString(), QString());
+        QCOMPARE(closed.load(), closedFirst);
+        QCOMPARE(pathtest::read(made), std::optional<QByteArray>("mine"));
+        QCOMPARE(pathtest::exists(photo), !move);
+        QCOMPARE(QDir(target).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot), QStringList{"a.png"});
+    }
     // Nor may a new name make a path that long.
     void renamingToALongPath() {
         pathtest::Folder root; QVERIFY(root.valid());
@@ -605,6 +672,26 @@ private slots:
         QVERIFY(names.validateTargetName(folder, fits, photo)["valid"].toBool());
         QVERIFY(names.renamePath(photo, fits)["success"].toBool());
         QCOMPARE(pathtest::read(folder + '/' + fits), std::optional<QByteArray>("mine"));
+    }
+    // And no new folder is made that no command could rename or delete again.
+    void newFolderWithALongPath() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString folder = deepen(root.path(), 200), full = deepen(root.path(), 259);
+        QVERIFY(!folder.isEmpty() && !full.isEmpty());
+        MutationService names;
+        const QString tooLong(260 - 201, 'f'), fits(259 - 201, 'f');
+        const QVariantMap refused = names.createFolder(folder, tooLong);
+        QVERIFY(!refused["success"].toBool());
+        QCOMPARE(refused["error"].toString(), QString("This name makes the path too long. Choose a shorter one."));
+        QCOMPARE(names.validateTargetName(folder, tooLong)["error"].toString(), refused["error"].toString()); // what the dialog shows
+        QVERIFY(!pathtest::exists(folder + '/' + tooLong));
+        QVERIFY(names.createFolder(folder, fits)["success"].toBool());
+        QVERIFY(pathtest::exists(folder + '/' + fits));
+        // Where even one letter is too much, another name is no help.
+        const QVariantMap hopeless = names.createFolder(full, "f");
+        QVERIFY(!hopeless["success"].toBool());
+        QCOMPARE(hopeless["error"].toString(), QString("The path is too long to add a folder here. Shorten the name of a folder above it, then try again."));
+        QVERIFY(!pathtest::exists(full + "/f"));
     }
     // The Recycle Bin is asked for a whole folder at once, so a long path anywhere inside counts.
     void folderWithALongPathInside() {
