@@ -21,7 +21,7 @@ The worker is right, and the test is wrong. Add `ycck` to the condition, or take
 
 `src/app/capability_service.cpp:398-399` says Yes when `lookAtSource` finds the folder. That only asks for its attributes (`GetFileAttributesW`, `stat`; `src/app/capability_probes.cpp:116-123`, `:135-140`), which also works for a folder that the user may not list.
 
-Scenario: open a photo by its path from a folder that allows passing through but not listing. `directory()` is the photo's folder as soon as it is opened (`src/app/viewer_controller.cpp:2189`), whether or not the listing works. The photo shows, its neighbours are missing, and Settings says "Folder can be opened: Yes". The contract rules out claims that the app hasn't established.
+Scenario: open a photo by its path from a folder that allows passing through but not listing. `directory()` is the photo's folder as soon as it is opened (`src/app/viewer_controller.cpp:2189`), whether or not the listing works, and the attributes can be read. So Settings says "Folder can be opened: Yes". The contract rules out claims that the app hasn't established.
 
 The id and the value of `source.reachable` are fine for E4 and A7. Only the label says too much. Change it to what was established, such as "Folder found", with its `en_XA` entry.
 
@@ -36,11 +36,13 @@ The id and the value of `source.reachable` are fine for E4 and A7. Only the labe
 - **N-3. `m_profileRetry` has no end.** It fires every 500 ms while the shared colour worker is busy or all threads hang (`:302`, `:320`). Cheap, but a longer pause after some tries would be better.
 - **N-4. `nameAdobeRgb` looks through all rows for each matching EXIF entry** (`src/app/metadata_parser.cpp:154`, called at `:348` and `:353`), and it can also rename a row of an earlier EXIF block. Both are bounded and off the interface thread. Remembering the row would solve both.
 - **N-5. In a narrow window an answer may be as wide as the page** (`ui/CapabilityPage.qml:146`), although its cell is narrower by the padding. Look at a long answer at 200 percent in the evidence pictures.
+- **N-6. Closing while a drive hangs.** `~DetachedWork` waits up to 200 ms on the interface thread (`src/app/capability_probes.hpp:27-30`), then leaves the thread behind. If the drive answers just while the program ends, that thread goes on to `IoScheduler::instance()` (`src/app/capability_probes.cpp:146`, `:50`), a static object that may be gone by then (`src/app/io_scheduler.cpp:295`). `storageOf` guards its own cache against exactly this, but not the scheduler. The window is tiny and the result is at most a crash at exit. Fix: let the work check that its owner is still there before it asks the scheduler.
+- **N-7. In a file with several pages the colour line is about the first page.** `shownColour` comes from the decode of the file, and the pages that follow bring no word about colours. `tiff-cmyk-pages.tif` is such a file: page 1 is in colour, page 2 is CMYK without a profile. On page 2 the inspector still gives the answer for page 1, and the status says nothing about CMYK. Name it as a known limit, or say "first page".
 
 ## What I checked without a finding
 
 - **Honesty.** A decoder that is missing, hangs, answers with garbage or is older leads to Unknown with a reason, never to a No.
-- **Start and close.** The questions wait for the first photo or 3 s. Late answers are dropped by question number and scope. A drive that hangs isn't asked again for each folder, and the threads are limited to four.
+- **Start and late answers.** The questions wait for the first photo or 3 s. Late answers are dropped by question number and scope. A drive that hangs isn't asked again for each folder, and the threads are limited to four.
 - **Diagnostics text.** It holds ids, states and plain values. I found no path, user name or host name in it.
 - **Reference window.** The check looks at the window's own visibility, so a slow system doesn't lose its window.
 - **Metadata.** Colour space 65535, R03, the order of ICC and EXIF, and an unknown bit depth.
