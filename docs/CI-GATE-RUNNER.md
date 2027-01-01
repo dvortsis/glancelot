@@ -15,7 +15,7 @@ Cloud sessions cannot run `scripts/build.ps1 -Test` themselves. To get a real Wi
 
 | Variable | Tests | Where they run |
 |---|---|---|
-| `GLANCELOT_CROSS_VOLUME_DIR`: a writable folder on another local volume than TEMP | `testOverwriteMoveCrossVolume` in `copy_move` | Always in the hosted Windows `viewer` job of `build.yml`. On this machine only if you set the variable (setup step 6) |
+| `GLANCELOT_CROSS_VOLUME_DIR`: a writable folder on another local volume than TEMP | `testOverwriteMoveCrossVolume` in `copy_move` | Always in the hosted Windows `viewer` job of `build.yml`. On this machine only if you set the variable (setup step 7) |
 | `GLANCELOT_TRASH_SMOKE=1` | `realTrashSmoke` and `realTrashLockedFileStays` in `file_operation_service` | Always in the hosted Windows `viewer` job. Off on this machine unless you set the variable. They trash only files they made, with a GUID in the name |
 
 The list is `REQUIRED_OPT_IN` in `scripts/ci/ctest_report.py`. Every run's report has a line `required opt-in tests: N ran, N skipped`, and names each test with its state:
@@ -83,15 +83,16 @@ The repository is public, so these steps are done by hand.
 
    Without `-Priority 5`, Task Scheduler starts the runner with low CPU, disk and memory priority, and stops it after three days. The gate job sets its own priority back to normal, but it can't lift the three-day limit, which can stop a gate partway. `-Force` replaces an older task: run these lines again when no gate is running.
 
-4. **No Docker here.** The Linux machine runs that part ([setup](CI-GATE-LINUX-VM.md)).
-5. **Smoke test:**
+4. **Keep it away from the home network.** If this machine is a virtual one, block its way to the home network as described for the [Linux machine](CI-GATE-LINUX-VM.md#keep-it-away-from-the-home-network), and check it after each restart of the server.
+5. **No Docker here.** The Linux machine runs that part ([setup](CI-GATE-LINUX-VM.md)).
+6. **Smoke test:**
 
    ```powershell
    gh workflow run windows-gate.yml --repo dvortsis/glancelot --ref main -f part=windows
    ```
 
    It should appear as a run, take the gate lock (check it with `scripts/gate-lock.ps1 -Status`) and finish with a summary.
-6. **Optional: a second volume.** The hosted `viewer` job already runs the cross-volume test. To run it here as well, create an empty folder on another local drive and set the repository variable `GLANCELOT_CROSS_VOLUME_DIR` to it (*Settings → Secrets and variables → Actions → Variables*). For a local `scripts/build.ps1 -Test`, set the environment variable of the same name. From then on, the gate fails if the test skips.
+7. **Optional: a second volume.** The hosted `viewer` job already runs the cross-volume test. To run it here as well, create an empty folder on another local drive and set the repository variable `GLANCELOT_CROSS_VOLUME_DIR` to it (*Settings → Secrets and variables → Actions → Variables*). For a local `scripts/build.ps1 -Test`, set the environment variable of the same name. From then on, the gate fails if the test skips.
 
 While a gate runs, avoid starting other full gates or heavy builds on this machine. Several tests have wall-clock budgets.
 
