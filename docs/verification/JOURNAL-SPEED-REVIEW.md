@@ -9,7 +9,7 @@
 **B1. An outcome that comes after the end is no longer recorded.** `Operation::setState()` now closes the log after a terminal state (`operation_journal.cpp:910`), and `Log::close()` marks it as broken (`operation_journal_internal.hpp:125`). `recordOutcomes()` (`operation_journal.cpp:873`) still accepts outcomes after the end, but `Log::append()` now answers `Unwritable` (`operation_journal_format.cpp:379`). This holds for every kind of operation, not only for sidecar writes.
 
 - The contract says under "Generation fencing": "Late outcomes from a cancelled worker are still recorded (that is the truth), but they cannot reopen a terminal state."
-- `recordsRoundTrip` checks it: after `setState(State::Failed)` it expects `Code::Ok` for a late outcome (`operation_journal_tests.cpp:521`). By reading, that line fails now, and with it every run of this program, the fault runs included.
+- `recordsRoundTrip` checks it: after `setState(State::Failed)` it expects `Code::Ok` for a late outcome (`operation_journal_tests.cpp:521`). By reading, that line fails now, and with it every run of this program on this code, also the fault runs. Only the run with the base's sources isn't affected.
 - No service does this today. All of them record their outcomes before the end, so nothing is lost in the app at this commit. The item would stay without a result, and the next start would judge it from the disk.
 - Possible fix: reopen the log for a late outcome, at its known size, while the operation's lock is still held, and read the entry again afterwards. That keeps the reason for closing it. Leaving the log open until the operation goes also works; on Windows the next measurement may then look at that record once more.
 - The comments that say a finished record doesn't change should mention this case. The decisions built on them stay right: `remove()` reads the record itself under the operation's lock, and `claim()` needs that lock and compares the size.
@@ -26,7 +26,7 @@
 
 **N5. Nothing damages the grant any more.** Three tests used to damage the grant line and now damage the seal. That keeps the state they test (the intent can be read, what follows can't). But the grant now stands before the intent, so damage there hides all items from the scanner, and `keptCopies()` then can't name the sidecar of a copy. `damageNeverHidesAFile` puts the old order back before it damages anything. A row with the order that is written now, with the grant damaged and with the line end between grant and intent lost, would cover it. By reading, the held file is still found.
 
-**N6. Expected rows of the fault runs.** `aCopyThatIsFinishedDuringTheListingCounts` also needs the grant, so it is red too on the base and in the run without the grant. `twoWindowsKeepTheLimitOfTheHistory` is probably red too in the run that believes the index without comparing. These are gaps in the lists, not in the tests.
+**N6. Expected rows of the fault runs.** `aCopyThatIsFinishedDuringTheListingCounts` also needs the grant, so it is red too on the base and in the run without the grant. In the run that believes the index without comparing, `theListingAgreesWithTheIndex` is red too, and probably `twoWindowsKeepTheLimitOfTheHistory`. These are gaps in the lists, not in the tests.
 
 **N7. Documents.** The handoff isn't on the branch yet. The contract's "Bounds" should say that sidecar writes that run count towards the history, and that `begin()` already records a grant. `roomFor()` in the tests says that it leaves nothing behind, but it leaves a finished record.
 
