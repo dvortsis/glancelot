@@ -46,3 +46,24 @@
 
 - Everything that needs a build: compiling, all tests and the faults.
 - The real Recycle Bin and the real trash, files that are really locked, a drive without a trash, and a real screen reader.
+
+## Confirmation of the fixes
+
+**Verdict: APPROVED**, for `db77cc324ba1187d6dac8b45ab867a31cb051b72` (last code commit `26fc085354604c57e12af208acff0a7faf586d01`). Scope: only `git diff f0385fc7 db77cc32`, 7 files. Read by the same reviewer; nothing was built or run.
+
+All seven points are dealt with. The parts that are more than mechanical:
+
+- **The last file decides (`takeAll`).**
+  - It always ends. The search runs from the end down to the current file, and stops earlier once the folder is no longer in doubt.
+  - No file is taken or counted twice. What was taken early is marked, and the loop passes over it. If nothing at the end can be tried, all files of the folder have had their turn by then.
+  - The checks are the same, because it goes through `take` like every other file. If it belongs to another change, that record is read first.
+  - Progress counts each file once. After Cancel, each remaining file counts once as not tried. A file whose record is in use still gets its second turn, and that one then decides.
+  - `noTrash` is said only if a file was really skipped.
+- **`goneOf` while the list is incomplete.** The numbers still add up. Files that really are gone then count as "Not moved", which is the more careful of the two, and the list says that something is missing from it.
+- **`inUseWaitMs`.** One test changes it. A scope guard sets it back, also when the test fails. The app uses 500 ms.
+- **The announcement** comes from the progress bar, which is visible and not hidden from screen readers at that moment.
+- **Tests and faults.** The new rows and `theWaitForTheSecondTurnCanBeEnded` can fail for the reasons that they name, and K19 to K27, U16, U17 and U18 are aimed at the right lines. K19 and K23 have one test each now.
+
+One small point, not blocking: on a drive that has no trash, "Move all" no longer says that this may be the reason, and "Try again" doesn't help there. The button for a single file still says it.
+
+Everything under "Unverified" above still applies.
