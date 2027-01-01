@@ -414,7 +414,7 @@ private slots:
         FileLock other(QDir(rig.journalDir()).filePath("op-" + r->rowOf(order.at(0))["operation"].toString().rightJustified(16, QLatin1Char('0')) + ".lock"));
         QVERIFY(other.acquire(0));
         const auto trash = r->trash;
-        const int before = RestartReport::inUseWaitMs.exchange(10 * kWait);     // far longer than anything here waits for it
+        const int before = RestartReport::inUseWaitMs.exchange(2 * kWait);      // longer than anything here waits for it
         const auto back = qScopeGuard([before] { RestartReport::inUseWaitMs = before; });
         const quint64 id = r->service.moveAllToTrash(r->marks(rig.photos()));
         QVERIFY(id != 0);
