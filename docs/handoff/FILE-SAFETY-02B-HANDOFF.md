@@ -91,7 +91,7 @@ pr_guard: code=True, 0 error(s)
 
 **Fail-before.** 34 faults are built into one program each and switched on one at a time, 30 on both systems and 4 on Windows only. Each has to make its test fail, and six runs without a fault have to pass. They cover every new or changed test except the two on names that Windows keeps for itself. Those two describe what the system and the app do today. No code changed for them, so there is no fault for them.
 
-**Budget.** The Recycle Bin itself is used by `theNeighbourStays` only where `GLANCELOT_TRASH_SMOKE` is set, as in `file_operation_service`. Elsewhere the test moves the file aside itself, and the log says which it was.
+**Recycle Bin.** It is used by `theNeighbourStays` only where `GLANCELOT_TRASH_SMOKE` is set, as in `file_operation_service`. Elsewhere the test moves the file aside itself, and the log says which it was.
 
 ## Decisions taken
 
@@ -101,7 +101,7 @@ pr_guard: code=True, 0 error(s)
 - **Favourites aren't preferences,** because they are paths of this computer. The alternative, adding those of the file to the list, would bring folders that don't exist there.
 - **The export never replaces the settings file.** Before, such an export changed nothing. Now it would have removed the places of the windows.
 - **No rule for reserved names.** Whether "nul.jpg" is a file or a device depends on the version of Windows. The app asks the system each time, so a rule by text would refuse files that work.
-- **DFS and NFS: a link.** A link that is wrongly called one is listed and left where it is. A link that is wrongly called a folder would be entered, and a move could then empty the other place. That one folder on a server can't be copied as a whole is the smaller harm. Copying from inside it works as before when it is opened itself.
+- **DFS and NFS: a link.** What these marks stand for is on another computer, so it is treated like every other link: listed, and left where it is. The price is that such a folder can't be copied as a whole.
 - **Three texts instead of a plural form,** because the repository has no plural forms in its translations yet.
 
 ## Joins with other branches
