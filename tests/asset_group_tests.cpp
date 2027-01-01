@@ -1720,7 +1720,7 @@ private slots:
         QCOMPARE(failuresOf(finished).size(), 3); // the folder being made, and the two around it that are therefore incomplete
         QVERIFY(failuresOf(finished)[0].startsWith("A: InsideItself"));
     }
-    // A link in the source that leads back to a folder around it. Windows enters junctions, so without a check it goes round.
+    // A link in the source that leads back to a folder around it. No link in a folder is entered, so it can't go round.
     void aLinkBackUpTheSourceIsNotFollowed_data() {
         QTest::addColumn<bool>("move");
         QTest::newRow("copy") << false;
@@ -1742,13 +1742,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(cstest::entriesIn(target.filePath("Album")), (QStringList{"a.txt", "z.txt"})); // each file once, where it belongs
         QCOMPARE(contents(target.filePath("Album/z.txt")), QByteArray("after"));
-#ifdef Q_OS_WIN
-        const QString why = "loop: Loop: this link leads back to a folder it is in.";
-#else
-        const QString why = "loop: Cannot open source file."; // a symbolic link to a folder is never entered
-#endif
-        QCOMPARE(failuresOf(finished), move ? QStringList{"loop: LinkKept: a link to a folder is not moved file by file."}
-                                            : (QStringList{why, "Album: Incomplete: not everything in this folder was transferred."}));
+        QCOMPARE(failuresOf(finished), QStringList{move ? "loop: LinkKept: a link to a folder is not moved file by file." : "loop: LinkKept: a link inside a copied folder is not followed."});
         QCOMPARE(service.totalItems(), 4);
         QVERIFY(QFileInfo::exists(album));
     }
@@ -1790,7 +1784,11 @@ private slots:
         service.enqueueTransfer({source.filePath(name), source.filePath("Album")}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         const QString broken = name + ": BrokenLink: what this link points to no longer exists.";
+#ifdef Q_OS_WIN // a junction says that it names a folder, also when that is gone
+        QCOMPARE(failuresOf(finished), (QStringList{broken, name + ": LinkKept: a link inside a copied folder is not followed."}));
+#else
         QCOMPARE(failuresOf(finished), (QStringList{broken, broken, "Album: Incomplete: not everything in this folder was transferred."}));
+#endif
         QCOMPARE(cstest::entriesIn(target.path()), QStringList{"Album"}); // no empty folder in the link's place
         QVERIFY(QDir(target.filePath("Album")).isEmpty());
     }
@@ -2590,7 +2588,7 @@ private slots:
         QVERIFY(failuresOf(finished).isEmpty() && warningsOf(finished).isEmpty());
     }
 
-    // ---- Round 4, N-2: a move never takes files out of a linked folder; a copy goes on following live links
+    // ---- Round 4, N-2: a move never takes files out of a linked folder (a copy: file_safety_02_tests)
     void aMoveLeavesALinkedFolderAlone_data() {
         QTest::addColumn<QString>("where");
         QTest::addColumn<bool>("dangling");

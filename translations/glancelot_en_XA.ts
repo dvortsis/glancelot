@@ -3541,6 +3541,10 @@
         <translation>[Ît çàñ&apos;t bé mõvéd.]</translation>
     </message>
     <message>
+        <source>It changed while it was being copied, so it wasn&apos;t copied. Try again.</source>
+        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, sõ ît wàsñ&apos;t çõpîéd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>It changed after you confirmed, so it was left in place.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé.]</translation>
     </message>
@@ -3709,6 +3713,14 @@
         <translation>[Mõvéd, wîth %L1 thîñgs tõ çhéçk]</translation>
     </message>
     <message>
+        <source>Copied, with 1 thing to check</source>
+        <translation>[Çõpîéd, wîth 1 thîñg tõ çhéçk]</translation>
+    </message>
+    <message>
+        <source>Copied, with %L1 things to check</source>
+        <translation>[Çõpîéd, wîth %L1 thîñgs tõ çhéçk]</translation>
+    </message>
+    <message>
         <source>%L1 of %L2 items were moved.</source>
         <translation>[%L1 õf %L2 îtéms wéré mõvéd.]</translation>
     </message>
@@ -3841,6 +3853,10 @@
         <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
     </message>
     <message>
+        <source>It&apos;s a link to a folder, so it wasn&apos;t copied.</source>
+        <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàsñ&apos;t çõpîéd.]</translation>
+    </message>
+    <message>
         <source>It&apos;s a link to a folder, so it was left where it was.</source>
         <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàs léft whéré ît wàs.]</translation>
     </message>
@@ -3875,6 +3891,18 @@
     <message>
         <source>It changed after you confirmed, so it was left in place. An older copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé. Àñ õldér çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It changed while it was being copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It changed after you confirmed, so it wasn&apos;t copied.</source>
+        <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàsñ&apos;t çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be compared with its copy, so the copy was removed. Try again.</source>
+        <translation>[Ît çõûldñ&apos;t bé çõmpàréd wîth îts çõpý, sõ thé çõpý wàs rémõvéd. Trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>
