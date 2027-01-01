@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/e4-recovery`, PR [#159](https://github.com/dvortsis/glancelot/pull/159). The tip is the head of the PR.
 - **Base:** `07f691a4e9c0ef6ba869a141d84db09a093d46e9`, the head of `claude/d2-capability` (PR 158). Nothing else is stacked in between.
-- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `66d8bfa998d68e5dde9522a8c843b431b0f60741`. The commits after it change only this document and the queue row. Their output follows here.
+- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `fb95b57d41011a76d5c540dfc7be664fb97c7d77`. The commits after it change only this document and the queue row. Their output follows here.
 
 ## What a person sees
 
@@ -26,7 +26,7 @@
 - `src/app/recovery_ux.*` (`viewer.recovery`) holds the facts the view needs: `retryHelps`, `skip`, `formatItem`, `folderLost`, `folderDenied`, `asking`, `waitingFolder`. The words are the view's. A photo that is only online (CLOUD-FILES) will be one more fact there.
 - `ui/RecoveryState.qml` has the buttons and the message about a lost folder.
 - **A folder is "lost"** when the watcher can't read it nor the one above it, or when that one still lists it (a mount that doesn't answer). If only the folder is gone, it was deleted or renamed, and everything stays as it was.
-- **Places that no longer ask a drive on the GUI thread:** the start, the switch to another tab, Back and Forward, the photo to open after them, and two comparisons of folders in `viewer_controller.cpp` that went through `QDir`.
+- **Places that no longer ask a drive on the GUI thread:** the restore of the last folder at the start, the switch to another tab, Back and Forward, the photo to open after them, and two comparisons of folders in `viewer_controller.cpp` that went through `QDir`. The kind of storage is still asked for there (see "Limits").
 - **A folder job that hangs** is passed after 500 ms, as soon as another one waits. The new one gets a thread of its own, at most three. What the old one brings later is dropped.
 
 ## Decisions taken
@@ -67,9 +67,9 @@ Checked with `git merge-tree` on January 1, 2027. No conflict with PR 144 (A7A) 
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Targeted tests | `e4-66d8bfa9.log` | waits |
-| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-66d8bfa9-shots.log` | waits |
-| 23 faults and the control | `e4-66d8bfa9-faults.log` | waits |
+| Targeted tests | `e4-fb95b57d.log` | waits |
+| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-fb95b57d-shots.log` | waits |
+| 23 faults and the control | `e4-fb95b57d-faults.log` | waits |
 | Windows, plain and faults | the lead's plan | not started |
 
 ## Limits and what is unverified
@@ -79,7 +79,7 @@ Checked with `git merge-tree` on January 1, 2027. No conflict with PR 144 (A7A) 
 - The watcher has one thread. If that one hangs on a dead share, a lost folder is noticed only when it comes back. The buttons don't depend on it.
 - At most three hanging folder jobs are passed. After that, the next one waits for one of them.
 - On Linux, a share that is unmounted while its empty mount folder stays looks like a folder whose photos were deleted, as before.
-- `isPrefetchPermitted` and `effectiveStorageType` still ask for the kind of drive on the GUI thread. That is E1B's.
+- `isPrefetchPermitted` and `effectiveStorageType` still ask for the kind of drive on the GUI thread. That is E1B's. So the limit of 50 ms at the start is shown for the restore of the last folder, whose question the test holds back, and not for every question to a drive at the start.
 - The `navigationRequested` handler in `app/main.cpp` has no test of its own. Its two parts, `RecoveryUx::look` and the history, are tested.
 - The skills application-interface-design, layout-spacing, typography-ui and design-review were read before the UI work.
 
