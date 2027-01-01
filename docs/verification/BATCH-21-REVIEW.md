@@ -1,6 +1,6 @@
 # Batch 21: review of the join
 
-There is no compile log for this head. Linux built `dbcf6d63`, the commit before the last merge, and that run ended without a test (exit code 93, no test matched). So no test of the joined code has run yet.
+There is no compile log for this head. Linux built `dbcf6d63`, the commit before the last merge, and that run ended without a test (exit code 93, no test matched). I found no test result for the joined code.
 
 **Verdict: APPROVED, by reading.** Nothing in the code blocks. One thing has to exist before the merge: the handoff of E5-REQ (section 1).
 
