@@ -71,8 +71,8 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
     std::unique_ptr<QRhiGraphicsPipeline> pipeline;
     // VIEW-05-07: the photo at half its size and smaller, for a view that shows less than half of its pixels. It is made on the
-    // graphics card from `texture`, when such a view first needs it, and is only ever extra: without room for it the photo is
-    // drawn from `texture` alone.
+    // graphics card from `texture`, when such a view draws the photo a second time, and is only ever extra: without room for it
+    // the photo is drawn from `texture` alone.
     std::unique_ptr<QRhiTexture> reduced;
     std::unique_ptr<QRhiTextureRenderTarget> reducedTarget;
     std::unique_ptr<QRhiRenderPassDescriptor> reducedPass;
@@ -349,7 +349,12 @@ protected:
         if (drawable) {
             perPixel={texture->pixelSize().width()/(source.width()*zoom),texture->pixelSize().height()/(source.height()*zoom)};
             const qreal most=std::max(perPixel.width(),perPixel.height()),rest=experimentRest();
-            if (experimentFilter()==2 ? most>1 : experimentFilter()==0 && most>=rest)
+            // Stepping through photos never waits for the smaller levels: the first frame of a photo is drawn from the photo itself,
+            // which covers up to kAreaTexels for a pixel. The levels are made when the same photo is drawn once more.
+            const bool first=!keepsTexture && (upload || imageKey!=image.cacheKey()) && experimentFilter()==0;
+            const bool wanted=experimentFilter()==2 ? most>1 : experimentFilter()==0 && most>=rest;
+            if (wanted && first) { if (most>kAreaTexels) update(); }
+            else if (wanted)
                 if (ensureReduced() && (!reducedStale || prepareReduce())) level=std::clamp(int(std::floor(std::log2(most*2/rest)))-1,0,kReducedLevels-1);
         }
         if (drawable && !bindings) {

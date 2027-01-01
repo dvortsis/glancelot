@@ -10,6 +10,7 @@ Start at the top. Each runbook puts its most valuable check first, so you can st
 | --- | --- | --- | --- |
 | [Explorer, clipboard and Recycle Bin](windows-integration.md) | Any Windows PC | 20 min; the first four checks take 10 | FS-01, META-09, SYS-06, SYS-01 |
 | [Exact pixels and display scaling](pixels-and-scaling.md) | Any Windows PC | 15 min | VIEW-04, UX-01 |
+| [Clean photos and speed on a real graphics card](photo-quality.md) | Any Windows PC with its normal graphics card | 15 min | VIEW-05, VIEW-07 |
 | [Opening photos](decoding.md) | Any Windows PC | 10 min | PERF-04, META-04, SYS-02 |
 | [Second monitor](second-monitor.md) | Two monitors; different scaling and refresh rate are best | 15 min, plus 15 min optional | UX-10, VIEW-04, UX-01 |
 | [Storage](storage.md) | A USB stick; a hard disk and a network share if you have them | 10 min with the stick; 10 more each for the disk and the share | PERF-05, NAV-08, FS-01 |
