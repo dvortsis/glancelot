@@ -458,7 +458,7 @@ ApplicationWindow {
         detachedHosts=hosts
     }
     onClosing: close => {
-        if(!transferFlow.mayClose()) { close.accepted=false; if(canvas.windowIsBlind(app) && transferFlow.closePhase !== "stopping") transferFlow.stopAndClose(); return } // files are being moved: ask first, if the question can be seen
+        if(!transferFlow.mayClose()) { close.accepted=false; if(canvas.windowIsBlind(app)) transferFlow.closeUnseen(); return } // files are being moved: ask first, if the question can be seen
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -2284,6 +2284,11 @@ ApplicationWindow {
             ? (stopIsSlow ? qsTr("The drive isn't answering. Closing now may leave an unfinished copy in the new folder.") : qsTr("Finishing the current step first."))
             : service && service.active && !resultIsMove ? qsTr("Files are still being copied. Closing stops that safely.") : qsTr("Files are still being moved. Closing stops that safely.")
         onClosingStopsChanged: canvas.closingStops(app, closingStops)
+        property double phaseSince: 0
+        onClosePhaseChanged: phaseSince = Date.now()
+        function closeUnseen() { // a Timer may stand still while nothing is drawn, so closing again after 5 seconds is what warns
+            if (closePhase !== "stopping") stopAndClose(); else if (Date.now() - phaseSince > 5000) stopIsSlow = true
+        }
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
         onNoticeRequested: text => deleteFlow.showNotice(text, "info") // TransferFlow sends only refusals here
     }

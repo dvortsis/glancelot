@@ -65,7 +65,13 @@ public:
         QAccessibleStateChangeEvent event(reader(2),changed); QAccessible::updateAccessibility(&event);
         announce(2,QAccessible::NameChanged);
     }
-    void reword(const QString& text) { if (std::exchange(m_words.text,text)!=text) { arrange(); update(); } } // quietly: no reader is told
+    // A reader hears the last line, if there is one: what has just become of the files.
+    void reword(const QString& text) {
+        if (std::exchange(m_words.text,text)==text) return;
+        arrange(); update();
+        if (!text.contains(QLatin1Char('\n')) || !QAccessible::isActive()) return;
+        QAccessibleAnnouncementEvent event(reader(0),text.section(QLatin1Char('\n'),-1)); QAccessible::updateAccessibility(&event);
+    }
     QAccessibleInterface* accessibleRoot() const override { return reader(0); }
     QAccessibleInterface* reader(int part) const;           // 0: the window, 1: the text, 2 and 3: the buttons
 protected:

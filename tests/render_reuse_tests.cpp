@@ -769,16 +769,18 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(held.available() > 0, kWait);
         QVERIFY(stopCard(other)); const QPointer<GraphicsMessage> message = GraphicsCard::message();
         QTRY_VERIFY2_WITH_TIMEOUT(message && message->words().text.endsWith("Files are still being moved. Closing stops that safely."), qPrintable(message ? message->words().text : QString()), kWait);
-        QString phase, says; bool stays = false;
+        QString phase, says, slow; bool stays = false;
         QTimer::singleShot(0, &other.window, [&] {
             clickButton(message, 1); phase = flow->property("closePhase").toString();
             stays = message && message->isVisible(); if (stays) says = message->words().text;
+            flow->setProperty("phaseSince", 0.0); // a long time ago: the drive doesn't answer
+            if (stays) { clickButton(message, 1); stays = message && h.window->isVisible(); if (stays) slow = message->words().text; }
             goOn.release();
         });
         connect(h.window, &QWindow::visibleChanged, &other.window, [](bool visible) { if (!visible) QCoreApplication::exit(7); });
         QTimer::singleShot(kWait, &other.window, [] { QCoreApplication::exit(99); });
         QCOMPARE(QCoreApplication::exec(), 7); // the window has closed by itself
-        QCOMPARE(phase, QString("stopping")); QVERIFY(stays); QVERIFY2(says.endsWith("Finishing the current step first."), qPrintable(says));
+        QCOMPARE(phase, QString("stopping")); QVERIFY(stays); QVERIFY2(says.endsWith("Finishing the current step first."), qPrintable(says)); QVERIFY2(slow.contains("The drive isn't answering."), qPrintable(slow));
         QVERIFY(!h.viewer.copyMoveService()->active());
         QCOMPARE(QDir(to).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot), QStringList());
         QFile file(name); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), bytes);
