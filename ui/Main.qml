@@ -60,6 +60,7 @@ ApplicationWindow {
             if (fileGrid.directory.length === 0) return "no-folder"
             const grid = photoGrid.stateName
             if (grid === "loading") return "loading-folder"
+            if (grid === "nomatch") return "empty" // nothing to preview either; the detail says why
             if (grid === "inaccessible" || grid === "empty") return grid
             const row = fileGrid.cursorRow, count = fileGrid.count
             if (row < 0 || row >= count) return "none"
@@ -1357,7 +1358,7 @@ ApplicationWindow {
                     lineHeight: previewStatePanel.tight ? 1.15 : 1.4
                     text: ({ folder: qsTr("Folder"), unsupported: qsTr("Glancelot can't preview this file type"),
                              failed: app.openFailed ? app.failureReason : qsTr("This photo could not be shown."),
-                             none: qsTr("Select a photo in the grid to preview it here."), empty: qsTr("This folder is empty."),
+                             none: qsTr("Select a photo in the grid to preview it here."), empty: photoGrid.stateName === "nomatch" ? qsTr("The filter hides everything in this folder.") : qsTr("This folder is empty."),
                              inaccessible: qsTr("This folder can't be opened.") })[previewStatePanel.stateName] || ""
                     color: Theme.muted
                     font.pixelSize: Theme.textSmall
