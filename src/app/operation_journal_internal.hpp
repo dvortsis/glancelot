@@ -122,6 +122,7 @@ public:
     bool create(const QString& path);
     bool open(const QString& path, qint64 goodBytes);   // cuts off a torn last line
     Status append(const QByteArray& lines, bool sync = true);   // written and synced; without `sync`, the next one that syncs covers it
+    void close() { file_.close(); broken_ = true; }     // takes nothing more
     qint64 size() const { return size_; }
 private:
     QFile file_;

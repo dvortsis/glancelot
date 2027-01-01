@@ -476,12 +476,14 @@ private slots:
     // JOURNAL-SPEED: a journal with many records
     void aSidecarWriteMeasuresOnce_data();
     void aSidecarWriteMeasuresOnce();
+    void theListingAgreesWithTheIndex();
     void theCheckListsTheFolderOnce();
     void aChangeAfterTheListingIsNoticed_data();
     void aChangeAfterTheListingIsNoticed();
     void twoWindowsKeepTheLimitOfTheHistory();
     void whatAWindowMayUseCountsForOthers();
     void whatAWindowMayUseCountsForOthersLater();
+    void aCopyThatIsFinishedDuringTheListingCounts();
     void aRecordInUseIsNeverPruned();
     void aCrashBeforeTheOldestGoesLosesNothing();
     void aCrashWhileTheGrantIsWrittenLosesNothing();
@@ -3838,6 +3840,25 @@ void OperationJournalTests::aSidecarWriteMeasuresOnce() {
 }
 
 namespace {
+void indexAll(detail::Core& core, const detail::Core::Folder& folder) { for (const auto& r : folder.records) core.entry(r.id); }
+}
+// Otherwise each record would be looked at by its path again. Nothing would be wrong, only slow.
+void OperationJournalTests::theListingAgreesWithTheIndex() {
+    Rig rig;
+    { const auto journal = rig.open(); for (int i = 0; i < 5; ++i) QVERIFY(rate(*journal, rig.media())); }
+    detail::Core core;
+    core.dir = QDir::cleanPath(rig.journalDir());
+    const auto folder = core.folder();
+    QVERIFY(folder.whole);
+    QCOMPARE(folder.records.size(), std::size_t(5));
+    QCOMPARE(folder.preimages.size(), 5);
+    indexAll(core, folder);
+    for (const auto& r : folder.records) {
+        QVERIFY(core.known(r.id, r.bytes, r.stamp));
+        QVERIFY(!core.known(r.id, r.bytes + 1, r.stamp) && !core.known(r.id, r.bytes, r.stamp + 1));
+    }
+}
+namespace {
 // Finished, and the earlier sidecar is still beside the new one, as after an error of the drive.
 quint64 keptRating(OperationJournal& journal, const QString& media, const QString& name) {
     Rating r = rating(journal, media, name, false);
@@ -3951,6 +3972,35 @@ void OperationJournalTests::whatAWindowMayUseCountsForOthersLater() {
     const qint64 granted = grantIn(record);
     QVERIFY(granted > before && granted >= 300 * 1024);
     QVERIFY(!roomFor(*other, detail::limits().journalBytes - granted));
+}
+
+// The listing sees the first part of a copy, and then the other window finishes the copy and the operation.
+void OperationJournalTests::aCopyThatIsFinishedDuringTheListingCounts() {
+    Rig rig;
+    const auto one = rig.open(), other = rig.open();
+    detail::limits().journalBytes = 4 << 20;
+    constexpr qint64 size = 50 * 1024;
+    QVERIFY(writeBytes(rig.file("a.xmp"), QByteArray(size, 's')));
+    const auto operation = beginOne(*one, Kind::SidecarWrite);
+    QVERIFY(operation);
+    QVERIFY(grantIn(rig.onlyRecord()) >= size);                                   // so nothing has to be measured to seal it
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QVERIFY(writeBytes(intent.partialPath, kNew) && writeBytes(intent.preimagePath, "a part"));
+    int listed = 0;
+    bool finished = false;
+    detail::setHookForTesting([&](Point p, const QString&) {                      // the first listing is made again, because the record is new to this window
+        if (p != Point::CopySize || ++listed != 2) return false;
+        finished = QFile::remove(intent.preimagePath) && operation->sealPreimage(0).code == Code::Ok
+            && operation->recordOutcomes({{0, Outcome::Done, {}, {}, {}, std::uint32_t(UndoCapability::RestorePreimage), {}}}).code == Code::Ok
+            && operation->setState(State::Completed).code == Code::Ok;
+        return false;
+    });
+    const bool room = roomFor(*other, detail::limits().journalBytes - size / 2);
+    detail::setHookForTesting({});
+    QVERIFY(finished);
+    QCOMPARE(QFileInfo(intent.preimagePath).size(), size);
+    QVERIFY(!room);
 }
 
 // Neither while it is written, nor at its end as long as its window still has it.
