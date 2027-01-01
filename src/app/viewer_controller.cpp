@@ -420,14 +420,16 @@ struct ViewerController::Private {
         emit q->stateChanged();
     }
     // Why that search can't start: the list is still the previous tab's, or not the one of the folder that the photo is in. What it found
-    // there would take the place of this tab's own. Empty if it can start. Nothing of the tab changes here.
+    // there would take the place of this tab's own, and the grid shows the photo's folder already. Empty if it can start.
+    // From the canvas the press still counts as one of Next: a folder that is asked for isn't wanted any more. A tab on its way stays so.
     QString searchWaits(bool canvas) {
         const QString folder=path.isEmpty()?QString():QFileInfo(path).absolutePath();
-        const bool elsewhere=canvas&&!path.isEmpty()&&folderKey(nav.snapshot().directory)!=fs_watch::key(folder)&&fs_watch::key(displayPath(nav.snapshot().current))!=fs_watch::key(path);
+        const bool elsewhere=!path.isEmpty()&&folderKey(nav.snapshot().directory)!=fs_watch::key(folder)&&fs_watch::key(displayPath(nav.snapshot().current))!=fs_watch::key(path);
         if(!away()&&!elsewhere)return {};
         if(tab==Tab::Unavailable&&!recoveryUx.moving())return unavailableText();
+        if(canvas)goOnFromHere();
         listAgain(); // as a step does, in case it could not be listed
-        return openingFolder(!away()?folder:recoveryUx.moving()&&!recoveryUx.newest().folder.isEmpty()?recoveryUx.newest().folder:pendingFolder);
+        return openingFolder(recoveryUx.moving()&&!recoveryUx.newest().folder.isEmpty()?recoveryUx.newest().folder:away()?pendingFolder:folder); // where the window goes
     }
     // Back or Forward has been pressed. Where it goes is known when the drive has answered, and the view stays until then.
     void press(const QString& folder) {

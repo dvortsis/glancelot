@@ -48,7 +48,7 @@ public:
         std::function<quint64()> goesOn{}; // the person wants to go on from the photo on the canvas; gives the number of the newest move
         std::function<quint64()> newest{}; // that number now: another one means that they have gone somewhere else since
         // Why a search can't start yet, for the person: the files above aren't those of the place that they are at. Empty if it can. With
-        // `canvas` it starts from the photo there, and not from the grid's cursor.
+        // `canvas` it starts from the photo there, and not from the grid's cursor. Then a folder that is asked for is overtaken all the same.
         std::function<QString(bool canvas)> searchWaits{};
     };
     CullingController(SidecarService& service, Viewer viewer, QObject* parent = nullptr);

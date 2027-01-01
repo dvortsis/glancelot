@@ -926,6 +926,28 @@ private slots:
         if (photo) { QVERIFY(opened(h, there.path("p2.png"))); QCOMPARE(none.size(), 1); }
         else { QCOMPARE(none.size(), 2); QCOMPARE(none[1][0].toString(), QString("There are no photos in this folder.")); }
     }
+    // The same with one tab, while the folder of a photo that has been opened isn't listed yet.
+    void theNextUnreviewedPhotoNeedsItsFolder_data() {
+        QTest::addColumn<bool>("grid"); QTest::newRow("canvas, on the way to another folder") << false; QTest::newRow("grid") << true;
+    }
+    void theNextUnreviewedPhotoNeedsItsFolder() {
+        QFETCH(bool, grid); App& h = *app; Folder here("here"), there("there"), slow("slow"); QVERIFY(there.good("p2.png")); QVERIFY(start(here)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        auto* culling = qobject_cast<CullingController*>(h.viewer.culling()); QVERIFY(culling);
+        QSignalSpy none(culling, &CullingController::noneUnreviewed), found(culling, &CullingController::unreviewedFound);
+        *listings = true; const auto go = qScopeGuard([&] { *listings = false; });
+        h.viewer.open(there.path("p1.png")); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.isCurrentImage(there.path("p1.png")) && h.viewer.imageReady(), kWait);
+        if (grid) { h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && flag(h, "gridScope") && !h.fileGrid.loading() && h.fileGrid.rowOf(there.path("p1.png")) >= 0, kWait); }
+        else { h.viewer.navigateDirectory(slow.root); QVERIFY(h.viewer.directoryPending()); }
+        h.viewer.trigger("next-unreviewed");
+        QCOMPARE(none.size(), 1); QCOMPARE(none[0][0].toString(), QString("Opening folder there…")); QVERIFY(!h.viewer.directoryPending());
+        *listings = false;
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating() && h.viewer.directory().endsWith("there") && h.viewer.fileCount() == 3, kWait);
+        QVERIFY(h.viewer.isCurrentImage(there.path("p1.png"))); QCOMPARE(found.size(), 0);
+        if (grid) QTRY_VERIFY_WITH_TIMEOUT(gridAtRest(h) && h.fileGrid.pathAt(h.fileGrid.cursorRow()) == there.path("p1.png"), kWait);
+        h.viewer.trigger("next-unreviewed"); // and now it is this folder's
+        if (grid) QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.pathAt(h.fileGrid.cursorRow()), there.path("p2.png"), kWait); else QVERIFY(opened(h, there.path("p2.png")));
+        QCOMPARE(none.size(), 1);
+    }
     void theNextUnreviewedPhotoInATabThatIsGone() {
         App& h = *app; Folder gone("share/photos"), here("here"); QVERIFY(start(gone)); QVERIFY(h.viewer.newTab()); QVERIFY(start(here)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
         if (!QDir(gone.dir.path()).rename("share", "share-away")) QSKIP("This system keeps the folder in its place");
