@@ -39,7 +39,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | 4. RAW and JPEG in two portions | Photos that share a stem stand together in a command, and a portion never ends between them. One exception stays: a pick on a pair of which one has a rejection inside the photo is two writes, because that one also gets zero stars |
 | 5. The journal | Corrected under "What it costs" |
 | 6. The restart report | After each portion it reads the journal again (`app/main.cpp`, on a worker, and requests that come together are joined). To be measured together with PR 148 |
-| 7. A measurement of portions that succeed | `culling_large_ui`, a program of its own: 600 of 20,000 photos are written while the grid shows them, and all 20,000 without a journal. `culling_ui` has its old size back |
+| 7. A measurement of portions that succeed | `culling_large_ui`, a program of its own: 600 of 19,000 photos are written while the grid shows them, and 20,000 are taken back without a journal. `culling_ui` has its old size back |
 | 8. "Wasn't saved" stays after the photo was saved | Each lost mark is kept with what it set (stars, flag or label). A later mark of the same kind that is saved takes it off the notice, and the last one closes the notice |
 
 ## Sign-out and shutdown
