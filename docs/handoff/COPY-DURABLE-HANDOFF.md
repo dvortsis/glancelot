@@ -5,16 +5,32 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 | | |
 | --- | --- |
 | Branch, PR | `claude/copy-durable`, PR 126 |
-| Exact base | `claude/b2-slim-b2` at `b5ad5d48` (PR 106, approved in round 4), merged in |
-| To see only this packet | `git diff b5ad5d48 HEAD` |
+| Exact base | `main` at `5bcb9bdf`, merged in with `2d4a7cd5`. Before that `b5ad5d48`, the tip of PR 106, which is on `main` now |
+| To see only this packet | `git diff 5bcb9bdf HEAD` |
 | Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading. Round 4 at `e95a04f3` (`COPY-DURABLE-REVIEW-R4.md` on `claude/review-copy-durable-r4`): approved by reading. Rounds 5 and 6 at `80f9ff88` (`COPY-DURABLE-REVIEW-R5.md` on `claude/review-copy-durable-r5`): changes required. Rounds 7 and 8 at `c6f6aabd` (`COPY-DURABLE-REVIEW-R6.md` on `claude/review-copy-durable-r6`): changes required, by reading. Rounds 9 and 10 at `82164c66` (`COPY-DURABLE-REVIEW-R7.md` on `claude/review-copy-durable-r7`): approved by reading, for a head that builds and passes |
-| Still to review | round 11: `git diff 82164c66 HEAD` |
+| Round 11 | approved by reading at `65bf2ecf` (`B2-SLIM-B3-LAST-FIXES-REVIEW.md` on `claude/review-b2-slim-b3-last`) |
+| Still to review | the merge of `main`, `2d4a7cd5`: its hand-resolved places are listed below |
 
-## Where this stands on December 30, 2026
+## Where this stands on December 31, 2026
 
 - **Rounds 4 to 8 are built and tested on Linux,** see point 4. **Rounds 9 to 11 were written without a compiler;** their first run is under point 4 too. The numbers for the flush step were calculated, not measured.
 - **Rounds 2 to 11 have never been built or run on Windows.**
-- **Next steps, in this order:** (1) the lead's include line for `cmake/LastingNoticeTests.cmake`; (2) the run with one fix taken away at a time, for rounds 2 to 11, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff 82164c66 HEAD`; (5) the pull request becomes ready, then the full gate.
+- **Next steps, in this order:** (1) a reader for the merge of `main`; (2) the run with one fix taken away at a time, for rounds 2 to 11, and its rows in point 1; (3) the same programs on Windows; (4) the pull request becomes ready, then the full gate.
+
+## The merge of `main` (December 31, 2026)
+
+`main` at `5bcb9bdf` brought DIALOG-FRAME, LONG-PATHS and the integration batches 14 to 17. These places were resolved by hand; everything else merged by itself and was read against `main`:
+
+| Place | Resolution |
+| --- | --- |
+| `src/app/copy_move_service.cpp`, `processItem` | Both stay: first `main`'s check of the names (`proven`), then this packet's "nothing is moved into such a folder". "File first, then folder" and its comment are `main`'s, unchanged |
+| the same file, `recordAhead` | Both sides had added the same check of the names. One is left, `main`'s, with a longer comment |
+| `ui/RenameFlow.qml`, New folder | The progress line is in the body of the new dialog frame, and the buttons are in its `actions`, with this packet's texts and states |
+| `ui/TransferFlow.qml`, results | The list, its footer and its rows are `main`'s. The line about unconfirmed copies moved from above the list into the list's header, below the outcome. It is also part of the dialog's message, so a screen reader hears it when the dialog opens |
+| `tests/asset_group_ui_tests.cpp`, the same line | Looks for it in the message and in the header, not for a separate announcement |
+| `translations/glancelot_en_XA.ts` | Both new entries |
+| `docs/WORK-QUEUE.yaml` | `main`'s, except this packet's own row |
+| root `CMakeLists.txt` | The include line for `cmake/LastingNoticeTests.cmake`, granted by the lead for this merge |
 
 ## What changed
 
@@ -281,9 +297,9 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | Windows only: the service doesn't send it | `aWholeCopyThatCannotBeChecked` |
 | Windows only: recovery takes a file in use for saved | `aSavedCopyInUseSaysSo` |
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. Round 7 changes the line of `ui/Main.qml` that shows RenameFlow's notice, asked for with finding 5, and adds no file. Round 8 adds `tests/lasting_notice_ui_tests.cpp` and `cmake/LastingNoticeTests.cmake`, asked for by the lead. Round 9 adds no file. **Outside of the grants, one line each, for the Tab key that the first run found:** the photo's handler in `ui/Main.qml` and the address field in `ui/FolderTree.qml`. The root `CMakeLists.txt` is not changed. Round 10 changes one shared header, `include/glancelot/operation_journal.hpp`: one value and two comments, asked for by the lead. Round 11 adds no file.
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. Round 7 changes the line of `ui/Main.qml` that shows RenameFlow's notice, asked for with finding 5, and adds no file. Round 8 adds `tests/lasting_notice_ui_tests.cpp` and `cmake/LastingNoticeTests.cmake`, asked for by the lead. Round 9 adds no file. **Outside of the grants, one line each, for the Tab key that the first run found:** the photo's handler in `ui/Main.qml` and the address field in `ui/FolderTree.qml`. The merge of `main` adds the include line for that program to the root `CMakeLists.txt`, granted by the lead. Round 10 changes one shared header, `include/glancelot/operation_journal.hpp`: one value and two comments, asked for by the lead. Round 11 adds no file.
 
-**3. Exact base.** `b5ad5d48`, the tip of PR 106.
+**3. Exact base.** `main` at `5bcb9bdf`. The work up to `65bf2ecf` was done on `b5ad5d48`, the tip of PR 106.
 
 **4. Tests.** Round 5 changes the notice and the Tab order of the Both view, so these programs belong to a run of it as well: `failed_open_ui`, `stack_confirm_ui`, `b1_followup_opened_ui` and `folder_grid`.
 
