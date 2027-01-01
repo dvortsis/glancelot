@@ -1,8 +1,9 @@
 # JOURNAL-SPEED handoff
 
 - Branch `claude/journal-speed`, PR 148 (draft), stacked on `claude/c1b` (PR 131).
-- Base: `b1369aab7f99841a7269e2438cfa1ee4116346f4`. The newer `claude/c1b` is merged in once its own run is green.
-- Reviewed at `70ac2c938881ad96e96c83cdd53618f3de028411` (`JOURNAL-SPEED-REVIEW.md`, changes required). The answers are `f986e3dc` with `4c1a4987` and `e51d4d92` (B1), `ca160d8a` (N1, N2) and `bb27371d` (N4, N5); N3, N6 and N7 are in this document, the contract's "Bounds" and the fault runs.
+- Base: `a975192021264ee4a99c8c4a6308ca20db447ac2` of `claude/c1b`, merged in with `c8a570d4`. The packet's own changes are `git diff a9751920 <tip>`.
+- The merge had no conflict. Both sides changed `docs/contracts/OPERATION-JOURNAL.md`, `src/app/operation_journal_reconcile.cpp` and `tests/operation_journal_tests.cpp`, in different functions. Where they meet: `releaseBackup()` of C1B now asks for the other copies of the record before it removes it, which is one more listing of the folder. C1B no longer looks for kept copies in the journal, so a write doesn't read the list of operations any more.
+- Approved by reading at `e92f6e928796a42dfbba5dba3144b5b603791aab`, before the merge (`JOURNAL-SPEED-REVIEW.md`). The first round was at `70ac2c938881ad96e96c83cdd53618f3de028411`. The answers are `f986e3dc` with `4c1a4987` and `e51d4d92` (B1), `ca160d8a` (N1, N2) and `bb27371d` (N4, N5); N3, N6 and N7 are in this document, the contract's "Bounds" and the fault runs.
 - **Nothing of it has been compiled or run yet**, on Linux or on Windows.
 
 ## Why
@@ -60,7 +61,7 @@ Some tests damage a line of a record by its number. The grant now stands before 
 
 ## Changes that must fail
 
-Each is a run of `operation_journal` with this change and no other than those of its letter. **None has run yet;** the output follows here.
+Each letter is the test program `operation_journal` built with the changes of that letter and no others. All letters are built in one run, each from its own copy of the sources, next to one copy without a change, which must pass. **None has run yet;** the output follows here.
 
 | Run | Change | Rows that must fail |
 | --- | --- | --- |
@@ -70,7 +71,7 @@ Each is a run of `operation_journal` with this change and no other than those of
 | a | removing a record lists the folder once more | `aSidecarWriteMeasuresOnce` (the history is full) |
 | b | sidecar writes that run have no place in the history | `twoWindowsKeepTheLimitOfTheHistory` |
 | b | a record in use is removed | `aRecordInUseIsNeverPruned` |
-| b | a late outcome doesn't read the record again | `aLateOutcomeIsRecorded` (the last check) |
+| b | a late outcome closes the record but doesn't read it again | `aLateOutcomeIsRecorded` (the last check) |
 | b | the copies of what has just ended aren't looked at | `aCopyThatIsFinishedDuringTheListingCounts`, `whatEndsAfterTheRecordsWereReadCounts` (it ends, and its copy counts; its window is gone, and its copy counts) |
 | c | the write that begins has no place in the history | `twoWindowsKeepTheLimitOfTheHistory`, `aSidecarWriteMeasuresOnce` (the history is full), `whatEndsAfterTheRecordsWereReadCounts` (it ends, and it is one of the history) |
 | c | the listing's time differs by a millisecond from the index's | `theListingAgreesWithTheIndex` |
@@ -82,7 +83,7 @@ Each is a run of `operation_journal` with this change and no other than those of
 | g | the record isn't opened again for a late outcome | `aLateOutcomeIsRecorded`, `recordsRoundTrip` |
 | s0 | Linux lists sizes as Windows can: as they were when the file was opened | none: the code allows for it |
 | s1 | the same, and a record that runs isn't looked at by its path | `whatAWindowMayUseCountsForOthersLater` |
-| base | the code of the base under these tests | the rows about the single measurement, the single listing and the grant, and `damagedRecordNamesTheHeldFile`, because the grant stands elsewhere there |
+| base | the code of the base under these tests | the rows about the single measurement, the single listing and the grant, `damagedRecordNamesTheHeldFile`, because the grant stands elsewhere there, and `aLateOutcomeIsRecorded`, because the record is never closed there |
 
 On the base the three rows of `whatEndsAfterTheRecordsWereReadCounts` and `aCopyThatIsFinishedDuringTheListingCounts` are red too, but that proves nothing about the gap they test: the record has no grant at its beginning there, and nothing calls the hook that the three rows use. Runs f and b prove them.
 
