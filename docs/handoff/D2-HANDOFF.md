@@ -3,7 +3,7 @@
 - **Branch:** `claude/d2-capability`, PR [#158](https://github.com/dvortsis/glancelot/pull/158). The tip is the head of the PR.
 - **Base:** `a38fd11a52b24b78d94f6531a0075d61f3372e5c`, the head of `lead/integrate-19`. Nothing else is stacked in between.
 - **Contract:** `docs/contracts/CAPABILITY.md` and `include/glancelot/capability_model.hpp`. The header is unchanged. In the document the lead granted two sentences: where the sources are listed, and what the status says.
-- **Code tip:** `031fc762ea2668dd4a0f261f9594646ddbaae821`; the commits after it change only this document. Its runs are queued on the Linux machine. Last results, at `1f1cd6a0`: everything that was asked for compiled, and `capability_ui` had 24 passed and 1 failed (see "Red tests").
+- **Code tip:** `41526804baa594c12ed33153183f2b81d2b1fb31`; the commits after it change only this document. Between `031fc762` and it only `tests/perf_enum_ui_tests.cpp` changed, so the runs at `031fc762` count for everything else. There, `capability`, `capability_ui`, `folder_grid` and all other tests of the first run passed, except for the new test in `perf_enum_ui` (see "Red tests").
 
 ## What a person sees
 
@@ -145,9 +145,10 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 
 | Run | Log | Result |
 | --- | --- | --- |
-| `capability`, `capability_ui`, `folder_grid`, `perf_enum_ui`, the `b1_followup` tests, `tab_file_name_ui` | `d2-031fc762-ui.log` | queued first |
-| Both new programs and the existing tests around them, now with the other tests of the grid | `d2-031fc762.log` | queued |
-| The faults above, and the rows that must pass | `d2-031fc762-faults.log` | queued |
+| `capability`, `capability_ui`, `folder_grid`, `perf_enum_ui`, the `b1_followup` tests, `tab_file_name_ui` | `d2-031fc762-ui.log` | 11 of 12 passed. `perf_enum_ui`: 194 passed, 1 failed, 2 skipped |
+| `perf_enum_ui` after the correction, fault V, and the row that must pass, all in the build with the faults | `d2-41526804-key.log` | queued |
+| Both new programs and the existing tests around them, now with the other tests of the grid | `d2-031fc762.log` | queued; its rows for `aKeyAfterTheListingDecidesThePlacement` don't count, see the run above |
+| The faults above, and the rows that must pass | `d2-031fc762-faults.log` | queued; its rows for `aKeyAfterTheListingDecidesThePlacement` don't count, see the run above |
 | Pictures of the page and the inspector | `d2-031fc762-shots.log` | queued |
 | Build of the programs at `1f1cd6a0` | `d2-1f1cd6a0-compile.log` | built in 667 s |
 | `capability_ui` at `1f1cd6a0` | `d2-1f1cd6a0-ui.log` | 24 passed, 1 failed |
@@ -163,6 +164,7 @@ Both were red at `c50240e1` (log `e4-c50240e1.log`) and come from this packet, n
 | the same, warnings in the log | A fault of the app. A line was made the current one before it had the focus. Qt doesn't let an item stop being a tab stop while it has the focus, so every line that was left stayed one. | Move the focus first, and let the focus set what is current. Read the warnings of a new UI test, also when it passes. |
 | `aRawPhotoSaysThatItIsAPreview` | A fault of the app, and of the test's wait. Going from the grid to the Both view hides the grid for a moment, empties it and lists the folder again. When the listing ends, the grid queues the placement of its cursor on the open photo. Home came before that ran: the cursor went to the folder, and then the placement put it back on the photo. `settleByUser` gave the placement up only while the listing ran. It now does so until the placement has run. | A red test at the same step after a fix means that the cause was wrong, so print the state before the next guess. |
 | the same, for who changes the grid | What waits for the end of a listing runs a moment after it. A check of `loading` leaves that moment open. | Ask whether the waiting step is still to come, not whether the listing runs. Test with a key in between. |
+| `aKeyAfterTheListingDecidesThePlacement` (new, red at `031fc762`) | A fault of the test, in its preparation. The definitive order queues a placement too. The test opened the next photo before that ran, so it found the photo's row, and nothing was left to wait. Read from the code; the run at the new tip confirms it or not. | Run what an earlier signal has queued before changing what it will find. Let a check of several things print each of them. |
 
 ## Failure and cancellation cases covered
 
@@ -170,7 +172,7 @@ A decoder that hangs, is missing, ends with an error, says nonsense, says too mu
 
 ## Review
 
-`docs/verification/D2-REVIEW.md` on `claude/review-d2` read `ffee9629`. B-1, B-2, D-1, N-1 and N-3 to N-7 are done. N-2 stays as the contract says: the folder is looked at again only when it changes. The second round, at `d2f61589`, found B-3 (two tests expected an answer from the cache after `open()`, which never uses it) and B-4 ("RAW preview" in the grid and in notices). Both are done in `55c80995`. The fourth round (`D2-REVIEW-R4.md`, `d24d049e` on `claude/review-d2-r4`) asked for the fix in the grid (B-1), TGA (B-2), the heading at the first line (N-1) and two more checks in the keyboard test (N-4). All are done in `031fc762`. Its notes N-2 (Home and End), N-3 and N-5 are left as they are.
+`docs/verification/D2-REVIEW.md` on `claude/review-d2` read `ffee9629`. B-1, B-2, D-1, N-1 and N-3 to N-7 are done. N-2 stays as the contract says: the folder is looked at again only when it changes. The second round, at `d2f61589`, found B-3 (two tests expected an answer from the cache after `open()`, which never uses it) and B-4 ("RAW preview" in the grid and in notices). Both are done in `55c80995`. The fourth round (`D2-REVIEW-R4.md`, `d24d049e` on `claude/review-d2-r4`) asked for the fix in the grid (B-1), TGA (B-2), the heading at the first line (N-1) and two more checks in the keyboard test (N-4). All are done in `031fc762`; `41526804` corrects the new test. Its notes N-2 (Home and End), N-3 and N-5 are left as they are.
 
 ## Limits
 
