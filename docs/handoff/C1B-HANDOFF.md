@@ -5,9 +5,9 @@
 | | |
 | --- | --- |
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
-| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837` |
-| To see only this part | `git diff 4ff9bfca HEAD` |
-| State | approved by reading at `8635ffda`; two small additions since; the runs at `a942bc58` are queued |
+| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837`. Then `main` at `5bcb9bdf24006163d515142348987325131010f2` was merged (`994deab6`), which the base doesn't have yet |
+| To see only this part | `git diff 4ff9bfca d4bb6c58`, `git show --cc 994deab6` for the merge, and `git diff 994deab6 HEAD` |
+| State | approved by reading at `d4bb6c58`. Not reviewed yet: the section "The merge of `main`". The runs at `8beb0656` are queued |
 
 ## What changed
 
@@ -18,6 +18,26 @@
 - **`src/app/operation_journal.cpp`**, in its own commit with its test and one sentence in the contract: finished sidecar writes have a limit of their own, 1,000, and go first when the journal is full.
 - **`src/app/metadata_keys.{hpp,cpp}`**: a number outside -1 to 5 from the sidecar overlay counts as none, as it does inside a photo. `invalidate()` leaves a stamp, and a rating that was read before it isn't stored but asked for again.
 - **`ViewerController::sidecarService()`**, `cmake/SidecarTests.cmake`, one include line in `CMakeLists.txt`.
+
+## The merge of `main`
+
+Resolved by hand in `994deab6`:
+
+| Place | What it is now |
+| --- | --- |
+| `CMakeLists.txt`, the list of QML files | both additions: `ui/RatingBadge.qml` from `main` and `ui/RestartReport.qml` from the base |
+| `src/app/command_registry.cpp`, before `quit` | both blocks: `kept-files` from the base, then `about` from `main` |
+| `docs/WORK-QUEUE.yaml`, the row COPY-DURABLE | as the base has it (PR 126, in review); the row of `main` was older |
+
+Adapted to `main` afterwards, in `8beb0656`:
+
+| Place | Change | Why |
+| --- | --- | --- |
+| `src/app/sidecar_service.cpp`: the snapshot in `prepare()`, and the held file and the result's identity in `write()` | `detail::readTarget()` instead of `snapshotTarget()` | `snapshotTarget()` doesn't find very long paths, because renaming, moving and deleting refuse them. Sidecars are written there, so the service uses the look-up that finds them |
+| `src/app/mutation_journal.hpp`, `isStill()` | the same | It decides whether a replace may be tried again |
+| `tests/path_writes_tests.cpp` | three lines with a reason and the text `kRecordedFirst` | `main` has every place that writes by path listed. `photoPath()` refuses a photo whose path has a name that ends in a dot or a space, and `recordIntents()` refuses such a target and temporary copy before anything is written |
+
+Looked at and left as it is: the worker's listing and its checks, `heldOpen()` and `isRemote()` use `detail::systemPath()` since an earlier round. The replace, the sealed copy and the removal of the moved file use the long form of `copy_safety` and of the journal. What goes through `QFile` and `QFileInfo` gets the long form from Qt. In `src/app/copy_move_service.cpp`, which merged by itself, `recordAhead` now asks the same question about odd names twice, once from each side. That is harmless and belongs to PR 126.
 
 ## One write
 
@@ -103,28 +123,26 @@ A RAW and a JPEG whose stars differ, where the RAW has its own sidecar and both 
 
 ## Grant check
 
-`git diff --name-only 4ff9bfca HEAD`:
+`git diff --name-only 4ff9bfca d4bb6c58` and `git diff --name-only 994deab6 HEAD`:
 
 - In the row: `src/worker/main.cpp`, `src/app/sidecar_service.{hpp,cpp}`, `src/app/viewer_controller.cpp`, `include/glancelot/viewer_controller.hpp`, `tests/sidecar_write_tests.cpp`, `cmake/SidecarTests.cmake`, `CMakeLists.txt`, this file.
 - Granted by the lead with the task: `src/app/metadata_keys.cpp`. The stamp that the lead asked for after the review also needed `src/app/metadata_keys.hpp`.
 - Granted by the lead on December 25, 2026: `app/main.cpp`, one connection and the include it needs; `src/app/operation_journal.cpp` (`withRoom`), `src/app/operation_journal_internal.hpp` and one sentence in `docs/contracts/OPERATION-JOURNAL.md`, for the limit of the history.
 - Granted by the lead on December 25, 2026: `tests/operation_journal_tests.cpp`, the assertion in `sizeLimitHolds`.
 - Granted by the lead on December 30, 2026: `translations/glancelot_en_XA.ts`, the two texts of the service.
+- Not in the row: three lines in `tests/path_writes_tests.cpp`. That test fails for every new place that writes by path until its author adds the reason.
 - Granted by the lead on request: `src/app/mutation_journal.{hpp,cpp}` (three virtual functions, defaults that refuse, enforced order, own commit) and `src/worker/sidecar_{server,protocol}.hpp` (version, limits on both sides, the same process limits as decoding).
 
 ## Open questions for the lead
 
 Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finished` to `RestartReport::refresh` (done), C2 installs the rating overlay, and sidecar writes get a limit of their own in the journal (decision 14). On December 30, 2026: the catalog is part of this packet, a photo's own metadata is never a conflict, and photos at very long paths are to be supported.
 
-Open:
-
-1. Decision 18 and the known limit need a change of the sidecar format, in CLOUD-FILES.
-2. The row "a long path" of `namesOfAllKinds` is expected to fail on Windows until the second part of the long paths is on `main` and merged here. Then the worker's listing, `snapshotTarget()` and the replace have to go through its long form.
+Open: decision 18 and the known limit need a change of the sidecar format, in CLOUD-FILES.
 
 ## Unverified
 
 - Everything on Windows. A green Linux run says nothing about the Windows branches: `isRemote` and `synced` in the service, the file in use in `mutation_journal.cpp`, the binary pipes of the worker, and `die()`, `fakeWorker()`, `InUse` and `main()` of the test. They need MSVC, in the hosted `viewer` job or the full gate. The runs e and f only make sense there.
-- A photo at a very long path on Windows (see "Open questions for the lead").
+- A photo at a very long path on Windows: the row "a long path" of `namesOfAllKinds` is expected to pass there now, and to fail in run e.
 - Real sidecars from Lightroom, Capture One and darktable; the samples are written by hand.
 - Network drives, drives that are full, and files that are only online.
 - How long one key press takes until the sidecar is written, also in a folder with many thousands of photos.
