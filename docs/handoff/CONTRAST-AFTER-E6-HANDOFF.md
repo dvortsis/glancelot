@@ -66,9 +66,10 @@ The ratios in this table are calculated too. The pictures and the measured ratio
 `contrast_ui` (new, one window):
 
 - `theFocusRingLeavesAGapToTheFill`: seven buttons (delete confirmation, status bar, and icon-only ones: danger, primary, title bar close under the pointer, quiet, selected), each with and without high contrast and large targets. The ring has the button's rectangle, nothing cuts it off, the gap is there, and the button, its icon and its text stay where they were.
-- `theFocusRingIsSeenInEveryPalette`: the drawn line against the pixels on both sides of it, at least 3:1 in all 80 palettes, for the same buttons.
-- `theChangedDotIsSeenInEveryPalette`: the dot against the dialog's background, on a row and on a switch.
-- `everySelectedItemHasAPrimaryMark`: grid item, folder, favourite, view button, button that stays on, type chip, palette card, filmstrip photo.
+- `theRingsAndTheDotAreSeenInEveryPalette`: one pass over all 80 palettes. For the same buttons, the drawn line against the pixels on both sides of it, at least 3:1. The dot against the dialog's background, on a row and on a switch. It reports every miss, with the button and the palette.
+- `everySelectedItemHasAPrimaryMark`: grid item, folder, favourite, view button, button that stays on, type chip, palette card, filmstrip photo, each in three families, light and dark. It reports every miss too.
+
+In its first run, in batch 20, the program passed its limit of 240 s: it went through the 80 palettes once for each button, and a change of palette is what takes the time. Lesson: change the palette in the outer loop and look at everything in it. To have all buttons on screen in that pass, the delete confirmation is opened without its dimmed background. The pictures show it with that background.
 
 `themes` has a new function for the three colour pairs over all 80 palettes.
 
@@ -76,11 +77,11 @@ Actual output, with the fail-before evidence: to follow from the runs.
 
 | Broken copy | What is broken | Expected to fail |
 | --- | --- | --- |
-| `base` | the three files as on `main` | both ring tests, the dot |
-| `onfill`, `nogap` | no inset; no gap | both ring tests |
+| `base` | the three files as on `main` | `theFocusRingLeavesAGapToTheFill` and the pass over the palettes (rings and dot) |
+| `onfill`, `nogap` | no inset; no gap | `theFocusRingLeavesAGapToTheFill` and the pass over the palettes |
 | `outside` | the ring outside the button, as in the first version | `theFocusRingLeavesAGapToTheFill` |
 | `moves` | the text moves with the focus | `theFocusRingLeavesAGapToTheFill` |
-| `nocaption` | no gap on the title bar's close button | both ring tests, that row |
+| `nocaption` | no gap on the title bar's close button | the same two, for that button |
 | `marks` | no marks on selected items | `everySelectedItemHasAPrimaryMark` |
 
 ## Grant check
