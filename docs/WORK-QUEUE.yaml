@@ -2890,13 +2890,15 @@ tasks:
     state_note: "After PARALLEL-TESTS, so that the gain of each is measured by itself."
   - id: MERGE-RULES-REST
     title: "The merge scripts know the files that newer packets build in"
-    state: "ready"
+    state: "review"
+    branch: "lead/merge-rules"
+    pr: 146
     wave: 5
     owner: "lead"
     depends: ["ABOUT-PAGE"]
     requirements: []
-    outcome: "An edit of THIRD_PARTY_NOTICES.md counts as code in scripts/ci/pr_guard.py, scripts/lead-merge.ps1 and scripts/ci/gate_scope.py, because the About page is built from it. The two folders of shared skills are left out of the Docker build's input."
-    acceptance: "The self-tests of the scripts cover both and fail on the present scripts. Fresh review."
+    outcome: "An edit of THIRD_PARTY_NOTICES.md counts as code in scripts/ci/pr_guard.py, scripts/lead-merge.ps1 and scripts/ci/gate_scope.py, because the About page is built from it. The two folders of shared skills are left out of the Docker build's input. scripts/ci/packet_commits.py shows before a batch whether a packet's branch brings commits of other packets."
+    acceptance: "The self-tests of the scripts cover all three and fail on the present scripts. Fresh review."
     granted_files: ["scripts/ci/*", "scripts/lead-merge.ps1", ".dockerignore"]
     state_note: "From docs/verification/ABOUT-PAGE-REVIEW.md, note 5, and the review of PR 133."
   - id: QML-MODULE-CHECK
