@@ -92,6 +92,18 @@ Branch `claude/a7a-guest-followup`, from `432590a8` (`lead/integrate-21`), after
 - **The test:** `aHiddenPhotoThatABrokenListingMissedStillLeaves` in `tests/hidden_items_ui_tests.cpp`, for a photo that is opened and for another order. It breaks the reading off on Linux only; Windows skips it.
 - **Runs:** pending.
 
+In the joined run of batch 21 (`432590a8`) every test of this packet passed except `theSwitchDecidesWhatIsListed`:
+
+```text
+FAIL!  : HiddenItemsUiTests::theSwitchDecidesWhatIsListed() Compared values are not the same
+   Actual   (h.viewer.hiddenItemsShown()): 0
+   Expected (on)                         : 1
+```
+
+- **Cause, by reading:** it is the known `dialog-gives-its-own-focus-late` in `docs/RED-RUNS.yaml`. Settings gives the focus to its list of sections one turn of the event loop after it opens. The test ran no event loop until its first Space. So the focus moved between the press and the release, and the switch never saw a whole key press. Batch 20 and E5-REQ didn't change this; Settings has done it since October 17, and this was the first run of the test.
+- **Not for a person:** that turn is over before anyone can reach the switch, so the product stays as it is.
+- **Fix:** the test waits until the list of sections has the focus.
+
 ## Unverified
 
 - Everything above, until the runs are in.

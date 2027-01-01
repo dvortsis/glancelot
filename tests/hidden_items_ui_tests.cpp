@@ -173,6 +173,9 @@ private slots:
         auto* dialog = h.object("settingsDialog"); QVERIFY(dialog);
         QVERIFY(QMetaObject::invokeMethod(dialog, "openSection", Q_ARG(QVariant, QString("browsing")), Q_ARG(QVariant, false)));
         QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool() && named(h.window, "hiddenItems") && named(h.window, "hiddenItems")->isVisible(), kWait);
+        // Settings gives the focus to its list of sections a moment after it opens. Before that, the switch would lose it again.
+        auto* sections = named(h.window, "settingsNav"); QVERIFY(sections);
+        QTRY_VERIFY_WITH_TIMEOUT(sections->hasActiveFocus() || (h.window->activeFocusItem() && sections->isAncestorOf(h.window->activeFocusItem())), kWait);
         auto* control = named(h.window, "hiddenItems");
         for (const char* query : {"hidden", "dot"}) { // the search of Settings finds it
             auto* search = named(h.window, "settingsSearch"); QVERIFY(search); search->setProperty("text", QString(query));
