@@ -1,8 +1,8 @@
 # C3 handoff
 
-- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `b91b53a60b207a3a133d9dfd4095071500da90d9`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `da7abe238fca17d0d80382f235761ff646578d8a`; only this document follows it. This document covers both.
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `b91b53a60b207a3a133d9dfd4095071500da90d9`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `356f8d62c5f054f4dd280ea16fc4dd13325e1a24`; only this document follows it. This document covers both.
 - Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
-- Reviews: `docs/verification/C3-REVIEW.md` (part 1, at `bd9e802e`) and `docs/verification/C3-VIEW-REVIEW.md` (part 2, at `baa539ad`), both CHANGES REQUIRED, and all blocking points are fixed. Diffs for the second look: `bd9e802e..b91b53a6`, and `baa539ad..da7abe23` (it has part 1's fixes merged in). See "After the reviews".
+- Reviews: `docs/verification/C3-REVIEW.md` (part 1, at `bd9e802e`) and `docs/verification/C3-VIEW-REVIEW.md` (part 2, at `baa539ad`), both CHANGES REQUIRED, and all blocking points are fixed. Diffs for the second look: `bd9e802e..b91b53a6`, and for part 2 the merge `91c770f6` and its own fixes `91c770f6..356f8d62`. The merge had one conflict, solved by hand: the `Job` struct in `src/app/compare_controller.hpp` keeps the fields of both sides. See "After the reviews".
 - **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
 - The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
 
@@ -135,4 +135,7 @@ Part 2, more than mechanical:
 
 ## Open questions for the lead
 
-None that holds anything up.
+Neither holds anything up.
+
+1. A held Esc no longer repeats in any view, also outside a comparison: one press is one step. Before, holding it went from full screen or an arrangement on to the next step. Is that right? Otherwise it can be limited to the moment after a comparison.
+2. `ui/DetachedPaneHost.qml` isn't in the grants (see "Grant check").
