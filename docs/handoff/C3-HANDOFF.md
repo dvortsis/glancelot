@@ -1,6 +1,6 @@
 # C3 handoff
 
-- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `bd9e802e32fe09088f07ebc1f00863feef53ab9f`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, on top of that exact commit: the view, the commands, the keys. This document covers both.
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `bd9e802e32fe09088f07ebc1f00863feef53ab9f`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, on top of that exact commit: the view, the commands, the keys. Its code tip is `724b95df640cea1f88adaffbb6acb39dec952048`; only this document follows it. This document covers both.
 - Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
 - **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
 - The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
@@ -59,12 +59,13 @@ The file that the person means is `viewer.compare.activePath`: empty while the s
 
 ## Tests
 
-Part 1, `compare_panes` (tests/compare_panes_tests.cpp): 32 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 21 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
+Part 1, `compare_panes` (tests/compare_panes_tests.cpp): 32 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 23 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
 
 | Run | Result |
 |---|---|
 | Linux, part 1, `c3-bd9e802e` | queued |
-| Linux, part 2, `c3v-65689c79` | queued |
+| Linux, part 2, `c3v-65689c79` | queued. That commit isn't the code tip: the command list, `CMakeLists.txt`, `CompareFlow.qml`, one button in the settings and some tests changed after it. It finds compile errors early |
+| Linux, part 2 at the code tip, with `folder_grid` too | to be queued after that one |
 | Linux, faults and pictures in one build | prepared; it starts when part 2 is green |
 | Windows | prepared for the lead: plan of two steps |
 
@@ -78,10 +79,11 @@ Fail-before: both programs are new and don't compile on the base. The faults run
 
 ## Grant check
 
-`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. For the lead to confirm: `CMakeLists.txt`'s list of QML files and `tests/shortcuts_help_tests.cpp`.
+`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/SettingsDialog.qml` (one button goes through `invoke`), `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. For the lead to confirm: `CMakeLists.txt`'s list of QML files, `ui/SettingsDialog.qml` and `tests/shortcuts_help_tests.cpp`.
 
 ## Decisions taken
 
+0. **For the lead to confirm:** `next` and `previous` put another photo of the folder in the selected place and don't end the comparison, although the brief says that each step ends it. The contract's `replaceActive` is made for that, and it is how people look for the best of many. Any step of the viewer itself, to another photo, folder or tab, does end it.
 1. The digits stay free for the stars (lead). Left and Right are `next` and `previous` only on the canvas, which isn't there meanwhile, so they collide with nothing. They follow the places on the screen, also right to left, and go round.
 2. The wheel always zooms. Going through the folder with it, as the setting can say, would throw a photo out of the comparison.
 3. Buttons inside a pane are no stops of Tab, because each has a key. So Tab goes from photo to photo.
