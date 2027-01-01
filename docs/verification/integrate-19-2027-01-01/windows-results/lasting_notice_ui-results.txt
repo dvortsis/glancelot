@@ -1,0 +1,25 @@
+********* Start testing of LastingNoticeUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+QWARN  : LastingNoticeUiTests::initTestCase() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : LastingNoticeUiTests::initTestCase() No QRhi found for window 0x187bee560f0, QQuickRhiItem will not be functional
+PASS   : LastingNoticeUiTests::initTestCase()
+QWARN  : LastingNoticeUiTests::aNoticeThatAsksForSomethingStays(photo) No QRhi found for window 0x187bee560f0, QQuickRhiItem will not be functional
+PASS   : LastingNoticeUiTests::aNoticeThatAsksForSomethingStays(photo)
+PASS   : LastingNoticeUiTests::aNoticeThatAsksForSomethingStays(photo with the filmstrip)
+PASS   : LastingNoticeUiTests::aNoticeThatAsksForSomethingStays(grid)
+QWARN  : LastingNoticeUiTests::aNoticeThatAsksForSomethingStays(both) No QRhi found for window 0x187bee560f0, QQuickRhiItem will not be functional
+PASS   : LastingNoticeUiTests::aNoticeThatAsksForSomethingStays(both)
+PASS   : LastingNoticeUiTests::afterAnErrorTheNoticeSaysWhatToDo()
+PASS   : LastingNoticeUiTests::escapeClosesTheNoticeOnly(in the grid)
+PASS   : LastingNoticeUiTests::escapeClosesTheNoticeOnly(in full screen)
+PASS   : LastingNoticeUiTests::aHeldSpaceClosesOne(in the grid)
+QWARN  : LastingNoticeUiTests::aHeldSpaceClosesOne(at a photo) No QRhi found for window 0x187bee560f0, QQuickRhiItem will not be functional
+PASS   : LastingNoticeUiTests::aHeldSpaceClosesOne(at a photo)
+PASS   : LastingNoticeUiTests::noticesOfOneKindShareOne()
+PASS   : LastingNoticeUiTests::longNamesLeaveTheButtonInSight()
+PASS   : LastingNoticeUiTests::aNoticeThatStaysLeavesTheProgressFree(left to right)
+PASS   : LastingNoticeUiTests::aNoticeThatStaysLeavesTheProgressFree(right to left)
+PASS   : LastingNoticeUiTests::cleanupTestCase()
+Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 53090ms
+********* Finished testing of LastingNoticeUiTests *********
