@@ -20,6 +20,7 @@ constexpr auto kOwnFolder = "a fixed name in the app's own settings or diagnosti
 constexpr auto kAskedByTransfer = "processItem refuses such a target, and such an original of a move, before it gets here";
 constexpr auto kOwnTemporary = "TemporaryCopy's own file, beside a target that processItem asked about";
 constexpr auto kRecorded = "the path comes from a record. recordIntents takes such a path only as the source of a copy, which recovery only reads";
+constexpr auto kRecordedFirst = "photoPath asks about the photo, and recordIntents refuses such a target and temporary copy before it gets here";
 constexpr auto kJournalFolder = "a fixed name in the journal's own folder";
 const Reasoned kReasoned[] = {
     {"app/main.cpp", "", 4, "report and screenshot options; startup_intent.cpp refuses such an output path"},
@@ -39,7 +40,7 @@ const Reasoned kReasoned[] = {
     {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(handle,", 2, "through the handle that was checked"},
     {"src/app/copy_move_service.cpp", "if (QFile::remove(source))", 1, kAskedByTransfer},
     {"src/app/copy_move_service.cpp", "remove ? DELETE : GENERIC_READ", 1, "whyNot opens and closes it to learn the error; nothing changes"},
-    {"src/app/copy_move_service.cpp", "const HANDLE file = CreateFileW(winPath(path).c_str(), GENERIC_WRITE,", 1, "syncName flushes the file that giveName has just named, after asking"},
+    {"src/app/copy_move_service.cpp", "file = CreateFileW(winPath(path).c_str(), GENERIC_WRITE,", 1, "syncName flushes the file that giveName has just named, after asking"},
     {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(file, FileRenameInfo,", 1, kAskedByTransfer},
     {"src/app/copy_move_service.cpp", "::rename(QFile::encodeName(target).constData(), QFile::encodeName(backup)", 1, "not on Windows"},
     {"src/app/copy_move_service.cpp", "const HANDLE file = CreateFileW(winPath(path).c_str(), DELETE |", 1, "removeLeftover, whose caller removeStaleTemporaries asks about the folder"},
@@ -49,6 +50,7 @@ const Reasoned kReasoned[] = {
     {"src/app/file_lock.hpp", "", 2, "a lock file beside the settings, a window's state or a journal record"},
     {"src/app/file_operation_service.cpp", "DeleteItem(item.p, sink)", 1, "isTarget has just compared the item with what was checked"},
     {"src/app/file_operation_service.cpp", "if (file.moveToTrash())", 1, "not on Windows"},
+    {"src/app/mutation_journal.cpp", "CreateFileW(glancelot::detail::systemPath(", 1, "heldOpen opens and closes it to learn whether another program has it; nothing changes"},
     {"src/app/mutation_service.cpp", "::open(target.constData(), O_CREAT", 1, "not on Windows"},
     {"src/app/mutation_service.cpp", "::rename(source.constData(), target.constData())", 1, "not on Windows"},
     {"src/app/mutation_service.cpp", "::unlink(target.constData())", 1, "not on Windows"},
@@ -58,13 +60,16 @@ const Reasoned kReasoned[] = {
     {"src/app/operation_journal_reconcile.cpp", "SetFileAttributesW(name.c_str(),", 2, kRecorded},
     {"src/app/operation_journal_reconcile.cpp", "::unlink(nativePath(path)", 2, "not on Windows"},
     {"src/app/operation_journal_reconcile.cpp", "::renameat2(", 1, "not on Windows"},
-    {"src/app/operation_journal_reconcile.cpp", "CreateFileW(nativePath(path).c_str(),", 2, kRecorded},
+    {"src/app/operation_journal_reconcile.cpp", "CreateFileW(nativePath(path).c_str(),", 3, kRecorded},
     {"src/app/operation_journal_reconcile.cpp", "SetFileInformationByHandle(handle,", 1, "through the handle whose content was compared"},
     {"src/app/operation_journal_reconcile.cpp", "trash->moveToTrash(target)", 1, "the shell backend compares the item with the target"},
     {"src/app/perf_replay.hpp", "", 2, "the report of a measuring run, which startup_intent.cpp asked about"},
+    {"src/app/restart_report.cpp", "", 2, kJournalFolder},
     {"src/app/settings_file.cpp", "", 4, kOwnFolder},
     {"src/app/settings_recovery.cpp", "QDir().mkpath(directory)", 1, kOwnFolder},
     {"src/app/settings_restore.cpp", "", 1, kOwnFolder},
+    {"src/app/sidecar_service.cpp", "partial.open(QIODevice::WriteOnly", 1, kRecordedFirst},
+    {"src/app/sidecar_service.cpp", "QFile::remove(intent.partialPath);", 1, kRecordedFirst},
     {"src/app/viewer_controller.cpp", "file.open(QIODevice::Append)", 1, "a trace file that a developer names in the environment"},
     {"src/app/window_slot.cpp", "", 4, kOwnFolder},
 };

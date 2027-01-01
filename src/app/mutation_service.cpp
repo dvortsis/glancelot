@@ -371,7 +371,8 @@ bool MutationService::confirmRename(quint64 id) {
         const bool success = result.value(QStringLiteral("success")).toBool();
         const QString from = result.value(QStringLiteral("oldPath")).toString(), to = result.value(QStringLiteral("newPath")).toString();
         if (success && !result.value(QStringLiteral("unchanged")).toBool()) emit pathRenamed(from, to);
-        emit renameFinished(id, QVariantList{QVariantMap{{"from", from}, {"to", to}, {"success", success}, {"error", result.value(QStringLiteral("error"))}}});
+        emit renameFinished(id, QVariantList{QVariantMap{{"from", from}, {"to", to}, {"success", success}, {"error", result.value(QStringLiteral("error"))},
+                                                        {"stranded", result.value(QStringLiteral("stranded")).toBool()}}});
     });
     watcher->setFuture(QtConcurrent::run(d->pool, [plan]() -> QVariantMap {
         // What the preview named or nothing: a replaced or vanished source is reported, never substituted.
@@ -591,8 +592,14 @@ QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName
     intent.source.path = intent.target = cleanTarget;
     intent.source.kind = TargetKind::Folder;
     if (!recordOne(recording, std::move(intent), journaling, result, item)) return result;
-    const bool made = parentDir.mkdir(folderName);
+    bool made = parentDir.mkdir(folderName);
     if (!made) result[QStringLiteral("error")] = QStringLiteral("Failed to create folder: permission denied.");
+    // Not in a call that answers at once: it would wait for the drive, perhaps on the GUI thread.
+    const bool saved = !made || journaling == Journaling::Never || copy_safety::saveNamesIn(cleanParent);
+    if (!saved) {
+        made = false;
+        result[QStringLiteral("error")] = QStringLiteral("Failed to create folder: the drive reported an error.");
+    }
     if (recording.on()) {
         journal::ItemOutcome outcome;
         outcome.outcome = made ? journal::Outcome::Done : journal::Outcome::Failed;
@@ -601,6 +608,7 @@ QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName
         recording.outcome(item, std::move(outcome));
         recording.finish(journal::State::Completed);
     }
+    if (!saved) parentDir.rmdir(folderName); // our own, and only while it is empty
     if (!made) return result;
 
     result[QStringLiteral("success")] = true;
