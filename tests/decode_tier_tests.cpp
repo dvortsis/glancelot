@@ -1307,7 +1307,9 @@ private slots:
         QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"held",300000000}}}}}})));
         auto& scheduler=IoScheduler::instance();const auto other=glancelot::allocateIoJobId();
         QVERIFY(scheduler.tryAdmit(other,JobPriority::Foreground,20*kMiB,bench.path("b.jpg")));
-        const auto restore=qScopeGuard([&]{scheduler.release(other);});
+        const auto stays=glancelot::allocateIoJobId();
+        QVERIFY(scheduler.tryAdmit(stays,JobPriority::Foreground,256*256*4,bench.path("b.jpg"))); // full detail has room beside it
+        const auto restore=qScopeGuard([&]{scheduler.release(other);scheduler.release(stays);});
         QSignalSpy refused(&scheduler,&IoScheduler::admissionThrottled),room(&scheduler,&IoScheduler::admissionAvailable);
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg")&&refused.count()>0&&bench.workers.size()==2&&!bench.decodeRunning(),qPrintable(bench.viewer->status()),kDeadline);
@@ -1319,7 +1321,7 @@ private slots:
         }
         QVERIFY(!QTest::qWaitFor([&]{return bench.workers.size()>2;},500)); // sleep-ok: nothing may start
         scheduler.release(other);
-        QTRY_VERIFY2_WITH_TIMEOUT(bench.done("a.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->imageFinal(),qPrintable(bench.viewer->status()),kDeadline);
         QCOMPARE(bench.workers.size(),3);
     }
     void aPhotoWaitsForALargeJob_data() {
