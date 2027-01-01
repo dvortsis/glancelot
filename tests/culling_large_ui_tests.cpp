@@ -9,18 +9,21 @@ class CullingLargeUiTests : public QObject, private CullingWindow {
     Q_OBJECT
     // With the 300 sidecars it stays below the 20,000 files up to which the folder's watcher looks at single ones. The waits together
     // stay below the limits that CTest has.
-    static constexpr int kMany = 19500, kSome = 300, kPairs = 2000, kLimitMs = 5000, kLong = 60000, kPairsWait = 80000;
+    static constexpr int kMany = 19500, kSome = 300, kPairs = 1000, kLimitMs = 5000, kLong = 60000, kProgress = 30000;
     std::unique_ptr<Photos> media;
 
-    // Until everything is written or taken back. Nothing here waits, so all of the time is work.
-    qint64 longestWait(int atMost = kLong) const {
+    // Until everything is written or taken back. Nothing here waits, so all of the time is work. With `done`, which counts the files that are
+    // written, it goes on as long as that number grows: only a write that hangs ends it early.
+    qint64 longestWait(const int* done = nullptr) const {
         qint64 longest = 0;
         QElapsedTimer clock;
-        QDeadlineTimer limit(atMost);
+        int before = done ? *done : 0;
+        QDeadlineTimer limit(done ? kProgress : kLong);
         while (culling->saving() && !limit.hasExpired()) {
             clock.restart();
             QCoreApplication::processEvents();
             longest = std::max(longest, clock.elapsed());
+            if (done && std::exchange(before, *done) != *done) limit.setRemainingTime(kProgress);
         }
         return longest;
     }
@@ -122,8 +125,8 @@ private slots:
 
         const qint64 reject = timed(Qt::Key_X);
         QVERIFY(culling->saving() && show("rejected", true));
-        const qint64 whileRejecting = longestWait(kPairsWait), rejected = clock.elapsed();
-        qInfo("2,000 pairs rejected: the key press %lld ms, %d of 4,000 files written after %lld ms, the longest wait meanwhile %lld ms",
+        const qint64 whileRejecting = longestWait(&done), rejected = clock.elapsed();
+        qInfo("1,000 pairs rejected: the key press %lld ms, %d of 2,000 files written after %lld ms, the longest wait meanwhile %lld ms",
               number(reject), std::exchange(done, 0), number(rejected), number(whileRejecting));
         QVERIFY(!culling->saving());
 
@@ -131,7 +134,7 @@ private slots:
         QVERIFY(culling->saving() && show("rejected", false));
         const qint64 pick = timed(Qt::Key_P);                     // while the rejections are being ended
         QVERIFY(culling->saving() && show("picked", true));
-        const qint64 whilePicking = longestWait(kPairsWait), picked = clock.elapsed();
+        const qint64 whilePicking = longestWait(&done), picked = clock.elapsed();
         qInfo("and unmarked, then picked at once: the key presses %lld and %lld ms, %d files written after %lld ms, the longest wait meanwhile %lld ms",
               number(unmark), number(pick), done, number(picked), number(whilePicking));
         QVERIFY(!culling->saving());

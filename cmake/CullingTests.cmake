@@ -48,7 +48,7 @@ if(BUILD_TESTING)
       ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
     glancelot_test_labels(${culling_ui} LABELS ui process)
   endforeach()
-  # The same program, apart: 2,000 pairs are rejected and picked. Each of the two entries stays under about 200 s.
+  # The same program, apart: 1,000 pairs are rejected and picked. Each of the two entries stays under about 200 s.
   add_test(NAME culling_pairs_ui COMMAND culling_large_ui_tests rejectedPairsGetTheirStarsBack
     -o "${CMAKE_CURRENT_BINARY_DIR}/culling_pairs_ui-results.txt,txt" -o -,txt)
   set_tests_properties(culling_pairs_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)

@@ -203,7 +203,7 @@ Measured by `twentyThousandPhotosAreMarkedQuickly` in `culling_controller` (the 
 | X for 2,000 pairs | 44 | 108; all written after 26 s |
 | U for these pairs, then P at once | 128 and 47 | 26; all written after 71 s |
 
-The flags change with the key in each case, and the second key doesn't wait for the first. Three values are a little over 100 ms. The 140 ms are for a whole folder of 19,500 photos, and the press in the test also does what is waiting at that moment. The largest single part that can be named is `photoTargets()` in `ui/PhotoGrid.qml`: it asks the model twice for each photo. One function in the model that returns the selected photos would save most of it, but that is the shared header `directory_entry_model.hpp`, so it is a question for the lead. Where the rest of the 128 ms goes wasn't measured.
+The flags change with the key in each case, and the second key doesn't wait for the first. Three values are a little over 100 ms. The 140 ms are for a whole folder of 19,500 photos, and the press in the test also does what is waiting at that moment. The largest single part that can be named is `photoTargets()` in `ui/PhotoGrid.qml`: it asks the model twice for each photo. One function in the model that returns the selected photos would save most of it, but that is the shared header `directory_entry_model.hpp`, so it is a question for the lead. Where the rest of the 128 ms goes wasn't measured. Since then the test takes 1,000 pairs, and waits as long as files are being written: with 2,000, U and P had used 70.5 of their 80 s.
 
 ## The merges of C1B and main
 
