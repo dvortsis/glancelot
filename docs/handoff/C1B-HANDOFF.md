@@ -5,9 +5,9 @@
 | | |
 | --- | --- |
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
-| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837`. Then `main` at `5bcb9bdf24006163d515142348987325131010f2` (`994deab6`), and the base at `8f2105132f6186517600956fcf53d9e388235a9a` (`0fd6f1f1`) `b60f529f` (`4888b427`, one document) and `777e6343f2cc6d2fc959f8b1780adbca253572bf` (approved; no conflict), which has `main` by now |
-| To see only this part | `git diff 4ff9bfca d4bb6c58`, `git show --cc 994deab6`, `git show 8beb0656`, `git show --cc 0fd6f1f1`, and for the last part `git diff 0fd6f1f1 HEAD` without the base's document |
-| State | approved by reading at `d4bb6c58`. Not reviewed yet: both merges, `8beb0656` and the section "After an error of the drive". Green on Linux at `8beb0656`; the runs at the head are in "Tests". Not built on Windows yet |
+| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837`. Then `main` at `5bcb9bdf24006163d515142348987325131010f2` (`994deab6`), and the base at `8f2105132f6186517600956fcf53d9e388235a9a` (`0fd6f1f1`), `b60f529f` (`4888b427`, one document), `777e6343` (`4d5e5bac`) and `cfeda6a6244ac6a31f6d998f8810a39d88cec4b2` (`8d498e6e`, approved), which has `main` by now. The last three had no conflict |
+| To see only this part | `git diff 4ff9bfca d4bb6c58`, `git show --cc 994deab6`, `git show 8beb0656`, `git show --cc 0fd6f1f1`, and for the last part `git show` of `2ac6f20a`, `a511c828`, `d4af7727` and `a61d7a87` |
+| State | approved by reading at `d4bb6c58`. Not reviewed yet: the merges, `8beb0656` and the section "After an error of the drive". Green on Linux at `8beb0656`; the runs at the head are in "Tests". Not built on Windows yet |
 
 ## What changed
 
@@ -99,7 +99,7 @@ Everything else merged by itself. The change of meaning in that text is what the
 
 ### Changes that must fail
 
-Each run has the code of `8beb0656` with the changes below and must fail in the rows named. No row is named for two changes of one run. Other rows that fail because several changes of a run reach them prove nothing and aren't listed. Runs e and f only make sense on Windows and **haven't run yet**.
+Each run has the code of `8d498e6e` with the changes below and must fail in the rows named. No row is named for two changes of one run. Other rows that fail because several changes of a run reach them prove nothing and aren't listed. Runs e and f only make sense on Windows and **haven't run yet**.
 
 | Run | Change | Rows that fail |
 | --- | --- | --- |
@@ -109,7 +109,6 @@ Each run has the code of `8beb0656` with the changes below and must fail in the 
 | a | no check for the kind and the link | `whatIsNoOrdinaryFileStays`, `aLinkedSidecarIsNotFollowed` |
 | a | a refused batch doesn't stop the next one | `aJournalThatStopsPartwayStopsTheWrites` |
 | a | `finish` although an outcome was lost | `aLostOutcomeIsFoundAtTheNextStart` |
-| a | the error of the drive is ignored after the replace | `aDriveThatCantSaveIsNotDone` |
 | a | 100 failures of the worker instead of 3 | `aBrokenWorkerIsNotAskedForEveryPhoto` |
 | a | stars don't end a rejection when edits are joined | `previewAndJoinedEditsMatchTheEngine` |
 | a | a photo that is damaged twice counts as unreadable | `aDamagedPhotoCanBeRejected` |
@@ -119,7 +118,7 @@ Each run has the code of `8beb0656` with the changes below and must fail in the 
 | a | sidecar writes count with the others in the history | `ratingsLeaveTheRestOfTheHistory` |
 | a | no check for a regular file in the worker | `noSidecarForWhatIsNoPhoto` |
 | a | a failed photo gets marks too | `aPhotoWithOneBadSidecar` |
-| a | a busy held file isn't waited for | `aFileThatIsOpenForAMomentIsWaitedFor` |
+| a | a busy held file isn't waited for | `aFileThatIsOpenForAMomentIsWaitedFor` (the drive works) |
 | a | `Written` instead of `WrittenOverEdit` | `aSaveInTheLastMomentIsKept` (small; too large to read) |
 | a | the temporary copy stays after a failure | `aFailedReplaceLeavesTheSidecar`, `aJournalThatCantSealWritesNothing`, `aDriveThatCantSaveTheNewContentLeavesTheSidecar`, `aChangedSidecarIsNotOverwritten` (another size; same size; same size and time; removed; appeared; appeared at the last moment) |
 | a | the request's number isn't compared | `aBadWorkerLeavesTheSidecar` (another request) |
@@ -191,8 +190,29 @@ Each run has the code of `8beb0656` with the changes below and must fail in the 
 | g | `path_writes` without a reason for `heldOpen` | `everyPlaceAsksOrHasAReason` |
 | h | the first photo of a sidecar decides, not the one it speaks for | `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor` |
 | i | the outcome is recorded before the replace (in the process that is killed) | `killed` (after the seal, existing sidecar; after the seal, new sidecar) |
+| j | `isInUnsavedFolder()` isn't asked for a new sidecar | `aChangeCountsAlsoWhenTheDriveReportsAnError` |
+| j | content that the service wrote without a confirmation counts as confirmed | `aNewSidecarLeavesNoCopy` |
+| j | a kept copy counts although its file is gone | `aCopyThatTheUserRemovedCountsNoMore` |
+| j | the journal is searched for copies only once | `twoWindowsKeepOneCopy` |
+| j | a copy that can't be removed now is forgotten | `aCopyInUseGoesWithALaterWrite` |
+| j | the note comes also when nobody could ask the drive | `aDriveThatCantBeAskedIsNoError` |
+| j | `releaseBackup` doesn't compare the sidecar | `releaseRemovesOnlyTheProvenOriginal` (the sidecar changed again) |
+| j | `releaseBackup` doesn't notice that both names are one file | `releaseRemovesOnlyTheProvenOriginal` (both names are one file) |
+| j | `releaseBackup` takes items without a clear result | `releaseRemovesOnlyTheProvenOriginal` (the original is away; the result is unknown) |
+| j | `releaseBackup` removes a record that can be undone | `releaseKeepsARecordThatCanBeUndone` |
+| k | every write that isn't confirmed keeps its copy | `oneCopyIsKeptForEachSidecar` (one photo, 20 times), `anotherErrorAfterARestartKeepsTheFirstCopy`, `aNewSidecarLeavesNoCopy`, `twoWindowsKeepOneCopy` |
+| k | the note comes with every write | `aChangeCountsAlsoWhenTheDriveReportsAnError` |
+| k | the journal isn't searched after a restart | `aSavedChangeRemovesTheCopy`, `aCopyInUseGoesWithALaterWrite`, `manyKeptCopiesStayUsable` |
+| k | the service forgets its own copies | `aDriveThatCantBeAskedIsNoError` |
+| k | `releaseBackup` refuses when the file is gone | `releaseRemovesOnlyTheProvenOriginal` (gone already) |
+| l | `landed()` without `Unconfirmed` | `aChangeCountsAlsoWhenTheDriveReportsAnError`, `oneCopyIsKeptForEachSidecar` (one photo, 20 times; 20 photos, once each), `aSavedChangeRemovesTheCopy`, `aDriveThatCantBeAskedIsNoError` |
+| l | `removeHeld` doesn't wait | `aFileThatIsOpenForAMomentIsWaitedFor` (after an error of the drive) |
+| l | a leftover of a confirmed write counts as the kept copy | `aLeftoverDoesntStandForTheLastState` |
+| l | `releaseBackup` removes whatever is held | `releaseRemovesOnlyTheProvenOriginal` (another file is held; as large as the original), `anotherProgramsVersionStaysBesideTheCopy` |
+| m | an unconfirmed write is recorded as `Done` | `aChangeCountsAlsoWhenTheDriveReportsAnError` |
+| m | `releaseBackup` leaves the record | `releaseRemovesOnlyTheProvenOriginal` (the original; gone already), `aSavedChangeRemovesTheCopy` |
 
-On Linux every row of the runs a, b, c, g, h and i failed, and no row failed that no change explains. Three expectations were wrong at first:
+The runs j to m are new, for the section "After an error of the drive". What follows is from the runs at `8beb0656`, before that section; the runs at `8d498e6e` are queued. At `8beb0656` every row of the runs a, b, c, g, h and i failed on Linux, and no row failed that no change explains. Three expectations were wrong at first:
 
 - In run a, `aRejectionKeepsWhatThePhotoShows (only the own one has stars)` stayed green, because another change of that run removes the doubt that the row would show. Run g proves the row.
 - In run b, `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor` stayed green, because another change of that run writes only one sidecar. Its change is alone in run h now. `pendingWritesAreAnnounced` doesn't depend on waiting at the end; runs a and c prove it.
@@ -297,7 +317,17 @@ What the new and changed rows of the last rounds say when they fail:
 
 ### Runs
 
-Linux, in the project's container, at `8beb065674cc2f6f33672eaecc913cc75a4f02c1`. The commits after it change only documents.
+**Queued at `8d498e6eec6ecd16ef2e89b3626aa32bbcb6e061`,** the last commit with code: the main run, and the runs a, b, c, g and i to m. Run h isn't repeated, its change isn't near the new code.
+
+At `4888b427`, which has the same service, journal and tests of both as `8d498e6e`, with one change, 3,000 kept records instead of 300 in `manyKeptCopiesStayUsable`:
+
+```
+operation_journal: 241 passed, 0 failed, 8 skipped (they need Windows)
+path_writes: 29 passed, 0 failed, 0 skipped
+sidecar_write: 165 passed, 0 failed, 0 skipped, 72.9 s
+```
+
+Before the section "After an error of the drive", at `8beb065674cc2f6f33672eaecc913cc75a4f02c1`:
 
 ```
  1/11 Test  #38: operation_journal ................   Passed   28.22 sec
@@ -336,6 +366,28 @@ Earlier runs that were red or didn't end, with cause and lesson:
 - The first one (`0a3b7904`): `ratingsLeaveTheRestOfTheHistory` expected a wrong number (fixed in `b547be66`), and `aRatingOutOfRangeCountsAsNone` compared a file's time with another clock (`fa897afe`). Lesson: give a test's files a fixed time.
 - `e6115160` didn't link: the service used a function that only the journal's sources have (`ffef7170`). Lesson: what the service uses from `mutation_journal.hpp` is inline there.
 
+### Time with many kept copies
+
+Measured on Linux at `4888b427` with a stand-in for the drive, one write at a time, the middle of 10 or 11 writes. The photo folder has about 9,000 files before and after.
+
+| | 11 records | 3,000 more |
+| --- | --- | --- |
+| A write, from the call to `finished()` | 79 ms (69 to 102) | 357 ms (348 to 365) |
+| Of it the journal without any item: begin and finish | 12 ms | 196 ms |
+| The first write after the records came, once | | 780 ms |
+| After a restart: the journal's check in the background | | 22.4 s |
+| After a restart: start of the service | | 0 ms |
+| After a restart: the first write, the second, one without a copy | | 703, 423 and 383 ms |
+
+The mark is on the screen at once, from `pendingEdit()`. What comes later is `finished()`, and closing with a full queue takes longer.
+
+Why, read from the code and not measured part by part:
+
+- **The write.** `Core::withRoom()` measures the whole journal, and a write calls it three times: in `begin()`, in `reserve()` for the earlier content, and at the end in `setState()`. Each time it lists the folder three times and looks at the size and time of every record twice. Begin and finish alone are two of the three and cost 184 ms more with the records, so 92 ms each; three are 276 ms, and the write is 278 ms slower. What the service does itself has no visible part in it after the first write.
+- **The check at the start.** `reconcile()` lists the whole journal folder once for each record that keeps a file (`claim()`, `preimages()`), so its time grows with the square of their number.
+
+The history of sidecar writes alone may have 1,000 records (decision 14), and the same three measurements look at them too.
+
 ### A test that had to change
 
 `sizeLimitHolds` in `tests/operation_journal_tests.cpp` asserted the old rule: when the journal is full, the oldest operation goes, there a folder operation before six sidecar writes. The rule changed (decision 14, approved by the lead), so it now checks that the folder operation stays and that the oldest sidecar write is gone. It fails when sidecar writes don't go first, and when the size limit removes nothing.
@@ -355,7 +407,7 @@ Earlier runs that were red or didn't end, with cause and lesson:
 11. **Codes instead of sentences** in the result, with two exceptions in `PhotoResult::help`. They are in the context `Sidecar` of the test catalog.
 12. **The worker lists the whole folder for each write.** It is one listing of names, without looking at each file. An index could replace it if it is measured as slow in very large folders.
 13. **Reads of single photos share a listing for two seconds,** because an overlay asks photo by photo and a listing for each would take minutes in a folder with thousands of sidecars. The viewer checks each such answer against the disk, and a write of this app ends the listing at once. The folder's modified time isn't used: some cards don't keep it.
-14. **1,000 sidecar writes stay in the history,** five times the limit of the others: several hundred photos with a few key presses each. A smaller number would end undo within one culling session. Each write reads the state of all records first, so a much larger one would slow every key press. The time with 1,000 records isn't measured.
+14. **1,000 sidecar writes stay in the history,** five times the limit of the others: several hundred photos with a few key presses each. A smaller number would end undo within one culling session. Each write reads the state of all records first, so a much larger one would slow every key press. What records cost is in "Time with many kept copies".
 
 15. **An answer that a write overtook is read again,** up to five times, instead of being marked as old: C2 would have to ask again anyway. Only the photos concerned are read again. They are found by the sidecar's name without its folder, so that another spelling of the folder isn't missed.
 16. **One moment of two seconds for all empty sidecars of a write.** A moment for each would hold up a large selection for minutes. It stays one operation with one `finished()`, and its journal record stays open for that time; a running operation isn't shown as interrupted. A sidecar that is cut short is refused at once, as before.
@@ -409,6 +461,7 @@ Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finis
 Open:
 
 1. Decision 18 and the known limit need a change of the sidecar format, in CLOUD-FILES.
+2. The time with many records ("Time with many kept copies"). Nothing is built for it. The smallest remedy, in `src/app/operation_journal.cpp`: `begin()` writes a small grant for the earlier content of a sidecar write into the record when there is room, so `reserve()` needs no measurement of its own, and a sidecar write doesn't measure again at its end, because the next `begin()` does. That leaves one of three measurements, by calculation about 170 ms instead of 357. To come near the 20 ms that the lead named, that one has to take size and time from a single listing and look at each record once. For the check at the start: one listing before the loop, passed on to `claim()`, as `list()` and `unnamedFiles()` do it.
 
 Answered on December 31, 2026: the decision above replaces the earlier plan to refuse a write in such a folder; no text from the replace counts as confirmed; `releaseBackup()` has its grant; a photo that isn't marked again keeps its copy.
 
@@ -418,4 +471,4 @@ Answered on December 31, 2026: the decision above replaces the earlier plan to r
 - A photo at a very long path on Windows: the row "a long path" of `namesOfAllKinds` is expected to pass there now, and to fail in run e.
 - Real sidecars from Lightroom, Capture One and darktable; the samples are written by hand.
 - Network drives, drives that are full, and files that are only online.
-- How long one key press takes until the sidecar is written, also in a folder with many thousands of photos.
+- How long one key press takes on Windows and on a real drive until the sidecar is written. On Linux it is measured, see "Time with many kept copies".
