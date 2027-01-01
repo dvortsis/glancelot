@@ -1,6 +1,6 @@
 # CLOSE-CLEAN-SLOW review: PR 151
 
-**Verdict: CHANGES REQUIRED.** One blocking point, in the registration of a test. The change to the app itself is sound.
+**Verdict: APPROVED** at `635a33ae3435e254ff73931a4b4e1ceb926f99ae` (second round, at the end). The first round, at `eb3287f0`, was CHANGES REQUIRED: one blocking point, in the registration of a test. The change to the app itself is sound.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet.
 - **Reviewed:** `git diff f4e12ffd eb3287f07916de647e3817769dfde0f19b5f1a7e` on `claude/close-clean-slow`.
@@ -32,7 +32,7 @@ The fix is mechanical, so I can confirm it.
 
 ## Notes, none blocking
 
-1. **"No attempt starts that would end after the wait" is too strong** (`src/app/recovery_session.cpp:102-107`, and the handoff). The check applies only from the ninth attempt on. Nothing goes wrong, because a late write is refused once the slot is given back. Change the sentence, or check earlier.
+1. **"No attempt starts that would end after the wait" is too strong** (`src/app/recovery_session.cpp:102-107`, and the handoff). The check applies only from the tenth attempt on. Nothing goes wrong, because a late write is refused once the slot is given back. Change the sentence, or check earlier.
 2. **A very small gap.** If closing begins after a save gave up but before its result is noted, the position isn't kept for the second try (`:154`). The close then reads as a crash, as today. It also makes `failingWritesAreGivenUpBeforeTheLimit` count nine attempts instead of more. Very unlikely.
 3. **A window whose session couldn't begin** because another window was writing still gets only 0.4 s on closing (`!state->snapshot.begun`), so its position can be lost. That is no false crash, and as on `main`. A word in the handoff on why it is left out would help.
 
@@ -43,3 +43,12 @@ The fix is mechanical, so I can confirm it.
 - A real slow disk, a sign-out during a save, and anything on Windows.
 
 Accepted by the lead and not a finding: an app started again during a slow save gets another slot and doesn't show the last position.
+
+## Second round
+
+**Verdict: APPROVED.** Reviewed `git diff eb3287f07916de647e3817769dfde0f19b5f1a7e 635a33ae3435e254ff73931a4b4e1ceb926f99ae`, by reading.
+
+- **The blocking point is fixed.** `tabs_recovery_slow` writes `tabs_recovery_slow-results.txt`, a name of its own, and still prints to the console.
+- **Notes 1 to 3** are answered in the handoff, correctly. "From the tenth attempt on" is right; I had written ninth, and corrected it above.
+- `src/app/recovery_session.cpp` changes in one comment only. No program code changed.
+- **Still needed before the merge:** what "Not verified" lists, above all the run of the whole file with slow writes.
