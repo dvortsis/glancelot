@@ -1,10 +1,12 @@
 # Batch 23: review of how it was joined
 
-**CHANGES REQUIRED.** One blocking point (B1). The compile log of this head was still empty when this was written, so nothing here rests on a build or a test run.
+**Second round, head `700873c224149f370e8d6dd2e76cf45b998df156`: APPROVED, by reading.** B1 is solved, and nothing else blocks; see "Second round" at the end. Its compile log was still empty, so the verdict counts only once that build is green.
+
+First round, head `224d4bab`: **CHANGES REQUIRED**, one blocking point (B1). Its compile log was empty too, so nothing here rests on a build or a test run.
 
 - Pull request 179, `lead/integrate-23`, head `224d4bab18e37cafa7807061b1010f760c694f20`, on `lead/integrate-22` at `c3bdd46561239cde39f3cb77c1a8f46fb5fb8288`.
 - Packets: PR 158 (D2, `bb004a7e`), PR 159 (E4, `3d1db2c4`), PR 160 and 161 (META-01-FULL, `c8ae2b15` and `224d4bab`). Each has its own review. This one covers the join and its own commits: `d9f647c8`, `03ef324b`, `9c16e1b6`, `33e334ee`, `7d463abb`.
-- Reviewer: fresh, wrote and reviewed none of it. Method: reading only. All line numbers are those of the head above.
+- Reviewer: fresh, wrote and reviewed none of it. Method: reading only. All line numbers in the first round are those of the head above.
 
 ## Blocking
 
@@ -58,3 +60,45 @@ Tests: two tabs with unreviewed photos in the first folder. One row with a folde
 - Everything that needs a build or a run, on Linux and on Windows: compiling, all tests, `theDecoderStaysSmall`, `generate.py --check`.
 - B1 and the notes come from reading and weren't reproduced.
 - Pictures at 540x360 with 200 % text, a real screen reader, and real slow or disconnected drives.
+
+## Second round
+
+Read: `git diff 224d4bab18e37cafa7807061b1010f760c694f20 700873c224149f370e8d6dd2e76cf45b998df156` (5 commits), and the code that it calls. Line numbers are those of `700873c2`.
+
+### B1 is solved (`38e1787e`)
+
+`findUnreviewed()` asks `searchWaits()` before anything else. It refuses while the tab is `away()` or while the photo's folder isn't the listed one, and then neither begins a move nor changes the tab.
+
+**Can it still search a wrong list?** From the canvas, no case was found. The refusal also covers the time after the drive has confirmed a tab's photo and before its folder is listed. The grid's own search only moves the cursor, and only to a photo that the grid lists.
+
+**Can N stay blocked for good?**
+
+| Case | Result |
+| --- | --- |
+| subst drive, UNC path, other upper and lower case | No. The listing keeps the spelling that the photo was opened with, and both sides are compared by the same key. |
+| A folder name that ends in a dot or a space (Windows) | No, as long as the photo is the listed one. That is what the extra condition is for. |
+| A tab with only a folder, or an empty folder | No. Without a photo only `away()` counts, and every end of the move settles the tab or makes it unavailable. |
+| An unavailable tab | It says so, and Retry is there. |
+| A photo that is deleted in the listed folder | No. |
+| A photo whose folder can't be listed: it was gone before the listing, or the folder is reached through a junction or symbolic link | **Yes**, until the person goes somewhere else. Refusing is right, because there is no list to search. Only the text isn't; see note 1. |
+
+**Does N start a failed listing exactly once?** Yes, once for each press. `listAgain()` does nothing while the newest job runs or waits. `scan()` makes its job the newest one at once, so a second press finds it. While the tab is `away()`, nothing is started.
+
+### The other commits
+
+- **`0f85a1b5`** (first round's note 1): right. `SignButton` inherits the handler, so it runs once there. It acts only if the button still has the keys, so it takes them from nobody.
+- **`3b4cf68f`, `700873c2`** (note 2): right. Only the move directly after the request is left out. A move that the person makes after the request still counts. Retry on that folder is a `Tab` move and counts as well.
+- **`e34ccc40`** (note 3): right. The fact comes from the same listing as the text, and `tellRecovery()` is the first listener of `stateChanged`. The message at the bottom still steps back for the two texts that the canvas says, and shows any other.
+- **Note 4** stays open on purpose. Agreed: the short answer would be the only one.
+- **Tests:** by reading, the new ones would fail without their fixes. The two rows for B1 hold the listing itself, so they reach the time after the drive has answered.
+- **Compile errors by eye:** none found.
+
+### Notes, not blocking
+
+1. **"Opening folder …" when it can't be opened** (`src/app/viewer_controller.cpp:424-431`). A photo in a folder behind a junction shows, but that folder is never listed. Every N tries again and says that the folder is being opened, and nobody hears that it failed. A later change could say on the second press that the photo's folder can't be listed.
+2. **N doesn't overtake a folder in this state, and names the wrong one** (same place, line 429). A photo from folder B is open but B isn't listed yet, and the person goes on to C, which is slow. That stops the listing of B. N then says "Opening folder B…", while the window still goes to C. Next would overtake C. Smallest fix: `if(canvas)goOnFromHere();` before `listAgain();`. It does nothing while `away()` or without an open move, and the listing still starts only once.
+
+### Unverified
+
+- Compiling and every test at `700873c2`, on Linux and on Windows, and that the new tests fail without the fixes.
+- Real junctions, network shares and slow drives.
