@@ -1,9 +1,9 @@
 # E4 handoff: when a photo, a folder or a drive can't be opened (F061, NAV-08)
 
 - **Branch:** `claude/e4-recovery`, PR [#159](https://github.com/dvortsis/glancelot/pull/159). The tip is the head of the PR.
-- **Base:** `07f691a4e9c0ef6ba869a141d84db09a093d46e9`, the head of `claude/d2-capability` (PR 158). Nothing else is stacked in between.
-- **Reviews:** `docs/verification/E4-REVIEW.md` on `claude/review-e4` (at `8db99fd4`) and `docs/verification/E4-REVIEW-R2.md` on `claude/review-e4-r2` (at `991ede51`), both CHANGES REQUIRED. The second one is answered in `991ede51..HEAD` (see "After the second review").
-- **Runs:** the first one on the Linux machine, at `c50240e1f8c0410054442196341ce03f308b65a6`, compiled everything and passed 34 of 38 CTest tests (see "The first run"). What it found is answered in `a334fe7887bbe9c3c060314df07d8e683479c361`. That commit compiled, and of the three programs that had been red, `recovery_moves` (213 cases) and `fs_watch` pass; `recovery_ux` passes 68 of 69 (see "The second run"). `b03670636004beac4c7319afa7999fbd039364b5` changes only that one test, and **hasn't been compiled or run yet**. The commits after it change only this document.
+- **Base:** `769af827`, the head of `claude/d2-capability` (PR 158). The packet was cut from `07f691a4e9c0ef6ba869a141d84db09a093d46e9`, and the two commits since then, which correct D2's own two red tests in `capability_ui`, are merged in. Nothing else is stacked in between.
+- **Reviews:** `docs/verification/E4-REVIEW.md` on `claude/review-e4` (at `8db99fd4`) and `docs/verification/E4-REVIEW-R2.md` on `claude/review-e4-r2` (at `991ede51`), both CHANGES REQUIRED. The second one is answered in `991ede51..HEAD` (see "After the second review"). The third, `docs/verification/E4-REVIEW-R3.md` on `claude/review-e4-r3` (at `b0367063`), is APPROVED by reading. Its first two notes are answered since (see "After the third review").
+- **Runs:** the first one on the Linux machine, at `c50240e1f8c0410054442196341ce03f308b65a6`, compiled everything and passed 34 of 38 CTest tests (see "The first run"). What it found is answered in `a334fe7887bbe9c3c060314df07d8e683479c361`. That commit compiled, and of the three programs that had been red, `recovery_moves` (213 cases) and `fs_watch` pass; `recovery_ux` passes 68 of 69 (see "The second run"). `b03670636004beac4c7319afa7999fbd039364b5` changes only that one test. `aeebea9c30471ff0fc880f28e6a1083f858d6cf6` answers the third review, and **hasn't been compiled or run yet**. The commits after it change only this document.
 
 ## What a person sees
 
@@ -16,7 +16,7 @@
 | The last folder doesn't answer at the start | Nothing for 600 ms, then "Opening photos…" and "Glancelot is still waiting for its drive to answer." | Open a photo. The whole window works meanwhile. |
 | The folder of the last session or of a tab is gone | "photos is unavailable" and the folder's path, as tabs already had | Retry, Open a photo. The saved place is kept, and both stay until another move has arrived. |
 | That folder is there but may not be read | The same, with a hint about permissions in place of the drive | The same |
-| Any other folder takes more than 600 ms (Back, Forward, a click, a link) | The photo stays, under "Opening NAME… Press Esc to cancel." | Esc, also in the grid, or simply going on: Next or another folder takes its place. Forward takes a Back back. |
+| Any other folder takes more than 600 ms (Back, Forward, a click, a link) | The photo stays, under "Opening NAME… Press Esc to cancel." In the grid and the Both view the status bar says it, and where that is hidden or too narrow, the same message lies over the view. | Esc, also in the grid, or simply going on: Next or another folder takes its place. Forward takes a Back back. |
 | A folder can't be opened while a photo shows | The photo stays, with "Glancelot can't reach NAME. …" or "Glancelot isn't allowed to read NAME. …" | The history, the path bar, the tree and the grid are where they were, so the same way is open again |
 | A folder without photos, in photo view | Its name and "There are no photos in this folder." in place of the first-run welcome | Open folder, Open a photo |
 
@@ -69,11 +69,17 @@ Checked with `git merge-tree` on January 1, 2027.
 - PR 156 and 157: `cmake/ViewerSources.cmake`. Keep both sides.
 - PR 157: the lists of panes in `onInputFocusItemChanged` in `ui/Main.qml`. Keep `compareFlow` and `recoveryState`.
 - PR 134 (C2A) and 157: the status toast in `ui/Main.qml`. Keep this packet's line of `onCanvas` and their `visible`. PR 134 also conflicts with the base without this change, there, in `src/worker/main.cpp` and in the translations.
+- **PR 166 (CLOUD-FILES): Git reports conflicts in `viewer_controller.cpp`, `ui/Main.qml` and the translations, but not what follows.** There, `open()` downloads nothing while `automaticMoves` isn't 0. Whoever lands second does this, with a test that F5 downloads:
+  - "Try again" and F5 are a person's wish. `retryFailed()` has to set `nextWish=Wish::Now` before its `open()`, and also when it goes on to `goToTarget()`, whose `open()` runs as an automatic move too. Otherwise F5 on "This photo is only online. Press F5 to download it." only shows that message again.
+  - `photoAnswered()` has to set the wish for a `History` move, because Back and Forward are a person's wish there.
+  - `navigate()`: keep `result.step=true` next to `result.folderLost`.
+  - `onStayed` calls `schedulePreview()`. A photo that is picked in the grid while a move waits has to be remembered until the move has ended, as `pickedPath` is empty meanwhile. Otherwise it is offered but not downloaded.
+  - `preview()` fits as it is.
 - `translations/glancelot_en_XA.ts`: keep both sides.
 
 ## Grant check
 
-`git diff --name-only 07f691a4..HEAD`. In the row, in the task or granted by the lead during the work: `CMakeLists.txt` (one line), `app/main.cpp` (the history's connections, now one line), `cmake/RecoveryUxTests.cmake`, `cmake/ViewerSources.cmake`, `docs/WORK-QUEUE.yaml` (own row), `include/glancelot/viewer_controller.hpp` (`recovery`), `src/app/recovery_ux.*`, `src/app/folder_history.cpp`, `src/app/viewer_controller.cpp`, `tests/recovery_ux_ui_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/Main.qml`, `ui/RecoveryState.qml`. `include/glancelot/folder_history.hpp` is unchanged. Outside the grant:
+`git diff --name-only 769af827..HEAD`. In the row, in the task or granted by the lead during the work: `CMakeLists.txt` (one line), `app/main.cpp` (the history's connections, now one line), `cmake/RecoveryUxTests.cmake`, `cmake/ViewerSources.cmake`, `docs/WORK-QUEUE.yaml` (own row), `include/glancelot/viewer_controller.hpp` (`recovery`), `src/app/recovery_ux.*`, `src/app/folder_history.cpp`, `src/app/viewer_controller.cpp`, `tests/recovery_ux_ui_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/Main.qml`, `ui/RecoveryState.qml`. `include/glancelot/folder_history.hpp` is unchanged. Outside the grant:
 
 - `src/app/drive_look.hpp`: `folder_history.cpp` also compiles in a test program without the viewer, so it can't use `recovery_ux.hpp`.
 - `src/app/folder_history_press.hpp`, ten lines, granted by the lead afterwards: Back's number at the press. The alternative is a signal in the frozen `folder_history.hpp`.
@@ -92,9 +98,10 @@ Checked with `git merge-tree` on January 1, 2027.
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Targeted tests | `e4-b0367063.log` | waits |
-| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-b0367063-shots.log` | waits |
-| 46 faults and the control | `e4-b0367063-faults.log` | waits |
+| The programs that were red, and `capability_ui` | `e4-aeebea9c-red-programs.log` | waits |
+| Targeted tests | `e4-aeebea9c.log` | waits |
+| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-aeebea9c-shots.log` | waits |
+| 50 faults and the control | `e4-aeebea9c-faults.log` | waits |
 | Windows, plain and faults | the lead's plan | not started |
 
 ## After the review
@@ -124,6 +131,17 @@ Checked with `git merge-tree` on January 1, 2027.
 | 4 | `openFolder()` is a move like the others, with the same messages. |
 | Notes B, C, D, E, I, J and the skip place | Done: `twoQuickPressesOfBackGoTwoSteps`, `aQuickBackPassesAShareThatIsAway`, "Back, taken back" with the button, `escapeInTheGridCancelsTheMoveFirst`. D (a photo that is renamed or deleted while Back waits) is in `aPhotoThatChangesMeanwhile`. |
 | Notes A, F, G and H | Not done, see "Limits". |
+
+## After the third review
+
+| Point | Answer |
+| --- | --- |
+| Note 1: "Try again" could leave Next, Previous and Skip dead in a tab | A tab that is on its way has one open move, and only its end says where the tab is. "Try again" began a move of another kind, which ended that one and put nothing in its place. Now it goes to the tab again (`goToTarget()`), so the move still ends once, and while it is open a quick Next is remembered. `tryAgainOnTheWayIsNoDeadEnd` with the button and with Next. |
+| The proposal `reached(true)` | Not taken. While the folder of a tab is waited for, the failed photo on screen is still the one of the tab before. `reached(true)` would count that photo as the tab's own. Going to the tab again is right in both cases. `tryAgainOnTheWayMeansTheTab`. |
+| Note 2: the waiting message could be missing in the grid and the Both view | The message over the photo also shows there, unless the status bar says it in full. So it is never missing and never said twice. `theWaitingMessageIsNeverMissing`: both views, wide, without bars, 680 and 540 pixels wide, at 100 and 200 percent. |
+| Note 3: a switch between two tabs of the same folder lists it again | Left as it is. |
+
+Fail-before evidence: the faults U and X undo the first correction, V leaves the message out in these views, and W says it twice.
 
 ## The first run
 
@@ -172,7 +190,7 @@ Totals: 68 passed, 1 failed, 1 skipped, 0 blacklisted, 126055ms
 1/1 Test #23: fs_watch .........................   Passed   77.50 sec
 ```
 
-The new test of the tree was at fault: without the list of all drives, which only the app turns on, the tree begins at the folder of the photo, so the folder beside it has no row to click. The test raises the root first now. Lesson: before a test clicks in the folder tree, raise the root or put the target below the photo's folder, and let a click that finds nothing say what the tree has. The skipped one is the table, which is `recovery_moves`.
+The new test of the tree was at fault: without the list of all drives, which this test doesn't turn on, the tree begins at the folder of the photo, so the folder beside it has no row to click. The test raises the root first now. Lesson: before a test clicks in the folder tree, raise the root or put the target below the photo's folder, and let a click that finds nothing say what the tree has. The skipped one is the table, which is `recovery_moves`.
 
 ## Limits and what is unverified
 
@@ -185,7 +203,7 @@ The new test of the tree was at fault: without the list of all drives, which onl
 - On Linux, a share that is unmounted while its empty mount folder stays looks like a folder whose photos were deleted, as before.
 - `aFolderThatMayNotBeReadSaysSo` skips for a user who may read everything, such as root, and on Windows, where Qt doesn't change the rights of a folder. Then the message about permissions is unverified.
 - `isPrefetchPermitted` and `effectiveStorageType` still ask for the kind of drive on the GUI thread. That is E1B's. The test of the start counts the questions that come from the GUI thread for the restore of the last folder (none may), in place of the 50 ms that the row names: drawing in software alone can take longer on a busy machine. The longest gap is in its log.
-- The skills application-interface-design, layout-spacing, typography-ui and design-review were read before the UI work.
+- The skills application-interface-design, responsive-layout, layout-spacing, typography-ui and design-review were read before the UI work.
 
 ## Open questions for the lead
 
