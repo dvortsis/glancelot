@@ -3,7 +3,7 @@
 **The code is complete. Nothing has been compiled or run yet:** three runs wait in the line of the Linux test machine ("Runs").
 
 - **Branch:** `claude/ico-followup`, PR [dvortsis/glancelot#169](https://github.com/dvortsis/glancelot/pull/169), a draft
-- **Base:** `main` at `bc77769a70` (`git merge-base origin/main HEAD`)
+- **Base:** `main` at `bc77769a61` (`git merge-base origin/main HEAD`)
 - **Code tip:** `c8c4cef190e0d3d3c54b5a7741a5f99e5f984e8d`. Later commits change only this document
 - **Session:** local subagent of the lead. Nothing was built or run on the PC except `pr_guard.py`
 
