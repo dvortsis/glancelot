@@ -80,3 +80,25 @@ Whoever lands second has to do this, with a test that F5 downloads.
 - Everything under "What the verdict waits for", and the pictures of each state.
 - Windows: nothing has been compiled or run there. I found no error by eye in the code that only Windows compiles.
 - A real network share, an unplugged drive, a screen reader.
+
+## Addendum: notes 1 and 2
+
+**Reviewed:** `git diff 2ccd149e583f79dbdb40245ece7f605d73efb0e8 e78b65f0`, by reading. `aeebea9c30471ff0fc880f28e6a1083f858d6cf6` then merges D2's `769af827` and adds nothing of its own; `854bf46c` changes only the handoff. **Confirmed. The verdict stays APPROVED**, now for `aeebea9c`, and it still waits for the runs, whose logs were empty.
+
+**Note 1.** Going to the tab again is better than what this review proposed. While the folder of a tab is waited for, the failed photo on screen is the one of the tab before, and `reached(true)` would have counted it as the tab's own.
+
+- **The older move is ended.** `goToTarget()` calls `begin()`, which ends it once, as overtaken. Its listing is dropped, and a late answer has the wrong number.
+- **Nothing piles up.** At most 8 looks for photos hang at a time; a further one is asked only when one of them has answered. One folder job waits, and a new one replaces it. At most 3 that hang are passed. The button does nothing while the photo is being read.
+- **F5 still reads the tab's own photo again.** On the way, `goToTarget()` opens it. Once the tab has arrived, the code is the same as before. A photo that is gone leads to its folder, by the drive's answer.
+- **Steps work in every order.** If the drive, the listing or the decoder answers first, each ends in `photoAnswered()`, and a remembered Next is taken once the folder is listed. If the photo fails first, the move stays open and Next is still remembered. If the photo is gone, Next is dropped and the folder opens. If that fails too, the tab says that it is unavailable, with Retry.
+
+**Note 2.** In the Grid and Both views the message shows when the status bar is hidden, leaves the message out or cuts it short, and not otherwise. The empty state, which also holds it back, exists only in the Photo view. A renderer failure comes first and keeps its place over the preview. One rare gap, not blocking: with the status bar docked at the left or right in a low window, its text can be scrolled out of sight while it counts as shown.
+
+**The four faults** can fail for the right reason:
+
+| Fault | Fails at |
+| --- | --- |
+| U | After "Try again" no move is open. The test stops there, one step before the dead Skip itself. |
+| X | After F5 nothing waits for the tab's folder any more. |
+| V | Without bars there is no message at all. |
+| W | In the wide grid the bar and the message say it at the same time. |
