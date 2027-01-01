@@ -1838,6 +1838,7 @@ tasks:
     depends: [PHASE2-CONTRACTS, D1A]
     wave: 3
     branch: claude/d2-capability
+    pr: 158
     outcome: "docs/contracts/CAPABILITY.md: decoder, colour, display and source status with explicit unknown, shown in Settings and the metadata HUD; replaces the fixed SDR text and the 'display profile not yet managed' noise."
     acceptance: "The contract's 'Acceptance tests D2 must pass' in tests/capability_tests.cpp and tests/capability_ui_tests.cpp, including the string search that finds no fixed 'SDR in sRGB' claim. Fresh review and a full gate; docs/handoff/D2-HANDOFF.md"
     granted_files: [src/app/capability_model.*, "ui/MetadataHud.qml (status rows)", "ui/SettingsDialog.qml (one page registration line)", "src/app/viewer_controller.{cpp,hpp} (one capability property)", "include/glancelot/* (the frozen CAPABILITY diffs only)", cmake/CapabilityTests.cmake, "CMakeLists.txt (one include line)", tests/*]

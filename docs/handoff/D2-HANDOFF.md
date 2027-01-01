@@ -47,9 +47,10 @@
 Checked with `git merge-tree` against the branches on January 1, 2027. No conflict with PR 153 (E1B), 155, 149, 144, 143 and 156 (C3). The others meet in lines that both sides add:
 
 - PR 131 (C1B) and those stacked on it, 134, 148 and 154: `src/worker/main.cpp`. C1B conflicts with the base there too, without this change.
-- PR 134 (C2A) and 157 (C3): `translations/glancelot_en_XA.ts`.
+- PR 134 (C2A) and 157 (C3-VIEW): `translations/glancelot_en_XA.ts`.
 - PR 147 (E5-REQ): `src/app/viewer_context.hpp` and the translations. PR 150: `src/app/viewer_context.hpp`.
 - PR 141: the include lines in `CMakeLists.txt`.
+- PR 12, 24, 27 and 140 conflict too, but they already do with the base. PR 24 and 27 add to the same lists in `cmake/ViewerSources.cmake` and `CMakeLists.txt`.
 
 ## Grant check
 
@@ -115,7 +116,7 @@ A decoder that hangs, is missing, ends with an error, says nonsense, says too mu
 - A read-only drive: the test needs `GLANCELOT_READONLY_FILE` and says UNVERIFIED without it.
 - Wayland, a real second monitor, a graphics card, and whether a monitor's profile, refresh rate or HDR is right. `colour.physical` stays Unknown.
 - A screen reader with a person. The tests read the names that it gets.
-- The skills `layout-grids`, `iconography-ui`, `motion-ui` and `design-review` weren't read: the page uses the existing icons, has no motion and one column.
+- How it looks. Nobody has seen the page yet, so the check that `design-review` asks for waits for the pictures. `layout-grids`, `iconography-ui` and `design-review` were read only in part and after the page was written. `motion-ui` wasn't read: the page has no motion.
 - AgentMemory wasn't reachable in this session.
 
 ## Open questions for the lead
