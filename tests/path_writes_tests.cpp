@@ -73,6 +73,7 @@ const Reasoned kReasoned[] = {
     {"src/app/sidecar_service.cpp", "partial.open(QIODevice::WriteOnly", 1, kRecordedFirst},
     {"src/app/sidecar_service.cpp", "QFile::remove(intent.partialPath);", 1, kRecordedFirst},
     {"src/app/viewer_controller.cpp", "file.open(QIODevice::Append)", 1, "a trace file that a developer names in the environment"},
+    {"src/app/instance_router_line.cpp", "", 10, "a name it has made itself, in its own folder among the settings or in the user's runtime folder"},
     {"src/app/window_slot.cpp", "", 4, kOwnFolder},
 };
 

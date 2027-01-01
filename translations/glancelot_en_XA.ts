@@ -764,6 +764,21 @@
     </message>
 </context>
 <context>
+    <name>FileOpeningSettings</name>
+    <message>
+        <source>Open photos in a new window</source>
+        <translation>[Õpéñ phõtõs îñ à ñéw wîñdõw]</translation>
+    </message>
+    <message>
+        <source>When this is off, a photo that you open in your file manager appears in the Glancelot window that you used last.</source>
+        <translation>[Whéñ thîs îs õff, à phõtõ thàt ýõû õpéñ îñ ýõûr fîlé màñàgér àppéàrs îñ thé Glàñçélõt wîñdõw thàt ýõû ûséd làst.]</translation>
+    </message>
+    <message>
+        <source>This couldn&apos;t be saved, so nothing has changed. Check that the settings folder can be written to, then try again.</source>
+        <translation>[Thîs çõûldñ&apos;t bé sàvéd, sõ ñõthîñg hàs çhàñgéd. Çhéçk thàt thé séttîñgs fõldér çàñ bé wrîttéñ tõ, théñ trý àgàîñ.]</translation>
+    </message>
+</context>
+<context>
     <name>FolderTree</name>
     <message>
         <source>Folders</source>
@@ -2051,6 +2066,29 @@
     </message>
 </context>
 <context>
+    <name>OpenRequests</name>
+    <message>
+        <source>1 photo from another folder wasn&apos;t opened.</source>
+        <translation>[1 phõtõ frõm àñõthér fõldér wàsñ&apos;t õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>%1 photos from other folders weren&apos;t opened.</source>
+        <translation>[%1 phõtõs frõm õthér fõldérs wéréñ&apos;t õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>1 more item wasn&apos;t opened.</source>
+        <translation>[1 mõré îtém wàsñ&apos;t õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>%1 more items weren&apos;t opened.</source>
+        <translation>[%1 mõré îtéms wéréñ&apos;t õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>“%1” wasn&apos;t opened, because you went somewhere else meanwhile.</source>
+        <translation>[“%1” wàsñ&apos;t õpéñéd, béçàûsé ýõû wéñt sõméwhéré élsé méàñwhîlé.]</translation>
+    </message>
+</context>
+<context>
     <name>PaneArrangement</name>
     <message>
         <source>Arrow keys move to an edge. Control and arrow keys resize. Shift and arrow keys change order. Space freezes or unfreezes. Home returns image or grid to the center. Escape exits arrangement.</source>
@@ -2650,6 +2688,10 @@
     <message>
         <source>Includes items whose name begins with a dot and, on Windows, items marked as hidden.</source>
         <translation>[Îñçlûdés îtéms whõsé ñàmé bégîñs wîth à dõt àñd, õñ Wîñdõws, îtéms màrkéd às hîddéñ.]</translation>
+    </message>
+    <message>
+        <source>Opening photos</source>
+        <translation>[Õpéñîñg phõtõs]</translation>
     </message>
     <message>
         <source>This window</source>

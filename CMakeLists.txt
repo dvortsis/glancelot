@@ -360,6 +360,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ExportUiTests.cmake) # B3 (F070)
   include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
+  include(cmake/SingleInstanceTests.cmake) # B8A
   include(cmake/ProvenanceTests.cmake) # REL-01
   include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
   include(cmake/ResourceLedgerTests.cmake) # E1
