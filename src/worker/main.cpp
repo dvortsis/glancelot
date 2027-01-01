@@ -50,7 +50,7 @@ int failDecode(const QString& path, const fs_watch::Revision& initial, const QSt
 using glancelot::detail::openSharedRead;
 
 // Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin. With "alone":true it is
-// the only large one now. Without that, a photo of which the codec keeps more than kHeldBesideOthers isn't decoded yet, and the
+// the only large one now. Without that, a photo that takes more than others may meanwhile isn't decoded yet, and the
 // reply is {"id":N,"phase":"large","held":H}: the viewer asks again once there is room for it.
 // Replies on stdout: {"id":N,"phase":"error","error":"..."} or {"id":N,"phase":"thumb","width":W,"height":H,"bytes":B}
 // followed by exactly B bytes of tightly packed RGBA8888 (B == W*H*4, W,H <= edge <= 256).
@@ -142,17 +142,19 @@ qint64 jpegHeld(QIODevice& source, const QSize& stored) {
     return (std::min)(held, glancelot::detail::kMaxHeldBytes);
 }
 
-// The most that the codec may keep of a file while other thumbnails are made.
-constexpr qint64 kHeldBesideOthers = 64LL * 1024 * 1024;
+// The most that the codec may keep of a file while other thumbnails are made. And the largest picture that it may hold then,
+// in a format that isn't scaled while it is read: two photos of 24 megapixels still go side by side.
+constexpr qint64 kHeldBesideOthers = 64LL * 1024 * 1024, kWholeBesideOthers = 128LL * 1024 * 1024;
 
-// What the codec keeps of a file for its thumbnail, which has the same limits, because it is scaled as well. Nothing if the
-// file is over them. The markers are only looked at if it can be more than kHeldBesideOthers.
+// What the codec holds of a file for its thumbnail, which has the same limits, because it is scaled as well. 0 if that is no
+// more than others may meanwhile. Nothing if the file is over the limits. The markers of a JPEG are only looked at if it matters.
 std::optional<qint64> thumbnailHeld(const QImageReader& reader, QIODevice& source, const QSize& stored) {
     if (stored.isEmpty() || stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide) return std::nullopt;
     const bool scales = reader.format() == "jpeg";
-    const qint64 held = scales && 2 * bytesOf(stored) > kHeldBesideOthers ? jpegHeld(source, stored) : 0;
-    if (bytesOf(stored) > maxSourceBytes(glancelot::DecodeTier::Fit, scales, held > 0)) return std::nullopt;
-    return held;
+    const qint64 whole = bytesOf(stored), kept = scales && 2 * whole > kHeldBesideOthers ? jpegHeld(source, stored) : 0;
+    if (whole > maxSourceBytes(glancelot::DecodeTier::Fit, scales, kept > 0)) return std::nullopt;
+    if (!scales) return whole > kWholeBesideOthers ? whole : 0;
+    return kept > kHeldBesideOthers ? kept : 0;
 }
 
 // Without a picture and an error, `held` says why it isn't decoded yet.
@@ -172,7 +174,7 @@ QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QS
         const QSize stored = reader.size();
         const auto kept = thumbnailHeld(reader, buffer, stored);
         if (!kept) { error = "Invalid or unsupported preview dimensions."; return {}; }
-        if (!alone && *kept > kHeldBesideOthers) { held = *kept; return {}; }
+        if (!alone && *kept > 0) { held = *kept; return {}; }
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
         if (factor < 1.0)
             reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -197,7 +199,7 @@ QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QS
     const QSize stored = reader.size();
     const auto kept = thumbnailHeld(reader, source, stored);
     if (!kept) { error = "Invalid or unsupported image dimensions."; return {}; }
-    if (!alone && *kept > kHeldBesideOthers) { held = *kept; return {}; }
+    if (!alone && *kept > 0) { held = *kept; return {}; }
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));

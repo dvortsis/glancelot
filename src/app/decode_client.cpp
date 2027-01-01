@@ -8,12 +8,6 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <utility>
-#ifdef Q_OS_WIN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
 namespace glancelot::detail {
 namespace {
@@ -51,29 +45,6 @@ QStringList DecodeClient::workerArguments(const Request& request) {
     if(request.edge>0)return request.leadingArguments+QStringList{"--tier",QLatin1String(decodeTierName(request.tier).data()),"--edge",QString::number(request.edge),request.file};
     if(request.tier==DecodeTier::Preview)return request.leadingArguments+QStringList{"--tier","preview",request.file};
     return request.leadingArguments+QStringList{request.file};
-}
-
-quint64 DecodeClient::memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory,qint64 held) {
-    const bool opened=priority==JobPriority::Foreground;
-    const quint64 cap=(opened?kOpenAllowance:kPrefetchAllowance)+quint64(held);
-    if(!memory)return cap;
-    quint64 room=memory->available*4/10;
-    // Windows frees physical memory for a program that needs it (standby pages, other programs' idle ones), so little free
-    // memory at this moment must not refuse the photo the user opened. What can still be committed is the real limit.
-    if(opened)room=std::max(room,std::min(memory->total/4,memory->committable/2));
-    return std::min(cap,room);
-}
-
-quint64 DecodeClient::memoryAllowance(JobPriority priority,qint64 held) {
-    std::optional<MemoryFigures> memory;
-#ifdef Q_OS_WIN
-    MEMORYSTATUSEX status{};status.dwLength=sizeof(status);
-    if(GlobalMemoryStatusEx(&status))memory=MemoryFigures{status.ullTotalPhys,status.ullAvailPhys,status.ullAvailPageFile};
-#endif
-#ifdef GLANCELOT_FS_WATCH_TESTING
-    if(testMemory)memory=testMemory;
-#endif
-    return memoryAllowance(priority,memory,held);
 }
 
 std::optional<QString> DecodeClient::responseSourceToken(const QJsonObject& message) {

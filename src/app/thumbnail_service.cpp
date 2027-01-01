@@ -2,6 +2,7 @@
 #include "glancelot/thumbnail_service.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "io_job_lease.hpp"
+#include "decode_client.hpp"
 #include "../worker/decode_protocol.hpp"
 
 using namespace glancelot;
@@ -150,6 +151,11 @@ struct ThumbnailService::Private {
         return !givingWay.isActive() && IoScheduler::instance().activeForegroundJobs() == 0 &&
             std::none_of(workers.begin(), workers.end(), [](const auto& w) { return w->busy && w->job.held > 0; });
     }
+    // Whether the PC has the memory for one that is decoded alone: for a photo that nobody has opened, as for one read ahead.
+    static bool memoryFor(const Job& job) {
+        using glancelot::detail::DecodeClient;
+        return DecodeClient::Need{qint64(job.edge) * job.edge * 4, job.held}.total() <= DecodeClient::memoryAllowance(JobPriority::Prefetch, job.held);
+    }
     // A photo that somebody waits for found no room. A thumbnail that is decoded alone makes it, and starts again later.
     void giveWay() {
         for (const auto& worker : workers) {
@@ -259,6 +265,14 @@ struct ThumbnailService::Private {
             if (next == pending.end()) { // only those that are decoded alone are left
                 if (!aloneMayStart()) break;
                 next = pending.begin();
+                if (!memoryFor(*next)) { // its tile stays without a picture until it is asked for again
+                    const Job job = *next;
+                    pending.erase(next);
+                    glancelot::perf::detail::finish(glancelot::perf::Stage::ThumbnailQueue,job.epoch,job.queued,glancelot::perf::Failed);
+                    immediate.insert(job.id, {{}, "Not enough free memory for this thumbnail now."});
+                    deliverImmediate(job.id);
+                    continue;
+                }
             }
             const auto& candidate = *next;
             const auto targetPath = candidate.path;

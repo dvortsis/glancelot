@@ -8,7 +8,7 @@
 #include "glancelot/contracts.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "io_job_lease.hpp"
-#include "transfer_segment.hpp"
+#include "transfer_segment.hpp" // and windows.h
 #include "../worker/decode_protocol.hpp"
 #include <QImage>
 #include <QJsonObject>
@@ -18,6 +18,7 @@
 #include <QThreadPool>
 #include <QStringList>
 #include <QTimer>
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -173,4 +174,27 @@ private:
     QTimer deadline;
 };
 
+// Here, because the thumbnail service asks too, and is also built without decode_client.cpp.
+inline quint64 DecodeClient::memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory,qint64 held) {
+    const bool opened=priority==JobPriority::Foreground;
+    const quint64 cap=(opened?kOpenAllowance:kPrefetchAllowance)+quint64(held);
+    if(!memory)return cap;
+    quint64 room=memory->available*4/10;
+    // Windows frees physical memory for a program that needs it (standby pages, other programs' idle ones), so little free
+    // memory at this moment must not refuse the photo the user opened. What can still be committed is the real limit.
+    if(opened)room=(std::max)(room,(std::min)(memory->total/4,memory->committable/2));
+    return (std::min)(cap,room);
+}
+
+inline quint64 DecodeClient::memoryAllowance(JobPriority priority,qint64 held) {
+    std::optional<MemoryFigures> memory;
+#ifdef Q_OS_WIN
+    MEMORYSTATUSEX status{};status.dwLength=sizeof(status);
+    if(GlobalMemoryStatusEx(&status))memory=MemoryFigures{status.ullTotalPhys,status.ullAvailPhys,status.ullAvailPageFile};
+#endif
+#ifdef GLANCELOT_FS_WATCH_TESTING
+    if(testMemory)memory=testMemory;
+#endif
+    return memoryAllowance(priority,memory,held);
+}
 }
