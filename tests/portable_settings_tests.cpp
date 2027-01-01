@@ -1,6 +1,5 @@
 // FILE-SAFETY-02: a settings file that is exported or imported carries the preferences and nothing else. src/app/settings_keys.hpp lists
 // what is one, and no setting may be missing there.
-#include "glancelot/favorites_model.hpp"
 #include "glancelot/settings_file.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "glancelot/window_slot.hpp"

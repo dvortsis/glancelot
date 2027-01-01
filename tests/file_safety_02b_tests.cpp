@@ -195,7 +195,7 @@ private slots:
             return item;
         }, {}};
         const auto plan = detail::planDeletion({one, two, two / "a.jpg"}, {}, 0, {}, &probe);
-        QCOMPARE(pathsOf(plan.targets), std::vector<fs::path>{one});
+        QVERIFY(pathsOf(plan.targets) == std::vector<fs::path>{one});
         QCOMPARE(plan.rejected.size(), std::size_t(2));
     }
 
@@ -233,7 +233,7 @@ private slots:
             const DeletionPlan refused = planDeletion({path(other)});
             QVERIFY(refused.targets.empty());
             QCOMPARE(int(refused.rejected.at(0).reason), int(PlanRejection::UnsupportedPath));
-            QCOMPARE(refused.rejected[0].message, std::string("a name in its path ends in a dot or a space"));
+            QVERIFY2(refused.rejected[0].message == "a name in its path ends in a dot or a space", refused.rejected[0].message.c_str());
             DeletionPlan anyway; // even one made in another way
             anyway.targets.emplace_back().path = path(other);
             QCOMPARE(int(executeDeletion(anyway, trash).at(0).outcome), int(DeleteOutcome::Failed));

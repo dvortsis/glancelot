@@ -343,7 +343,8 @@ private slots:
         resize(kLarge);
         QTemporaryDir folder;
         const QString file = folder.filePath("settings from another computer.json");
-        QVERIFY(folder.isValid() && write(file, R"({"schema": 1, "windows": {}, "favorites": []})"));
+        const QByteArray earlier = "{\"schema\": 1, \"windows\": {}, \"favorites\": []}";
+        QVERIFY(folder.isValid() && write(file, earlier));
         invoke(object("settingsDialog"), "openSection", "about", false);
         QTRY_VERIFY_WITH_TIMEOUT(isOpen(object("settingsDialog")), kWait);
         QVERIFY(object("importSettings") && object("importSettings")->setProperty("selectedFile", QUrl::fromLocalFile(file)));
