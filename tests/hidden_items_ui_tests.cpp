@@ -2,6 +2,7 @@
 #include "copy_safety.hpp"
 #include "directory_scan.hpp"
 #include "hidden_items.hpp"
+#include "settings_policy.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/settings_file.hpp"
 #include <QJsonObject>
@@ -165,6 +166,16 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(namesIn(app.grid), album.listed(false), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString("b.png 2/3"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(rowOf(app.tree, album.path("trip")) > 0 && rowOf(app.tree, album.path(".private")) < 0, kWait);
+    }
+    void aRecoveryOfTheBrowsingSectionBringsItBack() {
+        namespace recovery = glancelot::recovery;
+        recovery::policy::Selection browsing; browsing.global = recovery::GlobalSection::Browsing;
+        const auto merged = [&](const QJsonObject& now, const QJsonObject& kept) { return recovery::policy::merge(now, kept, browsing); };
+        const auto back = merged({{"schema", 1}}, {{"schema", 1}, {"hiddenItems", true}});
+        QVERIFY(back.replacement); QCOMPARE(back.replacement->value("hiddenItems"), QJsonValue(true));
+        const auto gone = merged({{"schema", 1}, {"hiddenItems", true}}, {{"schema", 1}});
+        QVERIFY(gone.replacement); QVERIFY(!gone.replacement->contains("hiddenItems"));
+        QCOMPARE(merged({{"schema", 1}}, {{"schema", 1}, {"hiddenItems", "yes"}}).status.code, recovery::Code::Corrupt);
     }
     void nextAndPreviousStepThroughPhotosOnly() {
         Album album; QVERIFY(album.good);
