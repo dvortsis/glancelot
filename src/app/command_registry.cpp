@@ -136,14 +136,6 @@ static const std::vector<Command> registry {
     {"grid-open","Open the selected item","",false,"grid"}, {"grid-up","Up one folder","",false,"grid"},
     {"grid-select-all","Select all items","",false,"grid"},
     {"tree-open-folder","Open the focused folder","",false,"tree"},
-    {"focus-path","Edit the folder path","",false,"global"}, {"copy-folder-path","Copy the folder path","",false,"global"},
-    // B3 (F070)
-    {"export-selection", "Export selection as CSV or path list", "Ctrl+Shift+E"},
-    {"paste-path","Go to the folder path on the clipboard","",false,"global"},
-    // DIAG-OPEN-FOLDER (SYS-05)
-    {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
-    // B2-SLIM-B
-    {"kept-files","Show files kept after an interruption","",false,"global"},
     // C3 (F026): photos side by side. Enter, Delete, Backspace and Escape belong to the view (Main.qml's fixedKeys and keyTable).
     {"compare","Compare the selected photos","Alt+C",false,"workspace"},
     {"compare-with-current","Compare the selection with the open photo","Alt+Shift+C",false,"workspace"},
@@ -156,6 +148,14 @@ static const std::vector<Command> registry {
     {"compare-open","Compare: open this photo on its own","",false,"compare"},
     {"compare-remove-pane","Compare: remove this photo (the file stays)","",false,"compare"},
     {"compare-close","Close the comparison","",false,"compare"},
+    {"focus-path","Edit the folder path","",false,"global"}, {"copy-folder-path","Copy the folder path","",false,"global"},
+    // B3 (F070)
+    {"export-selection", "Export selection as CSV or path list", "Ctrl+Shift+E"},
+    {"paste-path","Go to the folder path on the clipboard","",false,"global"},
+    // DIAG-OPEN-FOLDER (SYS-05)
+    {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
+    // B2-SLIM-B
+    {"kept-files","Show files kept after an interruption","",false,"global"},
     // ABOUT-PAGE
     {"about","About Glancelot","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
