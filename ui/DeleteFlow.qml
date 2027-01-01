@@ -56,6 +56,7 @@ Item {
     readonly property string spokenNotice: noticeText.length > 0 || keptNotices.length === 0 ? noticeText : keptNotices[0].spoken || keptNotice
     readonly property string shownKind: noticeText.length > 0 ? noticeKind : keptKind
     property Item noticeFloor: null // while this is on screen, the notice is above it
+    property var noticeClear: null // a place in the window, or null: where the notice would be in it, it is above it
     property bool ownTabOrder: false // the Both view has its own Tab order; elsewhere Tab and Shift+Tab follow the window's
     signal noticeLeft(bool forward) // the keyboard leaves the close button there
     // Folders where every requested item was on a read-only volume; the grid disables its action there.
@@ -603,7 +604,10 @@ Item {
         readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
         readonly property bool raised: flow.noticeFloor !== null && flow.noticeFloor.visible
         readonly property real lowest: area.y + area.height - Theme.gapXxl
-        readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
+        readonly property real floorY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
+        readonly property bool inTheWay: flow.noticeClear !== null && x < flow.noticeClear.x + flow.noticeClear.width && x + width > flow.noticeClear.x
+            && floorY < flow.noticeClear.y + flow.noticeClear.height + Theme.gapSm && floorY + height > flow.noticeClear.y - Theme.gapSm
+        readonly property real wantedY: inTheWay ? flow.noticeClear.y - Theme.gapSm - height : floorY
         readonly property bool hasOffer: flow.keptOffer !== null && (flow.noticeText.length === 0 || noticeOffer.activeFocus)
         readonly property bool hasClose: flow.keptNotice.length > 0 // also under a short text, so that it doesn't go while it has the keyboard
         readonly property real buttonsWidth: (hasOffer ? noticeOffer.implicitWidth + Theme.gapSm : 0) + (hasClose ? noticeClose.implicitWidth : 0)
@@ -620,8 +624,8 @@ Item {
         readonly property real tallest: Math.max(2 * Theme.textSmall, lowest - area.y - 2 * Theme.gapSm - Theme.gapXxs - (stacked ? (twoLines ? 2 : 1) * (noticeRow.line + Theme.gapSm) : 0))
         readonly property bool overflows: noticeLabel.implicitHeight > tallest
         readonly property bool mirrored: noticeClose.mirrored
-        // One that stays never covers what is above or below it during a transfer. Where they don't all fit, it waits.
-        visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0)
+        // One that stays never covers what is above or below it during a transfer or a download. Where they don't all fit, it waits.
+        visible: text.length > 0 && !((raised || inTheWay) && wantedY < area.y && flow.noticeText.length === 0)
         onVisibleChanged: if (!visible && (noticeClose.activeFocus || noticeOffer.activeFocus)) flow.flowClosed() // the keyboard goes back to the photos
         x: area.x + (area.width - width) / 2
         y: Math.max(area.y, wantedY)

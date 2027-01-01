@@ -42,7 +42,7 @@ inline int answer(QJsonObject message, int code) {
     std::fwrite(line.constData(), 1, std::size_t(line.size()), stdout); std::fflush(stdout);
     return code;
 }
-inline QString versionOf(const QString& path) { return fs_watch::contentVersion(fs_watch::probe(fs_watch::native(path))); }
+inline QString versionOf(const QString& path) { return fs_watch::contentVersion(fs_watch::native(path)); }
 // `arguments`: the control folder, and then what the viewer asks its worker for.
 inline int worker(const QStringList& arguments) {
     const QDir control(arguments.value(0));

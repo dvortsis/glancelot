@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <stop_token>
 #include <system_error>
 #ifdef _WIN32
@@ -46,12 +47,12 @@ inline bool contentIsRemote(DWORD attributes) {
 #endif
 // The same of a file. It reads the folder's entry and fetches nothing. Linux has no such files.
 enum class Content { Here, Online, Unknown }; // Unknown: the entry can't be read, or there is none
-// Test-only: true makes the entry of this file unreadable (Windows).
-using EntryHook = bool (*)(const std::filesystem::path& path);
-inline std::atomic<EntryHook> entryHookForTesting{nullptr};
-inline Content contentOf([[maybe_unused]] const std::filesystem::path& path) {
+// Test-only: where the content of this file is, on every system. Nothing: as the system says.
+using ContentHook = std::optional<Content> (*)(const std::filesystem::path& path);
+inline std::atomic<ContentHook> contentHookForTesting{nullptr};
+inline Content contentOf(const std::filesystem::path& path) {
+    if (const auto hook = contentHookForTesting.load()) if (const auto told = hook(path)) return *told;
 #ifdef _WIN32
-    if (const auto hook = entryHookForTesting.load(); hook && hook(path)) return Content::Unknown;
     WIN32_FIND_DATAW data{};
     const HANDLE find = FindFirstFileExW(systemPath(path).c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
     if (find == INVALID_HANDLE_VALUE) return Content::Unknown;

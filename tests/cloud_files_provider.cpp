@@ -5,8 +5,10 @@
 //   cloud_files_provider --clean <home>     unregisters and deletes what broken-off runs have left in the marked folder <home>
 // A run is a folder in <home> with a file "in-use" that the test keeps open, and with the sync root "Photos". --clean leaves a run
 // alone while that file is open, and it unregisters only a sync root that has this program's own identity. Everything else stays as
-// it is. A third argument takes the place of that identity, for the test of this.
-// On its input: "mode give" (the start), "mode hold", "mode offline", "ping". Each is answered with "done". The end of the input
+// it is, and it follows no link. A folder "run-..." without that file goes only if it is empty. A third argument takes the place of
+// that identity, for the test of this.
+// On its input: "mode give" (the start), "mode hold", "mode offline", "ping", and "free <name>", which gives the room of a file on the
+// drive back as "Free up space" does and says "freed <name>". Each is answered with "done". The end of the input
 // ends it, so it never outlives the test; the folder is unregistered then.
 #undef NTDDI_VERSION
 #undef _WIN32_WINNT
@@ -88,10 +90,18 @@ int failed(const char* what, HRESULT result) {
     char text[80]; std::snprintf(text, sizeof(text), "%s: 0x%08lx", what, static_cast<unsigned long>(result));
     say(text); return 3;
 }
+// True also if it can't be told. A sync root and what is in it have marks of their own, so only the link bit of the tag counts.
+bool isLink(const fs::path& path) {
+    WIN32_FIND_DATAW entry{};
+    const HANDLE find = FindFirstFileExW(path.c_str(), FindExInfoBasic, &entry, FindExSearchNameMatch, nullptr, 0);
+    if (find == INVALID_HANDLE_VALUE) return GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND;
+    FindClose(find);
+    return (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && (entry.dwReserved0 & 0x20000000u);
+}
 // Only a folder that a test has made: it has the test's own file in it, and the name that the test gives it.
 bool isTestHome(const fs::path& home) {
     std::error_code error;
-    return home.is_absolute() && home.filename() == L"glancelot-cloud-files-test" && fs::is_regular_file(home / L"glancelot-test-folder", error);
+    return !isLink(home) && home.is_absolute() && home.filename() == L"glancelot-cloud-files-test" && fs::is_regular_file(home / L"glancelot-test-folder", error);
 }
 // One file or folder of the content, by its path in there, which is also its identity.
 HRESULT place(const fs::path& root, const fs::path& item) {
@@ -135,12 +145,16 @@ int clean(const fs::path& home, const std::wstring& own) {
         if (folder && entry.path().parent_path() == home) runs.push_back(entry.path());
     }
     for (const auto& run : runs) {
-        // Without this file the run has only just begun, and if it is open, the run goes on.
+        // If this file is open, the run goes on. Without it the run was broken off before it had anything, or it has only just begun.
         const auto mark = run / L"in-use";
         const HANDLE held = CreateFileW(mark.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (held == INVALID_HANDLE_VALUE) continue;
+        if (held == INVALID_HANDLE_VALUE) {
+            if (GetLastError() == ERROR_FILE_NOT_FOUND && run.filename().native().starts_with(L"run-")) RemoveDirectoryW(run.c_str()); // only an empty one goes
+            continue;
+        }
         struct Close { HANDLE handle; ~Close() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); } } close{held};
-        const auto root = run / L"Photos";
+        const auto root = run / L"Photos", album = root / L"Album";
+        if (isLink(root) || isLink(album)) { say("left alone: there is a link in it"); continue; } // it leads out of here
         if (fs::exists(root, error)) {
             const auto owner = ownerOf(root, own);
             if (owner == Owner::Other) { say("left alone: not a sync root of this program"); continue; }
@@ -150,10 +164,11 @@ int clean(const fs::path& home, const std::wstring& own) {
                 if (FAILED(result)) { failed("CfUnregisterSyncRoot", result); continue; } // the next run tries again
             }
         }
-        for (const auto& folder : {root / L"Album", root}) {
+        for (const auto& folder : {album, root}) {
+            if (isLink(folder)) continue;
             std::vector<fs::path> files;
             for (const auto& entry : fs::directory_iterator(folder, error)) if (entry.path().parent_path() == folder) files.push_back(entry.path());
-            for (const auto& file : files) DeleteFileW(file.c_str());
+            for (const auto& file : files) if (!isLink(file)) DeleteFileW(file.c_str());
             if (folder != root) RemoveDirectoryW(folder.c_str());
         }
         RemoveDirectoryW(root.c_str());
@@ -213,6 +228,14 @@ int wmain(int argc, wchar_t** argv) {
             if (line == "mode give") mode = Mode::Give; else if (line == "mode hold") mode = Mode::Hold; else if (line == "mode offline") mode = Mode::Offline;
         }
         changed.notify_all();
+        if (line.starts_with("free ") && line.find_first_of("/\\:") == std::string::npos) {
+            const std::string name = line.substr(5);
+            HANDLE file = INVALID_HANDLE_VALUE;
+            LARGE_INTEGER start{}, all{}; all.QuadPart = -1;
+            HRESULT freed = CfOpenFileWithOplock((root / name).c_str(), CF_OPEN_FILE_FLAG_EXCLUSIVE | CF_OPEN_FILE_FLAG_WRITE_ACCESS, &file);
+            if (SUCCEEDED(freed)) { freed = CfDehydratePlaceholder(file, start, all, CF_DEHYDRATE_FLAG_NONE, nullptr); CfCloseHandle(file); }
+            if (FAILED(freed)) failed("not freed", freed); else say("freed " + name);
+        }
         say("done");
     }
     { const std::lock_guard guard(lock); ending = true; }

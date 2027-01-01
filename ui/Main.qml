@@ -85,8 +85,10 @@ ApplicationWindow {
     // CLOUD-FILES: the photo whose content is being downloaded. Escape stops that before anything else.
     property string fetchPath: ""
     readonly property bool fetching: viewer.loading && fetchPath.length > 0 && fetchPath === viewer.filePath
+    // Where this window shows the download. Messages with a place at the bottom stay above it. Null: nowhere here.
+    readonly property var downloadRect: progressBox.downloading && !isDetached("preview") ? Qt.rect(progressBox.boxX, progressBox.boxY, progressBox.width, progressBox.height) : null
     function stopDownload() {
-        if (!fetching || gridMode) return false
+        if (!fetching || gridMode && !isDetached("preview")) return false
         stopSlideshow(); viewer.trigger("stop-download")
         return true
     }
@@ -1184,7 +1186,7 @@ ApplicationWindow {
             anchors.bottom: canvas.bottom
             anchors.bottomMargin: Theme.gapLg
             z: 20
-            visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode
+            visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode && !previewLoadingPanel.downloading
         }
         MouseArea {
             id: interaction
@@ -1343,35 +1345,54 @@ ApplicationWindow {
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
             visible: app.combinedMode && app.paneAvailable("preview") && app.previewState === "loading" && app.previewLoadingShown || downloading
-            // A download can take long. The photo before it would pass for this one, so it goes; in the Photo view the status says the rest.
+            // A download can take long. The photo before it would pass for this one, so it goes.
             readonly property bool downloading: app.fetching && app.paneAvailable("preview") && app.pathKey(app.previewSubject) === app.pathKey(viewer.filePath)
             color: Qt.alpha(Theme.background, viewer.imageWidth > 0 && !downloading ? 0.55 : 1)
             z: 1
             Rectangle {
+                id: progressBox
                 objectName: "previewProgress"
+                readonly property bool downloading: previewLoadingPanel.downloading
                 readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
-                visible: app.combinedMode || previewLoadingPanel.downloading
-                x: area.x - parent.x + (area.width - width) / 2
-                y: area.y - parent.y + area.height - height - Theme.gapLg
-                readonly property int end: previewLoadingPanel.downloading ? Theme.gapXs : Theme.gapMd // the button's own edge is the margin
-                width: Math.min(area.width - 2 * Theme.gapMd, loadingRow.implicitWidth + Theme.gapMd + end)
-                height: previewLoadingPanel.downloading ? stopDownloadButton.implicitHeight + 2 * Theme.gapXs : Theme.controlHeight
-                radius: previewLoadingPanel.downloading ? Theme.radiusCard : Theme.radiusControl // the button's corners are inside these
+                visible: app.combinedMode || downloading
+                // Beside the button a narrow preview or large text leaves the sentence only a few letters. Then the button goes below it.
+                readonly property real beside: area.width - 3 * Theme.gapMd - Theme.gapXs - Theme.iconSize - 2 * Theme.gapSm - stopDownloadButton.implicitWidth
+                readonly property bool stacked: downloading && beside < Math.min(loadingText.implicitWidth, 14 * Theme.textSmall)
+                readonly property int lines: Math.max(1, Math.floor((area.height - 2 * Theme.gapXs - 2 * Theme.gapMd - (stacked ? stopDownloadButton.implicitHeight + Theme.gapSm : 0)) / (1.5 * Theme.textSmall)))
+                // In the window: above the progress of a copy, if that is in the same place.
+                readonly property real boxX: area.x + (area.width - width) / 2
+                readonly property real lowest: area.y + area.height - height - Theme.gapLg
+                readonly property bool overCopy: downloading && transferHud.visible && !app.isDetached("preview")
+                    && boxX < transferHud.x + transferHud.width && boxX + width > transferHud.x && lowest < transferHud.y + transferHud.height && lowest + height > transferHud.y - Theme.gapSm
+                readonly property real boxY: overCopy ? Math.max(area.y + Theme.gapXs, transferHud.y - Theme.gapSm - height) : lowest
+                x: boxX - parent.x
+                y: boxY - parent.y
+                readonly property int end: downloading && !stacked ? Theme.gapXs : Theme.gapMd // beside the text, the button's own edge is the margin
+                width: Math.min(area.width - 2 * Theme.gapMd, Math.ceil(loadingRow.implicitWidth) + 1 + Theme.gapMd + end) // the spare pixel keeps a whole line from wrapping
+                height: !downloading ? Theme.controlHeight : stacked ? loadingRow.implicitHeight + 2 * Theme.gapMd
+                    : Math.max(stopDownloadButton.implicitHeight + 2 * Theme.gapXs, loadingText.implicitHeight + 2 * Theme.gapSm)
+                radius: downloading ? Theme.radiusCard : Theme.radiusControl // the button's corners are inside these
                 color: Theme.surface
                 border.width: Theme.borderWidth
                 border.color: Theme.border
-                RowLayout {
+                GridLayout {
                     id: loadingRow
-                    x: Theme.gapMd
+                    columns: progressBox.stacked ? 2 : 3
+                    columnSpacing: Theme.gapSm
+                    rowSpacing: Theme.gapSm
+                    x: stopDownloadButton.mirrored ? parent.end : Theme.gapMd // x itself isn't mirrored
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - Theme.gapMd - parent.end
-                    spacing: Theme.gapSm
                     UiIcon { name: "spinner"; color: Theme.muted }
                     Label {
+                        id: loadingText
+                        objectName: "previewProgressText"
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
-                        elide: Text.ElideMiddle
+                        wrapMode: progressBox.downloading ? Text.Wrap : Text.NoWrap
+                        maximumLineCount: progressBox.downloading ? progressBox.lines : 1
+                        elide: progressBox.downloading ? Text.ElideNone : Text.ElideMiddle
                         color: Theme.text
                         font.pixelSize: Theme.textSmall
                         Accessible.role: Accessible.AlertMessage
@@ -1381,6 +1402,8 @@ ApplicationWindow {
                         objectName: "stopDownload"
                         variant: "outline"
                         visible: previewLoadingPanel.downloading
+                        Layout.columnSpan: progressBox.stacked ? 2 : 1
+                        Layout.fillWidth: progressBox.stacked
                         focusPolicy: Qt.NoFocus
                         implicitHeight: Math.max(44, Theme.controlHeight)
                         text: qsTr("Stop")
@@ -1543,7 +1566,7 @@ ApplicationWindow {
         parent: app.isDetached("preview") && app.detachedHosts.preview ? app.detachedHosts.preview.paneContent : app.contentItem
         readonly property real scaleFactor: viewer.imageWidth > 0 ? Math.min(160 / viewer.imageWidth, 120 / viewer.imageHeight) : 1
         readonly property bool zoomedIn: viewer.imageWidth > 0 && (app.navRect.width < viewer.imageWidth - 1 || app.navRect.height < viewer.imageHeight - 1)
-        visible: app.navigatorOn && app.paneAvailable("preview") && zoomedIn && !app.layoutEditing
+        visible: app.navigatorOn && app.paneAvailable("preview") && zoomedIn && !app.layoutEditing && !previewLoadingPanel.downloading
         width: Math.round(viewer.imageWidth * scaleFactor) + 2 * Theme.borderWidth
         height: Math.round(viewer.imageHeight * scaleFactor) + 2 * Theme.borderWidth
         x: canvas.x + canvas.width - width - Theme.gapMd
@@ -1783,7 +1806,7 @@ ApplicationWindow {
             : ""
         visible: text.length > 0 && !app.layoutEditing && !app.modalOpen
         x: area.x + (area.width - width) / 2
-        y: area.y + area.height - height - Theme.gapLg
+        y: (app.downloadRect ? app.downloadRect.y - Theme.gapSm : area.y + area.height - Theme.gapLg) - height
         width: Math.max(0, Math.min(implicitWidth, area.width - 2 * Theme.gapMd))
         wrapMode: Text.Wrap
         color: Theme.text
@@ -2322,6 +2345,7 @@ ApplicationWindow {
         objectName: "deleteFlow"
         host: app
         noticeFloor: transferHud
+        noticeClear: app.downloadRect
         ownTabOrder: app.combinedMode
         onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
@@ -2517,7 +2541,7 @@ ApplicationWindow {
         // In the combined view only a renderer failure shows here, over the preview; the status bar carries the rest.
         readonly property var area: app.combinedMode ? app.paneRect("preview") : app.workspace._clear
         x: area.x+(area.width-width)/2
-        y: area.y+area.height-height-Theme.gapLg
+        y: (app.downloadRect ? app.downloadRect.y-Theme.gapSm : area.y+area.height-Theme.gapLg)-height
         width: Math.max(0,Math.min(area.width-2*Theme.gapMd,statusText.implicitWidth+2*Theme.gapLg))
         height: statusText.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard
@@ -2528,8 +2552,8 @@ ApplicationWindow {
         // Every other status, including settings-load errors present at start-up, still shows (tested).
         readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
-        readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
-        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
+        readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus) || app.downloadRect !== null
+        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading && app.downloadRect === null || canvas.rendererError.length > 0
                  || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
         Label {
             textFormat: Text.PlainText

@@ -21,6 +21,7 @@
 #include "../src/core/link_policy.hpp"
 #include "../src/core/read_target.hpp"
 #include <QGuiApplication>
+#include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
@@ -114,14 +115,20 @@ struct SyncedFolder {
         if (!QFileInfo(marker).isFile() && !QDir(home).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) { problem = "a folder of this name that isn't the test's"; return; }
         if (!QDir().mkpath(home) || !cloud_test::put(marker, "made by cloud_files_tests")) { problem = "no folder"; return; }
         clean();
-        run = home + '/' + QUuid::createUuid().toString(QUuid::WithoutBraces); root = run + "/Photos";
-        if (!QDir().mkpath(run)) { problem = "no folder"; return; }
-        inUse = CreateFileW(native(run + "/in-use").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        run = newRun(home); root = run + "/Photos";
+        for (int i = 0; i < 10 && inUse == INVALID_HANDLE_VALUE; ++i) { // another run may clear the folder while it is empty
+            QDir().mkpath(run);
+            inUse = CreateFileW(native(run + "/in-use").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        }
         if (inUse == INVALID_HANDLE_VALUE || !QDir().mkpath(root)) { problem = "no folder"; return; }
         int seed = 0;
         if (!QDir(content.path()).mkpath("Album")) { problem = "no folder"; return; }
         for (const auto& name : names) {
-            QImage image(QSize(120, 90), QImage::Format_RGB32); image.fill(QColor::fromHsv(++seed * 30 % 360, 200, 200));
+            QImage image(name == "free.png" ? QSize(600, 400) : QSize(120, 90), QImage::Format_RGB32); image.fill(QColor::fromHsv(++seed * 30 % 360, 200, 200));
+            if (name == "free.png") { // of a photo's size: Windows keeps a very small file in its own table, where it takes no room
+                QRandomGenerator dice(1);
+                for (int y = 0; y < image.height(); ++y) for (int x = 0; x < image.width(); ++x) image.setPixel(x, y, dice.generate() | 0xff000000u);
+            }
             if (!image.save(content.filePath(name), "PNG")) { problem = "no photo"; return; }
         }
         provider.setProcessChannelMode(QProcess::MergedChannels);
@@ -136,7 +143,13 @@ struct SyncedFolder {
         if (!home.isEmpty()) clean();
     }
     void leave() { if (inUse != INVALID_HANDLE_VALUE) CloseHandle(std::exchange(inUse, INVALID_HANDLE_VALUE)); }
-    void clean(const QStringList& identity = {}) const { QProcess::execute(program(), QStringList{"--clean", QDir::toNativeSeparators(home)} + identity); }
+    static QString newRun(const QString& home) { return home + "/run-" + QUuid::createUuid().toString(QUuid::WithoutBraces); }
+    QString clean(const QStringList& identity = {}) const { return clear(home, identity); }
+    static QString clear(const QString& home, const QStringList& identity = {}) { // what the program says
+        QProcess process; process.start(program(), QStringList{"--clean", QDir::toNativeSeparators(home)} + identity);
+        if (!process.waitForFinished(kWait)) { process.kill(); process.waitForFinished(kWait); return "it did not end"; }
+        return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+    }
     bool until(const std::function<bool()>& done) {
         return QTest::qWaitFor([&] { while (provider.canReadLine()) said << QString::fromUtf8(provider.readLine()).trimmed(); return done(); }, kWait);
     }
@@ -157,7 +170,7 @@ class CloudFilesTests : public QObject {
 #ifdef Q_OS_WIN
     std::unique_ptr<SyncedFolder> synced; // for all cases that need one; each has photos of its own
     bool sync() {
-        if (!synced) synced = std::make_unique<SyncedFolder>(QStringList{"browse1.png", "browse2.png", "browse3.png", "open.png", "stop.png", "fail.png", "copy.png", "move.png", "trash.png", "shell.png", "Album/inside.png"});
+        if (!synced) synced = std::make_unique<SyncedFolder>(QStringList{"browse1.png", "browse2.png", "browse3.png", "open.png", "stop.png", "fail.png", "copy.png", "move.png", "trash.png", "shell.png", "free.png", "Album/inside.png"});
         return synced->problem.isEmpty();
     }
 #define NEED_SYNC_ROOT if (!sync()) QSKIP(qPrintable("This system doesn't let a test manage a folder as a sync program: " + synced->problem))
@@ -393,6 +406,8 @@ private slots:
     // Some sync programs leave the mark on a file that they have downloaded.
     void whatWasOpenedCountsAsHere() {
         Place place(2); place.away(1); QVERIFY(cloud_test::put(place.control.filePath("keeps"), "1"));
+        detail::contentHookForTesting = [](const std::filesystem::path& file) { return file.filename() == std::filesystem::path("p1.png") ? std::optional(detail::Content::Online) : std::nullopt; };
+        const auto restore = qScopeGuard([] { detail::contentHookForTesting = nullptr; });
         { Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1); }
         QCOMPARE(place.fetches(), QStringList{"p1.png"});
         Viewer later(place); later->open(place.path(2)); VERIFY_SHOWS(later, place, 2); // it has nothing in its memory
@@ -402,6 +417,10 @@ private slots:
         QImage other(QSize(300, 200), QImage::Format_RGB32); other.fill(Qt::red); QVERIFY(other.save(place.path(1)));
         later->preview(place.path(1), false); VERIFY_OFFERS(later, place, 1);
         later->open(place.path(1)); VERIFY_SHOWS(later, place, 1); QCOMPARE(later->image().width(), 300); QCOMPARE(place.fetches().size(), 2);
+        // When its mark goes, it is a file like any other, and nothing is remembered of it.
+        QCOMPARE(detail::OpenedOnline::version(place.path(1)), cloud_test::versionOf(place.path(1)));
+        detail::contentHookForTesting = nullptr; (void)detail::readMetadata(place.path(1), {});
+        QCOMPARE(detail::OpenedOnline::version(place.path(1)), QString());
     }
     void aShownPhotoStaysWhenItsContentLeaves() {
         Place place(1); Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
@@ -521,8 +540,8 @@ private slots:
         const Place place(2); std::error_code error;
         auto target = snapshotTarget(native(place.path(2)), error); QVERIFY(target.has_value() && !error);
         target->path = native(place.path(1));
-        detail::entryHookForTesting = [](const std::filesystem::path&) { return true; };
-        const auto restore = qScopeGuard([] { detail::entryHookForTesting = nullptr; });
+        detail::contentHookForTesting = [](const std::filesystem::path&) { return std::optional(detail::Content::Unknown); };
+        const auto restore = qScopeGuard([] { detail::contentHookForTesting = nullptr; });
         const auto bin = platform_trash::make();
         const auto kept = bin->moveToTrash(*target);
         QVERIFY(kept.outcome == DeleteOutcome::Failed); QVERIFY2(QString::fromStdString(kept.message).contains("couldn't tell"), kept.message.c_str());
@@ -594,7 +613,7 @@ private slots:
         const auto first = synced->path("browse1.png");
         QVERIFY(detail::isOnlineOnly(native(first))); QVERIFY(!detail::isLink(native(first)) && !detail::isLink(native(synced->root)));
         Navigator steps; std::error_code error;
-        QVERIFY(steps.open(native(first), error)); QCOMPARE(int(steps.snapshot().files.size()), 10);
+        QVERIFY(steps.open(native(first), error)); QCOMPARE(int(steps.snapshot().files.size()), 11);
         for (int i = 0; i < 3; ++i) QVERIFY(steps.step(1).has_value());
         for (const auto& entry : listDirectory(native(synced->root), SortSpec{}).entries) { if (entry.kind == EntryKind::Folder) { QVERIFY(!entry.link); continue; } QVERIFY(!entry.link && entry.kind == EntryKind::Image); QVERIFY(entry.meta.remote); }
         ThumbnailService thumbnails(cloud_test::realDecoder()); QSignalSpy failed(&thumbnails, &ThumbnailService::failed);
@@ -663,6 +682,51 @@ private slots:
         const auto folder = executeDeletion(planDeletion({native(synced->path("Album"))}), bin); QCOMPARE(int(folder.size()), 1);
         QCOMPARE(QString::fromStdString(folder[0].message), QString(detail::kOnlineInside) + "inside.png"); QCOMPARE(calls.load(), 0);
         QVERIFY(synced->fetched("Album").isEmpty());
+    }
+    // A file that is freed up keeps its size and its time. What tells is the room that it takes on the drive.
+    void aFreedFileIsAnotherVersion() {
+        NEED_SYNC_ROOT;
+        const auto file = synced->path("free.png"); const auto online = cloud_test::versionOf(file);
+        {
+            Place place(1); place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
+            Viewer viewer(place); viewer->open(file);
+            QTRY_VERIFY2_WITH_TIMEOUT(viewer->imageReady() && !viewer->loading(), qPrintable(viewer.now()), kWait);
+        }
+        const auto here = cloud_test::versionOf(file);
+        QVERIFY(synced->tell("free free.png"));
+        if (!synced->said.contains("freed free.png")) QSKIP(qPrintable("The test's sync program couldn't free the file: " + synced->said.filter("not freed").join(", ")));
+        const auto freed = cloud_test::versionOf(file);
+        qInfo("ALLOCATED (size:time:room on the drive): online %s, downloaded %s, freed up %s", qPrintable(online), qPrintable(here), qPrintable(freed));
+        QVERIFY(detail::isOnlineOnly(native(file))); QVERIFY(!here.isEmpty() && !freed.isEmpty());
+        QVERIFY2(here != freed, "the room on the drive doesn't tell them apart");
+        // So a file that was remembered isn't read behind the person's back.
+        detail::OpenedOnline::add(file, here); const auto before = synced->fetched("free.png").size();
+        QVERIFY(detail::readMetadata(file, {}).fileSize > 0); QCOMPARE(synced->fetched("free.png").size(), before);
+        detail::OpenedOnline::forget(file);
+    }
+    // --clean needs no sync root for this. What a link leads to stays, and a folder that isn't a run's stays.
+    void clearingFollowsNoLink_data() { QTest::addColumn<QString>("link"); QTest::newRow("the folder of the photos") << "Photos"; QTest::newRow("a folder in it") << "Photos/Album"; }
+    void clearingFollowsNoLink() {
+        QFETCH(QString, link);
+        const QString home = cloud_test::syncHome(); QVERIFY(!home.isEmpty());
+        const QString marker = home + "/glancelot-test-folder";
+        if (!QFileInfo(marker).isFile() && !QDir(home).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) QSKIP("There is a folder of this name that isn't the test's");
+        QVERIFY(QDir().mkpath(home) && cloud_test::put(marker, "made by cloud_files_tests"));
+        const QTemporaryDir elsewhere; QVERIFY(elsewhere.isValid());
+        for (const char* name : {"keep.png", "in-use"}) QVERIFY(cloud_test::put(elsewhere.filePath(name), "1"));
+        const QString run = SyncedFolder::newRun(home), early = SyncedFolder::newRun(home), other = home + "/other-" + run.section('-', -1), alias = run + '/' + link;
+        const auto tidy = qScopeGuard([&] { // each of these goes only if it is empty, or a link, which goes without what it leads to
+            QFile::remove(run + "/in-use");
+            for (const auto& folder : {alias, run + "/Photos", run, early, other}) RemoveDirectoryW(native(folder).c_str());
+        });
+        QVERIFY(QDir().mkpath(QFileInfo(alias).path()) && QDir().mkpath(early) && QDir().mkpath(other) && cloud_test::put(run + "/in-use", ""));
+        QProcess make; make.start("cmd.exe", {"/c", "mklink", "/J", QDir::toNativeSeparators(alias), QDir::toNativeSeparators(elsewhere.path())});
+        QVERIFY(make.waitForFinished(kWait) && make.exitCode() == 0); QVERIFY(detail::isLink(native(alias)));
+        const auto said = SyncedFolder::clear(home);
+        QVERIFY2(said.contains("there is a link in it"), qPrintable(said));
+        for (const char* name : {"keep.png", "in-use"}) QVERIFY(QFileInfo::exists(elsewhere.filePath(name)));
+        QVERIFY(QFileInfo::exists(run + "/in-use"));
+        QVERIFY(!QFileInfo::exists(early)); QVERIFY(QFileInfo::exists(other)); // a run that broke off at its start, and a stranger's
     }
     // A run whose sync program was broken off leaves its folder registered. The next one clears it, and nothing that isn't the test's.
     void aBrokenOffRunIsClearedByTheNext() {

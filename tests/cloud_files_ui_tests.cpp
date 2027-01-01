@@ -6,6 +6,7 @@
 #include "../src/core/link_policy.hpp"
 #include "../src/core/read_target.hpp"
 #include <QAccessible>
+#include <algorithm>
 #include <atomic>
 
 using cloud_test::Place;
@@ -64,6 +65,32 @@ class CloudFilesUiTests final : public QObject {
         while (!pending.isEmpty()) { QQuickItem* item = pending.takeFirst(); if (item->objectName() == name) return item; pending << item->childItems(); }
         return nullptr;
     }
+    // What is drawn over `under` at this place of a window. A plain rectangle over a button lets a click through, so isVisible() and a
+    // click don't show that the button is covered.
+    static void drawnOver(QQuickItem* item, QQuickItem* under, QPointF scene, bool& reached, QQuickItem*& last) {
+        if (item == under) { reached = true; last = nullptr; return; }
+        if (!item->isVisible() || item->opacity() <= 0) return;
+        const bool inside = QRectF(0, 0, item->width(), item->height()).contains(item->mapFromScene(scene));
+        if (item->clip() && !inside) return;
+        auto children = item->childItems(); std::stable_sort(children.begin(), children.end(), [](auto* a, auto* b) { return a->z() < b->z(); });
+        for (auto* child : children) if (child->z() < 0) drawnOver(child, under, scene, reached, last);
+        const bool clear = item->inherits("QQuickRectangle") && item->property("color").value<QColor>().alpha() == 0;
+        const bool empty = item->inherits("QQuickText") && item->property("text").toString().isEmpty();
+        if (inside && item->flags().testFlag(QQuickItem::ItemHasContents) && !clear && !empty && reached) last = item;
+        for (auto* child : children) if (child->z() >= 0) drawnOver(child, under, scene, reached, last);
+    }
+    // Nothing, or what lies over a corner of the item.
+    static QString coverOf(QQuickItem* item) {
+        for (const QPointF corner : {QPointF(2, 2), QPointF(item->width() - 2, 2), QPointF(2, item->height() - 2), QPointF(item->width() - 2, item->height() - 2)}) {
+            QQuickItem* last = nullptr; bool reached = false; drawnOver(item->window()->contentItem(), item, item->mapToScene(corner), reached, last);
+            if (reached && !last) continue;
+            QString name = reached ? last->metaObject()->className() : "it isn't drawn, or it is cut off";
+            for (auto* at = last; at; at = at->parentItem()) if (!at->objectName().isEmpty()) { name += " in " + at->objectName(); break; }
+            return QString("%1 at %2, %3").arg(name).arg(corner.x()).arg(corner.y());
+        }
+        return {};
+    }
+    static QRectF sceneRect(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
     static constexpr int kImageReady = 1, kImageError = 3; // Image.status in QML
     static QQuickItem* pictureOf(QQuickItem* tile) { // the tile's own preview
         QList<QQuickItem*> pending{tile};
@@ -143,24 +170,80 @@ private slots:
         place.mode({}); h.viewer.trigger("refresh"); VERIFY_SHOWS(h, place.path(2));
     }
     // The same for a mouse or a finger.
-    void aButtonStopsTheDownload_data() { QTest::addColumn<bool>("both"); QTest::newRow("both") << true; QTest::newRow("photo view") << false; }
+    void aButtonStopsTheDownload_data() { QTest::addColumn<QString>("where"); QTest::newRow("both") << "both"; QTest::newRow("photo view") << "photo"; QTest::newRow("own window beside the grid") << "window"; }
     void aButtonStopsTheDownload() {
-        QFETCH(bool, both);
+        QFETCH(QString, where); const bool both = where == "both";
         Place place(2); place.away(2); place.mode("hold");
         const cloud_test::HookScope hooks(place.hooks); Harness h;
         startBoth(h, place); if (QTest::currentTestFailed()) return;
-        if (!both) { h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait); }
+        if (where == "photo") { h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait); }
         QQuickItem* button = named(h.window, "stopDownload"); QVERIFY(button && !button->isVisible());
+        QQuickItem *box = named(h.window, "previewProgress"), *toast = named(h.window, "statusToast"); QVERIFY(box && toast);
+        if (where == "window") { // the main window has the grid alone, and the photo is in a window of its own
+            h.monitor.setControllerWindow(h.window);
+            QVERIFY(h.monitor.detachPane("preview", h.viewer.displayManager()->displays().first().id));
+            QTRY_VERIFY_WITH_TIMEOUT(button->window() && button->window() != h.window, kWait);
+            h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && settled(h), kWait);
+        }
         if (both) QTest::keyClick(h.window, Qt::Key_Right); else h.viewer.next();
         QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "fetching") && button->isVisible(), qPrintable(now(h)), kWait);
         auto* spoken = QAccessible::queryAccessibleInterface(button); QVERIFY(spoken); QCOMPARE(spoken->text(QAccessible::Name), QString("Stop the download"));
         QTRY_VERIFY_WITH_TIMEOUT(button->width() >= 44 && button->height() >= 44, kWait);
-        QQuickItem* box = named(h.window, "previewProgress"); QVERIFY(box && box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
+        QTRY_VERIFY2_WITH_TIMEOUT(coverOf(button).isEmpty(), qPrintable(coverOf(button)), kWait);
+        QVERIFY(!toast->isVisible()); // the box has the sentence
+        QVERIFY(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
         const bool grid = flag(h, "gridScope");
-        QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(button));
+        QTest::mouseClick(button->window(), Qt::LeftButton, Qt::NoModifier, sceneCenter(button));
         QTRY_VERIFY2_WITH_TIMEOUT(!h.viewer.loading() && h.viewer.status().contains("stopped the download"), qPrintable(now(h)), kWait);
         QVERIFY(!button->isVisible()); QCOMPARE(flag(h, "combinedMode"), both); QCOMPARE(flag(h, "gridScope"), grid);
         QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
+    }
+    // The sentence is whole, with its numbers, and no other message lies over it or the button. One window for all of it.
+    void nothingLiesOverTheDownload() {
+        Place place(2); place.away(2); place.mode("hold");
+        const cloud_test::HookScope hooks(place.hooks); Harness h;
+        startBoth(h, place); if (QTest::currentTestFailed()) return;
+        QQuickItem *box = named(h.window, "previewProgress"), *text = named(h.window, "previewProgressText"), *button = named(h.window, "stopDownload");
+        QQuickItem *copying = named(h.window, "transferHud"), *notice = named(h.window, "deleteNotice"); QObject* flow = h.object("deleteFlow");
+        QVERIFY(box && text && button && copying && notice && flow);
+        const auto restore = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
+        struct Look { const char* name; QSize size; double scale; bool copying, notice, rightToLeft; };
+        const Look looks[] = {{"alone", {1180, 780}, 1, false, false, false}, {"with a copy", {1180, 780}, 1, true, false, false},
+            {"with a notice", {1180, 780}, 1, false, true, false}, {"with both", {1180, 780}, 1, true, true, false},
+            {"right to left", {1180, 780}, 1, true, true, true}, {"narrow", {760, 620}, 1, false, false, false},
+            {"narrow, large text", {760, 620}, 2, false, false, false}, {"large text with both", {1180, 780}, 2, true, true, false}};
+        for (const bool both : {true, false}) {
+            h.window->resize(1180, 780); h.viewer.setTextScale(1); QGuiApplication::setLayoutDirection(Qt::LeftToRight);
+            if (!both) {
+                h.viewer.trigger("stop-download"); h.viewer.open(place.path(1)); VERIFY_SHOWS(h, place.path(1));
+                h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait);
+            }
+            if (both) QTest::keyClick(h.window, Qt::Key_Right); else h.viewer.next();
+            QTRY_VERIFY2_WITH_TIMEOUT(button->isVisible() && text->property("text").toString().contains("3 of 8 MB"), qPrintable(now(h)), kWait);
+            for (const Look& look : looks) {
+                h.window->resize(look.size); h.viewer.setTextScale(look.scale); QGuiApplication::setLayoutDirection(look.rightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
+                copying->setProperty("visible", look.copying);
+                if (look.notice) QVERIFY(QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, QString("Something that stays until it is closed.")), Q_ARG(QVariant, QString("alert"))));
+                else if (!notice->property("text").toString().isEmpty()) QVERIFY(QMetaObject::invokeMethod(flow, "closeNotice"));
+                const auto problem = [&]() -> QString {
+                    if (h.window->size() != look.size || copying->isVisible() != look.copying || notice->property("text").toString().isEmpty() == look.notice) return "not there yet";
+                    if (look.notice && look.scale == 1 && !notice->isVisible()) return "the notice waits, although there is room";
+                    if (!button->isVisible()) return "there is no button";
+                    if (text->property("truncated").toBool() || text->property("contentWidth").toReal() > text->width() + 1 || text->property("contentHeight").toReal() > text->height() + 1) return "the sentence is cut off";
+                    const QRectF place = sceneRect(box), words = sceneRect(text), stop = sceneRect(button);
+                    if (!QRectF(QPointF(), QSizeF(look.size)).contains(place)) return "the box leaves the window";
+                    if (!place.contains(words) || !place.contains(stop) || words.intersects(stop)) return "its parts don't fit";
+                    if (stop.height() < 44) return "the button is too low";
+                    for (auto* other : {copying, notice}) if (other->isVisible() && sceneRect(other).intersects(place)) return other->objectName() + " lies over it";
+                    if (const auto cover = coverOf(button); !cover.isEmpty()) return "over the button: " + cover;
+                    if (const auto cover = coverOf(text); !cover.isEmpty()) return "over the sentence: " + cover;
+                    if (stop.top() < words.bottom() && look.rightToLeft != (stop.left() < words.left())) return "the button is on the wrong side";
+                    if (stop.top() < words.bottom() && qAbs((look.rightToLeft ? stop.left() - place.left() : place.right() - stop.right()) - 4) > 1) return "the wide margin is at the button";
+                    return {};
+                };
+                QTRY_VERIFY2_WITH_TIMEOUT(problem().isEmpty(), qPrintable(QString("%1, %2: %3").arg(both ? "both" : "photo view", look.name, problem())), kWait);
+            }
+        }
     }
     // A person who starts a slideshow wants its photos, so it downloads them, one at a time. It doesn't stand still for one.
     void theSlideshowGoesOnWithoutAPhotoThatDoesNotCome_data() {

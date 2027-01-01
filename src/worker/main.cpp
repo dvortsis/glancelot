@@ -50,7 +50,7 @@ int failDecode(const QString& path, const fs_watch::Revision& initial, const QSt
 }
 using glancelot::detail::openSharedRead;
 QString openedVersion; // of the file that is asked for: a person has opened it, and it has kept its mark
-QString versionOf(const QString& path) { return fs_watch::contentVersion(fs_watch::probe(fs_watch::native(path))); }
+QString versionOf(const QString& path) { return fs_watch::contentVersion(fs_watch::native(path)); }
 bool onlineOnly(const QString& path) { return glancelot::detail::isOnlineOnly(fs_watch::native(path)) && (openedVersion.isEmpty() || openedVersion != versionOf(path)); }
 
 // Reading a file whose content is only online downloads it. The system says when a part is here, or why it can't be had. Nobody

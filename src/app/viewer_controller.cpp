@@ -1025,7 +1025,7 @@ struct ViewerController::Private {
             const auto found=discover?discover(direction,cancelToken):navCopy.folder(direction);
             if(!found)return std::nullopt;
             const QString file=displayPath(*found);
-            if(glancelot::detail::isOnlineOnly(*found)&&!glancelot::detail::OpenedOnline::has(file,fs_watch::contentVersion(fs_watch::probe(*found))))return std::nullopt; // reading it ahead would download it
+            if(glancelot::detail::isOnlineOnly(*found)&&!glancelot::detail::OpenedOnline::has(file,fs_watch::contentVersion(*found)))return std::nullopt; // reading it ahead would download it
             const auto stamp=glancelot::detail::fileStamp(file);
             return Neighbour{*found,stamp.file?QStringLiteral("%1:%2:").arg(stamp.size).arg(stamp.modified.toMSecsSinceEpoch())+file:QString{}};
         });
