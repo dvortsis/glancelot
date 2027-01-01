@@ -1,0 +1,423 @@
+********* Start testing of FailedOpenUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : FailedOpenUiTests::initTestCase()
+QWARN  : FailedOpenUiTests::stepOntoABadFile(empty) QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : FailedOpenUiTests::stepOntoABadFile(empty) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(empty) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(empty) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(empty) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(empty) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::stepOntoABadFile(empty)
+QWARN  : FailedOpenUiTests::stepOntoABadFile(png cut short) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(png cut short) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(png cut short) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(png cut short) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(png cut short) QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-xpVjTx"  (Access is denied.)
+PASS   : FailedOpenUiTests::stepOntoABadFile(png cut short)
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg cut in its header) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg cut in its header) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg cut in its header) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg cut in its header) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg cut in its header) QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-GlPaYn" "<temp>\glt-6c3a95c9\failed_open_ui_tests-GlPaYn"  (Access is denied.)
+PASS   : FailedOpenUiTests::stepOntoABadFile(jpeg cut in its header)
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too wide) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too wide) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too wide) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too wide) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too wide) QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-EulgtC"  (Access is denied.)
+PASS   : FailedOpenUiTests::stepOntoABadFile(jpeg too wide)
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too many pixels) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too many pixels) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too many pixels) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(jpeg too many pixels) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::stepOntoABadFile(jpeg too many pixels)
+QWARN  : FailedOpenUiTests::stepOntoABadFile(renamed text file) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(renamed text file) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(renamed text file) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(renamed text file) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(renamed text file) QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-uBLnyn" "<temp>\glt-6c3a95c9\failed_open_ui_tests-uBLnyn"  (Access is denied.)
+PASS   : FailedOpenUiTests::stepOntoABadFile(renamed text file)
+QWARN  : FailedOpenUiTests::stepOntoABadFile(odd name) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(odd name) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(odd name) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(odd name) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::stepOntoABadFile(odd name) QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-YrVNjE"  (Access is denied.)
+PASS   : FailedOpenUiTests::stepOntoABadFile(odd name)
+QWARN  : FailedOpenUiTests::aJpegCutInItsPixelsNeverShowsThePreviousPhoto() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aJpegCutInItsPixelsNeverShowsThePreviousPhoto() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QINFO  : FailedOpenUiTests::aJpegCutInItsPixelsNeverShowsThePreviousPhoto() half a JPEG: opens with the part that arrived
+QWARN  : FailedOpenUiTests::aJpegCutInItsPixelsNeverShowsThePreviousPhoto() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aJpegCutInItsPixelsNeverShowsThePreviousPhoto()
+QWARN  : FailedOpenUiTests::failsWhileTheBarsAreHidden() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::failsWhileTheBarsAreHidden() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::failsWhileTheBarsAreHidden()
+QWARN  : FailedOpenUiTests::aLaterNoteDoesNotReplaceTheReason() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aLaterNoteDoesNotReplaceTheReason() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aLaterNoteDoesNotReplaceTheReason()
+QWARN  : FailedOpenUiTests::deletedAfterTheListing() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::deletedAfterTheListing() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::deletedAfterTheListing() QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-DCQNaa"  (Access is denied.)
+PASS   : FailedOpenUiTests::deletedAfterTheListing()
+QWARN  : FailedOpenUiTests::notAllowedToRead() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::notAllowedToRead() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::notAllowedToRead() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::notAllowedToRead() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::notAllowedToRead()
+QWARN  : FailedOpenUiTests::theLargestPhotoOpensBesideAThumbnail() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theLargestPhotoOpensBesideAThumbnail() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theLargestPhotoOpensBesideAThumbnail() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theLargestPhotoOpensBesideAThumbnail() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theLargestPhotoOpensBesideAThumbnail()
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(48 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(48 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(48 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(48 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(48 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(48 MP)
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(60 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(60 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(60 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(60 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(60 MP) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(60 MP)
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(67 MP, the largest) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(67 MP, the largest) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(67 MP, the largest) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(67 MP, the largest) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(67 MP, the largest) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(67 MP, the largest) QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-WkcQHx" "<temp>\glt-6c3a95c9\failed_open_ui_tests-WkcQHx"  (Access is denied.)
+PASS   : FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther(67 MP, the largest)
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it ends) QUnifiedTimer::stopAnimationDriver: driver is not running
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it ends) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it ends) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it ends) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it ends)
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it hangs) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it hangs) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it hangs) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it hangs) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it hangs) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it hangs) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(it hangs)
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(another photo) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(another photo) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(another photo) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(another photo) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(another photo)
+QWARN  : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(room when the large one ends) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(room when the large one ends) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(room when the large one ends) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(room when the large one ends) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(room when the large one ends)
+QWARN  : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(no room, because of another large job) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(no room, because of another large job) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(no room, because of another large job) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aSmallDecoderThatHangsHoldsNothingUp(no room, because of another large job)
+QWARN  : FailedOpenUiTests::aPhotoWaitsForTheNeighbourThatWasStopped() QTemporaryDir: Unable to remove "<temp>\\glt-6c3a95c9\\failed_open_ui_tests-twpSxR" most likely due to the presence of read-only files.
+PASS   : FailedOpenUiTests::aPhotoWaitsForTheNeighbourThatWasStopped()
+QWARN  : FailedOpenUiTests::theLargestPhotoNeedsExactlyTheWholeAllowance() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theLargestPhotoNeedsExactlyTheWholeAllowance() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theLargestPhotoNeedsExactlyTheWholeAllowance() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theLargestPhotoNeedsExactlyTheWholeAllowance() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theLargestPhotoNeedsExactlyTheWholeAllowance() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theLargestPhotoNeedsExactlyTheWholeAllowance() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theLargestPhotoNeedsExactlyTheWholeAllowance()
+QWARN  : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(open) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(open) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(open) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(open) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(open)
+QWARN  : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(reload) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(reload) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(reload) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(reload) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aRealShortageIsToldAndEndsByItself(reload)
+QWARN  : FailedOpenUiTests::eachRefusedPhotoStartsItsOwnRetries() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::eachRefusedPhotoStartsItsOwnRetries() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::eachRefusedPhotoStartsItsOwnRetries() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::eachRefusedPhotoStartsItsOwnRetries() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::eachRefusedPhotoStartsItsOwnRetries()
+PASS   : FailedOpenUiTests::prefetchingKeepsTheSmallerAllowance(little free memory)
+PASS   : FailedOpenUiTests::prefetchingKeepsTheSmallerAllowance(ample memory)
+QWARN  : FailedOpenUiTests::unlistedExtensionAsTheFirstOpen() No QRhi found for window 0x28267ed1090, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::unlistedExtensionAsTheFirstOpen()
+QWARN  : FailedOpenUiTests::openedByDialogAndDrop() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::openedByDialogAndDrop() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::openedByDialogAndDrop() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::openedByDialogAndDrop() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::openedByDialogAndDrop()
+QWARN  : FailedOpenUiTests::failedBeforeTheWindowLoaded() No QRhi found for window 0x28267ed2690, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::failedBeforeTheWindowLoaded() No QRhi found for window 0x28267ed2690, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::failedBeforeTheWindowLoaded()
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::moveOnByWheelAndFilmstrip() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::moveOnByWheelAndFilmstrip()
+QWARN  : FailedOpenUiTests::aLateFailureNeverReplacesANewerPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aLateFailureNeverReplacesANewerPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aLateFailureNeverReplacesANewerPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aLateFailureNeverReplacesANewerPhoto()
+QWARN  : FailedOpenUiTests::savedInTwoHalvesNeverShowsTheError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::savedInTwoHalvesNeverShowsTheError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::savedInTwoHalvesNeverShowsTheError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::savedInTwoHalvesNeverShowsTheError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::savedInTwoHalvesNeverShowsTheError()
+QWARN  : FailedOpenUiTests::aChangeThatStaysUnreadableKeepsThePicture() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aChangeThatStaysUnreadableKeepsThePicture() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aChangeThatStaysUnreadableKeepsThePicture() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aChangeThatStaysUnreadableKeepsThePicture() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aChangeThatStaysUnreadableKeepsThePicture() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aChangeThatStaysUnreadableKeepsThePicture()
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released before the message) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released before the message) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released before the message) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released before the message) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released before the message) QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-WDvoUM"  (Access is denied.)
+PASS   : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released before the message)
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released under the message) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released under the message) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released under the message) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released under the message) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aFileHeldByAnotherProgramHealsByItself(released under the message)
+QWARN  : FailedOpenUiTests::retriesSlowDownAndOnlyRunForAVisibleWindow() No QRhi found for window 0x2820174fc90, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::retriesSlowDownAndOnlyRunForAVisibleWindow() No QRhi found for window 0x2820174fc90, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::retriesSlowDownAndOnlyRunForAVisibleWindow() No QRhi found for window 0x2820174fc90, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::retriesSlowDownAndOnlyRunForAVisibleWindow()
+QWARN  : FailedOpenUiTests::aCauseThatStaysIsNotRetried() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aCauseThatStaysIsNotRetried() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aCauseThatStaysIsNotRetried() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aCauseThatStaysIsNotRetried()
+QWARN  : FailedOpenUiTests::aRetryWaitsForAPendingStep() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRetryWaitsForAPendingStep() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRetryWaitsForAPendingStep() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRetryWaitsForAPendingStep() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aRetryWaitsForAPendingStep()
+QWARN  : FailedOpenUiTests::aDecoderThatStopsInTheSecondReadIsTold() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aDecoderThatStopsInTheSecondReadIsTold() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aDecoderThatStopsInTheSecondReadIsTold() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aDecoderThatStopsInTheSecondReadIsTold()
+QWARN  : FailedOpenUiTests::aFolderWithoutPhotosEndsTheRetries() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFolderWithoutPhotosEndsTheRetries() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFolderWithoutPhotosEndsTheRetries() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aFolderWithoutPhotosEndsTheRetries() QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-XEZnVG\empty"  (Access is denied.)
+QWARN  : FailedOpenUiTests::aFolderWithoutPhotosEndsTheRetries() QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-XEZnVG"  (Access is denied.)
+PASS   : FailedOpenUiTests::aFolderWithoutPhotosEndsTheRetries()
+QWARN  : FailedOpenUiTests::theChangedMessageBelongsToItsPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageBelongsToItsPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageBelongsToItsPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageBelongsToItsPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageBelongsToItsPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageBelongsToItsPhoto() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theChangedMessageBelongsToItsPhoto()
+QWARN  : FailedOpenUiTests::aStepNeverWaitsForARetry() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aStepNeverWaitsForARetry() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aStepNeverWaitsForARetry() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aStepNeverWaitsForARetry() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aStepNeverWaitsForARetry()
+QWARN  : FailedOpenUiTests::aRenamedPhotoKeepsItsPicture() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aRenamedPhotoKeepsItsPicture() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aRenamedPhotoKeepsItsPicture()
+QWARN  : FailedOpenUiTests::aChangeWhileLoadingIsStillAnOpen() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aChangeWhileLoadingIsStillAnOpen() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aChangeWhileLoadingIsStillAnOpen() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aChangeWhileLoadingIsStillAnOpen()
+QWARN  : FailedOpenUiTests::aBackgroundCheckThatFailsKeepsThePhoto() No QRhi found for window 0x28204592090, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::aBackgroundCheckThatFailsKeepsThePhoto() No QRhi found for window 0x28204592090, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::aBackgroundCheckThatFailsKeepsThePhoto()
+QWARN  : FailedOpenUiTests::theErrorIsNotShownUnderTheNextName() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theErrorIsNotShownUnderTheNextName() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theErrorIsNotShownUnderTheNextName() QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-6c3a95c9\failed_open_ui_tests-MLNkdZ"  (Access is denied.)
+PASS   : FailedOpenUiTests::theErrorIsNotShownUnderTheNextName()
+QWARN  : FailedOpenUiTests::theChangedMessageFits(100-1180) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageFits(100-1180) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theChangedMessageFits(100-1180)
+PASS   : FailedOpenUiTests::theChangedMessageFits(100-1180-both)
+QWARN  : FailedOpenUiTests::theChangedMessageFits(100-540) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageFits(100-540) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theChangedMessageFits(100-540)
+QWARN  : FailedOpenUiTests::theChangedMessageFits(100-540-both) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageFits(100-540-both) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theChangedMessageFits(100-540-both)
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-1180) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theChangedMessageFits(200-1180)
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-1180-both) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theChangedMessageFits(200-1180-both)
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-540) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-540) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-540) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theChangedMessageFits(200-540)
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-540-both) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-540-both) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-540-both) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theChangedMessageFits(200-540-both) No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theChangedMessageFits(200-540-both)
+QWARN  : FailedOpenUiTests::bothViewKeepsItsError() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::bothViewKeepsItsError() No QRhi found for window 0x28262445f20, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::bothViewKeepsItsError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::bothViewKeepsItsError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::bothViewKeepsItsError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::bothViewKeepsItsError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::bothViewKeepsItsError() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::bothViewKeepsItsError()
+QWARN  : FailedOpenUiTests::zoomLockSurvivesABadFile() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::zoomLockSurvivesABadFile() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::zoomLockSurvivesABadFile() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::zoomLockSurvivesABadFile() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::zoomLockSurvivesABadFile() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::zoomLockSurvivesABadFile() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::zoomLockSurvivesABadFile()
+QWARN  : FailedOpenUiTests::theOutputDropsThePreviousPhotoToo() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::theOutputDropsThePreviousPhotoToo() No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::theOutputDropsThePreviousPhotoToo()
+QWARN  : FailedOpenUiTests::refusalsNeverCarryTheCheckMark() No QRhi found for window 0x2820174e190, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::refusalsNeverCarryTheCheckMark()
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-1180)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-1180-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-100-540-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-1180)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-1180-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-200-540-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-1180)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-1180-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-100-540-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-1180)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-1180-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(light-contrast-200-540-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-1180)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-1180-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-100-540-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-1180)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-1180-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-200-540-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-1180)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-1180-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-100-540-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-1180) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-1180)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-1180-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-1180-both)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540)
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+QWARN  : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540-both) No QRhi found for window 0x2825ce8bf10, QQuickRhiItem will not be functional
+PASS   : FailedOpenUiTests::fitsEveryThemeAndSize(dark-contrast-200-540-both)
+PASS   : FailedOpenUiTests::cleanupTestCase()
+Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 214601ms
+********* Finished testing of FailedOpenUiTests *********
