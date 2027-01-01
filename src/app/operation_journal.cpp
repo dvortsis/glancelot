@@ -298,15 +298,16 @@ bool Core::remove(quint64 id, std::unique_ptr<FileLock> owner, Why why) {
     // Nothing goes unless everything can: a virus scanner that has the record open mustn't cost the copies it names.
     const Deletable record(operationPath(id));
     if (!record) return false;
+    QStringList copies;
+    if (why == Why::Discard) {          // also those whose number can't be read
+        for (QDirIterator it(dir, {QStringLiteral("pre-%1-*.bin").arg(hex(id))}, QDir::Files | QDir::Hidden); it.hasNext();) copies.append(it.next());
+        for (const QString& copy : std::as_const(copies)) if (!Deletable(copy)) return false;
+    } else {
+        for (const Preimage& p : kept) copies.append(preimagePath(id, quint32(p.index)));
+    }
     // Preimages first: a crash in between leaves a record without them, never a file that no record names. One that is open elsewhere
     // stays, and so does the record, for another try.
-    if (why == Why::Discard) {          // also the copies whose number can't be read
-        const QStringList copies{QStringLiteral("pre-%1-*.bin").arg(hex(id))};
-        for (QDirIterator it(dir, copies, QDir::Files | QDir::Hidden); it.hasNext();) if (!Deletable(it.next())) return false;
-        for (QDirIterator it(dir, copies, QDir::Files | QDir::Hidden); it.hasNext();) if (!QFile::remove(it.next())) return false;
-    } else {
-        for (const Preimage& p : kept) if (!QFile::remove(preimagePath(id, quint32(p.index)))) return false;
-    }
+    for (const QString& copy : std::as_const(copies)) if (!QFile::remove(copy)) return false;
     if (!QFile::remove(operationPath(id))) return false;
     owner.reset();
     QFile::remove(lockPath(id));
