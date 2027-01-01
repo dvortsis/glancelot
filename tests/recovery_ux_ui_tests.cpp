@@ -878,6 +878,15 @@ private slots:
         if (size.width() > 1000) QVERIFY(shown(h, "cullingBar"));
         QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.directoryPending(), 10000); QVERIFY(h.viewer.isCurrentImage(c.path("p1.png")));
     }
+    // C2A: where the help for a photo needs the room of the marks bar, the bar goes, and its button doesn't keep the keyboard unseen.
+    void aMarksBarThatGoesGivesTheKeyboardBack() {
+        App& h = *app; Folder folder; h.viewer.setFilmstripVisible(false); QVERIFY(start(folder)); h.viewer.open(folder.path("p2.png")); QVERIFY(failed(h, folder.path("p2.png")));
+        QMetaObject::invokeMethod(h.window, "wakeHud"); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "cullingBar") && shown(h, "cullingNextUnreviewed"), 10000);
+        item(h, "cullingNextUnreviewed")->forceActiveFocus(Qt::TabFocusReason); QCOMPARE(focused(h), QString("cullingNextUnreviewed"));
+        h.viewer.setTextScale(2.0); h.window->resize(540, 360);
+        QTRY_VERIFY_WITH_TIMEOUT(h.window->size() == QSize(540, 360) && !shown(h, "cullingBar"), 10000); QVERIFY(shown(h, "previewState"));
+        QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("canvas"), 10000);
+    }
     // C2A: "next unreviewed" goes on from the photo on screen like Next, so the folder that is waited for isn't wanted any more.
     void theNextUnreviewedPhotoOvertakesAFolder() {
         App& h = *app; Folder a("a"), c("c"); QVERIFY(c.good("p2.png")); QVERIFY(start(c)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
