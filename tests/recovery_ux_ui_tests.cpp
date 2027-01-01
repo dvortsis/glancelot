@@ -699,29 +699,34 @@ private slots:
         const bool tree = h.viewer.treeVisible(), pinned = h.viewer.treePinned();
         const auto asBefore = qScopeGuard([&] { h.favorites.removeFavorite(b); h.viewer.setTreePinned(pinned); h.viewer.setTreeVisible(tree); });
         if (row == "favoriteRow") QVERIFY(h.favorites.addFavorite(b));
+        else { // the tree begins at the folder of the photo; one further up it has both
+            h.viewer.raiseRoot(); QTRY_COMPARE_WITH_TIMEOUT(fs_watch::key(fs_watch::display(h.viewer.snapshot().root)), fs_watch::key(c.dir.path()), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
+        }
         h.viewer.setTreeVisible(true); h.viewer.setTreePinned(true); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "folderList"), 10000);
         int clicks = 0; // each at another place, or two of them would be a double-click
-        const auto click = [&] {
+        const auto click = [&]() -> QString { // "": it is a move now
             const QPoint at = atRest(h, [&] {
                 if (row == "folderRow") for (int i = 0; i < h.folders.rowCount(); ++i) if (QFileInfo(h.folders.pathAt(i)) == QFileInfo(b)) QMetaObject::invokeMethod(item(h, "folderList"), "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 1)); // ListView.Center
                 for (auto* found : namedAll(h.window, row)) if (found->isVisible() && QFileInfo(found->property("path").toString()) == QFileInfo(b)) return found->mapToScene(QPointF(found->width() - 24 - 30 * clicks, found->height() / 2)).toPoint();
                 return QPoint(-1, -1);
             });
-            if (at.x() < 0) return false;
-            ++clicks; QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, at); return h.viewer.directoryPending();
+            if (at.x() < 0) { QStringList rows; for (int i = 0; i < h.folders.rowCount(); ++i) rows << h.folders.pathAt(i); return "b isn't in sight, the tree has " + rows.join(", "); }
+            ++clicks; QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, at);
+            return h.viewer.directoryPending() ? QString() : QString("the click at %1, %2 began nothing: %3").arg(at.x()).arg(at.y()).arg(h.viewer.status());
         };
         const auto waits = [&] { return h.viewer.recovery()->property("waitingFolder").toString().endsWith("/b"); };
         {
-            Hold hold(b); QVERIFY(click()); QTRY_VERIFY_WITH_TIMEOUT(waits(), kWait);
+            Hold hold(b); QCOMPARE(click(), QString()); QTRY_VERIFY_WITH_TIMEOUT(waits(), kWait);
             STANDS("c", "p1.png", "-", 0, "-", 0);
             QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(!h.viewer.directoryPending()); QVERIFY(hold.state->held); QVERIFY(answersTooLate(hold)); STANDS("c", "p1.png", "-", 0, "-", 0);
         }
         {
-            Hold hold(b); QVERIFY(click()); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait); hold.release();
+            Hold hold(b); QCOMPARE(click(), QString()); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait); hold.release();
             QVERIFY(opened(h, b + "/p1.png")); STANDS("b", "p1.png", "c", 1, "-", 0);
             QVERIFY(h.history.navigateBack()); QVERIFY(opened(h, c.path("p1.png"))); STANDS("c", "p1.png", "-", 0, "b", 1);
         }
-        Hold hold(b); QVERIFY(click()); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+        Hold hold(b); QCOMPARE(click(), QString()); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
         QVERIFY(QDir(c.dir.path()).rename("b", "b-away")); hold.release(); QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.directoryPending() && !h.viewer.navigating(), kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.status().startsWith("b cannot be read."), qPrintable(h.viewer.status()), kWait);
         STANDS("c", "p1.png", "-", 0, "b", 1);
