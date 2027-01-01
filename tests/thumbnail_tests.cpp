@@ -1,6 +1,7 @@
 #include "glancelot/filmstrip_model.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/thumbnail_service.hpp"
+#include "resource_limit_probe.hpp"
 #include "thumbnail_id.hpp"
 #include "thumbnail_provider.hpp"
 #include <QColorSpace>
@@ -165,6 +166,7 @@ private slots:
     void largePhotosAreDecodedAlone();
     void aLargePhotoGivesWay();
     void aLargePhotoThatEndsLate();
+    void aLargePhotoNeedsRoomInTheContainer();
     void shutdownLeavesNoProcesses();
     void filmstripModelKeepsRowsWhileStepping();
     void revisitingFolderDropsUnwatchedThumbnails();
@@ -546,6 +548,20 @@ void ThumbnailTests::aLargePhotoThatEndsLate() {
         QCOMPARE(test.got.calls[id], 1);
     }
     QCOMPARE(test.alone(), 3);
+}
+
+// A container ends the app if that takes more than there is. The others are made, and the large one can be asked for again.
+void ThumbnailTests::aLargePhotoNeedsRoomInTheContainer() {
+    namespace res = glancelot::resource;
+    LargePhotos test; QVERIFY(test.folder.isValid() && test.go());
+    const auto restore = qScopeGuard([] { res::containerBytes = res::kUnknown; });
+    res::containerBytes = res::ResourceLedger::instance().snapshot().aggregate + (50 << 20);
+    const auto large = test.request("large-1.jpg"), other = test.request("small-1.jpg");
+    QTRY_VERIFY_WITH_TIMEOUT(test.got.ready.contains(other) && test.got.calls.value(large) == 1, 20000);
+    QVERIFY(test.got.failed.contains(large)); QCOMPARE(test.alone(), 0);
+    res::containerBytes = res::kUnknown;
+    const auto again = test.request("large-1.jpg");
+    QTRY_VERIFY2_WITH_TIMEOUT(test.got.ready.contains(again), qPrintable(test.got.failed.value(again)), 20000);
 }
 
 void ThumbnailTests::shutdownLeavesNoProcesses() {

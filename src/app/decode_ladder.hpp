@@ -4,7 +4,6 @@
 #include "resource_limit_probe.hpp"
 #include "../worker/decode_protocol.hpp"
 #include <algorithm>
-#include <utility>
 
 namespace glancelot::detail {
 
@@ -22,21 +21,12 @@ struct DecodeLadder {
     // Tests: the memory a decode may use, in bytes. 0 asks the system.
     quint64 memoryLimit{};
     // A container ends a program that takes more than it has, so the whole photo and a decode beside one respect that limit.
-    quint64 allowance(quint64 system) const {
+    // It may leave an opened photo at a smaller step, but never refuses the one that puts it on screen.
+    quint64 allowance(quint64 system, bool firstStep = false) const {
         if (memoryLimit) return memoryLimit;
-        const qint64 container = firstStep ? resource::kUnknown : resource::containerBytes.load();
-        return container < 0 ? system : std::min(system, quint64(container));
+        const qint64 container = resource::containerBytes;
+        return firstStep || container < 0 ? system : std::min(system, quint64(container));
     }
-    // For the step that puts an opened photo on screen: a container may leave it at a smaller step, but never refuses it.
-    template <class Fits> static Fits forFirstStep(Fits fits) {
-        return [fits = std::move(fits)](auto&&... asked) {
-            const bool before = std::exchange(instance().firstStep, true);
-            const bool result = fits(asked...);
-            instance().firstStep = before;
-            return result;
-        };
-    }
-    bool firstStep{};
     // After full detail was refused for memory: how often to look whether there is enough now. Doubles up to a minute.
     int memoryRetryMs{2000};
 

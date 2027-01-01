@@ -381,8 +381,8 @@ void CacheTests::theLedgerCountsWhatIsKept() {
     LedgerScope scope;
     {
         DecodeCache cache;
-        const auto large = pixels(1024), small = pixels(64);
-        QVERIFY(cache.insert({"large"}, large, kOne) && cache.insert({"small"}, small, kOne));
+        const auto large = pixels(1024), tiny = pixels(64);
+        QVERIFY(cache.insert({"large"}, large, kOne) && cache.insert({"tiny"}, tiny, kOne));
         QCOMPARE(scope.cached(), 4 * MiB);               // the small one isn't worth a reservation
         {
             const auto shown = scope.hold(4 * MiB, res::Priority::Foreground, quint64(large.cacheKey()));

@@ -1072,6 +1072,7 @@ private slots:
         QTest::newRow("as the system writes it") << QByteArray("MemTotal:       16384000 kB\nMemFree:  10 kB\nMemAvailable:    1024000 kB\n") << qint64(1024000) * 1024 * 2 / 5;
         QTest::newRow("an old system") << QByteArray("MemTotal: 16384000 kB\nMemFree: 1024000 kB\n") << kUnknown;
         QTest::newRow("more than there is") << QByteArray("MemTotal: 1000 kB\nMemAvailable: 1001 kB\n") << kUnknown;
+        QTest::newRow("none left") << QByteArray("MemTotal: 1000 kB\nMemAvailable: 0 kB\n") << qint64(0);
         QTest::newRow("no number") << QByteArray("MemTotal: 1000 kB\nMemAvailable: lots\n") << kUnknown;
         QTest::newRow("huge") << QByteArray("MemTotal: 18446744073709551615 kB\nMemAvailable: 18446744073709551615 kB\n") << kUnknown;
         QTest::newRow("empty") << QByteArray() << kUnknown;

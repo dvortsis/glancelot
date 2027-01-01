@@ -4,6 +4,7 @@
 #include "glancelot/resource_ledger.hpp"
 #include "resource_limit_probe.hpp"
 #include <QTest>
+#include <QDeadlineTimer>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -326,21 +327,29 @@ private slots:
         QCoreApplication::processEvents(); QCoreApplication::processEvents();
         QCOMPARE(available.count(), 1);
     }
+    // The memory comes free right after the ledger has refused a job on another thread, often before the scheduler has noted it.
     void noWakeUpIsLost() {
         LedgerScope scope(100 * MiB);
         auto& sched = IoScheduler::instance(); sched.setProfile(StorageProfile::Ssd);
-        bool admitted = true;
-        const auto tryAgain = [&] { if (!admitted) admitted = sched.tryAdmit(1, JobPriority::Prefetch, 1 * MiB, kPhoto); };
-        connect(&sched, &IoScheduler::admissionAvailable, this, tryAgain);
-        const auto leave = qScopeGuard([&] { disconnect(&sched, &IoScheduler::admissionAvailable, this, nullptr); });
-        for (int i = 0; i < 300; ++i) {
+        QSignalSpy available(&sched, &IoScheduler::admissionAvailable);
+        const auto refusals = [&] { return scope.ledger.snapshot().ledgers[int(res::Ledger::Transfer)].refusals; };
+        const auto ask = [&] { return sched.tryAdmit(1, JobPriority::Prefetch, 1 * MiB, kPhoto); };
+        for (int i = 0; i < 100; ++i) {
             auto held = scope.hold(75 * MiB);
-            QVERIFY(held);
-            std::thread other([&] { held.release(); });   // while the job asks
-            admitted = false; tryAgain();
+            const auto before = refusals();
+            bool admitted = true;
+            std::thread other([&] { admitted = ask(); });
+            const QDeadlineTimer deadline(10000);
+            while (refusals() == before && !deadline.hasExpired()) std::this_thread::yield();
+            held.release();
+            QCoreApplication::processEvents();
             other.join();
-            QTRY_VERIFY2_WITH_TIMEOUT(admitted, qPrintable(QString::number(i)), 10000);
+            QVERIFY(!admitted);
+            QTRY_COMPARE_WITH_TIMEOUT(available.count(), 1, 10000);
+            QVERIFY(ask());
             sched.release(1);
+            QTRY_COMPARE_WITH_TIMEOUT(available.count(), 2, 10000);   // its own signal: in the next round it would hide a loss
+            available.clear();
         }
     }
     void aLimitThatShrinksLetsRunningWorkFinish() {

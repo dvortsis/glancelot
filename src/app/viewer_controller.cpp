@@ -907,20 +907,26 @@ struct ViewerController::Private {
     bool aheadFits(const glancelot::detail::DecodeClient::Need& need,quint64 allowance) const {
         return need.total()+quint64(image.sizeInBytes())+quint64(cache.bytes())<=allowance;
     }
-    bool mayReadAhead(const QString& stamp) const {
+    bool mayReadAhead(const QString& file,const QString& stamp) {
         if(stamp.isEmpty()||stamp!=refusedAhead.stamp)return true;
-        const auto& need=refusedAhead.need;
-        return need&&aheadFits(*need,glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch,need->held));
+        const auto need=refusedAhead.need;
+        // The scheduler is asked as well, and the place given back: it also knows the ledger's limit and a container's.
+        if(!need||!aheadFits(*need,glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch,need->held))||
+           !glancelot::detail::admitIoJob(JobPriority::Prefetch,glancelot::detail::bookedBytes(need->bytes,need->held),file))return false;
+        refusedAhead={};
+        return true;
     }
     void startPrefetch(const QString& file, const QString& stamp, quint64 token) {
         if (loading || refinementPending || decoding() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
-        if (!IoScheduler::instance().isPrefetchPermitted(file) || !mayReadAhead(stamp)) return;
+        if (!IoScheduler::instance().isPrefetchPermitted(file) || !mayReadAhead(file,stamp)) return;
         const auto key = wholeKey(file);
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Prefetch};
         request.tier=key.tier;
         glancelot::detail::DecodeClient::Handlers handlers;
         // Every failure, timeout, crash or exit simply drops the prefetch.
-        handlers.failed=[this,stamp](glancelot::detail::DecodeFailure failure,const QString& detail) {
+        const auto asked=std::make_shared<glancelot::detail::DecodeClient::Need>();
+        handlers.failed=[this,stamp,asked](glancelot::detail::DecodeFailure failure,const QString& detail) {
+            if(failure==glancelot::detail::DecodeFailure::Admission)refusedAhead={stamp,*asked};
             // Refused before it announced a size. What goes wrong later can be a matter of memory.
             if(failure==glancelot::detail::DecodeFailure::WorkerError&&prefetchClient.need().bytes==0&&!passes(detail))refusedAhead={stamp,std::nullopt};
             cancelLookahead();
@@ -928,7 +934,8 @@ struct ViewerController::Private {
         handlers.timedOut=[this]{cancelLookahead();};
         handlers.processError=[this](QProcess::ProcessError){cancelLookahead();};
         handlers.exited=[this](int,QProcess::ExitStatus){cancelLookahead();};
-        handlers.fits=[this,stamp](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+        handlers.fits=[this,stamp,asked](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+            *asked=need;
             if(aheadFits(need,allowance))return true;
             refusedAhead={stamp,need};
             return false;
@@ -1782,15 +1789,16 @@ struct ViewerController::Private {
             else if (imageReady && navigationReady) { scheduleLookahead(); }
         };
         // Include decoder source/converted buffers, what the codec keeps, shared transfer and parent copy.
-        handlers.fits=[this](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+        handlers.fits=[this,refine](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
             probedBytes=glancelot::detail::bookedBytes(need.bytes,need.held);
-            allowance=glancelot::detail::DecodeLadder::instance().allowance(allowance);
+            const auto& ladder=glancelot::detail::DecodeLadder::instance();
+            const quint64 most=ladder.allowance(allowance,!refine);
+            allowance=ladder.allowance(allowance); // the cached photos go first, also where only a container is short
             const quint64 needed=need.total()+quint64(image.sizeInBytes());
-            if(heldClient.active()&&needed+heldClient.need().total()>allowance)return false; // failed() makes room
-            if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>allowance) return false; }
+            if(heldClient.active()&&needed+heldClient.need().total()>most)return false; // failed() makes room
+            if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>most) return false; }
             return true;
         };
-        if(!refine)handlers.fits=glancelot::detail::DecodeLadder::forFirstStep(std::move(handlers.fits));
         handlers.revision=[this,token,key,file](const QString& sourceToken) {
             glancelot::detail::DecodeCacheKey hit;glancelot::detail::DecodeFacts about;
             const QImage reused=cache.reuse(key,sourceToken,&hit,&about);

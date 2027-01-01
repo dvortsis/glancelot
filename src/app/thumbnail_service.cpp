@@ -3,6 +3,7 @@
 #include "glancelot/io_scheduler.hpp"
 #include "io_job_lease.hpp"
 #include "decode_client.hpp"
+#include "resource_limit_probe.hpp"
 #include "../worker/decode_protocol.hpp"
 
 using namespace glancelot;
@@ -154,7 +155,10 @@ struct ThumbnailService::Private {
     // Whether the PC has the memory for one that is decoded alone: for a photo that nobody has opened, as for one read ahead.
     static bool memoryFor(const Job& job) {
         using glancelot::detail::DecodeClient;
-        return DecodeClient::Need{qint64(job.edge) * job.edge * 4, job.held}.total() <= DecodeClient::memoryAllowance(JobPriority::Prefetch, job.held);
+        const quint64 need = DecodeClient::Need{qint64(job.edge) * job.edge * 4, job.held}.total();
+        const qint64 container = resource::containerBytes; // the system ends the app if it takes more than this in all
+        return need <= DecodeClient::memoryAllowance(JobPriority::Prefetch, job.held) &&
+            (container < 0 || qint64(need) <= container - resource::ResourceLedger::instance().snapshot().aggregate);
     }
     // A photo that somebody waits for found no room. A thumbnail that is decoded alone makes it, and starts again later.
     void giveWay() {

@@ -3,6 +3,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <utility>
 
 #ifdef Q_OS_WIN
@@ -20,8 +21,9 @@ constexpr quint64 kMostBytes = quint64(1) << 50;   // cgroup v1 writes a number 
 qint64 plausibleLimit(quint64 bytes) {
     return bytes >= quint64(kDefaultSafetyReserveBytes) && bytes <= kMostBytes ? qint64(bytes) : kUnknown;
 }
-qint64 headroom(quint64 available, quint64 total, double fraction) {
-    return available > 0 && available <= total && total <= kMostBytes ? qint64(double(available) * fraction) : kUnknown;
+// Nothing available is an answer too: that is when the limit matters most.
+qint64 headroom(std::optional<quint64> available, std::optional<quint64> total, double fraction) {
+    return available && total && *total > 0 && *available <= *total && *total <= kMostBytes ? qint64(double(*available) * fraction) : kUnknown;
 }
 qint64 smaller(qint64 a, qint64 b) { return a < 0 ? b : b < 0 ? a : std::min(a, b); }
 
@@ -29,15 +31,16 @@ QByteArray contentsOf(const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.read(1 << 16) : QByteArray{};
 }
-quint64 meminfoBytes(const QByteArray& meminfo, const char* name) {
+std::optional<quint64> meminfoBytes(const QByteArray& meminfo, const char* name) {
     for (const auto& line : meminfo.split('\n')) {
         if (!line.startsWith(name)) continue;
         auto value = line.mid(qsizetype(std::strlen(name))).trimmed();
         if (value.endsWith("kB")) value.chop(2);
-        const quint64 kib = value.trimmed().toULongLong();
-        return kib <= kMostBytes / 1024 ? kib * 1024 : 0;
+        bool number{};
+        const quint64 kib = value.trimmed().toULongLong(&number);
+        return number && kib <= kMostBytes / 1024 ? std::optional(kib * 1024) : std::nullopt;
     }
-    return 0;
+    return {};
 }
 // The smallest limit from the group at `path` up to the mount. A level that can't be read is passed over: inside a container
 // the path can be the host's, and then only the mount itself is there.
