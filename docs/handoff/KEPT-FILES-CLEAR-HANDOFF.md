@@ -7,7 +7,7 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | Branch | `claude/kept-files-clear`, PR 154, stacked on `claude/c1b` (PR 131) |
 | Exact base | `a975192021264ee4a99c8c4a6308ca20db447ac2`, the tip of PR 131 |
 | To see only this part | `git diff a9751920 HEAD` |
-| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in, and its confirmation at `db77cc32`. Then `lead/integrate-20` at `0fe98563` was merged in. New since then: `git diff 0fe98563 HEAD`, see "After the first run" |
+| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in, and its confirmation at `db77cc32`. Then `lead/integrate-20` at `0fe98563` was merged in. New since then: `git diff 0fe98563 HEAD`, see "After the first run". `KEPT-FILES-CLEAR-REVIEW-B20.md` on `claude/review-kept-b20`: APPROVED at `301be072` by reading. New since then: `git diff 301be072 HEAD`, see "After the third review" |
 | State | The first Linux run was the one of batch 20, at `0fe98563`: `kept_files_clear` passed, `kept_files_clear_ui` failed in two tests. Both are fixed on top. The faults and the pictures haven't run |
 
 ## What a person sees
@@ -38,7 +38,7 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | --- | --- |
 | 1: files whose record is in use were counted as no longer in the list | Nothing counts as gone while the service says "partly". `whatIsGoneIsCountedByItself`, row "not-known-now"; the row "later" of `whatIsInUseGetsASecondTurn` shows that the real service says "partly" then and has no rows for them |
 | 2: three locked files looked like a missing trash, and the same three kept the others from their turn | The last file of the folder is tried before the rest is left. The text says what is known and what helps: "The Recycle Bin didn't take the first files, so the others weren't tried. The drive may not have one. Try again, or move a file by itself." |
-| 3: "the others" without others | Only if at least one file wasn't tried. Otherwise "The Recycle Bin didn't take it. The drive may not have one. Try again, or move it by itself." `withoutATrashItEndsSoon`, the rows with three and four files |
+| 3: "the others" without others | Only if at least one file wasn't tried. Otherwise "The Recycle Bin didn't take it. Try again, or move it by itself.", and if nothing was moved also "The drive may not have one." `withoutATrashItEndsSoon`, the rows with three and four files |
 | 4: "a file in use" | The comment and this file say that it is about the record |
 | 5: two gaps in the tests | `theWaitForTheSecondTurnCanBeEnded` with a wait longer than the test allows; the row "a file changes meanwhile" of `whatIsInUseGetsASecondTurn` |
 | 6: one fault with two tests | K19 and K23 now, one test each |
@@ -56,6 +56,15 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 The cause of the missing question is read from the code. No run has shown it by itself yet; fault U19 does.
 
 Lessons: when a type changes, look for each place that builds it, also from a `{…}` argument. Before a test presses something in a window that reads its content again when it opens, wait until that is done.
+
+### After the third review
+
+| Point | Answer |
+| --- | --- |
+| 1: the rows come back with `seen` right after the window opened on something new, and the list was built again | `seen` counts only for a record whose place is away, where it takes an action off. `aPressOutlivesTheSameList` has two more rows, and `aSeenRecordChangesItsActions` is new |
+| 2: "The drive may not have one." beside files that were moved | Only when none was moved. `whatStayedSaysWhy` has both. The text for files that weren't tried keeps it, because that one comes only when none was moved |
+| 3: `itFitsASmallWindowWithLargeText` of `restart_report_ui` sent the same list, which isn't built again now | The second row has another state then |
+| 4: the time for very long lists | The rows are compared field by field, up to the first difference, without building texts. `aVeryLongListIsReadAgain` logs the time with 10,000 rows, for the same list and for one whose last row is another |
 
 **The other tests with the sweep.** `operation_journal_service_tests`: the others that expect something to go, or to stay because of a record, install a journal already, also in their child processes. `almostADay`, `aLeftoverIsADayOld`, `aNameThatEndsInADotIsLeftAlone`, two tests of `operation_journal_tests` and two places in `copy_move_tests` call `removeStaleTemporaries()` themselves, which is unchanged. `long_paths_journal_tests` only waits for the sweep and has no leftovers. No other test program runs it with leftovers.
 
@@ -87,6 +96,7 @@ Everything else in the window has no `folder` in its row, so the window never of
 - `aFullJournalKeepsThePartialsItNames` in `operation_journal_service_tests`: its promise, that a partial that a record names is never removed, is unchanged. Its end follows the rule that the sweep needs the journal.
 - Two tests of `copy_move_tests` ran the sweep without a journal. They install a stand-in now, `EmptyJournal`, which names nothing. Their expectations are the same.
 - Three more tests of `operation_journal_service_tests` install a journal since the review, see there.
+- `itFitsASmallWindowWithLargeText` of `restart_report_ui_tests` changes one row before the list is read again. Its expectations are the same.
 
 ## Decisions taken
 
@@ -127,11 +137,11 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 
 ## Grant check
 
-`git diff --name-only a9751920..HEAD`: `CMakeLists.txt` (the include line), `cmake/KeptFilesClearTests.cmake`, `src/app/copy_move_service.cpp` (a comment at the sweep's call), `src/app/mutation_journal.{cpp,hpp}`, `src/app/restart_report.{cpp,hpp}`, `tests/copy_move_tests.cpp`, `tests/kept_files_clear_tests.cpp`, `tests/kept_files_clear_ui_tests.cpp`, `tests/operation_journal_service_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/RestartReport.qml` and this file. All are granted.
+`git diff --name-only a9751920..HEAD`, without what came in with batch 20: `CMakeLists.txt` (the include line), `cmake/KeptFilesClearTests.cmake`, `src/app/copy_move_service.cpp` (a comment at the sweep's call), `src/app/mutation_journal.{cpp,hpp}`, `src/app/restart_report.{cpp,hpp}`, `tests/copy_move_tests.cpp`, `tests/kept_files_clear_tests.cpp`, `tests/kept_files_clear_ui_tests.cpp`, `tests/operation_journal_service_tests.cpp`, `tests/restart_report_ui_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/RestartReport.qml` and this file. All are granted.
 
 ## Fail-before evidence
 
-**Not run yet.** One patch is ready with 48 faults, each behind its own name: 27 in the service and the sweep (K01 to K27), 21 in the window (U01 to U21). Each `mut_` entry has to fail, and the three `ok_` entries, the same tests without a fault, have to pass.
+**Not run yet.** One patch is ready with 51 faults, each behind its own name: 27 in the service and the sweep (K01 to K27), 24 in the window (U01 to U24). Each `mut_` entry has to fail, and the three `ok_` entries, the same tests without a fault, have to pass.
 
 | Fault | Test that should fail |
 | --- | --- |
@@ -158,7 +168,9 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 | U08: the notice | `itGoesOnWithoutTheWindow` |
 | U16, U18: what is gone, and not while the list is incomplete; U17: the announcement after Cancel | `whatIsGoneIsCountedByItself`, `progressAndCancel` |
 | U15, U20: a button wider than a small window, the long line above the bar | `itFitsASmallWindowWithLargeText` |
-| U19: the same list is built again | `aPressOutlivesTheSameList` |
+| U19, U22: the same list is built again, or one that only counts as seen now | `aPressOutlivesTheSameList` |
+| U23: the hint beside files that were moved | `whatStayedSaysWhy` |
+| U24: `seen` is never compared | `aSeenRecordChangesItsActions` |
 | U21: a Tab stop that stays | `theButtonIsReachedWithTheKeyboard` |
 
 ## Test output
