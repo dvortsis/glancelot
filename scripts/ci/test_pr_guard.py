@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for pr_guard.py, lead-merge.ps1 -Check and .dockerignore. Run from the repository root: python3 scripts/ci/test_pr_guard.py"""
+"""Unit tests for pr_guard.py, packet_commits.py, lead-merge.ps1 -Check and .dockerignore. Run from the repository root: python3 scripts/ci/test_pr_guard.py"""
 import contextlib
 import io
 import json
@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import commit_lint  # noqa: E402
+import packet_commits  # noqa: E402
 import pr_guard  # noqa: E402
 
 QUEUE = """schema: 1
@@ -121,6 +122,98 @@ try { & $env:MERGE_SCRIPT -Pr 1 -Check } catch { Write-Host "REFUSED: $_" }
     def test_a_newer_text_on_main_needs_a_new_gate(self):
         out = self.check(["modified\tsrc/a.cpp\t"], ["M\tTHIRD_PARTY_NOTICES.md", "M\tdocs/a.md"], self.GATE)
         self.assertIn("main has code this head lacks (1 files)", out)
+
+
+class PacketCommits(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(directory.name)
+        for args in (("init", "-q"), ("config", "user.email", "test@example.invalid"), ("config", "user.name", "test"),
+                     ("config", "commit.gpgsign", "false"), ("config", "core.hooksPath", "none")):
+            self.git(*args)
+        Path("docs").mkdir()
+        Path(pr_guard.QUEUE).write_text(QUEUE, encoding="utf-8")
+        self.git("add", "-A")
+        self.commit("feat: old work", "Task: OLD-1")
+        self.push("main")
+
+    def git(self, *args):
+        subprocess.run(["git", *args], check=True, capture_output=True)
+
+    def commit(self, subject, body=""):
+        self.git("commit", "-q", "--allow-empty", "-m", f"{subject}\n\n{body}\n\nCo-Authored-By: A <a@example.invalid>")
+
+    def push(self, branch):
+        self.git("update-ref", f"refs/remotes/origin/{branch}", "HEAD")
+
+    def check(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = packet_commits.main(list(args))
+        return code, out.getvalue()
+
+    def test_its_own_task_passes(self):
+        # The form that Git's own trailer parser overlooks: the line is not in the last paragraph.
+        self.commit("feat: one", "Task: C2\n[skip ci]")
+        self.push("claude/c2a")
+        code, out = self.check("claude/c2a")
+        self.assertEqual((0, True), (code, "only its own task, C2" in out), out)
+        self.assertNotIn("OLD-1", out)
+
+    def test_a_stacked_packet_fails_and_names_the_others(self):
+        self.commit("feat: below", "Task: C1B")
+        self.push("claude/c1b")
+        self.commit("feat: on top", "Task: C2")
+        self.push("claude/c2a")
+        code, out = self.check("origin/claude/c2a")
+        self.assertEqual(1, code)
+        self.assertIn("also brings C1B, commits: 1", out)
+        self.assertIn("feat: below", out)
+        self.assertNotIn("also brings C2", out)
+        self.push("main")
+        self.commit("fix: after the one below has landed", "Task: C2")
+        self.push("claude/c2a")
+        self.assertEqual(0, self.check("claude/c2a")[0])
+
+    def test_a_shorter_id_is_not_its_own(self):
+        self.commit("feat: below", "Task: A1")
+        self.commit("feat: on top", "Task: A1-FOLLOWUP")
+        self.push("claude/a1-followup")
+        code, out = self.check("claude/a1-followup")
+        self.assertEqual((1, True), (code, "also brings A1, commits: 1" in out), out)
+
+    def test_the_queue_or_the_option_names_the_own_task(self):
+        self.commit("feat: one", "Task: A1")
+        for branch in ("claude/perf-enum", "claude/other"):
+            self.push(branch)
+        self.assertEqual(0, self.check("claude/perf-enum")[0], "the queue row names this branch")
+        self.assertEqual(1, self.check("claude/other")[0])
+        self.assertEqual(0, self.check("claude/other", "--task", "A1")[0])
+
+    def test_a_commit_without_a_task_fails(self):
+        self.commit("feat: one", "Task: C2")
+        self.commit("feat: two")
+        self.push("claude/c2a")
+        code, out = self.check("claude/c2a")
+        self.assertEqual((1, True), (code, "(no Task: line), commits: 1" in out), out)
+
+    def test_a_branch_that_is_not_there_is_an_error(self):
+        self.assertEqual(2, self.check("claude/none")[0])
+
+    def test_pull_requests_are_optional(self):
+        self.commit("feat: below", "Task: C1B")
+        self.commit("feat: on top", "Task: C2")
+        self.push("claude/c2a")
+        pulls = [{"number": 9, "headRefName": "claude/c1b"}, {"number": 8, "headRefName": "claude/c2a"}]
+        with mock.patch.object(packet_commits, "open_pulls", return_value=pulls) as asked:
+            self.assertNotIn("PR 9", self.check("claude/c2a")[1])
+            asked.assert_not_called()
+            self.assertIn("also brings C1B, commits: 1, PR 9\n", self.check("claude/c2a", "--prs")[1])
+        with mock.patch.object(packet_commits, "open_pulls", return_value=None):
+            code, out = self.check("claude/c2a", "--prs")
+            self.assertEqual((1, True), (code, "also brings C1B" in out), out)
 
 
 class DockerInput(unittest.TestCase):
