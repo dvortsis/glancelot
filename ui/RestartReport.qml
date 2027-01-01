@@ -46,6 +46,8 @@ Item {
     property var entries: []            // what the list shows: {kind: "note" | "heading" | "text" | "row", key, ...}
     property real pending: 0            // the action that hasn't answered yet; 0 for none
     property var pendingRow: null
+    property real showing: 0            // the newest request for the file manager, while its answer would be news
+    property string showingName: ""
     property string statusText: ""
     property bool statusBad: false
     readonly property bool busy: !!service && service.busy
@@ -321,7 +323,11 @@ Item {
         case "putBack": begin(row, service.putBack(row.operation, row.index, row.path, row.state)); break
         case "trash": begin(row, service.moveToTrash(row.operation, row.index, row.path, row.state)); break
         case "hide": begin(row, service.dontShowAgain(row.mark)); break
-        case "show": if (!viewer.revealInFileManager(row.path)) say(fill(qsTr("“%1” couldn't be shown. It may be gone, or its folder can't be opened."), [leaf(row.path)]), true); break
+        case "show":
+            statusText = ""
+            showingName = leaf(row.path)
+            showing = service.showInFolder(row.path) // not the viewer's: it says what went wrong behind this window
+            break
         case "save":
             saving = row
             saveDialog.selectedFile = service.suggestedCopy(row.original, qsTr("%1 (kept copy)"), qsTr("Kept copy"))
@@ -340,11 +346,17 @@ Item {
         return now ? Object.assign({}, now) : null
     }
     function begin(row, id) {
+        showing = 0 // what comes now is newer
         if (id === 0) { say(qsTr("That can't be done right now."), true); return }
         if (list.activeFocus) focusCurrent() // before the buttons can't be used
         statusText = ""
         pendingRow = row
         pending = id
+    }
+    // It can come long after: the row may be gone by then, so the sentence names the file.
+    function shown(opened) {
+        showing = 0
+        if (!opened) say(fill(qsTr("“%1” couldn't be shown. It may be gone, or its folder can't be opened."), [showingName]), true)
     }
     function say(text, bad) { statusText = text; statusBad = bad; statusCaption.Accessible.announce(text) }
     function ended(result) {
@@ -433,6 +445,7 @@ Item {
         target: flow.service
         function onKeptChanged() { if (dialog.visible) flow.rebuild() }
         function onFinished(id, result) { if (id === flow.pending) flow.ended(result) }
+        function onShown(id, opened) { if (id === flow.showing) flow.shown(opened) }
     }
     Timer { interval: 400; running: dialog.visible && flow.busy && !flow.slow; onTriggered: flow.slow = true } // most answers come sooner
 
@@ -457,6 +470,7 @@ Item {
         onOpened: flow.acknowledge()
         onClosed: {
             list.begun = false
+            flow.showing = 0
             flow.found = null
             flow.telling = false
             flow.full = false

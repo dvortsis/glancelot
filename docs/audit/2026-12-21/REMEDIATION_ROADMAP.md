@@ -64,7 +64,7 @@ Done since December 17: the checkout and Qt are back; branch protection requires
 2. **LEAD-TOOLING (F-122).** One CI-tooling PR: `guard` accepts the state `planned`, and the merge script refuses a "not applicable" `local-gate` on a code PR. It needs no gate and is in PR 37, together with the queue rows.
 3. **Lock-folder transition (F-109).** After PR 31 merges, every branch with a local worktree merges `main` before its next local build, and the main checkout's git directory holds no `glancelot-*` lock file before each gate. Check 4 of WAVE0-EXIT.
 4. **GATE-HERMETIC (F-108, F-110).** A new temporary folder per gate run and a per-test settings folder; and the three partial fixes of PR 31: a self-test for `budget_assert.hpp`, required opt-in tests that skipped are reported and fail the gate, and a retry keeps the first attempt's result file. Before the first gate that is used as evidence after batch 1.
-5. **The runner.** Start `MONDOSHAWAN-glancelot-gate` and record one green `lead-windows-gate` run on `main`. This is still the first time the CI gate passes.
+5. **The runner.** Start the PC's gate runner and record one green `lead-windows-gate` run on `main`. This is still the first time the CI gate passes.
 6. **After PR 31:** turn on `sha_pinning_required` (check 3).
 7. **Bookkeeping PR (F-104, F-022).** The new queue rows and row corrections, in PR 37 with LEAD-TOOLING.
 
@@ -156,11 +156,11 @@ The order is for the edit to the file. A packet starts on its own files and take
 | `ui/UiButton.qml` | SAFETY-02 → E6 (PR 25) → CONTRAST-AFTER-E6 (the focus ring) |
 | `ui/Theme.qml` | E6 (PR 25) → CONTRAST-AFTER-E6 (only if a token is needed) |
 | `ui/Filmstrip.qml, ui/MetadataHud.qml, ui/ShortcutCheatSheet.qml, ui/CommandMenuItem.qml` | Each after SAFETY-02. Filmstrip: E6 (PR 25) → E6-PART2. MetadataHud: INFO-PANE-FIX's wrap mode is one property and takes any slot beside D2, F3 (PR 24) and META-01-FULL. ShortcutCheatSheet: CHEATSHEET-LABELS. CommandMenuItem: B1-FOLLOWUP |
-| `CMakeLists.txt` | LEAD-ANCHORS's optional includes gain: TabFileNameTests, DialogFrameTests, GridHeaderTests, CommandListTests, FolderPanelTests, SettingsSearchTests, ContrastUiTests; and for after 1.0: ContextMenuTests, ViewStatusTests, SettingsPagesTests |
+| `CMakeLists.txt` | LEAD-ANCHORS's optional includes gain: TabFileNameTests, DialogFrameTests, GridHeaderTests, CommandListTests, FolderPanelTests, ContrastUiTests; and for after 1.0: SettingsSearchTests, ContextMenuTests, ViewStatusTests, SettingsPagesTests |
 
 **Option A** and **Option C** of December 17 are unchanged and stay for the record only.
 
-**Exit.** These rows are `done`, each with a gate summary and its handoff: `A2`, `RATING-BADGE`, `A7A`, `B2-SLIM-A`, `B2-SLIM-B`, `C1A`, `C1B`, `C2`, `C3`, `D4`, `VIEW-05-07`, `D3`, `B8A`, `E4`, `E6-PART2`, `E5-REQ`, `META-01-FULL`, `CLIPBOARD-FIX`, `B3-FOLLOWUPS`, `OPEN-FILTER-STRINGS`, `FMT-ICO`, `FILE-SAFETY-02`, `GRID-HEADER-STATES`, `COMMAND-LIST-ENTER`, `FOLDER-PANEL-OVERLAY`, `CONTRAST-AFTER-E6`, `CHEATSHEET-LABELS`; `A1-DRIFT-FIX` if the stop rule was used; `TAB-LIST-EXTRACT` if PR 27's review made it 1.0. A row blocked on a user decision leaves the exit only by a decision file that moves it to 1.x.
+**Exit.** These rows are `done`, each with a gate summary and its handoff: `A2`, `RATING-BADGE`, `A7A`, `B2-SLIM-A`, `B2-SLIM-B`, `C1A`, `C1B`, `C2A`, `C2B` (the two halves of `C2`), `C3`, `D4`, `VIEW-05-07`, `D3`, `B8A`, `E4`, `E6-PART2`, `E5-REQ`, `META-01-FULL`, `CLIPBOARD-FIX`, `B3-FOLLOWUPS`, `OPEN-FILTER-STRINGS`, `FMT-ICO`, `FILE-SAFETY-02`, `GRID-HEADER-STATES`, `COMMAND-LIST-ENTER`, `FOLDER-PANEL-OVERLAY`, `CONTRAST-AFTER-E6`, `CHEATSHEET-LABELS`; `A1-DRIFT-FIX` if the stop rule was used; `TAB-LIST-EXTRACT` if PR 27's review made it 1.0. A row blocked on a user decision leaves the exit only by a decision file that moves it to 1.x.
 
 ## Wave 5: release hardening and qualification (about 11 points; F5A and MILESTONES start now)
 
@@ -232,12 +232,13 @@ Browse chain
   A1 [PR 7] -> A2, A7A, A1-DRIFT-FIX
   A2 -> RATING-BADGE
 Join
-  C1B, A2, FAILED-OPEN-CLEAR -> C2
+  C1B, A2, FAILED-OPEN-CLEAR -> C2A
+  C2A -> C2B
 Release
   E6 [PR 25] -> E6-PART2
   REL-01 [PR 28], B8A -> F6
   B9 [PR 27] -> TAB-LIST-EXTRACT
-  C2, C3, D4, E4, E6-PART2, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, INFO-PANE-FIX, F5B, F6 -> F7
+  C2A, C2B, C3, D4, E4, E6-PART2, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, INFO-PANE-FIX, F5B, F6 -> F7
 ```
 
 These are exactly the `depends` entries of the new rows and row corrections that point at a row not yet `done` (checked by script). Not listed: dependencies on rows already done (EN-05, EN-07, PHASE2-CONTRACTS). No unmet dependency: LEAD-TOOLING, FOLDER-TREE-LOCAL, B2-SLIM-A, VIEW-05-07, F5A, MILESTONES, DEP-01-DECISION, COLOUR-SPACE-DECISION, OPEN-FILTER-STRINGS, FMT-ICO, FMT-FIXTURES, DIAG, LOCALE, E5-REQ. B2-UNDO is 1.1; TAB-LIST-EXTRACT is 1.1 unless PR 27's review says otherwise. After F7 come the release gate and 1.0.

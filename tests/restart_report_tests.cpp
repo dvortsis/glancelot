@@ -2,6 +2,7 @@
 // handle went away before the operation was finished, which is what a crash leaves too.
 #include <QtTest>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -14,6 +15,7 @@
 #include "restart_report.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/file_operation_service.hpp"
+#include "glancelot/platform_integration.hpp"
 
 using namespace glancelot;
 using namespace glancelot::journal;
@@ -255,6 +257,38 @@ private slots:
             QCOMPARE(service.state(), "unchecked");
         }
         QVERIFY(!mutation_journal::installed());                            // it takes its own journal back
+    }
+    // A stand-in takes the place of the system, so no file manager opens.
+    void aFileIsShownAndTheAnswerComesLater() {
+        const auto gate = std::make_shared<QSemaphore>(0);
+        const auto begun = std::make_shared<QSemaphore>(0);
+        PlatformIntegration::setRevealer([gate, begun](const QString& path) {
+            if (path.endsWith("late.jpg")) begun->release();
+            return gate->tryAcquire(1, 60000) && !path.endsWith("bad.jpg");
+        });
+        const auto back = qScopeGuard([&] { gate->release(100); PlatformIntegration::setRevealer({}); });
+        RestartReport service;
+        QSignalSpy shown(&service, &RestartReport::shown);
+        const auto answers = [&](const QString& path, bool opened) {
+            const int before = int(shown.size());
+            const quint64 id = service.showInFolder(path);
+            if (id == 0 || int(shown.size()) != before || service.busy()) return false; // it doesn't wait, and never answers before it returns
+            gate->release(path.isEmpty() ? 0 : 1);
+            return QTest::qWaitFor([&] { return int(shown.size()) == before + 1; }, 10000) && shown.last().at(0).toULongLong() == id && shown.last().at(1).toBool() == opened;
+        };
+        QVERIFY(answers("/photos/good.jpg", true));
+        QVERIFY(answers("/photos/bad.jpg", false));
+        QVERIFY(answers("", false));                                        // refused at once, and the answer still comes later
+        // The service goes away while the system is at work. An answer that still used it would end the program here: the next one comes after it.
+        auto gone = std::make_unique<RestartReport>();
+        int heard = 0;
+        connect(gone.get(), &RestartReport::shown, this, [&heard] { ++heard; });
+        QVERIFY(gone->showInFolder("/photos/late.jpg") > 0);
+        QVERIFY(begun->tryAcquire(1, 10000));
+        gone.reset();
+        gate->release();
+        QVERIFY(answers("/photos/good.jpg", true));
+        QCOMPARE(heard, 0);
     }
     void nothingIsAskedOnTheCallingThread() {
         Rig rig;

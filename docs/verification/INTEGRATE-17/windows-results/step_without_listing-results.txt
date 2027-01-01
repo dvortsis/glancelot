@@ -1,0 +1,100 @@
+********* Start testing of StepWithoutListingTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : StepWithoutListingTests::initTestCase()
+PASS   : StepWithoutListingTests::aStepListsNothing(name)
+PASS   : StepWithoutListingTests::aStepListsNothing(name-reversed)
+PASS   : StepWithoutListingTests::aStepListsNothing(modified)
+PASS   : StepWithoutListingTests::aStepListsNothing(modified-reversed)
+PASS   : StepWithoutListingTests::aStepListsNothing(size)
+PASS   : StepWithoutListingTests::aStepListsNothing(size-reversed)
+PASS   : StepWithoutListingTests::aStepListsNothing(shuffle)
+PASS   : StepWithoutListingTests::aStepListsNothing(shuffle-reversed)
+PASS   : StepWithoutListingTests::aStepListsNothing(captured)
+PASS   : StepWithoutListingTests::aStepListsNothing(captured-reversed)
+PASS   : StepWithoutListingTests::aStepListsNothing(dimensions)
+PASS   : StepWithoutListingTests::aStepListsNothing(dimensions-reversed)
+PASS   : StepWithoutListingTests::aStepListsNothing(filtered)
+PASS   : StepWithoutListingTests::aFilterLimitsTheSteps()
+PASS   : StepWithoutListingTests::aStepReadsNoFolderForTheWatcher()
+PASS   : StepWithoutListingTests::whatIsGoneIsPassedOver()
+PASS   : StepWithoutListingTests::manyGoneArePassedOver()
+PASS   : StepWithoutListingTests::aNeighbourThatWasWrittenToFindsItsNewPlace()
+PASS   : StepWithoutListingTests::aNeighbourThatBecameAFolderIsNoPhoto()
+PASS   : StepWithoutListingTests::whatTheWatcherReportsJoinsTheOrder()
+PASS   : StepWithoutListingTests::aFileThatIsOpenedAsItComesIsReported()
+PASS   : StepWithoutListingTests::aChangeBetweenTwoStepsIsNotLost()
+PASS   : StepWithoutListingTests::aWatcherThatSeesNothingIsNoReasonToStayBehind(silent)
+PASS   : StepWithoutListingTests::aWatcherThatSeesNothingIsNoReasonToStayBehind(more files than it compares)
+PASS   : StepWithoutListingTests::theEndIsOnlyTheEndIfNothingCame()
+PASS   : StepWithoutListingTests::theNextFolderFollows()
+PASS   : StepWithoutListingTests::stepsGoOnWhileTheFolderIsListed()
+PASS   : StepWithoutListingTests::aListingOfAnotherOrderIsDropped()
+PASS   : StepWithoutListingTests::anOrderChosenDuringAStepArrives()
+PASS   : StepWithoutListingTests::noKeyIsLostAndNoneCountsTwice()
+PASS   : StepWithoutListingTests::whatThisAppDeletesIsOutAtOnce()
+PASS   : StepWithoutListingTests::aFileOfTheFolderOpensWithoutListing()
+PASS   : StepWithoutListingTests::aListingIsTakenAlsoIfAPhotoIsOpenedMeanwhile()
+PASS   : StepWithoutListingTests::aListingThatFailedIsTriedAgain()
+PASS   : StepWithoutListingTests::thePhotoOnScreenFindsItsNewPlace(working)
+PASS   : StepWithoutListingTests::thePhotoOnScreenFindsItsNewPlace(more files than it compares)
+PASS   : StepWithoutListingTests::anotherOrderDoesNotWaitForASlowListing()
+PASS   : StepWithoutListingTests::eachTabHasItsFolder()
+SKIP   : StepWithoutListingTests::aListingThatBreaksOffIsDoneAgain() breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(488) : failure location
+PASS   : StepWithoutListingTests::aNameThatChangesOnlyItsCaseKeepsItsPlace()
+PASS   : StepWithoutListingTests::aChangeWithinOneTimeStepIsNotLost()
+PASS   : StepWithoutListingTests::withoutEventsTheRegularLookIsEnough()
+PASS   : StepWithoutListingTests::twoWindowsOnOneFolder()
+PASS   : StepWithoutListingTests::theLastPhotoIsDeletedInALoop()
+SKIP   : StepWithoutListingTests::aFolderThatCantBeReadIsNotListedAtEveryStep(stop) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(566) : failure location
+SKIP   : StepWithoutListingTests::aFolderThatCantBeReadIsNotListedAtEveryStep(loop) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(566) : failure location
+SKIP   : StepWithoutListingTests::aFolderThatCanBeReadAgainIsNotLeftTooEarly() breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(594) : failure location
+SKIP   : StepWithoutListingTests::aPhotoThatABrokenListingMissedOpensInItsFolder() breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(616) : failure location
+SKIP   : StepWithoutListingTests::aPhotoThatABrokenListingMissedKeepsItsPlace() breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(634) : failure location
+SKIP   : StepWithoutListingTests::aBrokenFolderDoesNotWaitForTheLongPause() breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(650) : failure location
+SKIP   : StepWithoutListingTests::aBrokenFolderDoesNotWaitAfterAnOlderListing() breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(670) : failure location
+PASS   : StepWithoutListingTests::aChangeDuringAListingNeedsNoFurtherStep()
+PASS   : StepWithoutListingTests::aFolderThatIsBeingFilledIsListedWithPauses()
+PASS   : StepWithoutListingTests::aFolderThatHasJustChangedIsListedOnceMore()
+PASS   : StepWithoutListingTests::closingWaitsOnceForADriveThatHangs()
+PASS   : StepWithoutListingTests::everyOrderIsTheOneAFreshListingGives()
+PASS   : StepWithoutListingTests::theGridHasTheSameOrder()
+PASS   : StepWithoutListingTests::olderResultsReplaceNothing()
+PASS   : StepWithoutListingTests::manyGoneAreOneListing()
+PASS   : StepWithoutListingTests::theDeletedPhotoIsOutAndKeepsItsPlace()
+SKIP   : StepWithoutListingTests::aBrokenListingLeavesThePhotoAtItsPlace(date taken) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(849) : failure location
+SKIP   : StepWithoutListingTests::aBrokenListingLeavesThePhotoAtItsPlace(date taken, reversed) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(849) : failure location
+SKIP   : StepWithoutListingTests::aBrokenListingLeavesThePhotoAtItsPlace(dimensions) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(849) : failure location
+SKIP   : StepWithoutListingTests::aBrokenListingLeavesThePhotoAtItsPlace(dimensions, reversed) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(849) : failure location
+SKIP   : StepWithoutListingTests::aBrokenListingLeavesThePhotoAtItsPlace(size) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(849) : failure location
+SKIP   : StepWithoutListingTests::aBrokenListingLeavesThePhotoAtItsPlace(size, reversed) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(849) : failure location
+SKIP   : StepWithoutListingTests::aBrokenListingLeavesThePhotoAtItsPlace(name) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(849) : failure location
+SKIP   : StepWithoutListingTests::aBrokenListingLeavesThePhotoAtItsPlace(name, reversed) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(849) : failure location
+SKIP   : StepWithoutListingTests::aPhotoThatCanNoLongerBeLookedAtOpensInItsFolder() breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(903) : failure location
+PASS   : StepWithoutListingTests::thePauseBeforeTheNextListing()
+PASS   : StepWithoutListingTests::aSharedListIsNotCopiedForReading()
+PASS   : StepWithoutListingTests::aLargeListIsFreedElsewhere()
+PASS   : StepWithoutListingTests::copiesShareOneList()
+PASS   : StepWithoutListingTests::theNavigatorHandsOutOneList()
+PASS   : StepWithoutListingTests::aPartialOrderIsCompletedForWhoeverComesLater()
+SKIP   : StepWithoutListingTests::measure() only when asked for
+<runner>\glancelot\glancelot\tests\step_without_listing_tests.cpp(1005) : failure location
+PASS   : StepWithoutListingTests::cleanupTestCase()
+Totals: 60 passed, 0 failed, 18 skipped, 0 blacklisted, 63999ms
+********* Finished testing of StepWithoutListingTests *********
