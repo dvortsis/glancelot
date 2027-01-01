@@ -1,11 +1,12 @@
 # FILE-SAFETY-02 review, part b, second round: PR 170
 
-**Current verdict: CHANGES REQUIRED** for the code at `2bddcf64eedd686014bee76a1eec4bdc115ecb52`, because of one new Windows test that can't pass. See "Last round" at the end.
+**Current verdict: APPROVED** for the code at `e4fff8af331c09b529fa3a197f11d61040d83934`, by reading. It counts only once the build and the test runs on that code are green, the Windows runs included. See "Confirmation" at the end.
 
 | Round | Code | Verdict, by reading |
 | --- | --- | --- |
 | Second | `2b0572e8ebdcc320255300dc2f3f95c677c77917` | APPROVED, on condition of green build and test runs |
 | Last | `2bddcf64eedd686014bee76a1eec4bdc115ecb52` | CHANGES REQUIRED: one test, nothing in the program |
+| Confirmation | `e4fff8af331c09b529fa3a197f11d61040d83934` | APPROVED, on condition of green build and test runs |
 
 Everything up to "Last round" is about the second round.
 
@@ -148,3 +149,20 @@ None.
 
 - The build, every test and the fault runs, on Linux and on Windows.
 - The result dialog on a screen.
+
+# Confirmation
+
+**Verdict: APPROVED** for `e4fff8af331c09b529fa3a197f11d61040d83934`, by reading, on condition of green build and test runs on that code.
+
+- **Reviewed:** `git diff 2bddcf64eedd686014bee76a1eec4bdc115ecb52 e4fff8af331c09b529fa3a197f11d61040d83934`, one code commit, and the handoff at `6f425736`. By the same reviewer. Nothing was built or run, and the logs for this code were still empty.
+
+| Point | Result |
+| --- | --- |
+| B-1 | Resolved. The length of the temporary name is checked directly. In the third row the copy is closed before it gets its name, and the test proves that this way was taken, and that the other two rows don't take it. Fault T13w refuses the long name only there, so it makes that row fail for the right reason |
+| L-1 | Resolved. The sentence gives the cause and what to do, and only a move can reach it. Giving it to `Incomplete: Missing` too is right: that folder may have gone partway, so both places need a look. Five rows check the text and that the line below the list is left out |
+| L-2 | Resolved for a folder that is gone: it is said to no longer exist, and the line below the list is left out. A lost drive is still "Unreadable". The changed row can fail, and fault H13x is for it. A folder that was replaced before anything was moved keeps the old words, which the handoff lists under "Limits" |
+| L-3 | Not done, and listed under "Limits". The lead accepts it |
+| `translations/glancelot_en_XA.ts` | The new entry is formed like the others: right context and place, same letters, brackets and escapes, no extra attributes, and the source is the text in the QML to the letter |
+| Compile errors, waits | None by eye. No fixed waits |
+
+**Not verified:** the build, all tests and the fault runs on Linux and Windows, and the result dialog on a screen.
