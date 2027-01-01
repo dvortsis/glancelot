@@ -22,7 +22,9 @@ inline constexpr System kThisSystem = System::Linux;
 #endif
 inline constexpr Qt::KeyboardModifiers kShortcutModifiers = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
 inline constexpr Qt::KeyboardModifiers kCtrlAlt = Qt::ControlModifier | Qt::AltModifier;
-inline constexpr quint32 kWindowsAltRight = 0x20; // QKeyEvent::nativeModifiers() of Qt's Windows plugin
+// QKeyEvent::nativeModifiers() of Qt's Windows plugin: AltRight of WindowsNativeModifiers in its qwindowskeymapper.h, which isn't installed.
+// No offscreen test sees the plugin's own value, so look there again with a new Qt.
+inline constexpr quint32 kWindowsAltRight = 0x40;
 
 // The physical key of the last press in any window, or 0 where the system doesn't say. KeyInput writes it before a shortcut can run, and a
 // command that lasts while its key is down keeps it: the release can have another key code (Shift up first, or a Russian letter that ran "Z").

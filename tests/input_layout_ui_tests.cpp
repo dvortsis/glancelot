@@ -60,8 +60,9 @@ Stroke windowsStroke(const LayoutKey& key, Qt::KeyboardModifiers modifiers, bool
     int at = 0;
     for (int i = 0; i < 8; ++i) if (needs[i] == (modifiers & ~kMeta)) at = i;
     Stroke stroke{table[at], modifiers, 0, {}, {combine(table[0], modifiers)}};
-    if (altGr) stroke.native = 0x20 | 0x04; // right Alt, and the left Ctrl that Windows adds
-    else if ((modifiers & kAlt) == kAlt) stroke.native = 0x10;
+    // The values of WindowsNativeModifiers in Qt's qwindowskeymapper.h, not the app's own constant.
+    if (altGr) stroke.native = 0x40 | 0x02; // AltRight, and the ControlLeft that Windows adds
+    else if ((modifiers & kAlt) == kAlt) stroke.native = 0x04; // AltLeft
     const bool both = (modifiers & (kCtrl | kAlt)) == (kCtrl | kAlt);
     if (both && key.altGr) stroke.text = QString(QChar(key.altGr));
     else if ((modifiers & kCtrl) == kNone) stroke.text = QString(QChar((modifiers & kShift) == kShift ? key.shifted : key.base));
@@ -650,7 +651,7 @@ private slots:
         const QList<Row> rows{
             {L"00000409", 0x0409, {kUs1, kUsPlus, kUsS, kUsR}}, {L"0000040c", 0x040c, {kFrench1, kFrench2, kFrench0, kFrenchA}},
             {L"00000407", 0x0407, {kGermanQ, kGerman7, kGermanO}}, {L"00000415", 0x0415, {kPolishC}},
-            {L"00000419", 0x0419, {kRussianR, kRussianB}}, {L"00000408", 0x0408, {kGreekR, kGreekQ}},
+            {L"00000419", 0x0419, {kRussianR, kRussianB, kRussianZ}}, {L"00000408", 0x0408, {kGreekR, kGreekQ}},
         };
         HKL before[64]{};
         const int loaded = GetKeyboardLayoutList(64, before);

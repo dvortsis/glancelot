@@ -28,6 +28,10 @@ A capital letter stands for the key, as before: the French Ã© key is shown as `Ã
 
 An older `Shift+!` is read as `!`. The file isn't rewritten for that, and its text stays as it is when other settings are saved. If another command has `!` already, the old text stays, because the user must not lose a shortcut that works. `Shift+1` is left alone too: written by hand, it works on a US keyboard. Someone who recorded it on a French keyboard has to record it again.
 
+## Commands that last while a key is down
+
+"Actual size while held" ends when the same physical key goes up. The release can report another character than the shortcut, as on a Russian keyboard or when Shift goes up first. Where the system gives no scan code, the key code decides, as before. It is the only command of this kind.
+
 ## Text that is still being composed
 
 While an input method composes text in a field, no shortcut runs. Enter keeps the composed text and Escape drops it, and neither reaches the field or its dialog. Most input methods take these keys themselves; the app does it for those that pass them on. A few (Korean on Windows) end the composition and then send Enter again on purpose. That Enter counts as a normal one.
