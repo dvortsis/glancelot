@@ -218,7 +218,7 @@ inline QImage emptyPicture(const QImageReader& reader, QImage::Format format) {
     const QSize size = reader.size();
     const qint64 limit = qint64(QImageReader::allocationLimit()) << 20;
     const int bytes = (std::max)(4, QImage::toPixelFormat(format).bitsPerPixel() / 8);
-    if (!size.isValid() || (limit > 0 && qint64(size.width()) * size.height() * bytes > limit)) return {};
+    if (!size.isValid() || (limit > 0 && qint64(size.width()) * size.height() > limit / bytes)) return {};
     QImage picture(size, format);
     picture.fill(0);
     return picture;
