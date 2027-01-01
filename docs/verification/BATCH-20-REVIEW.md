@@ -66,3 +66,8 @@ There was no conflict and no edit by hand. What was followed through the joined 
 - Everything that only Windows does: sizes and times in a folder listing against the index, closing a record before it is read again, and the worker's binary input and output.
 - The fault runs and the measurements of 148, which its handoff lists as still to come.
 - The looks of 143, 150 and 154 on a real screen.
+
+## The new head, `212ee3420b76587f1cc6d35a5c48bcae42b1a09f`: APPROVED
+
+- Since `8d127dc3` there is the merge of `main` with batch 19 (`36bc17fa`), which changes no file, and one line in `tests/kept_files_clear_tests.cpp`. It settles note 4: the test now asks `busy()` right after `moveAllToTrash()` instead of the clock.
+- The check is right and doesn't depend on the machine's speed: `running` goes up inside the call and goes down only in the watcher's `finished` slot, which needs this thread's event loop. It isn't a full proof that the call doesn't wait, because after a wait without an event loop `busy()` would still be true. The test that closes in the middle of a move covers that: its second file is held until after the call, and it expects that the third is never tried.
