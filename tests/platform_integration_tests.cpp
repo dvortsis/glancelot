@@ -12,6 +12,7 @@
 #include <QJsonArray>
 #include <QSaveFile>
 #include <QUrl>
+#include <filesystem>
 #include <optional>
 
 namespace {
@@ -243,7 +244,10 @@ private slots:
         const auto answer=reveal(item);const auto& capture=platform_fixture::state();
         QVERIFY(answer.has_value());QVERIFY(capture.launches.isEmpty());
         QCOMPARE(capture.execute.calls,*answer&&!file?1:0);QCOMPARE(capture.shell.calls,*answer&&file?1:0);
-        if(*answer)QVERIFY((file?capture.shell.children.value(0):capture.execute.folder).endsWith(QDir::toNativeSeparators(item).right(150)));
+        if(*answer) { // the shell may answer with short names here
+            const QString seen=file?capture.shell.children.value(0):capture.execute.folder;std::error_code error;
+            QVERIFY2(std::filesystem::equivalent(pathtest::raw(seen),pathtest::raw(item),error),qPrintable(seen));
+        }
     }
     // DiagnosticsFolder's way, on a worker of its own: the apartment that is there stays, and none is left behind.
     void theCallersApartmentIsKept() {
