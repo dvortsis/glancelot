@@ -42,6 +42,12 @@ None.
 - A short name in a folder of about 250 characters is allowed, and the temporary file beside it then has more than 260. By reading this works: making, naming, removing and sweeping it all use the form of the path that has no limit. But the test's folder has 230 characters, so it never gets there.
 - Smallest fix: one more row with a folder of 250 characters and a name such as `a.png`.
 
+**N-6. A sidecar can leave a photo that stays** (`src/app/copy_move_service.cpp`, the plan of a move).
+
+- Which sidecars stay is settled before the length of the targets is looked at. Example: `IMG.CR2`, `IMG.tiff` and `IMG.xmp` are moved together, and only `IMG.tiff` is one character too long. It stays, and `IMG.xmp`, which may belong to it too, goes with `IMG.CR2`.
+- What happens: nothing is lost, and the confirmation names the photo that stays. But the rule in `asset_group_internal.hpp` is that such a sidecar stays. A name for which no number is free has the same gap, as before.
+- Smallest fix: check the length before the sidecars are sorted out, or sort them out once more after it.
+
 ## What I checked
 
 | Question | Result |
@@ -52,7 +58,7 @@ None.
 | Removing an original | Only the very file that was copied goes, by its number, size and times, and only after the copy was seen whole under its own name. A file that was added or replaced meanwhile stays |
 | Removing the source folder | Only while it is the same folder, and only when it is empty |
 | Cancel, errors, a lost drive | I found no order in which a photo or a sidecar is lost or half-written. A copy that may be the only one left is kept and named |
-| What is counted for 260 | The characters of the whole target path as Windows counts them, as for delete and rename. A path that is given with the long prefix counts with it, there and here |
+| What is counted for 260 | The characters of the whole target path as Windows counts them, as for delete and rename. A destination given with the prefix `\\?\` counts without it, because Qt takes the prefix away first |
 | When it is said | For a photo and its sidecars together in the confirmation, for a folder when its turn comes, and again when a taken name gets a number. Each time before anything is written to the destination. A name that is taken during the copy ends with the temporary removed |
 | Overwrite, Linux | What an Overwrite replaces may keep its long path. Linux has no limit, unless a test sets one |
 | Rename in the same folder | Has its own check, unchanged |
