@@ -1,7 +1,7 @@
 # C2A-C3-JOIN handoff
 
-- Branch `lead/integrate-24`, draft PR #182, on `lead/integrate-23` at `fa266d4ae24ca005d54405d4ccb0834b80e02284`. It has the merges of `claude/c3` (`2a9a9d82`) and `claude/c3-view` (`0a0ca5b5`), then the join: `c2aeaa69`, `b0ca3052`, `6ebd6f6b` and `6860f4c9`. **Code tip: `6860f4c9a7cae6e004de19179a867a24b4c0e8c3`**; what comes after it is documents only.
-- Files: `git diff --name-only 0a0ca5b5..6860f4c9`. The lead's grant for this batch covers all files of the joined packets. Outside C2A and C3 these were needed for the join: `src/app/fs_monitor.hpp`, `src/app/fs_revision.hpp` (the looks as they were), `src/app/capability_service.cpp` and `ui/MetadataHud.qml` (they spoke of the wrong photo). No file in `include/glancelot` has changed.
+- Branch `lead/integrate-24`, draft PR #182, on `lead/integrate-23` at `fa266d4ae24ca005d54405d4ccb0834b80e02284`. It has the merges of `claude/c3` (`2a9a9d82`) and `claude/c3-view` (`0a0ca5b5`), then the join: `c2aeaa69`, `b0ca3052`, `6ebd6f6b`, `6860f4c9` and `fb2c4ec5`. **Code tip: `fb2c4ec5014304184638d6c6ceb2497962065b7c`**; what comes after it is documents only.
+- Files: `git diff --name-only 0a0ca5b5..fb2c4ec5`. The lead's grant for this batch covers all files of the joined packets. Outside C2A and C3 these were needed for the join: `src/app/fs_monitor.hpp`, `src/app/fs_revision.hpp` (the looks as they were), `src/app/capability_service.cpp` and `ui/MetadataHud.qml` (they spoke of the wrong photo). No file in `include/glancelot` has changed.
 - **No test of the joined head has run yet.** See "Runs".
 - The ui-design-skills were read before the view was changed: application-interface-design, layout, geometry, iconography, typography, responsive layout.
 
@@ -13,7 +13,10 @@
 - A RAW file's pane says "RAW preview", because it shows the preview inside the file.
 - Delete, rename, cut, copy and export refuse another file that has got the name of the photo since the pane read it, as they do for a photo that is open alone.
 - The messages about the open photo stay away while others are compared, and come back afterwards.
-- A folder that was asked for and can't be reached is said in a notice, and the comparison stays.
+- The newest wish counts, as everywhere else:
+  - A folder that was asked for **before** the comparison began no longer arrives. The comparison stays, and no pane changes.
+  - A folder that is asked for **during** the comparison ends it when it arrives. Until then no pane changes, the window says what it waits for, and Esc cancels the folder first. If it can't be reached, a notice says so and the comparison stays.
+  - While a tab is on its way, a comparison can't begin. A notice says so.
 - The information panel in its own window still shows the photo that was open before. It now says so and names it. Following the selected photo is COMPARE-INFO-WINDOW (1.1).
 
 ## How it works
@@ -24,7 +27,7 @@
 
 ## Decisions taken
 
-1. **A folder that was asked for before ends the comparison when it arrives.** Until then no pane changes, the window says what it waits for, and Esc cancels that first. The person asked for the folder, and to forget it silently would be worse. The alternative, to keep the comparison and drop the folder, is one line in `viewer_controller.cpp`.
+1. **Comparing overtakes an older folder; a newer folder ends the comparison** (the lead's decision, as in E4). `staysHere()` in `viewer_controller.cpp` is called when a comparison begins. It also works in the grid with no photo open, where `goOnFromHere()` does nothing. A tab on its way isn't overtaken, as Next doesn't overtake it either: nothing of that tab is on screen yet. Only beginning a comparison counts as such a wish. Another photo in a pane (Page Down) doesn't overtake a folder that was asked for meanwhile.
 2. A RAW preview is named. Before, only a scaled picture was, and a preview can have all the pixels of its own and still be less than the photo.
 3. The information panel names its photo instead of following the comparison. Following needs the details of a photo that isn't open, which is a row of its own.
 4. "Colours of this photo" goes from the page of what is supported while photos are compared. It would be one of several, or none of them.
@@ -46,18 +49,31 @@
 | `shown_file_identity`: `theLookAsItWasComesAlong` | The monitor hands over both looks | `really` |
 | `capability_ui`: `comparedPhotosSayWhatTheyShow` | "RAW preview", and no "colours of this photo" | `raw`, `colour` |
 | `compare_panes_ui`: `keysInTheInfoPanelsWindowMeanTheComparison` | The panel names its photo | `about` |
-| `recovery_ux`: `aComparisonWaitsForNothing` | A folder that is waited for: it arrives, fails, is cancelled | `reach` (fails) |
+| `recovery_ux`: `aFolderAndAComparison` | A folder asked for before the comparison; one asked for meanwhile that arrives, fails, or is cancelled | `older` (before), `reach` (fails) |
+| `recovery_ux`: `aTabOnItsWayIsNotHeldUpByAComparison` | No comparison while a tab is on its way, and the tab arrives | `tab` |
 | `recovery_ux`: `nothingIsSaidOfTheOpenPhotoBesideOthers` | The open photo's messages stay away and come back | `failed`, `changed` |
 
-These check what already worked when the packets were joined, so they have no fault: `hiddenFilesComeAndGoBehindIt` (the switch for hidden files), `aHeldKeyShowsActualSize` (Z in a pane), `aHandedPhotoEndsAComparison` (a photo from the file manager), and `aComparisonWaitsForNothing` for a folder that arrives or is cancelled.
+These check what already worked when the packets were joined, so they have no fault: `hiddenFilesComeAndGoBehindIt` (the switch for hidden files), `aHeldKeyShowsActualSize` (Z in a pane), `aHandedPhotoEndsAComparison` (a photo from the file manager), and `aFolderAndAComparison` for a folder that is asked for meanwhile and arrives or is cancelled.
 
 `theMarksMeanTheSelectedPhoto` takes the place of `starsWaitUntilTheyMeanTheSelectedPhoto`, which guarded the time before the join.
 
 ## Runs
 
-- Joined Linux run at `6860f4c9`: in line.
-- Fault run at `6860f4c9`: in line.
-- Windows: nothing has been compiled or run.
+Both are in line at the last commit of this branch. Nobody has read them yet.
+
+**Joined Linux run** (`b24-<sha8>.log`). All of these must be green. `folder_grid` and `fs_watch_budget` are budget tests, so one rerun is allowed.
+
+`animation_visibility_ui`, `asset_group_ui`, `b1_followup_opened_grid_1_ui`, `b1_followup_opened_grid_2_ui`, `b1_followup_opened_preview_1_ui`, `b1_followup_opened_preview_2_ui`, `b1_followup_opened_ui`, `b1_followup_targets_ui`, `cache`, `capability`, `capability_ui`, `command_handlers_ui`, `command_list_ui`, `command_routing`, `compare_follow`, `compare_panes`, `compare_panes_ui`, `contract_headers`, `culling_controller`, `culling_large_ui`, `culling_pairs_ui`, `culling_ui`, `decode_client`, `decode_tier`, `diagnostics`, `dialog_frame_ui`, `export_ui`, `failed_open_ui`, `file_opening_ui`, `file_safety_02`, `file_safety_02b`, `folder_grid`, `folder_tree`, `fs_watch`, `fs_watch_budget`, `fs_watch_ui`, `hidden_items_ui`, `high_contrast_ui`, `info_pane_ui`, `input_layout_ui`, `input_ui`, `lasting_notice_ui`, `late_baseline`, `literal_text_ui`, `meta_roles`, `meta_roles_ui`, `metadata_inspector_ui`, `pane_layout`, `perf_enum`, `perf_enum_ui`, `photo_canvas`, `rating_badge_ui`, `recovery_controller`, `recovery_moves`, `recovery_ux`, `reference_pin`, `resource_ledger`, `shortcuts_help`, `shown_file_identity`, `shown_file_identity_ui`, `single_instance`, `stack_confirm_ui`, `step_without_listing`, `tabs_recovery`, `translation_coverage_ui`, `window_slots`
+
+**Fault run** (`b24-<sha8>-faults.log`). It puts one fault at a time into the code.
+
+- Red: all 21 `b24_fault_*`: `shown`, `follow`, `others`, `advance`, `room`, `search`, `again`, `left`, `told`, `proof`, `seen`, `another`, `about`, `really`, `raw`, `colour`, `reach`, `older`, `tab`, `failed`, `changed`. Each has to fail in the function that the table above names. A green one means that its test checks nothing.
+- Green: all 8 `b24_control_*`: `marks`, `side`, `numbers`, `follow`, `panes`, `look`, `raw`, `wait`.
+- `failed` is the least certain: the panel that it looks for may be out of sight for another reason while photos are compared. If it is green, the condition in `ui/Main.qml` is only a second safeguard.
+
+The run of C3's own faults and pictures is at `ce57cba4` (`c3v-ce57cba4-faults.log`).
+
+Windows: nothing has been compiled or run. `compare_follow` has rows that depend on the system, and `hiddenFilesComeAndGoBehindIt` uses a dot file there too.
 
 ## Unverified
 
@@ -67,4 +83,4 @@ These check what already worked when the packets were joined, so they have no fa
 
 ## Open questions for the lead
 
-- Decision 1, if "a move that arrives must not change a pane" was meant to keep the comparison also when the folder is there.
+None.
