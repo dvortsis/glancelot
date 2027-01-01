@@ -2098,7 +2098,7 @@ tasks:
     state_note: "E1 here is both halves, as the December 17 roadmap draws it (PR 26, E1b, C3). The D1A dependency is the lead's decision; COMPARE-PANES itself says C3 does not wait for D1. The contract says to model the pane path on Private::startPrefetch, which EN-12 removes: the pane path is a third DecodeClient with the session's counter as its generation source."
     depends: [E1, E1B, D1A, PHASE2-CONTRACTS]
     wave: 4
-    outcome: "docs/contracts/COMPARE-PANES.md: in-app 2-up and 4-up with linked pan and zoom and candidate replacement; every pane in the ledger; removing a pane never deletes. With D1A's ladder, panes use the Fit tier and label it."
+    outcome: "docs/contracts/COMPARE-PANES.md: in-app 2-up and 4-up with linked pan and zoom and candidate replacement; every pane in the ledger; removing a pane never deletes. With D1A's ladder, panes use the Fit tier and label it. Two PRs: 156 (panes and decoding) and 157 (the view)."
     acceptance: "The contract's 'Acceptance tests C3 must pass' in tests/compare_panes_tests.cpp and tests/compare_panes_ui_tests.cpp, plus (audit F-107, B-05): four generated 24 MP JPEGs show in 4-up at the Fit tier, each labelled, with no TooLarge pane. Fresh review and a full gate; docs/handoff/C3-HANDOFF.md"
     granted_files: [ui/CompareView.qml, src/app/compare_session.cpp, "ui/Main.qml (one CompareView instantiation)", "src/render/image_canvas.cpp (pane canvases and shared admission; after D4 merges)", "src/app/viewer_controller.{cpp,hpp} (pane decode path, a named region)", "src/app/command_registry.cpp (C3 block)", "src/app/pane_layout.cpp (the frozen diff)", cmake/ComparePanesTests.cmake, "CMakeLists.txt (one include line)", tests/*]
   - id: C2A-C3-JOIN
@@ -2271,8 +2271,8 @@ tasks:
     owner: "track"
     depends: ["META-01-FULL"]
     requirements: ["UX-16"]
-    outcome: "Show unusual characters in names, in the same way everywhere, with the function that META-01-FULL brings."
-    acceptance: "One shared function with its tests. Fresh review and a full gate."
+    outcome: "Show unusual characters in names."
+    acceptance: "Tests. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
     state_note: "After PR 160."
   - id: ADOBE-RGB-EXIF

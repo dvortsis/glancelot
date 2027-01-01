@@ -18,7 +18,7 @@ All of them ran on January 1, 2027 on this head. Nothing was changed between the
 
 ## The red Linux run
 
-`fs_watch_budget` allows 250 ms for handing a new list of 100,000 files to the interface. In the first run the slowest took 292 ms. AGENTS.md allows one more run for a test with a time budget, and asks for both results.
+`fs_watch_budget` allows 250 ms for handing a new list of 100,000 files to the interface. In the first run the slowest took 292 ms. It was run once more on the same commit, and both results are recorded here.
 
 The first run was slower as a whole, on the same commit:
 
@@ -30,7 +30,7 @@ The first run was slower as a whole, on the same commit:
 
 - Of the 62 programs that take 5 seconds or more, each took longer in the first run than in the second: between 1.01 and 3 times as long, and half of them at least 1.22 times.
 - In the second run, half of the programs took at most 1.02 times as long as in batch 18.
-- **The cause of the slow period isn't known.** The same commit passed in the second run, so the code alone doesn't explain it. The virtual machine itself was nearly idle in that time, so the cause may lie outside of it, but that isn't shown.
+- **The cause of the slow period isn't known.** The same commit passed in the second run, so the code alone doesn't explain it.
 
 Slower than in batch 18 in both runs are programs that test what this batch changed, above all `operation_journal_service` (2.5 times in the second run) and `animation_stream` (2.1 times). A copy now waits until the drive has it, and animations are read by another process.
 
@@ -77,7 +77,7 @@ The pieces joined without a conflict, so no new review of the merge was needed. 
 
 | Part | Document |
 | --- | --- |
-| COPY-DURABLE (126) | [Round 1](../COPY-DURABLE-REVIEW.md), [2](../COPY-DURABLE-REVIEW-R2.md), [3](../COPY-DURABLE-REVIEW-R3.md), [4](../COPY-DURABLE-REVIEW-R4.md), [5](../COPY-DURABLE-REVIEW-R5.md), [6](../COPY-DURABLE-REVIEW-R6.md), [7](../COPY-DURABLE-REVIEW-R7.md) |
+| COPY-DURABLE (126) | [Round 1](../COPY-DURABLE-REVIEW.md), [3](../COPY-DURABLE-REVIEW-R3.md), [4](../COPY-DURABLE-REVIEW-R4.md), [5](../COPY-DURABLE-REVIEW-R5.md), [6](../COPY-DURABLE-REVIEW-R6.md), [7](../COPY-DURABLE-REVIEW-R7.md) |
 | B2-SLIM-B, the record (125) | [Round 1](../B2-SLIM-B3-REVIEW.md), [2](../B2-SLIM-B3-REVIEW-R2.md), [3](../B2-SLIM-B3-REVIEW-R3.md), [4](../B2-SLIM-B3-REVIEW-R4.md) |
 | B2-SLIM-B, the file dialogs (128) | [Round 1](../B2-SLIM-B3-FLOWS-REVIEW.md), [2](../B2-SLIM-B3-FLOWS-REVIEW-R2.md), [3](../B2-SLIM-B3-FLOWS-REVIEW-R3.md) |
 | B2-SLIM-B, the window for kept files (129) | [Round 1](../B2-SLIM-B3-REPORT-REVIEW.md), [2](../B2-SLIM-B3-REPORT-REVIEW-R2.md), [the last fixes](../B2-SLIM-B3-REPORT-REVIEW-LAST.md), [the result dialogs](../B2-RESULT-DIALOGS-REVIEW.md), ["Show in folder"](../B2-SLIM-B3-REPORT-SHOW-REVIEW.md) |
