@@ -5,9 +5,11 @@
     python scripts/ci/packet_commits.py claude/<task> [--task <TASK-ID>] [--prs]
 
 Lists the commits that origin/main lacks, grouped by their "Task:" line. It changes nothing and doesn't fetch.
-Exit code 0: only the branch's own task. 1: also other tasks, or commits that name none. 2: it could not tell.
+Exit code 0: only the branch's own task. 1: also other tasks, commits that name none, or, with --prs, another open
+pull request. 2: it could not tell.
 The own task is the one whose queue row names the branch, or whose ID begins the branch name; --task says it outright.
---prs also names the open pull requests of the other tasks. Known limit: branches stacked within one task look like one.
+--prs also names the open pull requests of the other tasks, and those whose newest commit is on the branch. Without it,
+or when GitHub doesn't answer, branches stacked within one task look like one.
 It needs PyYAML, as pr_guard.py does.
 """
 import argparse
@@ -49,7 +51,7 @@ def own_task(branch, tasks, rows):
 def open_pulls():
     """Open pull requests, or None when GitHub doesn't answer."""
     try:
-        out = subprocess.run(["gh", "pr", "list", "--state", "open", "--limit", "200", "--json", "number,headRefName"],
+        out = subprocess.run(["gh", "pr", "list", "--state", "open", "--limit", "200", "--json", "number,headRefName,headRefOid"],
                              check=True, capture_output=True, text=True, encoding="utf-8", timeout=60).stdout
         return json.loads(out)
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -62,17 +64,21 @@ def report(branch, task=None, prs=False):
     rows = {row["id"]: row for row in pr_guard.parse_queue(pr_guard.show_queue(head) or "{}").get("tasks") or []}
     own = task or own_task(branch, found, rows)
     others = [name for name in found if name != own]
+    pulls = open_pulls() if prs else []
+    commits = set(pr_guard.git("rev-list", f"{base}..{head}").split())
+    inside = [pull for pull in pulls or [] if pull["headRefName"] != branch and pull["headRefOid"] in commits]
     for name in sorted(found, key=lambda name: (name != own, name)):
         print(f"{name}{' (its own)' if name == own else ''}: {len(found[name])}")
         print("".join(f"  {line}\n" for line in found[name]), end="")
-    if not others:
-        print(f"{branch}: " + (f"only its own task, {own}" if found else "nothing that main lacks"))
-        return 0
-    if not own:
-        print("No task fits the branch name; name its own with --task.")
-    pulls = open_pulls() if prs else []
     if pulls is None:
         print("GitHub didn't list the pull requests.")
+    for pull in inside:
+        print(f"{branch} contains the open PR {pull['number']} ({pull['headRefName']})")
+    if not others:
+        print(f"{branch}: " + (f"only its own task, {own}" if found else "nothing that main lacks"))
+        return 1 if inside else 0
+    if not own:
+        print("No task fits the branch name; name its own with --task.")
     for name in others:
         numbers = sorted(pull["number"] for pull in pulls or [] if pull["headRefName"] != branch
                          and own_task(pull["headRefName"], [name], rows))
@@ -84,7 +90,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("branch", help="the packet's branch on origin, such as claude/a7a")
     parser.add_argument("--task", help="the branch's own task, when its name doesn't say")
-    parser.add_argument("--prs", action="store_true", help="also name the open pull requests of the other tasks")
+    parser.add_argument("--prs", action="store_true", help="also name open pull requests that the branch contains")
     args = parser.parse_args(argv)
     try:
         return report(args.branch.removeprefix("origin/"), args.task, args.prs)

@@ -73,7 +73,7 @@ function gh {
             head = @{ sha = $sha; ref = 'claude/x'; repo = @{ full_name = 'dvortsis/glancelot' } } } | ConvertTo-Json -Depth 5
     }
     if ($call -match '/status$') {
-        $statuses = @(@{ context = 'fresh-review'; state = 'success'; description = 'docs/verification/X-REVIEW.md' })
+        $statuses = @(@{ context = 'fresh-review'; state = 'success'; description = $env:FAKE_REVIEW })
         if ($env:FAKE_GATE) { $statuses += @{ context = 'local-gate'; state = 'success'; description = $env:FAKE_GATE } }
         return @{ statuses = $statuses } | ConvertTo-Json -Depth 5
     }
@@ -94,13 +94,14 @@ try { & $env:MERGE_SCRIPT -Pr 1 -Check } catch { Write-Host "REFUSED: $_" }
 """
     GATE = "Windows passed https://github.com/o/r/actions/runs/1, Docker passed, run 2"
 
-    def check(self, files, main=(), gate=""):
+    def check(self, files, main=(), gate="", review="docs/verification/X-REVIEW.md"):
         pwsh = shutil.which("pwsh")
         if not pwsh:
             self.assertNotIn("GITHUB_ACTIONS", os.environ, "the hosted machine has PowerShell")
             self.skipTest("no PowerShell 7 here")
         script = Path(__file__).resolve().parents[1] / "lead-merge.ps1"
-        env = {**os.environ, "MERGE_SCRIPT": str(script), "FAKE_FILES": ";".join(files), "FAKE_MAIN": ";".join(main), "FAKE_GATE": gate}
+        env = {**os.environ, "MERGE_SCRIPT": str(script), "FAKE_FILES": ";".join(files), "FAKE_MAIN": ";".join(main),
+               "FAKE_GATE": gate, "FAKE_REVIEW": review}
         result = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", self.SESSION], env=env,
                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
         return result.stdout + result.stderr
@@ -115,6 +116,15 @@ try { & $env:MERGE_SCRIPT -Pr 1 -Check } catch { Write-Host "REFUSED: $_" }
 
     def test_a_text_that_is_part_of_the_program_needs_the_gate(self):
         self.assertIn("No local-gate status", self.check(["modified\tTHIRD_PARTY_NOTICES.md\t"]))
+
+    def test_skills_and_code_need_a_real_review(self):
+        waived = "not applicable: docs only"
+        for folder in pr_guard.SHARED_SKILLS:
+            files = [f"modified\t{folder}a/SKILL.md\t"]
+            self.assertIn("is waived", self.check(files, review=waived), folder)
+            self.assertIn("meets the merge gate", self.check(files), folder)
+        self.assertIn("is waived", self.check(["modified\tsrc/a.cpp\t"], gate=self.GATE, review=waived))
+        self.assertIn("meets the merge gate", self.check(["modified\tdocs/a.md\t"], review=waived))
 
     def test_docs_on_main_need_no_new_gate(self):
         self.assertIn("meets the merge gate", self.check(["modified\tsrc/a.cpp\t"], ["M\tREADME.md", "M\tdocs/a.md"], self.GATE))
@@ -206,7 +216,7 @@ class PacketCommits(unittest.TestCase):
         self.commit("feat: below", "Task: C1B")
         self.commit("feat: on top", "Task: C2")
         self.push("claude/c2a")
-        pulls = [{"number": 9, "headRefName": "claude/c1b"}, {"number": 8, "headRefName": "claude/c2a"}]
+        pulls = [{"number": 9, "headRefName": "claude/c1b", "headRefOid": "0"}, {"number": 8, "headRefName": "claude/c2a", "headRefOid": "0"}]
         with mock.patch.object(packet_commits, "open_pulls", return_value=pulls) as asked:
             self.assertNotIn("PR 9", self.check("claude/c2a")[1])
             asked.assert_not_called()
@@ -214,6 +224,24 @@ class PacketCommits(unittest.TestCase):
         with mock.patch.object(packet_commits, "open_pulls", return_value=None):
             code, out = self.check("claude/c2a", "--prs")
             self.assertEqual((1, True), (code, "also brings C1B" in out), out)
+
+    def test_a_pull_request_below_it_within_the_same_task_is_named(self):
+        def head():
+            return subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        landed = head()
+        self.commit("feat: below", "Task: C2")
+        below = head()
+        self.commit("feat: on top", "Task: C2")
+        self.push("claude/c2b")
+        pulls = [{"number": number, "headRefName": name, "headRefOid": oid} for number, name, oid in
+                 ((5, "claude/old", landed), (6, "claude/c2a", below), (7, "claude/c2b", head()), (8, "claude/c2c", "0" * 40))]
+        self.assertEqual(0, self.check("claude/c2b")[0], "without --prs it can't know")
+        with mock.patch.object(packet_commits, "open_pulls", return_value=pulls):
+            code, out = self.check("claude/c2b", "--prs")
+            self.assertEqual((1, True), (code, "contains the open PR 6 (claude/c2a)" in out), out)
+            self.assertEqual(1, out.count("contains the open PR"), out)
+        with mock.patch.object(packet_commits, "open_pulls", return_value=pulls[2:]):
+            self.assertEqual(0, self.check("claude/c2b", "--prs")[0])
 
 
 class DockerInput(unittest.TestCase):
