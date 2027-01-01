@@ -2473,6 +2473,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             };
             // The original, or what it links to, couldn't be reached or read. That says nothing about whether it is still there.
             const QString unreadable = QStringLiteral("Unreadable: it couldn't be checked.");
+            const QString notComparable = QStringLiteral("Unreadable: it couldn't be compared with its copy."); // whichever of the two it was
             const QString brokenLink = QStringLiteral("BrokenLink: what this link points to no longer exists.");
             const auto linkIsBroken = [&] {
                 const QString pointsTo = srcInfo.isJunction() ? srcInfo.junctionTarget() : srcInfo.symLinkTarget();
@@ -2902,7 +2903,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 const auto now = copy_safety::conditionAfterReading(srcFile, src, opened, {temporary->path(), false, compareOn});
                 if (now != copy_safety::Condition::Unchanged && !state->cancelled.load()) {
                     srcFile.close();
-                    return takeBack(now == copy_safety::Condition::Changed ? sourceChanged : unreadable);
+                    return takeBack(now == copy_safety::Condition::Changed ? sourceChanged : notComparable);
                 }
             }
 
@@ -2942,7 +2943,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         : !verified
                         ? (state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source and destination preserved.")
                            : changed                 ? sourceChanged
-                           : notCompared             ? unreadable
+                           : notCompared             ? notComparable
                            : stopWhy == cannotConfirm ? cannotConfirm
                            : gaveUp || (complete && !synced) ? QStringLiteral("Could not save the copy to disk. Source and destination preserved.")
                                                      : QStringLiteral("Copy verification failed. Source and destination preserved."))

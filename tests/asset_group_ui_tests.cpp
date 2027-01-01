@@ -711,7 +711,7 @@ private slots:
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         struct Said { bool move; QString error, text; };
-        const QString left = "It changed while it was being copied, and the unfinished copy couldn't be removed. Check “%1” for it.", later = "Changed: it changed after you confirmed, so it was left in place.";
+        const QString later = "Changed: it changed after you confirmed, so it was left in place.";
         const QString folder = scene.target.path();
         for (const auto& [move, error, text] : {Said{false, "LinkKept: a link inside a copied folder is not followed.", "It's a link to a folder, so it wasn't copied."},
                                                 {true, "LinkKept: a link to a folder is not moved file by file.", "It's a link to a folder, so it was left where it was."},
@@ -720,12 +720,22 @@ private slots:
                                                 {false, "Changed: it isn't the file you confirmed.", "It changed after you confirmed, so it wasn't copied."},
                                                 {false, later, "It changed after you confirmed, so it wasn't copied."},
                                                 {true, later, "It changed after you confirmed, so it was left in place."},
-                                                {false, "ChangedCopyLeft: it changed while it was being copied, and the unfinished copy could not be removed. It is x/.~gl0123abcd.tmp.", left.arg(QDir::toNativeSeparators(folder + "/.~gl0123abcd.tmp"))}}) {
+                                                {false, "Unreadable: it couldn't be compared with its copy.", "It couldn't be compared with its copy, so the copy was removed. Try again."}}) {
             h.object("transferFlow")->setProperty("resultIsMove", move);
             QVariant shown;
             QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, error), Q_ARG(QVariant, folder + "/a.jpg")));
             QCOMPARE(shown.toString(), text);
         }
+    }
+    void aCopySaysWhereItsUnfinishedCopyIs() {
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QVariant shown;
+        QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown),
+                                          Q_ARG(QVariant, QString("ChangedCopyLeft: it changed while it was being copied, and the unfinished copy could not be removed. It is x/.~gl0123abcd.tmp.")),
+                                          Q_ARG(QVariant, scene.target.filePath("a.jpg"))));
+        QCOMPARE(shown.toString(), QString("It changed while it was being copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(QDir::toNativeSeparators(scene.target.filePath(".~gl0123abcd.tmp"))));
     }
     // The copies are there and count as done. One small notice, and no list to close.
     void aCopyThatTheDriveCannotConfirmIsSaidOnce() {

@@ -28,6 +28,7 @@ constexpr int kWait = 10000;
 const QString kCopyChanged = QStringLiteral("p.bin: Changed: it changed while it was being copied, so it was not copied.");
 const QString kMoveChanged = QStringLiteral("p.bin: Changed: it changed while it was being moved, so it was left in place.");
 const QString kMoveChangedCopyLeft = QStringLiteral("p.bin: ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.");
+const QString kNotComparable = QStringLiteral("p.bin: Unreadable: it couldn't be compared with its copy.");
 const QString kLinkInACopy = QStringLiteral("link: LinkKept: a link inside a copied folder is not followed.");
 const QString kIncomplete = QStringLiteral("Album: Incomplete: not everything in this folder was transferred.");
 
@@ -92,22 +93,26 @@ struct Ran {
     int failed{-1}, total{-1};
     int again{0};     // reads of a comparison with the copy
     int named{0};     // copies that were about to get their name
+    int copied{0};    // parts that were written to a copy
 };
-// One transfer, file by file, with `at` called at every point.
+// One transfer, file by file, with `at` called at every point. Between two drives nothing can be renamed or replaced in one step: a first
+// rename fails, and so does an Overwrite's replace before anything was copied. The one that puts the finished copy in place goes through.
 Ran transfer(const QString& source, const QString& target, Mode mode, const std::function<bool(FaultPoint, CopyMoveService&)>& at = {}, Policy policy = Policy::RenameBoth) {
-    std::atomic<int> again{0}, named{0};
+    std::atomic<int> again{0}, named{0}, copied{0};
     CopyMoveService service;
     copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+        if (point == FaultPoint::Replace && copied == 0) return true;
+        copied += point == FaultPoint::AfterChunk;
         again += point == FaultPoint::ReadAgain;
         named += point == FaultPoint::Place || point == FaultPoint::Replace;
         const bool asked = at && at(point, service);
-        return asked || point == FaultPoint::BeforeRename; // as between two drives
+        return asked || point == FaultPoint::BeforeRename;
     });
     const auto clear = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
     QSignalSpy batch(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
     service.enqueueTransfer({source}, target, mode, policy);
     if (!QTest::qWaitFor([&] { return batch.count() == 1; }, 3 * kWait)) return {};
-    Ran ran{{}, {}, batch[0][2].toInt(), service.totalItems(), again.load(), named.load()};
+    Ran ran{{}, {}, batch[0][2].toInt(), service.totalItems(), again.load(), named.load(), copied.load()};
     for (const auto& item : items) {
         const QString message = item[3].toString();
         if (!item[2].toBool()) ran.failures << QFileInfo(item[0].toString()).fileName() + ": " + message;
@@ -289,6 +294,7 @@ private slots:
             return false;
         }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
         QVERIFY(done);
+        QVERIFY(ran.copied > 1);
         QCOMPARE(ran.failures, good ? QStringList{} : inAFolder ? (QStringList{kCopyChanged, kIncomplete}) : QStringList{kCopyChanged});
         QCOMPARE(ran.warnings, QStringList{});
         QCOMPARE(ran.named > 0, good); // what isn't good never gets near a name
@@ -330,6 +336,7 @@ private slots:
             return false;
         }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
         QVERIFY(done);
+        QVERIFY(ran.copied > 1);
         QCOMPARE(ran.failures, !edits ? QStringList{} : QStringList{move ? kMoveChanged : kCopyChanged});
         QCOMPARE(entriesIn(place.to), edits && !overwrite ? QStringList{} : QStringList{"p.bin"});
         if (!edits || overwrite) QCOMPARE(contents(place.to + "/p.bin"), edits ? QByteArray("older") : kBytes);
@@ -340,7 +347,7 @@ private slots:
         Place place;
         QVERIFY(place.make());
         const Ran ran = transfer(place.from + "/p.bin", place.to, Mode::Copy, [](FaultPoint point, CopyMoveService&) { return point == FaultPoint::LastLook; });
-        QCOMPARE(ran.failures, QStringList{"p.bin: Unreadable: it couldn't be checked."}); // not "changed": nobody knows
+        QCOMPARE(ran.failures, QStringList{kNotComparable}); // not "changed": nobody knows
         QCOMPARE(entriesIn(place.to), QStringList{});
         QCOMPARE(contents(place.from + "/p.bin"), kBytes);
     }
@@ -375,6 +382,7 @@ private slots:
             return false;
         }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
         QCOMPARE(done, when != kNever);
+        QVERIFY(ran.copied > 1);
         QVERIFY(readable);
         QCOMPARE(written, done && !kHeld);
         QCOMPARE(ran.again > 0, !kHeld);
@@ -439,6 +447,7 @@ private slots:
             return false;
         }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
         QCOMPARE(done, edits);
+        QVERIFY(ran.copied > 1);
         QVERIFY(ran.again > 0);
         QCOMPARE(ran.warnings, QStringList{});
         QCOMPARE(ran.failures, edits ? QStringList{kMoveChanged} : QStringList{});
@@ -495,10 +504,11 @@ private slots:
             if (cancel) service.cancel();
             return !cancel;
         }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
+        QVERIFY(ran.copied > 1);
         QCOMPARE(ran.again, 1);
         const bool kept = move && !cancel && !overwrite; // the copy is whole, and the original stays beside it
         const QString cancelled = overwrite ? "p.bin: Cancelled: stopped before it finished. Source and destination preserved." : "p.bin: Cancelled: stopped before it finished. Source preserved.";
-        QCOMPARE(ran.failures, kept ? QStringList{} : QStringList{cancel ? cancelled : "p.bin: Unreadable: it couldn't be checked."});
+        QCOMPARE(ran.failures, kept ? QStringList{} : QStringList{cancel ? cancelled : kNotComparable});
         QCOMPARE(ran.warnings, kept ? QStringList{"p.bin: SourceUnknown: copied successfully, but the original source could not be checked."} : QStringList{});
         QCOMPARE(entriesIn(place.to), kept || overwrite ? QStringList{"p.bin"} : QStringList{});
         if (overwrite) QCOMPARE(contents(place.to + "/p.bin"), QByteArray("older"));
@@ -518,23 +528,25 @@ private slots:
         const NoChangeTime drive(place.from, true);
         const QString photo = place.from + "/p.bin";
         std::atomic<bool> gone{false};
+        std::atomic<int> copied{0};
         CopyMoveService service;
         copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::Replace) return copied == 0; // as in transfer(); the kept copy gets its name by a rename, which works
+            copied += point == FaultPoint::AfterChunk;
             if (point == FaultPoint::Sync && !gone.exchange(true) && removed) QFile::remove(photo);
-            return point == FaultPoint::BeforeRename || (point == FaultPoint::ReadState && gone && !removed && path.startsWith(place.from));
+            return point == FaultPoint::ReadState && gone && !removed && path.startsWith(place.from);
         });
         const auto clear = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
         QSignalSpy batch(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
         service.enqueueTransfer({photo}, place.to, Mode::Move, Policy::Overwrite);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, 3 * kWait);
-        QVERIFY(gone);
+        QVERIFY(gone && copied > 1);
         QCOMPARE(batch[0][2].toInt(), 1);
         QCOMPARE(items.count(), 1);
         QVERIFY2(items[0][3].toString().contains("the source could not be checked. The copy is kept as "), qPrintable(items[0][3].toString()));
         QCOMPARE(contents(place.to + "/p.bin"), QByteArray("older"));
-        const QStringList names = entriesIn(place.to);
-        QCOMPARE(names.size(), 2);
-        for (const QString& name : names) if (name != "p.bin") { QCOMPARE(contents(place.to + '/' + name), kBytes); QVERIFY(!name.startsWith(".~gl")); }
+        QCOMPARE(entriesIn(place.to), (QStringList{"p (2).bin", "p.bin"})); // no temporary name, which a later sweep would remove
+        QCOMPARE(contents(place.to + "/p (2).bin"), kBytes);
         QCOMPARE(QFileInfo::exists(photo), !removed);
     }
 };

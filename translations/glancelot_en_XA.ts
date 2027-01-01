@@ -3806,6 +3806,10 @@
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàsñ&apos;t çõpîéd.]</translation>
     </message>
     <message>
+        <source>It couldn&apos;t be compared with its copy, so the copy was removed. Try again.</source>
+        <translation>[Ît çõûldñ&apos;t bé çõmpàréd wîth îts çõpý, sõ thé çõpý wàs rémõvéd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>
         <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd.]</translation>
     </message>
