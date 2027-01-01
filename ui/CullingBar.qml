@@ -3,7 +3,8 @@ import QtQuick.Controls
 import Glancelot
 
 // C2A (META-05): the marks of the photo on the canvas, to see and to click, and what the rating keys do there. In the grid the keys
-// belong to PhotoGrid. The commands arrive here also while the bar is hidden, so it is always instantiated.
+// belong to PhotoGrid. The commands arrive here also while the bar is hidden, so it is always instantiated. While photos are compared
+// (C3) the keys mean the selected one, and CompareView shows the marks.
 Item {
     id: bar
     required property var host
@@ -12,7 +13,7 @@ Item {
     property bool pointed: false            // the pointer is over the photo
     readonly property var culling: viewer.culling
     readonly property var marks: culling.shown
-    readonly property bool hasPhoto: marks.path !== undefined && blockedStates.indexOf(host.previewState) < 0
+    readonly property bool hasPhoto: marks.path !== undefined && (host.comparing || blockedStates.indexOf(host.previewState) < 0) // that state is the open photo's
     readonly property var blockedStates: ["loading-folder", "no-folder", "inaccessible", "empty", "none", "folder", "unsupported"]
     readonly property int stars: marks.rating > 0 ? marks.rating : 0
     readonly property bool held: hover.hovered || host.focusWithin(bar)
@@ -41,8 +42,8 @@ Item {
     function mark(id) {
         if (!hasPhoto) { noticeRequested(reasonForNone(), "info", false, undefined); return }
         host.wakeHud() // the bar stays while it is used, by touch too
-        if (culling.advance) host.stopSlideshow()
-        culling.markShown(id) // says so itself when it can't
+        if (culling.advance && !host.comparing) host.stopSlideshow()
+        culling.markShown(id, !host.comparing) // says so itself when it can't. The next photo would end a comparison
     }
     function goToUnreviewed() { host.wakeHud(); host.stopSlideshow(); culling.findUnreviewed(viewer.filePath, true) }
 
@@ -58,13 +59,13 @@ Item {
         target: bar.culling
         function onMarked(text, path, count) {
             surface.Accessible.announce(text)
-            if (bar.host.gridScope) return
+            if (bar.host.gridScope || bar.host.comparing) return
             feedback.path = path
             feedback.text = text
             feedbackTimer.restart()
         }
-        function onUnreviewedFound(path) { if (!bar.host.gridScope) viewer.open(path) }
-        function onNoneUnreviewed(text) { if (!bar.host.gridScope) bar.noticeRequested(text, "info", false, undefined) }
+        function onUnreviewedFound(path) { if (!bar.host.gridScope && !bar.host.comparing) viewer.open(path) }
+        function onNoneUnreviewed(text) { if (!bar.host.gridScope && !bar.host.comparing) bar.noticeRequested(text, "info", false, undefined) }
         function onNotice(text, alert, keep) { bar.noticeRequested(text, keep ? "warning" : alert ? "alert" : "info", keep, undefined) }
         function onTold(id, text, about) {
             bar.noticeRequested(text, about === "lost" ? "alert" : "warning", true,
@@ -254,7 +255,7 @@ Item {
         property string text: ""
         property string path: ""
         readonly property bool elsewhere: bar.host.pathKey(bar.marks.path || "") !== bar.host.pathKey(path)
-        readonly property bool wanted: feedbackTimer.running && !bar.host.gridScope && (!bar.shown || elsewhere)
+        readonly property bool wanted: feedbackTimer.running && !bar.host.gridScope && !bar.host.comparing && (!bar.shown || elsewhere)
         width: Math.min(feedbackText.implicitWidth + 2 * Theme.gapMd, bar.area.width - 2 * Theme.gapMd)
         height: feedbackText.implicitHeight + 2 * Theme.gapXs
         anchors.horizontalCenter: parent.horizontalCenter

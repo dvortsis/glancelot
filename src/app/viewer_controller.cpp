@@ -603,7 +603,8 @@ struct ViewerController::Private {
     const QMetaObject::Connection savesBeforeTheMarks=QObject::connect(qApp,&QCoreApplication::aboutToQuit,q,[this]{writePosition(true);});
     glancelot::SidecarService sidecarService; // C1B
     glancelot::CullingController culling{sidecarService,{ // C2A
-        [this]{return !image.isNull()?shownPath:loading?QString{}:path;}, // a photo that didn't open can still be rejected
+        // C3: of the photos side by side it is the selected one. Else a photo that didn't open can still be rejected.
+        [this]{return compare.isOpen()?compare.activePath():!image.isNull()?shownPath:loading?QString{}:path;},
         [this]{return path;},
         [this]{return !q->navigating();},
         [this]{q->next();},
@@ -612,7 +613,8 @@ struct ViewerController::Private {
         [this](const QString& name){return !filter.isActive()||filter.matches(name);},
         [this]{goOnFromHere();return recoveryUx.newest().number;},
         [this]{return recoveryUx.newest().number;},
-        [this](bool canvas){return searchWaits(canvas);}}};
+        [this](bool canvas){return searchWaits(canvas);},
+        [this]{return compare.paths();}}};
     QPointer<QObject> restartReport;
     glancelot::DisplayManager displayManager;
 
@@ -2564,6 +2566,7 @@ ViewerController::ViewerController(QObject* parent):QObject(parent),d((glancelot
     connect(this,&ViewerController::stateChanged,culling,&glancelot::CullingController::follow);
     connect(this,&ViewerController::imageChanged,culling,&glancelot::CullingController::follow);
     connect(this,&ViewerController::filesInvalidated,culling,&glancelot::CullingController::folderChanged);
+    connect(&d->compare,&glancelot::CompareController::changed,culling,&glancelot::CullingController::follow); // C3
     connect(this,&ViewerController::configurationReloaded,culling,&glancelot::CullingController::loadSettings);
     culling->installOverlay();
 }

@@ -1844,6 +1844,10 @@
         <source>All details</source>
         <translation>[Àll détàîls]</translation>
     </message>
+    <message>
+        <source>Details of %1, which was open before you compared photos.</source>
+        <translation>[Détàîls õf %1, whîçh wàs õpéñ béfõré ýõû çõmpàréd phõtõs.]</translation>
+    </message>
 </context>
 <context>
     <name>MonitorSettings</name>
@@ -6707,6 +6711,18 @@
     <message>
         <source>Try again (Enter)</source>
         <translation>[Trý àgàîñ (Éñtér)]</translation>
+    </message>
+    <message>
+        <source>RAW preview: shows the preview inside the file</source>
+        <translation>[RÀW prévîéw: shõws thé prévîéw îñsîdé thé fîlé]</translation>
+    </message>
+    <message>
+        <source>RAW preview</source>
+        <translation>[RÀW prévîéw]</translation>
+    </message>
+    <message>
+        <source>Shows the preview inside the file. The RAW data can have more detail.</source>
+        <translation>[Shõws thé prévîéw îñsîdé thé fîlé. Thé RÀW dàtà çàñ hàvé mõré détàîl.]</translation>
     </message>
 </context>
 <context>

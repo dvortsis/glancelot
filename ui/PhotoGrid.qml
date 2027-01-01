@@ -432,6 +432,7 @@ Rectangle {
             if (fileGrid.kindAt(row) === "image") { select(row); return }
     }
     function cursorPhoto() { return !awaitsPhoto() && fileGrid.kindAt(fileGrid.cursorRow) === "image" ? targetPath() : "" }
+    function starsText(stars) { return !stars ? "" : stars < 0 ? qsTr("Rejected") : qsTr("Rated %1 of 5").arg(stars) }
     function markText(marks) {
         const words = []
         if (marks && marks.conflicting) words.push(qsTr("Saved marks contradict each other"))
@@ -1132,7 +1133,7 @@ Rectangle {
             readonly property string markText: panel.markText(marks)
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
             readonly property int stars: image && knownRating >= -1 && knownRating <= 5 ? knownRating : 0
-            readonly property string ratingText: !stars ? "" : stars < 0 ? qsTr("Rejected") : qsTr("Rated %1 of 5").arg(stars)
+            readonly property string ratingText: panel.starsText(stars)
             objectName: "photoGridCell"
             Component.onCompleted: ++panel.liveDelegateCount
             Component.onDestruction: --panel.liveDelegateCount

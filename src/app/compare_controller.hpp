@@ -75,6 +75,7 @@ public:
     QVariantList candidates() const;
     QString activePath() const;
 
+    QStringList paths() const;                  // of the photos that are shown or on their way, as they are called now
     // Two photos side by side, three or four in two rows. The open photo comes first if it is one of them. False, and nothing
     // changes, for fewer than two or more than four different files.
     Q_INVOKABLE bool start(const QStringList& paths);

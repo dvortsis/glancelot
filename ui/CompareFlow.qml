@@ -24,7 +24,9 @@ Item {
     readonly property var steps: ({ "next": 1, "previous": -1 }) // the selected pane's photo
     // They take the file of the selected pane: some here in takes(), the others through Main's previewItem and the export's targets().
     readonly property var onFile: ["copy-path", "copy-file", "copy-image", "reveal-in-file-manager", "rename", "cut-selection", "copy-selection",
-        "delete-selection", "delete-current-file", "export-selection"]
+        "delete-selection", "delete-current-file", "export-selection",
+        // C2A's marks, which CullingBar.qml gives to `viewer.culling.shown`: that is the selected photo while photos are compared.
+        "rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5", "flag-pick", "flag-reject", "flag-none", "label-red", "label-yellow", "label-green", "label-blue"]
     // They are about no photo, or they leave the comparison for another view, folder or tab.
     readonly property var asAlways: ["open", "palette", "settings", "fullscreen", "background", "exact-pixels", "grid", "frameless", "tree", "sort", "sort-reverse", "layout-lock", "layout-reset",
         "layout-preset-next", "view-preview", "view-grid", "view-combined", "combined-orientation", "open-terminal", "refresh", "add-to-favorites", "navigate-back",
@@ -41,10 +43,7 @@ Item {
         "grid-zoom-reset", "grid-open", "grid-up", "grid-select-all", "view-details", "filter", "toggle-metadata", "animation-toggle-play-pause", "animation-next-frame",
         "animation-previous-frame", "animation-speed-up", "animation-speed-down", "animation-toggle-loop", "reference-pin", "slideshow", "slideshow-slower", "slideshow-faster",
         "zoom-lock", "navigator", "monitor-enable", "pane-detach-grid", "pane-redock-grid", "pane-freeze-grid", "pane-detach-preview", "pane-redock-preview", "pane-freeze-preview",
-        "pane-detach-metadata", "pane-redock-metadata", "pane-freeze-metadata", "presentation-toggle", "presentation-mirror", "presentation-pin", "presentation-compare", "next-unreviewed",
-        // C2A's marks. They move to onFile together with what makes them mean the selected photo (docs/handoff/C3-HANDOFF.md, "Joining
-        // C2A"). Without that they would mark the open photo and say nothing; starsWaitUntilTheyMeanTheSelectedPhoto guards it.
-        "rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5", "flag-pick", "flag-reject", "flag-none", "label-red", "label-yellow", "label-green", "label-blue"]
+        "pane-detach-metadata", "pane-redock-metadata", "pane-freeze-metadata", "presentation-toggle", "presentation-mirror", "presentation-pin", "presentation-compare", "next-unreviewed"]
     function useOf(id) {
         return onPanes[id] !== undefined || zooms[id] !== undefined || steps[id] !== undefined ? "panes" : onFile.indexOf(id) >= 0 ? "file"
             : asAlways.indexOf(id) >= 0 ? "always" : notNow.indexOf(id) >= 0 ? "not" : ""

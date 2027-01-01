@@ -453,17 +453,13 @@ private slots:
         WAIT_FIRST_KEY(*h, "I"); clearNotice(); press(Qt::Key_I);
         WAIT_FOR(!notice().isEmpty()); QVERIFY(!h->viewer.isMetadataVisible()); QVERIFY(comparing());
     }
-    // C2A joins later. A mark either does nothing and says so, or it means the selected photo. It never marks the open one silently.
-    void starsWaitUntilTheyMeanTheSelectedPhoto() {
+    // tests/culling_ui_tests.cpp presses them.
+    void theMarksMeanTheSelectedPhoto() {
         QVERIFY(startWith({1, 2}));
         press(Qt::Key_Right); WAIT_FOR(activeName() == "p3.png");
         for (const char* id : {"rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5", "flag-pick", "flag-reject", "flag-none", "label-red", "label-yellow", "label-green", "label-blue"}) {
-            const QString use = ask(flow(), "useOf", QString(id)).toString();
-            if (use == "not") { clearNotice(); run(id); QVERIFY2(!notice().isEmpty(), id); continue; }
-            QVERIFY2(use == "file", id);
-            auto* culling = h->viewer.property("culling").value<QObject*>();
-            QVERIFY2(culling, qPrintable(QString("%1 is in onFile, but nothing tells it which photo is selected").arg(id)));
-            QTRY_COMPARE_WITH_TIMEOUT(QDir::cleanPath(culling->property("shown").toMap()["path"].toString()), QDir::cleanPath(media->path(2)), kWait);
+            QVERIFY2(ask(flow(), "useOf", QString(id)).toString() == "file", id);
+            QCOMPARE(ask(flow(), "blockedReason", QString(id)).toString(), QString());
         }
         QVERIFY(comparing()); QCOMPARE(viewerFile(), QString("p1.png"));
     }

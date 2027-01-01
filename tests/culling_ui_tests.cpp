@@ -3,6 +3,7 @@
 #include "culling_ui_support.hpp"
 #include "glancelot/window_slot.hpp"
 #include "instance_router.hpp"
+#include "meta_roles_test_support.hpp"
 #include "open_requests.hpp"
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -11,6 +12,18 @@
 
 class CullingUiTests : public QObject, private CullingWindow {
     Q_OBJECT
+    // C3: photos side by side, in this order.
+    bool compared(const QStringList& photos) {
+        QMetaObject::invokeMethod(h->object("compareFlow"), "begin", Q_ARG(QVariant, photos));
+        return flag(*h, "comparing") && QTest::qWaitFor([&] {
+            const auto panes = h->viewer.compare()->property("candidates").toList();
+            for (qsizetype i = 0; i < photos.size(); ++i) if (panes.value(i).toMap()["path"].toString() != photos[i] || panes.value(i).toMap()["state"].toString() != "ready") return false;
+            return pane(0)->hasActiveFocus() && shownPath() == photos[0];
+        }, kWait);
+    }
+    QQuickItem* pane(int index) const { return named(h->window, QString("comparePane-%1").arg(index)); }
+    bool showsInPane(int index, const char* part) const { auto* item = within(pane(index), part); return item && item->isVisible(); }
+    int paneStars(int index) const { return showsInPane(index, "compareRating") ? within(pane(index), "compareRating")->property("rating").toInt() : 0; }
 private slots:
     void initTestCase() {
         openWindow(); if (QTest::currentTestFailed()) return;
@@ -22,6 +35,7 @@ private slots:
         h->window->setProperty("focusMode", false);
         h->viewer.setTextScale(1); h->viewer.setLargeTargets(false); h->viewer.setHighContrast(false);
         culling->setAdvance(false);
+        QMetaObject::invokeMethod(h->viewer.compare(), "end");
         if (!h->window->isVisible()) { h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window)); } // a test closed it
         clearNotices(); h->object("photoGrid")->setProperty("noticeText", "");
         h->window->resize(kLarge);
@@ -197,6 +211,94 @@ private slots:
         press(Qt::Key_N);
         QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.pathAt(h->fileGrid.cursorRow()), media.path(3), kWait);
         QVERIFY(flag(*h, "gridMode")); QVERIFY(allWritten(media));
+    }
+    // C3: the marks are the selected photo's, and no other's. Going on after a mark would end the comparison, so it doesn't.
+    void aKeyInAComparisonMarksTheSelectedPhoto_data() { QTest::addColumn<bool>("advance"); QTest::newRow("staying") << false; QTest::newRow("going on after a mark") << true; }
+    void aKeyInAComparisonMarksTheSelectedPhoto() {
+        QFETCH(bool, advance);
+        Photos media(4); QVERIFY(openPhotos(media));
+        culling->setAdvance(advance);
+        const QStringList photos{media.path(0), media.path(1), media.path(2)};
+        QVERIFY(compared(photos));
+        for (const char* key : {"0", "4", "P", "U", "X", "6"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
+        const auto stars = [&] { QList<int> all; for (const QString& photo : photos) all << qMax(0, marks(photo, "rating").toInt()); return all; };
+        press(Qt::Key_4);                              // the open photo is one of them
+        QTRY_COMPARE_WITH_TIMEOUT(stars(), QList<int>({4, 0, 0}), kWait);
+        press(Qt::Key_Right); QTRY_COMPARE_WITH_TIMEOUT(shownPath(), photos[1], kWait);
+        for (int key = 1; key <= 5; ++key) { press(Qt::Key_0 + key); QTRY_COMPARE_WITH_TIMEOUT(stars(), QList<int>({4, key, 0}), kWait); }
+        press(Qt::Key_0); QTRY_COMPARE_WITH_TIMEOUT(stars(), QList<int>({4, 0, 0}), kWait);
+        press(Qt::Key_2); QTRY_COMPARE_WITH_TIMEOUT(stars(), QList<int>({4, 2, 0}), kWait);
+        press(Qt::Key_P); QTRY_VERIFY_WITH_TIMEOUT(marks(photos[1], "picked").toBool(), kWait);
+        press(Qt::Key_6); QTRY_COMPARE_WITH_TIMEOUT(marks(photos[1], "labelId").toString(), QString("red"), kWait);
+        press(Qt::Key_Right); QTRY_COMPARE_WITH_TIMEOUT(shownPath(), photos[2], kWait);
+        press(Qt::Key_X); QTRY_VERIFY_WITH_TIMEOUT(marks(photos[2], "rejected").toBool(), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(part("compareStatus")->property("text").toString(), QString("Rejected"), kWait);
+        QVERIFY(!marks(photos[0], "picked").toBool() && !marks(photos[0], "rejected").toBool() && !marks(photos[1], "rejected").toBool());
+        // Every pane shows its own, selected or not, and says so to a screen reader.
+        QTRY_VERIFY_WITH_TIMEOUT(paneStars(0) == 4 && paneStars(1) == 2 && paneStars(2) == -1, kWait);
+        QVERIFY(showsInPane(1, "gridPick") && showsInPane(1, "gridLabel") && !showsInPane(0, "gridPick") && !showsInPane(2, "gridLabel"));
+        QVERIFY2(spoken(pane(0)).endsWith("Rated 4 of 5"), qPrintable(spoken(pane(0)))); QVERIFY2(spoken(pane(1)).endsWith("Rated 2 of 5, Picked, Red label"), qPrintable(spoken(pane(1))));
+        QVERIFY2(spoken(pane(2)).endsWith("Rejected"), qPrintable(spoken(pane(2))));
+        QVERIFY(!part("cullingBar")->isVisible() && !part("cullingFeedback")->isVisible());
+        press(Qt::Key_U); QTRY_VERIFY_WITH_TIMEOUT(!showsInPane(2, "compareRating"), kWait);
+        // No other photo came into the window, and the one that isn't compared has nothing.
+        QVERIFY(flag(*h, "comparing")); QCOMPARE(h->viewer.filePath(), photos[0]); QCOMPARE(h->viewer.compare()->property("photoCount").toInt(), 3);
+        QVERIFY(allWritten(media));
+        for (int i = 0; i < 3; ++i) QCOMPARE(qMax(0, inFile(photos[i])), stars()[i]);
+        QVERIFY(!QFile::exists(media.dir.filePath("p4.xmp")));
+        press(Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "comparing") && shownPath() == photos[0], kWait);
+        QCOMPARE(shownStars(), 4); QMetaObject::invokeMethod(h->window, "wakeHud"); QTRY_VERIFY_WITH_TIMEOUT(part("cullingBar")->isVisible(), kWait);
+        QVERIFY(media.untouched());
+    }
+    // The marks of photos that nobody selected, from a folder that isn't open, in a sidecar and inside a photo.
+    void everyPaneShowsItsMarks() {
+        Photos media(2), other(2); QVERIFY(openPhotos(media));
+        QVERIFY(writeAll(other.dir.filePath("p2.xmp"), contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/lightroom-attributes-handwritten.xmp"))));
+        const QString rated = other.dir.filePath("rated.jpg");
+        { QImage image(kPhoto, QImage::Format_RGB32); image.fill(Qt::darkCyan); QVERIFY(image.save(rated, "JPEG")); }
+        Exif exif; exif.rating = 3;
+        QVERIFY(writeAll(rated, contentOf(rated).insert(2, exifSegment(exif)))); // after the two bytes that begin the file
+        QVERIFY(compared({media.path(0), other.path(1), rated, other.path(0)}));
+        QTRY_VERIFY_WITH_TIMEOUT(paneStars(1) == 4 && paneStars(2) == 3, kWait);
+        QVERIFY(paneStars(0) == 0 && paneStars(3) == 0 && !showsInPane(0, "compareMarks"));
+        press(Qt::Key_Right); QTRY_COMPARE_WITH_TIMEOUT(shownPath(), other.path(1), kWait);
+        WAIT_FIRST_KEY(*h, "1"); press(Qt::Key_1);
+        QTRY_COMPARE_WITH_TIMEOUT(paneStars(1), 1, kWait); QCOMPARE(paneStars(2), 3);
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(other.path(1)), kWait); QCOMPARE(inFile(other.path(1)), 1);
+        QVERIFY(media.untouched() && other.untouched());
+    }
+    // In any size the marks leave the name its room and stay inside the pane's caption.
+    void theMarksFitThePanes_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<double>("text"); QTest::addColumn<bool>("rtl");
+        for (const bool rtl : {false, true}) for (const double text : {1.0, 2.0}) for (const QSize size : {kLarge, kSmall})
+            QTest::newRow(qPrintable(QString("%1 wide, text %2%3").arg(size.width()).arg(text).arg(rtl ? ", right to left" : ""))) << size << text << rtl;
+    }
+    void theMarksFitThePanes() {
+        QFETCH(QSize, size); QFETCH(double, text); QFETCH(bool, rtl);
+        const auto back = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
+        QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        Photos media(4); QVERIFY(openPhotos(media));
+        const QStringList photos{media.path(0), media.path(1), media.path(2), media.path(3)};
+        for (const char* mark : {"rate-5", "flag-pick", "label-yellow"}) QVERIFY(culling->mark(mark, photos));
+        h->viewer.setTextScale(text); h->window->resize(size);
+        QVERIFY(compared(photos));
+        const auto problem = [&]() -> QString {
+            if (h->window->size() != size) return "the window hasn't its size";
+            for (int i = 0; i < 4; ++i) {
+                const QRectF all = place(pane(i)), photo = place(within(pane(i), "compareCanvas")), name = place(within(pane(i), "compareName"));
+                if (name.width() < 24 || !all.contains(name)) return QString("the name in pane %1 has %2").arg(i).arg(name.width());
+                if (size == kLarge && text < 2 && !showsInPane(i, "compareMarks")) return QString("no marks in pane %1").arg(i);
+                if (!showsInPane(i, "compareMarks")) continue;
+                for (const char* mark : {"compareRating", "gridPick", "gridLabel"}) {
+                    const QRectF box = place(within(pane(i), mark));
+                    if (!all.contains(box) || box.intersects(photo) || box.intersects(name) || box.intersects(place(within(pane(i), "compareRemove")))) return QString("%1 in pane %2").arg(mark).arg(i);
+                }
+            }
+            return {};
+        };
+        QString last; if (!QTest::qWaitFor([&] { last = problem(); return last.isEmpty(); }, kWait)) QFAIL(qPrintable(last));
+        QVERIFY2(spoken(pane(3)).endsWith("Rated 5 of 5, Picked, Yellow label"), qPrintable(spoken(pane(3))));
+        QVERIFY(allWritten(media));
     }
     void theBarWorksWithThePointer() {
         Photos media(3); QVERIFY(openPhotos(media));

@@ -1418,7 +1418,7 @@ ApplicationWindow {
             readonly property real clearBottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)
             host: app
             area: Qt.rect(clear.x, clear.y, Math.max(0, clearRight - clear.x), Math.max(0, clearBottom - clear.y))
-            allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && app.paneAvailable("preview") && !statusToast.needsBarsPlace
+            allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && !app.comparing && app.paneAvailable("preview") && !statusToast.needsBarsPlace
                      && recoveryState.end + Theme.gapXs <= y
             pointed: interaction.containsMouse
             z: 20

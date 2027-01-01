@@ -59,6 +59,7 @@ struct Rig {
     QString shown, current, folder;          // `folder`: another one than media()
     std::function<void()> beforeRead;        // on the service's reading thread; set before start()
     QString filter;                          // the names that pass contain it
+    QStringList together;                    // C3: what is compared
     int steps{};
     quint64 move{};                          // the number of the newest move
     int pressed{};                           // how often a search that opens its photo has begun
@@ -104,7 +105,7 @@ struct Rig {
         culling = std::make_unique<CullingController>(*service, CullingController::Viewer{
             [this] { return shown; }, [this] { return current; }, [this] { return !stepping; }, [this] { step(); }, [this] { return folder.isEmpty() ? media() : folder; },
             [this]() -> const std::vector<std::filesystem::path>& { return files; }, [this](const QString& name) { return name.contains(filter); },
-            [this] { ++pressed; return ++move; }, [this] { return move; }});
+            [this] { ++pressed; return ++move; }, [this] { return move; }, {}, [this] { return together; }});
         QObject::connect(culling.get(), &CullingController::notice, culling.get(), [this](const QString& text, bool) { notices << text; });
         QObject::connect(culling.get(), &CullingController::told, culling.get(), [this](int id, const QString& text, const QString&) { notices << text; ids << id; });
         QObject::connect(culling.get(), &CullingController::unreviewedFound, culling.get(), [this](const QString& path) { found << QFileInfo(path).fileName(); });
@@ -1199,6 +1200,57 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(rig.none.size(), 4, kWait);
         QVERIFY2(rig.none[3].contains("Every photo"), qPrintable(rig.none[3]));
         QCOMPARE(rig.found.size(), 2);
+    }
+    // C3: `shown` is the selected photo then. The marks of the others are known too, also in a folder that nobody lists or watches.
+    void photosSideBySideHaveTheirMarks() {
+        Rig rig;
+        rig.install();
+        const QString open = rig.photo("open.jpg");
+        QVERIFY(QDir().mkpath(rig.temp.filePath("other")));
+        const QString sidecar = rig.temp.filePath("other/b.jpg"), inside = rig.temp.filePath("other/c.jpg");
+        QVERIFY(writeBytes(sidecar, photoBytes()) && writeBytes(rig.temp.filePath("other/b.xmp"), sample("lightroom-attributes")) && writeBytes(inside, photoBytes(3)));
+        rig.start();
+        rig.open(open);
+        rig.together = {open, sidecar, inside};
+        rig.culling->follow();
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(sidecar), 4, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(inside), 3, kWait);
+        // A key marks the selected one. The viewer still has the open photo, so nothing goes on to the next.
+        rig.culling->setAdvance(true);
+        rig.shown = inside;
+        rig.culling->follow();
+        QVERIFY(rig.culling->markShown("rate-5", false));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({inside}), kWait);
+        QCOMPARE(rig.written(inside), std::optional<std::int8_t>(5));
+        QCOMPARE(rig.rating(sidecar), 4);
+        QVERIFY(rig.rating(open) <= 0);
+        QCOMPARE(rig.steps, 0);
+        // What changed there while nobody looked shows when the photo is compared again.
+        rig.shown = open;
+        rig.together.clear();
+        rig.culling->follow();
+        QVERIFY(QFile::remove(rig.temp.filePath("other/b.xmp")) && writeBytes(rig.temp.filePath("other/b.xmp"), sample("darktable-list")));
+        rig.together = {open, sidecar};
+        rig.culling->follow();
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(sidecar).value("rejected").toBool(), kWait);
+        QVERIFY(rig.photosAreUntouched());
+    }
+    // C3: a search that is under way when photos are compared would put another photo in their place.
+    void comparingEndsTheSearch() {
+        ReadGate gate(false);
+        Rig rig;
+        rig.install();
+        const QString a = rig.photo("a.jpg"), b = rig.photo("b.jpg");
+        rig.start();
+        rig.open(a);
+        rig.culling->findUnreviewed(a);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.notices.contains("Looking for the next unreviewed photo…"), kWait);
+        rig.together = {a, b};
+        rig.culling->follow();
+        gate.open();
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->counting(), kWait);
+        QVERIFY(rig.found.isEmpty());
+        QVERIFY(rig.none.isEmpty());
     }
     // The user moves on: a late answer mustn't pull the canvas away.
     void movingOnEndsTheSearch() {

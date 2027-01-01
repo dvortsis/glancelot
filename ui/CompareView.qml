@@ -21,6 +21,7 @@ Rectangle {
         return found
     }
     readonly property real captionHeight: Math.max(Theme.rowHeight, Math.ceil(captionSize.height) + 2 * Theme.gapXs)
+    readonly property var culling: viewer.culling
     color: Theme.background
     FontMetrics { id: captionSize; font.pixelSize: Theme.textSmall; font.family: Theme.fontFamily }
 
@@ -61,6 +62,10 @@ Rectangle {
         }
     }
     Timer { id: saidTimer; interval: 5000; onTriggered: view.said = "" }
+    Connections { // C2A: what a rating key did. CullingBar tells it to a screen reader
+        target: view.culling
+        function onMarked(text, path, count) { view.said = text; saidTimer.restart() }
+    }
 
     Rectangle {
         id: bar
@@ -124,6 +129,12 @@ Rectangle {
                 readonly property bool current: view.session.activePane === index
                 readonly property rect at: place < 0 ? Qt.rect(0, 0, 0, 0) : view.slot(place, view.taken.length)
                 readonly property var photo: canvasLoader.item
+                // C2A. Nothing that can be marked is there without the photo's file.
+                readonly property var marks: condition === "empty" || condition === "failed" ? null : (view.culling.revision, view.culling.marksOf(row.path))
+                readonly property int stars: marks && marks.rating !== undefined ? marks.rating : 0
+                readonly property bool raw: condition === "ready" && row.tier === "preview" // only RAW files have that tier
+                readonly property string detail: raw ? qsTr("RAW preview: shows the preview inside the file") : condition === "ready" && row.scaled === true ? qsTr("Scaled: shown with fewer pixels than the photo has") : ""
+                readonly property string marksText: [view.flow.grid.starsText(stars), view.flow.grid.markText(marks)].filter(text => text.length > 0).join(", ")
                 readonly property string trouble: condition === "ready" ? (photo ? photo.rendererError : "") : condition === "loading" ? "" : row.message || ""
                 x: at.x; y: at.y; width: at.width; height: at.height
                 visible: place >= 0
@@ -134,8 +145,8 @@ Rectangle {
                 Accessible.focusable: true
                 Accessible.selectable: true
                 Accessible.selected: current
-                Accessible.name: view.host.fillText(qsTr("Photo %1 of %2: %3"), [place + 1, view.taken.length, row.name])
-                Accessible.description: trouble.length ? trouble : condition === "loading" ? qsTr("Loading…") : row.scaled ? qsTr("Scaled: shown with fewer pixels than the photo has") : ""
+                Accessible.name: view.host.fillText(qsTr("Photo %1 of %2: %3"), [place + 1, view.taken.length, row.name]) + (marksText.length ? ", " + marksText : "")
+                Accessible.description: trouble.length ? trouble : condition === "loading" ? qsTr("Loading…") : detail
                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }
                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }
                 Keys.onPressed: event => {
@@ -147,6 +158,7 @@ Rectangle {
                     anchors { left: parent.left; right: parent.right; top: parent.top }
                     height: Math.min(view.captionHeight, parent.height)
                     color: Theme.surface
+                    readonly property real room: width / Theme.textScale - (pane.marksText.length ? 80 : 0) // for the name and the two texts
                     Rectangle { anchors.fill: parent; color: pane.current ? Theme.selection : "transparent" }
                     Rectangle { // the selected photo is marked by shape too, not only by colour
                         objectName: "compareMark"
@@ -171,11 +183,18 @@ Rectangle {
                             font.pixelSize: Theme.textSmall
                             Accessible.ignored: true // the pane says it
                         }
+                        Row { // as in the grid
+                            objectName: "compareMarks"
+                            visible: pane.marksText.length > 0 && caption.width >= 120 * Theme.textScale
+                            spacing: Theme.gapXxs
+                            RatingBadge { objectName: "compareRating"; visible: pane.stars !== 0; rating: pane.stars; description: view.flow.grid.starsText(pane.stars) }
+                            MarkChips { marks: pane.marks }
+                        }
                         Label {
                             textFormat: Text.PlainText
                             objectName: "compareTier"
-                            visible: pane.condition === "ready" && pane.row.scaled === true && caption.width >= 260 * Theme.textScale
-                            text: qsTr("Scaled")
+                            visible: pane.detail.length > 0 && caption.room >= 260
+                            text: pane.raw ? qsTr("RAW preview") : qsTr("Scaled")
                             color: Theme.muted
                             font.pixelSize: Theme.textCaption
                             Accessible.ignored: true
@@ -187,7 +206,7 @@ Rectangle {
                         Label {
                             textFormat: Text.PlainText
                             objectName: "compareZoom"
-                            visible: pane.condition === "ready" && caption.width >= 180 * Theme.textScale
+                            visible: pane.condition === "ready" && caption.room >= 180
                             text: qsTr("%1%").arg(Math.round((pane.photo ? pane.photo.zoom : 1) * 100))
                             color: Theme.muted
                             font.pixelSize: Theme.textCaption

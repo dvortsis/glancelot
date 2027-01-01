@@ -50,6 +50,9 @@ public:
         // Why a search can't start yet, for the person: the files above aren't those of the place that they are at. Empty if it can. With
         // `canvas` it starts from the photo there, and not from the grid's cursor. Then a folder that is asked for is overtaken all the same.
         std::function<QString(bool canvas)> searchWaits{};
+        // C3: the photos that are on screen together, the shown one among them, while photos are compared; else none. Their marks are known
+        // and stay so, wherever the photos are.
+        std::function<QStringList()> together{};
     };
     CullingController(SidecarService& service, Viewer viewer, QObject* parent = nullptr);
     ~CullingController() override;

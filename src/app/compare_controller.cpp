@@ -211,6 +211,14 @@ QString CompareController::activePath() const {
     const auto row = candidates().value(activePane()).toMap();
     return row.value("state").toString() == QLatin1String("ready") ? row.value("path").toString() : QString{};
 }
+QStringList CompareController::paths() const {
+    QStringList found;
+    for (const auto& one : candidates()) {
+        const auto row = one.toMap();
+        if (const auto path = row.value("path").toString(); !path.isEmpty() && row.value("state").toString() != QLatin1String("failed")) found << path;
+    }
+    return found;
+}
 
 // ---- what happens to the viewer ----
 void CompareController::viewerChanged() {
