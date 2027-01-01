@@ -279,3 +279,20 @@ None found by reading, for GCC and MSVC.
 ## Unverified
 
 Everything that needs a build or a run, and a real FAT card in Linux. What its time of change does is from the kernel's source.
+
+# Third confirmation
+
+| Part | Reviewed | Verdict |
+|---|---|---|
+| 1, `claude/c3` (PR 156) | `git diff c5994feb ec40a057f83723f2400a2107f1a717d67f30de68` | **APPROVED**. R4-3 is solved, and nothing blocking is left |
+| 2, `claude/c3-view` (PR 157) | `15b19817..dbc59da7c6f751f6658937186906fc96bdb05aaa` | **APPROVED**: the merge `dcb84d0e` had no conflict, its code is line for line that of part 1, and after it only the handoff changed |
+
+Same reviewer, by reading, and with the new code, table and stories in the Python copy. Nothing of the app was built or run.
+
+- **`numbersChange` and `same`** are word for word those of `ed502fea`, and they are used in the same two places.
+- **The new line is right.** `sameButNumber` says no where there is no time of change, so on FAT in Windows the number always counts. What `c5994feb` brought besides is still there: a picture goes along only with a proof, and `fileRead` keeps the expected file.
+- **The rows.** All 82 `row` lines, 128 rows, pass in the copy. The three for "vfat" fail with the rule of `c5994feb`. "fat: all numbers are other ones" fails without the new line. The "vfat" drive is made as it should be: its time of change is that of the contents, and all creation times are equal.
+- **The stories.** The 200 of the test pass for each of the seven drives, `followed` and `readOther` included. With 3,000 for each drive, only the two on FAT from the second confirmation (seeds 843 and 1444) fail. No wrong photo lasted in 5,000 for each drive that were checked only at their end. The stories don't have the "vfat" drive.
+- **The handoff** now has both points from the second confirmation: what a failed listing does, and the limit after a listing that was cut off.
+
+No compile errors found by reading, for GCC and MSVC. Unverified: everything that needs a build or a run, a real FAT card in Linux, and whether an exFAT card in Windows keeps its file numbers.
