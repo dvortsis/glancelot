@@ -9,6 +9,7 @@
 
 using namespace glancelot;
 #include <QCache>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -26,12 +27,14 @@ constexpr int kMaxHeaderBytes = 4096;
 constexpr qint64 kMaxThumbBytes = qint64(ThumbnailService::kMaxEdge) * ThumbnailService::kMaxEdge * 4;
 constexpr int kIdleShutdownMs = 30000;
 constexpr int kAloneDeadlines = 3; // so many times the usual one for a photo that is decoded alone: with an SSD as long as a photo may take
+constexpr int kPhotoFirstMs = 2000; // so that the thumbnails still come while somebody steps through photos without a pause
 constexpr int kGiveWayMs = 500;    // for the photo on screen to start, before such a thumbnail goes on
 }
 
 struct ThumbnailService::Private {
     struct Job { quint64 id{}; QString path; int edge{}; quint64 epoch{}; bool cancelled{}; qint64 queued{-1}, started{-1}; std::shared_ptr<glancelot::detail::IoJobLease> admission;
-                 qint64 held{}; }; // what the codec keeps of the file, if that is a lot: then it is decoded alone
+                 qint64 held{}; // what the codec keeps of the file, if that is a lot: then it is decoded alone
+                 bool counted{}; }; // the worker has said what it takes
     struct Worker {
         QProcess* process{};
         QTimer* deadline{};
@@ -48,7 +51,7 @@ struct ThumbnailService::Private {
     ThumbnailService* q;
     QString program;
     quint64 nextId{1}, epoch{1};
-    int workerCount{1}, deadlineMs{8000};
+    int workerCount{1}, deadlineMs{8000}, photoFirstMs{kPhotoFirstMs};
     std::deque<Job> pending;
     std::vector<std::shared_ptr<Worker>> workers;
     QList<QPointer<QProcess>> retiring;
@@ -56,13 +59,16 @@ struct ThumbnailService::Private {
     QCache<QString, QImage> cache{int(kCacheBytes)};
     QTimer idle;
     bool pumpQueued{};
-    QTimer givingWay;
+    QTimer givingWay, photoFirst;
+    QElapsedTimer photoSince; // since photos have been opened without a pause
 
     Private(ThumbnailService* owner, const QString& workerProgram) : q(owner), program(workerProgram) {
         idle.setSingleShot(true);
         idle.setInterval(kIdleShutdownMs);
         QObject::connect(&idle, &QTimer::timeout, q, [this] { if (activeCount() == 0 && pending.empty()) stopWorkers(false); });
         QObject::connect(&IoScheduler::instance(),&IoScheduler::admissionAvailable,q,[this]{schedulePump();});
+        photoFirst.setSingleShot(true);
+        QObject::connect(&photoFirst, &QTimer::timeout, q, [this] { pump(); });
         givingWay.setSingleShot(true);
         givingWay.setInterval(kGiveWayMs);
         QObject::connect(&givingWay, &QTimer::timeout, q, [this] { pump(); });
@@ -155,6 +161,21 @@ struct ThumbnailService::Private {
         return !givingWay.isActive() && IoScheduler::instance().activeForegroundJobs() == 0 &&
             std::none_of(workers.begin(), workers.end(), [](const auto& w) { return w->busy && w->job.held > 0; });
     }
+    // The photo that somebody opens goes before any thumbnail that hasn't started. The end of its job wakes the queue.
+    bool photoGoesFirst() {
+        if (IoScheduler::instance().activeForegroundJobs() == 0) { photoSince.invalidate(); photoFirst.stop(); return false; }
+        if (!photoSince.isValid()) photoSince.start();
+        const qint64 left = photoFirstMs - photoSince.elapsed();
+        if (left > 0) photoFirst.start(int(left));
+        return left > 0;
+    }
+    // What the codec holds while it makes a thumbnail, far more than the thumbnail itself, counts in the ledger until the worker
+    // is done or has ended. If there is no room it isn't counted: the worker has begun, and will be done soon.
+    static void count(const Job& job, qint64 bytes) {
+        auto& ledger = resource::ResourceLedger::instance();
+        static const auto owner = ledger.registerOwner(QStringLiteral("thumbnail-codec"));
+        if (job.admission) job.admission->beside = ledger.tryReserve({resource::Ledger::WorkerScratch, resource::Priority::Visible, owner, bytes, 0, 0, "thumbnail-codec"});
+    }
     // Whether the PC has the memory for one that is decoded alone: for a photo that nobody has opened, as for one read ahead.
     static bool memoryFor(const Job& job) {
         using glancelot::detail::DecodeClient;
@@ -216,6 +237,11 @@ struct ThumbnailService::Private {
                     if (held <= 0 || held > glancelot::detail::kMaxHeldBytes) { breakWorker(worker, "Thumbnail worker sent an invalid response."); return; }
                     postpone(worker, held); return;
                 }
+                if (phase == "takes" && worker.job.held == 0 && !worker.job.counted) {
+                    const qint64 bytes = message.value("bytes").toInteger();
+                    if (bytes <= 0 || bytes > glancelot::detail::kMaxPictureBytes) { breakWorker(worker, "Thumbnail worker sent an invalid response."); return; }
+                    worker.job.counted = true; count(worker.job, bytes); continue;
+                }
                 const qint64 w = message.value("width").toInteger(), h = message.value("height").toInteger(), bytes = message.value("bytes").toInteger();
                 if (phase != "thumb" || w < 1 || h < 1 || w > worker.job.edge || h > worker.job.edge || bytes != w * h * 4 || bytes > kMaxThumbBytes) {
                     breakWorker(worker, "Thumbnail worker returned invalid geometry."); return;
@@ -268,7 +294,9 @@ struct ThumbnailService::Private {
     }
     static QString missingMessage() { return "Thumbnail worker is missing. Keep glancelot-decoder next to the viewer."; }
     void pump() {
-        while (!pending.empty()) {
+        const bool later = photoGoesFirst(); // asked also without a queue, so that it notices a pause
+        while (!later && !pending.empty()) {
+            if (photoSince.isValid() && activeCount() > 0) break; // one at a time beside a photo
             auto next = std::find_if(pending.begin(), pending.end(), [](const auto& job) { return job.held == 0; });
             if (next == pending.end()) { // only those that are decoded alone are left
                 if (!aloneMayStart()) break;
@@ -375,6 +403,7 @@ void ThumbnailService::setEpoch(quint64 epoch) {
 quint64 ThumbnailService::epoch() const { return d->epoch; }
 void ThumbnailService::setWorkerCount(int count) { d->workerCount = std::clamp(count, 1, kMaxWorkers); }
 void ThumbnailService::setDeadlineMs(int milliseconds) { d->deadlineMs = std::max(50, milliseconds); }
+void ThumbnailService::setPhotoFirstMs(int milliseconds) { d->photoFirstMs = std::max(0, milliseconds); }
 int ThumbnailService::pending() const { return int(d->pending.size()); }
 int ThumbnailService::active() const { return d->activeCount(); }
 qint64 ThumbnailService::cacheBytes() const { return d->cache.totalCost(); }
@@ -385,6 +414,6 @@ void ThumbnailService::shutdown() {
     for (const auto& worker : d->workers) if (worker->busy) {
         glancelot::perf::detail::finish(glancelot::perf::Stage::ThumbnailDecode,worker->job.epoch,worker->job.started,glancelot::perf::Cancelled);
     }
-    d->pending.clear(); d->immediate.clear(); d->idle.stop(); d->givingWay.stop();
+    d->pending.clear(); d->immediate.clear(); d->idle.stop(); d->givingWay.stop(); d->photoFirst.stop();
     d->stopWorkers(true);
 }

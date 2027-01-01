@@ -54,6 +54,7 @@ using glancelot::detail::openSharedRead;
 // Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin. With "alone":true it is
 // the only large one now. Without that, a photo that takes more than others may meanwhile isn't decoded yet, and the
 // reply is {"id":N,"phase":"large","held":H}: the viewer asks again once there is room for it.
+// {"id":N,"phase":"takes","bytes":B} may come first: what the codec is about to hold, for the viewer to count.
 // Replies on stdout: {"id":N,"phase":"error","error":"..."} or {"id":N,"phase":"thumb","width":W,"height":H,"bytes":B}
 // followed by exactly B bytes of tightly packed RGBA8888 (B == W*H*4, W,H <= edge <= 256).
 constexpr int kMaxEdge = 256, kMinEdge = 16;
@@ -147,20 +148,23 @@ qint64 jpegHeld(QIODevice& source, const QSize& stored) {
 // The most that the codec may keep of a file while other thumbnails are made. And the largest picture that it may hold then,
 // in a format that isn't scaled while it is read: two photos of 24 megapixels still go side by side.
 constexpr qint64 kHeldBesideOthers = 64LL * 1024 * 1024, kWholeBesideOthers = 128LL * 1024 * 1024;
-
-// What the codec holds of a file for its thumbnail, which has the same limits, because it is scaled as well. 0 if that is no
-// more than others may meanwhile. Nothing if the file is over the limits. The markers of a JPEG are only looked at if it matters.
-std::optional<qint64> thumbnailHeld(const QImageReader& reader, QIODevice& source, const QSize& stored) {
+constexpr qint64 kWorthCounting = 16LL * 1024 * 1024; // less than this isn't told to the viewer
+// What the codec holds of a file for its thumbnail, which has the same limits, because it is scaled as well. `alone`: more than
+// others may meanwhile. Nothing if the file is over the limits. The markers of a JPEG are only looked at if it matters.
+struct ThumbnailNeed { qint64 held{}; bool alone{}; };
+std::optional<ThumbnailNeed> thumbnailNeed(const QImageReader& reader, QIODevice& source, const QSize& stored) {
     if (stored.isEmpty() || stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide) return std::nullopt;
     const bool scales = reader.format() == "jpeg";
-    const qint64 whole = bytesOf(stored), kept = scales && 2 * whole > kHeldBesideOthers ? jpegHeld(source, stored) : 0;
+    const qint64 whole = bytesOf(stored), kept = scales && 2 * whole > kWorthCounting ? jpegHeld(source, stored) : 0;
     if (whole > maxSourceBytes(glancelot::DecodeTier::Fit, scales, kept > 0)) return std::nullopt;
-    if (!scales) return whole > kWholeBesideOthers ? whole : 0;
-    return kept > kHeldBesideOthers ? kept : 0;
+    return scales ? ThumbnailNeed{kept, kept > kHeldBesideOthers} : ThumbnailNeed{whole, whole > kWholeBesideOthers};
+}
+void sendThumbnailTakes(qint64 id, qint64 bytes) {
+    if (bytes > kWorthCounting) send({{"id", double(id)}, {"phase", "takes"}, {"bytes", double((std::min)(bytes, kMaxPictureBytes))}});
 }
 
 // Without a picture and an error, `held` says why it isn't decoded yet.
-QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QString& error) {
+QImage makeThumbnail(qint64 id, const QString& path, int edge, bool alone, qint64& held, QString& error) {
     if (glancelot::RawPreviewExtractor::isRawExtension(path)) {
         const auto rawResult = glancelot::RawPreviewExtractor::extractPreview(path);
         if (!rawResult.success) {
@@ -174,9 +178,10 @@ QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QS
         reader.setAutoTransform(true);
         if (!glancelot::detail::selectFormat(reader, buffer)) { error = "Unsupported preview format."; return {}; }
         const QSize stored = reader.size();
-        const auto kept = thumbnailHeld(reader, buffer, stored);
-        if (!kept) { error = "Invalid or unsupported preview dimensions."; return {}; }
-        if (!alone && *kept > 0) { held = *kept; return {}; }
+        const auto need = thumbnailNeed(reader, buffer, stored);
+        if (!need) { error = "Invalid or unsupported preview dimensions."; return {}; }
+        if (!alone && need->alone) { held = need->held; return {}; }
+        if (!alone) sendThumbnailTakes(id, need->held + rawResult.jpegData.size());
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
         if (factor < 1.0)
             reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -199,9 +204,10 @@ QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QS
     // Scale in the stored orientation; the EXIF transform is applied after decoding, so the final
     // aspect ratio is correct even when the orientation swaps the axes.
     const QSize stored = reader.size();
-    const auto kept = thumbnailHeld(reader, source, stored);
-    if (!kept) { error = "Invalid or unsupported image dimensions."; return {}; }
-    if (!alone && *kept > 0) { held = *kept; return {}; }
+    const auto need = thumbnailNeed(reader, source, stored);
+    if (!need) { error = "Invalid or unsupported image dimensions."; return {}; }
+    if (!alone && need->alone) { held = need->held; return {}; }
+    if (!alone) sendThumbnailTakes(id, need->held);
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -238,7 +244,7 @@ int thumbnailServer() {
         QString error;
         qint64 held = 0;
         const auto seen = fs_watch::seenMessage(fs_watch::probe(fs_watch::native(path))); // before it is read, so never a newer file
-        const QImage image = makeThumbnail(path, edge, request.value("alone").toBool(), held, error);
+        const QImage image = makeThumbnail(id, path, edge, request.value("alone").toBool(), held, error);
         if (held > 0) { send({{"id", double(id)}, {"phase", "large"}, {"held", double(held)}}); continue; }
         if (image.isNull()) { sendThumbnailError(id, error); continue; }
         const qint64 bytes = qint64(image.width()) * image.height() * 4;
