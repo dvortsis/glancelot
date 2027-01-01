@@ -33,7 +33,7 @@ public:
     }
     bool valid() const { return made; }
     QString problem() const { return QStringLiteral("the registry answers %1").arg(status); }
-    glancelot::shell_associations::Place place() const { return {root + "\\Software", false}; }
+    glancelot::shell_associations::Place place() const { return {root + "\\Software", {}}; }
     bool put(const QString& key, const QString& name, const QString& data) const { // as another program would
         HKEY at = nullptr;
         if (RegCreateKeyExW(HKEY_CURRENT_USER, (place().base + '\\' + key).toStdWString().c_str(), 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, &at, nullptr) != ERROR_SUCCESS) return false;
@@ -74,7 +74,7 @@ private:
     AssociationScratch() = default;
     bool valid() const { return dir.isValid(); }
     QString problem() const { return dir.errorString(); }
-    glancelot::shell_associations::Place place() const { return {dir.path(), false}; }
+    glancelot::shell_associations::Place place() const { return {dir.path(), {}}; }
     QMap<QString, QString> contents() const {
         QMap<QString, QString> found;
         QDirIterator it(dir.path(), QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);

@@ -52,6 +52,7 @@ QList<Row> rows(const QString& program) {
                                              : QCoreApplication::translate("Associations", "%1 photo").arg(format), true}
             << Row{own + "\\DefaultIcon", {}, icon}
             << Row{commandKey(type), {}, command(program)}
+            << Row{own + "\\shell\\open", QStringLiteral("MultiSelectModel"), QStringLiteral("Player")} // up to 100 files, not 15: they go to one window
             << Row{"Classes\\" + type + "\\OpenWithProgids", classOf(type), {}}
             << Row{kCapabilities + "\\FileAssociations", type, classOf(type)};
     }
@@ -129,34 +130,7 @@ QStringList enteredTypes(const Place& place) { // also those of another version
     }
     return found;
 }
-void tell(const Place& place) { if (place.tell) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); }
-}
-
-Place ownPlace() { return {QStringLiteral("Software"), true}; }
-QString ownProgram() { return QDir::toNativeSeparators(QCoreApplication::applicationFilePath()); }
-
-State state(const Place& place, const QString& program) {
-    bool some = false, all = true;
-    for (const Row& row : rows(program)) {
-        const QString data = read(place, row.key, row.name);
-        if (!data.isNull()) some = true;
-        if (data.isNull() || (!row.text && data.compare(row.data, Qt::CaseInsensitive) != 0)) all = false;
-    }
-    if (!some) return State::Off;
-    if (all) return State::On;
-    const QString other = read(place, commandKey(types().first()), {}).section('"', 1, 1);
-    return !other.isEmpty() && other.compare(program, Qt::CaseInsensitive) != 0 && QFileInfo::exists(other) ? State::OtherCopy : State::Outdated;
-}
-
-bool add(const Place& place, const QString& program) {
-    bool ok = remove(place); // types that an older version had entered
-    for (const Row& row : rows(program)) ok = ok && write(place, row);
-    if (!ok) remove(place);
-    tell(place);
-    return ok;
-}
-
-bool remove(const Place& place) {
+bool clear(const Place& place) {
     bool ok = true;
     if (read(place, QStringLiteral("RegisteredApplications"), kName).startsWith("Software\\" + kName + '\\')) // first: now Windows sees none of it
         ok = dropValue(place, QStringLiteral("RegisteredApplications"), kName);
@@ -173,7 +147,37 @@ bool remove(const Place& place) {
     dropEmpty(place, QStringLiteral("Classes\\Directory"));
     ok = dropTree(place, kCapabilities) && ok;
     dropEmpty(place, kName);
-    tell(place);
+    return ok;
+}
+}
+
+Place ownPlace() { return {QStringLiteral("Software"), [] { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); }}; }
+QString ownProgram() { return QDir::toNativeSeparators(QCoreApplication::applicationFilePath()); }
+
+State state(const Place& place, const QString& program) {
+    bool some = false, all = true;
+    for (const Row& row : rows(program)) {
+        const QString data = read(place, row.key, row.name);
+        if (!data.isNull()) some = true;
+        if (data.isNull() || (!row.text && data.compare(row.data, Qt::CaseInsensitive) != 0)) all = false;
+    }
+    if (!some) return State::Off;
+    if (all) return State::On;
+    const QString other = read(place, commandKey(types().first()), {}).section('"', 1, 1);
+    return !other.isEmpty() && other.compare(program, Qt::CaseInsensitive) != 0 && QFileInfo::exists(other) ? State::OtherCopy : State::Outdated;
+}
+
+bool add(const Place& place, const QString& program) {
+    bool ok = clear(place); // types that an older version had entered
+    for (const Row& row : rows(program)) ok = ok && write(place, row);
+    if (!ok) clear(place);
+    if (place.tell) place.tell();
+    return ok;
+}
+
+bool remove(const Place& place) {
+    const bool ok = clear(place);
+    if (place.tell) place.tell();
     return ok;
 }
 
@@ -220,9 +224,9 @@ bool drop(const QString& path) { return !QFileInfo(path).isSymLink() && !QFileIn
 void dropEmpty(const Place& place, QString folder) { // and the empty ones above it, up to the data folder
     while (folder.startsWith(place.base + '/') && QDir().rmdir(folder)) folder = QFileInfo(folder).path();
 }
-void tell(const Place& place) { // some desktops read only the cache that this tool makes
-    const QString folder = place.base + "/applications", cache = folder + "/mimeinfo.cache";
-    const QString tool = place.tell && QFileInfo::exists(folder) ? QStandardPaths::findExecutable(QStringLiteral("update-desktop-database")) : QString();
+void renewCache(const QString& base) { // some desktops read only the cache that this tool makes
+    const QString folder = base + "/applications", cache = folder + "/mimeinfo.cache";
+    const QString tool = QFileInfo::exists(folder) ? QStandardPaths::findExecutable(QStringLiteral("update-desktop-database")) : QString();
     if (tool.isEmpty()) return;
     QProcess process;
     auto environment = QProcessEnvironment::systemEnvironment();
@@ -237,7 +241,10 @@ void tell(const Place& place) { // some desktops read only the cache that this t
 }
 }
 
-Place ownPlace() { return {QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), true}; }
+Place ownPlace() {
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    return {base, [base] { renewCache(base); }};
+}
 QString ownProgram() {
     const QString script = QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../Glancelot.sh"); // tools/platform/stage_linux.py
     return QFileInfo(script).isExecutable() ? script : QCoreApplication::applicationFilePath();
@@ -245,7 +252,7 @@ QString ownProgram() {
 
 State state(const Place& place, const QString& program) {
     const QString now = entry(place);
-    if (!isOurs(now)) return State::Off;
+    if (!isOurs(now)) return now.isEmpty() ? State::Off : State::Foreign;
     if (now.contains('\n' + execLine(program)) && now.contains('\n' + typesLine())) return State::On;
     const QString other = now.section(QStringLiteral("\nTryExec="), 1, 1).section('\n', 0, 0).replace(QLatin1String("\\\\"), QLatin1String("\\"));
     return !other.isEmpty() && other != program && QFileInfo::exists(other) ? State::OtherCopy : State::Outdated;
@@ -260,16 +267,16 @@ bool add(const Place& place, const QString& program) {
         + "Icon=" + kId + "\nTerminal=false\nCategories=Graphics;Viewer;Photography;\nMimeType=" + mimeTypes().join(';') + ";\n" + typesLine();
     const bool ok = icon.open(QIODevice::ReadOnly) && save(iconPath(place), icon.readAll()) && save(entryPath(place), text.toUtf8());
     if (!ok) { remove(place); return false; }
-    tell(place);
+    if (place.tell) place.tell();
     return true;
 }
 
 bool remove(const Place& place) {
     if (place.base.isEmpty()) return false;
     const QString now = entry(place);
-    const bool others = !now.isEmpty() && !isOurs(now);
-    const bool ok = (others || drop(entryPath(place))) && drop(iconPath(place));
-    tell(place);
+    if (!now.isEmpty() && !isOurs(now)) return true; // somebody's own file, and so the icon that it may use
+    const bool ok = drop(entryPath(place)) && drop(iconPath(place));
+    if (place.tell) place.tell();
     dropEmpty(place, QFileInfo(iconPath(place)).path());
     dropEmpty(place, QFileInfo(entryPath(place)).path());
     return ok;

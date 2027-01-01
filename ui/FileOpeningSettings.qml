@@ -35,12 +35,12 @@ ColumnLayout {
         objectName: "offerInFileManager"
         Layout.fillWidth: true
         readonly property bool windows: Qt.platform.os === "windows"
-        text: windows ? qsTr("Open photos from Explorer with Glancelot") : qsTr("Open photos from the file manager with Glancelot")
+        text: windows ? qsTr("Offer Glancelot in Explorer") : qsTr("Offer Glancelot in the file manager")
         description: windows ? qsTr("Adds Glancelot to “Open with” for photos and to the menu of folders. Your default apps stay as they are.")
-                             : qsTr("Adds Glancelot to the apps that your file manager offers for photos.")
+                             : qsTr("Adds Glancelot to the apps that your file manager offers for photos. For a type without a default app, your system may then open photos with Glancelot.")
         readonly property bool matches: page.associations !== null && page.settings.rowMatches(text, description)
         visible: matches
-        enabled: page.entry !== "" && !page.associations.busy
+        enabled: page.entry !== "" && page.entry !== "foreign" && !page.associations.busy
         modified: checked
         checked: page.associations !== null && page.associations.on
         onToggled: {
@@ -51,8 +51,9 @@ ColumnLayout {
     Label {
         objectName: "fileManagerEntryNote"
         textFormat: Text.PlainText
-        visible: offered.matches && (page.entry === "outdated" || page.entry === "other")
-        text: page.entry === "other" ? qsTr("Another copy of Glancelot opens them now.") : qsTr("The entry is out of date, because Glancelot has moved or changed.")
+        visible: offered.matches && (page.entry === "outdated" || page.entry === "other" || page.entry === "foreign")
+        text: page.entry === "foreign" ? qsTr("There is already an entry of this name that Glancelot didn't make, so it stays as it is.")
+            : page.entry === "other" ? qsTr("The entry belongs to another copy of Glancelot now.") : qsTr("The entry is out of date, because Glancelot has moved or changed.")
         color: Theme.text
         font.pixelSize: Theme.textSmall
         wrapMode: Text.Wrap

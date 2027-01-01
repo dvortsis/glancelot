@@ -11,7 +11,7 @@
 namespace glancelot {
 class FileAssociations final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QString state READ state NOTIFY changed) // "" (not known yet), "off", "on", "outdated", "other"
+    Q_PROPERTY(QString state READ state NOTIFY changed) // "" (not known yet), "off", "on", "outdated", "other", "foreign"
     Q_PROPERTY(bool on READ on NOTIFY changed) // also an entry that needs an update; while a change runs, what it is to be
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool failed READ failed NOTIFY changed) // the last change; `state` says what there is now

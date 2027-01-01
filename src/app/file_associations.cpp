@@ -14,6 +14,7 @@ QString word(shell_associations::State state) {
     case On: return QStringLiteral("on");
     case Outdated: return QStringLiteral("outdated");
     case OtherCopy: return QStringLiteral("other");
+    case Foreign: return QStringLiteral("foreign");
     }
     return {};
 }
@@ -40,7 +41,7 @@ void FileAssociations::run(Step step) {
     connect(thread, &QThread::finished, this, [this, found, step] {
         m_thread.clear();
         m_state = word(found->state);
-        m_on = found->state != shell_associations::State::Off;
+        m_on = found->state != shell_associations::State::Off && found->state != shell_associations::State::Foreign;
         if (step != Step::Look) m_failed = !found->ok;
         emit changed();
     });

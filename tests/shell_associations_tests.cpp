@@ -59,6 +59,7 @@ private slots:
         for (const QString& type : types()) {
             QCOMPARE(added.value("Classes\\" + type + "\\OpenWithProgids\\|Glancelot" + type, "missing"), QString());
             QCOMPARE(added.value("Classes\\Glancelot" + type + "\\shell\\open\\command\\|"), command);
+            QCOMPARE(added.value("Classes\\Glancelot" + type + "\\shell\\open\\|MultiSelectModel"), QString("Player")); // more than 15 files
             QCOMPARE(added.value("Glancelot\\Capabilities\\FileAssociations\\|" + type), "Glancelot" + type);
             QVERIFY(!added.value("Classes\\Glancelot" + type + "\\|").isEmpty());
             if (type != ".png") QVERIFY2(!added.contains("Classes\\" + type + "\\|"), qPrintable(type)); // the default of a type is never ours
@@ -100,6 +101,20 @@ private slots:
         QCOMPARE(state(place, second), State::On);
         QVERIFY(remove(place));
         QCOMPARE(scratch.contents(), before);
+    }
+    void theSystemIsToldOnce() { // and not while there is nothing: the person may have chosen this app
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
+        const QString first = program("first.exe"), second = program("second.exe");
+        auto place = scratch.place();
+        QList<State> told;
+        place.tell = [&told, second, quiet = scratch.place()] { told << state(quiet, second); };
+        QVERIFY(add(place, first));
+        QCOMPARE(told, QList<State>{State::OtherCopy});
+        QVERIFY(add(place, second)); // brings it up to date
+        QCOMPARE(told, (QList<State>{State::OtherCopy, State::On}));
+        QVERIFY(remove(place));
+        QCOMPARE(told, (QList<State>{State::OtherCopy, State::On, State::Off}));
     }
 #ifdef Q_OS_WIN
     void typesOfAnOlderVersionGoToo() {
@@ -143,8 +158,13 @@ private slots:
         QFile file(place.base + "/applications/io.github.dvortsis.glancelot.desktop");
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write("[Desktop Entry]\nName=Mine\n") > 0);
         file.close();
+        const QString icons = place.base + "/icons/hicolor/256x256/apps";
+        QVERIFY(QDir().mkpath(icons));
+        QFile icon(icons + "/io.github.dvortsis.glancelot.png"); // theirs too
+        QVERIFY(icon.open(QIODevice::WriteOnly) && icon.write("theirs") > 0);
+        icon.close();
         const auto before = scratch.contents();
-        QCOMPARE(state(place, program("glancelot")), State::Off);
+        QCOMPARE(state(place, program("glancelot")), State::Foreign);
         QVERIFY(!add(place, program("glancelot")));
         QVERIFY(remove(place));
         QCOMPARE(scratch.contents(), before);
