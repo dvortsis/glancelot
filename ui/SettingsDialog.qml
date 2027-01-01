@@ -79,14 +79,30 @@ UiDialog {
         presetApplyRefusal = presetRefusalShown = paneLayout.feedback
         Qt.callLater(revealItem, applyRefusalNote)
     }
-    // Scrolls the page just enough to show item (a note that appeared under the control in use).
-    function revealItem(item) {
+    function scrollerOf(item) {
         let flick = item.parent
         while (flick && !(typeof flick.contentY === "number" && flick.contentItem)) flick = flick.parent
+        return flick
+    }
+    // Scrolls the page just enough to show item (a note that appeared under the control in use). One that is higher than the page
+    // shows its beginning.
+    function revealItem(item) {
+        const flick = scrollerOf(item)
         if (!flick || !item.visible) return
         const top = item.mapToItem(flick.contentItem, 0, 0).y, bottom = top + item.height + Theme.gapSm
-        if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
+        if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(top, bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
         else if (top < flick.contentY) flick.contentY = Math.max(0, top - Theme.gapSm)
+    }
+    // For the arrow keys on an item that is higher than the page (large text in a small window): scrolls on in it, up (-1) or down (1).
+    // False when there is nothing more of it that way.
+    function scrollThrough(item, step) {
+        const flick = scrollerOf(item)
+        if (!flick || item.height <= flick.height) return false
+        const top = item.mapToItem(flick.contentItem, 0, 0).y
+        const hidden = step > 0 ? top + item.height - flick.contentY - flick.height : flick.contentY - top
+        if (hidden < 1) return false
+        flick.contentY += step * Math.min(hidden, 0.7 * flick.height)
+        return true
     }
 
     function cleanPath(url) {
