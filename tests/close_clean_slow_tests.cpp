@@ -128,6 +128,9 @@ private slots:
         QVERIFY2(took < Session::FinalCloseMs + 10000, qPrintable(QString("closing took %1 ms").arg(took)));
         hooks.observe = nullptr; release();
         QTRY_VERIFY_WITH_TIMEOUT(gate.use_count() == 1, kWait); // the save's thread has ended and dropped its hooks
+        // The hanging write kept the list of windows locked, so this window is still on it. The next start drops a window whose
+        // process is gone; this process is still here, so take it off by hand.
+        QVERIFY(QFile::remove(config->filePath("sessions.json")));
         WindowSlot next(config->path(), 0); QCOMPARE(next.number(), 1);
         const auto begun = beginWindow(next.claimIdentity());
         QCOMPARE(begun.status.code, Code::Committed); QVERIFY(begun.previous.priorDirty);
