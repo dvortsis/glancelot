@@ -7,8 +7,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
 | Exact base | `ac400e00`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
 | To see only this part | `git diff ac400e00 HEAD` |
-| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading. `B2-RESULT-DIALOGS-REVIEW.md`, CHANGES REQUIRED for one small point, at `272af9aa`: see "After the review of the results" |
-| New since the last review | `git diff 272af9aa HEAD`: that point, its five notes and a sentence |
+| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading. `B2-RESULT-DIALOGS-REVIEW.md`, CHANGES REQUIRED for one small point, at `272af9aa`: see "After the review of the results". Confirmed at `b60f529f`, with one more point to change |
+| New since the last review | `git diff b60f529f HEAD`: which window gives a command its target, and a word for the screen reader |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
@@ -37,7 +37,8 @@ Compared afterwards: in `ui/`, the difference to `03fc03ad` is exactly what `mai
 | --- | --- | --- |
 | R1, the folder tree in a window of its own | The window remembers whether the tree had the keyboard when a dialog opens. Looking at it after the dialog has closed is too late, because Qt gives the focus to the main window's own item first | `theKeyboardGoesBackToATreeInItsOwnWindow` |
 | A command from the command search keeps its target | Also with the folder tree in its own window: cut, copy, paste, rename and new folder | `aCommandFromTheCommandSearchKeepsItsTarget` |
-| Note 1, a third result | It joins the list that waits. The same goes for a list that is open | `aLaterResultJoinsTheListBeforeIt` |
+| The same, the other way round | In the main window a command takes what that window shows, whatever there has the keyboard. The tree's window gets its commands back when it has the keyboard again | `theWindowWithTheKeysGivesTheTarget`: the grid, the divider, the photo |
+| Note 1, a third result | It joins the list that waits. The same goes for a list that is open, and then its new title is announced | `aLaterResultJoinsTheListBeforeIt` |
 | Note 2, the second list and a pane in its own window | Whether a dialog is open is looked at again in the next turn of the event loop | By reading only |
 | Note 3, the sentence for something that couldn't be checked | "… because not all of it could be checked. If it's a folder, make sure you can open every folder in it, then try again." | `whatAnActionSays` |
 | Note 4, the results of a deletion behind those of a paste | The test lets a batch end, as the service does, and no longer sets the state by hand | `resultsAreShownOneAfterTheOther` |
@@ -218,6 +219,7 @@ tests/restart_report_ui_tests.cpp
 tests/shortcuts_help_tests.cpp
 translations/glancelot_en_XA.ts
 ui/DeleteFlow.qml
+ui/DetachedPaneHost.qml
 ui/FolderTree.qml
 ui/Main.qml
 ui/RenameFlow.qml
@@ -233,7 +235,7 @@ Granted for this step by the lead, and confirmed after the first review:
 - Second round, confirmed on December 30: three lines in the `Loader`'s `Connections` in `ui/Main.qml`, which pass the notice on, and the second button of the notice in `ui/DeleteFlow.qml`.
 - Third round: `tests/shortcuts_help_tests.cpp`, the number of lines in the Help sheet and a check for the new one. It follows from the line granted above.
 - After the last review: the lines in `ui/TransferFlow.qml` and `ui/DeleteFlow.qml` named above, with `tests/operation_journal_ui_tests.cpp`.
-- After the review of the results, with the lead's grant for the lines that a command from the command search needs: one condition each in `ui/FolderTree.qml`, `ui/RenameFlow.qml` and `ui/TransferFlow.qml`, and a test in `tests/b1_followup_opened_ui_tests.cpp`.
+- After the review of the results, with the lead's grant for the lines that a command needs to keep its target: one condition each in `ui/DetachedPaneHost.qml`, `ui/FolderTree.qml`, `ui/RenameFlow.qml` and `ui/TransferFlow.qml`, the lines in `ui/Main.qml`, and a test in `tests/b1_followup_opened_ui_tests.cpp`.
 - After the review of the merge, confirmed by the lead: `focusBack()` in `ui/Main.qml`, its use here and in the line of the Settings dialog that had the same rule, and one row less in `tests/path_writes_tests.cpp`, for a line that is gone.
 - `CMakeLists.txt`: `ui/RestartReport.qml` in `qt_add_qml_module`, and the journal's sources with `restart_report` in the app's target.
 - `include/glancelot/viewer_controller.hpp`, `src/app/viewer_controller.cpp`: the property `restartReport` in its frozen form, with a setter for `main.cpp`.
@@ -312,6 +314,8 @@ Granted for this step by the lead, and confirmed after the first review:
 | Z78, Z79: A later result takes the place of a list that waits; of one that is open | `aLaterResultJoinsTheListBeforeIt` |
 | Z80: The results of a deletion don't wait when their batch ends | `resultsAreShownOneAfterTheOther` |
 | Z81: The question behind the results takes the keyboard | `theResultsInFrontKeepTheKeyboard` |
+| Z82, Z83: One of the two conditions for the main window is taken away | `theWindowWithTheKeysGivesTheTarget`, Z82 in its row "grid", Z83 in its row "divider" |
+| Z84: The new title of an open list isn't announced | `aLaterResultJoinsTheListBeforeIt` |
 | Z62, Z63: No number of files that are back; numbers although a result isn't known | `aFolderThatWasDoneInPart`; `nothingLeftIsSaidOnce` |
 
 ## Test output
@@ -372,6 +376,7 @@ Red runs on the way, and why:
 
 - **Z76 and Z77 may stay green:** they depend on how fast the window system makes another window the active one. The two conditions then stand on reading.
 - **Note 2** of the review of the results has no test.
+- **A button in the frame of a pane's own window** counts as that pane, also if the window gets its focused item late. In Qt 6.8.3 that order doesn't occur, so no test reaches this line in `ui/Main.qml`.
 
 - **On Windows only:** the row "a path in it is too long" of `moveToTrashChecksWhatDeleteChecks` in `restart_report`. Linux skips it, and Windows skips "its folder is reached through a link". The real trash isn't part of any test.
 - **On Windows, when its machine is ready:** the programs above, and `long_paths`, `long_paths_ui` and `long_paths_journal` from `main`. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
