@@ -18,6 +18,7 @@
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
+#include "culling_controller.hpp"
 #include "directory_scan.hpp"
 #include "file_grid_wiring.hpp"
 #include "glancelot/filmstrip_model.hpp"
@@ -27,6 +28,7 @@
 #include "mutation_journal.hpp"
 #include "operation_journal_internal.hpp"
 #include "selection_export_service.hpp"
+#include "sidecar_service.hpp"
 #include "system_path_test_support.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/directory_entry_model.hpp"
@@ -35,6 +37,9 @@
 #include "glancelot/seen_files.hpp"
 #include "glancelot/thumbnail_service.hpp"
 #include "glancelot/viewer_controller.hpp"
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#endif
 
 using namespace glancelot;
 using copy_safety::FaultPoint;
@@ -60,6 +65,18 @@ SeenFile nowAt(const QString& path) {
 QVariant shownNow(const QStringList& paths) {
     QHash<QString, SeenFile> files;
     for (const auto& path : paths) files.insert(QDir::cleanPath(path), nowAt(path));
+    return QVariant::fromValue(SeenFiles([files](const QString& path) { return files.value(QDir::cleanPath(path)); }));
+}
+
+// What the grid says of files without a picture: kind, size and modified time.
+QVariant listedNow(const QStringList& paths) {
+    QHash<QString, SeenFile> files;
+    for (const auto& path : paths) {
+        SeenFile file = nowAt(path);
+        file.identity = {};
+        file.born = file.changed = 0;
+        files.insert(QDir::cleanPath(path), file);
+    }
     return QVariant::fromValue(SeenFiles([files](const QString& path) { return files.value(QDir::cleanPath(path)); }));
 }
 
@@ -245,23 +262,29 @@ private slots:
     void aMarkOnWindows_data() {
         QTest::addColumn<uint>("tag");
         QTest::addColumn<QString>("reason");
-        QTest::newRow("only a mark") << 0x00000123u << "";
-        QTest::newRow("leads elsewhere") << 0x20000123u << "anotherFile";
+        QTest::addColumn<QString>("name");
+        QTest::newRow("only a mark") << 0x00000123u << "" << "b.jpg";
+        QTest::newRow("leads elsewhere") << 0x20000123u << "anotherFile" << "b.jpg";
+        QTest::newRow("only a mark, a sidecar written since") << 0x00000123u << "" << "b.xmp";
+        QTest::newRow("leads elsewhere, a sidecar written since") << 0x20000123u << "anotherFile" << "b.xmp";
     }
     void aMarkOnWindows() {
 #ifdef Q_OS_WIN
         QFETCH(uint, tag);
         QFETCH(QString, reason);
+        QFETCH(QString, name);
         Place place;
-        QVERIFY(place.make());
-        const QString b = place.file("b.jpg");
-        const QVariant seen = shownNow({b});
+        QVERIFY(place.make({name}));
+        const QString b = place.file(name);
+        const bool sidecar = name == "b.xmp";
+        const QVariant seen = sidecar ? listedNow({b}) : shownNow({b});
+        if (sidecar) QVERIFY(writeBytes(b, "a sidecar of another length"));
         const pathtest::Tagged mark(b, tag);
         if (!nowAt(b).link) QSKIP("This drive takes no marks.");
         FileOperationService service(std::make_unique<FakeTrash>(place.bin));
         const auto summary = awaitMap(&service, &FileOperationService::planReady, [&] { return service.planScoped({b}, "grid", "file", seen); });
-        QCOMPARE(said(summary).planned, reason.isEmpty() ? QStringList{"b.jpg"} : QStringList());
-        QCOMPARE(said(summary).refused.value("b.jpg"), reason);
+        QCOMPARE(said(summary).planned, reason.isEmpty() ? QStringList{name} : QStringList());
+        QCOMPARE(said(summary).refused.value(name), reason);
 #else
         QSKIP("Only Windows marks files.");
 #endif
@@ -531,6 +554,206 @@ private slots:
         planned.sort();
         QCOMPARE(said(summary).planned, planned);
         QCOMPARE(said(summary).refused.value(companion), reason);
+    }
+    // A mark writes the sidecar, and the folder isn't listed again for it. Who then selects everything takes the new marks along, and
+    // also who had selected it before.
+    void aMarkBesideTheSelection_data() {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<QString>("scope");
+        QTest::addColumn<QString>("order");
+        for (const char* command : {"delete", "move", "copy", "export", "rename"}) for (const char* scope : {"file", "asset"}) {
+            if (qstrcmp(scope, "asset") == 0 && (qstrcmp(command, "export") == 0 || qstrcmp(command, "rename") == 0)) continue; // they go file by file
+            for (const char* order : {"marked, then selected", "selected, then marked", "selected, marked, listed again"})
+                QTest::addRow("%s, %s, %s", command, scope, order) << command << scope << order;
+        }
+    }
+    void aMarkBesideTheSelection() {
+        QFETCH(QString, command);
+        QFETCH(QString, scope);
+        QFETCH(QString, order);
+        Place place;
+        QVERIFY(place.make({}));
+        const QString a = place.file("a.png"), b = place.file("b.png"), sidecar = place.file("a.xmp"), journals = place.root.filePath("profile/journal");
+        const QByteArray before = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                                  "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" dc:format=\"image/png\"/></rdf:RDF></x:xmpmeta>";
+        QVERIFY(picture(a, Qt::red) && picture(b, Qt::blue) && writeBytes(sidecar, before));
+        {
+            QFile file(sidecar); // older than the mark by more than any clock's tick
+            QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime));
+        }
+        qputenv("GLANCELOT_CONFIG_DIR", place.root.filePath("profile/config").toUtf8());
+        const auto close = qScopeGuard([] { mutation_journal::install(nullptr); qunsetenv("GLANCELOT_CONFIG_DIR"); }); // before its folder goes
+        QVERIFY(QDir().mkpath(place.root.filePath("profile/config")));
+        mutation_journal::install(mutation_journal::adapt(journal::OperationJournal::open(journals, nullptr), journals));
+        DirectoryEntryModel grid;
+        auto viewer = std::make_unique<ViewerController>();
+        file_grid_wiring::followViewer(*viewer, grid);
+        grid.setActive(true);
+        viewer->open(a);
+        const auto listed = [&] { return !grid.loading() && grid.count() == 3; };
+        QTRY_VERIFY_WITH_TIMEOUT(showing(*viewer, a) && listed() && at(viewer->seenFiles(), b) == nowAt(b), kWait); // it has looked at the folder
+        auto* culling = qobject_cast<CullingController*>(viewer->culling());
+        QVERIFY(culling);
+
+        if (order != "marked, then selected") grid.selectAll();
+        QVERIFY(culling->mark("rate-5", {a}) > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer->sidecarService()->pendingEdit(a) && bytesOf(sidecar).contains("Rating"), kWait);
+        if (order == "marked, then selected") grid.selectAll();
+        if (order == "selected, marked, listed again") {
+            grid.refresh();
+            QTRY_VERIFY_WITH_TIMEOUT(listed() && grid.ticksBehind() != 0, kWait);
+        }
+        const QByteArray written = bytesOf(sidecar);
+        QVERIFY(written != before);
+        QStringList paths = grid.selectedPaths(), all{"a.png", "a.xmp", "b.png"};
+        QCOMPARE(int(paths.size()), 3);
+        const QVariant seen = grid.seenFiles();
+        // Else this says nothing: what the grid knows of the sidecar is from before the mark.
+        QVERIFY(detail::matchSeen(at(seen, sidecar), nowAt(sidecar), [] { return Numbers::Lasting; }) == SeenMatch::Changed);
+        viewer.reset(); // it would follow the files that go
+
+        const QMap<QString, QString> none;
+        quint64 id = 0;
+        if (command == "export") {
+            SelectionExportService service;
+            const auto summary = awaitMap(&service, &SelectionExportService::prepared, [&] { return service.prepare(paths, seen); });
+            QCOMPARE(summary["files"].toInt(), 3);
+            QCOMPARE(summary["notSeen"].toInt(), 0);
+            const QString list = place.root.filePath("list.txt");
+            const auto result = awaitMap(&service, &SelectionExportService::finished, [&] { return service.start({{"destination", list}, {"format", "paths"}}); });
+            QCOMPARE(result["status"].toString(), QString("written"));
+            QVERIFY(bytesOf(list).contains("a.xmp"));
+        } else if (command == "rename") {
+            MutationService service;
+            const auto summary = awaitMap(&service, &MutationService::renamePlanReady, [&] { return id = service.planRename(sidecar, "new.xmp", scope, seen); });
+            QVERIFY2(!summary.isEmpty(), "no preview");
+            QCOMPARE(summary["error"].toString(), QString());
+            QVERIFY(service.confirmRename(id));
+            QTRY_COMPARE_WITH_TIMEOUT(bytesOf(place.file("new.xmp")), written, kWait);
+        } else if (command == "delete") {
+            FileOperationService service(std::make_unique<FakeTrash>(place.bin));
+            const auto summary = awaitMap(&service, &FileOperationService::planReady, [&] { return id = service.planScoped(paths, "grid", scope, seen); });
+            QCOMPARE(said(summary).refused, none);
+            QCOMPARE(said(summary).planned, all);
+            QSignalSpy done(&service, &FileOperationService::finished);
+            QVERIFY(service.confirm(id));
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kWait);
+            QCOMPARE(entriesIn(place.bin), all);
+            QCOMPARE(bytesOf(place.bin + "/a.xmp"), written);
+        } else {
+            CopyMoveService service;
+            const auto mode = command == "move" ? Mode::Move : Mode::Copy;
+            const auto summary = awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return id = service.planTransfer(paths, place.to, mode, scope, seen); });
+            QCOMPARE(said(summary).refused, none);
+            QCOMPARE(said(summary).planned, all);
+            QSignalSpy done(&service, &CopyMoveService::batchFinished);
+            QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth, false));
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kWait);
+            QCOMPARE(done[0][2].toInt(), 0);
+            QCOMPARE(entriesIn(place.to), all);
+            QCOMPARE(bytesOf(place.to + "/a.xmp"), written);
+        }
+    }
+    // Only a sidecar goes by its name, and only while that is a file. Everything else has to be what was shown.
+    void onlyASidecarGoesByItsName_data() {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<QString>("reason");
+        for (const char* command : {"delete", "move", "copy", "export", "rename"}) {
+            const bool list = qstrcmp(command, "export") == 0;
+            QTest::addRow("%s, a sidecar, edited", command) << command << "b.xmp" << "edited" << "";
+            QTest::addRow("%s, a sidecar, replaced", command) << command << "b.xmp" << "replaced" << "";
+            QTest::addRow("%s, a sidecar in capitals, edited", command) << command << "b.XMP" << "edited" << "";
+            QTest::addRow("%s, a sidecar, a folder now", command) << command << "b.xmp" << "a folder" << (list ? "anotherFile" : "anotherFolder");
+            QTest::addRow("%s, a folder, a file now", command) << command << "b.xmp" << "a folder before" << "anotherFile";
+            QTest::addRow("%s, a photo, edited", command) << command << "b.jpg" << "edited" << "changedSinceSeen";
+            QTest::addRow("%s, a photo with such a name, edited", command) << command << "b.xmp.jpg" << "edited" << "changedSinceSeen";
+            QTest::addRow("%s, a copy with such a name, edited", command) << command << "b.xmp.bak" << "edited" << "changedSinceSeen";
+#ifdef Q_OS_UNIX
+            QTest::addRow("%s, a sidecar, a link now", command) << command << "b.xmp" << "a link" << "anotherFile";
+            QTest::addRow("%s, a link, a sidecar now", command) << command << "b.xmp" << "a link before" << "anotherFile";
+            QTest::addRow("%s, a sidecar, a pipe now", command) << command << "b.xmp" << "a pipe" << (qstrcmp(command, "delete") == 0 ? "special" : "changedSinceSeen");
+#endif
+        }
+    }
+    void onlyASidecarGoesByItsName() {
+        QFETCH(QString, command);
+        QFETCH(QString, name);
+        QFETCH(QString, what);
+        QFETCH(QString, reason);
+        Place place;
+        QVERIFY(place.make({"a.jpg"}));
+        const QString a = place.file("a.jpg"), file = place.file(name), other = place.away + "/other.jpg";
+        if (what == "a folder before") QVERIFY(QDir().mkdir(file));
+        else if (what == "a link before") QVERIFY(QFile::link(other, file));
+        else QVERIFY(writeBytes(file, "as it was listed"));
+        const QVariant seen = listedNow({a, file});
+        QVERIFY(at(seen, file).known);
+        if (what == "a folder before") QVERIFY(QDir().rmdir(file) && writeBytes(file, "a file by now"));
+        else if (what == "edited") { QFile out(file); QVERIFY(out.open(QIODevice::Append) && out.write(" and an edit") == 12); }
+        else QVERIFY(QFile::remove(file));
+        if (what == "replaced" || what == "a link before") QVERIFY(writeBytes(file, "written anew, and longer"));
+        if (what == "a folder") QVERIFY(QDir().mkdir(file));
+        if (what == "a link") QVERIFY(QFile::link(other, file));
+#ifdef Q_OS_UNIX
+        if (what == "a pipe") QVERIFY(::mkfifo(QFile::encodeName(file).constData(), 0600) == 0);
+#endif
+        const QStringList paths{a, file};
+        QStringList planned{"a.jpg"};
+        if (reason.isEmpty()) planned << name;
+        const QMap<QString, QString> refused = reason.isEmpty() ? QMap<QString, QString>{} : QMap<QString, QString>{{name, reason}};
+        if (command == "export") {
+            SelectionExportService service;
+            const auto summary = awaitMap(&service, &SelectionExportService::prepared, [&] { return service.prepare(paths, seen); });
+            QCOMPARE(summary["files"].toInt(), int(planned.size()));
+            QCOMPARE(summary["notSeen"].toInt(), int(refused.size()));
+            const auto result = awaitMap(&service, &SelectionExportService::finished, [&] { return service.start({{"destination", place.root.filePath("list.txt")}, {"format", "paths"}}); });
+            const auto skipped = result["skipped"].toList();
+            QCOMPARE(int(skipped.size()), int(refused.size()));
+            if (!skipped.isEmpty()) QCOMPARE(skipped[0].toMap()["reason"].toString(), reason);
+        } else if (command == "rename") {
+            MutationService service;
+            const auto summary = awaitMap(&service, &MutationService::renamePlanReady, [&] { return service.planRename(file, "new" + QFileInfo(name).suffix().prepend('.'), "file", seen); });
+            QVERIFY2(!summary.isEmpty(), "no preview");
+            const QString found = summary["error"].toString();
+            const QString text = reason == "anotherFile" ? "It's another file by now" : reason == "anotherFolder" ? "It's another folder by now" : "It changed after";
+            QVERIFY2(reason.isEmpty() ? found.isEmpty() : found.startsWith(text), qPrintable(found));
+        } else for (const QString& scope : {QString("file"), QString("asset")}) {
+            QVariantMap summary;
+            if (command == "delete") {
+                FileOperationService service(std::make_unique<FakeTrash>(place.bin));
+                summary = awaitMap(&service, &FileOperationService::planReady, [&] { return service.planScoped(paths, "grid", scope, seen); });
+            } else {
+                CopyMoveService service;
+                summary = awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return service.planTransfer(paths, place.to, command == "move" ? Mode::Move : Mode::Copy, scope, seen); });
+            }
+            QCOMPARE(said(summary).planned, planned);
+            QCOMPARE(said(summary).refused, refused);
+        }
+    }
+    // A companion stays with a photo that stays. A sidecar that was asked for itself goes, as every file that was asked for.
+    void aSidecarThatWasSelectedItself_data() {
+        QTest::addColumn<QString>("command");
+        for (const char* command : {"delete", "move", "copy"}) QTest::newRow(command) << command;
+    }
+    void aSidecarThatWasSelectedItself() {
+        QFETCH(QString, command);
+        Place place;
+        QVERIFY(place.make({"b.jpg", "b.xmp"}));
+        const QStringList paths{place.file("b.jpg"), place.file("b.xmp")};
+        const QVariant seen = listedNow(paths);
+        QVERIFY(place.happen("another photo") && writeBytes(paths[1], "written since then"));
+        QVariantMap summary;
+        if (command == "delete") {
+            FileOperationService service(std::make_unique<FakeTrash>(place.bin));
+            summary = awaitMap(&service, &FileOperationService::planReady, [&] { return service.planScoped(paths, "grid", "asset", seen); });
+        } else {
+            CopyMoveService service;
+            summary = awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return service.planTransfer(paths, place.to, command == "move" ? Mode::Move : Mode::Copy, "asset", seen); });
+        }
+        QCOMPARE(said(summary).planned, QStringList{"b.xmp"});
+        QCOMPARE(said(summary).refused, (QMap<QString, QString>{{"b.jpg", "changedSinceSeen"}}));
     }
     // A newer question ends the one that is still being prepared, also while it asks what was seen.
     void aPlanThatIsStopped() {

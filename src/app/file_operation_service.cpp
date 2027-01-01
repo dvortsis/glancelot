@@ -1,5 +1,6 @@
 #include "../core/perf_context.hpp"
 #include "../core/read_target.hpp"
+#include "../core/same_file.hpp"
 #include "name_guard.hpp"
 #include <QCoreApplication>
 #include "glancelot/file_operation_service.hpp"
@@ -235,6 +236,14 @@ QString reasonName(const RejectedTarget& rejected) {
     default: return "inaccessible";
     }
 }
+// What a file that was asked for itself has to be: the one that was seen, or for a sidecar the one that is there now.
+SeenFile expectedOf(const fs::path& path, const SeenFiles& seen) {
+    const SeenFile was = seen.find(displayPath(path));
+    std::error_code error;
+    if (!was.known || !assets::detail::namedAsSidecar(path)) return was;
+    const auto now = snapshotTarget(path, error);
+    return now && assets::detail::requestedByName(was, *now) ? glancelot::detail::seenOf(*now) : was;
+}
 struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; assets::detail::LeftInPlace left{}; };
 // Worker: what the confirmation shows. A requested file that isn't the one that was seen takes its companions with it: they belong to
 // the photo that was meant. The rest is then planned anew, because a companion may belong to another requested file as well. A sidecar
@@ -256,7 +265,7 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const
         for (std::size_t i = 0; i < included.size(); ++i) {
             if (cancel.stop_requested()) { result.plan.cancelled = true; return result; }
             const bool byName = scope != assets::Scope::FileOnly && assets::detail::goesByName(expansion.included[i]);
-            expected.push_back(byName ? SeenFile{} : seen.find(displayPath(included[i])));
+            expected.push_back(byName ? SeenFile{} : expectedOf(included[i], seen));
             if (byName) sidecars.insert(included[i]);
         }
         result.plan = planDeletion(included, cancel, 100000, expected);

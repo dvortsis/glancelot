@@ -1,5 +1,6 @@
 #include "../core/revalidation.hpp"
 #include "asset_group_internal.hpp"
+#include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
 #include "../core/system_path.hpp"
 #include "copy_safety.hpp"
@@ -583,6 +584,17 @@ QString exclusionName(Exclusion reason) {
     default: return QStringLiteral("notApplicable");
     }
 }
+}
+bool namedAsSidecar(const fs::path& path) { return classify(leaf(path)).role == Role::Sidecar; }
+bool requestedByName(const SeenFile& seen, const MutationTarget& now) {
+    if (seen.folder || now.kind != TargetKind::File || !namedAsSidecar(now.path)) return false;
+#ifdef Q_OS_WIN
+    // A sync program marks its files as links are marked, and the mark goes when the file is written anew.
+    return !now.link || glancelot::detail::whereItLeads(now.path) == glancelot::detail::Leads::Nowhere;
+#else
+    std::error_code error; // a pipe or a device counts as a file there
+    return !seen.link && !now.link && fs::is_regular_file(fs::symlink_status(now.path, error));
+#endif
 }
 namespace {
 std::string sidecarKey(const fs::path& beside, const QString& photo) { return keyOf(displayPath(beside.parent_path()) + QLatin1Char('/') + photo, false); }

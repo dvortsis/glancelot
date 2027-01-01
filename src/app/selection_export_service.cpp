@@ -1,6 +1,7 @@
 #include "selection_export_service.hpp"
 #include "../core/read_target.hpp"
 #include "../core/system_path.hpp"
+#include "asset_group_internal.hpp"
 #include "glancelot/seen_files.hpp"
 #include "name_guard.hpp"
 #include <QCoreApplication>
@@ -175,7 +176,8 @@ quint64 SelectionExportService::prepare(const QStringList& paths, const QVariant
                     std::error_code error;
                     const auto target = glancelot::detail::readTarget(path, error);
                     if (!target || error) { snapshot->skipped.push_back({path, ExportSkip::Missing}); continue; }
-                    if (const auto match = glancelot::detail::matchSeen(expected.find(text), *target); match != glancelot::detail::SeenMatch::Same) {
+                    const SeenFile was = expected.find(text);
+                    if (const auto match = assets::detail::requestedByName(was, *target) ? glancelot::detail::SeenMatch::Same : glancelot::detail::matchSeen(was, *target); match != glancelot::detail::SeenMatch::Same) {
                         snapshot->skipped.push_back({path, match == glancelot::detail::SeenMatch::Other ? ExportSkip::AnotherFile : ExportSkip::ChangedSinceSeen});
                         ++notSeen;
                         continue;
