@@ -7,7 +7,37 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
 | To see only this part | `git diff a9751920 HEAD` |
-| State | The code is complete. 841c011d is built and tested on Linux. **What came after it, closing with a drive that doesn't answer, held keys and the merge of C1B, has never been built**: its three runs at `0a27fa2a` are queued, see "Runs". Never built on Windows. Not reviewed yet |
+| State | The code is complete. The first review (`docs/verification/C2A-REVIEW.md` on `claude/review-c2a`) read `710584af` and asked for three changes; they and its smaller points are in `9b571464`, see "After the first review". 841c011d is built and tested on Linux; for what came after it see "Runs". Never built on Windows |
+
+## After the first review
+
+`git diff 710584af 9b571464` has all of it.
+
+| Point | What changed |
+| --- | --- |
+| 1. The keys act in the folder tree | `scopeAllows()` in `ui/Main.qml`: the marks and "next unreviewed" need the canvas, the grid or the filmstrip. In the tree and the favorites their keys do nothing now; the tree has no search by typing of its own, so nothing else takes them there. The bar's buttons don't go through this |
+| 2. `theNextUnreviewed` can't pass on Windows | `QFileInfo(path).fileName()`. No other place in the new tests cuts a path at a slash |
+| 3. Of several lost marks only the last is named | New signal `told(id, text, about)`. The notice stays until it is closed, later ones join it through `DeleteFlow.joinNotice()`, and `toldSince(id)` gives the text for all of them: how many photos, each counted once, and up to three different reasons with a photo's name. Only the new one is spoken |
+| "Another program saved…" | The same way: one notice each for "saved over" and "not checked", with up to five of the kept files' names and the number of the others |
+| The wait for a large selection | 20 s and half a second for each photo, but at most 60 s since the last write ended. The service reports no progress within one write, so a large selection on a slow drive can also take longer than that. The dialog therefore says "The drive is very slow or isn't answering", which is true for both. It closes nothing by itself. At the end of a session the app stops holding the system up then, and what wasn't written is lost |
+| The advice for contradicting marks | The sign in the bar is a button now: Tab reaches it, the text shows beside it then, and a press or a tap puts it where the notices are. The same for a label of another program. When the sign goes, the keyboard goes back to the photo |
+| `onlySidecars` and the photo's own change | The sidecars are read, and if the photo on screen has changed as well, the usual way goes on |
+| Only one of two writes finds room | The mark holds for the photos that were queued, and the notice names the others |
+| 20,000 photos | `mark()`, `finished()` and `pendingChanged()` made the key of each path up to five times and the stem once more. Now once each, and the stem comes from the folder's list, which a worker makes. Two tests measure it, see "Large selections" |
+| `ui/SettingsDialog.qml` | is in the table of files outside the grant |
+
+## Where a mark gets its photo (for C3)
+
+There is one place for each view, and each asks at the moment of the key press:
+
+- **Canvas, filmstrip and the bar:** `CullingController::markShown()` in `src/app/culling_controller.cpp`. It asks `Viewer::shown`, the first hook that `ViewerController::Private` gives the controller in `src/app/viewer_controller.cpp`: the file whose picture is on the canvas, also while the next one loads, or the one that couldn't be opened; nothing while the canvas is empty and a photo loads. `viewer.culling.shown` shows the marks of the same file in the bar, so the two can't differ. **Compare should answer here**, with the file of the pane that is active, and call `follow()` when that changes. Nothing else then has to know of panes, but `current` and `next` beside it are what keyboard advance steps from: with panes, either they say what "next" means, or compare calls `markShown(id, false)`.
+- **Grid:** `photoTargets()` in `ui/PhotoGrid.qml`: the selected photos, else the one under the cursor. `markPhotos()` passes them to `mark(id, paths)`.
+- Whether a key is a mark at all is decided before that, in `scopeAllows()` and `pressKey()` in `ui/Main.qml`.
+- For the other commands on files (delete, rename, copy), `actionTarget()` in `ui/Main.qml` stays the one rule. It isn't used for marks, because on the canvas it names the file that was asked for, which can still be loading.
+
+## Large selections
+
+Measured by `twentyThousandPhotosAreMarkedQuickly` in `culling_controller` (the controller and the service alone) and `twentyThousandSelectedPhotos` in `culling_ui` (a key press in the grid). Both print their times and fail only at several seconds. **No result yet**, see "Runs". Over about 100 ms on the GUI thread, the walk has to be split or moved.
 
 ## The merges of C1B and main
 
@@ -64,7 +94,7 @@ The lead granted exactly two places, in a commit of their own: the five QML file
 - The wait at closing offers "Keep Glancelot open", with the focus on it, and "Close anyway", and says how many photos' marks aren't saved yet. It says "may be lost", because the app still writes for up to five seconds after the window has gone.
 - Every way out goes through the window's own closing: its button, Alt+F4, and Quit with Ctrl+Q, which used to end the app from `ViewerController::trigger`. Closing the last tab leaves the window open, as before, so it is no way out.
 - A sidecar that is there but can't be read, as while another program saves it, is asked for again after half a second, then at doubling distances for about a minute and a half. When it answers, the grid reads that row again. At most 2048 at once: more is a drive that has gone.
-- Failures of quick marks are collected for a quarter of a second into one notice.
+- Failures of quick marks are collected for a quarter of a second into one notice. It stays until it is closed, and later ones join it. Once it is closed, the count begins again.
 - A saved binding of actual size to 1 is dropped once, if the file doesn't know `rate-1` yet: "Restore defaults" of older versions saved every default. Any other key that a user has set wins over the new commands.
 - With the keyboard on a button, Space and Enter press that button, also when one of them is a command's key. Before, Space at a photo went to "Play or pause animation" and never reached the button. X, P, U, N and the digits still mark then: a button does nothing with them, and a person who has just tabbed to the top bar still looks at the photo. A button that was only clicked doesn't count, so a click in the bar takes no key from the photo. Behind a dialog, no key marks.
 - A key that is still down marks nothing until it has been up. With Ctrl+1, or "!" as Shift+1, the finger on the 1 often leaves last. Windows then repeats the key as a plain 1, and Qt's Windows plugin reports that as a new press without the repeat mark, which would have given the photo a star, or with advance the next one. Ctrl+X before X is the same. The controller follows which physical keys are down, by scan code, or by key code where there is none, and `pressKey()` in `ui/Main.qml` asks it (`isLeftover()`) before a mark or "next unreviewed". Each change of the window with the keyboard forgets what is down, so that no key gets stuck. Other commands are as they were. PR 147 has the same idea for a key that holds the view, in `ImageCanvas::eventFilter()`. The two don't meet, so that one is left alone.
@@ -81,9 +111,9 @@ Please look at `keyEvent()`, `isLeftover()` and `eventFilter()` in `src/app/cull
 | --- | --- |
 | The main window closes (its button, Alt+F4, Quit) | It stays as it is for a second. Then a dialog, built like the one for files that are being moved, gives the number of photos left, and counts down. "Keep Glancelot open" has the focus. "Close anyway" says that the marks may be lost: the service still writes for five seconds and drops the rest. When all is saved, the window closes by itself |
 | The reference window or a window with a pane closes | It doesn't wait: the main window is still there and the writes go on |
-| A write fails | The window stays, with the notice that names the photo. The next close goes through |
-| The drive doesn't answer | No write has finished for 20 s, and half a second more for each photo of the largest one: the dialog says "The drive isn't answering", and a second close goes through, as it does while files are being moved. It never closes by itself then, because that would lose marks without a word |
-| Sign-out, restart or shutdown | Nothing is asked. The app holds the system up until the marks are saved, and tells Windows why ("Saving your marks…", `ShutdownBlockReasonCreate`). Windows shows its own screen after about five seconds and lets the user go on anyway. Then the app is ended: marks that weren't written are lost, no sidecar is left half-written, and the journal settles the write that was running at the next start. When the drive doesn't answer, the app stops holding it up after the same 20 s. A forced shutdown or a power cut doesn't wait. On Linux, the session manager decides how long it waits |
+| A write fails | The window stays, with the notice about the photos. The next close goes through |
+| The drive doesn't answer | No write has finished for 20 s, and half a second more for each photo of the largest one, at most 60 s in all: the dialog says "The drive is very slow or isn't answering", and a second close goes through, as it does while files are being moved. It never closes by itself then, because that would lose marks without a word |
+| Sign-out, restart or shutdown | Nothing is asked. The app holds the system up until the marks are saved, and tells Windows why ("Saving your marks…", `ShutdownBlockReasonCreate`). Windows shows its own screen after about five seconds and lets the user go on anyway. Then the app is ended: marks that weren't written are lost, no sidecar is left half-written, and the journal settles the write that was running at the next start. When the drive doesn't answer, the app stops holding it up after the same 20 to 60 s. A forced shutdown or a power cut doesn't wait. On Linux, the session manager decides how long it waits |
 
 The behaviour of Windows in the last row comes from its documentation and was never seen running.
 
@@ -94,6 +124,7 @@ The behaviour of Windows in the last row comes from its documentation and was ne
 | `src/app/viewer_controller.cpp`, `reconcileObservation` | every written sidecar made the watcher drop the decoded photos and list the folder again. If only `.xmp` files or our own temporary files differ, the controller reads those sidecars instead |
 | `src/app/binding_validation.hpp` | the migration of the old key |
 | `src/app/settings_policy.cpp`, `settings_file.cpp` | the new setting's type, and "Reset browsing" |
+| `ui/SettingsDialog.qml` | the row "Next photo after a mark" (the brief names the settings page, not the file), and "Reset browsing" names it |
 | `ui/ShortcutCheatSheet.qml` | the brief names the sheet; its categories are a list |
 | `ui/Main.qml`, `ui/SavingMarks.qml` | besides the instance and the key: the reference window's own keys, the wait at closing (asked for by the lead), the controls don't hide while the bar is in use, a focused button keeps its keys (asked for by the lead), and the status note sits above the bar |
 | `include/glancelot/viewer_controller.hpp` | the property |
@@ -107,7 +138,7 @@ The behaviour of Windows in the last row comes from its documentation and was ne
 
 ## Fail-before changes
 
-Each line is one change to the code of 841c011d, and what the test then said on Linux. Lines are those of the test file there. Patches A and B ran there. What is still open runs as one patch at `0a27fa2a`, in the last table.
+Each line is one change to the code of 841c011d, and what the test then said on Linux. Lines are those of the test file there. Patches A and B ran there. What is still open runs as one joined patch, in the last table.
 
 Patch A, `culling_controller`: 17 rows fail, 11 pass.
 
@@ -148,7 +179,7 @@ Patch B, on `culling_ui`:
 | `theSettingIsInBrowsing` | the switch does nothing | 408: keyboard advance is still off |
 | `theListShowsTheMarksInTheRow` | the row keeps its padding | 392: the badge sticks out of the row |
 
-The joined patch at `0a27fa2a`, on `culling_controller`, `culling_ui` and `rating_badge_ui`. **Its output isn't there yet**, so none of these rows is shown to fail before the run is through:
+The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. **Its output isn't there yet**, so none of these rows is shown to fail before the run is through:
 
 | Test | Change |
 | --- | --- |
@@ -169,6 +200,15 @@ The joined patch at `0a27fa2a`, on `culling_controller`, `culling_ui` and `ratin
 | `closingTheReferenceWindowDoesntWait` | that window waits too |
 | `closeAnywaySaysHowManyPhotos` | the count is always 1 |
 | the details list in `rating_badge_ui` | it has no badge |
+| `theMarksStayWithThePhotos`, the rows for the tree and the favorites | the keys act there too |
+| `theMarksStayWithThePhotos`, the rows for the address and the name filter | a text field doesn't keep its keys |
+| `theFilmstripTakesTheMarksToo` | the keys do nothing there |
+| `eachMarkThatWasTakenBackIsAccountedFor`, `laterFailuresJoinTheFirst` | the joined text is about the first failure only |
+| `whatIsToldNamesReasonsAndFiles` | one file is named instead of five |
+| `aMarkThatFindsRoomForSomePhotosSaysWhich` | nothing counts as marked when a part found no room |
+| `aLargeSelectionDoesntHideADriveThatIsGone` | the wait has no upper limit |
+| `theConflictSignWorksWithTheKeyboard` | the text shows under the pointer only |
+| `aChangedPhotoIsNoticedBesideASidecar`, "the photo too" | the changed photo isn't looked at |
 
 ## Runs
 
