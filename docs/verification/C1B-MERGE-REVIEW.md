@@ -29,7 +29,7 @@ Every step finds them:
 | Snapshot, "still the same", held file, result | `readTarget()`, new in `8beb0656` |
 | Temporary copy, existence, attributes | `QFile` and `QFileInfo`, to which Qt gives the long form |
 | Create and replace | `placeNewFile()` and `replaceFileAtomically()`, through `winPath()` in `copy_move_service.cpp` |
-| Seal, removal of the file that was moved aside, recovery after a crash | the journal's own `nativePath()`, which always uses the long form (`operation_journal_reconcile.cpp`). `snapshotTarget()` leaves that form as it is, so it finds them there |
+| Seal, removal of the file that was moved aside, recovery after a crash | the look at an item and every removal use the journal's own `nativePath()`, which always makes the long form (`operation_journal_reconcile.cpp`); `snapshotTarget()` leaves that form as it is, so it finds them there. The sealed copy and the checksum (`hashFile()`) read through `QFile` |
 
 The long form is made only for the call itself. `readTarget()` returns the path as it was given, so neither the journal nor a message gets the prefix. The remaining calls of `snapshotTarget()` belong to rename, delete and the export, which refuse such paths on purpose.
 
@@ -39,7 +39,7 @@ The long form is made only for the call itself. `readTarget()` returns the path 
 
 - **One journal.** Copy, move, rename, delete and the sidecar writes use the same rules. `main` lets a *copy* come from a folder whose name ends in a dot or a space; the journal accepts that source for a copy only (`operation_journal_format.cpp:180-181`). `photoPath()` refuses such a photo for ratings before anything is recorded. The two agree.
 - **"The file first, then its folder"** changes only what a copy notes about its source. The sidecar write compares size, time and identity against the sealed snapshot and doesn't use that order.
-- **Ratings.** The badge shows the grid's `RatingRole`, which comes from `MetadataKeyCache` and the overlay. There is no second way to read a rating. `invalidate()` and the grid use the same key (`directory_scan::keyFor`). `main` also made the sort reader finish an order that was read already. That doesn't touch the stamp: what the sort reader reads from a photo is stored without an overlay's rating, so the overlay is still asked; what it stores again from the cache carries the stamp.
+- **Ratings.** The badge shows the grid's `RatingRole`, which comes from `MetadataKeyCache` and the overlay. There is no second way to read a rating. `invalidate()` and the grid use `directory_scan::keyFor`, the sort reader `fs_watch::key`; both make the same key. `main` also made the sort reader finish an order that was read already. That doesn't touch the stamp: what the sort reader reads from a photo is stored without an overlay's rating, so the overlay is still asked; what it stores again from the cache carries the stamp.
 - **The worker.** `--sidecar-server` and `main`'s new file stamp are both there and independent.
 
 ## 4. The handoff
