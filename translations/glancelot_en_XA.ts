@@ -47,6 +47,108 @@
         <source>Build</source>
         <translation>[Bûîld]</translation>
     </message>
+    <message>
+        <source>Qt version</source>
+        <translation>[Qt vérsîõñ]</translation>
+    </message>
+    <message>
+        <source>Qt version %1</source>
+        <translation>[Qt vérsîõñ %1]</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>[Sýstém]</translation>
+    </message>
+    <message>
+        <source>System %1</source>
+        <translation>[Sýstém %1]</translation>
+    </message>
+</context>
+<context>
+    <name>AboutPage</name>
+    <message>
+        <source>Copy version details</source>
+        <translation>[Çõpý vérsîõñ détàîls]</translation>
+    </message>
+    <message>
+        <source>Source code</source>
+        <translation>[Sõûrçé çõdé]</translation>
+    </message>
+    <message>
+        <source>Report a problem</source>
+        <translation>[Répõrt à prõblém]</translation>
+    </message>
+    <message>
+        <source>License</source>
+        <translation>[Lîçéñsé]</translation>
+    </message>
+    <message>
+        <source>Third-party notices</source>
+        <translation>[Thîrd-pàrtý ñõtîçés]</translation>
+    </message>
+    <message>
+        <source>Support on Ko-fi</source>
+        <translation>[Sûppõrt õñ Kõ-fî]</translation>
+    </message>
+    <message>
+        <source>Opens %1 in your browser</source>
+        <translation>[Õpéñs %1 îñ ýõûr brõwsér]</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>[Vérsîõñ %1]</translation>
+    </message>
+    <message>
+        <source>A local-first photo viewer. Viewing never changes your photos.</source>
+        <translation>[À lõçàl-fîrst phõtõ vîéwér. Vîéwîñg ñévér çhàñgés ýõûr phõtõs.]</translation>
+    </message>
+    <message>
+        <source>It works offline and sends nothing. Links open only when you click them.</source>
+        <translation>[Ît wõrks õfflîñé àñd séñds ñõthîñg. Lîñks õpéñ õñlý whéñ ýõû çlîçk thém.]</translation>
+    </message>
+    <message>
+        <source>Copies the version, commit, build, Qt version and operating system, for a bug report.</source>
+        <translation>[Çõpîés thé vérsîõñ, çõmmît, bûîld, Qt vérsîõñ àñd õpéràtîñg sýstém, fõr à bûg répõrt.]</translation>
+    </message>
+    <message>
+        <source>Version details copied</source>
+        <translation>[Vérsîõñ détàîls çõpîéd]</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>[Çõpîéd]</translation>
+    </message>
+    <message>
+        <source>GNU GPL, version 3 or later</source>
+        <translation>[GÑÛ GPL, vérsîõñ 3 õr làtér]</translation>
+    </message>
+    <message>
+        <source>Qt, LibTIFF, Geist and others</source>
+        <translation>[Qt, LîbTÎFF, Géîst àñd õthérs]</translation>
+    </message>
+    <message>
+        <source>Glancelot is free and open source. If you like it, you can support its development.</source>
+        <translation>[Glàñçélõt îs fréé àñd õpéñ sõûrçé. Îf ýõû lîké ît, ýõû çàñ sûppõrt îts dévélõpméñt.]</translation>
+    </message>
+    <message>
+        <source>Your browser could not be opened. You can copy the address and open it yourself.</source>
+        <translation>[Ýõûr brõwsér çõûld ñõt bé õpéñéd. Ýõû çàñ çõpý thé àddréss àñd õpéñ ît ýõûrsélf.]</translation>
+    </message>
+    <message>
+        <source>Copy address</source>
+        <translation>[Çõpý àddréss]</translation>
+    </message>
+    <message>
+        <source>Address copied</source>
+        <translation>[Àddréss çõpîéd]</translation>
+    </message>
+</context>
+<context>
+    <name>AboutTextView</name>
+    <message>
+        <source>This text could not be read. It is also in the source code of Glancelot.</source>
+        <translation>[Thîs téxt çõûld ñõt bé réàd. Ît îs àlsõ îñ thé sõûrçé çõdé õf Glàñçélõt.]</translation>
+    </message>
 </context>
 <context>
     <name>AnimationBar</name>
@@ -1998,6 +2100,14 @@
         <translation>[Àrrõw kéýs mõvé. Shîft éxtéñds, Çtrl+Spàçé tõgglés, Çtrl+À séléçts àll. Éñtér õpéñs à fõldér õr phõtõ. Bàçkspàçé gõés ûp. Ésçàpé çléàrs thé séléçtîõñ, théñ rétûrñs tõ thé phõtõ. Çtrl+Shîft+F mõvés tõ thé týpé fîltérs.]</translation>
     </message>
     <message>
+        <source>Rejected</source>
+        <translation>[Réjéçtéd]</translation>
+    </message>
+    <message>
+        <source>Rated %1 of 5</source>
+        <translation>[Ràtéd %1 õf 5]</translation>
+    </message>
+    <message>
         <source>“%2” isn&apos;t a photo Glancelot can open. It opens %1 files.</source>
         <translation>[“%2” îsñ&apos;t à phõtõ Glàñçélõt çàñ õpéñ. Ît õpéñs %1 fîlés.]</translation>
     </message>
@@ -2019,6 +2129,14 @@
     <message>
         <source>Renaming a whole set of files together isn&apos;t available yet. If one file failed partway, the others couldn&apos;t be put back automatically.</source>
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
+    </message>
+    <message>
+        <source>This name makes the path too long. Choose a shorter one.</source>
+        <translation>[Thîs ñàmé màkés thé pàth tõõ lõñg. Çhõõsé à shõrtér õñé.]</translation>
+    </message>
+    <message>
+        <source>The path is too long to rename this here. Shorten the name of a folder above it, then try again.</source>
+        <translation>[Thé pàth îs tõõ lõñg tõ réñàmé thîs héré. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It&apos;s open in another app. Close it there and try again.</source>
@@ -2139,6 +2257,10 @@
         <source>and %L1 more</source>
         <translation>[àñd %L1 mõré]</translation>
     </message>
+    <message>
+        <source>Enter a name in front of the extension.</source>
+        <translation>[Éñtér à ñàmé îñ frõñt õf thé éxtéñsîõñ.]</translation>
+    </message>
 </context>
 <context>
     <name>SettingRow</name>
@@ -2194,8 +2316,8 @@
         <translation>[Pàlétté]</translation>
     </message>
     <message>
-        <source>Reset appearance to defaults</source>
-        <translation>[Rését àppéàràñçé tõ défàûlts]</translation>
+        <source>Reset appearance to defaults…</source>
+        <translation>[Rését àppéàràñçé tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Viewing</source>
@@ -2242,8 +2364,8 @@
         <translation>[Dràg tõ pàñ. Hõld thé rîght mõûsé bûttõñ fõr à 100% lõûpé. Dõûblé-çlîçk tõgglés fûll sçrééñ.]</translation>
     </message>
     <message>
-        <source>Reset viewing to defaults</source>
-        <translation>[Rését vîéwîñg tõ défàûlts]</translation>
+        <source>Reset viewing to defaults…</source>
+        <translation>[Rését vîéwîñg tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Browsing</source>
@@ -2310,8 +2432,8 @@
         <translation>[Mõvé làtér]</translation>
     </message>
     <message>
-        <source>Reset workspace layout</source>
-        <translation>[Rését wõrkspàçé làýõût]</translation>
+        <source>Reset workspace layout…</source>
+        <translation>[Rését wõrkspàçé làýõût…]</translation>
     </message>
     <message>
         <source>File order</source>
@@ -2354,8 +2476,8 @@
         <translation>[Thîs wîñdõw]</translation>
     </message>
     <message>
-        <source>Reset browsing to defaults</source>
-        <translation>[Rését brõwsîñg tõ défàûlts]</translation>
+        <source>Reset browsing to defaults…</source>
+        <translation>[Rését brõwsîñg tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Controls</source>
@@ -2378,16 +2500,12 @@
         <translation>[Çõmmàñds thàt àçt õñ thé õpéñ phõtõ àré dîmméd whîlé thé grîd vîéw îs shõwîñg. Théîr shõrtçûts çàñ stîll bé çhàñgéd.]</translation>
     </message>
     <message>
-        <source>Restore default shortcuts</source>
-        <translation>[Réstõré défàûlt shõrtçûts]</translation>
+        <source>Restore default shortcuts…</source>
+        <translation>[Réstõré défàûlt shõrtçûts…]</translation>
     </message>
     <message>
         <source>About</source>
         <translation>[Àbõût]</translation>
-    </message>
-    <message>
-        <source>A local-first photo viewer. Viewing never changes your photos.</source>
-        <translation>[À lõçàl-fîrst phõtõ vîéwér. Vîéwîñg ñévér çhàñgés ýõûr phõtõs.]</translation>
     </message>
     <message>
         <source>Settings management</source>
@@ -2406,8 +2524,8 @@
         <translation>[Împõrt séttîñgs...]</translation>
     </message>
     <message>
-        <source>Reset all settings to defaults...</source>
-        <translation>[Rését àll séttîñgs tõ défàûlts...]</translation>
+        <source>Reset all settings to defaults…</source>
+        <translation>[Rését àll séttîñgs tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Type</source>
@@ -2426,12 +2544,12 @@
         <translation>[Împõrt Séttîñgs]</translation>
     </message>
     <message>
-        <source>Reset all settings</source>
-        <translation>[Rését àll séttîñgs]</translation>
+        <source>Reset all settings?</source>
+        <translation>[Rését àll séttîñgs?]</translation>
     </message>
     <message>
-        <source>Restore all settings to their original defaults? This will reset your theme, keyboard shortcuts, workspace layout, and preferences.</source>
-        <translation>[Réstõré àll séttîñgs tõ théîr õrîgîñàl défàûlts? Thîs wîll rését ýõûr thémé, kéýbõàrd shõrtçûts, wõrkspàçé làýõût, àñd préféréñçés.]</translation>
+        <source>Your theme, keyboard shortcuts, workspace layout and preferences go back to their defaults.</source>
+        <translation>[Ýõûr thémé, kéýbõàrd shõrtçûts, wõrkspàçé làýõût àñd préféréñçés gõ bàçk tõ théîr défàûlts.]</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -2682,10 +2800,6 @@
         <translation>[Défàûlt shõrtçûts réstõréd.]</translation>
     </message>
     <message>
-        <source>Glancelot %1</source>
-        <translation>[Glàñçélõt %1]</translation>
-    </message>
-    <message>
         <source>JSON settings files (*.json)</source>
         <translation>[JSÕÑ séttîñgs fîlés (*.jsõñ)]</translation>
     </message>
@@ -2772,6 +2886,66 @@
     <message>
         <source>Unlock the workspace layout to freeze or unfreeze a pane.</source>
         <translation>[Ûñlõçk thé wõrkspàçé làýõût tõ fréézé õr ûñfréézé à pàñé.]</translation>
+    </message>
+    <message>
+        <source>Reset appearance?</source>
+        <translation>[Rését àppéàràñçé?]</translation>
+    </message>
+    <message>
+        <source>Mode, palette, contrast, text size, target size and motion go back to their defaults.</source>
+        <translation>[Mõdé, pàlétté, çõñtràst, téxt sîzé, tàrgét sîzé àñd mõtîõñ gõ bàçk tõ théîr défàûlts.]</translation>
+    </message>
+    <message>
+        <source>Reset appearance</source>
+        <translation>[Rését àppéàràñçé]</translation>
+    </message>
+    <message>
+        <source>Reset viewing?</source>
+        <translation>[Rését vîéwîñg?]</translation>
+    </message>
+    <message>
+        <source>The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults.</source>
+        <translation>[Thé mõûsé whéél, thé çàñvàs bàçkdrõp, pîxél sàmplîñg àñd whàt hàppéñs àt thé éñd õf à fõldér gõ bàçk tõ théîr défàûlts.]</translation>
+    </message>
+    <message>
+        <source>Reset viewing</source>
+        <translation>[Rését vîéwîñg]</translation>
+    </message>
+    <message>
+        <source>Reset browsing?</source>
+        <translation>[Rését brõwsîñg?]</translation>
+    </message>
+    <message>
+        <source>File order, the filmstrip and the folder tree go back to their defaults.</source>
+        <translation>[Fîlé õrdér, thé fîlmstrîp àñd thé fõldér tréé gõ bàçk tõ théîr défàûlts.]</translation>
+    </message>
+    <message>
+        <source>Reset browsing</source>
+        <translation>[Rését brõwsîñg]</translation>
+    </message>
+    <message>
+        <source>Reset the workspace layout?</source>
+        <translation>[Rését thé wõrkspàçé làýõût?]</translation>
+    </message>
+    <message>
+        <source>The panes go back to their default places, sizes and view. The lock and every freeze are turned off.</source>
+        <translation>[Thé pàñés gõ bàçk tõ théîr défàûlt plàçés, sîzés àñd vîéw. Thé lõçk àñd évérý fréézé àré tûrñéd õff.]</translation>
+    </message>
+    <message>
+        <source>Reset layout</source>
+        <translation>[Rését làýõût]</translation>
+    </message>
+    <message>
+        <source>Restore the default shortcuts?</source>
+        <translation>[Réstõré thé défàûlt shõrtçûts?]</translation>
+    </message>
+    <message>
+        <source>Shortcuts that you changed or added are replaced by the defaults.</source>
+        <translation>[Shõrtçûts thàt ýõû çhàñgéd õr àddéd àré réplàçéd bý thé défàûlts.]</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>[Réstõré défàûlts]</translation>
     </message>
 </context>
 <context>
@@ -2909,6 +3083,10 @@
     <message>
         <source>A part of Glancelot is missing (glancelot-decoder), so photos can&apos;t be opened. Install Glancelot again.</source>
         <translation>[À pàrt õf Glàñçélõt îs mîssîñg (glàñçélõt-déçõdér), sõ phõtõs çàñ&apos;t bé õpéñéd. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The path of this photo is too long. Shorten the name of a folder above it, then open it again.</source>
+        <translation>[Thé pàth õf thîs phõtõ îs tõõ lõñg. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ õpéñ ît àgàîñ.]</translation>
     </message>
     <message>
         <source>Sorting by %1%2…</source>
@@ -3362,6 +3540,14 @@
     <message>
         <source>A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again.</source>
         <translation>[À ñàmé îñ îts pàth õr thé déstîñàtîõñ éñds îñ à dõt õr à spàçé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>A name in its path ends in a dot or a space, so it can&apos;t be moved. Copy it instead.</source>
+        <translation>[À ñàmé îñ îts pàth éñds îñ à dõt õr à spàçé, sõ ît çàñ&apos;t bé mõvéd. Çõpý ît îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again.</source>
+        <translation>[Îts pàth îs tõõ lõñg tõ mõvé ît. Çõpý ît, õr shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It&apos;s a link to something that no longer exists, so it was skipped.</source>

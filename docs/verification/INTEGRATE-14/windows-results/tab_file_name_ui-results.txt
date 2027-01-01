@@ -1,0 +1,247 @@
+********* Start testing of TabFileNameUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : TabFileNameUiTests::initTestCase()
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow() No QRhi found for window 0x1fc145d3850, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theBarsNameThePhotoInEveryWindow()
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::unusualNamesShowAsWritten() No QRhi found for window 0x1fc153d9750, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::unusualNamesShowAsWritten()
+QWARN  : TabFileNameUiTests::theBothViewNamesWhatThePreviewShows() No QRhi found for window 0x1fc1765aa90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBothViewNamesWhatThePreviewShows() No QRhi found for window 0x1fc1765aa90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBothViewNamesWhatThePreviewShows() No QRhi found for window 0x1fc1765aa90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBothViewNamesWhatThePreviewShows() No QRhi found for window 0x1fc1765aa90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBothViewNamesWhatThePreviewShows() No QRhi found for window 0x1fc1765aa90, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theBothViewNamesWhatThePreviewShows()
+QWARN  : TabFileNameUiTests::theNameStaysWhereverTheBarsAre() No QRhi found for window 0x1fc15cc0760, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhereverTheBarsAre() No QRhi found for window 0x1fc15cc0760, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhereverTheBarsAre() No QRhi found for window 0x1fc15cc0760, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhereverTheBarsAre() No QRhi found for window 0x1fc15cc0760, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhereverTheBarsAre() No QRhi found for window 0x1fc15cc0760, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhereverTheBarsAre() No QRhi found for window 0x1fc15cc0760, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theNameStaysWhereverTheBarsAre()
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping()
+QWARN  : TabFileNameUiTests::twoTabsStayInViewBesideTheName() No QRhi found for window 0x1fc153d9250, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::twoTabsStayInViewBesideTheName() No QRhi found for window 0x1fc153d9250, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::twoTabsStayInViewBesideTheName() No QRhi found for window 0x1fc153d9250, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::twoTabsStayInViewBesideTheName() No QRhi found for window 0x1fc153d9250, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::twoTabsStayInViewBesideTheName() No QRhi found for window 0x1fc153d9250, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::twoTabsStayInViewBesideTheName() No QRhi found for window 0x1fc153d9250, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::twoTabsStayInViewBesideTheName() No QRhi found for window 0x1fc153d9250, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::twoTabsStayInViewBesideTheName()
+QWARN  : TabFileNameUiTests::theBarsNameWhatDeleteTakes() No QRhi found for window 0x1fc153dad50, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameWhatDeleteTakes() No QRhi found for window 0x1fc153dad50, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameWhatDeleteTakes() No QRhi found for window 0x1fc153dad50, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameWhatDeleteTakes() No QRhi found for window 0x1fc153dad50, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameWhatDeleteTakes() No QRhi found for window 0x1fc153dad50, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameWhatDeleteTakes() No QRhi found for window 0x1fc153dad50, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameWhatDeleteTakes() No QRhi found for window 0x1fc153dad50, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarsNameWhatDeleteTakes() No QRhi found for window 0x1fc153dad50, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theBarsNameWhatDeleteTakes()
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen() No QRhi found for window 0x1fc149d6a10, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen()
+QWARN  : TabFileNameUiTests::aHugeSelectionIsOnlyCounted() No QRhi found for window 0x1fc153d9650, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aHugeSelectionIsOnlyCounted() No QRhi found for window 0x1fc153d9650, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::aHugeSelectionIsOnlyCounted()
+QWARN  : TabFileNameUiTests::theBarKeepsStillWhileAFolderLoads() No QRhi found for window 0x1fc149d5e10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarKeepsStillWhileAFolderLoads() No QRhi found for window 0x1fc149d5e10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarKeepsStillWhileAFolderLoads() No QRhi found for window 0x1fc149d5e10, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theBarKeepsStillWhileAFolderLoads() No QRhi found for window 0x1fc149d5e10, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theBarKeepsStillWhileAFolderLoads()
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theStatusBarKeepsRoomForTheName() No QRhi found for window 0x1fc1765ac90, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theStatusBarKeepsRoomForTheName()
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameStaysWhileTheTabsScroll() No QRhi found for window 0x1fc153da750, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theNameStaysWhileTheTabsScroll()
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() No QRhi found for window 0x1fc17659b90, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab()
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::aClickOnATabLands() No QRhi found for window 0x1fc153db550, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::aClickOnATabLands()
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc153d8650, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc153d8650, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc153d8650, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc153d8650, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc153d8650, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc153d8650, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc1ab35590, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc1ab35590, QQuickRhiItem will not be functional
+QWARN  : TabFileNameUiTests::theFolderTreeNamesItsFolder() No QRhi found for window 0x1fc153d8650, QQuickRhiItem will not be functional
+PASS   : TabFileNameUiTests::theFolderTreeNamesItsFolder()
+PASS   : TabFileNameUiTests::cleanupTestCase()
+Totals: 17 passed, 0 failed, 0 skipped, 0 blacklisted, 60633ms
+********* Finished testing of TabFileNameUiTests *********

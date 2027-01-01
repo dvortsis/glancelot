@@ -2,6 +2,8 @@
 #include "thumbnail_id.hpp"
 #include <QDir>
 #include <QFile>
+#include <algorithm>
+#include <utility>
 
 namespace {
 QString displayPath(const std::filesystem::path& path) {
@@ -18,19 +20,19 @@ QString FilmstripModel::thumbnailSource(const QString& path, int edge, quint64 e
 }
 
 FilmstripModel::FilmstripModel(QObject* parent) : QAbstractListModel(parent) {}
-int FilmstripModel::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : int(paths_.size()); }
-int FilmstripModel::count() const { return int(paths_.size()); }
+int FilmstripModel::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : int(files_.size()); }
+int FilmstripModel::count() const { return int(files_.size()); }
 int FilmstripModel::currentRow() const { return current_; }
 quint64 FilmstripModel::epoch() const { return epoch_; }
-QString FilmstripModel::pathAt(int row) const { return row >= 0 && row < paths_.size() ? paths_.at(row) : QString{}; }
+QString FilmstripModel::pathAt(int row) const { return row >= 0 && row < count() ? displayPath(std::as_const(files_)[std::size_t(row)]) : QString{}; }
 
 QVariant FilmstripModel::data(const QModelIndex& index, int role) const {
-    if (!index.isValid() || index.row() < 0 || index.row() >= paths_.size()) return {};
-    const QString& path = paths_.at(index.row());
+    if (!index.isValid() || index.row() < 0 || index.row() >= count()) return {};
+    if (role == CurrentRole) return index.row() == current_;
+    const QString path = pathAt(index.row());
     switch (role) {
     case NameRole: return path.mid(std::max(path.lastIndexOf(QLatin1Char('/')), path.lastIndexOf(QLatin1Char('\\'))) + 1);
     case PathRole: return path;
-    case CurrentRole: return index.row() == current_;
     default: return {};
     }
 }
@@ -41,40 +43,31 @@ QHash<int, QByteArray> FilmstripModel::roleNames() const {
 
 void FilmstripModel::sync(const glancelot::NavigationSnapshot& snapshot) {
     const QString directory = displayPath(snapshot.directory);
-    bool same = directory == directory_ && snapshot.files.size() == std::size_t(paths_.size());
-    QStringList incoming;
-    // Converting the listing is O(n) string work, but only when the length matches; this keeps rapid
-    // stepping through a 10,000-image folder from rebuilding the model for every image.
-    if (same) {
-        for (std::size_t i = 0; i < snapshot.files.size() && same; ++i) same = displayPath(snapshot.files[i]) == paths_.at(int(i));
-    }
-    if (!same) {
-        incoming.reserve(int(snapshot.files.size()));
-        for (const auto& file : snapshot.files) incoming.append(displayPath(file));
-    }
-    int row = -1;
-    if (!snapshot.current.empty()) {
-        const QString current = displayPath(snapshot.current);
-        const QStringList& list = same ? paths_ : incoming;
-        row = int(list.indexOf(current));
+    // Stepping hands over the same list, however large the folder is. Only another list is compared, up to the first difference.
+    const bool same = directory == directory_ && (snapshot.files.same(files_) || snapshot.files == files_);
+    int row = snapshot.row;
+    if (row < 0 && !snapshot.current.empty()) {
+        const auto at = std::find(snapshot.files.begin(), snapshot.files.end(), snapshot.current);
+        if (at != snapshot.files.end()) row = int(at - snapshot.files.begin());
     }
     if (!same) {
         // A folder may have changed while it was not watched. Never reuse its old path-only
         // thumbnail cache entries when returning from another location. Ordinary stepping
         // and sort changes within the same folder keep their cache.
         if (directory != directory_) invalidate();
-        const int oldCount = int(paths_.size());
+        const int oldCount = count();
         beginResetModel();
-        directory_ = directory; paths_ = std::move(incoming); current_ = row;
+        directory_ = directory; files_ = snapshot.files; current_ = row;
         endResetModel();
-        if (oldCount != paths_.size()) emit countChanged();
+        if (oldCount != count()) emit countChanged();
         emit currentRowChanged();
         return;
     }
+    files_ = snapshot.files; // the same files, and from now on the same list
     if (row == current_) return;
     const int previous = current_;
     current_ = row;
-    if (previous >= 0 && previous < paths_.size()) emit dataChanged(index(previous), index(previous), {CurrentRole});
+    if (previous >= 0 && previous < count()) emit dataChanged(index(previous), index(previous), {CurrentRole});
     if (row >= 0) emit dataChanged(index(row), index(row), {CurrentRole});
     emit currentRowChanged();
 }

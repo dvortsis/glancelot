@@ -1,4 +1,5 @@
 #include "glancelot/mutation_service.hpp"
+#include "../core/read_target.hpp"
 #include "name_guard.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
@@ -46,6 +47,12 @@ bool isWindowsReservedStem(const QString& stem) {
     return reserved.contains(stem.toUpper());
 }
 
+// Why the item at this path isn't renamed, whatever the new name is. Empty when nothing speaks against it.
+QString renameRefusal(const QString& path) {
+    if (const QString why = name_guard::refusal({path}); !why.isEmpty()) return why;
+    return glancelot::detail::tooLongForCommands(assets::detail::nativePath(path))
+        ? QCoreApplication::translate("Rename", "The path is too long to rename this here. Shorten the name of a folder above it, then try again.") : QString();
+}
 QVariantMap validateName(const QString& parentDirectory, const QString& newName, const QString& currentPath);
 // Never: a call that returns its result at once, perhaps on the GUI thread, where the journal must not be used. Required: nothing runs
 // when it can't be recorded. IfPossible: the user has seen the notice.
@@ -89,7 +96,7 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, as
     std::error_code probeError;
     plan.snapshot = snapshotTarget(source, probeError);
     QString error;
-    if (error = name_guard::refusal({plan.source}); !error.isEmpty()) {}
+    if (error = renameRefusal(plan.source); !error.isEmpty()) {}
     else if (probeError || !plan.snapshot) error = QStringLiteral("Source item does not exist.");
 
     QVariantList renames, collisions;
@@ -238,6 +245,15 @@ QVariantMap validateName(const QString& parentDirectory, const QString& newName,
 
     if (!currentPath.isEmpty()) {
         const QString cleanCurrent = clean(currentPath);
+        if (const QString why = renameRefusal(cleanCurrent); !why.isEmpty()) {
+            result[QStringLiteral("error")] = why;
+            result[QStringLiteral("isFolder")] = QFileInfo(cleanCurrent).isDir(); // the dialog still says what it is
+            return result;
+        }
+        if (glancelot::detail::tooLongForCommands(assets::detail::nativePath(targetPath))) {
+            result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "This name makes the path too long. Choose a shorter one.");
+            return result;
+        }
         if (cleanCurrent == targetPath) {
             // Name is unchanged - valid
             result[QStringLiteral("valid")] = true;
@@ -447,7 +463,7 @@ bool recordOne(mutation_journal::Recording& recording, journal::ItemIntent inten
 }
 journal::TargetSnapshot journalSnapshot(const QString& path) {
     std::error_code error;
-    const auto now = snapshotTarget(assets::detail::nativePath(path), error);
+    const auto now = glancelot::detail::readTarget(assets::detail::nativePath(path), error);
     journal::TargetSnapshot snapshot = now ? mutation_journal::snapshotOf(*now) : journal::TargetSnapshot{};
     snapshot.path = path;
     return snapshot;
@@ -461,7 +477,7 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
     result[QStringLiteral("error")] = QString();
 
     const QString cleanSource = clean(sourcePath);
-    const QString unsupported = name_guard::refusal({cleanSource});
+    const QString unsupported = renameRefusal(cleanSource);
     QFileInfo srcInfo(cleanSource);
     if (!unsupported.isEmpty() || !srcInfo.exists()) {
         result[QStringLiteral("error")] = !unsupported.isEmpty() ? unsupported : QStringLiteral("Source item does not exist.");

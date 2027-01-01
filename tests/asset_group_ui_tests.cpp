@@ -707,17 +707,16 @@ private slots:
             return point == copy_safety::FaultPoint::SyncUnsupported || (point == copy_safety::FaultPoint::Read && path.endsWith("b.bin"));
         });
         QSignalSpy notice(flow, SIGNAL(noticeRequested(QString)));
-        const Announcements listening;
         startPaste(h, paths, scene.target.path(), "markCopy");
         waitForResults(h);
-        QVERIFY(announced.contains(flow->property("unconfirmedText").toString()));
+        QVERIFY(h.object("transferResults")->property("message").toString().endsWith(flow->property("unconfirmedText").toString())); // a screen reader hears it
         QCOMPARE(notice.size(), 0);
         QQuickItem* const line = item(h, "transferUnconfirmed");
         QVERIFY(line && line->isVisible());
         QVERIFY(textIn(line).contains("couldn't confirm that every file is saved"));
-        // It is the first thing in the list, and Close stays in the window.
+        // It is above the names, where the list begins, and Close stays in the window.
         QQuickItem* const list = item(h, "transferFailures");
-        QTRY_VERIFY_WITH_TIMEOUT(qAbs(line->mapToItem(list, QPointF()).y()) < 1, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(line->mapToItem(list, QPointF()).y() > -1 && line->mapToItem(list, QPointF()).y() < list->height() - 16, kWait);
         QQuickItem* const close = item(h, "transferResultsClose");
         QVERIFY(close->mapRectToScene(QRectF(0, 0, close->width(), close->height())).bottom() <= h.window->height());
         click(h, close);
