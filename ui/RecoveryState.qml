@@ -17,7 +17,7 @@ Item {
     property string skip: ""           // "next", "previous" or ""
     property bool canOpenFolder: false
     property var room: Qt.rect(0, 0, 0, 0) // the part of the pane that no bar covers
-    property real top: 0               // where the message ends
+    property real messageEnd: 0               // where the message ends
     property var tipFor: (text, id) => text
     signal wanted(string command)
     signal keysLost()
@@ -30,8 +30,8 @@ Item {
     function focusLast(reason) { if (!shownButtons.length) return false; shownButtons[shownButtons.length - 1].forceActiveFocus(reason); return true }
     visible: failed || lost
 
-    component Action: UiButton {
-        id: action
+    component Choice: UiButton {
+        id: self
         property var host // an inline component doesn't see the ids of the file
         property real least: 0
         property bool wanted: false
@@ -42,8 +42,8 @@ Item {
         Layout.minimumWidth: least
         // A plain key that a command has must not take the press from the button that has the keys.
         Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-        Keys.onTabPressed: event => event.accepted = host.shownButtons[host.shownButtons.length - 1] === action && host.leave(true)
-        Keys.onBacktabPressed: event => event.accepted = host.shownButtons[0] === action && host.leave(false)
+        Keys.onTabPressed: event => event.accepted = host.shownButtons[host.shownButtons.length - 1] === self && host.leave(true)
+        Keys.onBacktabPressed: event => event.accepted = host.shownButtons[0] === self && host.leave(false)
         onActiveFocusChanged: if (activeFocus) hadKeys = true; else if (visible) hadKeys = false
         onVisibleChanged: if (!visible && hadKeys) { hadKeys = false; Qt.callLater(host.keysLost) }
     }
@@ -62,8 +62,8 @@ Item {
         rowSpacing: Theme.gapSm
         width: Math.min(most, columns > 1 ? beside : Math.max(retry.implicitWidth, skipButton.implicitWidth, folderButton.implicitWidth, openButton.implicitWidth, retry.least))
         x: recovery.room.x + (recovery.room.width - width) / 2
-        y: recovery.top + recovery.gap
-        Action {
+        y: recovery.messageEnd + recovery.gap
+        Choice {
             id: retry
             host: recovery
             objectName: "recoveryRetry"
@@ -75,7 +75,7 @@ Item {
             TextMetrics { id: trying; font: retry.font; text: qsTr("Trying again…") }
             onClicked: if (!recovery.busy) recovery.wanted("refresh")
         }
-        Action {
+        Choice {
             id: skipButton
             host: recovery
             objectName: "recoverySkip"
@@ -85,7 +85,7 @@ Item {
             tip: recovery.skip === "previous" ? recovery.tipFor(qsTr("Go to the previous photo"), "previous") : recovery.tipFor(qsTr("Go to the next photo"), "next")
             onClicked: recovery.wanted(recovery.skip)
         }
-        Action {
+        Choice {
             id: folderButton
             host: recovery
             objectName: "recoveryFolder"
@@ -95,7 +95,7 @@ Item {
             tip: recovery.tipFor(qsTr("Show this folder in the grid"), "view-grid")
             onClicked: recovery.wanted("view-grid")
         }
-        Action { // nothing in a folder that can't be reached helps
+        Choice { // nothing in a folder that can't be reached helps
             id: openButton
             host: recovery
             objectName: "recoveryOpen"
@@ -147,7 +147,7 @@ Item {
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: text
             }
-            Action {
+            Choice {
                 id: lostRetry
                 host: recovery
                 objectName: "lostFolderRetry"

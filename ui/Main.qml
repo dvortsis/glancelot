@@ -166,7 +166,7 @@ ApplicationWindow {
     // E4: the button that had the keys is gone. Somebody else who has them already keeps them.
     function keepKeys() {
         const item = inputFocusItem
-        if (!modalOpen && (!item || !item.visible || item === contentItem || item === contentItem.parent || Object.values(detachedHosts).some(host => host && item === host.contentItem))) focusContent()
+        if (!modalOpen && (!item || !item.visible || item === contentItem || item === contentItem.parent || Object.keys(detachedHosts).some(id => detachedHosts[id] && item === detachedHosts[id].contentItem))) focusContent()
     }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
@@ -1384,7 +1384,7 @@ ApplicationWindow {
             skip: viewer.recovery.skip
             canOpenFolder: !app.combinedMode && !app.gridMode
             room: Qt.rect(area.x, area.y, area.width, area.height)
-            top: previewStatePanel.y + stateColumn.y + stateColumn.drawnHeight
+            messageEnd: previewStatePanel.y + stateColumn.y + stateColumn.drawnHeight
             tipFor: (text, id) => app.withShortcut(text, id)
             leave: forward => { if (forward) return app.focusAfterPhoto(); canvas.forceActiveFocus(Qt.BacktabFocusReason); return true }
             onWanted: id => app.invoke(id)
