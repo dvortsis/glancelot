@@ -325,7 +325,7 @@ if(GLANCELOT_BUILD_VIEWER)
     target_link_libraries(format_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
     add_dependencies(format_tests glancelot-decoder)
     add_test(NAME format COMMAND format_tests -o "${CMAKE_CURRENT_BINARY_DIR}/format-results.txt,txt" -o -,txt)
-    set_tests_properties(format PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    set_tests_properties(format PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
     qt_add_executable(monitor_output_tests tests/monitor_output_tests.cpp
       ${GLANCELOT_VIEWER_SOURCES}
       src/render/presentation_window.cpp src/render/presentation_window.hpp

@@ -54,7 +54,13 @@ class Report(unittest.TestCase):
         self.assertIn("::error title=Test failed::folder_grid: G::b()", annotations)
         self.assertIn("::warning title=Passed on retry::fs_watch (Failed then Passed)", annotations)
         self.assertNotIn("cache", "\n".join(annotations))
-        self.assertIn("3 tests, 1 failed, 1 passed only on a retry.", lines)
+        self.assertIn("3 tests, 1 failed, 1 passed only on a retry, 0 skips.", lines)
+
+    def test_the_first_line_counts_every_skipped_function_and_row(self):
+        root = self.build(results={"folder_grid-results.txt": "SKIP   : G::a() no second volume\nPASS   : G::b()\n",
+                                   "cache-results.txt": "SKIP   : C::t(row one) x\nSKIP   : C::t(row two) x\n"})
+        lines, _ = ctest_report.report(root, "Viewer")
+        self.assertIn("3 tests, 1 failed, 1 passed only on a retry, 3 skips.", lines)
 
     def test_dashed_result_file_names_match(self):
         root = self.build(results={"fs-watch-budget-results.txt": "FAIL!  : B::gap() slow\n"})
@@ -66,7 +72,7 @@ class Report(unittest.TestCase):
         (root / "Testing" / "Temporary" / "LastTestsFailed.log").write_text("3:folder_grid\n4:gone\n", encoding="utf-8")
         lines, annotations = ctest_report.report(root, "Viewer")
         self.assertIn("::error title=Test failed::gone", annotations)
-        self.assertIn("4 tests, 2 failed, 1 passed only on a retry.", lines)
+        self.assertIn("4 tests, 2 failed, 1 passed only on a retry, 0 skips.", lines)
 
     def test_an_advisory_budget_miss_is_a_warning(self):
         root = self.build(results={"cache-results.txt":
@@ -314,7 +320,7 @@ class Run(unittest.TestCase):
         code, output = self.run_suite("--retry-failed", ctest=["--output-junit", "junit.xml"])
         self.assertEqual(code, 0, output)
         self.assertIn("- `flaky`: Failed then Passed; failed first: P::firstTime()", output)
-        self.assertIn("2 tests, 0 failed, 1 passed only on a retry.", output)
+        self.assertIn("2 tests, 0 failed, 1 passed only on a retry, 0 skips.", output)
         first = self.build / "Testing" / "run" / "attempt-1"
         self.assertIn("P::firstTime() wrong", (first / "flaky-results.txt").read_text(encoding="utf-8"))
         self.assertIn("PASS", (self.build / "flaky-results.txt").read_text(encoding="utf-8"))
@@ -372,7 +378,7 @@ class Run(unittest.TestCase):
         self.assertEqual([self.most(name) for name in ("a", "b", "c", "t1", "t2")], [3, 3, 3, 1, 1])
         order = (self.marks / "order").read_text(encoding="utf-8").split()
         self.assertEqual((set(order[:3]), set(order[3:])), ({"a", "b", "c"}, {"t1", "t2"}))
-        self.assertIn("5 tests, 0 failed, 0 passed only on a retry.", output)
+        self.assertIn("5 tests, 0 failed, 0 passed only on a retry, 0 skips.", output)
         self.assertIn("Up to 3 at a time, then 2 alone.", output)
         self.assertEqual((self.build / "junit.xml").read_text(encoding="utf-8").count("<testcase "), 5)
 
@@ -413,7 +419,7 @@ class Run(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(ctest_report.run(options, ["-Q"]), 0)
         self.assertEqual([[part for part in command if part.startswith("-j")] for command in commands], [["-j3"], ["-j1"]])
-        self.assertIn("3 tests, 0 failed, 2 passed only on a retry.", output.getvalue())
+        self.assertIn("3 tests, 0 failed, 2 passed only on a retry, 0 skips.", output.getvalue())
 
     def test_a_test_that_measures_time_must_be_set_to_run_alone(self):
         self.tests({"timed": "LABELS budget"}, timed="PASS   : P::timed()")

@@ -194,7 +194,7 @@ if(GLANCELOT_BUILD_VIEWER)
   glancelot_test_labels(filter LABELS process)
   glancelot_test_labels(io_scheduler LABELS process)
   glancelot_test_labels(copy_move LABELS process)
-  glancelot_test_labels(recovery LABELS process)
+  glancelot_test_labels(recovery LABELS process ALONE) # 3 s for writes to the disk, 5 s for a helper program
   glancelot_test_labels(recovery_startup LABELS process ALONE) # 3 to 5 s for a helper program
   # Clipboard through MetadataModel::copySummary/copyGps/copyTag.
   glancelot_test_labels(metadata LABELS clipboard)

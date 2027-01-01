@@ -250,7 +250,9 @@ def report(build_dir, title):
 
     failed = sorted(name for name, outcomes in runs.items() if not outcomes or outcomes[-1] != "Passed")
     retried = sorted(name for name, outcomes in runs.items() if len(outcomes) > 1 and outcomes[-1] == "Passed")
-    lines = [f"## {title}", "", f"{len(runs)} tests, {len(failed)} failed, {len(retried)} passed only on a retry.", ""]
+    skips = skipped_functions(files)
+    lines = [f"## {title}", "",
+             f"{len(runs)} tests, {len(failed)} failed, {len(retried)} passed only on a retry, {len(skips)} skips.", ""]
     annotations = []
     problems = run_problems(build_dir, state) if state else []
     if "jobs" in state:
@@ -298,7 +300,6 @@ def report(build_dir, title):
             if status == SKIPPED:
                 annotations.append(f"::error title=Required opt-in test skipped::{item.test} {item.function}: {detail}")
         lines.append("")
-    skips = skipped_functions(files)
     if skips:
         lines += [f"<details><summary>{len(skips)} test functions or data rows skipped</summary>", ""]
         lines += [f"- `{name}` {function}: {reason}" for name, function, reason in skips]

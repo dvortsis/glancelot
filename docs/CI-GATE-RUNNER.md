@@ -60,6 +60,8 @@ Every job that runs the viewer suite (the two `build.yml` viewer jobs, Windows a
 - each timing budget missed on a hosted runner, as a `::warning::` annotation;
 - the required opt-in tests, and every other test function that skipped, with its reason.
 
+**A new skip doesn't fail a run.** The report's first line gives the number: `114 tests, 0 failed, 0 passed only on a retry, 158 skips.` The evidence of each gate compares it with the last gate on the same machine, and explains every difference from the list of skips in the two reports.
+
 The JUnit XML (`ctest-junit.xml`), `LastTest.log` and the `*-results.txt` files are uploaded as run artifacts. Evidence in the repository links the run instead of copying raw logs.
 
 ## One-time setup (owner, on this machine)
