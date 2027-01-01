@@ -157,6 +157,9 @@ private slots:
         QTest::newRow("symbolic link") << 0xA000000Cu << true;
         QTest::newRow("junction or mounted folder") << 0xA0000003u << true;
         QTest::newRow("link of Linux on Windows") << 0xA000001Du << true;
+        QTest::newRow("folder of a DFS namespace") << 0x8000000Au << true;
+        QTest::newRow("the same, DFSR") << 0x80000012u << true;
+        QTest::newRow("link of an NFS client") << 0x80000014u << true;
         QTest::newRow("OneDrive") << 0x9000001Au << false;
         QTest::newRow("OneDrive, another root") << 0x9000601Au << false;
         QTest::newRow("cloud, the last of its tags") << 0x9000F01Au << false;

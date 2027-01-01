@@ -606,6 +606,26 @@ private slots:
         QVERIFY(names.renamePath(photo, fits)["success"].toBool());
         QCOMPARE(pathtest::read(folder + '/' + fits), std::optional<QByteArray>("mine"));
     }
+    // And no new folder is made that no command could rename or delete again.
+    void newFolderWithALongPath() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString folder = deepen(root.path(), 200), full = deepen(root.path(), 259);
+        QVERIFY(!folder.isEmpty() && !full.isEmpty());
+        MutationService names;
+        const QString tooLong(260 - 201, 'f'), fits(259 - 201, 'f');
+        const QVariantMap refused = names.createFolder(folder, tooLong);
+        QVERIFY(!refused["success"].toBool());
+        QCOMPARE(refused["error"].toString(), QString("This name makes the path too long. Choose a shorter one."));
+        QCOMPARE(names.validateTargetName(folder, tooLong)["error"].toString(), refused["error"].toString()); // what the dialog shows
+        QVERIFY(!pathtest::exists(folder + '/' + tooLong));
+        QVERIFY(names.createFolder(folder, fits)["success"].toBool());
+        QVERIFY(pathtest::exists(folder + '/' + fits));
+        // Where even one letter is too much, another name is no help.
+        const QVariantMap hopeless = names.createFolder(full, "f");
+        QVERIFY(!hopeless["success"].toBool());
+        QCOMPARE(hopeless["error"].toString(), QString("The path is too long to add a folder here. Shorten the name of a folder above it, then try again."));
+        QVERIFY(!pathtest::exists(full + "/f"));
+    }
     // The Recycle Bin is asked for a whole folder at once, so a long path anywhere inside counts.
     void folderWithALongPathInside() {
         pathtest::Folder root; QVERIFY(root.valid());
