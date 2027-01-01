@@ -1,19 +1,19 @@
 # B8A handoff: single instance and file associations (F068, UX-08, SYS-04)
 
-**State: the first review (`docs/verification/B8A-REVIEW.md` on `claude/review-b8a-r1`, CHANGES REQUIRED) is answered. Not yet compiled or run.** The runs are queued; "Test evidence" below says what is missing.
+**State: both reviews are answered: `docs/verification/B8A-REVIEW.md` on `claude/review-b8a-r1`, and `docs/verification/B8A-REVIEW-R2.md` on `claude/review-b8a-r2` (part 2 approved, one point for part 1). Not yet compiled or run.** The runs are queued; "Test evidence" below says what is missing.
 
 | Part | Branch | PR | Base | Code tip |
 |---|---|---|---|---|
-| 1. One window for files from outside | `claude/b8a-single-instance` | 164 | `lead/integrate-19` at `a38fd11a52b24b78d94f6531a0075d61f3372e5c` | `7c2ba42b100a4fa17f25554e47c9f6cc823a632d` |
-| 2. The entry in the file manager | `claude/b8a-associations` | 165 | part 1 at `7c2ba42b` (merged in) | `5e561ab775607f69a1cd3f6813aad230e989ebc0` |
+| 1. One window for files from outside | `claude/b8a-single-instance` | 164 | `main`; cut from `a38fd11a52b24b78d94f6531a0075d61f3372e5c`, which is in it | `de6cdd929a30b4884f4b35a8e1680e6c06c0f1ed` |
+| 2. The entry in the file manager | `claude/b8a-associations` | 165 | part 1 at `de6cdd92` (merged in); `main` once part 1 has landed | `b246ed4e297a31bb75c1963220ceea21e9cb4100` |
 
-The review looked at `4ab3efdf` and `0451b928`. Only documents come after these tips. The runs use the tip of part 2, which holds both parts. Part 1 on its own has not been queued.
+The first review looked at `4ab3efdf` and `0451b928`, the second at `216b4db0` and `d628d5ef`. The merge of part 1 into part 2 had one conflict, two `#include` lines of `tests/file_opening_ui_tests.cpp`; both stay. Only documents come after these tips. The runs use the tip of part 2, which holds both parts. Part 1 on its own has not been queued.
 
 ## What a person sees
 
 - A photo that is opened from Explorer or a file manager while Glancelot runs opens in the window that was used last, in its current tab, like a dropped file. That window comes to the front, or its taskbar button flashes when the system doesn't allow that. A folder opens as a folder.
 - Several files opened at once make one window. The first one is shown, and the arrow keys reach the others in its folder. A notice counts those from other folders, for example "3 photos from other folders weren't opened."
-- If the person goes somewhere else while a slow drive is still being asked about a folder, that counts, and a notice names the folder that wasn't opened.
+- If the person goes somewhere else while a slow drive is still being asked about a folder, that counts, and a notice names the folder that wasn't opened. So does one when a newer file from outside overtakes it. These notices stay until the person closes them.
 - Starting Glancelot without a file opens another window, as before.
 - Settings > Browsing > Opening photos:
   - "Open photos in a new window" (off). One window for each opening, and one for a selection.
@@ -31,7 +31,7 @@ The review looked at `4ab3efdf` and `0451b928`. Only documents come after these 
 
 `src/app/shell_associations.hpp`: `state(place, program)`, `add(place, program)`, `remove(place)`, with `ownPlace()` and `ownProgram()`. They need a `QCoreApplication`, block, and belong on a worker thread. `add` also refreshes an older entry, and leaves nothing when it fails. `remove` also removes the entry of an older version, and never another program's values. There is no command-line entry: the app itself doesn't need one. An uninstaller that can't call C++ needs one; that is F6's decision.
 
-`Place::tell` is called once after each change. `State::Foreign` means that the file isn't ours.
+`Place::tell` is called once after each change. `State::Foreign` means that there is a file of our name that isn't ours, also an empty one or one that can't be read. It is never replaced or deleted.
 
 `types()` is the one place for the list of types. It reads `photoExtensions()` now, and D2's model can feed it later.
 
@@ -41,13 +41,21 @@ The review looked at `4ab3efdf` and `0451b928`. Only documents come after these 
 - Only the window that was used last is asked. A second round asks only windows that have come since. So a hanging window costs one wait, not one for each window.
 - 300 ms for a window that runs, 10 s for one that is still starting, because that one is sure to open files soon. Files that follow each other within 700 ms belong to one opening, for at most 15 s (it was 5 s: a slow machine needs some seconds to start a hundred processes). The lock may take 2 s, because nobody waits for a window while holding it.
 - Files from other folders: a notice, and no background tabs. The app has no small call for one: `newTab()` copies the current place and goes there, and a window has at most 8 tabs.
-- A request has a number from its beginning, and each move of the person takes the next one. The controller has no count that others can read, so the moves are seen by its signals: a folder at once, a photo when it is opened. A step that is still waiting for its folder doesn't count yet. PR 159's `recovery` number closes that gap: `OpenRequests` then compares it in place of `m_number`.
+- A request has a number from its beginning, and each move of the person takes the next one. The controller has no count that others can read, so the moves are seen by its signals: a folder at once, a photo when it is opened. The step of a slideshow isn't a move of the person. Two gaps remain until PR 159 is in; see the next section.
 - A window with a dialog open declines, and the photo opens in a window of its own. The question on screen is about the files that were open when it was asked.
 - Different settings folders never meet. On Linux, neither do different displays. Without a safe runtime folder there is no endpoint, and each photo opens its own window.
 - Plain system calls instead of `QLocalServer`: it needs an application object and an event loop, and the new process should be gone before either exists.
 - Whether a path is a folder is asked on another thread. After 1 s the window opens the path as a photo, so that it says what it is waiting for.
 - On Linux the `.desktop` file doesn't offer folders: some desktops would then make Glancelot the program for folders. An entry of the same name that somebody wrote is left alone.
 - `ms-settings:defaultapps?registeredAppUser=Glancelot` on Windows 11, and the plain page before that. Microsoft documents the parameter only from Windows 11 21H2 with the April 2023 update.
+
+## Steps of the join with PR 159
+
+Whoever brings the two together does these; Git reports no conflict.
+
+1. `OpenRequests` compares PR 159's number of the newest move (`recovery->newest().number`) in place of its own `m_number`, and `m_settles` and the two signal handlers go. Today a move that is still waiting for its folder doesn't count, and neither does a photo that the person opens while an older move is under way (N14). The slideshow's steps must still not count.
+2. PR 159 announces the photo of a tab after its move has ended. With `m_settles` still there, a folder from outside would lose to a move that is older (N15).
+3. `file_opening_ui` runs on the joined head.
 
 ## Files changed (grant check)
 
@@ -83,15 +91,18 @@ Lines in shared places: `app/main.cpp` (four includes, the router after `applica
 
 For the findings of the review: `withTheSettingAnotherOpeningHasAWindowOfItsOwn` (B1), `filesFromOtherFoldersAreCounted` (B2), `aLateAnswerUndoesNothing` (B6), `theOthersOfAnOpeningDontWaitForTheInterface` (N1), `aWindowThatIsGoingTakesNothing` (N4), `aSilentSenderDoesntHoldTheEnd` (N5), `addAndRemoveLeaveNothing` (N7), `theSystemIsToldOnce` (N8), `somebodysOwnEntryStays` (N10), `itFitsEveryWindow` (N12: largest text and right to left). B3 and B5 are changes of tests. `single_instance` runs alone (N2).
 
+For those of the second one: `aNewerRequestNamesTheOneThatLost` (N17, N19), `filesFromOtherFoldersAreCounted` (N18), `aSlideshowStepIsNotThePersons` (N16), `somebodysOwnEntryStays` (N21), `itFitsEveryWindow` (N22), `withTheSettingARefusalDoesntEndTheSearch` (N23). B7 has no fault of its own, because the race can't be forced: the files are now in the list before the lock is given back.
+
 The "other user" is a stand-in: a test switch makes each end take the other for a stranger. No test signs in a second user.
 
 ## Test evidence
 
 Pending. Nothing was built or run on the PC.
 
-- Linux, queued on `5e561ab7`: the main run, one build with 36 faults, each of which must turn its test red, and controls that must pass (that is the fail-before evidence), and the pictures of the settings section.
-- Windows, planned: the same tests, and 35 faults (39 in all; seven belong to one system). The pipe, the access list and the registry compile nowhere else. None of them needs the desktop.
-- `aHundredFilesAtOnce` writes the number of windows and the time into its log. With much patience it must be one window; with the app's own times it only must lose no file.
+- Linux, queued on `b246ed4e`: the main run, one build with 42 faults, each of which must turn its test red, and controls that must pass (that is the fail-before evidence), and the pictures of the settings section.
+- Windows, planned: a measurement, the same tests, and 40 faults (45 in all; eight belong to one system). The pipe, the access list and the registry compile nowhere else. None of them needs the desktop.
+- `aHundredFilesAtOnce` writes the number of windows and the time into its log. With much patience it must be one window; with the app's own times it only must lose no file. **Both numbers come here when the log is there (N20).**
+- The measurement starts 20 and then 100 real app processes at once, offscreen and without Explorer: twice as usual and once with a window for each opening. It writes the longest gaps between two arrivals, the number of windows, the time and the memory, and decides nothing. Only its very first round can be near a cold start; a truly cold one needs a restart of the machine before it.
 - `realWindows` uses the app's own 10 s for a window that is starting. On a machine where a start takes longer than that, it would rightly open a second window and the test would fail.
 
 ## Only a real desktop can show (for the runbook)
