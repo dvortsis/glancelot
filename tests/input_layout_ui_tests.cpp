@@ -595,16 +595,16 @@ private slots:
 
     // IN-06: each system's file on this one, as its own settings file and imported.
     void aSettingsFileOfEachSystem() {
-        for (const auto& file : settingsFiles()) for (const bool import : {false, true}) {
-            const QString name = QString("%1 file, %2").arg(QLatin1String(file.system), import ? "imported" : "loaded");
+        for (const auto& file : settingsFiles()) for (const bool imported : {false, true}) {
+            const QString name = QString("%1 file, %2").arg(QLatin1String(file.system), imported ? "imported" : "loaded");
             const QTemporaryDir own; QVERIFY(own.isValid()); qputenv("GLANCELOT_CONFIG_DIR", own.path().toUtf8());
             const QString source = own.filePath("from-elsewhere.json");
             const auto original = QJsonDocument::fromJson(file.bytes).object();
             QVERIFY2(!original.isEmpty(), qPrintable(name));
-            if (import) { QFile copy(source); QVERIFY(copy.open(QIODevice::WriteOnly)); QVERIFY(copy.write(file.bytes) == file.bytes.size()); }
+            if (imported) { QFile copy(source); QVERIFY(copy.open(QIODevice::WriteOnly)); QVERIFY(copy.write(file.bytes) == file.bytes.size()); }
             else QVERIFY(writeSettings(file.bytes));
             ViewerController viewer;
-            if (import) QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
+            if (imported) QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
             // What means the same everywhere is used.
             QCOMPARE(viewer.textScale(), 1.25); QCOMPARE(viewer.wheelMode(), QString("pan")); QCOMPARE(viewer.boundaryMode(), QString("loop"));
             QCOMPARE(viewer.bindingFor("rotate"), QString("F7"));
