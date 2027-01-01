@@ -2882,17 +2882,22 @@ bool ViewerController::exportSettings(const QString& targetFilePath) {
 }
 bool ViewerController::importSettings(const QString& sourceFilePath) {
     QString error;
-    int leftOut = 0;
-    if (!glancelot::settings_detail::importSettings(sourceFilePath, &error, leftOut)) {
+    glancelot::settings_detail::Imported imported;
+    if (!glancelot::settings_detail::importSettings(sourceFilePath, &error, imported)) {
         d->status = error.isEmpty() ? QStringLiteral("Could not import settings.") : error;
         emit stateChanged();
         return false;
     }
     d->load();
-    d->status = leftOut == 0 ? QCoreApplication::translate("Status", "Settings imported.")
-        : leftOut == 1 ? QCoreApplication::translate("Status", "Settings imported. One entry in the file isn't a preference, so it was left out.")
-                       : QCoreApplication::translate("Status", "Settings imported. %1 entries in the file aren't preferences, so they were left out.").arg(leftOut);
-    d->status += QLatin1Char(' ') + QCoreApplication::translate("Status", "Favorites and open tabs stay as they are on this computer.");
+    d->status = imported.leftOut == 0 ? QCoreApplication::translate("Status", "Settings imported.")
+        : imported.leftOut == 1 ? QCoreApplication::translate("Status", "Settings imported. One entry in the file isn't a preference, so it was left out.")
+                       : QCoreApplication::translate("Status", "Settings imported. %1 entries in the file aren't preferences, so they were left out.").arg(imported.leftOut);
+    const auto add = [this](const QString& sentence) { d->status += QLatin1Char(' ') + sentence; };
+    if (imported.wrongType) add(QCoreApplication::translate("Status", "Some settings in the file couldn't be read, so yours stayed."));
+    if (imported.unreadableLayouts && !imported.layouts) add(QCoreApplication::translate("Status", "The pane layouts in the file couldn't be read, so yours stayed."));
+    else if (imported.unreadableLayouts) add(QCoreApplication::translate("Status", "Some pane layouts in the file couldn't be read, so yours stayed."));
+    if (imported.layouts) add(QCoreApplication::translate("Status", "Imported pane layouts apply from the next window on."));
+    add(QCoreApplication::translate("Status", "Favorites, open tabs and display settings stay as they are on this computer."));
     {
         const QScopedValueRollback announced(glancelot::settings_detail::importAnnounced, true);
         emit configurationReloaded();

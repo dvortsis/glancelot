@@ -163,7 +163,7 @@ private slots:
         glancelot::readSettings(merged);
         QCOMPARE(merged.value("customPluginOption").toString(), QStringLiteral("preserved_value"));
         QVERIFY(!merged.contains("importedSpecialKey"));
-        QCOMPARE(viewer.status(), QStringLiteral("Settings imported. One entry in the file isn't a preference, so it was left out. Favorites and open tabs stay as they are on this computer."));
+        QCOMPARE(viewer.status(), QStringLiteral("Settings imported. One entry in the file isn't a preference, so it was left out. Favorites, open tabs and display settings stay as they are on this computer."));
 
         // Reject invalid JSON
         const QString badJsonPath = tempDir.filePath("bad.json");

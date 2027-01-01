@@ -1,14 +1,22 @@
 #pragma once
 // The names of the pane layout presets that people save (F049): which ones are taken, and what an import does with one that is.
+// Also which version a saved layout has.
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QStringList>
+#include <cmath>
 #include <vector>
 
 namespace glancelot::layout_detail {
 inline constexpr int kPresetNameLength = 40;
 inline constexpr int kMostImportedPresets = 1000; // far more than anybody saves; keeps the work of a strange file short
+// Only an integer version above ours is "newer" and preserved; anything else malformed is replaceable.
+inline bool newerVersion(const QJsonObject& layout) {
+    const QJsonValue value = layout.value("version");
+    return value.isDouble() && std::floor(value.toDouble()) == value.toDouble() && value.toDouble() > 1;
+}
+inline bool currentVersion(const QJsonObject& layout) { return layout.value("version").isDouble() && layout.value("version").toDouble() == 1; }
 inline QStringList builtInPresets() { return {QStringLiteral("Default"), QStringLiteral("Review"), QStringLiteral("Browse")}; }
 // The display workspace presets of every window slot. They and the pane layout presets never share a name.
 inline QStringList displayPresetNames(const QJsonObject& settings) {

@@ -14,12 +14,8 @@
 
 namespace {
 QString savingFeedback(){return QCoreApplication::translate("Layout","Saving layout preferences…");}
-// Only an integer schema above ours is "newer" and preserved; anything else malformed is replaceable.
-bool newerVersion(const QJsonObject& layout) {
-    const auto value=layout.value("version");
-    return value.isDouble()&&std::floor(value.toDouble())==value.toDouble()&&value.toDouble()>1;
-}
-bool currentVersion(const QJsonObject& layout){return layout.value("version").isDouble()&&layout.value("version").toDouble()==1;}
+using glancelot::layout_detail::currentVersion;
+using glancelot::layout_detail::newerVersion;
 const QStringList& stableOrder() {static const QStringList ids{"topbar","statusbar","filmstrip","tree","preview","grid"};return ids;}
 bool modeValid(const QString& value){return value=="preview"||value=="grid"||value=="combined";}
 bool regionValid(const QString& value) {

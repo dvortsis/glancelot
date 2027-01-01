@@ -221,13 +221,16 @@ Result transact(const Request& input,const Editor& edit,const PreimageWriter& pr
 }
 
 namespace {
-SettingsStatus updateAt(const QString& directory,const std::function<void(QJsonObject&)>& edit,bool waitOnExit,int timeoutMs=4000,bool skipUnchanged=false) {
+// Once `refused` is set by the edit, nothing is written, the last good copy included.
+SettingsStatus updateAt(const QString& directory,const std::function<void(QJsonObject&)>& edit,bool waitOnExit,int timeoutMs=4000,bool skipUnchanged=false,
+                        const bool* refused=nullptr) {
     const bool retry=waitOnExit||!interactiveThread();
     settings_detail::Request request;request.context.directory=directory;
     request.policy=settings_detail::Policy::Ordinary;request.options.lockTimeoutMs=retry?std::clamp(timeoutMs,0,4000):0;
     request.retryReplacements=retry;
     const auto result=settings_detail::transact(request,[&](const settings_detail::View& view) {
         auto replacement=view.base;edit(replacement);
+        if(refused&&*refused)return settings_detail::Edit{};
         if(skipUnchanged&&!view.recovered&&replacement==view.base)return settings_detail::Edit{};
         return settings_detail::Edit{recovery::Code::Committed,std::move(replacement)};
     });
@@ -314,6 +317,10 @@ public:
         if(!pending.empty())timer.start();
     }
 };
+}
+// updateSettings() with an edit that can refuse.
+static SettingsStatus updateSettingsUnless(const bool& refused,const std::function<void(QJsonObject&)>& edit) {
+    return updateAt(settingsDirectory(),edit,false,4000,false,&refused);
 }
 SettingsStatus updateSettings(const std::function<void(QJsonObject&)>& edit,bool waitOnExit) {
     return updateAt(settingsDirectory(),edit,waitOnExit);
@@ -422,18 +429,19 @@ void resetMonitorPreferences(QJsonObject& root,bool all) {
 }
 }
 bool importSettings(const QString& sourceFilePath, QString* error) {
-    int leftOut = 0;
-    return settings_detail::importSettings(sourceFilePath, error, leftOut);
+    settings_detail::Imported details;
+    return settings_detail::importSettings(sourceFilePath, error, details);
 }
-bool settings_detail::importSettings(const QString& sourceFilePath, QString* error, int& leftOut) {
-    leftOut = 0;
+QByteArray settings_detail::importBytes(QIODevice& file) { return file.read(kMaxSettingsBytes + 1); }
+bool settings_detail::importSettings(const QString& sourceFilePath, QString* error, Imported& details) {
+    details = {};
     if (name_guard::ambiguous({sourceFilePath})) { if (error) *error = name_guard::text(); return false; }
     QFile file(sourceFilePath);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error) *error = QStringLiteral("Could not open settings file for import.");
         return false;
     }
-    const auto bytes = file.readAll();
+    const auto bytes = importBytes(file);
     if (bytes.size() > kMaxSettingsBytes) {
         if (error) *error = QStringLiteral("Import file exceeds maximum settings size.");
         return false;
@@ -450,15 +458,32 @@ bool settings_detail::importSettings(const QString& sourceFilePath, QString* err
         if (error) *error = QStringLiteral("Import file has an unsupported newer schema.");
         return false;
     }
-    leftOut = settings_keys::keepPreferences(imported); // files of earlier versions hold everything
+    details.leftOut = settings_keys::keepPreferences(imported); // files of earlier versions hold everything
     const auto presets = imported.value("layoutPresets");
     if (!presets.isUndefined() && (!presets.isObject() || presets.toObject().size() > layout_detail::kMostImportedPresets)) {
         if (error) *error = QCoreApplication::translate("Status", "The layout presets in the file can't be used, so nothing was imported.");
         return false;
     }
+    if (const auto layouts = imported.value("layouts"); !layouts.isUndefined()) { // only those of a version that this app knows
+        QJsonObject usable;
+        const auto all = layouts.toObject();
+        for (auto layout = all.constBegin(); layout != all.constEnd(); ++layout) {
+            if (layout_detail::currentVersion(layout.value().toObject())) usable[layout.key()] = layout.value();
+            else ++details.unreadableLayouts;
+        }
+        if (!layouts.isObject()) details.unreadableLayouts = 1;
+        if (usable.isEmpty()) imported.remove("layouts");
+        else imported["layouts"] = usable;
+    }
+    for (const auto& key : settings_keys::kKeys) {
+        const QLatin1String name(key.name);
+        if (!key.preference || !imported.contains(name) || imported.value(name).type() == key.type) continue;
+        imported.remove(name);
+        details.wrongType = true;
+    }
 
     bool unreadable = false;
-    const auto status = updateSettings([&](QJsonObject& root) {
+    const auto status = updateSettingsUnless(unreadable, [&](QJsonObject& root) {
         const auto here = root.value("layoutPresets");
         unreadable = !presets.isUndefined() && !here.isUndefined() && !here.isObject();
         if (unreadable) return; // kept, as when a preset is saved
@@ -467,7 +492,11 @@ bool settings_detail::importSettings(const QString& sourceFilePath, QString* err
             if (it.key() == QLatin1String("layouts")) { // one for each window number: those that the file doesn't have stay
                 auto layouts = root.value("layouts").toObject();
                 const auto others = it.value().toObject();
-                for (auto layout = others.constBegin(); layout != others.constEnd(); ++layout) layouts[layout.key()] = layout.value();
+                for (auto layout = others.constBegin(); layout != others.constEnd(); ++layout) {
+                    if (layout_detail::newerVersion(layouts.value(layout.key()).toObject())) continue; // kept, as when a pane is moved
+                    layouts[layout.key()] = layout.value();
+                    ++details.layouts;
+                }
                 root["layouts"] = layouts;
                 continue;
             }

@@ -3253,8 +3253,24 @@
         <translation>[Séttîñgs împõrtéd. %1 éñtrîés îñ thé fîlé àréñ&apos;t préféréñçés, sõ théý wéré léft õût.]</translation>
     </message>
     <message>
-        <source>Favorites and open tabs stay as they are on this computer.</source>
-        <translation>[Fàvõrîtés àñd õpéñ tàbs stàý às théý àré õñ thîs çõmpûtér.]</translation>
+        <source>Some settings in the file couldn&apos;t be read, so yours stayed.</source>
+        <translation>[Sõmé séttîñgs îñ thé fîlé çõûldñ&apos;t bé réàd, sõ ýõûrs stàýéd.]</translation>
+    </message>
+    <message>
+        <source>The pane layouts in the file couldn&apos;t be read, so yours stayed.</source>
+        <translation>[Thé pàñé làýõûts îñ thé fîlé çõûldñ&apos;t bé réàd, sõ ýõûrs stàýéd.]</translation>
+    </message>
+    <message>
+        <source>Some pane layouts in the file couldn&apos;t be read, so yours stayed.</source>
+        <translation>[Sõmé pàñé làýõûts îñ thé fîlé çõûldñ&apos;t bé réàd, sõ ýõûrs stàýéd.]</translation>
+    </message>
+    <message>
+        <source>Imported pane layouts apply from the next window on.</source>
+        <translation>[Împõrtéd pàñé làýõûts àpplý frõm thé ñéxt wîñdõw õñ.]</translation>
+    </message>
+    <message>
+        <source>Favorites, open tabs and display settings stay as they are on this computer.</source>
+        <translation>[Fàvõrîtés, õpéñ tàbs àñd dîsplàý séttîñgs stàý às théý àré õñ thîs çõmpûtér.]</translation>
     </message>
     <message>
         <source>The layout presets in the file can&apos;t be used, so nothing was imported.</source>

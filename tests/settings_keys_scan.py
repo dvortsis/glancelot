@@ -2,7 +2,9 @@
 """Finds every top-level key of settings.json that the sources read or write, and fails when one isn't listed in
 src/app/settings_keys.hpp. A key that this scan can't read from the text fails too, unless UNREADABLE explains it.
 
-Looked at are the edits given to updateSettings() and saveWithRetry(), what follows readSettings(NAME) in its block, and save({"key"}).
+Looked at are the edits given to updateSettings(), updateSettingsUnless() and saveWithRetry(), what follows readSettings(NAME) in its
+block, and save({"key"}). An edit is a lambda in the call, or one with a name in the same file. A call whose edit can't be read fails
+too. A settings object that is handed on to another function isn't followed there.
 Run without arguments for the sources; --selftest checks the scan itself.
 """
 import argparse
@@ -22,6 +24,9 @@ OPEN, CLOSE = "([{", ")]}"
 RAW = re.compile(r'(?:u8|[uUL])?R"([^()\\\s]{0,16})\(')
 LITERAL = re.compile(r'^(?:QStringLiteral|QLatin1String|QLatin1StringView|QString)?\s*[({]?\s*"([^"\\]*)"(?:_L1|_s)?\s*[)}]?$')
 METHODS = "value|contains|remove|insert|take|find|constFind"
+EDITS = {"updateSettings": 0, "updateSettingsUnless": 1, "saveWithRetry": 2}  # which argument is the edit
+PARAMETER = re.compile(r"\s*\(\s*(?:QJsonObject|auto)\s*&\s*(\w+)\s*\)[^{;]*\{")
+NO_EDIT = "the edit given to "
 
 
 def masked(text):
@@ -111,7 +116,23 @@ def scan(text, path):
                 first = use.end()
                 key(*next(arguments(code, first, closing(code, first - 1))))
 
-    for call in re.finditer(r"\b(updateSettings|saveWithRetry|readSettings|save)\s*\(", code):
+    def edit_at(start):
+        """What a lambda that begins at `start` calls the settings, and where its body begins."""
+        parameter = PARAMETER.match(code, closing(code, start) + 1)
+        return parameter and (parameter[1], parameter.end())
+
+    def edit(start, end):
+        start += len(code[start:end]) - len(code[start:end].lstrip())
+        name = code[start:end].strip()
+        if name.startswith("["):
+            return edit_at(start)
+        if re.fullmatch(r"\w+", name):  # the last lambda of that name whose block isn't over yet
+            for named in reversed(list(re.finditer(rf"\b{name}\s*=\s*(?=\[)", code[:start]))):
+                if block_end(code, named.end()) >= start:
+                    return edit_at(named.end())
+        return None
+
+    for call in re.finditer(r"\b(updateSettingsUnless|updateSettings|saveWithRetry|readSettings|save)\s*\(", code):
         end = closing(code, call.end() - 1)
         if call[1] == "save":
             if code[call.end():end].lstrip().startswith("{"):
@@ -122,15 +143,18 @@ def scan(text, path):
             name = code[call.end():end].strip()
             if re.fullmatch(r"\w+", name):
                 uses(name, end, block_end(code, end))
-        else:
-            for edit in re.finditer(r"\]\s*\(\s*QJsonObject\s*&\s*(\w+)\s*\)[^{;]*\{", code[call.end():end]):
-                start = call.end() + edit.end()
-                uses(edit[1], start, closing(code, start - 1))
+        elif "std::function<" not in code[call.end():end]:  # that is where the function itself is declared
+            given = list(arguments(code, call.end(), end))
+            body = edit(*given[EDITS[call[1]]]) if len(given) > EDITS[call[1]] else None
+            if body:
+                uses(body[0], body[1], closing(code, body[1] - 1))
+            else:
+                found.add((None, f"{NO_EDIT}{call[1]}", text.count("\n", 0, call.start()) + 1))
     return found
 
 
 def listed(text):
-    return {name: kind == "true" for name, kind in re.findall(r'\{"(\w+)", (true|false)\}', text)}
+    return {name: kind == "true" for name, kind in re.findall(r'\{"(\w+)", (true|false)[,}]', text)}
 
 
 def problems(sources, known):
@@ -139,7 +163,9 @@ def problems(sources, known):
     for path, text in sources:
         for name, expression, line in sorted(scan(text, path), key=lambda use: use[2]):
             if name is None:
-                if (path, expression) not in UNREADABLE:
+                if expression.startswith(NO_EDIT):
+                    wrong.append(f"{path}:{line}: {expression}() can't be read from the text. Write it as a lambda, in the call or with a name before it.")
+                elif (path, expression) not in UNREADABLE:
                     wrong.append(f"{path}:{line}: the key `{expression}` can't be read from the text. Write it as a literal.")
                 continue
             found.add(name)
@@ -174,6 +200,11 @@ class ScanTests(unittest.TestCase):
             'constexpr QLatin1String kKey{"x"}; void f() { updateSettings([](QJsonObject& o) { o[kKey] = 1; }); }': {"x"},
             'static const QString kKey = QStringLiteral("x"); void f() { updateSettings([](QJsonObject& o) { o[kKey] = 1; }); }': {"x"},
             'updateSettings([](QJsonObject& o) { /* } o["a"] */ f("}) o[\\"b\\"]"); o["x"] = 1\'000; }); // o["c"]': {"x"},
+            'updateSettingsUnless(stop, [&](QJsonObject& root) { root["x"] = 1; });': {"x"},
+            'updateSettings([](auto& root) { root["x"] = 1; });': {"x"},
+            'void f() { const auto edit = [a](QJsonObject& o) { o["x"] = a; }; updateSettings(edit, true); saveWithRetry(this, "c", edit, done); }': {"x"},
+            'void f() { const auto edit = [](QJsonObject& o) { o["y"]; }; } void g() { auto edit = [](QJsonObject& o) { o["x"]; }; updateSettings(edit); }': {"x"},
+            'bool updateSettings(const std::function<void(QJsonObject&)>& edit, bool wait) { return at(edit); }': set(),
             'updateSettings([](QJsonObject& o) { f(R"(}) )"); g(\'}\', \'"\'); o["x"] = 1; });': {"x"},
         }
         for text, keys in rows.items():
@@ -191,8 +222,22 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(len(problems([("src/app/a.cpp", text)], {})[0]), 1)
         self.assertEqual(problems([("src/app/settings_file.cpp", text)], {})[0], [])
 
+    def test_an_edit_that_cannot_be_read(self):
+        for text in (
+            "updateSettings(change);",
+            "updateSettings(changeTo(3));",
+            "updateSettings([](const QJsonObject& o) { g(o); });",
+            "void f() { const auto edit = [](QJsonObject& o) { o[a]; }; } void g(Edit edit) { updateSettings(edit); }",
+            'saveWithRetry(this, "c", change, [](auto& o) { o["x"]; });',
+        ):
+            with self.subTest(text=text):
+                wrong, found = problems([("src/app/a.cpp", text)], {})
+                self.assertEqual(len(wrong), 1)
+                self.assertIn("the edit given to", wrong[0])
+                self.assertNotIn("x", found)
+
     def test_reads_the_list(self):
-        self.assertEqual(listed('{"a", true}, {"b", false}, // {"c"}'), {"a": True, "b": False})
+        self.assertEqual(listed('{"a", true, QJsonValue::Bool}, {"b", false}, // {"c"}'), {"a": True, "b": False})
 
 
 def main():

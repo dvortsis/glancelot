@@ -13,6 +13,8 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
+#include <cstring>
 
 using namespace glancelot;
 
@@ -44,16 +46,37 @@ struct Window {
     ViewerController viewer;
     explicit Window(const Config& config) : slot(config.dir.path()) { viewer.setWindowClaim(slot.claimIdentity()); }
 };
+QJsonObject preset(int extent) { return {{"version", 1}, {"panes", QJsonObject{{"tree", QJsonObject{{"extent", extent}}}}}}; }
 // Something for each entry, as it could be in the file.
 QJsonObject everything() {
     QJsonObject root{{"schema", 1}, {"somethingNewer", true}};
     int i = 0;
-    for (const auto& key : settings_keys::kKeys) root[QLatin1String(key.name)] = QJsonObject{{"number", ++i}};
+    for (const auto& key : settings_keys::kKeys) {
+        ++i;
+        root[QLatin1String(key.name)] = key.name == QByteArray("layouts") ? QJsonValue(QJsonObject{{"1", preset(i)}})
+            : key.type == QJsonValue::Bool ? QJsonValue(true) : key.type == QJsonValue::Double ? QJsonValue(double(i))
+            : key.type == QJsonValue::String ? QJsonValue(QString::number(i)) : QJsonValue(QJsonObject{{"number", i}});
+    }
     return root;
 }
-const QString kStay = " Favorites and open tabs stay as they are on this computer.";
-QJsonObject preset(int extent) { return {{"version", 1}, {"panes", QJsonObject{{"tree", QJsonObject{{"extent", extent}}}}}}; }
+const QString kNextWindow = " Imported pane layouts apply from the next window on.";
+const QString kStay = " Favorites, open tabs and display settings stay as they are on this computer.";
 QJsonObject presets(const QJsonObject& named) { return {{"schema", 1}, {"layoutPresets", named}}; }
+// A file that goes on for 8 MB, and how much of it was asked for.
+struct LongFile final : QIODevice {
+    static constexpr qint64 kLength = 8 * 1024 * 1024;
+    qint64 given = 0;
+    LongFile() { open(QIODevice::ReadOnly); }
+    bool isSequential() const override { return true; }
+    qint64 bytesAvailable() const override { return kLength - given + QIODevice::bytesAvailable(); }
+    qint64 readData(char* data, qint64 wanted) override {
+        const qint64 count = std::min(wanted, kLength - given);
+        std::memset(data, ' ', size_t(count));
+        given += count;
+        return count;
+    }
+    qint64 writeData(const char*, qint64) override { return -1; }
+};
 int othersThanPreferences() { return int(std::ranges::count_if(settings_keys::kKeys, [](const auto& key) { return !key.preference; })); }
 }
 
@@ -112,9 +135,12 @@ private slots:
         const QJsonObject own{{"schema", 1}, {"windows", "own"}, {"recovery", "own"}, {"favorites", "own"}, {"monitorCustomization", "own"}, {"somethingNewer", "own"}, {"tree", "own"}};
         for (const QString& file : {exported, here.file}) { // also a file of an earlier version, which holds everything
             const Config there; QVERIFY(write(there.file, own));
-            int leftOut = -1;
-            QVERIFY2(settings_detail::importSettings(file, &error, leftOut), qPrintable(error));
-            QCOMPARE(leftOut, file == exported ? 0 : othersThanPreferences() + 1);
+            settings_detail::Imported details;
+            QVERIFY2(settings_detail::importSettings(file, &error, details), qPrintable(error));
+            QCOMPARE(details.leftOut, file == exported ? 0 : othersThanPreferences() + 1);
+            QVERIFY(!details.wrongType);
+            QCOMPARE(details.layouts, 1);
+            QCOMPARE(details.unreadableLayouts, 0);
             const QJsonObject now = there.root();
             for (const auto& key : settings_keys::kKeys) {
                 const QLatin1String name(key.name);
@@ -122,6 +148,37 @@ private slots:
             }
             QCOMPARE(now["somethingNewer"], QJsonValue("own"));
         }
+    }
+    // A value that the preference can't have isn't taken over, and the rest of the file is.
+    void aValueOfAnotherTypeStaysOut_data() {
+        QTest::addColumn<QString>("name");
+        for (const auto& key : settings_keys::kKeys) {
+            const QByteArray name(key.name);
+            if (key.preference && name != "layouts" && name != "layoutPresets") QTest::newRow(key.name) << QString(key.name); // those two have tests of their own
+        }
+    }
+    void aValueOfAnotherTypeStaysOut() {
+        QFETCH(QString, name);
+        QTemporaryDir files; QVERIFY(files.isValid());
+        const QString source = files.filePath("exported.json"), other = name == "wheel" ? "boundary" : "wheel";
+        const QJsonObject own = everything();
+        for (const QJsonValue& value : {QJsonValue(QJsonArray{1, 2}), QJsonValue(QJsonValue::Null), own.value(name).isString() ? QJsonValue(5) : QJsonValue("text")}) {
+            const Config config;
+            QVERIFY(write(config.file, own) && write(source, QJsonObject{{"schema", 1}, {name, value}, {other, "new"}}));
+            settings_detail::Imported details;
+            QString error;
+            QVERIFY2(settings_detail::importSettings(source, &error, details), qPrintable(error));
+            QCOMPARE(config.root().value(name), own.value(name));
+            QCOMPARE(config.root().value(other), QJsonValue("new"));
+            QVERIFY(details.wrongType);
+            QCOMPARE(details.leftOut, 0);
+        }
+    }
+    void aFileThatIsTooLargeIsntReadToItsEnd() {
+        LongFile file;
+        const auto bytes = settings_detail::importBytes(file);
+        QCOMPARE(int(bytes.size()), 1024 * 1024 + 1);
+        QVERIFY2(file.given < 2 * 1024 * 1024, qPrintable(QString::number(file.given)));
     }
     // Two windows are open, and one of them exports and imports. Both go on saving where they are.
     void openWindowsStayWhatTheyAre() {
@@ -214,22 +271,45 @@ private slots:
     void layoutsOfOtherWindowsStay_data() {
         QTest::addColumn<QJsonValue>("file");
         QTest::addColumn<QJsonObject>("together");
-        const QJsonObject a = preset(100), b = preset(200), c = preset(300);
-        QTest::newRow("the same window and another one") << QJsonValue(QJsonObject{{"1", c}, {"3", a}}) << QJsonObject{{"1", c}, {"2", b}, {"3", a}};
-        QTest::newRow("none") << QJsonValue(QJsonObject{}) << QJsonObject{{"1", a}, {"2", b}};
-        QTest::newRow("unreadable") << QJsonValue(QJsonArray{1, 2}) << QJsonObject{{"1", a}, {"2", b}};
+        QTest::addColumn<QString>("said");
+        const QJsonObject a = preset(100), b = preset(200), c = preset(300), newer{{"version", 2}, {"panes", QJsonObject{}}}, none{{"panes", QJsonObject{}}};
+        const QJsonObject here{{"1", a}, {"2", b}, {"9", newer}};
+        const QString allStay = " The pane layouts in the file couldn't be read, so yours stayed.", someStay = " Some pane layouts in the file couldn't be read, so yours stayed.";
+        QTest::newRow("the same window and another one") << QJsonValue(QJsonObject{{"1", c}, {"3", a}}) << QJsonObject{{"1", c}, {"2", b}, {"3", a}, {"9", newer}} << kNextWindow;
+        QTest::newRow("none") << QJsonValue(QJsonObject{}) << here << QString();
+        QTest::newRow("no layouts at all") << QJsonValue(QJsonArray{1, 2}) << here << allStay;
+        QTest::newRow("a number") << QJsonValue(QJsonObject{{"1", 5}}) << here << allStay;
+        QTest::newRow("a newer one") << QJsonValue(QJsonObject{{"1", newer}}) << here << allStay;
+        QTest::newRow("one without a version") << QJsonValue(QJsonObject{{"1", none}}) << here << allStay;
+        QTest::newRow("a good one and two others") << QJsonValue(QJsonObject{{"1", 5}, {"2", c}, {"3", newer}}) << QJsonObject{{"1", a}, {"2", c}, {"9", newer}} << QString(someStay + kNextWindow);
+        QTest::newRow("a newer one is here") << QJsonValue(QJsonObject{{"9", c}}) << here << QString();
     }
     void layoutsOfOtherWindowsStay() {
         QFETCH(QJsonValue, file);
         QFETCH(QJsonObject, together);
+        QFETCH(QString, said);
         QTemporaryDir files; QVERIFY(files.isValid());
         const QString source = files.filePath("exported.json");
         const Config config;
-        QVERIFY(write(config.file, QJsonObject{{"schema", 1}, {"layouts", QJsonObject{{"1", preset(100)}, {"2", preset(200)}}}}));
+        const QJsonObject newer{{"version", 2}, {"panes", QJsonObject{}}};
+        QVERIFY(write(config.file, QJsonObject{{"schema", 1}, {"layouts", QJsonObject{{"1", preset(100)}, {"2", preset(200)}, {"9", newer}}}}));
         QVERIFY(write(source, QJsonObject{{"schema", 1}, {"layouts", file}}));
-        QString error;
-        QVERIFY2(importSettings(source, &error), qPrintable(error));
+        ViewerController viewer;
+        QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
         QCOMPARE(config.root().value("layouts"), QJsonValue(together));
+        QCOMPARE(viewer.status(), QString("Settings imported." + said + kStay));
+    }
+    void anImportSaysThatAValueCouldntBeRead() {
+        QTemporaryDir files; QVERIFY(files.isValid());
+        const QString source = files.filePath("exported.json");
+        const Config config;
+        QVERIFY(write(config.file, QJsonObject{{"schema", 1}, {"bindings", QJsonObject{{"next", "N"}}}}));
+        QVERIFY(write(source, QJsonObject{{"schema", 1}, {"bindings", 5}, {"wheel", "pan"}}));
+        ViewerController viewer;
+        QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
+        QCOMPARE(config.root().value("bindings"), QJsonValue(QJsonObject{{"next", "N"}}));
+        QCOMPARE(viewer.wheelMode(), QString("pan"));
+        QCOMPARE(viewer.status(), QString("Settings imported. Some settings in the file couldn't be read, so yours stayed." + kStay));
     }
     void anImportThatFailsChangesNothing_data() {
         QTest::addColumn<QJsonValue>("here");
@@ -256,18 +336,17 @@ private slots:
         const QString source = files.filePath("exported.json");
         const Config config;
         QVERIFY(write(source, {{"schema", 1}, {"textScale", 1.5}, {"wheel", "pan"}, {"layoutPresets", file}}));
-        for (int time = 1; time <= 2; ++time) // the second time the last good copy is made
-            QVERIFY(updateSettings([&](QJsonObject& root) { root["textScale"] = 1.25; root["layoutPresets"] = here; }).ok());
-        const QByteArray before = bytesOf(config.file);
-        QVERIFY(!before.isEmpty());
-        QCOMPARE(bytesOf(config.file + ".bak"), before);
+        for (const double scale : {1.0, 1.25}) // the second time the last good copy is made, which is another one then
+            QVERIFY(updateSettings([&](QJsonObject& root) { root["textScale"] = scale; root["layoutPresets"] = here; }).ok());
+        const QByteArray before = bytesOf(config.file), lastGood = bytesOf(config.file + ".bak");
+        QVERIFY(!before.isEmpty() && !lastGood.isEmpty() && lastGood != before);
         FileLock lock(config.file + ".lock");
         if (inUse) QVERIFY(lock.acquire(0));
         QString error;
         QVERIFY(!importSettings(source, &error));
         QCOMPARE(error, said);
         QVERIFY(bytesOf(config.file) == before); // not QCOMPARE, which would write out a whole file
-        QVERIFY(bytesOf(config.file + ".bak") == before);
+        QVERIFY(bytesOf(config.file + ".bak") == lastGood);
     }
     void theSettingsFileIsNoPlaceForAnExport_data() {
         QTest::addColumn<QString>("path");
