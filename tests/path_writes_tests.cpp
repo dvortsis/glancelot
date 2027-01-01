@@ -63,7 +63,6 @@ const Reasoned kReasoned[] = {
     {"src/app/operation_journal_reconcile.cpp", "CreateHardLinkW(", 1, "its callers ask about both names; it replaces nothing"},
     {"src/app/operation_journal_reconcile.cpp", "SetFileInformationByHandle(handle, FileDispositionInfoEx,", 1, "through the handle that was just opened"},
     {"src/app/operation_journal_reconcile.cpp", "SetFileInformationByHandle(handle, FileDispositionInfo,", 1, "through the handle whose content was compared"},
-    {"src/app/operation_journal_reconcile.cpp", "trash->moveToTrash(target)", 1, "the shell backend compares the item with the target"},
     {"src/app/perf_replay.hpp", "", 2, "the report of a measuring run, which startup_intent.cpp asked about"},
     {"src/app/restart_report.cpp", "", 2, kJournalFolder},
     {"src/app/settings_file.cpp", "", 4, kOwnFolder},
