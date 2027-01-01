@@ -53,9 +53,9 @@ ApplicationWindow {
     // indicator; every other state covers the canvas so a stale photo is never presented as the cursor's item.
     readonly property string previewState: {
         if (!combinedMode) return openFailed ? "failed" : ""
-        const follow = previewFollowsCursor && paneAvailable("grid")
+        const follow = previewFollowsCursor && paneAvailable("grid") && !cursorWaits()
         if (follow) {
-            if (viewer.directoryPending) return "loading-folder"
+            if (viewer.recovery.asking && viewer.recovery.waitingFolder.length) return "loading-folder" // E4: what is on screen stays until the next folder is there
             if (fileGrid.directory.length === 0) return "no-folder"
             const grid = photoGrid.stateName
             if (grid === "loading") return "loading-folder"
@@ -80,7 +80,12 @@ ApplicationWindow {
     // viewer.status. A re-read of the same file keeps the error until it succeeds, so the canvas never blinks.
     property string failurePath: ""
     property string failureStatus: ""
-    readonly property string failureReason: plainStatus(failureStatus)
+    readonly property string failureReason: {
+        const item = viewer.recovery.formatItem // E4: a format that this copy can't read isn't the file's fault
+        if (item.length && capabilityModel && capabilityModel.decoderSummary !== undefined && capabilityModel.support(item) === "unsupported")
+            return fillText(qsTr("This copy of Glancelot can't open %1 photos, because the part that reads them is missing. Install Glancelot again, or open another photo."), [capabilityModel.item(item).label])
+        return plainStatus(failureStatus)
+    }
     readonly property bool openFailed: failurePath.length > 0 && failurePath === viewer.filePath && !viewer.imageReady && viewer.imageWidth === 0
     // The photo on screen changed on disk and the new version cannot be read: the picture stays, under this message.
     property string changedPath: ""
@@ -105,7 +110,7 @@ ApplicationWindow {
     // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
     // ("loading") keeps the message, so it does not blink.
     readonly property bool changedShown: changedUnread && paneAvailable("preview") && (previewState === "" || (previewState === "loading" && pathKey(previewSubject) === pathKey(changedPath)))
-    readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
+    readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 && !cursorWaits() ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
     // What a file command acts on when the preview is the target: the item the preview shows or names, never the photo opened
@@ -149,22 +154,35 @@ ApplicationWindow {
     // Tab in the Both view: photo, its message, a notice that stays, the divider, grid.
     function focusAfterPreview() { if (isDetached("preview") || !deleteFlow.focusNotice(Qt.TabFocusReason)) focusAfterNotice() }
     function focusAfterNotice() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
-    function focusBeforeNotice() { if (!changedNotice.focusText(Qt.BacktabFocusReason)) focusPane("preview") }
+    function focusBeforeNotice() { if (!recoveryState.focusLast(Qt.BacktabFocusReason) && !changedNotice.focusText(Qt.BacktabFocusReason)) focusPane("preview") }
+    // Tab from the photo, or from the last button over it. False: the window's own order goes on.
+    function focusAfterPhoto() {
+        if (combinedMode) { if (!changedNotice.focusText(Qt.TabFocusReason)) focusAfterPreview(); return true }
+        if (!(viewer.filmstripVisible && filmstrip.count > 0)) return false
+        hudVisible = true; hideHud.restart()
+        Qt.callLater(filmstripPanel.focusCurrent)
+        return true
+    }
+    // E4: the button that had the keys is gone. Somebody else who has them already keeps them.
+    function keepKeys() {
+        const item = inputFocusItem
+        if (!modalOpen && (!item || !item.visible || item === contentItem || item === contentItem.parent || Object.keys(detachedHosts).some(id => detachedHosts[id] && item === detachedHosts[id].contentItem))) focusContent()
+    }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
             const host = Object.keys(detachedHosts).find(hostHasKeys)
             if (host) keysHost = host
-            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice].some(focusWithin))) keysHost = ""
+            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice, recoveryState].some(focusWithin))) keysHost = ""
             if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
-            else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
+            else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(recoveryState) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
             else if (host) focusRegion = host === "preview" ? "canvas" : host // a button of that window
             // Something in this window that belongs to no pane, such as the divider. The tree in its own window doesn't have the keys any more.
             else if (!modalOpen && focusRegion === "tree" && isDetached("tree")) focusRegion = gridScope ? "grid" : "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
-        else if (inputFocusItem === canvas || focusWithin(changedNotice)) focusedPane = "preview"
+        else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(recoveryState)) focusedPane = "preview"
     }
     // Debounced so a held arrow key issues one decode for the item it stops on; the controller's generation drops
     // any result that a newer open has replaced.
@@ -172,6 +190,17 @@ ApplicationWindow {
         const row = fileGrid.cursorRow
         return combinedMode && previewFollowsCursor && paneAvailable("grid") && !viewer.directoryPending && row >= 0
             && row < fileGrid.count && fileGrid.kindAt(row) === "image" ? fileGrid.pathAt(row) : ""
+    }
+    // E4: while a move of the person is open, the cursor opens nothing. Until that has ended the preview shows the photo that is open and
+    // says so; commands act on that one.
+    function cursorWaits() {
+        const row = fileGrid.cursorRow
+        return viewer.recovery.moving && viewer.filePath.length > 0 && row >= 0 && row < fileGrid.count && fileGrid.kindAt(row) === "image"
+            && pathKey(fileGrid.pathAt(row)) !== pathKey(viewer.filePath)
+    }
+    Connections {
+        target: viewer.recovery
+        function onStayed() { if (viewer.filePath.length > 0) Qt.callLater(app.schedulePreview) }
     }
     // Also a photo whose changed file can't be read: its picture is still there, and opening it again would drop it.
     function previewHolds(path) { return pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady || viewer.imageWidth > 0) }
@@ -483,8 +512,16 @@ ApplicationWindow {
         viewportSyncQueued=true
         Qt.callLater(() => { viewportSyncQueued=false; if(app.monitor)app.monitor.syncControllerViewport(canvas.viewState(),app.monitorGeneration) })
     }
+    // E4: a folder that takes its time. The view stays as it is, and so it does after Escape.
+    function waitingText() { const folder = viewer.recovery.waitingFolder; return fillText(qsTr("Opening %1… Press Esc to cancel."), [leafName(folder) || folder]) }
+    function stopWaiting() {
+        if (!viewer.recovery.waitingFolder.length) return false
+        viewer.cancelDirectoryNavigation()
+        return true
+    }
     function escapeContent() {
         if(chordPending) { chordCancel(); return } // the first Escape only abandons the pending chord
+        if(stopWaiting())return
         if(slideshowOn) { stopSlideshow(); return }
         if(focusMode) { focusMode=false; return }
         canvas.endLoupe()
@@ -1135,17 +1172,8 @@ ApplicationWindow {
                     }
                 }
             }
-            Keys.onTabPressed: event => {
-                if (app.combinedMode) {
-                    if (!changedNotice.focusText(Qt.TabFocusReason)) app.focusAfterPreview()
-                    event.accepted = true; return
-                }
-                if (viewer.filmstripVisible && filmstrip.count > 0) {
-                    app.hudVisible = true; hideHud.restart()
-                    Qt.callLater(filmstripPanel.focusCurrent)
-                    event.accepted = true
-                } else event.accepted = false // a handler for one key takes it unless it says otherwise; without the strip Tab goes on
-            }
+            // A handler for one key takes it unless it says otherwise; without the strip Tab goes on.
+            Keys.onTabPressed: event => event.accepted = recoveryState.focusFirst(Qt.TabFocusReason) || app.focusAfterPhoto()
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
         }
@@ -1230,14 +1258,15 @@ ApplicationWindow {
             readonly property bool failedState: stateName === "failed"
             readonly property var room: {
                 const clear = failedState && !app.combinedMode && !app.isDetached("preview") ? app.workspace._clear : null
-                return clear ? Qt.rect(clear.x - x, clear.y - y, clear.width, clear.height) : Qt.rect(0, 0, width, height)
+                const below = recoveryState.actionsHeight // E4: the buttons under the message
+                return clear ? Qt.rect(clear.x - x, clear.y - y, clear.width, Math.max(0, clear.height - below)) : Qt.rect(0, 0, width, Math.max(0, height - below))
             }
             readonly property bool tight: failedState && room.height < 140 * Theme.textScale
             ColumnLayout {
                 id: stateColumn
                 readonly property real drawnHeight: implicitHeight * scale
                 x: previewStatePanel.room.x + (previewStatePanel.room.width - width) / 2
-                y: Math.max(previewStatePanel.room.y + Theme.gapXs, Math.min((previewStatePanel.height - drawnHeight) / 2, previewStatePanel.room.y + previewStatePanel.room.height - Theme.gapXs - drawnHeight))
+                y: Math.max(previewStatePanel.room.y + Theme.gapXs, Math.min((previewStatePanel.height - recoveryState.actionsHeight - drawnHeight) / 2, previewStatePanel.room.y + previewStatePanel.room.height - Theme.gapXs - drawnHeight))
                 width: Math.max(0, Math.min(360 * (previewStatePanel.failedState ? Theme.textScale : 1), previewStatePanel.room.width - 2 * (previewStatePanel.tight ? Theme.gapMd : Theme.gapXl)))
                 spacing: Theme.gapSm
                 // Large text in a small window: the whole message, drawn smaller, rather than its middle.
@@ -1361,6 +1390,25 @@ ApplicationWindow {
             ownTabOrder: app.combinedMode
             onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
         }
+        RecoveryState { // E4
+            id: recoveryState
+            readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
+            anchors.fill: parent
+            z: 2
+            failed: app.openFailed && previewStatePanel.visible && previewStatePanel.failedState
+            lost: viewer.recovery.folderLost && viewer.imageWidth > 0 && canvas.visible && app.previewState === "" && !app.changedShown
+            folderLost: viewer.recovery.folderLost
+            busy: viewer.loading
+            retryHelps: viewer.recovery.retryHelps
+            skip: viewer.recovery.skip
+            canOpenFolder: !app.combinedMode && !app.gridMode
+            room: Qt.rect(area.x, area.y, area.width, area.height)
+            messageEnd: previewStatePanel.y + stateColumn.y + stateColumn.drawnHeight
+            tipFor: (text, id) => app.withShortcut(text, id)
+            leave: forward => { if (forward) return app.focusAfterPhoto(); canvas.forceActiveFocus(Qt.BacktabFocusReason); return true }
+            onWanted: id => app.invoke(id)
+            onKeysLost: app.keepKeys()
+        }
         Rectangle { // with no photo there is nothing to protect, so the empty state sits on the interface background
             id: previewEmptyBackground
             anchors.fill: canvas
@@ -1368,7 +1416,7 @@ ApplicationWindow {
             visible: emptyState.visible || (viewer.loading && viewer.imageWidth === 0)
             color: Theme.background
         }
-        ColumnLayout { // empty state: one message, one action
+        ColumnLayout { // empty state: one message, and what helps
             id: emptyState
             objectName: "emptyState"
             readonly property bool compactContent: app.paneRect("preview").width < 280 || app.paneRect("preview").height < 320
@@ -1380,15 +1428,23 @@ ApplicationWindow {
                 const row = rows.length > 0 ? rows[viewer.activeTab] : undefined
                 return row && row.unavailable ? row : null
             }
-            readonly property bool unavailable: unavailableTab !== null
+            readonly property bool waits: viewer.recovery.asking && viewer.recovery.waitingFolder.length > 0
+            readonly property bool unavailable: unavailableTab !== null && !waits
+            // E4. "quiet": a folder has just been asked for, and this says nothing for a moment. "waiting": its drive takes its time.
+            // "empty": a folder without photos.
+            readonly property string mode: waits ? "waiting" : unavailable ? "unavailable"
+                : viewer.directory.length > 0 && viewer.filePath.length === 0 ? "empty" : viewer.recovery.asking ? "quiet" : "welcome"
+            readonly property bool named: mode !== "quiet" && mode !== "welcome" // it is about a folder
+            readonly property string folderPath: unavailable ? unavailableTab.folder : mode === "waiting" ? viewer.recovery.waitingFolder : viewer.directory
             x: app.paneRect("preview").x+(app.paneRect("preview").width-width)/2
             y: app.paneRect("preview").y+(app.paneRect("preview").height-height)/2
             spacing: Theme.gapSm
+            scale: Math.min(1, Math.max(0.5, (app.paneRect("preview").height - 2 * Theme.gapXs) / Math.max(1, implicitHeight))) // E4: large text in a small window
             visible: !app.gridMode && !app.combinedMode && viewer.fileCount === 0 && !viewer.loading && !app.openFailed
             width: Math.max(0,Math.min(440,app.paneRect("preview").width-2*Theme.gapMd))
             UiIcon {
                 objectName: "tabUnavailableIcon"
-                visible: emptyState.unavailable && !emptyState.compactContent
+                visible: emptyState.named && !emptyState.compactContent
                 Layout.alignment: Qt.AlignHCenter
                 name: "folder"
                 size: 2 * Theme.gapXl
@@ -1399,12 +1455,13 @@ ApplicationWindow {
             Label {
                 textFormat: Text.PlainText
                 objectName: "tabUnavailableTitle"
-                visible: emptyState.unavailable
+                visible: emptyState.named
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: emptyState.unavailable ? qsTr("%1 is unavailable").arg(emptyState.unavailableTab.title) : ""
+                readonly property string folderName: app.leafName(emptyState.folderPath) || emptyState.folderPath // a drive has no name
+                text: emptyState.unavailable ? qsTr("%1 is unavailable").arg(emptyState.unavailableTab.title) : emptyState.mode === "waiting" ? qsTr("Opening %1…").arg(folderName) : emptyState.named ? folderName : ""
                 color: Theme.text
-                font.pixelSize: Theme.textHeading
+                font.pixelSize: emptyState.compactContent ? Theme.textTitle : Theme.textHeading
                 font.weight: Font.Medium
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
@@ -1424,8 +1481,20 @@ ApplicationWindow {
                 elide: Text.ElideMiddle
                 Accessible.name: text
             }
+            Label { // E4: what it means, above what helps
+                textFormat: Text.PlainText
+                objectName: "emptyStateReason"
+                visible: text.length > 0
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: emptyState.mode === "empty" ? qsTr("There are no photos in this folder.") : emptyState.mode === "waiting" ? qsTr("Glancelot is still waiting for its drive to answer.") : ""
+                color: Theme.muted
+                font.pixelSize: Theme.textSmall
+                wrapMode: Text.Wrap
+                lineHeight: 1.4
+            }
             Image {
-                visible: !emptyState.compactContent && !emptyState.unavailable
+                visible: !emptyState.compactContent && emptyState.mode === "welcome"
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: app.height < 480 ? 72 : 144
                 Layout.preferredHeight: Layout.preferredWidth
@@ -1436,7 +1505,7 @@ ApplicationWindow {
             }
             Label {
                 textFormat: Text.PlainText
-                visible: !emptyState.compactContent && !emptyState.unavailable
+                visible: !emptyState.compactContent && emptyState.mode === "welcome"
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Theme.gapSm
                 text: qsTr("Glancelot")
@@ -1451,23 +1520,55 @@ ApplicationWindow {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                visible: !emptyState.compactContent && !emptyState.unavailable
+                visible: !emptyState.compactContent && emptyState.mode === "welcome"
                 text: qsTr("Your photographs, front and center.")
                 color: Theme.muted
                 font.pixelSize: Theme.textTitle
                 wrapMode: Text.Wrap
             }
-            UiButton {
+            GridLayout {
+                id: emptyActions
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: emptyState.compactContent ? 0 : Theme.gapLg
                 Layout.maximumWidth: emptyState.width
-                Layout.minimumWidth: 0
-                objectName: "emptyStateAction"
-                variant: "primary"
-                text: emptyState.unavailable ? qsTr("Retry") : emptyState.compactContent ? qsTr("Open") : qsTr("Open a photo")
-                Accessible.name: emptyState.unavailable ? qsTr("Retry this tab's folder") : qsTr("Open a photo")
-                tip: emptyState.unavailable ? app.withShortcut(qsTr("Retry this tab's folder"), "refresh") : app.withShortcut(qsTr("Open a photo"), "open")
-                onClicked: app.invoke(emptyState.unavailable ? "refresh" : "open")
+                visible: emptyState.mode !== "quiet"
+                columns: !emptyOpen.wanted || emptyAction.implicitWidth + emptyOpen.implicitWidth + columnSpacing <= emptyState.width ? 2 : 1
+                columnSpacing: Theme.gapSm
+                rowSpacing: Theme.gapSm
+                UiButton {
+                    id: emptyAction
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: emptyState.width
+                    Layout.minimumWidth: 0
+                    objectName: "emptyStateAction"
+                    variant: "primary"
+                    ignoreKeyRepeat: true
+                    // Space is a command on the photo; it must not take the press from the button that has the keys.
+                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    readonly property bool retrying: emptyState.unavailable && viewer.directoryPending && !viewer.recovery.asking // not for another folder
+                    onVisibleChanged: if (!visible && activeFocus) Qt.callLater(app.keepKeys)
+                    text: retrying ? qsTr("Trying again…") : emptyState.unavailable ? qsTr("Retry") : emptyState.mode === "empty" ? qsTr("Open folder") : emptyState.compactContent ? qsTr("Open") : qsTr("Open a photo")
+                    Accessible.name: retrying ? text : emptyState.unavailable ? qsTr("Retry this tab's folder") : emptyState.mode === "empty" ? text : qsTr("Open a photo")
+                    tip: emptyState.unavailable ? app.withShortcut(qsTr("Retry this tab's folder"), "refresh") : emptyState.mode === "empty" ? app.withShortcut(qsTr("Show this folder in the grid"), "view-grid") : app.withShortcut(qsTr("Open a photo"), "open")
+                    onClicked: app.invoke(emptyState.unavailable ? "refresh" : emptyState.mode === "empty" ? "view-grid" : "open")
+                }
+                UiButton { // E4: another way on
+                    id: emptyOpen
+                    objectName: "emptyStateOpen"
+                    readonly property bool wanted: emptyState.unavailable || emptyState.mode === "empty"
+                    visible: wanted
+                    onVisibleChanged: if (!visible && activeFocus) Qt.callLater(app.keepKeys)
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: emptyState.width
+                    Layout.minimumWidth: 0
+                    variant: "outline"
+                    ignoreKeyRepeat: true
+                    // Space is a command on the photo; it must not take the press from the button that has the keys.
+                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    text: qsTr("Open a photo")
+                    tip: app.withShortcut(text, "open")
+                    onClicked: app.invoke("open")
+                }
             }
             Label {
                 textFormat: Text.PlainText
@@ -1475,9 +1576,10 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.topMargin: Theme.gapSm
                 horizontalAlignment: Text.AlignHCenter
-                visible: !emptyState.compactContent
+                visible: !emptyState.compactContent && (emptyState.unavailable || emptyState.mode === "welcome")
                 // The last tab left has no other tabs to reassure about.
-                text: emptyState.unavailable ? (viewer.tabs.length > 1 ? qsTr("Reconnect the drive or network share, then retry. Your other tabs keep their places.")
+                text: viewer.recovery.folderDenied ? qsTr("Glancelot isn't allowed to read this folder, or it is a link. Check its permissions, then retry.")
+                    : emptyState.unavailable ? (viewer.tabs.length > 1 ? qsTr("Reconnect the drive or network share, then retry. Your other tabs keep their places.")
                                                                        : qsTr("Reconnect the drive or network share, then retry."))
                                              : qsTr("or drop a JPEG, PNG or camera RAW file here. Arrow keys browse the folder.")
                 color: Theme.muted
@@ -1543,7 +1645,7 @@ ApplicationWindow {
         inputEnabled: !app.modalOpen
         // Combined view: Enter on a photo moves keys to the preview and stays combined; Escape does the same.
         onItemActivated: { previewDebounce.stop(); if (app.combinedMode) app.focusPane("preview"); else app.showCanvas() }
-        onDismissed: { if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
+        onDismissed: { if(app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
         onFoldersRequested: { if (!viewer.treeVisible) viewer.treeVisible = true; else treePanel.focusList() }
         onContextRequested: (x, y, row) => app.openGridMenu(x, y, row)
         yields: app.remapped
@@ -2250,7 +2352,7 @@ ApplicationWindow {
         arrangementMode: app.layoutEditing
         onResizeCommitted: extent => paneLayout.resize("tree", extent)
         visible: width > 0 && height > 0
-        onDismissed: { if(app.layoutEditing)app.layoutEditing=false;app.focusContent() }
+        onDismissed: { if(app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;app.focusContent() }
         // Hiding a focused panel must not strand keyboard input on an invisible item.
         onVisibleChanged: if (!visible && !app.modalOpen) app.focusContent()
     }
@@ -2395,7 +2497,7 @@ ApplicationWindow {
                 Layout.maximumWidth: Math.max(120, app.width - (app.combinedMode ? 760 : 520))
                 Layout.leftMargin: Theme.gapMd
                 elide: Text.ElideRight
-                text: app.withRawPreview(fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0 ? fileGrid.selectedSummary : (viewer.status.length > 0 ? viewer.status : qsTr("Arrow keys move · Shift or Ctrl selects · Enter opens · Backspace goes up")))
+                text: viewer.recovery.waitingFolder.length > 0 ? app.waitingText() : app.withRawPreview(fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0 ? fileGrid.selectedSummary : (viewer.status.length > 0 ? (app.openFailed && viewer.status === app.failureStatus ? app.failureReason : viewer.status) : qsTr("Arrow keys move · Shift or Ctrl selects · Enter opens · Backspace goes up")))
                 color: (fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0) || viewer.status.length > 0 || app.rawPreviewShown ? Theme.text : Theme.muted
             }
             BarLabel { // F031: the slideshow state, with its pace
@@ -2473,8 +2575,12 @@ ApplicationWindow {
     }
     Rectangle { // status toast, centred on the part of the canvas no panel covers
         objectName: "statusToast"
-        // In the combined view only a renderer failure shows here, over the preview; the status bar carries the rest.
-        readonly property var area: app.combinedMode ? app.paneRect("preview") : app.workspace._clear
+        // In the grid and the combined view the status bar carries the status. Two things show here: a renderer failure, over the
+        // preview, and a folder that is waited for (E4) when the bar has no room for that message or is hidden.
+        readonly property bool paned: app.gridMode || app.combinedMode
+        readonly property string rendererFault: app.gridMode || (app.combinedMode && !app.paneAvailable("preview")) ? "" : canvas.rendererError
+        readonly property bool inBar: paned && gridSummary.visible && !gridSummary.truncated
+        readonly property var area: app.combinedMode && rendererFault.length > 0 ? app.paneRect("preview") : app.workspace._clear
         x: area.x+(area.width-width)/2
         y: area.y+area.height-height-Theme.gapLg
         width: Math.max(0,Math.min(area.width-2*Theme.gapMd,statusText.implicitWidth+2*Theme.gapLg))
@@ -2482,21 +2588,24 @@ ApplicationWindow {
         radius: Theme.radiusCard
         color: Theme.surface
         border.width: Theme.borderWidth
-        border.color: canvas.rendererError ? Theme.danger : Theme.border
+        border.color: rendererFault.length > 0 ? Theme.danger : Theme.border
         // Only the controller's default "how to begin" hint is suppressed while the empty state says the same thing.
         // Every other status, including settings-load errors present at start-up, still shows (tested).
         readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
-        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
+            || (recoveryState.lost && (viewer.status === viewer.directoryError || viewer.status === viewer.recovery.lostFolderText)) || (emptyState.visible && emptyState.mode === "empty" && viewer.status === "No supported images in this folder.") // E4
+        readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 && !emptyState.visible && !inBar // E4: also when the bars are hidden
+        visible: rendererFault.length > 0 || waiting || !paned && (viewer.loading
                  || ((viewer.status.length > 0 || app.rawPreviewShown) && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
         Label {
             textFormat: Text.PlainText
             id: statusText
+            objectName: "statusText"
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
-            text: canvas.rendererError || app.withRawPreview(viewer.status)
-            color: canvas.rendererError ? Theme.danger : Theme.text
+            text: parent.rendererFault || (parent.waiting ? app.waitingText() : app.withRawPreview(viewer.status))
+            color: parent.rendererFault.length > 0 ? Theme.danger : Theme.text
             wrapMode: Text.Wrap
             font.pixelSize: Theme.textSmall
             Accessible.role: Accessible.AlertMessage

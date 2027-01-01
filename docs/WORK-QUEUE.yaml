@@ -2098,8 +2098,10 @@ tasks:
     title: Structured recovery UX (F061)
     requirements: [NAV-08]
     owner: lead
-    state: planned
-    state_note: "Rider, proposed and not yet decided by the lead (audit F-128): a photo-less folder in photo view shows the folder's name and two actions in place of the first-run welcome."
+    state: implementing
+    branch: claude/e4-recovery
+    pr: 159
+    state_note: "Rider taken (lead, audit F-128): a photo-less folder in photo view shows the folder's name and two actions in place of the first-run welcome."
     depends: ["D2", "DIALOG-FRAME"]
     wave: 4
     outcome: "Retry, skip and open-folder for unavailable shares, corrupt images and missing codecs; a lasting error state after a failed open; the UNC start-up stall moved off the UI path."

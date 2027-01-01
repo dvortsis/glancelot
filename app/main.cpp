@@ -13,6 +13,7 @@
 #include "glancelot/folder_history.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "file_grid_wiring.hpp"
+#include "folder_history_wiring.hpp"
 #include "metadata_keys.hpp"
 #include "file_operation_wiring.hpp"
 #include "viewer_context.hpp"
@@ -287,15 +288,7 @@ int main(int argc,char** argv) {
     favorites.setCurrentDirectory(viewer.directory());
     QObject::connect(&viewer,&ViewerController::stateChanged,&favorites,[&]{favorites.setCurrentDirectory(viewer.directory());});
     FolderHistory folderHistory;
-    if (!viewer.directory().isEmpty()) folderHistory.recordVisit(viewer.directory(), viewer.filePath());
-    QObject::connect(&viewer, &ViewerController::stateChanged, &folderHistory, [&] {
-        if (!viewer.directory().isEmpty()) folderHistory.recordVisit(viewer.directory(), viewer.filePath());
-    });
-    QObject::connect(&folderHistory, &FolderHistory::navigationRequested, &viewer, [&](const QString& directory, const QString& filePath, const QString& selectedPath, int scroll) {
-        Q_UNUSED(selectedPath); Q_UNUSED(scroll);
-        if (!filePath.isEmpty() && QFileInfo::exists(filePath)) viewer.open(filePath);
-        else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
-    });
+    folder_history_wiring::follow(viewer, folderHistory); // E4
     glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
     QQmlApplicationEngine engine;
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));

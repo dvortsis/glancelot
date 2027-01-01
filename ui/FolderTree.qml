@@ -615,8 +615,9 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gapMd; Layout.rightMargin: Theme.gapMd
             Layout.bottomMargin: visible ? Theme.gapSm : 0
-            visible: viewer.directoryPending || viewer.directoryError.length > 0
-            text: viewer.directoryPending ? "Opening folder…" : viewer.directoryError
+            readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 // E4: not for a folder that opens at once, or the list would jump
+            visible: waiting || viewer.directoryError.length > 0
+            text: waiting ? "Opening folder…" : viewer.directoryError
             color: Theme.text
             font.pixelSize: Theme.textSmall
             wrapMode: Text.Wrap

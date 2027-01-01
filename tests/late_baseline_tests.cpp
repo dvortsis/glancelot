@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstdio>
 #include <memory>
+#include "drive_look.hpp"
 #include "fs_monitor.hpp"
 #include "fs_revision.hpp"
 #include "fs_source_token.hpp"
@@ -97,6 +98,7 @@ private slots:
             return std::nullopt;
         };
         bool baseline=false;hooks.pending=[&](const fs_watch::Observation& value){baseline=baseline||value.baseline;};
+        glancelot::drive_look::testStuckMs=60000;const auto asInTheApp=qScopeGuard([]{glancelot::drive_look::testStuckMs=0;}); // a job that hangs isn't passed here
         HookScope override(hooks);ViewerController viewer;
         const auto unblock=qScopeGuard([scan,navigation]{scan->release.store(true);navigation->release.store(true);});
         viewer.setBoundaryMode("continue");viewer.open(start);
