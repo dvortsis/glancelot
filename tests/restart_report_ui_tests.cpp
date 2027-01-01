@@ -1089,33 +1089,67 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shown("restartCheckAgain"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))) && window.contains(sceneRect(item("restartCheckAgain"))), kWait);
     }
-    // Right after the window opened, its first row is still far below the list, and the last of the row's buttons is one key away.
+    // The list only estimates the place of a row that is far outside of it. Shift+Tab goes to the last button of such a row, and then to the others.
+    void aButtonComesIntoSightWithTheFocus_data() {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("right after the window opened") << QString("opened");     // the first row is below the notes
+        QTest::newRow("after the list was read again") << QString("again");
+        QTest::newRow("scrolled far down") << QString("down");
+        QTest::newRow("scrolled far up") << QString("up");
+    }
     void aButtonComesIntoSightWithTheFocus() {
+        QFETCH(QString, how);
+        const bool large = how == "opened" || how == "again";
         Longer longer;
-        const auto back = qScopeGuard([&] { QCoreApplication::removeTranslator(&longer); h->engine.retranslate(); });
-        QVERIFY(QCoreApplication::installTranslator(&longer));
-        h->engine.retranslate();
+        const auto back = qScopeGuard([&] { if (large) { QCoreApplication::removeTranslator(&longer); h->engine.retranslate(); } });
         h->window->resize(kSmall);
-        h->viewer.setProperty("textScale", 2.0);
-        h->viewer.setProperty("largeTargets", true);
         QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), kSmall, kWait);
-        fake->state = "partly";                                             // one more long note above the row
-        fake->set({row("file", "free", "a photo with quite a long name that has to go somewhere.jpg"), row("file", "occupied", "b.jpg")});
-        openByNotice(interrupted(2));
-        settle();
-        QVERIFY(atTop());
+        if (large) {
+            QVERIFY(QCoreApplication::installTranslator(&longer));
+            h->engine.retranslate();
+            h->viewer.setProperty("textScale", 2.0);
+            h->viewer.setProperty("largeTargets", true);
+            fake->state = "partly";                                         // one more long note above the row
+            fake->set({row("file", "free", "a photo with quite a long name that has to go somewhere.jpg"), row("file", "occupied", "b.jpg")});
+            openByNotice(interrupted(2));
+            settle();
+            if (how == "again") {
+                QVariantList rows = fake->kept;
+                QVariantMap second = rows.at(1).toMap();
+                second["state"] = QString("changed");                       // or else the list isn't built again
+                rows[1] = second;
+                fake->set(rows);
+                settle();
+            }
+            QVERIFY(atTop());
+        } else {
+            QVariantList rows;
+            for (int i = 0; i < 300; ++i) rows << row("file", "free", QString("p%1.jpg").arg(i, 5, 10, QLatin1Char('0')));
+            openWith(rows);
+            list()->forceActiveFocus(Qt::TabFocusReason);
+            for (int presses = 0; currentName() < QString("p00150.jpg") && presses < 1000; ++presses) key(Qt::Key_PageDown);
+            settle();
+            item("restartClose")->forceActiveFocus(Qt::TabFocusReason);
+            list()->setProperty("toReveal", -1);                            // as the scroll bar does it
+            const qreal top = list()->property("originY").toReal(), end = top + list()->property("contentHeight").toReal() - list()->height();
+            list()->setProperty("contentY", how == "down" ? end : top);
+            settle();
+        }
+        QVERIFY(!sceneRect(list()).intersects(sceneRect(current())));
+        const qreal estimate = current()->y();
         const auto inSight = [&](const QString& id) { return sceneRect(list()).adjusted(-1, -1, 1, 1).contains(sceneRect(button(id))); };
         for (int i = 0; i < 10 && !(button("trash") && button("trash")->hasActiveFocus()); ++i) QTest::keyClick(h->window, Qt::Key_Backtab, Qt::ShiftModifier);
         for (const char* id : {"trash", "show", "putBack"}) {
             QTRY_VERIFY2_WITH_TIMEOUT(button(id) && button(id)->hasActiveFocus(), id, kWait);
             settle();
+            qInfo("%s: the row was at %.0f and is at %.0f, the list shows %.0f to %.0f", id, estimate, current()->y(), list()->property("contentY").toReal(), list()->property("contentY").toReal() + list()->height());
             QVERIFY2(inSight(id), id);
             QTest::keyClick(h->window, Qt::Key_Backtab, Qt::ShiftModifier);
         }
-        QTRY_VERIFY_WITH_TIMEOUT(current()->hasActiveFocus(), kWait);       // and then the row, which is higher than the list, from its beginning
+        QTRY_VERIFY_WITH_TIMEOUT(current()->hasActiveFocus(), kWait);       // and then the row, from its beginning
         settle();
-        QVERIFY(current()->height() > list()->height());
-        QVERIFY(qAbs(sceneRect(current()).top() - sceneRect(list()).top()) < 1);
+        QVERIFY(!large || current()->height() > list()->height());
+        QVERIFY(qAbs(sceneRect(current()).top() - sceneRect(list()).top()) < 1 || (!large && sceneRect(list()).adjusted(-1, -1, 1, 1).contains(sceneRect(current()))));
     }
     // What an action says comes below the list and takes some of its height. What has the focus stays in sight.
     void aResultLeavesTheFocusInSight_data() {
