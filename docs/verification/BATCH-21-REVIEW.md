@@ -117,7 +117,7 @@ Read against the source of Qt 6.8.3, not from memory.
 
 - **173, `theSwitchDecidesWhatIsListed`:** it only waits until Settings has given itself the focus. The switch is still pressed by the keyboard, and every view is still compared.
 - **174, `aStepNeverWaitsForLookahead`:** the old test stepped out of the range that steps cover. Now it widens the range first, and the search hangs before the step begins. With fault 36, both rows are red at the step itself.
-- **175, `aCompositionKeepsItsKeys` and `aFavoriteOfTheOtherSystemIsNotOpened`:** both wait for the folder panel's focus, and the second also until the row stays in its place. What they check afterwards is unchanged. The second is red on Windows with a fault in the paths of the other system. For the first, the fault run is still missing.
+- **175, `aCompositionKeepsItsKeys` and `aFavoriteOfTheOtherSystemIsNotOpened`:** both wait for the folder panel's focus, and the second also until the row stays in its place. What they check afterwards is unchanged. The second is red on Windows with a fault in the paths of the other system, at its first check, before the changed lines. For the first, the fault run is still missing.
 
 ### Runs
 
