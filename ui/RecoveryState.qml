@@ -28,6 +28,8 @@ Item {
     readonly property var shownButtons: [retry, skipButton, folderButton, openButton, lostRetry].filter(button => button.wanted)
     function focusFirst(reason) { if (!shownButtons.length) return false; shownButtons[0].forceActiveFocus(reason); return true }
     function focusLast(reason) { if (!shownButtons.length) return false; shownButtons[shownButtons.length - 1].forceActiveFocus(reason); return true }
+    // Where the lowest of it ends. What lies there has to go: what helps comes before the marks, whose keys go on.
+    readonly property real end: failed ? actions.y + actions.implicitHeight * actions.scale : lost ? notice.y + notice.height * notice.scale : 0
     visible: failed || lost
 
     component Choice: UiButton {

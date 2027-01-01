@@ -21,6 +21,12 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace glancelot;
 
@@ -142,7 +148,7 @@ QString layoutProblem(Harness& h, bool both) {
         if (!window.adjusted(-1, -1, 1, 1).contains(box)) return QString("%1 leaves the window").arg(name);
         if (what->property("contentHeight").isValid() && what->height() + 0.5 < what->property("contentHeight").toReal()) return QString("%1 is cut off").arg(name);
         for (const auto& [other, taken] : places) if (other == "lostFolderNotice" && QString(name) == "lostFolderRetry") continue; else if (const QRectF shared = taken.intersected(box); shared.width() > 1 && shared.height() > 1) return QString("%1 lies over %2").arg(name, other);
-        if (!both) for (const char* bar : {"topBar", "filmstripList"}) if (shown(h, bar)) if (const QRectF shared = place(item(h, bar)).intersected(box); shared.width() > 1 && shared.height() > 1) return QString("%1 is under %2").arg(name, bar);
+        if (!both) for (const char* bar : {"topBar", "filmstripList", "cullingBar"}) if (shown(h, bar)) if (const QRectF shared = place(item(h, bar)).intersected(box); shared.width() > 1 && shared.height() > 1) return QString("%1 is under %2").arg(name, bar);
         QList<QQuickItem*> pending{what};
         while (!pending.isEmpty()) {
             auto* at = pending.takeFirst(); pending << at->childItems();
@@ -329,6 +335,16 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), 10000);
         h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "emptyStateAction"), 10000);
         press(h, "emptyStateAction"); QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "gridMode"), qPrintable(focused(h) + ' ' + buttons(h)), 10000);
+    }
+    void aFolderWithOnlyHiddenPhotosSaysSo() { // once, and where the folder's name is
+        App& h = *app; QTemporaryDir dir; const QString folder = dir.filePath("Veiled"); QVERIFY(QDir().mkpath(folder));
+        QImage image(64, 48, QImage::Format_RGB32); image.fill(Qt::red); const QString photo = folder + "/.p1.png"; QVERIFY(image.save(photo, "PNG"));
+#ifdef Q_OS_WIN
+        QVERIFY(SetFileAttributesW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(photo).utf16()), FILE_ATTRIBUTE_HIDDEN));
+#endif
+        h.viewer.navigateDirectory(folder);
+        QTRY_VERIFY2_WITH_TIMEOUT(textOf(h, "emptyStateReason").startsWith("There are only hidden photos in this folder."), qPrintable(textOf(h, "emptyStateReason") + " / " + h.viewer.status()), kWait);
+        QCOMPARE(textOf(h, "tabUnavailableTitle"), QString("Veiled")); QMetaObject::invokeMethod(h.window, "wakeHud"); QVERIFY(flag(h, "hudVisible")); QVERIFY(!shown(h, "statusToast"));
     }
     void theKeyboardReachesEveryButton_data() {
         QTest::addColumn<bool>("strip"); QTest::addColumn<bool>("both");
@@ -834,22 +850,6 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(!h.viewer.directoryPending()); QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "statusToast"), 10000);
         QVERIFY(hold.state->held); QVERIFY(h.window->property(qPrintable(flagName)).toBool()); QVERIFY(h.viewer.isCurrentImage(c.path("p1.png")));
     }
-    // A photo whose share is back opens by itself, but not over somebody who is on the way to another folder.
-    void aShareThatComesBackWaitsForTheNewerMove_data() {
-        QTest::addColumn<bool>("arrives"); QTest::newRow("who gets there") << true; QTest::newRow("who cancels") << false;
-    }
-    void aShareThatComesBackWaitsForTheNewerMove() {
-        QFETCH(bool, arrives); App& h = *app; Folder folder("share/photos"), other("other"); QVERIFY(start(folder)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
-        if (!QDir(folder.dir.path()).rename("share", "share-away")) QSKIP("This system keeps a folder that is watched in its place");
-        auto* recovery = qobject_cast<RecoveryUx*>(h.viewer.recovery()); QVERIFY(recovery);
-        h.viewer.open(folder.path("p3.png")); QVERIFY(failed(h, folder.path("p3.png"))); QTRY_VERIFY_WITH_TIMEOUT(recovery->folderLost(), 40000);
-        QTRY_VERIFY2_WITH_TIMEOUT(textOf(h, "previewStateDetail").startsWith("Glancelot can't reach the folder of this photo."), qPrintable(textOf(h, "previewStateDetail")), 40000);
-        Hold hold(other.root); h.viewer.navigateDirectory(other.root); QTRY_COMPARE_WITH_TIMEOUT(hold.state->asked.load(), 1, 10000);
-        QVERIFY(QDir(folder.dir.path()).rename("share-away", "share")); QTRY_VERIFY_WITH_TIMEOUT(!recovery->folderLost(), 45000); // the watcher has seen it
-        QCoreApplication::processEvents(); QVERIFY(h.viewer.directoryPending()); QVERIFY(!h.viewer.loading()); QVERIFY(!h.viewer.imageReady());
-        if (arrives) { hold.release(); QVERIFY(opened(h, other.path("p1.png"))); }
-        else { h.viewer.cancelDirectoryNavigation(); QVERIFY(opened(h, folder.path("p3.png"))); } // now nobody is in its way
-    }
     // C2A: the marks bar and a notice are at the same end of the photo. The message about the folder stays, and lies under neither.
     void theWaitingMessageHasItsPlaceBesideTheMarks_data() {
         QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("notice");
@@ -882,6 +882,22 @@ private slots:
         h.viewer.trigger("next-unreviewed"); QVERIFY(!h.viewer.directoryPending());
         QVERIFY(opened(h, c.path("p2.png"))); QVERIFY(answersTooLate(hold));
         QVERIFY(h.viewer.isCurrentImage(c.path("p2.png"))); QCOMPARE(h.viewer.directory(), c.root); QCOMPARE(h.viewer.fileCount(), 3);
+    }
+    // A photo whose share is back opens by itself, but not over somebody who is on the way to another folder.
+    void aShareThatComesBackWaitsForTheNewerMove_data() {
+        QTest::addColumn<bool>("arrives"); QTest::newRow("who gets there") << true; QTest::newRow("who cancels") << false;
+    }
+    void aShareThatComesBackWaitsForTheNewerMove() {
+        QFETCH(bool, arrives); App& h = *app; Folder folder("share/photos"), other("other"); QVERIFY(start(folder)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        if (!QDir(folder.dir.path()).rename("share", "share-away")) QSKIP("This system keeps a folder that is watched in its place");
+        auto* recovery = qobject_cast<RecoveryUx*>(h.viewer.recovery()); QVERIFY(recovery);
+        h.viewer.open(folder.path("p3.png")); QVERIFY(failed(h, folder.path("p3.png"))); QTRY_VERIFY_WITH_TIMEOUT(recovery->folderLost(), 40000);
+        QTRY_VERIFY2_WITH_TIMEOUT(textOf(h, "previewStateDetail").startsWith("Glancelot can't reach the folder of this photo."), qPrintable(textOf(h, "previewStateDetail")), 40000);
+        Hold hold(other.root); h.viewer.navigateDirectory(other.root); QTRY_COMPARE_WITH_TIMEOUT(hold.state->asked.load(), 1, 10000);
+        QVERIFY(QDir(folder.dir.path()).rename("share-away", "share")); QTRY_VERIFY_WITH_TIMEOUT(!recovery->folderLost(), 45000); // the watcher has seen it
+        QCoreApplication::processEvents(); QVERIFY(h.viewer.directoryPending()); QVERIFY(!h.viewer.loading()); QVERIFY(!h.viewer.imageReady());
+        if (arrives) { hold.release(); QVERIFY(opened(h, other.path("p1.png"))); }
+        else { h.viewer.cancelDirectoryNavigation(); QVERIFY(opened(h, folder.path("p3.png"))); } // now nobody is in its way
     }
     // Next at the end of a folder that is away: one message, over the photo.
     void aLostFolderIsSaidOnce() {
