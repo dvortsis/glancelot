@@ -16,8 +16,10 @@
 #include <atomic>
 #include <cstdio>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -47,12 +49,15 @@ bool hear() { // the next line from the test; false when it has closed the chann
     return bool(std::getline(std::cin, line));
 }
 // A window without the interface: this program as its own child. Each step waits for a line from the test.
-//   ready > (line) > "handed" and the end, or "own" > (line: its interface is there) > "open <files>" or "kept" for each arrival
+//   ready > (line) > "handed" and the end, or "own" > (line: its interface is there) > "open <files>" and "more <files>", or "kept", for each arrival
+// The mode: "used" or "new" for the setting, both with much patience, or "app" for the times of the app.
 int window(const QStringList& arguments) {
     say("ready");
     if (!hear()) return 1;
-    InstanceRouter router(InstanceRouter::Options{.settingsDirectory = arguments[0], .answerMs = kLongStart, .startMs = kLongStart,
-                                                 .togetherMs = arguments[2].toInt(), .mostTogetherMs = arguments[2].toInt(), .messageMs = kLongStart});
+    InstanceRouter::Options options{.settingsDirectory = arguments[0], .answerMs = kLongStart, .startMs = kLongStart,
+                                                 .togetherMs = arguments[2].toInt(), .mostTogetherMs = arguments[2].toInt(), .messageMs = kLongStart};
+    if (arguments[1] == "app") options = InstanceRouter::Options{.settingsDirectory = arguments[0]};
+    InstanceRouter router(options);
     const QStringList files = arguments.mid(3);
     if (!files.isEmpty() && router.handOver(files, arguments[1] == "new")) { say("handed"); return 0; }
     if (files.isEmpty()) router.listen(false);
@@ -60,8 +65,10 @@ int window(const QStringList& arguments) {
     if (!hear()) return 1;
     QObject receiver;
     const auto take = [&] {
-        const QStringList open = router.take(true);
-        say(open.isEmpty() ? QStringLiteral("kept") : "open " + open.join('|'));
+        const auto arrivals = router.take(true);
+        if (!arrivals.open.isEmpty()) say("open " + arrivals.open.join('|'));
+        if (!arrivals.more.isEmpty()) say("more " + arrivals.more.join('|'));
+        if (arrivals.open.isEmpty() && arrivals.more.isEmpty()) say("kept");
     };
     take();
     router.started([&] { QMetaObject::invokeMethod(&receiver, take, Qt::QueuedConnection); });
@@ -134,10 +141,17 @@ struct Child { // ended by its own handle
         if (!came || next != line) qWarning().noquote() << "expected" << line << "but got" << (came ? next : "nothing");
         return came && next == line;
     }
-    bool ended() { return QTest::qWaitFor([&] { return process.state() == QProcess::NotRunning; }, kWait) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0; }
+    bool finished() { return QTest::qWaitFor([&] { return process.state() == QProcess::NotRunning; }, kWait) && process.exitStatus() == QProcess::NormalExit; }
+    bool ended() { return finished() && process.exitCode() == 0; }
     bool running() const { return process.state() == QProcess::Running; }
 };
 
+constexpr int kFileClockMs = 30; // two file times that are further apart than this differ
+bool pass(int ms) { // lets time go by where time itself is what the code under test looks at
+    QElapsedTimer timer;
+    timer.start();
+    return QTest::qWaitFor([&] { return timer.elapsed() > ms; }, kWait); // sleep-ok: the end of an opening and the order of file times depend on the clock alone
+}
 QByteArray framed(const QByteArray& message) {
     QByteArray size(sizeof(quint32), Qt::Uninitialized);
     qToLittleEndian(quint32(message.size()), size.data());
@@ -301,7 +315,7 @@ private slots:
             QCOMPARE(line.read(1, until), QByteArray()); // it has closed the line, and didn't wait for the rest
             QVERIFY(!until.hasExpired());
         }
-        QCOMPARE(router.take(true), QStringList());
+        QCOMPARE(router.take(true).open, QStringList());
         // One that is exactly as long as allowed gets through.
         Line line = connected(place);
         const QDeadlineTimer until(kWait);
@@ -310,11 +324,11 @@ private slots:
         whole += QByteArray(InstanceRouter::kMostBytes - whole.size(), ' ');
         QVERIFY(line.write(framed(whole), until));
         QStringList files;
-        QVERIFY(QTest::qWaitFor([&] { files = router.take(true); return !files.isEmpty(); }, kWait));
+        QVERIFY(QTest::qWaitFor([&] { files = router.take(true).open; return !files.isEmpty(); }, kWait));
         QCOMPARE(files, QStringList{place.photo("a.png")});
         QCOMPARE(line.read(1, until), QByteArray("t"));
         QVERIFY(!InstanceRouter::pathsIn(whole + ' '));
-        // The app itself never sends more. What doesn't fit are the last files, and the first one is shown.
+        // messageFor() never makes more.
         QStringList many;
         for (int i = 0; i < 20000; ++i) many << QStringLiteral("/photos/\"quoted\" \u00e4 %1.png").arg(i);
 #ifdef Q_OS_WIN
@@ -373,11 +387,11 @@ private slots:
         if (paths < 0) {
             QCOMPARE(line.read(1, until), QByteArray());
             QVERIFY(!until.hasExpired());
-            QCOMPARE(router.take(true), QStringList());
+            QCOMPARE(router.take(true).open, QStringList());
             return;
         }
         QStringList files;
-        QVERIFY(QTest::qWaitFor([&] { files = router.take(true); return !files.isEmpty(); }, kWait));
+        QVERIFY(QTest::qWaitFor([&] { files = router.take(true).open; return !files.isEmpty(); }, kWait));
         QCOMPARE(files, *read);
     }
 
@@ -408,7 +422,7 @@ private slots:
         winner->process.closeWriteChannel();
         QVERIFY(winner->ended());
         winner->text += QString::fromUtf8(winner->process.readAllStandardOutput());
-        QVERIFY(winner->text.contains("running") && winner->text.contains("kept"));
+        QVERIFY(winner->text.contains("running"));
         QVERIFY2(!winner->text.contains("open "), qPrintable(winner->text));
     }
     void filesThatFollowLaterAreOpened() {
@@ -417,14 +431,13 @@ private slots:
         options.togetherMs = options.mostTogetherMs = 0; // every later millisecond is another opening
         InstanceRouter router(options);
         QVERIFY(!router.handOver({place.photo("a.png")}, false));
-        const auto pass = [&] { QElapsedTimer timer; timer.start(); return QTest::qWaitFor([&] { return timer.elapsed() > 2; }, kWait); };
-        QVERIFY(pass());
+        QVERIFY(pass(2));
         Child child;
         child.start(place, "used", -1, {place.photo("b.png"), place.photo("c.png")});
         QVERIFY(child.says("ready"));
         child.go();
         QStringList files;
-        QVERIFY(QTest::qWaitFor([&] { files = router.take(true); return !files.isEmpty(); }, kWait)); // while it is still starting
+        QVERIFY(QTest::qWaitFor([&] { files = router.take(true).open; return !files.isEmpty(); }, kWait)); // while it is still starting
         QCOMPARE(files, (QStringList{place.photo("b.png"), place.photo("c.png")}));
         QVERIFY(child.says("handed"));
     }
@@ -440,13 +453,90 @@ private slots:
         QVERIFY(first.says("ready") && second.says("ready"));
         first.go();
         QStringList files;
-        QVERIFY(QTest::qWaitFor([&] { files = router.take(true); return !files.isEmpty(); }, kWait));
+        QVERIFY(QTest::qWaitFor([&] { files = router.take(true).open; return !files.isEmpty(); }, kWait));
         QCOMPARE(files, QStringList{place.photo("a.png")});
         QVERIFY(first.says("handed"));
         second.go();
-        QVERIFY(QTest::qWaitFor([&] { files += router.take(true); return arrivals == 2 && second.process.state() == QProcess::NotRunning; }, kWait));
+        QVERIFY(QTest::qWaitFor([&] { files += router.take(true).open; return arrivals == 2 && second.process.state() == QProcess::NotRunning; }, kWait));
         QVERIFY(second.says("handed"));
-        QCOMPARE(files, QStringList{place.photo("a.png")}); // the other one is a neighbour, for the arrow keys
+        QCOMPARE(files, QStringList{place.photo("a.png")}); // the window knows of the other one, and doesn't open it
+    }
+    void theOthersOfAnOpeningDontWaitForTheInterface() {
+        const Place place;
+        InstanceRouter router(place.options());
+        QVERIFY(!router.handOver({place.photo("a.png")}, false));
+        QCOMPARE(router.take(true).open, QStringList()); // its own file is on the way to the screen
+        router.started([] {});
+        auto patient = place.options();
+        patient.answerMs = kWait;
+        InstanceRouter sender(patient);
+        QVERIFY(sender.handOver({place.photo("b.png")}, false)); // nobody takes anything meanwhile
+        const auto arrivals = router.take(false); // it has an answer already, so a question on screen changes nothing
+        QCOMPARE(arrivals.open, QStringList());
+        QCOMPARE(arrivals.more, QStringList{place.photo("b.png")});
+    }
+    void twoOpeningsAtOnceShowTheLaterOne() {
+        const Place place;
+        auto options = place.options();
+        options.togetherMs = options.mostTogetherMs = 0;
+        InstanceRouter router(options);
+        router.listen(false);
+        Child first, second;
+        first.start(place, "used", -1, {place.photo("a.png")});
+        second.start(place, "used", -1, {place.photo("b.png")});
+        QVERIFY(first.says("ready") && second.says("ready"));
+        std::atomic_int arrivals{0};
+        router.started([&] { ++arrivals; });
+        first.go();
+        QTRY_COMPARE_WITH_TIMEOUT(arrivals.load(), 1, kWait);
+        QVERIFY(pass(2));
+        second.go();
+        QTRY_COMPARE_WITH_TIMEOUT(arrivals.load(), 2, kWait);
+        const auto found = router.take(true);
+        QCOMPARE(found.open, QStringList{place.photo("b.png")});
+        QCOMPARE(found.more, QStringList{place.photo("a.png")}); // and not without a word
+        QVERIFY(first.says("handed") && second.says("handed"));
+    }
+    // Explorer starts one process for each file of a selection, up to a hundred.
+    void aHundredFilesAtOnce_data() {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("one window") << "used";
+        QTest::newRow("with the times of the app") << "app";
+    }
+    void aHundredFilesAtOnce() {
+        QFETCH(QString, mode);
+        constexpr int kCount = 100;
+        const Place place;
+        QStringList files;
+        std::vector<std::unique_ptr<Child>> children;
+        for (int i = 0; i < kCount; ++i) {
+            files << place.path(QStringLiteral("photos/%1.png").arg(i));
+            children.push_back(std::make_unique<Child>());
+            children.back()->start(place, mode, -1, {files.last()});
+        }
+        for (auto& child : children) QVERIFY(child->says("ready"));
+        QElapsedTimer timer;
+        timer.start();
+        for (auto& child : children) child->go();
+        int windows = 0, handed = 0;
+        QSet<QString> arrived;
+        QVERIFY2(QTest::qWaitFor([&] {
+            for (int i = 0; i < kCount; ++i) {
+                Child& child = *children[std::size_t(i)];
+                child.text += QString::fromUtf8(child.process.readAllStandardOutput()).remove('\r');
+                for (qsizetype end = child.text.indexOf('\n'); end >= 0; end = child.text.indexOf('\n')) {
+                    const QString line = child.text.left(end);
+                    child.text.remove(0, end + 1);
+                    if (line == "own") { ++windows; arrived.insert(files[i]); child.go(); }
+                    else if (line == "handed") ++handed;
+                    else if (line.startsWith("open ") || line.startsWith("more ")) for (const QString& file : line.mid(5).split('|')) arrived.insert(file);
+                }
+            }
+            return windows + handed == kCount && arrived.size() == kCount; // none is lost
+        }, 120000), qPrintable(QStringLiteral("%1 windows, %2 handed over, %3 files").arg(windows).arg(handed).arg(arrived.size())));
+        qInfo("%d files in %d window(s), after %lld ms", kCount, windows, static_cast<long long>(timer.elapsed()));
+        QCOMPARE(arrived, QSet<QString>(files.begin(), files.end()));
+        if (mode == "used") QCOMPARE(windows, 1);
     }
 
     // Acceptance: a recipient that died is detected and the sender opens its own window.
@@ -521,7 +611,7 @@ private slots:
         InstanceRouter sender(place.options(&waits));
         QVERIFY(!sender.handOver({place.photo("a.png")}, false));
         QCOMPARE(waits, QList<int>{300});
-        QCOMPARE(busy.take(true), QStringList()); // the sender has opened it by now
+        QCOMPARE(busy.take(true).open, QStringList()); // the sender has opened it by now
     }
 #ifdef Q_OS_LINUX
     void aStoppedProcessCostsOneWait() {
@@ -550,7 +640,7 @@ private slots:
         bool taken = true;
         std::thread thread([&] { taken = sender.handOver({place.photo("a.png")}, false); });
         const bool came = QTest::qWaitFor([&] { return arrived.load(); }, kWait);
-        const QStringList files = busy.take(false);
+        const QStringList files = busy.take(false).open;
         thread.join();
         QVERIFY(came && !taken);
         QCOMPARE(files, QStringList());
@@ -562,11 +652,10 @@ private slots:
         InstanceRouter one(place.options()), two(place.options());
         one.listen(false);
         const QString first = entries(place.folder()).first().name;
-        const auto tick = [&] { QElapsedTimer timer; timer.start(); return QTest::qWaitFor([&] { return timer.elapsed() > 30; }, kWait); }; // the clock of file times is coarse
-        QVERIFY(tick());
+        QVERIFY(pass(kFileClockMs));
         two.listen(false);
         QVERIFY(entries(place.folder()).first().name != first);
-        QVERIFY(tick());
+        QVERIFY(pass(kFileClockMs));
         one.used();
         QTRY_COMPARE_WITH_TIMEOUT(entries(place.folder()).first().name, first, kWait);
         two.stop();
@@ -577,14 +666,12 @@ private slots:
     void withTheSettingOnlyFilesOfTheSameMomentShareAWindow() {
         const Place place;
         InstanceRouter running(place.options());
-        running.listen(false);
+        running.listen(false, true);
         running.started([] {});
         const QString name = entries(place.folder()).first().name;
         InstanceRouter fresh(place.options());
         QVERIFY(!fresh.handOver({place.photo("a.png")}, true));
-        QElapsedTimer timer;
-        timer.start();
-        QVERIFY(QTest::qWaitFor([&] { return timer.elapsed() > 30; }, kWait)); // the clock of file times is coarse
+        QVERIFY(pass(kFileClockMs));
         running.used(); // the one that doesn't count is asked first
         QTRY_COMPARE_WITH_TIMEOUT(entries(place.folder()).first().name, name, kWait);
         Child child; // finds `fresh`, which is still starting
@@ -593,7 +680,76 @@ private slots:
         child.go();
         QVERIFY(QTest::qWaitFor([&] { fresh.take(true); return child.process.bytesAvailable() > 0; }, kWait));
         QVERIFY(child.says("handed"));
-        QCOMPARE(running.take(true), QStringList());
+        QCOMPARE(running.take(true).open, QStringList());
+    }
+
+    void withTheSettingASelectionStaysTogetherAfterTheStart() {
+        const Place place;
+        InstanceRouter window(place.options());
+        QVERIFY(!window.handOver({place.photo("a.png")}, true));
+        window.started([] {}); // it runs before the last files of the selection have come
+        auto patient = place.options();
+        patient.answerMs = kWait;
+        InstanceRouter sender(patient);
+        QVERIFY(sender.handOver({place.photo("b.png")}, true));
+        QCOMPARE(window.take(true).more, QStringList{place.photo("b.png")});
+    }
+    void withTheSettingAnotherOpeningHasAWindowOfItsOwn_data() {
+        QTest::addColumn<bool>("ownFiles");
+        QTest::newRow("after a photo") << true;
+        QTest::newRow("after a start without files") << false;
+    }
+    void withTheSettingAnotherOpeningHasAWindowOfItsOwn() {
+        QFETCH(bool, ownFiles);
+        const Place place;
+        auto options = place.options();
+        options.togetherMs = options.mostTogetherMs = 0;
+        InstanceRouter starting(options); // and it doesn't get further here
+        if (ownFiles) QVERIFY(!starting.handOver({place.photo("a.png")}, true));
+        else starting.listen(false, true);
+        QVERIFY(pass(2));
+        Child child;
+        child.start(place, "new", -1, {place.photo("b.png")});
+        QVERIFY(child.says("ready"));
+        child.go();
+        QStringList lost;
+        QVERIFY(QTest::qWaitFor([&] { lost += starting.take(true).open; return child.process.bytesAvailable() > 0; }, kWait));
+        QVERIFY(child.says("own"));
+        QCOMPARE(lost, QStringList());
+        QCOMPARE(entries(place.folder()).size(), 2);
+    }
+
+    void whatOneMessageCantCarryStaysHere() {
+        const Place place;
+        InstanceRouter router(place.options());
+        router.listen(false);
+        std::atomic_int arrivals{0};
+        router.started([&] { ++arrivals; });
+        QStringList many;
+        for (int i = 0; i < 20000; ++i) many << place.path(QStringLiteral("photos/%1.png").arg(i));
+        QVERIFY(InstanceRouter::pathsIn(InstanceRouter::messageFor(many)) != many);
+        QList<int> waits;
+        InstanceRouter sender(place.options(&waits));
+        QVERIFY(!sender.handOver(many, false));
+        QCOMPARE(waits, QList<int>()); // nobody was asked
+        QCOMPARE(arrivals.load(), 0);
+        // Half a character, which a file name on Windows can have: it arrives as it is, or it stays here too.
+        const QStringList half{place.path("photos/") + QChar(0xd800) + ".png"};
+        if (InstanceRouter::pathsIn(InstanceRouter::messageFor(half)) == half) return;
+        InstanceRouter other(place.options(&waits));
+        QVERIFY(!other.handOver(half, false));
+        QCOMPARE(waits, QList<int>());
+    }
+    void aSilentSenderDoesntHoldTheEnd() {
+        const Place place;
+        InstanceRouter router(place.options()); // which gives a sender kLongStart
+        router.listen(false);
+        Line line = connected(place);
+        QCOMPARE(line.read(1, QDeadlineTimer(kWait)), QByteArray("s")); // and now it waits for the files
+        QElapsedTimer timer;
+        timer.start();
+        router.stop();
+        QVERIFY2(timer.elapsed() < kLongStart / 2, qPrintable(QString::number(timer.elapsed())));
     }
 
     // The real app as the sender: quick, silent, and without a trace.
@@ -624,7 +780,7 @@ private slots:
         Child app;
         app.startApp(place, arguments, photos);
         QStringList files;
-        QVERIFY(QTest::qWaitFor([&] { files = router.take(true); return !files.isEmpty(); }, kWait));
+        QVERIFY(QTest::qWaitFor([&] { files = router.take(true).open; return !files.isEmpty(); }, kWait));
         QVERIFY(app.ended());
         QCOMPARE(files.size(), names.size());
         for (int i = 0; i < names.size(); ++i) {
@@ -644,7 +800,8 @@ private slots:
                                              QStringList{"--quit-after", "100"}}) {
             Child app;
             app.startApp(place, arguments);
-            QVERIFY(app.ended());
+            QVERIFY(app.finished()); // whether the photo was there in time (or exit code 3) isn't the question
+            QVERIFY2(app.process.exitCode() == 0 || app.process.exitCode() == 3, qPrintable(QString::number(app.process.exitCode())));
         }
         QCOMPARE(arrivals.load(), 0);
     }
@@ -668,9 +825,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shown(1).size() == 5, 60000); // one of the three
         QCOMPARE(live(), 1);
         // A later one opens there too.
-        QElapsedTimer since;
-        since.start();
-        QVERIFY(QTest::qWaitFor([&] { return since.elapsed() > 1500; }, kWait)); // no longer the same opening (Options::togetherMs)
+        QVERIFY(pass(1500)); // no longer the same opening (Options::togetherMs)
         {
             auto patient = place.options(); // this process hands over, with more patience than the app has on a busy machine
             patient.answerMs = kLongStart;

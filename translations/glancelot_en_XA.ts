@@ -2085,6 +2085,29 @@
     </message>
 </context>
 <context>
+    <name>OpenRequests</name>
+    <message>
+        <source>1 photo from another folder wasn&apos;t opened.</source>
+        <translation>[1 phõtõ frõm àñõthér fõldér wàsñ&apos;t õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>%1 photos from other folders weren&apos;t opened.</source>
+        <translation>[%1 phõtõs frõm õthér fõldérs wéréñ&apos;t õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>1 more item wasn&apos;t opened.</source>
+        <translation>[1 mõré îtém wàsñ&apos;t õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>%1 more items weren&apos;t opened.</source>
+        <translation>[%1 mõré îtéms wéréñ&apos;t õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>“%1” wasn&apos;t opened, because you went somewhere else meanwhile.</source>
+        <translation>[“%1” wàsñ&apos;t õpéñéd, béçàûsé ýõû wéñt sõméwhéré élsé méàñwhîlé.]</translation>
+    </message>
+</context>
+<context>
     <name>PaneArrangement</name>
     <message>
         <source>Arrow keys move to an edge. Control and arrow keys resize. Shift and arrow keys change order. Space freezes or unfreezes. Home returns image or grid to the center. Escape exits arrangement.</source>

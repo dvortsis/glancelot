@@ -18,6 +18,7 @@ using namespace instance;
 namespace {
 constexpr char kStarting = 's', kRunning = 'r', kTaken = 't', kDeclined = 'n';
 constexpr int kByteMs = 50;     // one byte for a line that is otherwise empty
+constexpr int kLockMs = 2000;   // nobody waits for a window while holding the lock, but a hundred processes can stand in line for it
 constexpr qsizetype kLongestPath = 32768; // as on the command line (app/startup_intent.cpp)
 
 // As name_guard::absolutePath() makes them. On Windows Qt also calls "C:a.png" and "/a.png" absolute, which depend on the process.
@@ -31,7 +32,7 @@ bool isWhole(const QString& path) {
 }
 
 struct InstanceRouter::Private {
-    struct Waiting { Line line; QStringList paths; quint64 opening{}; };
+    struct Waiting { Line line; QStringList paths; quint64 opening{}; bool answered{}; };
     Options options;
     QString folder = instance::folder(options.settingsDirectory);
     Listener listener;
@@ -43,7 +44,11 @@ struct InstanceRouter::Private {
     std::vector<Waiting> waiting;
     QElapsedTimer since, last; // since this opening began, and since its last file
     quint64 opening{}, opened{};
+    bool newWindow{}; // set before the thread starts
 
+    bool together() const { // whether what comes now belongs to the last opening
+        return last.isValid() && !last.hasExpired(options.togetherMs) && !since.hasExpired(options.mostTogetherMs);
+    }
     explicit Private(Options given) : options(std::move(given)) {}
 
     void serve() {
@@ -62,26 +67,37 @@ struct InstanceRouter::Private {
     }
     void receive(Line line) {
         if (!line.trusted()) return;
-        bool running = false;
+        // With a window for each opening, only files of the same opening may join, and for these the window counts as starting.
+        bool starting = false, onlyTogether = false;
         {
             const std::lock_guard lock(mutex);
-            running = bool(arrived);
+            onlyTogether = newWindow && (!arrived || together());
+            starting = !arrived || onlyTogether;
         }
         const QDeadlineTimer until(options.messageMs);
-        if (!line.write(QByteArray(1, running ? kRunning : kStarting), until)) return;
-        const QByteArray size = line.read(sizeof(quint32), until);
+        if (!line.write(QByteArray(1, starting ? kStarting : kRunning), until)) return;
+        const QByteArray size = line.read(sizeof(quint32), until, &stopping);
         if (size.isEmpty()) return;
         const auto bytes = qFromLittleEndian<quint32>(size.constData());
         if (bytes == 0 || bytes > quint32(kMostBytes)) return;
-        const auto paths = pathsIn(line.read(qsizetype(bytes), until));
+        const auto paths = pathsIn(line.read(qsizetype(bytes), until, &stopping));
         if (!paths) return;
         std::function<void()> tell;
         {
-            const std::lock_guard lock(mutex);
+            std::unique_lock lock(mutex);
+            const bool joins = together();
+            if (onlyTogether && !joins) return; // the sender opens a window of its own
             if (waiting.size() >= std::size_t(kMostWaiting)) return;
-            if (!last.isValid() || last.hasExpired(options.togetherMs) || since.hasExpired(options.mostTogetherMs)) { ++opening; since.start(); }
+            // The interface has taken this opening and may be busy with its first photo. The others don't wait for that.
+            const bool settled = joins && arrived && opened == opening;
+            if (settled) {
+                lock.unlock();
+                if (!line.write(QByteArray(1, kTaken), QDeadlineTimer(kByteMs))) return;
+                lock.lock();
+            }
+            if (!joins) { ++opening; since.start(); }
             last.start();
-            waiting.push_back({std::move(line), *paths, opening});
+            waiting.push_back({std::move(line), *paths, opening, settled});
             tell = arrived;
         }
         if (tell) tell();
@@ -116,7 +132,8 @@ InstanceRouter::InstanceRouter(Options options) : d(std::make_unique<Private>(st
 InstanceRouter::~InstanceRouter() { stop(); }
 
 bool InstanceRouter::handOver(const QStringList& paths, bool newWindow) {
-    if (d->folder.isEmpty() || paths.isEmpty()) { listen(true); return false; }
+    // All of them as they are, or none: not with a name that changes on the way, nor with more than one message holds.
+    if (d->folder.isEmpty() || paths.isEmpty() || pathsIn(messageFor(paths)) != paths) { listen(true, newWindow); return false; }
     // Twice at most. The second time only windows count that have come since: of several files that are opened while the last window
     // hangs, the first gets a new one, and the others follow it there.
     QStringList asked;
@@ -127,7 +144,7 @@ bool InstanceRouter::handOver(const QStringList& paths, bool newWindow) {
             // Whether there is a window is asked and answered under the lock, so that of two first starts only one finds none. No wait
             // for an answer happens in here.
             FileLock lock(d->folder + "/lock");
-            if (!lock.acquire(d->options.answerMs)) break;
+            if (!lock.acquire(kLockMs)) break;
             for (const Entry& entry : entries(d->folder)) {
                 if (asked.contains(entry.name)) continue;
                 bool dead = false;
@@ -135,7 +152,7 @@ bool InstanceRouter::handOver(const QStringList& paths, bool newWindow) {
                 if (dead) forget(d->folder, entry.name);
                 else there.append(entry.name);
             }
-            if (there.isEmpty()) { listen(true); return false; }
+            if (there.isEmpty()) { listen(true, newWindow); return false; }
         }
         // Only the one that was used last; but with `newWindow` the one that is starting can stand behind others.
         const QDeadlineTimer until(d->options.answerMs);
@@ -146,12 +163,13 @@ bool InstanceRouter::handOver(const QStringList& paths, bool newWindow) {
         }
         asked += there;
     }
-    listen(true);
+    listen(true, newWindow);
     return false;
 }
 
-void InstanceRouter::listen(bool ownFiles) {
+void InstanceRouter::listen(bool ownFiles, bool newWindow) {
     if (d->thread.joinable() || d->stopping || !d->listener.open(d->folder)) return;
+    d->newWindow = newWindow;
     if (ownFiles) {
         const std::lock_guard lock(d->mutex);
         d->opening = d->opened = 1;
@@ -172,7 +190,7 @@ void InstanceRouter::started(std::function<void()> arrived) {
     if (something && arrived) arrived();
 }
 
-QStringList InstanceRouter::take(bool accept) {
+InstanceRouter::Arrivals InstanceRouter::take(bool accept) {
     std::vector<Private::Waiting> waiting;
     quint64 opened = 0;
     {
@@ -180,17 +198,17 @@ QStringList InstanceRouter::take(bool accept) {
         waiting.swap(d->waiting);
         opened = d->opened;
     }
-    QStringList open;
+    Arrivals found;
     for (auto& one : waiting) {
-        // A sender that has left has opened its files itself.
-        if (one.line.gone() || !one.line.write(QByteArray(1, accept ? kTaken : kDeclined), QDeadlineTimer(kByteMs)) || !accept) continue;
-        if (one.opening == opened) continue;
+        // A sender that has left without an answer has opened its files itself.
+        if (!one.answered && (one.line.gone() || !one.line.write(QByteArray(1, accept ? kTaken : kDeclined), QDeadlineTimer(kByteMs)) || !accept)) continue;
+        if (one.opening == opened) { found.more += one.paths; continue; }
         opened = one.opening;
-        open = one.paths;
+        found.more += std::exchange(found.open, one.paths); // two openings while the interface was busy: the later one is shown
     }
     const std::lock_guard lock(d->mutex);
     d->opened = opened;
-    return open;
+    return found;
 }
 
 void InstanceRouter::used() {

@@ -47,6 +47,13 @@ bool isName(const QString& name) {
 int milliseconds(const QDeadlineTimer& until) { // for the system's waits
     return until.isForever() ? -1 : int(std::min<qint64>(until.remainingTime(), std::numeric_limits<int>::max()));
 }
+constexpr int kLookMs = 50; // how often a wait looks at `stop`
+// One part of a wait, and whether there is another one after it.
+int part(const QDeadlineTimer& until, const std::atomic_bool* stop) {
+    const int whole = milliseconds(until);
+    return stop && (whole < 0 || whole > kLookMs) ? kLookMs : whole;
+}
+bool goesOn(const QDeadlineTimer& until, const std::atomic_bool* stop) { return stop && !*stop && !until.hasExpired(); }
 }
 
 QList<Entry> entries(const QString& folder) {
@@ -110,7 +117,7 @@ std::wstring pipeName(const QString& folder, const QString& name) {
 }
 std::wstring native(const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); }
 // One read or write on an overlapped handle. What has begun is over when this returns, so its buffer may go.
-DWORD transfer(HANDLE pipe, char* to, const char* from, DWORD size, const QDeadlineTimer& until) {
+DWORD transfer(HANDLE pipe, char* to, const char* from, DWORD size, const QDeadlineTimer& until, const std::atomic_bool* stop = nullptr) {
     const Owned done(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!done) return 0;
     OVERLAPPED state{};
@@ -119,16 +126,19 @@ DWORD transfer(HANDLE pipe, char* to, const char* from, DWORD size, const QDeadl
     const BOOL now = to ? ReadFile(pipe, to, size, nullptr, &state) : WriteFile(pipe, from, size, nullptr, &state);
     if (!now) {
         if (GetLastError() != ERROR_IO_PENDING) return 0;
-        if (WaitForSingleObject(done.get(), DWORD(milliseconds(until))) != WAIT_OBJECT_0) CancelIoEx(pipe, &state);
+        DWORD result = WAIT_TIMEOUT;
+        do result = WaitForSingleObject(done.get(), DWORD(part(until, stop)));
+        while (result == WAIT_TIMEOUT && goesOn(until, stop));
+        if (result != WAIT_OBJECT_0) CancelIoEx(pipe, &state);
     }
     return GetOverlappedResult(pipe, &state, &count, TRUE) ? count : 0;
 }
 }
 
-QByteArray Line::read(qsizetype size, QDeadlineTimer until) {
+QByteArray Line::read(qsizetype size, QDeadlineTimer until, const std::atomic_bool* stop) {
     QByteArray bytes(size, Qt::Uninitialized);
     for (qsizetype at = 0; at < size;) {
-        const DWORD count = *this ? transfer(HANDLE(m_handle), bytes.data() + at, nullptr, DWORD(size - at), until) : 0;
+        const DWORD count = *this ? transfer(HANDLE(m_handle), bytes.data() + at, nullptr, DWORD(size - at), until, stop) : 0;
         if (!count) return {};
         at += count;
     }
@@ -276,12 +286,12 @@ bool address(const QString& path, sockaddr_un& to) {
     std::copy(bytes.begin(), bytes.end(), to.sun_path);
     return true;
 }
-bool ready(int fd, short what, const QDeadlineTimer& until) {
+bool ready(int fd, short what, const QDeadlineTimer& until, const std::atomic_bool* stop = nullptr) {
     for (;;) {
         pollfd one{fd, what, 0};
-        const int count = ::poll(&one, 1, milliseconds(until));
+        const int count = ::poll(&one, 1, part(until, stop));
         if (count > 0) return true; // also when it has failed: the next call says so
-        if (count == 0 || errno != EINTR) return false;
+        if (count == 0 ? !goesOn(until, stop) : errno != EINTR) return false;
     }
 }
 // A folder that only this user can enter, and that nobody else made.
@@ -291,12 +301,12 @@ bool isPrivate(const QByteArray& folder, mode_t others) {
 }
 }
 
-QByteArray Line::read(qsizetype size, QDeadlineTimer until) {
+QByteArray Line::read(qsizetype size, QDeadlineTimer until, const std::atomic_bool* stop) {
     QByteArray bytes(size, Qt::Uninitialized);
     for (qsizetype at = 0; at < size;) {
         const ssize_t count = *this ? ::recv(int(m_handle), bytes.data() + at, size_t(size - at), 0) : 0;
         if (count > 0) { at += count; continue; }
-        if (count == 0 || (errno != EAGAIN && errno != EINTR) || !ready(int(m_handle), POLLIN, until)) return {};
+        if (count == 0 || (errno != EAGAIN && errno != EINTR) || !ready(int(m_handle), POLLIN, until, stop)) return {};
     }
     return bytes;
 }

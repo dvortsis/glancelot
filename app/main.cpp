@@ -199,8 +199,9 @@ int main(int argc,char** argv) {
     // B8A: files from the file manager go to the window that was used last. Before everything that takes time or leaves a trace.
     const QString configDirectory=glancelot::startup::resolveOriginalConfig(originalConfig);
     glancelot::InstanceRouter router(glancelot::InstanceRouter::Options{.settingsDirectory=intent.safeMode||intent.noResume?QString():configDirectory});
-    if(!intent.onlyFiles)router.listen(!intent.files.isEmpty());
-    else if(router.handOver(intent.files,glancelot::FileOpening::newWindowWanted()))return 0;
+    const bool newWindow=!intent.safeMode&&glancelot::FileOpening::newWindowWanted();
+    if(!intent.onlyFiles)router.listen(!intent.files.isEmpty(),newWindow);
+    else if(router.handOver(intent.files,newWindow))return 0;
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
     QGuiApplication app(argc,argv);
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
@@ -399,10 +400,7 @@ int main(int argc,char** argv) {
     const auto beginViewing=[&]() -> int {
         startupPlacement=recoverStartupPlacement(window);
         // An explicit file wins over resume and is remembered only once it decodes successfully.
-        QTimer::singleShot(0,&viewer,[&]{
-            const QStringList handed=openRequests.follow(router,window),files=handed.isEmpty()?intent.files:handed;
-            if(files.isEmpty())viewer.restoreWindow();else openRequests.open(files);
-        });
+        QTimer::singleShot(0,&viewer,[&]{if(!openRequests.follow(router,window,intent.files))viewer.restoreWindow();});
         if(parser.isSet("quit-after")) {
             bool valid=false;const int duration=parser.value("quit-after").toInt(&valid);
             if(!valid || duration<100 || duration>3600000)return 2;

@@ -9,6 +9,7 @@
 #include "instance_router.hpp"
 #include "open_requests.hpp"
 #include <QBuffer>
+#include <QSemaphore>
 #include <atomic>
 #include <cstdio>
 #include <thread>
@@ -20,6 +21,8 @@ using glancelot::OpenRequests;
 
 namespace {
 constexpr int kWait = 20000;
+QSemaphore drive; // gives the answers of a drive one by one, while `driveHolds`
+std::atomic_bool driveHolds{false};
 
 QQuickItem* item(Harness& h, const QString& name) { return named(h.window, name); }
 bool shown(Harness& h, const QString& name) { auto* found = item(h, name); return found && found->isVisible(); }
@@ -89,6 +92,7 @@ class FileOpeningUiTests final : public QObject {
 private slots:
     void initTestCase() {
         QQuickStyle::setStyle("Basic");
+        OpenRequests::testBeforeAnswer = [] { if (driveHolds) drive.acquire(); };
         for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
             QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
@@ -112,7 +116,7 @@ private slots:
         InstanceRouter router(options());
         router.listen(false);
         OpenRequests requests(h.viewer);
-        QCOMPARE(requests.follow(router, h.window), QStringList());
+        QVERIFY(!requests.follow(router, h.window)); // nothing to open yet
         h.window->showMinimized();
         QVERIFY(h.window->windowStates() & Qt::WindowMinimized);
         Sender sender(options(), {there.path(1), there.path(2)});
@@ -124,7 +128,7 @@ private slots:
         QCOMPARE(h.viewer.tabs().size(), tabs); // in the current tab
     }
     void whatCameDuringTheStartOpens() {
-        Harness h; QVERIFY(h.window);
+        Harness h; QVERIFY(h.window); QVERIFY(activate(h));
         const Media there(2);
         InstanceRouter router(options());
         router.listen(false);
@@ -135,10 +139,58 @@ private slots:
         Sender sender(sending, {there.path(1)});
         QTRY_VERIFY_WITH_TIMEOUT(sent, kWait);
         OpenRequests requests(h.viewer);
-        const QStringList files = requests.follow(router, h.window); // as in app/main.cpp
-        if (!files.isEmpty()) requests.open(files);
+        requests.follow(router, h.window); // as in app/main.cpp
         QVERIFY(sender.answered(1));
         QVERIFY(showing(h, there.path(1)));
+    }
+    // The lead's decision: one of them is shown, and what the arrow keys don't reach is counted. Never twenty windows.
+    void filesFromOtherFoldersAreCounted() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        const Media one(2), two(2), three(1);
+        auto together = options();
+        together.togetherMs = together.mostTogetherMs = -1; // whatever comes here is one selection
+        InstanceRouter router(together);
+        router.listen(false);
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        const auto says = [&](const QString& text) { return QTest::qWaitFor([&] { return h.object("deleteFlow")->property("noticeText").toString() == text; }, kWait); };
+        { Sender sender(options(), {one.path(0)}); QVERIFY(sender.answered(1)); }
+        QVERIFY(showing(h, one.path(0)));
+        { Sender sender(options(), {two.path(0)}); QVERIFY(sender.answered(1)); }
+        QVERIFY2(says("1 photo from another folder wasn't opened."), qPrintable(h.object("deleteFlow")->property("noticeText").toString()));
+        { Sender sender(options(), {one.path(1), two.path(0), two.path(1), three.path(0)}); QVERIFY(sender.answered(1)); } // the first one is a neighbour
+        QVERIFY2(says("3 photos from other folders weren't opened."), qPrintable(h.object("deleteFlow")->property("noticeText").toString()));
+        shot(h, "other-folders");
+        { Sender sender(options(), {three.dir.path(), two.path(0)}); QVERIFY(sender.answered(1)); }
+        QVERIFY2(says("2 more items weren't opened."), qPrintable(h.object("deleteFlow")->property("noticeText").toString()));
+        QCOMPARE(h.viewer.filePath(), one.path(0));
+    }
+    // An answer of the drive that comes after the person has gone on, and the end of the wait for it.
+    void aLateAnswerUndoesNothing_data() {
+        QTest::addColumn<bool>("answers");
+        QTest::newRow("the answer") << true;
+        QTest::newRow("the end of the wait") << false;
+    }
+    void aLateAnswerUndoesNothing() {
+        QFETCH(bool, answers);
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        const Media here(3), there(2);
+        QVERIFY(openFolder(h, here));
+        QVERIFY(showing(h, here.path(0)));
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
+        InstanceRouter router(options());
+        driveHolds = true;
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        requests.open({there.dir.path()});
+        h.viewer.open(here.path(1)); // the person goes on
+        if (answers) drive.release();
+        const QString name = QFileInfo(there.dir.path()).fileName();
+        const bool told = QTest::qWaitFor([&] { return h.object("deleteFlow")->property("noticeText").toString().contains(name); }, kWait);
+        driveHolds = false;
+        if (!answers) drive.release();
+        QVERIFY(told);
+        QCOMPARE(h.viewer.filePath(), here.path(1));
     }
     void aFolderOpensAsAFolder() {
         Harness h; QVERIFY(h.window);

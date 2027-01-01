@@ -19,7 +19,7 @@ public:
     Line& operator=(Line&& other) noexcept { if (this != &other) { close(); m_handle = std::exchange(other.m_handle, kNone); } return *this; }
     ~Line() { close(); }
     explicit operator bool() const { return m_handle != kNone; }
-    QByteArray read(qsizetype size, QDeadlineTimer until); // exactly `size` bytes, or nothing
+    QByteArray read(qsizetype size, QDeadlineTimer until, const std::atomic_bool* stop = nullptr); // exactly `size` bytes, or nothing; ends soon after `stop`
     bool write(const QByteArray& bytes, QDeadlineTimer until);
     bool gone() const;    // the other end has closed it
     bool trusted() const; // the other end is a process of this user, in this session, with the same rights

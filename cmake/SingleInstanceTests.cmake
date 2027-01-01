@@ -20,7 +20,8 @@ if(BUILD_TESTING)
   target_compile_definitions(single_instance_tests PRIVATE GLANCELOT_INSTANCE_TESTING GLANCELOT_APP_PATH="$<TARGET_FILE:glancelot>")
   add_dependencies(single_instance_tests glancelot glancelot-decoder)
   add_test(NAME single_instance COMMAND single_instance_tests -o "${CMAKE_CURRENT_BINARY_DIR}/single_instance-results.txt,txt" -o -,txt)
-  set_tests_properties(single_instance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
+  set_tests_properties(single_instance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 600
+    RUN_SERIAL TRUE) # the real app's own short waits (300 ms) are in it; ALONE says the same once the tests run side by side
   glancelot_test_labels(single_instance LABELS process)
 
   # The entry in the file manager, in a place of the test's own: a key that it makes and removes on Windows, a temporary folder elsewhere.
