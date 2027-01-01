@@ -2,11 +2,28 @@
 
 - **Branch:** `claude/cloud-files`, PR [dvortsis/glancelot#166](https://github.com/dvortsis/glancelot/pull/166) (draft), against `claude/file-safety-02`
 - **Exact base:** `7bf51f3e1c87f1949477334fb7d0fccbc740f58a`, the tip of PR 155, which is based on `lead/integrate-19`. **PR 155 lands first**
-- **Code tip:** `542f0450ce116ad2ec83e85b644ad8fc91625156`. Later commits change only documents unless they say otherwise. The queued runs have this commit
+- **Code tip:** `ede359bf54c975b96c02bee36289f384e427c351`. Later commits change only documents unless they say otherwise. The queued runs have this commit
 - **State:** nothing has been compiled or tested yet. Two Linux runs are queued, and the Windows runs are planned. See "Tests"
-- **Review:** `docs/verification/CLOUD-FILES-REVIEW.md` on `claude/review-cloud-r1` read `335a3837` and asked for changes. "Since the review" says what has changed
+- **Review:** `docs/verification/CLOUD-FILES-REVIEW.md` on `claude/review-cloud-r1` read `335a3837`, and `CLOUD-FILES-REVIEW-R2.md` on `claude/review-cloud-r2` read `aa72d91c`. Both asked for changes. The next two sections say what has changed
 
-## Since the review
+## Since the second review
+
+The range is `aa72d91c..ede359bf`.
+
+| Point | Now | Small? |
+|---|---|---|
+| `whatWasOpenedCountsAsHere` couldn't pass | The test hook `contentHookForTesting` says what `contentOf()` answers, on both systems | yes |
+| The status lay over the download's box and its button | The status is hidden while the box shows the download in that window. The box moves above the progress of a copy, and notices move above the box. Its sentence wraps, and the button goes below it where there is little room | **no**, new geometry in `Main.qml` and `DeleteFlow.qml` |
+| Also hidden during a download, which nobody asked for | The animation's controls and the zoom navigator. They belong to the photo before it and would lie over the box | **no**, a choice of mine |
+| Stop with the preview in a window of its own beside the grid | The button and Esc work there too | yes |
+| An opened file that is freed up later | `contentVersion()` also has the room that the file takes on the drive, on Windows | **no**, and open until the numbers are in, see "Tests" |
+| `--clean` and links | Asks for the link bit of the tag at the sync folder, its subfolder and each entry, and leaves a run with a link in its folders alone. An empty folder `run-...` goes | **no**, new logic in the test's sync program |
+| Margins right to left | The wide margin is where the sentence begins | yes |
+| `META-ROLES.md` point 7, runbook | One line; the new step 4, with steps 2 and 3 joined | yes |
+
+New tests: `nothingLiesOverTheDownload` (16 cases in one window: both views; a copy, a notice, both; right to left; narrow; 200 percent), a third row of `aButtonStopsTheDownload`, and on Windows `aFreedFileIsAnotherVersion` and `clearingFollowsNoLink`. `coverOf()` looks at what is drawn over the four corners of the button.
+
+## Since the first review
 
 | Point | Now | Small? |
 |---|---|---|
@@ -38,7 +55,7 @@
 
 - **One rule.** `tagLeadsElsewhere()` in `src/core/link_policy.hpp` is PR 155's, unchanged. Lists, steps, the tree, copy, delete, the journal and the file identity use it.
 - **One refusal.** The worker answers "only online" for such a file before it opens it, unless the request names the version of the file that a person has opened (`--opened`, or `opened` for a thumbnail) and the file still is that version.
-- **Opened files that keep their mark** are in `src/app/opened_online.hpp`, by path, size and time. After a download the worker says whether the mark is still there; only then is the file remembered. When the viewer reads the details and the mark has gone, it forgets the file. The look-ahead, the details, tiles, comparison and the other pictures of an animation or a document all ask there.
+- **Opened files that keep their mark** are in `src/app/opened_online.hpp`, by path, size and time, and on Windows also by the room that the file takes on the drive. After a download the worker says whether the mark is still there; only then is the file remembered. A file that is freed up again takes no room, so it is another version. When the viewer reads the details and the mark has gone, it forgets the file. The look-ahead, the details, tiles, comparison and the other pictures of an animation or a document all ask there.
 - **The download** is a worker of its own (`--fetch`, `src/app/online_fetch.hpp`) that reads the file from start to end. Ending that process is how it is cancelled. It holds no memory lease and has no time limit of ours.
 - **A folder before it is moved to the Recycle Bin** is looked through by `lookAgain()` in `src/core/file_operations.cpp`, on the worker thread and right before the shell gets it. That look existed already, for long paths. It now also ends at the first file whose content is only online. It reads names and marks only, opens no file, enters no link and hears Stop. The confirmation doesn't say it beforehand, because the look runs as late as possible.
 - Both programs tell Windows at their start that they want to see these marks (`showOnlineOnlyFiles()`). Windows can hide them otherwise.
@@ -64,13 +81,14 @@ Who reads what, and where it is refused:
 | PR | Conflicts | What to do |
 |---|---|---|
 | 155 | is the base | Lands first |
+| all with a message at the bottom | | **While `app.downloadRect` isn't null, whatever has its place at the bottom of the preview is above it or hidden** |
 | 162 | `CMakeLists.txt`, `file_operations.cpp`, `read_target.hpp`, `decode_protocol.hpp`, `PhotoGrid.qml`, translations | In `PhotoGrid.qml`, at the tile's `onStatusChanged`, both parts are needed: `previewFailed` with `!online`, and `pictureShown`. In `read_target.hpp`, keep both additions. It changes other lines of `DeleteFlow.qml`, without a conflict. Both set protocol 4. **Whoever lands later takes the next free number**, also against 158. It is in one place, `kDecodeProtocolVersion`; the tests read it from there |
 | 159 (E4) | `viewer_controller.cpp`, `Main.qml`, translations | See below |
 | 153 | none | |
 | 156, 157 (C3) | `CMakeLists.txt`, not caused by this packet; 157 also `Main.qml` and translations | `Main.qml`, in `escapeContent()`: both lines stay, `stopDownload()` first. The new `viewer.open(row.path)` in `CompareFlow.qml` is right as it is. A pane gets the worker's `kOnlineOnly` and would show its general message. **Rule for the join (lead, January 1, 2027):** a pane downloads the photo that the person put into it. A pane that follows by itself doesn't; it says "Online only" and offers the download |
-| 134 (C2A) | `CMakeLists.txt`, `worker/main.cpp`, `PhotoGrid.qml`, translations | "Next unreviewed" calls `viewer.open()`, which counts as opening by hand. It becomes `preview(path, true)`, with the rest time of a step. Its `isRemote()`, which it asks about the sidecar, becomes `isOnlineOnly()`. An online-only sidecar still counts as one that can't be read now |
+| 134 (C2A) | `CMakeLists.txt`, `worker/main.cpp`, `Main.qml`, `DeleteFlow.qml`, `PhotoGrid.qml`, translations | "Next unreviewed" calls `viewer.open()`, which counts as opening by hand. It becomes `preview(path, true)`, with the rest time of a step. Its `isRemote()`, which it asks about the sidecar, becomes `isOnlineOnly()`. An online-only sidecar still counts as one that can't be read now. **New in this round:** also `Main.qml` and `DeleteFlow.qml`, because its culling bar has a place at the bottom as well. The order from below is: bar, progress of a copy, download, notice or status. So `lowest` of `progressBox` also gets the bar's upper edge as a limit, `lowest` of the notice is 134's and the rest of it this packet's, and the status is hidden for either reason |
 | 144 | `navigation.cpp` | `link()` keeps 144's third argument (`hidden`) and this packet's comment. `isLink()` joins without a conflict and then has both parts |
-| 158 | translations | The protocol number too |
+| 158 | `Main.qml`, translations | In the status, both conditions are needed: `downloadRect` and `rawPreviewShown`. The protocol number too |
 
 **E4 and `preview()`.** In PR 159 an opened photo is a move of the kind `Photo`. `wanted` belongs to that move:
 
@@ -95,7 +113,7 @@ Who reads what, and where it is refused:
 - **Steps of the slideshow** count as steps, so it downloads what it shows (agreed by the lead). It fetches nothing ahead. A photo that it leaves counts as one that couldn't be opened: after five in a row the slideshow ends with the usual notice.
 - **A photo that changed on disk** and whose new version is only online keeps its old picture, with the usual message.
 
-Known limits: the filmstrip shows such a photo by its name, as for a failed preview. In the grid's details mode only the tooltip and the screen reader text say "online only". A symbolic link to an online-only file isn't recognised as one. Cancelling a copy is noticed only between two reads; closing the app waits at most five seconds for it. The tile of an opened file that keeps its mark goes on saying "Online only". If a sync program takes the mark away and frees the file up again before its details were read, that file is read like one that is here until the app ends. The tags of DFS and NFS go to the follow-up of PR 155.
+Known limits: the filmstrip shows such a photo by its name, as for a failed preview. In the grid's details mode only the tooltip and the screen reader text say "online only". A symbolic link to an online-only file isn't recognised as one. Cancelling a copy is noticed only between two reads; closing the app waits at most five seconds for it. The tile of an opened file that keeps its mark goes on saying "Online only". Whether an opened file that is freed up again is noticed depends on the numbers named under "Tests". The tags of DFS and NFS go to the follow-up of PR 155.
 
 ## Files outside the grant
 
@@ -107,15 +125,16 @@ All granted by the lead on January 1, 2027, with the lines needed now. `read_tar
 | `src/app/online_fetch.hpp` (new) | The download |
 | `src/app/opened_online.hpp` (new) | Files that a person has opened and that keep their mark (after the review) |
 | `src/app/decode_client.cpp`, `animation_stream.hpp`, `thumbnail_service.cpp` | The opened version goes with the request; two or three lines each |
-| `src/app/fs_revision.hpp` | `contentVersion()`, the size and time of a file as text |
+| `src/app/fs_revision.hpp` | `contentVersion()`: the size and time of a file as text, and on Windows its room on the drive |
 | `src/app/viewer_controller.cpp` | Who wished for what; rest, download, stop, messages; look-ahead |
 | `src/app/directory_entry_model.cpp` | The role for the tile |
 | `src/app/metadata_parser.cpp`, `app/main.cpp` | A few lines, and one |
 | `tests/meta_roles_tests.cpp` | Two lines: "recall on open" no longer means online |
 | `src/app/file_operation_service.cpp` | The messages for delete |
 | `src/core/file_operations.cpp`, `read_target.hpp` | The look through a folder, and a hook for its tests |
-| `ui/DeleteFlow.qml` | The dialog says that a folder is being checked |
-| `ui/Main.qml` | Esc, the panel in the preview, the Stop button, who moved the cursor, the slideshow's wait |
+| `ui/DeleteFlow.qml` | The dialog says that a folder is being checked. The notice stays above the download |
+| `ui/Main.qml` | Esc, the panel in the preview, the Stop button, who moved the cursor, the slideshow's wait. During a download the status, the Both view's notice, the animation's controls and the zoom navigator make room |
+| `docs/contracts/META-ROLES.md` | One line: which marks count |
 | `docs/runbooks/README.md` | One row |
 
 ## Tests
@@ -126,23 +145,25 @@ Nothing has run yet, so there is no `ctest` output:
 
 | Run | What | Log |
 |---|---|---|
-| Linux, main | 40 test programs, now also `animation` | `cloud-542f0450.log`, queued |
-| Linux, faults | 22 faults that must fail, 2 controls that must pass | `cloud-542f0450-faults.log`, queued |
+| Linux, main | 40 test programs, now also `animation` | `cloud-ede359bf.log`, queued |
+| Linux, faults | 29 faults that must fail, 2 controls that must pass | `cloud-ede359bf-faults.log`, queued |
 | Windows, main | The same and `long_paths_ui` | planned, in the lead's `win-cloud` folder |
-| Windows, faults | 42 faults, 2 controls | planned, same folder |
+| Windows, faults | 52 faults, 2 controls | planned, same folder |
 
-Earlier runs of `e9617eb5` and `543ab4ab` were taken out of the queue before they started.
+Earlier runs of `e9617eb5`, `543ab4ab` and `542f0450` were taken out of the queue before they started.
+
+**Does the room on the drive tell a freed file?** `aFreedFileIsAnotherVersion` writes a line `ALLOCATED ...` with the size, time and room of one file while it is online, downloaded and freed up. If the numbers for "downloaded" and "freed up" are the same, the test fails. Then the lead's rule is to take the room out of `contentVersion()` again and to name the case as a limit. A SKIP that says "couldn't free the file" means that it is undecided.
 
 **The shell's own answer** is a line `SHELL-ONLINE-ONLY: ...` for a file and one for a folder that holds such a file. It decides nothing. The test needs `GLANCELOT_TRASH_SMOKE=1`, like the other tests with the real Recycle Bin. In the Windows faults run, `cf_control_core` sets it, so the lines are in `cf-control-core.txt`; the hosted Windows job sets it too. The shell may put two small generated items into the Recycle Bin of that machine.
 
 **Fail-before evidence** comes from the faults run. Each fault takes one part of the packet away (`CF_FAULT`), in one build. A red fault counts only when its log shows that the intended check failed. A wrong name, a crash or a timeout is red too. No fault covers the tile's second request for a preview when the content has come (`askAgain`): the folder watcher asks again as well, so the test passes without it.
 
-**What the Windows test machine can show.** Not known until the run. `cloud_files_provider` registers a folder of the test's own with `CfRegisterSyncRoot` and makes placeholders in it. If Windows refuses that, eight tests are skipped with the error code, and the program still passes. **Look for SKIP lines in the results.** In that case the files with the `OFFLINE` mark remain. 
+**What the Windows test machine can show.** Not known until the run. `cloud_files_provider` registers a folder of the test's own with `CfRegisterSyncRoot` and makes placeholders in it. If Windows refuses that, nine tests are skipped with the error code, and the program still passes. **Look for SKIP lines in the results.** In that case the files with the `OFFLINE` mark remain. 
 
 **The sync folder of the tests** is `glancelot-cloud-files-test` in the user's local application data. It can't be in the folder for temporary files, because each run of `ctest_report.py` has a new one. It is the one place outside a `QTemporaryDir` that the tests write to, and it has a marker file of its own.
 
 - Each run has its own folder in it, with a file that stays open while the run goes on. The provider unregisters the sync root when its input ends, also when the test dies.
-- If the provider itself was broken off, the next run clears the folder. It unregisters only a root that carries the test's own identity, and it leaves alone a run that goes on, a root with another identity and a folder of which Windows doesn't say whose it is. `aBrokenOffRunIsClearedByTheNext` covers this.
+- If the provider itself was broken off, the next run clears the folder. It unregisters only a root that carries the test's own identity, and it leaves alone a run that goes on, a root with another identity, a folder of which Windows doesn't say whose it is, and a run with a link in its folders. An empty folder `run-...` goes, and any other folder stays. `aBrokenOffRunIsClearedByTheNext` and `clearingFollowsNoLink` cover this.
 - By hand: `cloud_files_provider --clean <that folder>`.
 
 **What it can't show:** the real OneDrive. That is `docs/runbooks/ONEDRIVE.md`, ten steps for the user.
@@ -152,6 +173,7 @@ Failure and cancellation cases covered: each reason of a failed download, and a 
 ## Unverified
 
 - Everything until the runs are in.
+- Whether Windows still changes the room of a file shortly after a download, for a file that keeps its mark. Then the photo that was just downloaded would be offered once more. The worker closes the file before it notes the room. No test has such a file with a real download: files with the `OFFLINE` mark aren't downloaded, and files in the test's sync folder lose their mark.
 - Known only from memory: how Microsoft's `symlink_status` treats these tags (the code doesn't rely on it for them); what unregistering does to the placeholders; that ending the worker cancels the request (`aSyncedDownloadCanBeStopped` asks); the 4 KB steps in which a provider hands data over.
 - Microsoft's documentation contradicts itself on whether Windows shows a program these marks by default. So both programs ask for them.
 - Right after a download, Windows may change the file's change time while it is decoded. The decode then says "changed while decoding", and the watcher opens the photo again.
