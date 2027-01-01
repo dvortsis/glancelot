@@ -26,7 +26,7 @@
 using namespace glancelot::recovery;
 
 namespace {
-constexpr int kWait = 20000; // for a save: with slow writes several of them, one after another
+constexpr int kWait = 30000; // for a save: with slow writes up to nine of them, one after another
 #ifdef Q_OS_WIN
 const QString root = "C:/generated";
 #else

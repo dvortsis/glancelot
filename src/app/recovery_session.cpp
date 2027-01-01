@@ -93,14 +93,17 @@ void Session::run(const std::shared_ptr<State>& state) {
 #endif
     Options options;options.lockTimeoutMs=0;
     const auto retry=[&](auto operation,quint64 sequence=0) {
-        auto result=operation();
+        using Clock=std::chrono::steady_clock;
+        Clock::duration took{};
+        const auto timed=[&]{const auto from=Clock::now();auto result=operation();took=Clock::now()-from;return result;};
+        auto result=timed();
         for(int attempt=0;retryable(result.status.code);++attempt) {
             std::unique_lock lock(state->mutex);
             if(attempt>=Retries) {
                 // While the window is open, the next position makes up for this one. Nothing comes after a close, so it
                 // waits for another window's write as long as the close may take. A write that fails gets less: a full
-                // disk stays full.
-                if(!state->snapshot.closing||!state->snapshot.begun||std::chrono::steady_clock::now()+RetryPause>=state->closeBy)break;
+                // disk stays full. No attempt starts that, going by the one before, would end after the wait.
+                if(!state->snapshot.closing||!state->snapshot.begun||Clock::now()+RetryPause+took>=state->closeBy)break;
                 if(result.status.code!=Code::Busy&&attempt>=ClosingRetries)break;
             }
             if(sequence&&state->pending&&state->pending->sequence>sequence)break;
@@ -110,7 +113,7 @@ void Session::run(const std::shared_ptr<State>& state) {
                 return sequence&&state->pending&&state->pending->sequence>sequence;
             });
             if(sequence&&state->pending&&state->pending->sequence>sequence)break;
-            lock.unlock();result=operation();
+            lock.unlock();result=timed();
         }
         return result;
     };

@@ -20,7 +20,7 @@ On `main` no screen shows the "crash" yet: only tests read `priorDirty`. What a 
 - Closing waits for the last save up to ten seconds, and not longer than the save takes. The window is gone by then. The wait comes last, so stopping the decoders and the folder scans runs at the same time.
 - While it waits, the save goes on trying for as long as another window writes.
 - A position that could not be saved while the window was open is tried once more.
-- A write that fails, as on a full disk, is tried for a second instead of 0.4 s, and then closing ends.
+- A write that fails, as on a full disk, is tried for a second instead of 0.4 s, and then closing ends. No attempt starts that, going by the length of the one before, would end after the wait.
 - As before, a session is marked as ended only after its newest position is on disk. A write that hangs past the ten seconds, or a process that is killed, still reads as a crash.
 
 ## Decisions taken
@@ -30,7 +30,7 @@ On `main` no screen shows the "crash" yet: only tests read `priorDirty`. What a 
 - **Sign-out:** Windows ends a program that takes too long, normally after about five seconds. On a disk that slow the session then reads as a crash, as today.
 - **A quick restart** while the old process still saves gets the second window slot, so it doesn't show the last position. That was so before, for up to a second; on a slow disk it now lasts as long as the save.
 - **`tabs_recovery_slow` runs four functions**, about a minute, not the whole file, which takes about eight minutes that way. The whole file runs once as evidence. `GLANCELOT_TEST_WRITE_DELAY_MS=2000` does it by hand.
-- **The deadlines in `tabs_recovery_tests.cpp`** for a save are now 20 s, so they no longer depend on the disk.
+- **The deadlines in `tabs_recovery_tests.cpp`** for a save are now 30 s, so they no longer depend on the disk.
 
 ## Grant check
 
