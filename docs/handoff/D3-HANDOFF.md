@@ -4,7 +4,7 @@
 | --- | --- |
 | Branch | `claude/d3-render-reuse`, stacked on `claude/view-05-07`. Draft PR 163 |
 | Base | `d5a31a19f73f34222076fd6db85f47f957de255f`, the tip of `claude/view-05-07` (PR 141) |
-| Code | `10fcdbc77596a24b2e6a10409f7696522085078b` (the first review read `62090665`) |
+| Code | `1e47c3ccc98943311ffb2e113e0c5cc3cf1f9749` (the first review read `62090665`) |
 | Status | In review. The first review asked for changes ([D3-REVIEW.md](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r1/docs/verification/D3-REVIEW.md)); they are in. **Nothing has been compiled or tested yet:** the Linux runs are in the line, the Windows plan is ready |
 
 - Stepping through photos reuses what is on the graphics card.
@@ -99,7 +99,7 @@ The losses in real windows are only announced: the card goes on. So the tests do
 
 **Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 31 faults back, one at a time, in 37 runs that must fail. Among them are the base's own pipeline behaviour, both findings of the review (tries that start again with each new device, no new window for the reference) and a new decode after a loss. A control run of the same build must pass. No run has confirmed this yet.
 
-Results: to come, from the Linux runs `d3-10fcdbc7` and `d3-10fcdbc7-faults`. They draw with a software renderer.
+Results: to come, from the Linux runs `d3-1e47c3cc` and `d3-1e47c3cc-faults`. They draw with a software renderer.
 
 ## Only a real graphics card can show
 
