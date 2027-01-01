@@ -2,13 +2,27 @@
 
 **The code is complete, but the present code has not been compiled or run anywhere yet.** The last commit that ran is `7f5e1d6a`, on Linux. Since then came tests, `main`, and the fixes for the second review. Queued on Linux, all three not started:
 
-1. The full list at `1e192da3`.
-2. The deliberate faults at `1e192da3`: 127 rows, each of which must fail.
-3. The tests of photos and thumbnails from `c49ab8a4` on the code before these fixes, `9eb4c86a`, where those for the shared memory and for large thumbnails must fail.
+1. The full list at `82d0c35e`.
+2. The deliberate faults at `82d0c35e`: 139 rows, each of which must fail.
+3. The tests of photos and thumbnails from `82d0c35e` on the code before the second review, `9eb4c86a`, where those for the shared memory and for large thumbnails must fail.
 
-Commits after `1e192da3` change documents only. After that come the third review, of `git diff 9eb4c86a..HEAD`, and Windows, where nothing has been compiled yet ("What Windows has to show").
+Commits after `82d0c35e` change documents only. The third review approved `bf57a400` by reading. The next one covers only `git diff bf57a400..HEAD`, the changes below. Then comes Windows, where nothing has been compiled yet ("What Windows has to show").
 
-**The fixes for the second review:**
+**Changes since `bf57a400`:**
+
+| Point | Change | Test |
+| --- | --- | --- |
+| A photo over 240 MiB was refused while a small job ran | `bookedBytes` is `min(bytes + held, limit - 16 MiB)`, or `bytes + held` if the limit is 16 MiB or less. Every refused photo waits up to 5 seconds now, so `besideSmallJobs` is gone | `theLargestPhotoOpensBesideAThumbnail` (was `theLargestPhotoWaitsForAThumbnail`), `theLargestPhotoLeavesRoomForSmallJobs`, and the second row of `aSmallDecoderThatHangsHoldsNothingUp` |
+| F1: a large thumbnail could take the room of a photo that waits | The photo keeps a place of 0 bytes (`waitingPlace`) until its decoder has one, or until it is left | `aPhotoWaitsForALargeJob`, with the new row "another photo"; `aLargePhotoThatEndsLate`, with a process that is slow to end |
+| F2: a wake-up for full detail outlived its photo | `cancel()` disconnects `detailWake` | None fails without it: the call checks the generation itself |
+| F3: full detail of a pinned photo goes before further large thumbnails | **Left as it is**, see "Decisions taken" | |
+| T1: room for the start of a process | 6 seconds instead of 3 for the two rows that wait, and 10 instead of 5 on the slow drive | `decoderFails`, `longDocumentOnASlowDrive` |
+| Limits for thumbnails | The memory check of reading ahead comes before a large thumbnail. Without room, that one fails without a message, and it is made when it is asked for again | `largeThumbnailNeedsFreeMemory` |
+| The same, for other formats | A PNG, TIFF or WebP with more than 128 MiB of pixels (33.5 megapixels) is a large one too | `aThumbnailSaysIfTheCodecKeepsALot`, rows with 25 and 36 megapixels |
+
+`DecodeClient::memoryAllowance` moved from `decode_client.cpp` into its header, because the thumbnail service is also built without that file. Its rule is the same.
+
+**The fixes for the second review,** some of them changed again above:
 
 | Point | Fix | Test |
 | --- | --- | --- |
@@ -17,7 +31,7 @@ Commits after `1e192da3` change documents only. After that come the third review
 | L1: no memory for the viewer's own copy counted as damaged | The message about memory | `noMemoryForAPicture` |
 | L2: a jump couldn't be left | `read` asks after each `wait` whether the page is still wanted | `longDocumentOnASlowDrive` |
 | L3: a process for each visit beside a photo that can't be read ahead | The answer is remembered for the file's size and time | `aNeighbourThatCantBeReadAheadIsAskedOnce` |
-| L4: `decoderFails` waited 60 seconds for its limits | 3 seconds for the two rows that wait, through the hook. The limits in the assertions stay | `decoderFails` |
+| L4: `decoderFails` waited 60 seconds for its limits | A short limit for the two rows that wait, through the hook. The limits in the assertions stay | `decoderFails` |
 | Limits for work at the same time | Large thumbnails one at a time; a process that waits is looked at ten times a second, and there is no timer while none waits | `aThumbnailSaysIfTheCodecKeepsALot`, `largePhotosAreDecodedAlone`, `aLargePhotoGivesWay`, `waitingProcessIsLookedAt` |
 
 **The viewer process no longer reads picture files with Qt's readers.** The decoder process does, for photos, animations, pages and the facts in the information panel.
@@ -30,7 +44,7 @@ Commits after `1e192da3` change documents only. After that come the third review
 
 After that came `ad40ecf4`, which corrects three tests, and `db111871`, which takes in the two fixes of ANIMATION-STREAM for files that become shorter. Both fixes were already in the reader of the decoder process; their two tests are new here.
 
-The fixes for the first review follow: `6d3882b0` takes in the size checks of ANIMATION-STREAM (`c081427a`), `ed50b347` holds the rest, and `6d7c7429` adds test rows. `7f5e1d6a` and `058539bc` change tests only. Then `40207f60` takes in the last tests of ANIMATION-STREAM, and `9eb4c86a` takes in `main`. The fixes for the second review are `848591ca` (animations), `901ea5bb` (photos and thumbnails), `7a4fc9a2` (contract), `c49ab8a4` (tests) and `1e192da3` (the pause of a large thumbnail).
+The fixes for the first review follow: `6d3882b0` takes in the size checks of ANIMATION-STREAM (`c081427a`), `ed50b347` holds the rest, and `6d7c7429` adds test rows. `7f5e1d6a` and `058539bc` change tests only. Then `40207f60` takes in the last tests of ANIMATION-STREAM, and `9eb4c86a` takes in `main`. The fixes for the second review are `848591ca` (animations), `901ea5bb` (photos and thumbnails), `7a4fc9a2` (contract), `c49ab8a4` (tests) and `1e192da3` (the pause of a large thumbnail). The changes after the third one are `6bc74a95` (photos), `ce3fe5de` (thumbnails), `7aa0e967` (tests) and `82d0c35e` (contract).
 
 - **Branch:** `claude/d1b`
 - **PR:** [dvortsis/glancelot#130](https://github.com/dvortsis/glancelot/pull/130), draft
@@ -76,7 +90,7 @@ Nothing below can be seen on Linux.
 - **Shared memory for animations,** and that a process that is ended leaves nothing behind: `animation_stream` (`closingEndsTheProcess`, `closingDuringAHang`, `largestPictures`). Look at the time and memory of `largestPictures`, which handles 64 pictures of 256 MiB.
 - **An open animation doesn't keep its file busy:** `animation_stream`, `fileCanBeReplaced`.
 - **The time of `animation_stream`** against its limit of 240 seconds.
-- **Large thumbnails:** `thumbnails` (`largePhotosAreDecodedAlone`, `aLargePhotoGivesWay`), where a process is stopped and its share has to come back.
+- **Large thumbnails:** `thumbnails` (`largePhotosAreDecodedAlone`, `aLargePhotoGivesWay`, `aLargePhotoThatEndsLate`), where a process is stopped and its share has to come back. These use the real figures of the PC, and need about 750 MB of free memory.
 - **The stamp of a neighbour:** `decode_tier`, `aNeighbourThatCantBeReadAheadIsAskedOnce`.
 - **The memory check with the real figures of the PC.** The tests use made-up figures of 8 GB.
 
@@ -88,10 +102,10 @@ Nothing below can be seen on Linux.
 - **A photo over 256 MiB of pixels (67 megapixels) shows its scaled picture,** and the status says "Scaled preview: the photo is too large to be shown in full detail." No decoder is started for the full one. This works for JPEG, up to 268 megapixels, or 134 if the codec has to keep the whole file (progressive, for example). Other formats have no scaled decode, so their limit stays.
 - **A damaged file is reported as damaged,** by its first bytes. Only unknown content gets the list of supported formats.
 - **The memory check counts what the JPEG codec keeps of the file.** The probe says how much that is (`held`), worked out from the header. A normal JPEG keeps nothing. A progressive one keeps 3 bytes for each pixel with the usual colour sampling, and up to 8 with the rarest. A photo that fits today still opens on a PC with 8 GB, at least scaled.
-- **A decode leaves 16 MiB of the shared 256 MiB for small jobs** (`bookedBytes` in `src/app/io_job_lease.hpp`). It books its picture, and as much of `held` as fits beside that. So a thumbnail or a read of tags no longer keeps such a photo from opening. Two of them still don't decode at the same time, and the memory check still asks for the full amount.
+- **A decode leaves 16 MiB of the shared 256 MiB for small jobs** (`bookedBytes` in `src/app/io_job_lease.hpp`). It books its picture and `held`, up to that line. So a thumbnail or a read of tags no longer keeps a photo from opening. Two large ones still don't decode at the same time, and the memory check still asks for the full amount.
 - **Full detail waits for room.** Before, each job that ended started a decoder for it, which was refused again.
-- **A photo that has room beside all small jobs waits for a large one,** for up to 5 seconds, before the status says that there is no memory.
-- **Thumbnails have the same limits,** those from the preview in a RAW file too. If the codec keeps more than 64 MiB, the thumbnail is made after the others, and one such at a time. It starts only while no photo is decoded for the screen. A photo that is opened later runs beside it if both bookings fit; if not, the thumbnail is stopped and made later.
+- **A photo waits for a large job,** for up to 5 seconds, before the status says that there is no memory. Meanwhile no large thumbnail starts, and nothing is read ahead.
+- **Thumbnails have the same limits,** those from the preview in a RAW file too. If the codec keeps more than 64 MiB, or the picture of another format takes more than 128 MiB, the thumbnail is made after the others, and one such at a time. It starts only if there is memory for it, and while no photo is decoded for the screen or waits. A photo that is opened later runs beside it if both bookings fit; if not, the thumbnail is stopped and made later.
 - **A neighbour that can't be read ahead is asked once.** No process starts for it again until its size or time has changed, or until there is memory for it.
 - Photos with a side over 32,768 pixels are refused with that reason.
 
@@ -170,7 +184,11 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 
   What the probe says matches the measurement to about 25 MiB, which is the process itself. The check asks for four pictures and what the codec keeps, so it is on the safe side. For the worst case, 134 megapixels in CMYK on a view 8,192 pixels wide, that is 1.8 GiB. A PC with 8 GB gives a photo up to 2 GiB, as long as programs can still claim 4 GiB.
 - **16 MiB stay free for small jobs.** A thumbnail books 256 KiB at most, and no more than two run at once.
-- **Large thumbnails are asked for twice, ordinary ones once.** The worker opens the file and says "large" after the header. Booking for it in advance would mean a look at every header first, which costs a step for each ordinary photo. A JPEG over about 8 megapixels costs a few small reads of its markers; smaller ones and other formats cost nothing more.
+- **Large thumbnails are asked for twice, ordinary ones once.** The worker opens the file and says "large" after the header. Booking for it in advance would mean a look at every header first, which costs a step for each ordinary photo. A JPEG over about 8 megapixels costs a few small reads of its markers; smaller ones cost nothing more.
+- **Other formats are large from 128 MiB of pixels,** so that photos of 24 megapixels are still made two at a time. Their size comes from the header that is read anyway. Only a file over 33.5 megapixels costs more: its header is read a second time, a few KiB, with one more message. All others cost nothing more.
+- **The memory check before a large thumbnail is that of a photo that is read ahead,** because nobody has opened it either.
+- **Reads that run at once can take up to 16 MiB more than the 256 MiB that they share,** beside a photo over 240 MiB. Otherwise a thumbnail of 256 KiB would keep that photo from opening.
+- **F3 stays open: full detail of a pinned photo doesn't go before further large thumbnails.** Its next try comes after 2 seconds, then after longer pauses up to a minute. A place held for all that time would also stop reading ahead and the tags of the folder. A rule only for large thumbnails needs a new kind of place in the scheduler, whose header is shared.
 - **64 MiB is the line between ordinary and large.** That is a progressive photo of about 22 megapixels with the usual colour sampling. A folder of smaller ones is as fast as before.
 - **A large thumbnail may take three times as long** as another one, 15 seconds on an SSD. A photo has that time too.
 - **The pause after a large thumbnail gave way is half a second,** so that the photo that needed the room gets it first. It starts again when the stopped process has ended, which can take longer than the pause.
@@ -194,7 +212,10 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 | The user leaves while a page is looked for | The page that the user wants now comes first | `longDocumentOnASlowDrive` |
 | A photo that keeps a lot finds small jobs running | It opens | `aPhotoThatKeepsALotOpensBesideASmallJob` |
 | A large job is in its way | It waits up to 5 seconds, then the status says why | `aPhotoWaitsForALargeJob` |
+| The user leaves a photo that waits | Its place goes, and the next photo opens | `aPhotoWaitsForALargeJob`, "another photo" |
 | A large thumbnail is in its way | The thumbnail is stopped and made later | `aLargePhotoGivesWay` |
+| The stopped process is slow to end | No other large thumbnail starts before the photo has had its turn | `aLargePhotoThatEndsLate` |
+| There isn't enough memory for a large thumbnail | That one fails without a message. The others go on, and it can be asked for again | `largeThumbnailNeedsFreeMemory` |
 | The thumbnail worker says an amount out of range, or says twice that a photo is large | That thumbnail fails, and the worker is replaced | `misbehavingWorkersFailTheJobOnly` |
 | A long document on a slow drive | Pages are shown as they are found | `longDocumentOnASlowDrive`, `looksForPagesInSteps` |
 | It ends while nothing is read | Another one goes on | `processThatEndsWhileIdle` |
@@ -206,7 +227,7 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 
 **Each change is tried alone, on Linux,** against one test function and one data row. One build has all the changes, and an environment variable switches on one of them.
 
-**What is real so far:** a message in the table comes from the run at `7f5e1d6a`, before `main` and the second review. That test function and row failed with it. All rows run again at `1e192da3`. "Not run yet" means just that: 40 of 127 rows are new or aim at another row now. With no change switched on, the eight test programs of the earlier run passed.
+**What is real so far:** a message in the table comes from the run at `7f5e1d6a`, before `main` and the second review. That test function and row failed with it. All rows run again at `82d0c35e`. "Not run yet" means just that: 52 of 139 rows are new or aim at another row now. With no change switched on, the eight test programs of the earlier run passed.
 
 In that run, three of the 90 passed:
 
@@ -214,7 +235,7 @@ In that run, three of the 90 passed:
 - 53: the viewer passes over an old problem, so the test of the viewer can't see it. The test of the controller does.
 - 55: the second try hides it, so the change has to take that away too.
 
-Two changes of the second round stand for the behaviour at `9eb4c86a`: 91 (all that the codec keeps is booked) and 95 (full detail starts a decoder each time).
+Two changes of the second round stand for the behaviour at `9eb4c86a`: 91 (all that the codec keeps is booked) and 95 (full detail starts a decoder each time). 109 stands for the booking at `bf57a400`.
 
 | Change | Test that fails | Its message |
 | --- | --- | --- |
@@ -339,6 +360,18 @@ Two changes of the second round stand for the behaviour at `9eb4c86a`: 91 (all t
 | 101. A change of the neighbour is not seen | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too large beside the photo on screen" | Not run yet |
 | 101. A change of the neighbour is not seen | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "it can't be decoded" | Not run yet |
 | 102. The memory is not looked at again | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too little free memory" | Not run yet |
+| 107. No picture in another format is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "PNG, 36 megapixels" | Not run yet |
+| 107. No picture in another format is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "TIFF, 36 megapixels" | Not run yet |
+| 108. One of 24 megapixels is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "PNG, 25 megapixels" | Not run yet |
+| 108. One of 24 megapixels is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "TIFF, 25 megapixels" | Not run yet |
+| 109. The largest photos leave no room for small jobs | `decode_tier`: `theLargestPhotoLeavesRoomForSmallJobs` | Not run yet |
+| 109. The largest photos leave no room for small jobs | `failed_open_ui`: `theLargestPhotoOpensBesideAThumbnail` | Not run yet |
+| 85. It starts while a photo is decoded | `thumbnails`: `aLargePhotoThatEndsLate` | Not run yet |
+| 90. No pause after giving way | `thumbnails`: `aLargePhotoThatEndsLate` | Not run yet |
+| 110. No pause once the process has ended | `thumbnails`: `aLargePhotoThatEndsLate` | Not run yet |
+| 111. A photo that waits has no place | `decode_tier`: `aPhotoWaitsForALargeJob`, "it ends" | Not run yet |
+| 112. The place stays when the photo is left | `decode_tier`: `aPhotoWaitsForALargeJob`, "another photo" | Not run yet |
+| 113. No look at the memory before a large thumbnail | `fs_watch`: `largeThumbnailNeedsFreeMemory` | Not run yet |
 | 103. A look each second | `animation_stream`: `waitingProcessIsLookedAt` | Not run yet |
 | 104. A look while nothing waits | `animation_stream`: `waitingProcessIsLookedAt` | Not run yet |
 | 105. No look while the animation is hidden | `animation_stream`: `waitingProcessIsLookedAt` | Not run yet |
@@ -450,7 +483,7 @@ Totals: 168 passed, 1 failed, 0 skipped, 0 blacklisted, 2643ms
 
 **Run 5: `7f5e1d6a`.** `format` passed.
 
-**Runs at `058539bc`, `9eb4c86a` and `c49ab8a4`** never started. They were outdated by newer code.
+**Runs at `058539bc`, `9eb4c86a`, `c49ab8a4` and `1e192da3`** never started. They were outdated by newer code.
 
 No program here can skip all of its tests: each `QSKIP` is in a single test function.
 
@@ -475,13 +508,14 @@ Not named in a grant:
 
 - `translations/glancelot_en_XA.ts` has the new strings.
 - `tests/distinct_names_tests.cpp` and `tests/long_paths_tests.cpp`, for the merge with `main`.
+- `tests/fs_watch_tests.cpp`: one test, `largeThumbnailNeedsFreeMemory`. It is the only program with the thumbnail service, the real decoder process and made-up memory figures.
 - This handoff.
 
 ## Unverified
 
 - Windows: nothing was compiled or run there. **Look at `largestPictures` in the first run:** it handles 64 pictures of 256 MiB. The whole program took 133 seconds on Linux at `6d7c7429`, before the shorter waits, and its limit is 240 seconds.
-- The longer time for a large thumbnail, and a stopped thumbnail process that takes longer than half a second to end. No test waits for either.
-- A photo whose pixels alone take more than 240 MiB, from about 63 megapixels without a scaled decode, is still refused at once while a small job runs, as before. It opens by itself when that job ends (`theLargestPhotoWaitsForAThumbnail`).
+- The longer time for a large thumbnail. No test waits for it.
+- The end of a wake-up for full detail (F2): no test fails without it.
 - The time that ordinary folders take, beyond reading the code: the thumbnail of an ordinary photo takes the same steps as before.
 - Smoothness of large GIF and WebP files, and the time of one request, on a screen.
 - A network share that goes away during a read.
@@ -490,6 +524,4 @@ Not named in a grant:
 
 ## Open questions for the lead
 
-- **`animation_stream` took 133 of its 240 seconds on Linux** at `6d7c7429`. Two rows that waited 30 seconds each wait 9 now, and two tests are new. If Windows comes near the limit, please raise `TIMEOUT` in `cmake/AnimationStreamTests.cmake` to 400. That file isn't in the grant.
-- **`decode_tier` took 146 seconds there** and gets about 20 rows more. Its limit is 600.
-- **Two files of `main` changed with the merge,** `tests/distinct_names_tests.cpp` and `tests/long_paths_tests.cpp`, as far as they read the information for the panel. Is that all right?
+None. Answered: the lead raises `TIMEOUT` of `animation_stream` if Windows needs it. It took 133 of its 240 seconds on Linux at `6d7c7429`. Two rows that waited 30 seconds each wait 18 now, and two tests are new. The changes in `distinct_names` and `long_paths` are fine.
