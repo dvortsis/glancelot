@@ -112,7 +112,7 @@ When `main` is merged in, `animation_stream` gets its seconds, so that it starts
 
 Batch 18 also makes `platform_integration` longer, 3 to 4 s. It already runs alone.
 
-**D1B changes this.** There `animation_stream` starts decoder processes, and took 133 s beside two large tests in a targeted Linux run. That is 55% of its limit: with D1B the line should be `TIMEOUT 400 COST 133`. It still needs no lock.
+**D1B changes this.** There `animation_stream` starts decoder processes, and took 133 s beside two large tests in a targeted Linux run. That is 55% of its limit: with D1B the line should be at least `TIMEOUT 400 COST 133`. Its time on Windows is not known, so check it there. It still needs no lock.
 
 ## Measurement plan
 
@@ -122,6 +122,7 @@ Nothing of this has run. The lead decided on one build per machine and five suit
 - The change for it is a patch for the throw-away branch `gate/parallel-measure`, which only the lead pushes. It is not in this PR. Its jobs are called "not a gate", and pushing the branch starts nothing.
 - Windows: the gate's own steps, one `scripts/build.ps1` without `-Test`, then five suites in the same process. Linux: the build stage of the image, where the test step runs the suite five times, and the results are copied out.
 - The first red run ends the job. Its failed tests then run once more, one at a time. If they pass, company was the cause, and the test needs a lock, `ALONE` or more room.
+- `ctest_report.py` empties the tests' settings and cache folders before each suite, so the later suites start as clean as the first. Only the system's file cache is warm.
 - Each run keeps its log, `LastTest.log`, JUnit file, QTest files and free memory every 5 seconds.
 - A script compares them with batch 17. It names a red run, a missing test, a skip that batch 17 didn't have (a lost drive letter shows only there), a test that is slower by half and by 5 s, one over a third of its limit, and less than 2 GB of free memory. For Linux, batch 17 kept no list of skips, so there the runs are compared with each other.
 
@@ -131,7 +132,7 @@ Nothing of this has run. The lead decided on one build per machine and five suit
 | Five suites, calculated | 85 to 97 min | 144 to 164 min |
 | Together | about 2 h | 3 h to 3 h 25 min |
 
-Before that, the PR is marked ready: the hosted `viewer` and `linux-viewer` jobs are the first to configure the CMake lines of the viewer's tests, and the only check of two at a time.
+Before that, the PR is marked ready, on a head without `[skip ci]`: the hosted `viewer` and `linux-viewer` jobs are the first to configure the CMake lines of the viewer's tests, and the only check of two at a time.
 
 ## Tests
 
@@ -142,7 +143,7 @@ Ran 51 tests in 109.056s
 OK (skipped=2)
 ```
 
-The two skipped ones are about file modes on Linux, and were there before. Hosted, on `1a36ac6f` ([run 53066517461](https://github.com/dvortsis/glancelot/actions/runs/53066517461)): `guard` on Linux 51 tests, OK; `core (windows-2022)` 51 tests, OK (skipped=2). Both `core` jobs also configured `cmake/TestLabels.cmake` and passed their 5 tests. `ci-ok` is red on a draft by design.
+The two skipped ones are about file modes on Linux, and were there before. Hosted, on `2e1a7638` ([run 53067378644](https://github.com/dvortsis/glancelot/actions/runs/53067378644)): `guard`, both `core` jobs and `fuzz-smoke` passed. The `core` jobs configure `cmake/TestLabels.cmake`. Nothing hosted has run on the commits after it. `ci-ok` is red on a draft by design.
 
 `python scripts/ci/test_gate_scope.py`: 13 tests, OK. With the old list of paths, `test_new_places_and_names` fails.
 
