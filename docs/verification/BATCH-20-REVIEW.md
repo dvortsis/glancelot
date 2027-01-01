@@ -1,6 +1,6 @@
 # Batch 20: review of the join
 
-**Verdict: APPROVED.** Nothing blocking. Four notes, none of which has to be settled before the gate.
+**Verdict: APPROVED.** Nothing blocking. Five notes, none of which has to be settled before the gate.
 
 | | |
 |---|---|
@@ -49,7 +49,7 @@ There was no conflict and no edit by hand. What was followed through the joined 
 - The list in `path_writes_tests.cpp` was checked with a copy of its scanner in Python: all 51 entries have the exact number of places, and no place is without an entry. The same script agrees with the base (48 entries).
 - Each program that shows `Main.qml` gets `canvasBackdrop`, through `installViewerContext()` or by itself. `SidecarService` is in `glancelot_platform`, which every program with the viewer controller links.
 - All strings of the QML files are in the catalog `glancelot_en_XA.ts`. The queue file has no key and no row twice.
-- No fixed sleep without its reason, and no deadline under 10 seconds. The two waits of 500 ms assert that nothing happens, and say so.
+- No fixed sleep without its reason, and no wait for a result that ends before 10 seconds. The two waits of 500 ms assert that nothing happens, and say so. Two tests in `kept_files_clear_tests.cpp` measure that something does not wait, with a limit: closing in the middle of a move takes less than 8 seconds (one is meant), and the call that starts a move returns within one second (note 4).
 - Nothing was found that GCC or MSVC should refuse. Each header that brings in `windows.h` for the worker defines `NOMINMAX` first.
 
 ## Notes, not blocking
@@ -57,7 +57,8 @@ There was no conflict and no edit by hand. What was followed through the joined 
 1. **For the packet that brings the first command for ratings.** On closing, `SidecarService::finishQueue()` runs before the window's position is saved, because it is connected first. With a drive that hangs it can wait about 9 seconds (2 for reads, up to 7 for writes). Then come the position, and up to 10 seconds for the recovery session. At a sign-out the system may not wait that long. It would be better to save the position first. How long each system really waits is not verified.
 2. **Wording in a rare case (154).** `trashOne()` reports "not moved to the trash" also when the operation's record can't be opened for writing, because the file is still there. When that happens to the first files of a folder, the others get "The trash didn't take the first files", although the trash was never asked. Nothing is moved or lost. The text could name the record instead.
 3. **Pull request text.** It is true and understandable. It could add that the merge inside 148 is covered by this review, since the review of JOURNAL-SPEED ends before it.
-4. `docs/handoff/JOURNAL-SPEED-HANDOFF.md` ends with an empty line too many.
+4. `kept_files_clear_tests.cpp` line 571: the call only hands the files over, so one second is plenty. But it measures the clock, and a machine that is busy at that moment could make it red without a fault in the code. A higher limit, as in line 524, would prove the same.
+5. `docs/handoff/JOURNAL-SPEED-HANDOFF.md` ends with an empty line too many.
 
 ## Not verified
 
