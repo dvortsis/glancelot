@@ -77,7 +77,7 @@ void CacheTests::cacheHitOnRevisit() {
     QTRY_VERIFY(controller.imageReady());
     QVERIFY(controller.isLastDecodeCacheHit());
     QCOMPARE(controller.decodedCacheCount(), 2);
-    QVERIFY(controller.status().startsWith("Cached"));
+    QCOMPARE(controller.status(), QString()); // that it came from memory is no news
 }
 
 void CacheTests::bidirectionalNavigation() {

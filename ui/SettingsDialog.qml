@@ -25,6 +25,7 @@ UiDialog {
         { id: "viewing", label: qsTr("Viewing"), icon: "eye" },
         { id: "browsing", label: qsTr("Browsing"), icon: "folder" },
         { id: "controls", label: qsTr("Controls"), icon: "keyboard" },
+        { id: "capabilities", label: qsTr("Capabilities"), icon: "computer" }, // D2
         { id: "about", label: qsTr("About"), icon: "info" }
     ]
     readonly property int sectionIndex: Math.max(0, sections.findIndex(item => item.id === section))
@@ -78,14 +79,30 @@ UiDialog {
         presetApplyRefusal = presetRefusalShown = paneLayout.feedback
         Qt.callLater(revealItem, applyRefusalNote)
     }
-    // Scrolls the page just enough to show item (a note that appeared under the control in use).
-    function revealItem(item) {
+    function scrollerOf(item) {
         let flick = item.parent
         while (flick && !(typeof flick.contentY === "number" && flick.contentItem)) flick = flick.parent
+        return flick
+    }
+    // Scrolls the page just enough to show item (a note that appeared under the control in use). One that is higher than the page
+    // shows its beginning.
+    function revealItem(item) {
+        const flick = scrollerOf(item)
         if (!flick || !item.visible) return
         const top = item.mapToItem(flick.contentItem, 0, 0).y, bottom = top + item.height + Theme.gapSm
-        if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
+        if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(top, bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
         else if (top < flick.contentY) flick.contentY = Math.max(0, top - Theme.gapSm)
+    }
+    // For the arrow keys on an item that is higher than the page (large text in a small window): scrolls on in it, up (-1) or down (1).
+    // False when there is nothing more of it that way.
+    function scrollThrough(item, step) {
+        const flick = scrollerOf(item)
+        if (!flick || item.height <= flick.height) return false
+        const top = item.mapToItem(flick.contentItem, 0, 0).y
+        const hidden = step > 0 ? top + item.height - flick.contentY - flick.height : flick.contentY - top
+        if (hidden < 1) return false
+        flick.contentY += step * Math.min(hidden, 0.7 * flick.height)
+        return true
     }
 
     function cleanPath(url) {
@@ -141,6 +158,7 @@ UiDialog {
             }
             return false
         }
+        if (secId === "capabilities") return capabilityPage.anyMatch(q)
         if (secId === "about") {
             return aboutPage.anyMatch()
                 || rowMatches("Settings management", "Export import backup reset")
@@ -924,6 +942,11 @@ UiDialog {
                         onClicked: resetConfirm.ask("shortcuts")
                     }
                 }
+            }
+
+            Page {
+                heading: qsTr("Capabilities")
+                CapabilityPage { id: capabilityPage; settings: dialog; capabilities: dialog.host.capabilityModel; query: settingsSearch.text } // D2
             }
 
             Page {

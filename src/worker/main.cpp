@@ -23,6 +23,7 @@
 #include "../app/shared_file_read.hpp"
 #include "../app/transfer_segment.hpp"
 #include "animation_reader.hpp"
+#include "capabilities.hpp"
 #include "decode_protocol.hpp"
 #include "picture_count.hpp"
 #include "picture_reader.hpp"
@@ -401,7 +402,8 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
-    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader));
+    bool plainInk = false;
+    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &plainInk));
     source.close();
     if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw && (!initial.file || glancelot::detail::fileStamp(path) != initial)) return fail("File changed while decoding; retry when the writer finishes.");
@@ -421,7 +423,7 @@ int decodePhoto(const PhotoRequest& requested) {
         return fail("Source revision changed while decoding; retry when the writer finishes.");
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
     reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
-        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : "Untagged source assumed sRGB"},
+        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : plainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
         {"sourceToken",verifiedToken},
         {"fileStamp", QStringLiteral("%1:%2").arg(initial.size).arg(initial.modified.toMSecsSinceEpoch())}}, image.size()));
     // Parent copies the immutable pixels before acknowledging. No original file handle is held here.
@@ -451,6 +453,7 @@ int main(int argc, char** argv) {
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
     QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
+    if (app.arguments().size() == 2 && app.arguments().at(1) == "--capabilities") { reply(glancelot::detail::capabilities()); return 0; } // D2
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
     if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
         if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
