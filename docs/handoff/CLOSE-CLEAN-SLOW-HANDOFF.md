@@ -28,7 +28,7 @@ On `main` no screen shows the "crash" yet: only tests read `priorDirty`. What a 
 - **Ten seconds.** Three writes of two seconds each, as the row asks, need six. Five seconds would fail that, and a wait without an end would keep the process of a dead network drive forever. Alternative: one write for the last position and the mark together. That needs a change in the shared header `recovery_checkpoint.hpp`.
 - **Nothing waits in `aboutToQuit`**, because the window is still there.
 - **Sign-out:** Windows ends a program that takes too long, normally after about five seconds. On a disk that slow the session then reads as a crash, as today.
-- **A quick restart** while the old process still saves gets the second window slot, so it doesn't show the last position. That was so before, for up to a second; on a slow disk it now lasts as long as the save.
+- **A quick restart** while the old process still saves gets the second window slot, so it doesn't show the last position. That was so before, for up to a second; on a slow disk it now lasts as long as the save. The lead accepted this for 1.0, and `recovery_checkpoint.hpp` stays as it is.
 - **`tabs_recovery_slow` runs four functions**, about a minute, not the whole file, which takes about eight minutes that way. The whole file runs once as evidence. `GLANCELOT_TEST_WRITE_DELAY_MS=2000` does it by hand.
 - **The deadlines in `tabs_recovery_tests.cpp`** for a save are now 30 s, so they no longer depend on the disk.
 
@@ -58,4 +58,4 @@ Queued, not run yet.
 
 ## Open questions for the lead
 
-Is the second slot after a quick restart on a slow disk acceptable for 1.0? Writing the position and the mark in one go would shorten that time, but it changes a shared header.
+None. The second slot after a quick restart is answered under "Decisions taken".
