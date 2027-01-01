@@ -11,7 +11,7 @@ The backdrop was a value of the canvas alone. The command (B) changed `ImageCanv
 ## What the change does
 
 - `settings.json` keeps the choice as `backdrop`: `#191919`, `#000000`, `#808080`, `#ffffff` or `checker`. The format stays schema 1. A file without the key, or with anything else in it, gives dark gray. Older versions leave the key alone.
-- It is one choice for the app, like the theme and the mouse wheel. Every tab shows it. A window that is already open keeps its own backdrop, and the last one picked is what the next window starts with.
+- It is one choice for the app, like the theme and the mouse wheel. Every tab shows it. The last one picked is what the next window starts with. A window that is already open keeps its own, until a reset or an import there reads the settings again. Resetting only the shortcuts in window A therefore also shows the backdrop that window B picked. The other settings do the same.
 - "Reset viewing settings", "Reset all" and an import show at once. A choice that wasn't written yet doesn't come back after them.
 - Restoring the "Viewing" part of a saved copy takes the backdrop along; a copy with a broken value is refused, as for the other settings.
 - The settings page marks the "Canvas backdrop" row when it isn't the default, as it does for the other rows.
@@ -22,7 +22,8 @@ The backdrop was a value of the canvas alone. The command (B) changed `ImageCanv
 - **The checkerboard comes back with white around the photo,** as when one steps to it. Only the colour is not enough to restore it.
 - **Any `#rrggbb` is accepted,** so the custom colour planned for 1.1 needs no new format. The command goes on from such a colour with dark gray.
 - **A small class of its own (`src/app/canvas_backdrop.hpp`)** instead of a property of the viewer: the viewer's header is a shared contract, and another packet changes it now. The alternative is a `viewer.backdrop` property; moving it there later changes one line in `ui/Main.qml`.
-- **A failed write is only logged.** The choice still holds in the window. The status line belongs to the viewer, and a message about a colour would cover the photo's own.
+- **A failed write is logged, and made up for later.** The choice still holds in the window and counts as not saved until a write succeeds: the next choice writes again, and so does closing. The status line belongs to the viewer, and a message about a colour would cover the photo's own.
+- **`background: "#191919"` stays in `ui/Main.qml`,** although it no longer decides anything. PR 141 inserts a line directly below it, so removing it now would conflict.
 - **The settings policy's revision changes,** because the list of known settings does. A restore that was previewed by an older version has to be previewed again.
 
 ## Grant check
@@ -45,7 +46,7 @@ No text changed, so `translations/glancelot_en_XA.ts` stays as it is.
 
 ## Failure cases covered
 
-Values that are no colour (a number, a list, a name, a short or a wrong hex value); a window that closes before the choice was written; two windows; another window that holds the file; a reset and an import while a choice waits.
+Values that are no colour (a number, a list, a name, a short or a wrong hex value); a window that closes before the choice was written; two windows; another window that holds the file; a write that fails while the window is open; a reset and an import while a choice waits.
 
 ## Test output
 

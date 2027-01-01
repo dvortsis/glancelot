@@ -4,6 +4,7 @@
 #include "settings_retry.hpp"
 #include <QJsonArray>
 #include <QQmlPropertyMap>
+#include <atomic>
 
 // BACKGROUND-PRESET-KEEP (UX-07): the backdrop that the person picked is there again in the next window. What the canvas
 // shows is read from its colour and its checkerboard, never from the setting.
@@ -48,7 +49,7 @@ private slots:
             const QString expected = kPresets[i % kPresets.size()], now = shown(h);
             if (now != expected) problems << QString("window %1 shows %2 instead of %3").arg(i + 1).arg(now, expected);
             if (i == kPresets.size()) break;
-            while (shown(h) != expected) step(h); // so that every preset gets its own answer
+            for (int n = 0; n < kPresets.size() && shown(h) != expected; ++n) step(h); // so that every preset gets its own answer
             step(h);
             const QString next = kPresets[(i + 1) % kPresets.size()];
             QCOMPARE(shown(h), next);
@@ -80,6 +81,24 @@ private slots:
             step(h); other.release();
         }
         Harness next; QVERIFY(next.window); QCOMPARE(shown(next), kPresets[2]);
+    }
+    // A write that fails while the window is open is made up for when it closes. A folder in the lock file's place stops it.
+    void aChoiceWhoseWriteFailedIsSavedOnClosing() {
+        static std::atomic_int refused; static QtMessageHandler previous;
+        refused = 0;
+        previous = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& context, const QString& text) {
+            if (text.contains("the canvas backdrop could not be saved")) ++refused;
+            if (previous) previous(type, context, text);
+        });
+        const auto restore = qScopeGuard([] { qInstallMessageHandler(previous); });
+        const QString lock = config->filePath("settings.json.lock");
+        {
+            Harness h; QVERIFY(h.window);
+            QVERIFY(!QFile::exists(lock) || QFile::remove(lock)); QVERIFY(QDir().mkdir(lock));
+            step(h); QTRY_VERIFY_WITH_TIMEOUT(refused.load() > 0, kWait);
+            QVERIFY(QDir().rmdir(lock)); QVERIFY(!stored().contains("backdrop"));
+        }
+        Harness next; QVERIFY(next.window); QCOMPARE(shown(next), kPresets[1]);
     }
     // All tabs of a window share it.
     void tabsShareIt() {
