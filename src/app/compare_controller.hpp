@@ -28,7 +28,8 @@ class CompareController final : public QObject {
     Q_PROPERTY(int photoCount READ photoCount NOTIFY changed)        // panes with a photo, shown or not
     Q_PROPERTY(int activePane READ activePane WRITE setActivePane NOTIFY changed)
     Q_PROPERTY(bool linked READ linked WRITE setLinked NOTIFY changed)
-    // CompareSession::candidates with "scaled": the picture has fewer pixels than the photo.
+    // CompareSession::candidates with "scaled": the picture has fewer pixels than the photo; and "opens": false for a photo that
+    // Glancelot can't open on its own either.
     Q_PROPERTY(QVariantList candidates READ candidates NOTIFY changed)
     // The file that a command acts on while comparing: the photo that the active pane shows. Empty while it shows none, so that
     // nothing is ever done to a file whose picture isn't there.
@@ -83,6 +84,9 @@ public:
     Q_INVOKABLE void swap(int a, int b);
     // Puts the next (1) or previous (-1) photo of the folder that isn't shown yet in the active pane. False if there is none.
     Q_INVOKABLE bool step(int direction);
+    // The photo that the viewer has open, dropped here (a path or a file URL): it goes into the active pane, or its pane becomes the
+    // active one if it has one. False: it is another file, or nothing is compared.
+    Q_INVOKABLE bool place(const QString& file);
     Q_INVOKABLE void command(const QString& command) { if (isOpen()) m_surface.viewportCommand(command); }   // ICompareSurface's
     Q_INVOKABLE void attach(int pane, QObject* canvas) { m_surface.attach(pane, canvas); }
 
@@ -118,6 +122,7 @@ private:
         bool probed{};                           // the cache has been asked
         bool wantsDetail{};
         bool noDetail{};                         // it can't be read, or is no better
+        bool hopeless{};                         // too large for the decoder, here and on its own
         int detailWaitMs{};                      // after there was no memory for it
         QDeadlineTimer detailPause{0};
     };

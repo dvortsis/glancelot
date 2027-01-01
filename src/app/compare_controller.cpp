@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QPointer>
+#include <QUrl>
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -172,6 +173,19 @@ bool CompareController::step(int direction) {
     });
     return !next.isEmpty() && m_session->replaceActive(next);
 }
+bool CompareController::place(const QString& file) {
+    const QUrl url(file);
+    const auto open = m_viewer.path();
+    if (!isOpen() || open.isEmpty() || !sameFile(url.isLocalFile() ? url.toLocalFile() : file, open)) return false;
+    const auto rows = candidates();
+    for (int pane = 0; pane < rows.size(); ++pane) {
+        const auto shown = rows[pane].toMap().value("path").toString();
+        if (shown.isEmpty() || !sameFile(shown, open)) continue;
+        setActivePane(pane);
+        return true;
+    }
+    return m_session->replaceActive(open);
+}
 
 int CompareController::photoCount() const {
     int count = 0;
@@ -188,6 +202,7 @@ QVariantList CompareController::candidates() const {
         row["path"] = job->path;   // as it is called now
         row["name"] = QFileInfo(job->path).fileName();
         row["scaled"] = job->shown && job->photo.isScaled();
+        row["opens"] = !job->hopeless;
         rows[pane] = row;
     }
     return rows;
@@ -464,6 +479,7 @@ void CompareController::failed(quint64 generation, DecodeFailure failure, const 
     } else if (m_tooLarge) {
         refuse(generation, PaneState::TooLarge, compare_messages::tooLarge(paneCount()));
     } else if (tooLargeForDecoder(failure, detail)) {   // on its own it wouldn't open either
+        job->hopeless = true;
         refuse(generation, PaneState::TooLarge, QCoreApplication::translate("Compare", "Glancelot can't open this photo. It has more than 67 megapixels, or a side longer than 32,768 pixels."));
     } else if (memory) {
         refuse(generation, PaneState::Refused, compare_messages::memory(paneCount()));

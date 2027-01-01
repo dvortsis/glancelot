@@ -557,7 +557,7 @@ UiDialog {
                 }
                 UiButton {
                     text: qsTr("Arrange panes")
-                    onClicked: { dialog.close();dialog.host.layoutEditing=true }
+                    onClicked: { dialog.close(); dialog.host.invoke("arrange-panes") }
                 }
                 UiSwitch {
                     objectName: "layoutLock"
