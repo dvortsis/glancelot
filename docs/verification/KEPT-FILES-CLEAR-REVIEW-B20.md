@@ -1,6 +1,6 @@
 # KEPT-FILES-CLEAR: review of the fixes after the first run
 
-**Verdict: APPROVED.** Nothing blocks. Points 1 and 2 have small fixes that are worth making before the merge. This is a verdict by reading: there was no compile log and no test output for the reviewed commit, so the run has to be green first.
+**Verdict at `301be072`: APPROVED.** For the fixes after it, at `852ebbf8`, see "Confirmation of the fixes" at the end: one test has to change. At `301be072` nothing blocks. Points 1 and 2 have small fixes that are worth making before the merge. This is a verdict by reading: there was no compile log and no test output for the reviewed commit, so the run has to be green first.
 
 | | |
 | --- | --- |
@@ -58,3 +58,23 @@ None.
 - Compiling, all tests, the faults and the pictures at this commit. `restart_report_ui` has to be in the run too, because both test programs use the changed `put`.
 - Whether the list keeps its room at 200 % with long texts in the smallest window: only the run can show the heights.
 - A real screen reader, the real Recycle Bin and the real trash, Windows.
+
+## Confirmation of the fixes
+
+**Verdict: CHANGES REQUIRED**, for `852ebbf8ffc6afa8c09b4a80de4925bf04944a67` (last code commit `88e64c47`). One new test can't pass. The program itself is right, and points 1 to 4 are dealt with in it. Scope: `git diff 301be072 852ebbf8`, 5 files. Read by the same reviewer; there was still no output of a run.
+
+**Blocking**
+
+1. **`aSeenRecordChangesItsActions` looks for the button in a way that never finds it** (`tests/kept_files_clear_ui_tests.cpp:316` and `:319`).
+   - `shown("restart-hide")` uses `item()`, which is `findChild`. The buttons of a row are made by a `Repeater` inside a list entry, and such items are children in the scene, not `QObject` children of the window. `tests/high_contrast_ui_tests.cpp:331` says so too, and for the same button `restart_report_ui_tests.cpp` uses `button()`, which goes through `namedAll`.
+   - So the first wait ends red after 10 seconds. The second check, that the button is gone, would pass whatever the window shows, and fault U24 would be red for the wrong reason.
+   - Users notice nothing, but the run and the gate fail. Fix: look for a visible one in `namedAll(h->window, "restart-hide")`, in both places.
+
+**Confirmed**
+
+- **`same`.** It stops at the first field that differs, and the list stops at the first entry that differs. No field that a row shows is missed: it goes through all fields of the new row, and two rows with the same key have the same type and so the same fields. `seen` is passed over except for a record whose place is away, the only place that uses it. If a place goes away or comes back, the state differs first, so an old `seen` is never used.
+- **The hint.** `ended` keeps `noneMoved` with each reason. It stands for `notTrashed` only if nothing was moved, and for `noTrash` always, which comes only then. Both texts are in the catalog. `whatStayedSaysWhy` checks both cases.
+- **The older test.** The second row has another state now, so the list is built again at that place. Its expectations are the same.
+- **`aPressOutlivesTheSameList`.** The two new rows change only `seen`, and would fail if it counted. The first two now send the field with the same value, so they still show the same list.
+- **`aVeryLongListIsReadAgain`.** It shows that the button outlives the same list with 10,000 rows and logs both times. Its limit of 10 s is only a stop, as it says.
+- No compile error found in the new lines, and no fixed waits.
