@@ -3,14 +3,15 @@
 - **Branch:** `claude/d2-capability`, PR [#158](https://github.com/dvortsis/glancelot/pull/158). The tip is the head of the PR.
 - **Base:** `a38fd11a52b24b78d94f6531a0075d61f3372e5c`, the head of `lead/integrate-19`. Nothing else is stacked in between.
 - **Contract:** `docs/contracts/CAPABILITY.md` and `include/glancelot/capability_model.hpp`. The header is unchanged. In the document the lead granted two sentences: where the sources are listed, and what the status says.
-- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `714846571fd6f1f4437f39799c29a15880769a80`; the commits after it change only this document. Their output follows here.
+- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `a8e63be9f21eb250b26716615fa6c899c80a0c12`; the commits after it change only this document. Their output follows here.
 
 ## What a person sees
 
 - **Settings > Capabilities** has four parts: photo formats, colours, display, open folder. Each has one sentence, such as "Colours are shown in sRGB.", and lines below it. A line says Yes, Partly, No or Unknown, or the fact itself, such as "60 Hz". A reason follows where there is one.
 - **The metadata inspector** says how the photo is shown ("Shown in full detail."), where its colours come from, and "Bits per colour: unknown". "Read-only drive: this photo can't be renamed, moved or deleted." shows only when that is certain.
 - **The reference window:** if the display system can't show a second window, the command says so and pins nothing. If the window hasn't appeared after two seconds, the pin is given up and a notice says so.
-- **The status** says nothing when a photo shows as expected. The words "Embedded profile converted to sRGB", "Untagged source assumed sRGB" and "Cached", each with "display profile not yet managed", are gone. Only for a photo in CMYK without a usable profile does it say "CMYK without a colour profile; colours may differ."
+- **The status** begins with "RAW preview" as long as a RAW file is shown, with or without a colour profile and from the cache too. A later message, such as "Copied path to clipboard.", comes after it and doesn't take its place.
+- **Otherwise the status** says nothing when a photo shows as expected. The words "Embedded profile converted to sRGB", "Untagged source assumed sRGB" and "Cached", each with "display profile not yet managed", are gone. Only for a photo in CMYK without a usable profile does it say "CMYK without a colour profile; colours may differ."
 - **The EXIF line "Color Space"** in the inspector says "Not calibrated" for the value 65535, and "Adobe RGB" only when the interoperability index says so.
 
 ## How it works
@@ -18,8 +19,8 @@
 - `CapabilityModel` (`src/app/capability_model.cpp`) holds the facts. It drops an answer that is older or for another folder or screen, and it tells the page only what has changed.
 - `CapabilityService` (`src/app/capability_service.*`) is the model with everything that fills it, one builder for each section.
 - `glancelot-decoder --capabilities` (`src/worker/capabilities.hpp`) asks the rule that every photo goes through (`formatsByFirstBytes`) with the first bytes of each kind of file, and then whether there is a reader for the result. There is no second list, and it opens no file. The worker opens every format with a `QImageReader`, and the project's own TIFF reader is a Qt plugin named `tiff`, so `QImageReader::supportedImageFormats()` is what it can use. That the formats then really open is what `format_fixtures` tests with the same worker. The app asks once: one second after the first photo, or three seconds after the start. After five seconds it kills the process and says "unknown" with the reason.
-- The folder's drive is looked at on a thread of its own. One question at a time, two seconds, and a newer folder takes the place of the one that waits. A drive that hangs isn't asked again until it has answered. An answer after the two seconds doesn't count, but it shows that the drive is awake: it leads to one new question, once for each folder, so that a slow drive isn't asked for ever.
-- Screens' colour profiles are read on a thread too, with the one permit that the presentation window also uses.
+- The folder's drive is looked at on a thread of its own. One question at a time, two seconds, and a newer folder takes the place of the one that waits. A drive that hangs isn't asked again until it has answered. An answer after the two seconds doesn't count, but it shows that the drive is awake: it leads to one new question, once for each folder, so that a slow drive isn't asked for ever. The question first waits for a free place among the reads (`IoScheduler`). After a second it goes ahead without one, so that thumbnails can't hold it up.
+- Screens' colour profiles are read on a thread too, with the one permit that the presentation window also uses. If it is taken, there are five more tries within 16 seconds. After that, the next change of a monitor asks again.
 
 ## For the packets that wait
 
@@ -43,6 +44,9 @@
 | WBMP is "Partly": "Folders don't list these files." | The decoder opens it, and folders leave it out. |
 | The protocol version of the decoder stays | The mode is new, and no old message changed. An older decoder answers with an error, which gives "unknown". |
 | The worker tells of CMYK in the `color` field that it already sends, with a text that both sides share (`kPlainInk`) | No new field and no new protocol version. It sees the format before the conversion, so it costs nothing. |
+| "RAW preview" is a part of `ViewerController::status()` before the message, like "Safe mode" | As a message of its own it would be gone after the first sort or copy. Screen readers hear no more often of the status than before. |
+| `IoScheduler::instance()` is never destroyed | A thread that hangs on a drive can come back while the program ends. A check before the call would leave a gap between the check and the call. `src/app/io_scheduler.cpp` belongs to E1B, whose branch merges without a conflict. |
+| For a document the inspector says "First page: …" | The decoder tells only of the colours of the first page. |
 | Of the decoder's texts only that one reaches the status | A broken profile can't be told from a missing one (see "Limits"), and a warning for every photo without a profile would be noise. |
 | Safe mode with nothing else to say reads "Safe mode" | It had a dot behind it with nothing after it. |
 | Each (section, scope) is rebuilt as a whole | As the contract says. The model compares, so nothing is drawn again for the same facts. |
@@ -59,13 +63,14 @@ Checked with `git merge-tree` against the branches on January 1, 2027. No confli
 
 ## Grant check
 
-`git diff --name-only a38fd11a..HEAD` names 34 files and this document. Outside the row and the brief:
+`git diff --name-only a38fd11a..HEAD` names 35 files and this document. Outside the row and the brief:
 
 - New files of this packet that the row doesn't name: `src/app/capability_probes.*`, `src/app/capability_service.*`, `src/app/window_placement.hpp`, `src/worker/capabilities.hpp`, `ui/CapabilityPage.qml`. The brief asks for the worker mode in a file of its own.
 - `src/app/display_manager.cpp`, `src/app/monitor_customization.cpp`: one line each, for the one rule in `src/app/window_placement.hpp` that the contract asks for.
 - `ui/Main.qml`: the `reference-pin` handler, the `referenceWindow` block (both named in the contract), one property and one line at `MetadataHud`.
 - `ui/SettingsDialog.qml`: the entry in the list of sections, the page, and one line in the search.
 - Granted by the lead on January 1, 2027: the default of `bitDepth` in `include/glancelot/metadata_model.hpp`, the two sentences in `docs/contracts/CAPABILITY.md`, the lines in `docs/SUPPORTED-CAPABILITIES.md`, EXIF's colour space in `src/app/metadata_parser.cpp`.
+- For the review: the function `instance()` in `src/app/io_scheduler.cpp`.
 - For CMYK: one text in `src/worker/decode_protocol.hpp`, an optional output in `src/worker/picture_reader.hpp`, one assertion in `tests/format_fixture_tests.cpp`.
 - `tests/cache_tests.cpp` and `tests/late_baseline_tests.cpp`: one assertion each, which expected the old words.
 
@@ -107,25 +112,38 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 | 6 | the inspector doesn't say where the colours come from | `theInspectorSaysHowThePhotoIsShown` |
 | 7 | the decoder's words are in the status again | `late_baseline`, `theInspectorSaysHowThePhotoIsShown` |
 | A, B | "not calibrated" is called Adobe RGB; the interoperability index isn't read | `notCalibratedIsNotAdobeRgb` |
-| C | the worker doesn't notice CMYK without a profile | `onlyAColourProblemIsInTheStatus`, `format_fixtures` (3 rows) |
+| C | the worker doesn't notice CMYK without a profile | `onlyAColourProblemIsInTheStatus`, `format_fixtures` (4 rows) |
 | D | the status says "Cached" again | `onlyAColourProblemIsInTheStatus` |
 | E, F | a late answer leads to no new question; to a new one each time | `aDriveThatWakesUpIsAskedOnceMore`, `aDriveThatIsAlwaysLateIsNotAskedForEver` |
+| H | nothing says that a RAW file is shown through its preview | `aRawFileAlwaysSaysThatItIsAPreview` |
+| I | the question to the drive waits for a free place without end | `thumbnailsDoNotKeepTheDriveWaiting` |
+| J | the search for colour profiles has no end | `theSearchForProfilesEnds` |
+| K | the scheduler is destroyed at the end of the program | `theSchedulerOutlivesEveryThread` |
+| L | "Adobe RGB" also changes the line of another EXIF block | `anotherExifBlockKeepsItsOwnLine` |
+| M | a long answer is wider than a narrow page | `nothingIsCutOff` (540x360, 200 percent) |
+| N | the colours of a document aren't said of its first page | `theColoursAreThoseOfTheFirstPage` |
 | G (Linux only) | the new question is used up while another late answer is still out | `theNewQuestionWaitsForAllLateAnswers` |
 
 ## Runs
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Both new programs and 28 existing tests | `d2-71484657.log` | queued |
-| Pictures of the page and the inspector | `d2-71484657-shots.log` | queued |
-| The faults above, and the rows that must pass | `d2-71484657-faults.log` | queued |
+| Both new programs and 30 existing tests | `d2-a8e63be9.log` | queued |
+| Pictures of the page and the inspector | `d2-a8e63be9-shots.log` | queued |
+| The faults above, and the rows that must pass | `d2-a8e63be9-faults.log` | queued |
 
 ## Failure and cancellation cases covered
 
 A decoder that hangs, is missing, ends with an error, says nonsense, says too much, or has another version. A drive that doesn't answer, answers late once or each time, or is gone. A folder changed while its question is open. A list that is too long. A reference window that the system refuses or doesn't show.
 
+## Review
+
+`docs/verification/D2-REVIEW.md` on `claude/review-d2` read `ffee9629`. B-1, B-2, D-1, N-1 and N-3 to N-7 are done. N-2 stays as the contract says: the folder is looked at again only when it changes.
+
 ## Limits
 
+- The grid's bar shows the same status as the photo view, so it says "RAW preview" too while a RAW file is open behind it.
+- On later pages of a document, the status and the inspector still speak of the first page's colours.
 - A photo in red, green and blue with a broken profile counts as one without a profile: Qt gives the same answer for both. So nothing is said about it.
 - A JPEG photo that says Adobe RGB only in its EXIF data, without a profile, is still shown as sRGB, as before this packet, and looks a little dull. The inspector shows both facts.
 - `IoScheduler` holds its lock while it asks a drive what kind it is. The look at a folder calls it only after the drive has answered, but a drive that goes away just then can make others wait. Callers before this packet have the same risk. The lead passes it on to E1B.
