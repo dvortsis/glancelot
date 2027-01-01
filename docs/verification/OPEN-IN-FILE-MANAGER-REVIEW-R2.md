@@ -1,8 +1,8 @@
 # OPEN-IN-FILE-MANAGER second review: PR 137
 
-**Verdict: CHANGES REQUIRED** at `85000189452decba762946e2d501f95b9b00494d`, one small fix: see the section "85000189" at the end.
+**Verdict: APPROVED** at `e1f833b00abac43cdec7996ad44166482079821e`, by reading: see the section "e1f833b0" at the end.
 
-`8828eea1cf2b89bcc9c46b164e52d21ca9f51b6f` was APPROVED, by reading; everything up to that section is about it. One finding was sent to the lead; it didn't block.
+Before that: `8828eea1cf2b89bcc9c46b164e52d21ca9f51b6f` was APPROVED, by reading, and everything up to the section "85000189" is about it; one finding was sent to the lead, and it didn't block. `85000189452decba762946e2d501f95b9b00494d` was CHANGES REQUIRED.
 
 - **Reviewer:** a fresh-context Opus subagent. I implemented none of this packet and did not write the first review.
 - **Reviewed:** only `git diff 7a988531b56d4116f0c06fc5bf0a04ef102594a9 8828eea1cf2b89bcc9c46b164e52d21ca9f51b6f` (7 files).
@@ -75,3 +75,21 @@ None of these blocks.
 | Handoff | Agrees with the code, apart from F-1 |
 
 **Unverified:** everything on Windows, as above, including whether the settings file is found in the long form, and whether any cloud service gives its ordinary folders a class, whose photos would then be refused.
+
+## e1f833b0
+
+**APPROVED**, by reading; again I built and ran nothing. Reviewed: `git diff 85000189452decba762946e2d501f95b9b00494d e1f833b00abac43cdec7996ad44166482079821e` (4 files).
+
+| Question | Result |
+| --- | --- |
+| F-1 | Fixed. A name counts only if a whole class ID follows the last `.{` (`src/app/platform_integration.cpp:58-62`), so `Trip.{2019}` opens like any folder. The new row in `unusualNames` checks the folder and a photo in it |
+| F-2 | No longer applies. By the lead's decision, the folder above a selected file isn't looked at, and the line is gone. The check of an opened folder stays, with `UICLSID` |
+| `onlyTheItemThatWasAskedFor` | Six rows: a folder and a file, below a class in the name and below each of two keys. Each accepts the item itself or a refusal, and a refusal only if the shell gives no path or another one. Another item fails the row |
+| `otherSpellings` | Another case and a short name have to end at the same item. This closes the note on R-1. On a drive without short names those two rows are skipped and say so |
+| Compile errors on Windows | None found, by comparing with the SDK header. `ole32`, which has `CLSIDFromString`, is linked already |
+| Limits for tests | Files only in the test's own folders, no fixed sleep, no real window |
+| Header and handoff | Agree with the code, apart from the note below |
+
+**Note, not blocking:** the handoff says that a photo isn't refused because of its folder. That holds for the app's own checks. If the shell gives no path for the photo, or another one, it is still refused, as the header says.
+
+**Unverified:** everything on Windows, as above. The handoff still has no test output and no evidence that the new checks fail without the change. Both are needed before the gate.
