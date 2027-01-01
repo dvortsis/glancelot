@@ -1865,7 +1865,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     const auto leaveSidecars = [&] {
         if (mode != CopyMoveService::TransferMode::Move) return;
         for (auto& asset : assetsInOrder)
-            std::erase_if(asset, [&](const Candidate& item) { return goesByName(item.planned) && left.sidecar(item.planned.member.path); });
+            std::erase_if(asset, [&](const Candidate& item) { return !cancel.stop_requested() && goesByName(item.planned) && left.sidecar(item.planned.member.path); });
     };
     // The companions of a refused file stay with it: they belong to the photo that was meant. The rest is planned anew, because a
     // companion may belong to another requested file as well.
@@ -1901,6 +1901,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     for (const auto& row : rejected) // the companions that stay, and what can't be moved for another reason
         if (row.toMap().value(QStringLiteral("reason")).toString() != QLatin1String("missing")) left.photo(nativePath(row.toMap().value(QStringLiteral("path")).toString()));
     leaveSidecars();
+    if (stopped()) return plan;
     std::erase_if(assetsInOrder, [](const auto& asset) { return asset.empty(); });
 
     // Names this plan gives out join the set, so two sources can't aim at one target.

@@ -281,7 +281,8 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const
             for (const auto& rejected : result.plan.rejected)
                 if (rejected.reason != PlanRejection::Missing && rejected.reason != PlanRejection::Duplicate) left.photo(rejected.path);
         }
-        std::erase_if(result.plan.targets, [&](const MutationTarget& target) { return sidecars.contains(target.path) && left.sidecar(target.path); });
+        std::erase_if(result.plan.targets, [&](const MutationTarget& target) { return !cancel.stop_requested() && sidecars.contains(target.path) && left.sidecar(target.path); });
+        if (cancel.stop_requested()) { result.plan = DeletionPlan{}; result.plan.cancelled = true; return result; }
         if (refused.size() > before) continue;
         // One that is a companion of what is left is in this plan's list already.
         std::set<fs::path> named;
