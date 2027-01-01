@@ -1292,15 +1292,15 @@ tasks:
     stacked: "PRs 101 (claude/a2), 104 (claude/a2-ui) and 105 (claude/a2-background) land together"
   - id: A2-FOLLOWUP
     title: "Small points left from A2"
-    state: "ready"
-    wave: 5
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["A2"]
     requirements: ["NAV-06"]
     outcome: "The test aRefusedThumbnailGoesNext no longer depends on timing. The grid header fits a narrow window while its filter field is open. Closing the window has one time limit for all readers of a drive that doesn't answer, not one for each. The blank line before 'Not covered' is back in docs/contracts/META-ROLES.md."
     acceptance: "A UI test for the header and a test for closing, each failing on the base. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
-    state_note: "From docs/verification/A2-REVIEW-R2.md and A2-REVIEW-R3.md."
+    state_note: "From docs/verification/A2-REVIEW-R2.md and A2-REVIEW-R3.md. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: PERF-ENUM-FLAKE
     title: "A listing test passes on its own too"
     state: "planned"
@@ -1367,12 +1367,13 @@ tasks:
   - id: B3-FOLLOWUPS
     title: Export context-menu item, translation coverage and zero-row engine tests
     owner: lead
-    state: ready
+    state: planned
     depends: [B3]
     outcome: "An Export item in the grid's context menu (discoverability; needs a ui/Main.qml or PhotoGrid site); ExportDialog listed in translation_coverage_ui's surfaces; selection_export tests for zero rows with the option on and off (B3-REVIEW-R2 finding 1); translations/README.md message count corrected at the next catalog regeneration (B3-REVIEW-R3 R3-N1); in the window for kept files, a line that Glancelot is waiting when a drive doesn't answer after Show in folder, and a failure of Show in folder that is seen while the list is being read again (B2-SLIM-B3-REPORT-SHOW-REVIEW.md, N2 and N3)"
     acceptance: "Fresh review and a full gate; held under slot_holds until PR 7 merges"
     requirements: []
-    wave: 4
+    wave: 1.1
+    state_note: "Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: REL-01
     title: Build provenance for releases
     owner: lead
@@ -1666,10 +1667,10 @@ tasks:
     title: One-time lead PR for optional test includes and empty command blocks
     requirements: []  # build plumbing; no requirement row
     owner: lead
-    state: ready
-    state_note: "Ready since batch 1 merged; its four PRs all edited the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch."
+    state: planned
+    state_note: "Ready since batch 1 merged; its four PRs all edited the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
     depends: [EN-01, EN-12, SAFETY-01, FOLDER-TREE-LOCAL]
-    wave: 2
+    wave: 1.1
     outcome: "Audit F-107 (hot files): the root CMakeLists.txt gains one include(cmake/<Feature>Tests.cmake OPTIONAL) line, in alphabetical order, for every cmake/*Tests.cmake file named in these rows' granted_files; src/app/command_registry.cpp gains an empty marked block for VIEW-05-07, C2, C3, B8B and CLIPBOARD-FIX. Packets opened afterwards do not edit the root CMakeLists.txt."
     acceptance: "Hosted CI is green with none of the optional files present; on a throwaway branch that only adds one of the named cmake files with a trivial test, ctest -N lists that test with no edit to the root CMakeLists.txt (output in the PR); grep finds each of the five block markers once. Fresh review and a full gate"
     granted_files: [CMakeLists.txt, src/app/command_registry.cpp]
@@ -1924,14 +1925,14 @@ tasks:
     state_note: "A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file."
   - id: UX-17-REST
     title: "Folders first, and the toolbar's actions, can be chosen"
-    state: "planned"
-    wave: 5
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["A7A"]
     requirements: ["UX-17"]
     outcome: "Settings let the user choose whether folders come first in the grid and which actions the toolbar shows."
     acceptance: "UI tests for both settings, for a restart and for a reset. Fresh review and a full gate."
-    state_note: "docs/decisions/2026-12-22-open-1.0-decisions.md (U-2, clause 4) keeps both in 1.0. The rows A7A and E5-REQ take only the other parts of UX-17."
+    state_note: "docs/decisions/2026-12-22-open-1.0-decisions.md (U-2, clause 4) had kept both in 1.0. The rows A7A and E5-REQ take only the other parts of UX-17. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: RATING-BADGE
     title: Rating badge on grid tiles (slice of A4)
     requirements: [META-05]
@@ -2079,7 +2080,8 @@ tasks:
   - id: RESTART-REPORT-LONG-RESULT
     title: "The list of kept files keeps its room beside a long result"
     state: planned
-    wave: 5
+    wave: 1.1
+    state_note: "Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
     owner: "track"
     depends: ["KEPT-FILES-SINGLE-SPEED"]
     requirements: ["SYS-06"]
@@ -2154,15 +2156,15 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
   - id: TYPE-SEARCH-LETTERS
     title: "Typing a name in the grid works with every letter"
-    state: "planned"
-    wave: 4
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["C2A"]
     requirements: ["UX-16"]
     outcome: "Typing in the grid starts the search for a name with any letter, for example é, Greek or Cyrillic. Today only ASCII characters do. The keys of commands keep their meaning."
     acceptance: "A UI test types é, a Greek and a Cyrillic letter, each of which goes to the file whose name begins with it; it fails on the base. Typing ASCII letters works as before. Fresh review and a full gate."
     granted_files: ["ui/PhotoGrid.qml (the two places that take a typed character)", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "1.0. After C2A, which changes the same lines of ui/PhotoGrid.qml."
+    state_note: "After C2A, which changes the same lines of ui/PhotoGrid.qml. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   # ---------------------------------------------------------------- Wave 4: compare and colour
   - id: C3
     title: 2-up and 4-up compare (COMPARE-PANES, F026)
@@ -2320,14 +2322,14 @@ tasks:
   - id: IMPORT-MESSAGES
     title: "The result of a settings import is read out, and no message covers another"
     state: planned
-    wave: 5
+    wave: 1.1
     owner: "track"
     depends: ["FILE-SAFETY-02", "E5-REQ"]
     requirements: ["IN-06", "UX-11"]
     outcome: "After an import, a screen reader announces the result, and the message about shortcuts that clash isn't replaced by the next one."
     acceptance: "A UI test for each of the two. Fresh review and a full gate"
     granted_files: ["agreed with the lead at the start"]
-    state_note: "N-7 and N-8 of the review of PR 170."
+    state_note: "N-7 and N-8 of the review of PR 170. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: BACKGROUND-PRESET-KEEP
     title: "The chosen background stays after a restart"
     state: "ready"
@@ -2433,14 +2435,14 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
   - id: ACTION-TARGET-REST
     title: "Window title and Show in folder follow the same file as Delete"
-    state: "planned"
-    wave: 5
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["TAB-FILE-NAME", "MENU-TARGET"]
     requirements: ["FS-02", "UX-05"]
     outcome: "The window title names the file that the bar names. Show in folder takes the ticked file when exactly one other file is ticked."
     acceptance: "UI tests that fail on the base. Fresh review and a full gate."
-    state_note: "From docs/verification/TAB-FILE-NAME-REVIEW-R2.md. MENU-TARGET settles Show in folder for the menus; this row takes what is left."
+    state_note: "From docs/verification/TAB-FILE-NAME-REVIEW-R2.md. MENU-TARGET settles Show in folder for the menus; this row takes what is left. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: OPEN-FILTER-STRINGS
     title: The Open dialog and five strings name every supported format
     requirements: [FMT-02, FMT-03, FMT-06]
@@ -2571,7 +2573,8 @@ tasks:
   - id: COPY-TIMES
     title: "Times of copies on real drives"
     state: planned
-    wave: 5
+    wave: 1.1
+    state_note: "Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
     owner: "lead"
     depends: ["COPY-DURABLE"]
     requirements: ["SYS-06"]
@@ -2719,7 +2722,7 @@ tasks:
     requirements: [SYS-04, SYS-01, SYS-03]
     owner: lead
     state: planned
-    state_note: "The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133). Also: the untested git ls-files branch and assume-unchanged files (REL-01-REVIEW-R2, notes 2 and 3). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): not signed; checksums; artwork all rights reserved, may be passed on unchanged with the app; Docker stays local by default; upgrade and the Linux package are in. Checks to add: the symbol files beside the release; stage_linux.py run for real; the installed Linux package and the Docker image started with a foreign plugin folder set; on a KDE desktop, if there is one, the Open dialog lists files. The installer uses the calls of B8A to add and remove the file associations (src/app/shell_associations.hpp, PR 165). Before the first public package, THIRD_PARTY_NOTICES.md is completed (notices of every dependency, sources, artwork) and no longer calls itself a local development package."
+    state_note: "The installer uses an open source tool, Inno Setup or NSIS (user, January 1, 2027); ask before downloading it. The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133). Also: the untested git ls-files branch and assume-unchanged files (REL-01-REVIEW-R2, notes 2 and 3). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): not signed; checksums; artwork all rights reserved, may be passed on unchanged with the app; Docker stays local by default; upgrade and the Linux package are in. Checks to add: the symbol files beside the release; stage_linux.py run for real; the installed Linux package and the Docker image started with a foreign plugin folder set; on a KDE desktop, if there is one, the Open dialog lists files. The installer uses the calls of B8A to add and remove the file associations (src/app/shell_associations.hpp, PR 165). Before the first public package, THIRD_PARTY_NOTICES.md is completed (notices of every dependency, sources, artwork) and no longer calls itself a local development package."
     depends: ["REL-01", "B8A", "TIFF-READER-UPDATE", "OWN-PLUGINS-FIRST"]
     wave: 5
     outcome: "Audit F-131: a per-user Windows installer and a portable zip, built on a clean hosted runner from the tag; SHA256SUMS beside the artifacts; tools/platform/artifacts.py fed by REL-01's values; GPL-3.0 and LGPL-3.0 texts and notices generated from the shipped binaries in every artifact; a named location for the exact Qt 6.8.3 sources; CONTRIBUTING and SECURITY files; persisted-format fixtures (settings, window slots, recovery checkpoint, journal folder) written by the release build, with the additive-keys rule in docs/RELEASING.md."
@@ -2902,15 +2905,15 @@ tasks:
     state_note: "From the review of PR 143."
   - id: DETACHED-KEYS
     title: "Shortcuts work with panels in windows of their own"
-    state: "ready"
-    wave: 4
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["B2-SLIM-B"]
     requirements: ["IN-01", "UX-17"]
     outcome: "After a direct switch back from a panel's own window, the shortcuts of the main window work again at once; today that window still counts as the active one. With two panels in windows of their own, such as the folder tree and the information, each shortcut belongs to one window; today both offer the same ones, and Esc and Delete do nothing."
     acceptance: "UI tests for both cases, failing on the base. Fresh review and a full gate."
     granted_files: ["ui/Main.qml (controllerOwnsKeys and the lines around it)", ui/DetachedPaneHost.qml, "a new test file"]
-    state_note: "Found in the work on B2-SLIM-B."
+    state_note: "Found in the work on B2-SLIM-B. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: ICON-EDGES
     title: "Smooth icon edges at 100 percent scale"
     state: "planned"
@@ -2935,14 +2938,14 @@ tasks:
     branch: "claude/cheatsheet-labels"
   - id: CLEARED-GRID-KEYS
     title: "A cleared grid shortcut no longer acts"
-    state: "planned"
-    wave: 2
+    state: planned
+    wave: 1.1
     owner: "track"
     depends: ["CHEATSHEET-LABELS", "A2"]
     requirements: ["IN-01"]
     outcome: "Ctrl+D, Ctrl+I and the thumbnail zoom keys do nothing in the grid once the user has cleared or changed them."
     acceptance: "One data row per key, failing on the base. Fresh review and a full gate."
-    state_note: "With it, from docs/verification/CHEATSHEET-LABELS-REVIEW.md: the shortcut sheet's footer names the keys that are set, and tests cover the search by ID and the one-column rule."
+    state_note: "With it, from docs/verification/CHEATSHEET-LABELS-REVIEW.md: the shortcut sheet's footer names the keys that are set, and tests cover the search by ID and the one-column rule. Moved to 1.1 by the user, January 1, 2027 (docs/decisions/2027-01-01-scope-and-open-source.md)."
   - id: MENU-COMPONENT
     title: "One context-menu component for the five menus"
     requirements: ["UX-11"]

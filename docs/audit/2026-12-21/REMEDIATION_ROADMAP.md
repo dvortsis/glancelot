@@ -32,6 +32,8 @@ Effort uses the same relative points (S=1, M=2, L=3, XL=5), not dates. Points ar
 
 **Changed on Dec 25 (user decision, [2026-12-25-scope-and-build-rules.md](../../decisions/2026-12-25-scope-and-build-rules.md)):** B8B, TAB-STRIP-REST, SETTINGS-SEARCH-FEEDBACK and LARGE-PHOTO-MEMORY are 1.1. B8B and SETTINGS-SEARCH-FEEDBACK leave Wave 4, its exit and the dependencies of F7.
 
+**Changed on Jan 1 (user decision, [2027-01-01-scope-and-open-source.md](../../decisions/2027-01-01-scope-and-open-source.md)):** eleven small rows are 1.1: UX-17-REST, TYPE-SEARCH-LETTERS, RESTART-REPORT-LONG-RESULT, A2-FOLLOWUP, ACTION-TARGET-REST, DETACHED-KEYS, CLEARED-GRID-KEYS, COPY-TIMES, IMPORT-MESSAGES, B3-FOLLOWUPS and LEAD-ANCHORS. B3-FOLLOWUPS leaves Wave 4 and its exit, LEAD-ANCHORS leaves Wave 2 and its exit.
+
 **Still open with the lead:** four small riders (lookahead on its own thread pool in E1B; a deadline for a stalled metadata read in META-01-FULL; the empty-folder state in E4; the rename dialog's file-or-folder guess in B1-FOLLOWUP); a Dependabot configuration for actions and the single-identity question (F-122); whether TAB-LIST-EXTRACT is 1.0: PR 27's review advises, and adding it to 1.0 needs the user's approval.
 
 ## Decision gate 0: user decisions
