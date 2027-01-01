@@ -49,10 +49,11 @@ When Glancelot asks because another command has the key, choose **Take it over**
 
 1. Switch to **Russian** and click the photo.
 2. Hold the **Z** key for two seconds, then let go.
-3. Switch to **US**. Record **Shift+1** for another command: type `held` instead of `background`, and use the field beside **Show actual size while held**.
-4. Press **F** on the photo. Hold **Shift+1**, let go of **Shift** first, wait two seconds, and then let go of **1**.
+3. Switch to **US**. Record **1** for **Cycle canvas background**.
+4. Record **Shift+1** for another command: type `held` instead of `background`, and use the field beside **Show actual size while held**.
+5. Press **F** on the photo. Hold **Shift+1**, let go of **Shift** first, wait two seconds, and then let go of **1**.
 
-**You should see:** actual size while the key is down, and the earlier view at once when it goes up. In step 4 nothing else may change meanwhile, the background included.
+**You should see:** actual size while the key is down, and the earlier view at once when it goes up. In step 5 the background must not change: that would be the command of **1**.
 
 ## 4. An input method
 
