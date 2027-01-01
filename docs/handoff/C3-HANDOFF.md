@@ -1,8 +1,8 @@
 # C3 handoff
 
-- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `ed502fea3905bccf3d1bc8a0f1368eb10ad55dfa`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `46694c98462f5f0237bbd883f45192080c666097`; only this document follows it. This document covers both.
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `c5994feb3bd3467f54389042f6d835ff58affcd1`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `09c0d9c860d0eeaf3179b24cb2ffa828c7b70060`; only this document follows it. This document covers both.
 - Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
-- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`), both parts `C3-REVIEW-R3.md` (part 1 at `08e2a886`, part 2 at `b024563f`) and `C3-REVIEW-R4.md` (part 1 at `3627056f`, part 2 at `b5f0698c`). The fourth one approved part 2 and its merges, and found two points in part 1. For the next look: part 1 `3627056f..ed502fea`. It is more than those two lines: the rules for drives with changing numbers and for a photo that is still on its way are new. Part 2 only took that in, with the merge `46694c98`, which had no conflict. See "After the reviews".
+- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`), both parts `C3-REVIEW-R3.md` (part 1 at `08e2a886`, part 2 at `b024563f`) and `C3-REVIEW-R4.md` (part 1 at `3627056f`, part 2 at `b5f0698c`; its confirmation round at `ed502fea` and `620aadf3`). The fourth one approved part 2 and its merges. For the next look: part 1 `ed502fea..c5994feb`, the last point of the confirmation round and the code that it made needless. Part 2 only took that in, with the merge `09c0d9c8`, which had no conflict. See "After the reviews".
 - **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
 - The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
 
@@ -69,16 +69,16 @@ After PR 147, try holding Z in a pane once: it uses the same `beginHold`. After 
 
 ## Tests
 
-Part 1, `compare_follow` (tests/compare_follow_tests.cpp): the rules for a folder that changed, a table of made-up listings as NTFS, Linux, FAT and drives without file numbers, without creation times or with changing numbers give them. In the same program, 200 stories for each of seven kinds of drive come from fixed seeds: files move, change places, are replaced and saved, listings are cut or fail, and the worker opens and delivers late. After each listing every pane that shows a photo must have that of its name. A failure prints the seed and the steps. It touches no file. `compare_panes` (tests/compare_panes_tests.cpp): 55 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder; five of those rules with real files, a chain and a swap with the open photo in it among them. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 35 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
+Part 1, `compare_follow` (tests/compare_follow_tests.cpp): the rules for a folder that changed, a table of made-up listings as NTFS, Linux, FAT and drives without file numbers, without creation times or with changing numbers give them. In the same program, 200 stories for each of seven kinds of drive come from fixed seeds: files move, change places, are replaced and saved, listings are cut or fail, and the worker opens and delivers late. Half of the listings are heard later than they are made. After each one that still fits the folder, every pane that shows a photo must have that of its name. A failure prints the seed and the steps. It touches no file. `compare_panes` (tests/compare_panes_tests.cpp): 55 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder; five of those rules with real files, a chain and a swap with the open photo in it among them. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 35 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
 
 | Run | Result |
 |---|---|
-| Linux, part 1, `c3-ed502fea` | queued |
+| Linux, part 1, `c3-c5994feb` | queued |
 | Linux, part 2 at its head, with `folder_grid` and `fs_watch` too, `c3v-<head>` | queued |
 | Linux, faults and pictures in one build | prepared; queued behind the two |
 | Windows | prepared for the lead: plan of two steps |
 
-The runs for earlier heads (`c3-bd9e802e`, `c3-b91b53a6`, `c3-08e2a886`, `c3-3627056f`, `c3v-65689c79`, `c3v-fa7cb954`, `c3v-b024563f`, `c3v-b5f0698c`) were taken out of the line before they began.
+The runs for earlier heads (`c3-bd9e802e`, `c3-b91b53a6`, `c3-08e2a886`, `c3-3627056f`, `c3-ed502fea`, `c3v-65689c79`, `c3v-fa7cb954`, `c3v-b024563f`, `c3v-b5f0698c`, `c3v-620aadf3`) were taken out of the line before they began.
 
 Fail-before: the three programs are new and don't compile on the base. The faults run takes out one rule at a time, in the C++ and in the QML, each against the test that guards it. It includes the rules that the reviews brought.
 
@@ -96,10 +96,10 @@ Part 1, more than mechanical:
   - A pane's name and its picture always belong to the same file. The worker's proof of what it read is matched with the listing, so nothing more is read. The file has one clear new name: the pane takes it and keeps its picture. Its contents changed, or the name means another file now: the pane reads again. Nothing is there, or the name now belongs to the photo of another pane: it says that the photo is gone.
   - Windows gives a file the creation time of the one whose name it takes within 15 seconds. So there the same file number with the same size and time is enough, but only where the file system keeps a time of change. FAT doesn't, and its numbers are only places in the folder.
   - A picture that fits no listing is read again, once. That happens when a photo is replaced before the folder's first listing. If its name is gone after that, the pane says so.
-  - Where the worker can prove nothing (FAT, some network drives, files with a second hard link), the file that a pane was to read is forgotten when the picture comes. Two listings in a row that agree say which one it is. `fileRead` in `compare_follow.hpp` decides that, for the controller and for the tests.
+  - Where the worker can prove nothing (FAT, some network drives, files with a second hard link), a picture never goes along to a new name. The pane reads the photo again under that name. Two listings in a row that agree only say which file the pane looks for, not which one its picture is of: they can be older than the picture.
   - There, a photo is also read again at the folder's first listing. One that is still on its way begins again if no listing had its name before.
   - A name that wasn't in the last listing, whole or not, is read again if nobody knows the pane's file.
-  - Some drives give all files other numbers at each look. Then name, size and times decide, and the panes stay as they are. The listing itself shows that it is such a drive: everything that stayed the same has a number that no file had before.
+  - Some drives give all files other numbers at each look. Then name, size and times decide, and the panes stay as they are. That needs a time of change, which FAT doesn't keep.
   - A photo that couldn't be shown is tried again when it is back after a listing that was cut off.
   - Reports count as soon as they arrive, also while the viewer is busy with a step.
 - A pane whose photo is gone doesn't follow when the app renames another photo that has its name by then.
@@ -145,12 +145,13 @@ Part 2, more than mechanical:
 - In a folder with more than 20,000 entries the watcher's list isn't complete. What it has still counts: a changed or replaced photo is read again. But that a photo is gone, or that one outside the list changed, shows only at the next read.
 - Where the system doesn't say which file is which (some network drives), a photo with a new name looks like one that is gone, and one that changed is read again.
 - On Windows, a photo that takes another one's name and is saved again before the watcher reports looks like one that is gone. Neither its creation time nor its contents are left to know it by.
-- On a drive that keeps no time of change (FAT), the worker can't prove what it read. A photo is followed there once two listings in a row have shown the same file. Two photos with the same size and time that change places can be told apart only if their creation times differ. The same goes for drives without file numbers.
-- On a drive that gives its files other numbers each time, a photo with a new name looks like one that is gone. If such a drive gives a file a number that another one had just before, the numbers count: the panes go blank and read again at that report, and a photo that takes longer to open than the time between two reports may never appear.
+- On a drive that keeps no time of change (FAT), the worker can't prove what it read. Once two listings in a row have shown the same file, a photo with a new name is found there, but it is read again, with a short blank. Before that, or for a moment after the app has renamed it, the pane can say that it is gone. Two photos with the same size and time that change places can be told apart only if their creation times differ. The same goes for drives without file numbers.
+- On a drive that gives its files other numbers each time, a photo with a new name looks like one that is gone. If such a drive keeps no time of change either, the panes go blank and read again at every report, and a photo that takes longer to open than the time between two reports may never appear.
+- Where the worker can prove nothing, the panes read again after a listing that failed. On a drive where that happens often they go blank often.
 - On a Linux drive that keeps no creation times, a photo with a new name looks like one that is gone.
 - On Windows, a server that uses file numbers again could give a new file the number, the size and the time of the old one. The pane would then keep its picture.
 - A pane whose photo couldn't be read because it was away only between two listings stays as it is. "Try again" helps.
-- If the app renames a photo twice within about two seconds, its pane can have the name in between until the next listing. No file has that name.
+- If the app renames a photo twice within about two seconds, its pane can have the name in between until the next listing. No file has that name, because the app has just given it up. Only if somebody gives it to another photo in those two seconds does a command take that one.
 - After two workers that can't be ended, no pane reads any more, also not from a healthy drive, and "Try again" gives the same answer until one of them ends.
 - Photos of the comparison that were moved out of the open folder aren't watched.
 - When another program saves a compared photo, its pane reads it again and begins with the whole photo in view, not with the zoom from before.
