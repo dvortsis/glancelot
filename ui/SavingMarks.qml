@@ -27,6 +27,7 @@ Item {
     Connections {
         target: viewer.culling
         function onNotice(text, alert) { if (alert) flow.wentWrong = true }
+        function onTold() { flow.wentWrong = true }
         function onSavingChanged() {
             if (viewer.culling.saving || !flow.waiting) return
             flow.stopWaiting()
@@ -53,7 +54,7 @@ Item {
         title: qsTr("Saving your marks…")
         readonly property int photos: visible ? Math.max(1, viewer.culling.unsaved) : 1
         message: (photos === 1 ? qsTr("The marks of 1 photo aren't saved yet.") : qsTr("The marks of %1 photos aren't saved yet.").arg(photos.toLocaleString(Qt.locale(), "f", 0)))
-                 + " " + (viewer.culling.stalled ? qsTr("The drive isn't answering. If you close Glancelot now, they may be lost.")
+                 + " " + (viewer.culling.stalled ? qsTr("The drive is very slow or isn't answering. If you close Glancelot now, they may be lost.")
                                                  : qsTr("Glancelot closes by itself as soon as they are. If you close it now, they may be lost."))
         onClosed: { flow.stopWaiting(); flow.closed() }
         contentItem: UiDialog.Body {

@@ -28,7 +28,7 @@ if(BUILD_TESTING)
     src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp
     src/render/image_canvas.cpp src/render/image_canvas.hpp)
   target_include_directories(culling_ui_tests PRIVATE include src/app src/render tests)
-  target_compile_definitions(culling_ui_tests PRIVATE GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  target_compile_definitions(culling_ui_tests PRIVATE GLANCELOT_FS_WATCH_TESTING GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     GLANCELOT_XMP_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/corpus/xmp")
   target_link_libraries(culling_ui_tests PRIVATE glancelot_core glancelot_platform
     Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate Qt6::Test Qt6::Concurrent)
@@ -43,6 +43,6 @@ if(BUILD_TESTING)
   add_dependencies(culling_ui_tests glancelot-decoder)
   add_test(NAME culling_ui COMMAND culling_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/culling_ui-results.txt,txt" -o -,txt)
   set_tests_properties(culling_ui PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 420)
   glancelot_test_labels(culling_ui LABELS ui process)
 endif()

@@ -4942,10 +4942,6 @@
         <translation>[Ñõthîñg wàs màrkéd. Séléçt àt mõst %L1 phõtõs àt à tîmé.]</translation>
     </message>
     <message>
-        <source>The mark for %1 wasn&apos;t saved. Too many changes are waiting to be saved. Try again in a moment.</source>
-        <translation>[Thé màrk fõr %1 wàsñ&apos;t sàvéd. Tõõ màñý çhàñgés àré wàîtîñg tõ bé sàvéd. Trý àgàîñ îñ à mõméñt.]</translation>
-    </message>
-    <message>
         <source>There are no photos in this folder.</source>
         <translation>[Théré àré ñõ phõtõs îñ thîs fõldér.]</translation>
     </message>
@@ -4956,6 +4952,34 @@
     <message>
         <source>Your mark for %1 is saved. The earlier sidecar file is kept beside it as %2, because Glancelot couldn&apos;t check it for changes of another program.</source>
         <translation>[Ýõûr màrk fõr %1 îs sàvéd. Thé éàrlîér sîdéçàr fîlé îs képt bésîdé ît às %2, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk ît fõr çhàñgés õf àñõthér prõgràm.]</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>[%1: %2]</translation>
+    </message>
+    <message>
+        <source>and %L1 more</source>
+        <translation>[àñd %L1 mõré]</translation>
+    </message>
+    <message>
+        <source>Another program saved the sidecar files of %1 and 1 other photo at the same moment. Your marks are saved. The other versions are kept beside them: %2.</source>
+        <translation>[Àñõthér prõgràm sàvéd thé sîdéçàr fîlés õf %1 àñd 1 õthér phõtõ àt thé sàmé mõméñt. Ýõûr màrks àré sàvéd. Thé õthér vérsîõñs àré képt bésîdé thém: %2.]</translation>
+    </message>
+    <message>
+        <source>Another program saved the sidecar files of %1 and %2 other photos at the same moment. Your marks are saved. The other versions are kept beside them: %3.</source>
+        <translation>[Àñõthér prõgràm sàvéd thé sîdéçàr fîlés õf %1 àñd %2 õthér phõtõs àt thé sàmé mõméñt. Ýõûr màrks àré sàvéd. Thé õthér vérsîõñs àré képt bésîdé thém: %3.]</translation>
+    </message>
+    <message>
+        <source>Your marks for %1 and 1 other photo are saved. Glancelot couldn&apos;t check the earlier sidecar files for changes of another program, so they are kept beside the new ones: %2.</source>
+        <translation>[Ýõûr màrks fõr %1 àñd 1 õthér phõtõ àré sàvéd. Glàñçélõt çõûldñ&apos;t çhéçk thé éàrlîér sîdéçàr fîlés fõr çhàñgés õf àñõthér prõgràm, sõ théý àré képt bésîdé thé ñéw õñés: %2.]</translation>
+    </message>
+    <message>
+        <source>Your marks for %1 and %2 other photos are saved. Glancelot couldn&apos;t check the earlier sidecar files for changes of another program, so they are kept beside the new ones: %3.</source>
+        <translation>[Ýõûr màrks fõr %1 àñd %2 õthér phõtõs àré sàvéd. Glàñçélõt çõûldñ&apos;t çhéçk thé éàrlîér sîdéçàr fîlés fõr çhàñgés õf àñõthér prõgràm, sõ théý àré képt bésîdé thé ñéw õñés: %3.]</translation>
+    </message>
+    <message>
+        <source>Too many changes are waiting to be saved. Try again in a moment.</source>
+        <translation>[Tõõ màñý çhàñgés àré wàîtîñg tõ bé sàvéd. Trý àgàîñ îñ à mõméñt.]</translation>
     </message>
 </context>
 <context>
@@ -4985,8 +5009,8 @@
         <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré. Îf ýõû çlõsé ît ñõw, théý màý bé lõst.]</translation>
     </message>
     <message>
-        <source>The drive isn&apos;t answering. If you close Glancelot now, they may be lost.</source>
-        <translation>[Thé drîvé îsñ&apos;t àñswérîñg. Îf ýõû çlõsé Glàñçélõt ñõw, théý màý bé lõst.]</translation>
+        <source>The drive is very slow or isn&apos;t answering. If you close Glancelot now, they may be lost.</source>
+        <translation>[Thé drîvé îs vérý slõw õr îsñ&apos;t àñswérîñg. Îf ýõû çlõsé Glàñçélõt ñõw, théý màý bé lõst.]</translation>
     </message>
 </context>
 </TS>

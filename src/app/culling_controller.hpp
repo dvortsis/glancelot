@@ -33,7 +33,8 @@ class CullingController final : public QObject {
     // Marks are still being written, or a failure of them isn't told yet. For closing the window.
     Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
     Q_PROPERTY(int unsaved READ unsaved NOTIFY unsavedChanged)              // the photos of those marks
-    // No write has finished for 20 s, and half a second more for each photo of the largest one: the drive may be gone.
+    // No write has finished for 20 s, and half a second more for each photo of the largest one, but never more than a minute: the drive
+    // may be gone. A large selection on a slow drive can take that long too.
     Q_PROPERTY(bool stalled READ stalled NOTIFY stalledChanged)
     Q_PROPERTY(bool sessionEnding READ sessionEnding NOTIFY sessionEndingChanged) // finishForSessionEnd() is waiting
 public:
@@ -76,6 +77,9 @@ public:
     // waits for photos whose marks aren't known yet, and doesn't come when the user moves on first. An empty `from` is the beginning.
     Q_INVOKABLE void findUnreviewed(const QString& from);
 
+    // One text about everything that told() has said about the same thing since this id. What it said before is forgotten.
+    Q_INVOKABLE QString toldSince(int id);
+
     // For the owner: the viewer's state changed; the folder changed on disk; these sidecars did; the settings were replaced.
     void follow();
     void folderChanged();
@@ -88,7 +92,7 @@ public:
     // meanwhile, and nobody is asked anything. How long that may take is up to the system, which shows on Windows what it waits for. It
     // runs by itself on commitDataRequest().
     Q_INVOKABLE void finishForSessionEnd();
-    void setStalledAfterForTesting(int ms);
+    void setStalledAfterForTesting(int ms, int mostMs = 60000);
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override; // of the application: which keys are down
 signals:
@@ -106,6 +110,10 @@ signals:
     void unreviewedFound(const QString& path, const QString& from);
     void noneUnreviewed(const QString& text);
     void notice(const QString& text, bool alert, bool keep = false);
+    // `about`: "lost", marks that were taken back because they couldn't be saved; or "kept over" and "kept unchecked", marks that are
+    // saved, with another program's or the earlier sidecar kept beside them. It stays until the user closes it, and a later one about the
+    // same joins it: toldSince(the id of the first that still shows) is what stands there then.
+    void told(int id, const QString& text, const QString& about);
 private:
     struct Private;
     std::unique_ptr<Private> d;

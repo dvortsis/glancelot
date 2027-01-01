@@ -5,10 +5,14 @@
 #include "copy_safety.hpp"
 #include "culling_controller.hpp"
 #include "directory_scan.hpp"
+#include "fs_monitor.hpp"
 #include "metadata_keys.hpp"
 #include "mutation_journal.hpp"
 #include "sidecar_service.hpp"
 #include <QAccessible>
+#include <QDeadlineTimer>
+#include <QElapsedTimer>
+#include <QQmlProperty>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <private/qguiapplication_p.h>
@@ -16,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 
 using namespace glancelot;
 using journal::OperationJournal;
@@ -81,7 +86,12 @@ class CullingUiTests : public QObject {
     bool showsOnTile(const QString& path, const char* part) const { auto* cell = tile(path); auto* item = cell ? within(cell, part) : nullptr; return item && item->isVisible(); }
     int tileStars(const QString& path) const { auto* cell = tile(path); auto* badge = cell ? within(cell, "gridRatingBadge") : nullptr; return badge && badge->isVisible() ? badge->property("rating").toInt() : 0; }
     QQuickItem* part(const char* name) const { return named(h->window, QString::fromLatin1(name)); }
-    QString canvasNotice() const { return h->object("deleteFlow")->property("noticeText").toString(); }
+    QString canvasNotice() const { return h->object("deleteFlow")->property("shownNotice").toString(); } // a short one, or one that stays
+    void clearNotices() const { // those that stay as well
+        auto* flow = h->object("deleteFlow");
+        flow->setProperty("noticeText", "");
+        for (int i = 0; i < 20 && !flow->property("keptNotice").toString().isEmpty(); ++i) QMetaObject::invokeMethod(flow, "closeNotice");
+    }
     QString gridNotice() const { return h->object("photoGrid")->property("noticeText").toString(); }
     // Before a test's folder goes: a write that fails afterwards would be the next test's notice.
     bool allWritten(const Media& media) const { return QTest::qWaitFor([&] { for (int i = 0; i < media.count; ++i) if (!isWritten(media.path(i))) return false; return true; }, kWait); }
@@ -121,7 +131,7 @@ private slots:
         h->viewer.setTextScale(1); h->viewer.setLargeTargets(false); h->viewer.setHighContrast(false);
         culling->setAdvance(false);
         if (!h->window->isVisible()) { h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window)); } // a test closed it
-        h->object("deleteFlow")->setProperty("noticeText", ""); h->object("photoGrid")->setProperty("noticeText", "");
+        clearNotices(); h->object("photoGrid")->setProperty("noticeText", "");
         h->window->resize(kLarge);
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "gridMode") && h->window->size() == kLarge, kWait);
     }
@@ -390,6 +400,99 @@ private slots:
         QVERIFY(!part("statusToast")->isVisible());
         QVERIFY(!QFile::exists(media.dir.filePath("p1.xmp"))); QVERIFY(media.untouched());
     }
+    // One notice stays for all of them, above the photo, until it is closed.
+    void eachMarkThatWasTakenBackIsAccountedFor() {
+        Photos media(3); QVERIFY(openPhotos(media));
+        mutation_journal::install(nullptr);
+        const auto again = qScopeGuard([this] { installJournal(); });
+        auto* flow = h->object("deleteFlow");
+        const auto kept = [flow] { return flow->property("keptNotice").toString(); };
+        press(Qt::Key_5);
+        QTRY_VERIFY2_WITH_TIMEOUT(kept().startsWith("The mark for p1.png wasn't saved."), qPrintable(kept()), kWait);
+        QCOMPARE(flow->property("keptKind").toString(), QString("alert")); QCOMPARE(flow->property("noticeText").toString(), QString());
+        for (int photo = 1; photo < 3; ++photo) {      // the one before is told already
+            h->viewer.next();
+            QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady() && shownPath() == media.path(photo), kWait);
+            press(Qt::Key_3);
+            QTRY_VERIFY2_WITH_TIMEOUT(kept().startsWith(photo == 1 ? "The marks for p1.png and 1 other photo weren't saved." : "The marks for p1.png and 2 other photos weren't saved."), qPrintable(kept()), kWait);
+        }
+        QMetaObject::invokeMethod(flow, "closeNotice");
+        QCOMPARE(kept(), QString());                   // it was one notice
+        press(Qt::Key_4);
+        QTRY_VERIFY2_WITH_TIMEOUT(kept().startsWith("The mark for p3.png wasn't saved."), qPrintable(kept()), kWait); // what was closed doesn't come back
+        QVERIFY(allWritten(media)); QVERIFY(media.untouched());
+    }
+    // The marks are for the photo, the grid and the filmstrip. Where a name is typed or a folder is chosen, their keys mark nothing.
+    void theMarksStayWithThePhotos_data() {
+        QTest::addColumn<bool>("grid"); QTest::addColumn<QString>("where"); QTest::addColumn<bool>("types");
+        for (const bool grid : {false, true}) {
+            const char* view = grid ? "grid" : "photo";
+            QTest::addRow("the folder tree, beside the %s", view) << grid << "folderList" << false;
+            QTest::addRow("the favorites, beside the %s", view) << grid << "favoritesList" << false;
+            QTest::addRow("the address, beside the %s", view) << grid << "folderAddress" << true;
+        }
+        QTest::newRow("the name filter") << true << "gridFilterInput" << true;
+    }
+    void theMarksStayWithThePhotos() {
+        QFETCH(bool, grid); QFETCH(QString, where); QFETCH(bool, types);
+        Photos media(3);
+        h->favorites.addFavorite(media.dir.path());
+        h->viewer.setTreeVisible(true); h->viewer.setTreePinned(true);
+        const auto restore = qScopeGuard([&] { h->favorites.removeFavorite(media.dir.path()); h->viewer.setTreePinned(false); h->viewer.setTreeVisible(false); });
+        QVERIFY(grid ? openGrid(media, 3) : openPhotos(media));
+        if (grid) { h->fileGrid.selectAll(); QCOMPARE(h->fileGrid.selectedCount(), 3); }
+        if (where == "gridFilterInput") press(Qt::Key_F, Qt::ControlModifier);
+        auto* item = part(where.toUtf8().constData()); QVERIFY(item); QTRY_VERIFY_WITH_TIMEOUT(item->isVisible(), kWait);
+        if (!item->hasActiveFocus()) item->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY_WITH_TIMEOUT(item->hasActiveFocus(), kWait);
+        if (where != "gridFilterInput") QTRY_COMPARE_WITH_TIMEOUT(h->window->property("focusRegion").toString(), QString("tree"), kWait);
+        QSignalSpy marked(culling, &CullingController::marked), none(culling, &CullingController::noneUnreviewed), found(culling, &CullingController::unreviewedFound);
+        const QString photo = h->viewer.filePath();
+        for (const int key : {Qt::Key_2, Qt::Key_0, Qt::Key_6, Qt::Key_X, Qt::Key_P, Qt::Key_N}) press(key);
+        if (types) { const QString text = item->property("text").toString(); QVERIFY2(text.endsWith("206xpn"), qPrintable(text)); }
+        QVERIFY(!culling->saving()); QCOMPARE(h->viewer.filePath(), photo);
+        if (types) press(Qt::Key_Escape);              // takes the text back
+        if (grid) QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.count(), 3, kWait);
+        auto* back = grid ? part("photoGridView") : h->canvas();
+        back->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_COMPARE_WITH_TIMEOUT(h->window->property("focusRegion").toString(), QString(grid ? "grid" : "canvas"), kWait);
+        if (grid) QMetaObject::invokeMethod(h->object("photoGrid"), "select", Q_ARG(QVariant, h->fileGrid.rowOf(media.path(0))), Q_ARG(QVariant, QVariant()));
+        press(Qt::Key_3);                              // and here they work
+        QTRY_COMPARE_WITH_TIMEOUT(marked.size(), 1, kWait);
+        QVERIFY2(marked[0][0].toString().startsWith("3"), qPrintable(marked[0][0].toString()));
+        QCOMPARE(none.size() + found.size(), 0);
+        QVERIFY(allWritten(media)); QCOMPARE(inFile(media.path(0)), 3); QCOMPARE(inFile(media.path(1)), -100); QVERIFY(media.untouched());
+    }
+    void theFilmstripTakesTheMarksToo() {
+        Photos media(3); QVERIFY(openPhotos(media));
+        h->viewer.setFilmstripVisible(true); h->window->setProperty("hudVisible", true);
+        const auto restore = qScopeGuard([this] { h->viewer.setFilmstripVisible(false); });
+        auto* strip = part("filmstripList"); QVERIFY(strip); QTRY_VERIFY_WITH_TIMEOUT(strip->isVisible(), kWait);
+        strip->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY_WITH_TIMEOUT(strip->hasActiveFocus(), kWait);
+        press(Qt::Key_3);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait);
+        QVERIFY(allWritten(media));
+    }
+    // The advice for marks that contradict each other is there for the keyboard too, and goes when they are settled.
+    void theConflictSignWorksWithTheKeyboard() {
+        Photos media(1);
+        QVERIFY(writeAll(media.path(0) + ".xmp", contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/darktable-list-handwritten.xmp"))));
+        QVERIFY(writeAll(media.dir.filePath("p1.xmp"), contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/lightroom-attributes-handwritten.xmp"))));
+        QVERIFY(openPhotos(media));
+        h->window->setProperty("hudVisible", true);
+        auto* sign = part("cullingConflict"); QVERIFY(sign); QTRY_VERIFY_WITH_TIMEOUT(sign->isVisible(), kWait);
+        QVERIFY2(spoken(sign).contains("contradict each other"), qPrintable(spoken(sign)));
+        sign->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY_WITH_TIMEOUT(sign->hasActiveFocus(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(QQmlProperty(sign, "ToolTip.visible", qmlContext(sign)).read().toBool(), kWait);
+        press(Qt::Key_Return);
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().contains("contradict each other"), qPrintable(canvasNotice()), kWait);
+        for (const int key : {Qt::Key_2, Qt::Key_P, Qt::Key_6}) press(key);
+        QTRY_VERIFY_WITH_TIMEOUT(!sign->isVisible(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->hasActiveFocus(), kWait); // the keyboard isn't left on a sign that has gone
+        QVERIFY(allWritten(media)); QVERIFY(media.untouched());
+    }
     // The list has the marks too, inside their row at every text size.
     void theListShowsTheMarksInTheRow() {
         Photos media(3); QVERIFY(openGrid(media, 3));
@@ -522,11 +625,10 @@ private slots:
     void aWordAboutTheDriveStays() {
         Photos media(1); QVERIFY(openPhotos(media));
         auto* flow = h->object("deleteFlow");
-        const auto clear = qScopeGuard([flow] { flow->setProperty("keptNotices", QVariantList()); });
         const QString text = "Your change is saved, but the drive reported an error.";
         emit culling->notice(text, true, true);
         QCOMPARE(flow->property("keptNotice").toString(), text); QCOMPARE(flow->property("keptKind").toString(), QString("warning"));
-        QCOMPARE(canvasNotice(), QString()); // not a short one, which would go by itself
+        QCOMPARE(flow->property("noticeText").toString(), QString()); // not a short one, which would go by itself
         auto* notice = part("deleteNotice"); auto* bar = part("cullingBar"); QVERIFY(notice && bar);
         QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible() && bar->isVisible() && place(notice).bottom() <= place(bar).top(), kWait);
         QVERIFY(!part("statusToast")->isVisible());
@@ -635,7 +737,7 @@ private slots:
         h->window->close();
         QVERIFY(h->window->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarks")->property("opened").toBool(), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarksText")->property("text").toString().contains("The drive isn't answering."), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarksText")->property("text").toString().contains("The drive is very slow or isn't answering."), kWait);
         QVERIFY(culling->saving());
         h->window->close();
         QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait); QVERIFY(culling->saving());
@@ -693,6 +795,71 @@ private slots:
         gate.release(1000);                            // the window is gone, and nothing opens or closes it again
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
         QCOMPARE(inFile(media.path(0)), 2); QCOMPARE(inFile(media.path(1)), 4); QVERIFY(media.untouched());
+    }
+    // How long the window stands still when 20,000 selected photos get a mark, with the grid and its tiles. Without a journal every mark
+    // is taken back, which goes the same way as a write that succeeds. What is measured is printed; the limit is for what grows with the
+    // square of the number.
+    void twentyThousandSelectedPhotos() {
+        constexpr int kMany = 20000, kLimitMs = 5000;
+        Photos media(1);
+        {   const QByteArray bytes = contentOf(media.path(0));
+            for (int i = 1; i < kMany; ++i) if (!writeAll(media.path(i), bytes)) QFAIL("can't create the photos");
+        }
+        h->viewer.open(media.path(0));
+        QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady() && h->viewer.fileCount() == kMany && shownPath() == media.path(0), 120000);
+        h->viewer.trigger("grid");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == kMany, 120000);
+        mutation_journal::install(nullptr);
+        const auto again = qScopeGuard([this] { installJournal(); });
+        h->fileGrid.selectAll();
+        QCOMPARE(h->fileGrid.selectedCount(), kMany);
+        QElapsedTimer clock;
+        QVariant photos;
+        clock.start();
+        QVERIFY(QMetaObject::invokeMethod(h->object("photoGrid"), "photoTargets", Q_RETURN_ARG(QVariant, photos)));
+        const qint64 targets = clock.restart();
+        press(Qt::Key_3);
+        const qint64 key = clock.elapsed();
+        QVERIFY(culling->saving());
+        qint64 longest = 0;
+        QDeadlineTimer limit(120000);
+        while (culling->saving() && !limit.hasExpired()) {
+            clock.restart();
+            QCoreApplication::processEvents();         // doesn't wait, so all of the time is work
+            longest = std::max(longest, clock.elapsed());
+        }
+        qInfo("20,000 selected photos: finding them %lld ms, the key press %lld ms, the longest wait until the end %lld ms",
+              static_cast<long long>(targets), static_cast<long long>(key), static_cast<long long>(longest));
+        QVERIFY(!culling->saving());
+        QVERIFY2(canvasNotice().contains(QStringLiteral("%L1 other photos").arg(kMany - 1)), qPrintable(canvasNotice()));
+        QVERIFY(key < kLimitMs && longest < kLimitMs);
+    }
+    // The photo was replaced between its opening and the first look at the folder, and then the folder shows a changed sidecar and
+    // nothing else. The sidecar is read, and the photo isn't forgotten.
+    void aChangedPhotoIsNoticedBesideASidecar_data() { QTest::addColumn<bool>("replaced"); QTest::newRow("only the sidecar") << false; QTest::newRow("the photo too") << true; }
+    void aChangedPhotoIsNoticedBesideASidecar() {
+        QFETCH(bool, replaced);
+        Photos media(2);
+        bool looked = false;
+        fs_watch::ControllerTestHooks hooks;
+        hooks.options.read = [replaced, key = fs_watch::key(media.path(0))](const QString& path, std::stop_token stop) {
+            auto seen = fs_watch::snapshot(path, stop);
+            if (const auto photo = seen.entries.find(key); replaced && photo != seen.entries.end()) photo->revision.modified += 1; // what the first look finds
+            return seen;
+        };
+        hooks.pending = [&looked](const fs_watch::Observation& value) { looked = looked || value.looked; };
+        const auto* before = std::exchange(fs_watch::controllerTestHooks, &hooks);
+        const auto restore = qScopeGuard([&] { fs_watch::controllerTestHooks = before; culling->installOverlay(); }); // the other viewer took it
+        ViewerController viewer;
+        viewer.open(media.path(0));
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady() && !viewer.loading() && viewer.fileCount() == 2 && looked, kWait);
+        auto* marks = qobject_cast<CullingController*>(viewer.culling()); QVERIFY(marks);
+        QSignalSpy invalidated(&viewer, &ViewerController::filesInvalidated);
+        QVERIFY(writeAll(media.dir.filePath("p1.xmp"), contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/lightroom-attributes-handwritten.xmp"))));
+        QTRY_COMPARE_WITH_TIMEOUT(marks->shown().value("rating").toInt(), 4, kWait);
+        if (replaced) QTRY_VERIFY_WITH_TIMEOUT(!invalidated.isEmpty(), kWait); // which has the photo read again
+        else QCOMPARE(invalidated.size(), 0);
+        QVERIFY(media.untouched());
     }
 };
 

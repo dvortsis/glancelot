@@ -627,6 +627,8 @@ ApplicationWindow {
         if (scope === "canvas") return !gridScope && focusRegion !== "tree"
         if (scope === "grid") return gridScope && paneAvailable("grid") && focusRegion !== "tree"
         if (scope === "tree") return focusRegion === "tree" && treePanel.visible
+        // C2A: the marks are for the canvas and the grid alike. Whoever types a folder's name in the tree rates nothing by that.
+        if (id === "next-unreviewed" || viewer.culling.isMark(id)) return focusRegion !== "tree"
         return true
     }
     // Explicit routes (toolbar, command search, menus) are looser than keys only in the combined view, where a canvas
@@ -1356,7 +1358,9 @@ ApplicationWindow {
             allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && app.paneAvailable("preview")
             pointed: interaction.containsMouse
             z: 20
-            onNoticeRequested: (text, kind, keep) => { if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind) }
+            onNoticeRequested: (text, kind, keep, group) => {
+                if (group) deleteFlow.joinNotice(text, kind, group); else if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind)
+            }
         }
         ChangedPhotoNotice {
             id: changedNotice

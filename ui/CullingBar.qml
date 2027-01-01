@@ -28,7 +28,7 @@ Item {
     readonly property int target: (Theme.largeTargets ? Theme.controlHeight : Theme.controlHeight - Theme.gapXs) + glyphSize - Theme.iconSize
     readonly property bool saying: feedback.visible
     readonly property real noticeFloor: feedback.visible ? y + feedback.y : shown ? y : Infinity // where a notice has to end
-    signal noticeRequested(string text, string kind, bool keep)
+    signal noticeRequested(string text, string kind, bool keep, var group) // `group`: undefined, or as in DeleteFlow.joinNotice()
 
     width: Math.min(flow.oneRow, room) + 2 * Theme.gapSm
     height: flow.implicitHeight + 2 * Theme.gapXs
@@ -38,7 +38,7 @@ Item {
     HoverHandler { id: hover } // here and not in the surface, which would lose the pointer by hiding
     function reasonForNone() { return viewer.loading ? qsTr("The photo is still loading. Press the key again when it shows.") : qsTr("Open a photo first.") }
     function mark(id) {
-        if (!hasPhoto) { noticeRequested(reasonForNone(), "info", false); return }
+        if (!hasPhoto) { noticeRequested(reasonForNone(), "info", false, undefined); return }
         host.wakeHud() // the bar stays while it is used, by touch too
         if (culling.advance) host.stopSlideshow()
         culling.markShown(id) // says so itself when it can't
@@ -63,8 +63,11 @@ Item {
             feedbackTimer.restart()
         }
         function onUnreviewedFound(path) { if (!bar.host.gridScope) viewer.open(path) }
-        function onNoneUnreviewed(text) { if (!bar.host.gridScope) bar.noticeRequested(text, "info", false) }
-        function onNotice(text, alert, keep) { bar.noticeRequested(text, keep ? "warning" : alert ? "alert" : "info", keep) }
+        function onNoneUnreviewed(text) { if (!bar.host.gridScope) bar.noticeRequested(text, "info", false, undefined) }
+        function onNotice(text, alert, keep) { bar.noticeRequested(text, keep ? "warning" : alert ? "alert" : "info", keep, undefined) }
+        function onTold(id, text, about) {
+            bar.noticeRequested(text, about === "lost" ? "alert" : "warning", true, { id: "marks " + about, name: id, say: ids => bar.culling.toldSince(ids[0]) })
+        }
     }
 
     component MarkButton: UiButton {
@@ -86,6 +89,14 @@ Item {
             solid: button.solid
             color: !button.solid ? Theme.muted : button.glyph === "reject" ? Theme.danger : Theme.text
         }
+    }
+
+    // A sign that has something to say. Its text shows beside it under the pointer and when the keyboard is there, and a press or a tap
+    // puts it where the notices are.
+    component SignButton: MarkButton {
+        ToolTip.visible: (hovered || visualFocus) && visible
+        onVisibleChanged: if (!visible && activeFocus) bar.host.focusContent() // its reason has gone, and the keyboard goes back to the photo
+        onClicked: bar.noticeRequested(text, "info", false, undefined)
     }
 
     Rectangle {
@@ -173,35 +184,22 @@ Item {
                         onClicked: bar.mark(command)
                     }
                 }
-                Item { // a label from another program that has no button here
-                    readonly property bool other: ["", "red", "yellow", "green", "blue"].indexOf(bar.marks.labelId || "") < 0
-                    visible: other
-                    width: otherMark.implicitWidth + 2 * Theme.gapXs; height: bar.target
+                SignButton { // a label from another program that has no button here
+                    objectName: "cullingOtherLabelSign"
+                    visible: ["", "red", "yellow", "green", "blue"].indexOf(bar.marks.labelId || "") < 0
+                    implicitWidth: Math.max(bar.target, otherMark.implicitWidth + 2 * Theme.gapXs)
+                    text: qsTr("Label: %1").arg(bar.marks.label || "")
                     LabelMark { id: otherMark; objectName: "cullingOtherLabel"; anchors.centerIn: parent; labelId: bar.marks.labelId || ""; initial: bar.marks.labelInitial || "" }
-                    HoverHandler { id: otherHover }
-                    ToolTip.visible: otherHover.hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: qsTr("Label: %1").arg(bar.marks.label || "")
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: qsTr("Label: %1").arg(bar.marks.label || "")
                 }
             }
             Row {
                 id: stepRow
                 spacing: Theme.gapXs
-                Item {
-                    id: conflict
+                SignButton {
                     objectName: "cullingConflict"
                     visible: bar.marks.conflicting === true
-                    width: bar.target; height: bar.target
-                    readonly property string text: qsTr("The saved marks of this photo contradict each other. Set its stars, flag and label again to settle that.")
+                    text: qsTr("The saved marks of this photo contradict each other. Set its stars, flag and label again to settle that.")
                     UiIcon { anchors.centerIn: parent; size: bar.glyphSize; name: "alert" }
-                    HoverHandler { id: conflictHover }
-                    ToolTip.visible: conflictHover.hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: text
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: text
                 }
                 Label {
                     objectName: "cullingProgress"

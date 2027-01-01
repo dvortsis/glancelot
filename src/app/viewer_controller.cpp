@@ -1131,7 +1131,12 @@ struct ViewerController::Private {
         const bool changed=value.before&&value.before->entries!=current.entries;
         if(!changed&&!value.fileEvent&&!value.forced)return;
         if(changed&&!value.fileEvent&&!value.forced)
-            if(const auto sidecars=onlySidecars(*value.before,current)){culling.sidecarsChanged(*sidecars);return;}
+            if(const auto sidecars=onlySidecars(*value.before,current)) {
+                culling.sidecarsChanged(*sidecars);
+                // The photo itself can have changed between its opening and the first look at the folder, which both lists have then.
+                const auto shown=current.entries.constFind(fs_watch::key(path));
+                if(path.isEmpty()||shown==current.entries.cend()||!value.imageBefore.known||value.imageBefore==shown->revision)return;
+            }
         orderDoubt=fs_watch::key(value.directory); // checkOrder() follows
         cache.clear();notifyCacheChanged();emit q->filesInvalidated();
         if(removedCovers(path)||removedCovers(path.isEmpty()?value.directory:QString{}))return;
