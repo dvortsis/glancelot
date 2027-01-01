@@ -45,8 +45,12 @@ OpenRequests::OpenRequests(ViewerController& viewer, QObject* parent) : QObject(
         if (photos != all) say(all == 1 ? QCoreApplication::translate("OpenRequests", "1 more item wasn't opened.") : QCoreApplication::translate("OpenRequests", "%1 more items weren't opened.").arg(all));
         else say(all == 1 ? QCoreApplication::translate("OpenRequests", "1 photo from another folder wasn't opened.") : QCoreApplication::translate("OpenRequests", "%1 photos from other folders weren't opened.").arg(all));
     });
-    // Its own call takes a number too, and so does the next photo of a slideshow. The person hasn't gone anywhere with those.
-    connect(&m_moves, &RecoveryUx::began, this, [this] { if ((m_own || slideshowSteps()) && m_moves.newest().number == m_move + 1) ++m_move; });
+    // Its own call takes a number too, and so do the next photo of a slideshow and the last folder that the start goes back to. The
+    // person hasn't gone anywhere with those.
+    connect(&m_moves, &RecoveryUx::began, this, [this] {
+        const auto& move = m_moves.newest();
+        if ((m_own || slideshowSteps() || move.kind == RecoveryUx::Move::Kind::LastFolder) && move.number == m_move + 1) ++m_move;
+    });
 }
 OpenRequests::~OpenRequests() { if (m_router) m_router->stop(); }
 

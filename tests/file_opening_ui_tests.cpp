@@ -9,6 +9,7 @@
 #include "glancelot/settings_file.hpp"
 #include "instance_router.hpp"
 #include "open_requests.hpp"
+#include "recovery_ux.hpp"
 #include <QBuffer>
 #include <QQmlProperty>
 #include <QJSValue>
@@ -284,6 +285,24 @@ private slots:
             QVERIFY2(showing(h, there.path(0)), qPrintable(h.viewer.filePath()));
             QCOMPARE(notices(h), QStringList());
         }
+    }
+    // Nor does the last folder, when the start goes back to it only after the request.
+    void theLastFolderIsNotThePersons() {
+        const Media last(2), there(2);
+        QVERIFY(updateSettings([&](QJsonObject& root) { root["windows"] = QJsonObject{{"9", QJsonObject{{"folder", last.dir.path()}, {"image", last.path(1)}}}}; }).ok());
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        InstanceRouter router(options());
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        const auto* moves = qobject_cast<RecoveryUx*>(h.viewer.recovery()); QVERIFY(moves);
+        holdDrive();
+        requests.open({there.dir.path()});
+        h.viewer.setWindowSlot(9); h.viewer.restoreWindow();
+        const auto began = moves->newest().kind;
+        letDriveGo(1);
+        QVERIFY(began == RecoveryUx::Move::Kind::LastFolder);
+        QVERIFY2(showing(h, there.path(0)), qPrintable(h.viewer.filePath()));
+        QCOMPARE(notices(h), QStringList());
     }
     void aNewerRequestNamesTheOneThatLost() {
         Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
