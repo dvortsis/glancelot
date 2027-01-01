@@ -18,7 +18,7 @@ Item {
     property var host
     property string trashName
     readonly property var service: viewer.restartReport
-    readonly property bool modal: dialog.visible || confirmDialog.visible || saveDialog.visible
+    readonly property bool modal: dialog.visible || confirmDialog.visible || moveAllDialog.visible || saveDialog.visible
     signal notice(string text, string kind, bool keep)
     signal offer(var what)              // a notice that stays, with a button; for DeleteFlow.offerNotice
     signal withdraw(string id)          // and it goes, because the window has it now
@@ -43,7 +43,7 @@ Item {
     onFreeChanged: Qt.callLater(showWaiting) // after the dialog that has just closed has given the focus back
     onInSightChanged: acknowledge()
 
-    property var entries: []            // what the list shows: {kind: "note" | "heading" | "text" | "row", key, ...}
+    property var entries: []            // what the list shows: {kind: "note" | "heading" | "text" | "group" | "row", key, ...}
     property real pending: 0            // the action that hasn't answered yet; 0 for none
     property var pendingRow: null
     property real showing: 0            // the newest request for the file manager, while its answer would be news
@@ -57,6 +57,10 @@ Item {
     readonly property bool unusable: !!service && service.state === "unavailable"
     property var discarding: null       // {row, unreadable}
     property var saving: null
+    property var asking: null           // {folder, marks}: what the question about many files is about
+    property var movingAll: null        // the same, while it runs
+    property var stays: ({})            // by mark: what the last "Move all" said of a file that it left
+    readonly property bool movingShown: movingAll !== null && slow && !!service
 
     function request(why, report) {
         if (!service) return
@@ -136,7 +140,7 @@ Item {
     // One line for a closed row, and all of it for the open one.
     function shortText(row) {
         switch (row.type) {
-        case "file": return ({ free: qsTr("Its own name is free"), occupied: qsTr("Another file has its name"), changed: qsTr("It may be another file"),
+        case "file": return row.folder ? (stays[row.mark] ? qsTr("An earlier version that wasn't moved") : qsTr("An earlier version")) : ({ free: qsTr("Its own name is free"), occupied: qsTr("Another file has its name"), changed: qsTr("It may be another file"),
                                damaged: qsTr("Its record is damaged") })[row.state] || qsTr("Not checked yet")
         case "partial": return qsTr("An unfinished copy")
         case "copy": return row.state === "done" ? qsTr("An earlier version") : qsTr("May be the last copy")
@@ -147,7 +151,8 @@ Item {
     function longText(row) {
         const hidden = Qt.platform.os !== "windows" && leaf(row.path).startsWith(".") ? " " + qsTr("Its name starts with a dot, so your file manager may hide it.") : ""
         switch (row.type) {
-        case "file": return ({ free: qsTr("It was left under another name. Its own name is free, so it can be put back."),
+        case "file": return row.folder ? qsTr("This is an earlier version of a file with photo details. The current file is in its place.") + (stays[row.mark] ? " " + stayText(stays[row.mark]) : "")
+                          : ({ free: qsTr("It was left under another name. Its own name is free, so it can be put back."),
                                occupied: qsTr("It was left under another name, and another file has its own name now."),
                                changed: qsTr("The file at this place isn't the one that was recorded, or it has been changed since. Look at it first."),
                                damaged: qsTr("It was left under another name. Part of its record can't be read, so Glancelot can't put it back. You can rename it yourself.") })[row.state]
@@ -162,6 +167,37 @@ Item {
         }
         return row.state === "later" ? qsTr("It couldn't be checked yet whether this change went through.")
                                      : qsTr("It isn't known whether this change went through, and nothing of it is found now. The file may have moved with its folder.")
+    }
+    // Why a file wasn't moved with the others. It doesn't name the file, because many can have the same reason.
+    function stayText(stay) {
+        if (stay.code === "stays") return ({
+            driveError: qsTr("The drive reported an error for this folder. Check the drive, then start Glancelot again."),
+            noSidecar: qsTr("The current file can't be read in full, so this earlier version may still be needed."),
+            otherContent: qsTr("It isn't certain that this is the version that was recorded, so look at it first.") })[stay.reason] || qsTr("That didn't work.")
+        switch (stay.code) {
+        case "changed": return qsTr("It has changed since it was listed.")
+        case "notTrashed": return fill(({
+            pathTooLong: qsTr("Its path is too long for the %1."),
+            link: qsTr("Its folder can't be read, or is reached through a link."),
+            unsupportedPath: qsTr("A name in its path ends in a dot or a space."),
+            notChecked: qsTr("It couldn't be checked.") })[stay.reason] || qsTr("It couldn't be moved to the %1. Its drive may not have one."), [trashName])
+        }
+        return resultText({ name: "", type: "file" }, { ok: false, action: "trashAll", code: stay.code })
+    }
+    // What the entry above the files of a folder says: the folder, and why some can't go or stayed.
+    function groupTitle(group) {
+        const name = leaf(group.folder) || group.folder
+        return group.rows.length === 1 ? fill(qsTr("1 earlier version in “%1”"), [name]) : fill(qsTr("%1 earlier versions in “%2”"), [number(group.rows.length), name])
+    }
+    function groupText(group) {
+        const lines = [group.folder], reasons = new Map()
+        if (group.blocked) return lines.concat(qsTr("The drive reported an error for this folder, so its files can't be moved together. Check the drive, then start Glancelot again.")).join("\n")
+        for (const row of group.rows) if (stays[row.mark]) {
+            const text = stayText(stays[row.mark])
+            reasons.set(text, (reasons.get(text) || 0) + 1)
+        }
+        for (const [text, count] of reasons) lines.push(fill(qsTr("Not moved: %1. %2"), [number(count), text]))
+        return lines.join("\n")
     }
     function rowSpeech(row) { return [nameOf(row), longText(row), row.path].filter(part => part.length > 0).join(". ") }
     function kindText(kind) {
@@ -212,7 +248,11 @@ Item {
         if (introText().length > 0) note(introText())
         if (service.state === "partly") note(qsTr("Something couldn't be read just now, so this list may not have everything. Glancelot looks again by itself."))
         if (unusable) note(qsTr("The list can't be read, because the folder with Glancelot's settings can't be used. Check that its drive is connected and that you may write to it."))
-        const files = kept.filter(row => row.type !== "copy" || row.state !== "done")
+        const files = kept.filter(row => !row.folder && (row.type !== "copy" || row.state !== "done")), groups = new Map()
+        for (const row of kept) if (row.folder) {
+            if (!groups.has(row.folder)) groups.set(row.folder, [])
+            groups.get(row.folder).push(row)
+        }
         const versions = kept.filter(row => row.type === "copy" && row.state === "done")
         if (files.length > 0) heading(qsTr("Files to look at"))
         files.forEach(add)
@@ -229,6 +269,11 @@ Item {
         }
         if (unclear.length > 0) heading(qsTr("Changes with an unclear result"))
         unclear.forEach(add)
+        if (groups.size > 0) heading(qsTr("Earlier photo details"))
+        for (const [folder, rows] of groups) {
+            all.push({ kind: "group", key: "g" + folder, folder: folder, rows: rows, blocked: rows.some(row => row.driveError) })
+            rows.forEach(add)
+        }
         if (versions.length > 0) heading(qsTr("Earlier versions"))
         versions.forEach(add)
         if (service.versionsNotListed > 0) note(qsTr("Earlier versions that aren't listed here: %1").arg(number(service.versionsNotListed)))
@@ -238,7 +283,7 @@ Item {
     // Shows the new list at the same place, and from its beginning until the person has moved in it. The focus goes to the row, never to a button of the row that took the place of the last one.
     function put(all) {
         const last = entries[list.currentIndex], at = Math.max(0, list.currentIndex), top = list.contentY - list.originY
-        const focus = list.activeFocus || (dialog.opened && !dialog.activeFocus && !confirmDialog.visible && !saveDialog.visible)
+        const focus = list.activeFocus || (dialog.opened && !dialog.activeFocus && !confirmDialog.visible && !moveAllDialog.visible && !saveDialog.visible)
         if (!last) list.untouched = true
         const atStart = list.untouched && top < 1
         let next = last ? all.findIndex(entry => entry.key === last.key) : -1
@@ -260,7 +305,7 @@ Item {
     }
     function reachable(entry) { return entry !== undefined && entry.kind !== "heading" }
     function nearest(all, at) {
-        for (let i = at; i < all.length; ++i) if (reachable(all[i]) && (all[i].kind === "row" || at > 0)) return i
+        for (let i = at; i < all.length; ++i) if (reachable(all[i]) && (all[i].kind === "row" || all[i].kind === "group" || at > 0)) return i
         for (let i = Math.min(at, all.length - 1); i >= 0; --i) if (reachable(all[i])) return i
         return all.findIndex(reachable)
     }
@@ -341,6 +386,24 @@ Item {
         discarding = { row: row, unreadable: unreadable }
         confirmDialog.open()
     }
+    // The question keeps the files that it counts: what comes into the list later isn't moved.
+    function askAll(group) {
+        if (pending !== 0 || !service) return
+        asking = { folder: group.folder, marks: group.rows.map(row => row.mark) }
+        moveAllDialog.open()
+    }
+    function moveAll(asked) {
+        begin(null, service.moveAllToTrash(asked.marks))
+        if (pending === 0) return
+        movingAll = asked
+        stays = ({})
+        statusCaption.Accessible.announce(fill(qsTr("Moving %1 files to the %2."), [number(asked.marks.length), trashName]))
+    }
+    function movedText(result) {
+        const left = result.stayed.length + result.notTried
+        if (left === 0) return result.moved === 1 ? fill(qsTr("1 earlier version was moved to the %1."), [trashName]) : fill(qsTr("%1 earlier versions were moved to the %2."), [number(result.moved), trashName])
+        return fill(result.notTried > 0 ? qsTr("Stopped. Moved to the %1: %2. Not moved: %3.") : qsTr("Moved to the %1: %2. Not moved: %3. The list says why."), [trashName, number(result.moved), number(left)])
+    }
     function rowNow(row) {
         const now = Array.from(service.kept).concat(Array.from(service.unclear)).find(each => each.operation === row.operation && each.type === row.type && each.index === row.index)
         return now ? Object.assign({}, now) : null
@@ -360,9 +423,20 @@ Item {
     }
     function say(text, bad) { statusText = text; statusBad = bad; statusCaption.Accessible.announce(text) }
     function ended(result) {
-        const row = pendingRow
+        const row = pendingRow, all = movingAll
+        if (stopButton.activeFocus) focusCurrent() // it goes now
         pending = 0
         pendingRow = null
+        movingAll = null
+        if (all) {
+            const left = ({})
+            for (const stay of Array.from(result.stayed || [])) left[stay.mark] = stay
+            stays = left
+            const text = result.code === "unavailable" ? resultText(null, result) : movedText(result)
+            if (dialog.visible) say(text, !result.ok)
+            else notice(fill(qsTr("“%1”: %2"), [leaf(all.folder) || all.folder, text]), result.ok ? "success" : "warning", !result.ok)
+            return
+        }
         if (result.action === "discard" && result.refused === "unreadable" && dialog.visible) {
             const now = rowNow(row) // the second question names what is true by now
             if (now && now.copies >= 0) ask(now, true)
@@ -385,7 +459,7 @@ Item {
         return fill(asked, [name, text, trashName])
     }
     function resultText(row, result) {
-        const name = nameOf(row)
+        const name = row ? nameOf(row) : ""
         if (result.ok) {
             switch (result.action) {
             case "putBack": return fill(qsTr("“%1” has its own name again."), [name])
@@ -457,6 +531,12 @@ Item {
         lineHeight: 1.4
         Layout.fillWidth: true
     }
+    component PressGuard: MouseArea { // as in the frame's footer: it takes a press that isn't meant for the button; keys don't pass here
+        property var frame              // the dialog; an inline component can't see it by its id
+        anchors.fill: parent
+        z: 1
+        onPressed: mouse => mouse.accepted = frame.belongsToClickBefore()
+    }
 
     UiDialog {
         id: dialog
@@ -524,8 +604,9 @@ Item {
                         required property int index
                         readonly property bool isRow: modelData.kind === "row"
                         readonly property bool isHeading: modelData.kind === "heading"
+                        readonly property bool isGroup: modelData.kind === "group"
                         readonly property bool open: isRow && ListView.isCurrentItem
-                        readonly property bool padded: isRow || modelData.kind === "text"
+                        readonly property bool padded: isRow || isGroup || modelData.kind === "text"
                         objectName: "restartEntry"
                         width: ListView.view ? ListView.view.width : 0
                         height: isRow && !open ? list.closedHeight : content.implicitHeight + (padded ? 2 * Theme.gapSm : isHeading ? Theme.gapMd + Theme.gapXs : Theme.gapSm)
@@ -533,13 +614,15 @@ Item {
                         activeFocusOnTab: ListView.isCurrentItem && !isHeading
                         onActiveFocusChanged: if (activeFocus && list.begun) { list.untouched = false; list.toReveal = index; flow.reveal() }
                         Accessible.role: isHeading ? Accessible.Heading : Accessible.ListItem
-                        Accessible.name: isRow ? flow.rowSpeech(modelData.row) : [modelData.title || "", modelData.text].filter(part => part.length > 0).join(". ")
+                        Accessible.name: isRow ? flow.rowSpeech(modelData.row) : [title, text].filter(part => part.length > 0).join(". ")
+                        readonly property string title: isGroup ? flow.groupTitle(modelData) : modelData.title || ""
+                        readonly property string text: isGroup ? flow.groupText(modelData) : modelData.text || ""
                         Accessible.focusable: !isHeading
                         Rectangle {
                             anchors.fill: parent
-                            visible: entry.open || entry.activeFocus
+                            visible: entry.open || (entry.isGroup && entry.ListView.isCurrentItem) || entry.activeFocus
                             radius: Theme.radiusControl
-                            color: entry.open ? Theme.background : "transparent"
+                            color: entry.open || entry.isGroup ? Theme.background : "transparent"
                             border.width: entry.activeFocus ? Theme.focusWidth : Theme.borderWidth
                             border.color: entry.activeFocus ? Theme.focusRing : Theme.border
                         }
@@ -556,12 +639,12 @@ Item {
                             spacing: Theme.gapSm
                             UiIcon {
                                 objectName: "restartEntryIcon"
-                                visible: entry.isRow
+                                visible: entry.isRow || entry.isGroup
                                 // Qt's software renderer draws a shape that lies wholly outside of the list's clip, so an icon that has left the
                                 // list isn't drawn. The two pixels are its empty border. By opacity, because the text keeps its place.
                                 readonly property real yInList: entry.y + content.y + y - list.contentY
                                 opacity: yInList + height > 2 && yInList < list.height - 2 ? 1 : 0
-                                name: entry.isRow && (entry.modelData.row.type === "record" || entry.modelData.row.type === "unclear") ? "alert" : "file"
+                                name: entry.isGroup ? "folder" : entry.isRow && (entry.modelData.row.type === "record" || entry.modelData.row.type === "unclear") ? "alert" : "file"
                                 color: Theme.muted
                                 Layout.alignment: Qt.AlignTop
                                 Layout.topMargin: Theme.gapXxs
@@ -573,20 +656,20 @@ Item {
                                     textFormat: Text.PlainText
                                     objectName: "restartEntryName"
                                     visible: text.length > 0
-                                    text: entry.isRow ? flow.nameOf(entry.modelData.row) : entry.isHeading ? entry.modelData.text : entry.modelData.title || ""
+                                    text: entry.isRow ? flow.nameOf(entry.modelData.row) : entry.isHeading ? entry.text : entry.title
                                     color: Theme.text
                                     font.pixelSize: entry.isHeading ? Theme.textSmall : Theme.textBody
                                     font.weight: entry.isHeading ? Font.DemiBold : Font.Medium
                                     elide: Text.ElideMiddle
-                                    maximumLineCount: entry.open ? 3 : 1
-                                    wrapMode: entry.open ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
+                                    maximumLineCount: entry.open || entry.isGroup ? 3 : 1
+                                    wrapMode: entry.open || entry.isGroup ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
                                     Layout.fillWidth: true
                                     Accessible.ignored: true
                                 }
                                 Caption {
                                     objectName: "restartEntryText"
                                     visible: text.length > 0
-                                    text: entry.isRow ? (entry.open ? flow.longText(entry.modelData.row) : flow.shortText(entry.modelData.row)) : entry.isHeading ? "" : entry.modelData.text
+                                    text: entry.isRow ? (entry.open ? flow.longText(entry.modelData.row) : flow.shortText(entry.modelData.row)) : entry.isHeading ? "" : entry.text
                                     color: entry.open || entry.modelData.kind === "note" ? Theme.text : Theme.muted
                                     wrapMode: entry.isRow && !entry.open ? Text.NoWrap : Text.Wrap
                                     elide: entry.isRow && !entry.open ? Text.ElideRight : Text.ElideNone
@@ -601,6 +684,25 @@ Item {
                                 Caption {
                                     visible: entry.open && entry.modelData.row.original.length > 0
                                     text: visible ? qsTr("Original: %1").arg(entry.modelData.row.original) : ""
+                                }
+                                // In sight whatever entry is the current one. Tab gets here from its own entry, as to the buttons of a row.
+                                UiButton {
+                                    id: allButton
+                                    objectName: "restartMoveAll"
+                                    visible: entry.isGroup && entry.modelData.rows.length > 1
+                                    enabled: flow.pending === 0 && !entry.modelData.blocked
+                                    variant: "outline"
+                                    iconName: "trash"
+                                    text: qsTr("Move all to %1").arg(flow.trashName)
+                                    activeFocusOnTab: entry.ListView.isCurrentItem
+                                    ignoreKeyRepeat: true
+                                    onActiveFocusChanged: if (activeFocus) flow.revealButton(allButton)
+                                    Accessible.name: flow.fill(qsTr("%1: %2"), [text, entry.title])
+                                    Layout.maximumWidth: implicitWidth
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: Theme.gapXs
+                                    onClicked: { flow.choose(entry.index, false); flow.askAll(entry.modelData) }
+                                    PressGuard { frame: dialog }
                                 }
                                 Flow {
                                     visible: entry.open && actions.count > 0
@@ -622,11 +724,7 @@ Item {
                                             onActiveFocusChanged: if (activeFocus) flow.revealButton(button)
                                             Accessible.name: flow.fill(qsTr("%1: %2"), [modelData.text, flow.nameOf(entry.modelData.row)])
                                             onClicked: flow.run(modelData.id, entry.modelData.row)
-                                            MouseArea { // as in the frame's footer: it takes a press that isn't meant for the button; keys don't pass here
-                                                anchors.fill: parent
-                                                z: 1
-                                                onPressed: mouse => mouse.accepted = dialog.belongsToClickBefore()
-                                            }
+                                            PressGuard { frame: dialog }
                                         }
                                     }
                                 }
@@ -636,23 +734,57 @@ Item {
                 }
             }
             RowLayout { // beside the list, so that it's in sight wherever the list is
+                id: statusRow
                 objectName: "restartStatus"
-                readonly property string busyText: flow.checking ? qsTr("Checking what was kept…") : flow.slow ? qsTr("Waiting for an answer. You can close this window at any time.") : ""
+                readonly property string busyText: flow.checking ? qsTr("Checking what was kept…")
+                    : flow.movingShown ? (flow.service.movingStops ? qsTr("Stopping after this file…") : flow.fill(qsTr("Moving to the %1: %2 of %3"), [flow.trashName, flow.number(flow.service.movingDone), flow.number(flow.movingAll.marks.length)]))
+                    : flow.slow ? qsTr("Waiting for an answer. You can close this window at any time.") : ""
                 readonly property string shown: busyText.length > 0 ? busyText : flow.statusText
                 visible: shown.length > 0
                 spacing: Theme.gapSm
                 Layout.fillWidth: true
                 Layout.fillHeight: false
                 UiIcon { name: parent.busyText.length > 0 ? "spinner" : flow.statusBad ? "alert" : "check"; color: Theme.text; Layout.alignment: Qt.AlignTop }
-                Caption {
-                    id: statusCaption
-                    objectName: "restartStatusText"
-                    text: parent.shown
-                    color: Theme.text
-                    maximumLineCount: 4
-                    elide: Text.ElideRight
-                    Accessible.role: Accessible.AlertMessage
-                    Accessible.name: text
+                ColumnLayout {
+                    spacing: Theme.gapXs
+                    Layout.fillWidth: true
+                    Caption {
+                        id: statusCaption
+                        objectName: "restartStatusText"
+                        text: statusRow.shown
+                        color: Theme.text
+                        font.features: { "tnum": 1 }
+                        maximumLineCount: 4
+                        elide: Text.ElideRight
+                        Accessible.role: Accessible.AlertMessage
+                        Accessible.name: text
+                        Accessible.ignored: flow.movingShown // the bar says how far it is to whoever asks for it
+                    }
+                    ProgressBar {
+                        id: movingBar
+                        objectName: "restartProgress"
+                        visible: flow.movingShown
+                        from: 0; to: flow.movingAll ? flow.movingAll.marks.length : 1; value: flow.movingShown ? flow.service.movingDone : 0
+                        Layout.fillWidth: true
+                        Accessible.name: statusRow.busyText
+                        background: Rectangle { implicitHeight: 6; radius: 3; color: Theme.hover }
+                        contentItem: Item {
+                            implicitHeight: 6
+                            Rectangle { x: movingBar.mirrored ? parent.width - width : 0; width: movingBar.position * parent.width; height: parent.height; radius: 3; color: Theme.primary }
+                        }
+                    }
+                }
+                UiButton {
+                    id: stopButton
+                    objectName: "restartStop"
+                    visible: flow.movingShown
+                    enabled: !!flow.service && !flow.service.movingStops
+                    variant: "outline"
+                    text: qsTr("Cancel")
+                    ignoreKeyRepeat: true
+                    onVisibleChanged: dialog.noteNewButtons()
+                    onClicked: { flow.focusCurrent(); flow.service.stopMoving() } // it can't be used after that
+                    PressGuard { frame: dialog }
                 }
             }
         }
@@ -703,6 +835,40 @@ Item {
                     const asked = flow.discarding
                     confirmDialog.close()
                     if (asked && flow.service && flow.pending === 0) flow.begin(asked.row, flow.service.discard(asked.row.operation, asked.row.copies, asked.row.openCopies, asked.unreadable))
+                }
+            }
+        ]
+    }
+    UiDialog {
+        id: moveAllDialog
+        objectName: "restartMoveAllDialog"
+        title: flow.asking ? flow.fill(qsTr("Move %1 earlier versions to the %2?"), [flow.number(flow.asking.marks.length), flow.trashName]) : ""
+        message: flow.asking ? flow.fill(qsTr("They are earlier versions of files with photo details, such as ratings, in this folder: %1"), [flow.asking.folder]) + "\n"
+                               + qsTr("The current files and your photos stay as they are. Each file is checked first, and what isn't certain stays in the list.") : ""
+        preferredWidth: 440
+        initialFocus: leaveButton
+        onClosed: { flow.asking = null; if (dialog.visible) Qt.callLater(flow.focusCurrent); else flow.flowClosed() }
+        contentItem: UiDialog.Body {
+            Caption { objectName: "restartMoveAllText"; text: moveAllDialog.message; color: Theme.text; font.pixelSize: Theme.textBody }
+        }
+        actions: [
+            UiButton {
+                id: leaveButton
+                objectName: "restartMoveAllCancel"
+                variant: "outline"
+                text: qsTr("Cancel")
+                onClicked: moveAllDialog.close()
+            },
+            UiButton {
+                objectName: "restartMoveAllConfirm"
+                variant: "danger"
+                iconName: "trash"
+                text: qsTr("Move to %1").arg(flow.trashName)
+                Layout.maximumWidth: implicitWidth
+                onClicked: {
+                    const asked = flow.asking
+                    moveAllDialog.close()
+                    if (asked && flow.service && flow.pending === 0) flow.moveAll(asked)
                 }
             }
         ]

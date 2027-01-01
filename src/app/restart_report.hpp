@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -69,6 +70,10 @@ struct TrashBackend;
 //   temporary   the path of the first of them, when there is one
 //   otherDrive  of an "away" row: a drive is at that place, but another one, or the same one with another number since it was connected
 //               again. No later check can look there until the drive is back as it was, so don't promise one
+//   folder      of an earlier version of an XMP sidecar whose own name has a file: the folder of both. Such rows can go together, with
+//               moveAllToTrash. Empty for everything else, which is for one decision at a time
+//   driveError  with `folder`: the drive reported an error for this folder since the program started. What is in it doesn't count as
+//               saved until the next start, so nothing there goes together
 class RestartReport : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString state READ state NOTIFY keptChanged)
@@ -84,6 +89,10 @@ class RestartReport : public QObject {
     Q_PROPERTY(QVariantList unclear READ unclear NOTIFY keptChanged)
     Q_PROPERTY(bool empty READ empty NOTIFY keptChanged)        // nothing in `kept` and `unclear`, without making a copy of them
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    // While moveAllToTrash runs: how many files it was asked for and how many it is through with, moved or not. Zero otherwise.
+    Q_PROPERTY(int movingTotal READ movingTotal NOTIFY movingChanged)
+    Q_PROPERTY(int movingDone READ movingDone NOTIFY movingChanged)
+    Q_PROPERTY(bool movingStops READ movingStops NOTIFY movingChanged)      // it was asked to stop, and still has one file to end
 public:
     static constexpr int kMaxRows = 500;
     static constexpr int kMaxKept = 10000;
@@ -102,6 +111,9 @@ public:
     QVariantList unclear() const;
     bool empty() const;
     bool busy() const;
+    int movingTotal() const;
+    int movingDone() const;
+    bool movingStops() const;
 
     Q_INVOKABLE void check();
     Q_INVOKABLE void refresh();                                 // only looks again at what is kept
@@ -116,6 +128,13 @@ public:
     // "pathInsideTooLong", "link", "unsupportedPath" or "notChecked", or it is missing, for example because the drive has no trash.
     Q_INVOKABLE quint64 putBack(const QString& operation, int index, const QString& path, const QString& state);
     Q_INVOKABLE quint64 moveToTrash(const QString& operation, int index, const QString& path, const QString& state);
+    // The rows with these marks, one after the other, with the checks of moveToTrash right before each. More is asked of a file that goes with
+    // others: its record and its row say that it is such an earlier version (`folder`), the sidecar can be read and is whole as far as its
+    // bytes tell, and the file is exactly what the journal has a copy of. What isn't certain stays.
+    // result: moved, notTried (after stopMoving), and stayed [{mark, code, reason}]. ok only if all were moved. The codes of a file are those
+    // of moveToTrash, or "stays" with the reason "driveError", "noSidecar" or "otherContent".
+    Q_INVOKABLE quint64 moveAllToTrash(const QStringList& marks);
+    Q_INVOKABLE void stopMoving();                              // after the file that it is at. The answer comes as usual
     // Marks a row (by its `mark`) as seen, and nothing else: it stays in the list, and its record stays too. For a drive that isn't
     // connected, where discard refuses. When the drive is back, what is found there is announced. "changed" when the row no longer fits.
     Q_INVOKABLE quint64 dontShowAgain(const QString& mark);
@@ -141,6 +160,7 @@ public:
 signals:
     void keptChanged();
     void busyChanged();
+    void movingChanged();
     void announced(const QVariantMap& report);
     void finished(quint64 id, const QVariantMap& result);
     void shown(quint64 id, bool opened);

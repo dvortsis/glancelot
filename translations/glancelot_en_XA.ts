@@ -4065,6 +4065,10 @@
         <translation>[Àñ ûñfîñîshéd çõpý]</translation>
     </message>
     <message>
+        <source>An earlier version that wasn&apos;t moved</source>
+        <translation>[Añ éàrlîér vérsîõñ thàt wàsñ&apos;t mõvéd]</translation>
+    </message>
+    <message>
         <source>An earlier version</source>
         <translation>[Àñ éàrlîér vérsîõñ]</translation>
     </message>
@@ -4091,6 +4095,10 @@
     <message>
         <source>Its name starts with a dot, so your file manager may hide it.</source>
         <translation>[Îts ñàmé stàrts wîth à dõt, sõ ýõûr fîlé màñàgér màý hîdé ît.]</translation>
+    </message>
+    <message>
+        <source>This is an earlier version of a file with photo details. The current file is in its place.</source>
+        <translation>[Thîs îs àñ éàrlîér vérsîõñ õf à fîlé wîth phõtõ détàîls. Thé çûrréñt fîlé îs îñ îts plàçé.]</translation>
     </message>
     <message>
         <source>It was left under another name. Its own name is free, so it can be put back.</source>
@@ -4147,6 +4155,46 @@
     <message>
         <source>It isn&apos;t known whether this change went through, and nothing of it is found now. The file may have moved with its folder.</source>
         <translation>[Ît îsñ&apos;t kñõwñ whéthér thîs çhàñgé wéñt thrõûgh, àñd ñõthîñg õf ît îs fõûñd ñõw. Thé fîlé màý hàvé mõvéd wîth îts fõldér.]</translation>
+    </message>
+    <message>
+        <source>It has changed since it was listed.</source>
+        <translation>[Ît hàs çhàñgéd sîñçé ît wàs lîstéd.]</translation>
+    </message>
+    <message>
+        <source>Its path is too long for the %1.</source>
+        <translation>[Îts pàth îs tõõ lõñg fõr thé %1.]</translation>
+    </message>
+    <message>
+        <source>Its folder can&apos;t be read, or is reached through a link.</source>
+        <translation>[Îts fõldér çàñ&apos;t bé réàd, õr îs réàçhéd thrõûgh à lîñk.]</translation>
+    </message>
+    <message>
+        <source>A name in its path ends in a dot or a space.</source>
+        <translation>[A ñàmé îñ îts pàth éñds îñ à dõt õr à spàçé.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be checked.</source>
+        <translation>[Ît çõûldñ&apos;t bé çhéçkéd.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be moved to the %1. Its drive may not have one.</source>
+        <translation>[Ît çõûldñ&apos;t bé mõvéd tõ thé %1. Îts drîvé màý ñõt hàvé õñé.]</translation>
+    </message>
+    <message>
+        <source>1 earlier version in “%1”</source>
+        <translation>[1 éàrlîér vérsîõñ îñ “%1”]</translation>
+    </message>
+    <message>
+        <source>%1 earlier versions in “%2”</source>
+        <translation>[%1 éàrlîér vérsîõñs îñ “%2”]</translation>
+    </message>
+    <message>
+        <source>The drive reported an error for this folder, so its files can&apos;t be moved together. Check the drive, then start Glancelot again.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr fõr thîs fõldér, sõ îts fîlés çàñ&apos;t bé mõvéd tõgéthér. Çhéçk thé drîvé, théñ stàrt Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Not moved: %1. %2</source>
+        <translation>[Nõt mõvéd: %1. %2]</translation>
     </message>
     <message>
         <source>Moving to the %1</source>
@@ -4269,6 +4317,10 @@
         <translation>[Çhàñgés wîth àñ ûñçléàr résûlt]</translation>
     </message>
     <message>
+        <source>Earlier photo details</source>
+        <translation>[Eàrlîér phõtõ détàîls]</translation>
+    </message>
+    <message>
         <source>Earlier versions</source>
         <translation>[Éàrlîér vérsîõñs]</translation>
     </message>
@@ -4315,6 +4367,26 @@
     <message>
         <source>Kept copy</source>
         <translation>[Képt çõpý]</translation>
+    </message>
+    <message>
+        <source>Moving %1 files to the %2.</source>
+        <translation>[Mõvîñg %1 fîlés tõ thé %2.]</translation>
+    </message>
+    <message>
+        <source>1 earlier version was moved to the %1.</source>
+        <translation>[1 éàrlîér vérsîõñ wàs mõvéd tõ thé %1.]</translation>
+    </message>
+    <message>
+        <source>%1 earlier versions were moved to the %2.</source>
+        <translation>[%1 éàrlîér vérsîõñs wéré mõvéd tõ thé %2.]</translation>
+    </message>
+    <message>
+        <source>Stopped. Moved to the %1: %2. Not moved: %3.</source>
+        <translation>[Stõppéd. Mõvéd tõ thé %1: %2. Nõt mõvéd: %3.]</translation>
+    </message>
+    <message>
+        <source>Moved to the %1: %2. Not moved: %3. The list says why.</source>
+        <translation>[Mõvéd tõ thé %1: %2. Nõt mõvéd: %3. Thé lîst sàýs whý.]</translation>
     </message>
     <message>
         <source>That can&apos;t be done right now.</source>
@@ -4465,6 +4537,18 @@
         <translation>[Thé fõldér wîth Glàñçélõt&apos;s séttîñgs çàñ&apos;t bé ûséd. Çhéçk thàt îts drîvé îs çõññéçtéd àñd thàt ýõû màý wrîté tõ ît.]</translation>
     </message>
     <message>
+        <source>The drive reported an error for this folder. Check the drive, then start Glancelot again.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr fõr thîs fõldér. Çhéçk thé drîvé, théñ stàrt Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The current file can&apos;t be read in full, so this earlier version may still be needed.</source>
+        <translation>[Thé çûrréñt fîlé çàñ&apos;t bé réàd îñ fûll, sõ thîs éàrlîér vérsîõñ màý stîll bé ñéédéd.]</translation>
+    </message>
+    <message>
+        <source>It isn&apos;t certain that this is the version that was recorded, so look at it first.</source>
+        <translation>[Ît îsñ&apos;t çértàîñ thàt thîs îs thé vérsîõñ thàt wàs réçõrdéd, sõ lõõk àt ît fîrst.]</translation>
+    </message>
+    <message>
         <source>That didn&apos;t work.</source>
         <translation>[Thàt dîdñ&apos;t wõrk.]</translation>
     </message>
@@ -4529,12 +4613,24 @@
         <translation>[Õrîgîñàl: %1]</translation>
     </message>
     <message>
+        <source>Move all to %1</source>
+        <translation>[Mõvé àll tõ %1]</translation>
+    </message>
+    <message>
         <source>%1: %2</source>
         <translation>[%1: %2]</translation>
     </message>
     <message>
         <source>Checking what was kept…</source>
         <translation>[Çhéçkîñg whàt wàs képt…]</translation>
+    </message>
+    <message>
+        <source>Stopping after this file…</source>
+        <translation>[Stõppîñg àftér thîs fîlé…]</translation>
+    </message>
+    <message>
+        <source>Moving to the %1: %2 of %3</source>
+        <translation>[Mõvîñg tõ thé %1: %2 õf %3]</translation>
     </message>
     <message>
         <source>Waiting for an answer. You can close this window at any time.</source>
@@ -4563,6 +4659,18 @@
     <message>
         <source>Discard</source>
         <translation>[Dîsçàrd]</translation>
+    </message>
+    <message>
+        <source>Move %1 earlier versions to the %2?</source>
+        <translation>[Mõvé %1 éàrlîér vérsîõñs tõ thé %2?]</translation>
+    </message>
+    <message>
+        <source>They are earlier versions of files with photo details, such as ratings, in this folder: %1</source>
+        <translation>[Théý àré éàrlîér vérsîõñs õf fîlés wîth phõtõ détàîls, sûçh às ràtîñgs, îñ thîs fõldér: %1]</translation>
+    </message>
+    <message>
+        <source>The current files and your photos stay as they are. Each file is checked first, and what isn&apos;t certain stays in the list.</source>
+        <translation>[Thé çûrréñt fîlés àñd ýõûr phõtõs stàý às théý àré. Eàçh fîlé îs çhéçkéd fîrst, àñd whàt îsñ&apos;t çértàîñ stàýs îñ thé lîst.]</translation>
     </message>
     <message>
         <source>Save a copy</source>
