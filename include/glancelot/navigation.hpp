@@ -67,8 +67,9 @@ struct FolderListing { std::vector<std::filesystem::path> folders; bool accessib
 FolderListing childFolders(const std::filesystem::path& directory, std::stop_token cancel = {}, std::size_t limit = 20000, bool includeMountedFolders = false);
 // First eligible image in `directory` or, failing that, in its subfolders in traversal (preorder, natural) order,
 // looking at no more than `maxFolders` directories. `exhausted` means the budget ended the search; `accessible`
-// is false when `directory` itself cannot be read; a cancelled search returns nothing.
-struct SubtreeImage { std::optional<std::filesystem::path> image; bool exhausted{false}, accessible{true}; };
+// is false when `directory` itself cannot be read; a cancelled search returns nothing. `hidden`: without an image, whether a
+// hidden photo or folder was left out.
+struct SubtreeImage { std::optional<std::filesystem::path> image; bool exhausted{false}, accessible{true}, hidden{false}; };
 SubtreeImage firstImageInSubtree(const std::filesystem::path& directory, std::stop_token cancel = {}, std::size_t maxFolders = 500);
 // Lazy traversal searches directories under root; never follows directory links.
 // Cancellation is cooperative; a blocked operating-system filesystem call cannot be interrupted.

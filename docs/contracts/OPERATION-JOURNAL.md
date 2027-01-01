@@ -229,7 +229,7 @@ For each item whose `backupPath` or `replacedPath` still exists, the recorded or
 
 The operation center lists each non-restored finding with **Show in folder**, **Put back** (`restoreBackup`, only when the original name is free and the file there is the recorded original; otherwise `Code::Conflict`, and nothing is changed) and **Move to Trash** (`trashBackup`). Neither can delete permanently. `dismiss` returns `Code::Conflict` while a finding's backup still exists, and pruning never drops such an operation, because its record is the only pointer to the original.
 
-**Backups the journal can't know.** A `.~gb` file from before B2 ships, or from an Overwrite run while the journal was unavailable, has no record. Reconcile does not scan disks for them: that would wake sleeping drives and stall on network shares, and the random name does not say which file it belonged to. They stay safe where they are, because nothing sweeps them, and an unrecoverable 1177 already named the file in its message. No view lists them, whatever the switch for hidden items says (A7A); their place is the window for kept files.
+**Backups the journal can't know.** A `.~gb` file from before B2 ships, or from an Overwrite run while the journal was unavailable, has no record. Reconcile does not scan disks for them: that would wake sleeping drives and stall on network shares, and the random name does not say which file it belonged to. They stay safe where they are, because nothing sweeps them, and an unrecoverable 1177 already named the file in its message. No part of the app points to them, but the switch for hidden files and folders in Settings makes them visible in the grid (A7A).
 
 ## Failure and cancellation
 

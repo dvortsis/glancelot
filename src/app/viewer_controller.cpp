@@ -2663,6 +2663,7 @@ void ViewerController::openFolder(const QString& value){
         if(!found.image) {
             if(!found.accessible) result.message="That folder cannot be read (missing or no access).";
             else if(found.exhausted) result.message="No supported images found in the first 500 folders searched. Open a more specific folder.";
+            else if(found.hidden) result.message=QCoreApplication::translate("Status","No supported images in that folder or its subfolders. Hidden files and folders were left out; you can show them in Settings, under Browsing.");
         }
         return result;
     },"No supported images in that folder or its subfolders."});

@@ -88,6 +88,9 @@ struct DirectoryEntryModel::Private {
     std::optional<Listing> finished;   // the finished scan, waiting for the batches queued before it
     bool arriving{};                   // a first listing whose definitive order is not published yet
     bool provisional{};                // rows are in arrival order, and `index` holds segment positions
+    bool hiddenOnly{};
+    bool finishedHiddenOnly{};         // what `finished` says about it
+    bool rowsWithHidden{};             // which kind of listing the rows came from
     bool refreshAfterArrival{};        // a change arrived mid-listing: finish it, then refresh, rather than start over
     int provisionalFolders{};
     directory_scan::Tuning tuning;
@@ -393,8 +396,9 @@ struct DirectoryEntryModel::Private {
         stop.request_stop(); ++generation; wanted = false;
         arrivals.reset(); finished.reset(); refreshAfterArrival = false;
         drainTimer.stop();
-        setArriving(false);
+        setArriving(false); setHiddenOnly(false);
     }
+    void setHiddenOnly(bool value) { if (std::exchange(hiddenOnly, value) != value) emit q->hiddenOnlyChanged(); }
     void refresh() {
         if (arrivals) refreshAfterArrival = true; else request();
     }
@@ -403,8 +407,9 @@ struct DirectoryEntryModel::Private {
         wanted = false;
         ++inFlight;
         const quint64 token = generation;
+        const auto onlyHidden = std::make_shared<bool>(false); // the worker's until it has finished
         auto* watcher = new QFutureWatcher<Listing>(q);
-        QObject::connect(watcher, &QFutureWatcher<Listing>::finished, q, [this, watcher, token] {
+        QObject::connect(watcher, &QFutureWatcher<Listing>::finished, q, [this, watcher, token, onlyHidden] {
             // Single consumer, reached only after finished: move the rows out
             // instead of deep-copying a 100k-row vector on the GUI thread and
             // leaving a second copy for deferred watcher destruction.
@@ -413,21 +418,24 @@ struct DirectoryEntryModel::Private {
             if (token != generation || !active || listing.cancelled) {
                 glancelot::perf::ScopedSpan publication(glancelot::perf::Stage::Publish, token);
                 publication.setFlags(token != generation || !active ? glancelot::perf::Stale : glancelot::perf::Cancelled);
-            } else { finished = std::move(listing); drain(); }
+            } else { finished = std::move(listing); finishedHiddenOnly = *onlyHidden; drain(); }
             pump();
         });
-        // Glancelot's own working files begin with a dot, so only a listing with hidden items has any to leave out.
-        auto source = enumerator;
-        if (includeHidden) source = [from = enumerator](const std::filesystem::path& folder, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+        // The file that an export is writing begins with a dot, so only a listing with hidden items has it to leave out.
+        const directory_scan::Enumerator withoutExport = [from = enumerator](const std::filesystem::path& folder, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
             const directory_scan::Sink others = [&sink](glancelot::DirectoryEntry&& entry) {
-                return glancelot::detail::isOwnWorkingName(glancelot::detail::nameOf(entry.path)) || sink(std::move(entry));
+                return (entry.kind != glancelot::EntryKind::Folder && glancelot::detail::isExportInProgress(glancelot::detail::nameOf(entry.path))) || sink(std::move(entry));
             };
             return from ? from(folder, hidden, cancel, limit, others) : directory_scan::enumerate(folder, hidden, cancel, limit, others);
         };
-        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, std::move(source), beforeProbes};
-        watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token] {
+        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, includeHidden ? withoutExport : enumerator, beforeProbes};
+        watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token, withoutExport, onlyHidden] {
             glancelot::perf::detail::GenerationContext context(token);
-            return directory_scan::scan(scan, queue, cancel);
+            auto listing = directory_scan::scan(scan, queue, cancel);
+            // Only a folder that seems empty is looked at once more, as far as its first hidden item.
+            if (!scan.includeHidden && listing.accessible && !listing.cancelled && listing.rowCount == 0)
+                withoutExport(directory_scan::nativePath(scan.directory), true, cancel, scan.limit, [&](glancelot::DirectoryEntry&& entry) { *onlyHidden = entry.hidden; return false; });
+            return listing;
         }));
     }
     // Queued rows first, under the budget; the finished scan publishes once nothing queued before it is left.
@@ -544,10 +552,12 @@ struct DirectoryEntryModel::Private {
         const int oldCount = int(rows.size());
         // Filtering is a projection: identity matching/pruning uses the full
         // physical listing, never just the visible rows.
-        if (!truncated || provisional || (filtering() ? rawListing.rows.empty() : rows.empty())) {
+        // Rows of the other kind, with or without hidden items, don't stay either.
+        if (!truncated || provisional || rowsWithHidden != includeHidden || (filtering() ? rawListing.rows.empty() : rows.empty())) {
 #ifdef GLANCELOT_FS_WATCH_TESTING
             publicationStats.applied=true;publicationStats.filtered=filtering();
 #endif
+            rowsWithHidden = includeHidden;
             if (!filtering()) {
                 merge(std::move(listing));
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -618,6 +628,7 @@ struct DirectoryEntryModel::Private {
         }
         setArriving(false);
         setSortState(false, partial);
+        setHiddenOnly(finishedHiddenOnly);
         setLoading(false);
         if (wasAccessible != accessible || wasTruncated != truncated) emit q->directoryChanged();
         emit q->selectionChanged();
@@ -831,6 +842,7 @@ bool DirectoryEntryModel::loading() const { return d->loading; }
 bool DirectoryEntryModel::accessible() const { return d->accessible; }
 bool DirectoryEntryModel::truncated() const { return d->truncated; }
 bool DirectoryEntryModel::arriving() const { return d->arriving; }
+bool DirectoryEntryModel::hiddenOnly() const { return d->hiddenOnly; }
 bool DirectoryEntryModel::sortPending() const { return d->sortPending; }
 bool DirectoryEntryModel::sortPartial() const { return d->sortPartial; }
 
@@ -897,7 +909,6 @@ void DirectoryEntryModel::setIncludeHidden(bool include) {
     if (include == d->includeHidden) return;
     d->includeHidden = include;
     if (!include) d->deselectHidden();
-    if (d->truncated) d->release(); // a refresh keeps the rows of a listing that was cut off
     d->request();
 }
 

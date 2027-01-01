@@ -2080,6 +2080,14 @@
         <translation>[Vîéwîñg]</translation>
     </message>
     <message>
+        <source>Nothing to show</source>
+        <translation>[Ñõthîñg tõ shõw]</translation>
+    </message>
+    <message>
+        <source>It has only hidden files and folders, which you can show in Settings, under Browsing.</source>
+        <translation>[Ît hàs õñly hîddéñ fîlés àñd fõldérs, whîçh yõû çàñ shõw îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>[Trý àgàîñ]</translation>
     </message>
@@ -3155,6 +3163,10 @@
     <message>
         <source>Opening folder %1…</source>
         <translation>[Õpéñîñg fõldér %1…]</translation>
+    </message>
+    <message>
+        <source>No supported images in that folder or its subfolders. Hidden files and folders were left out; you can show them in Settings, under Browsing.</source>
+        <translation>[Ñõ sûppõrtéd îmàgés îñ thàt fõldér õr îts sûbfõldérs. Hîddéñ fîlés àñd fõldérs wéré léft õût; yõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
     </message>
     <message>
         <source>Filmstrip setting changed; settings could not be saved.</source>

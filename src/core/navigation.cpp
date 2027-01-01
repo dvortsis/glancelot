@@ -83,7 +83,7 @@ struct ScanCancelled {};
 using MetaMap = std::unordered_map<fs::path::string_type, FileMeta>;
 std::atomic_bool listsHidden{false};
 // The hidden items of one listing: whether it has them, and the one photo that it has in any case.
-struct Hidden { bool listed{}; const fs::path* keep{}; fs::path kept; };
+struct Hidden { bool listed{}; const fs::path* keep{}; fs::path kept; bool leftOut{}; }; // leftOut: it left out a photo or folder
 std::vector<fs::path> entries(const fs::path& directory, bool directories, std::stop_token cancel,
                               std::size_t limit = static_cast<std::size_t>(-1), bool* truncated = nullptr, MetaMap* meta = nullptr, bool includeMountedFolders = false, bool* failed = nullptr, Hidden* hiddenItems = nullptr) {
     std::optional<perf::ScopedSpan> enumeration(std::in_place,perf::Stage::Enumerate);
@@ -103,11 +103,12 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
         if (cancel.stop_requested()) { enumeration->setFlags(perf::Cancelled); return {}; }
         // By the name alone first: what is left out isn't looked at.
         const auto name = detail::nameOf(it->path());
-        bool left = false; // a hidden photo that stays in the list
-        if (detail::isDotName(name)) {
-            const bool own = detail::isOwnWorkingName(name);
-            left = !own && !withHidden && isKept(it->path());
-            if (own || (!withHidden && !left)) { it.increment(ec); continue; }
+        const bool dot = !withHidden && detail::isDotName(name);
+        bool left = dot && isKept(it->path()); // a hidden photo that stays in the list
+        if (dot && !left) {
+            std::error_code unknown;
+            if (hiddenItems && !hiddenItems->leftOut) hiddenItems->leftOut = directories ? fs::is_directory(it->symlink_status(unknown)) : isSupportedImage(it->path());
+            it.increment(ec); continue;
         }
         const auto path = otherForm ? directory / it->path().filename() : it->path(); // never the form the system was given
         const auto status = it->symlink_status(ec);
@@ -122,8 +123,10 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
         bool remote = false, attribute = false;
         const bool usable = !ec && sameVolume && !link(path, &remote, &attribute);
         if (attribute && !withHidden && !left) left = isKept(path);
-        if (usable && (!attribute || withHidden || left) && (directories ? fs::is_directory(status) :
-            (fs::is_regular_file(status) && isSupportedImage(path)))) {
+        const bool wanted = usable && (directories ? fs::is_directory(status) : (fs::is_regular_file(status) && isSupportedImage(path)));
+        if (wanted && attribute && !withHidden && !left) {
+            if (hiddenItems) hiddenItems->leftOut = true;
+        } else if (wanted) {
             if (result.size() >= limit) { if (truncated) *truncated = true; break; }
             result.push_back(path);
             if (left) hiddenItems->kept = path;
@@ -363,7 +366,7 @@ std::shared_ptr<const FolderOrder> listFolderWith(const fs::path& directory, con
     order->directory = directory; order->sort = sort;
     order->serial = nextSerial(); order->stamp = folderStamp(directory); // both before the first file is read
     order->recent = isRecent(order->stamp);
-    Hidden hidden{hiddenItemsListed(), keep && !keep->empty() ? keep : nullptr, {}};
+    Hidden hidden{hiddenItemsListed(), keep && !keep->empty() ? keep : nullptr, {}, false};
     order->hiddenListed = hidden.listed;
     order->files = sortedFiles(directory, sort, cancel, &order->meta, &order->partial, &order->failed, &hidden);
     if (cancel.stop_requested()) return nullptr;
@@ -465,16 +468,18 @@ SubtreeImage firstImageInSubtree(const fs::path& directory, std::stop_token canc
     std::vector<fs::path> pending{directory};
     std::size_t visited = 0;
     bool budgetPruned=false;
+    Hidden hidden{hiddenItemsListed(), nullptr, {}, false};
     while (!pending.empty()) {
         if (cancel.stop_requested()) return SubtreeImage{};
         if (visited++ >= maxFolders) { result.exhausted = true; return result; }
         const auto current = pending.back();
         pending.pop_back();
-        const auto files = imageFiles(current, cancel);
+        const auto files = entries(current, false, cancel, static_cast<std::size_t>(-1), nullptr, nullptr, false, nullptr, &hidden);
         if (cancel.stop_requested()) return SubtreeImage{};
         if (!files.empty()) { result.image = files.front(); return result; }
-        const auto children = entries(current, true, cancel, 20000);
+        const auto children = entries(current, true, cancel, 20000, nullptr, nullptr, false, nullptr, &hidden);
         if (cancel.stop_requested()) return SubtreeImage{};
+        result.hidden = hidden.leftOut;
         // Only the remaining DFS prefix can ever be visited under this budget. Keep
         // pending storage bounded too, even in a deeply nested high-fanout tree.
         const auto room=maxFolders-visited;
@@ -629,7 +634,9 @@ std::optional<fs::path> Navigator::stepKnown(int direction, const Accept& accept
             const auto& file = files[std::size_t(at)];
             if (accept && !accept(file)) continue;
             const auto look = lookAt(file);
-            if (look.seen == Seen::Gone) {
+            // One that was hidden since the folder was listed is passed like one that has gone. The current photo isn't.
+            const bool hidden = look.seen == Seen::There && look.hidden && at != here && !hiddenItemsListed();
+            if (look.seen == Seen::Gone || hidden) {
                 gone.push_back(at);
                 if (!listed && !(order->failed && endTried_) && (gone.size() >= kManyGone || (gone.size() == 1 && folderStamp(state_.directory) == 0))) { list(); again = true; break; }
                 continue;
@@ -777,7 +784,7 @@ void Navigator::amend(std::vector<int> gone, const std::optional<std::pair<fs::p
     kept.reserve(files.size() + 1); next->meta.reserve(files.size() + 1);
     auto skip = gone.begin();
     for (std::size_t i = 0; i < files.size(); ++i) {
-        if (skip != gone.end() && std::size_t(*skip) == i) { ++skip; if (files[i].native() == next->guest.native()) next->guest.clear(); continue; }
+        if (skip != gone.end() && std::size_t(*skip) == i) { ++skip; if (files[i].native() == next->guest.native() && !(added && added->first.native() == files[i].native())) next->guest.clear(); continue; }
         kept.push_back(files[i]); next->meta.push_back(order_->meta[i]);
     }
     if (added) {
