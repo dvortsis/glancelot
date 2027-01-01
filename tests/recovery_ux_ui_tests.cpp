@@ -2,6 +2,7 @@
 // sees what happened for as long as it's true, with the next step at hand, and the window never waits for a drive. Everything happens
 // in folders that are made here. With GLANCELOT_RECOVERY_SHOTS set, pictures go to the log as text.
 #include "ui_test_support.hpp"
+#include "culling_controller.hpp"
 #include "drive_look.hpp"
 #include "folder_history_wiring.hpp"
 #include "fs_monitor.hpp"
@@ -168,6 +169,7 @@ class RecoveryUxUiTests final : public QObject {
     fs_watch::ControllerTestHooks hooks;
     bool deferred{};                                                            // the watcher's news isn't acted on
     std::shared_ptr<std::atomic_bool> away = std::make_shared<std::atomic_bool>(false); // no folder can be read by the watcher
+    std::shared_ptr<std::atomic_bool> listings = std::make_shared<std::atomic_bool>(false); // true: no folder is listed until it is false again
     QString mode;
 
     bool start(const Folder& folder, const QString& first = "p1.png") { app->viewer.open(folder.path(first)); return opened(*app, folder.path(first)) && QTest::qWaitFor([&] { return app->viewer.fileCount() >= 1; }, kWait); }
@@ -188,6 +190,7 @@ private slots:
             if (!*away) return fs_watch::snapshot(path, stop);
             fs_watch::Snapshot nothing; nothing.directory = path; return nothing;
         };
+        hooks.beforeNavigation = [listings = listings] { while (*listings) QThread::msleep(1); }; // sleep-ok: a drive that takes its time, on its own thread
         fs_watch::controllerTestHooks = &hooks;
         app = std::make_unique<App>(); QVERIFY(app->window); QVERIFY(activate(*app));
         mode = app->theme.property("mode").toString();
@@ -882,6 +885,43 @@ private slots:
         h.viewer.trigger("next-unreviewed"); QVERIFY(!h.viewer.directoryPending());
         QVERIFY(opened(h, c.path("p2.png"))); QVERIFY(answersTooLate(hold));
         QVERIFY(h.viewer.isCurrentImage(c.path("p2.png"))); QCOMPARE(h.viewer.directory(), c.root); QCOMPARE(h.viewer.fileCount(), 3);
+    }
+    // C2A: until the folder of a tab is listed, the controller holds the list of the tab before. Nothing of that is opened here.
+    void theNextUnreviewedPhotoIsNotAnotherTabs_data() {
+        QTest::addColumn<bool>("photo"); QTest::newRow("a tab with a folder") << false; QTest::newRow("a tab with a photo") << true;
+    }
+    void theNextUnreviewedPhotoIsNotAnotherTabs() {
+        QFETCH(bool, photo); App& h = *app; Folder there("there"), here("here"); QVERIFY(there.good("p2.png")); QVERIFY(here.good("p2.png"));
+        if (photo) { QVERIFY(start(there)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait); } // otherwise it is the folder of init(), without photos
+        QVERIFY(h.viewer.newTab()); QVERIFY(start(here)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        auto* culling = qobject_cast<CullingController*>(h.viewer.culling()); QVERIFY(culling);
+        QSignalSpy none(culling, &CullingController::noneUnreviewed), found(culling, &CullingController::unreviewedFound);
+        *listings = true; const auto go = qScopeGuard([&] { *listings = false; });
+        QVERIFY(h.viewer.activateTab(0));
+        if (photo) QTRY_VERIFY_WITH_TIMEOUT(h.viewer.isCurrentImage(there.path("p1.png")) && h.viewer.imageReady() && !h.viewer.directoryPending(), kWait); // its drive has answered
+        else { QVERIFY(h.viewer.directoryPending()); QVERIFY(h.viewer.isCurrentImage(here.path("p1.png"))); }
+        const QVariantList tabs = h.viewer.tabs(); QCOMPARE(tabs.size(), 2);
+        h.viewer.trigger("next-unreviewed");
+        QCOMPARE(none.size(), 1); QCOMPARE(none[0][0].toString(), photo ? QString("Opening folder there…") : QString("Opening folder Nothing yet…"));
+        QCOMPARE(h.object("deleteFlow")->property("shownNotice").toString(), none[0][0].toString());
+        QCOMPARE(h.viewer.tabs(), tabs); QCOMPARE(h.viewer.directoryPending(), !photo);
+        *listings = false;
+        if (photo) QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating() && !h.viewer.directoryPending() && h.viewer.directory().endsWith(photo ? "there" : "Nothing yet"), kWait);
+        QCOMPARE(found.size(), 0); QCOMPARE(h.viewer.tabs(), tabs);
+        h.viewer.trigger("next-unreviewed"); // and now it is this folder's
+        if (photo) { QVERIFY(opened(h, there.path("p2.png"))); QCOMPARE(none.size(), 1); }
+        else { QCOMPARE(none.size(), 2); QCOMPARE(none[1][0].toString(), QString("There are no photos in this folder.")); }
+    }
+    void theNextUnreviewedPhotoInATabThatIsGone() {
+        App& h = *app; Folder gone("share/photos"), here("here"); QVERIFY(start(gone)); QVERIFY(h.viewer.newTab()); QVERIFY(start(here)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        if (!QDir(gone.dir.path()).rename("share", "share-away")) QSKIP("This system keeps the folder in its place");
+        QVERIFY(h.viewer.activateTab(0)); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "tabUnavailableTitle") && !h.viewer.directoryPending() && !h.viewer.navigating(), kWait);
+        QCOMPARE(textOf(h, "tabUnavailableTitle"), QString("photos is unavailable"));
+        auto* culling = qobject_cast<CullingController*>(h.viewer.culling()); QVERIFY(culling); QSignalSpy none(culling, &CullingController::noneUnreviewed), found(culling, &CullingController::unreviewedFound);
+        const QVariantList tabs = h.viewer.tabs(); h.viewer.trigger("next-unreviewed");
+        QCOMPARE(none.size(), 1); QVERIFY2(none[0][0].toString().startsWith("This tab's folder is unavailable: "), qPrintable(none[0][0].toString()));
+        QCOMPARE(found.size(), 0); QCOMPARE(h.viewer.tabs(), tabs); QVERIFY(shown(h, "tabUnavailableTitle"));
     }
     // A photo whose share is back opens by itself, but not over somebody who is on the way to another folder.
     void aShareThatComesBackWaitsForTheNewerMove_data() {

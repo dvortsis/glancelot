@@ -47,6 +47,9 @@ public:
         std::function<bool(const QString& name)> passes;                  // the name filter
         std::function<quint64()> goesOn{}; // the person wants to go on from the photo on the canvas; gives the number of the newest move
         std::function<quint64()> newest{}; // that number now: another one means that they have gone somewhere else since
+        // Why a search can't start yet, for the person: the files above aren't those of the place that they are at. Empty if it can. With
+        // `canvas` it starts from the photo there, and not from the grid's cursor.
+        std::function<QString(bool canvas)> searchWaits{};
     };
     CullingController(SidecarService& service, Viewer viewer, QObject* parent = nullptr);
     ~CullingController() override;
@@ -79,6 +82,7 @@ public:
     // waits for photos whose marks aren't known yet, and doesn't come when the user moves on first. An empty `from` is the beginning.
     // `opens`: the photo that is found opens on the canvas, so this is a move of the person like next: a folder that is still waited for
     // isn't any more, and what they go to afterwards isn't left for the answer.
+    // While the tab is still on its way, or the folder of the photo isn't listed yet, it looks for nothing and says so.
     Q_INVOKABLE void findUnreviewed(const QString& from, bool opens = false);
 
     // One text about everything that told() has said about the same thing since this id. What it said before is forgotten.

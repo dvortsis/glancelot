@@ -1326,6 +1326,11 @@ bool CullingController::markShown(const QString& command, bool mayAdvance) {
     return true;
 }
 void CullingController::findUnreviewed(const QString& from, bool opens) {
+    if (const QString why = d->viewer.searchWaits ? d->viewer.searchWaits(opens) : QString(); !why.isEmpty()) {
+        d->endSearch();
+        emit noneUnreviewed(why);
+        return;
+    }
     const quint64 move = opens && d->viewer.goesOn ? d->viewer.goesOn() : 0;
     follow();                                        // the folder may have changed a moment ago
     if (d->viewer.files().empty() && d->viewer.settled()) {

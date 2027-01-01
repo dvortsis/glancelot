@@ -419,6 +419,16 @@ struct ViewerController::Private {
         noteUserMove(Move::Kind::Step);listAgain();
         emit q->stateChanged();
     }
+    // Why that search can't start: the list is still the previous tab's, or not the one of the folder that the photo is in. What it found
+    // there would take the place of this tab's own. Empty if it can start. Nothing of the tab changes here.
+    QString searchWaits(bool canvas) {
+        const QString folder=path.isEmpty()?QString():QFileInfo(path).absolutePath();
+        const bool elsewhere=canvas&&!path.isEmpty()&&folderKey(nav.snapshot().directory)!=fs_watch::key(folder)&&fs_watch::key(displayPath(nav.snapshot().current))!=fs_watch::key(path);
+        if(!away()&&!elsewhere)return {};
+        if(tab==Tab::Unavailable&&!recoveryUx.moving())return unavailableText();
+        listAgain(); // as a step does, in case it could not be listed
+        return openingFolder(!away()?folder:recoveryUx.moving()&&!recoveryUx.newest().folder.isEmpty()?recoveryUx.newest().folder:pendingFolder);
+    }
     // Back or Forward has been pressed. Where it goes is known when the drive has answered, and the view stays until then.
     void press(const QString& folder) {
         explicitPositionIntent=true;restorePending=false;
@@ -473,6 +483,7 @@ struct ViewerController::Private {
     }
     // The tab didn't arrive: nothing of the previous tab stays on screen or under watch, so nothing can
     // reopen it into this tab. The pending position stays the target's stored location.
+    QString unavailableText() const { return QCoreApplication::translate("Status","This tab's folder is unavailable: %1. Retry when it is back, or open another photo.").arg(QDir::toNativeSeparators(pendingFolder)); }
     void showUnavailable(const QString& why) {
         stopJobs();
         ++generation;cancel();
@@ -480,7 +491,7 @@ struct ViewerController::Private {
         displayManager.updateImage(QString(),QImage(),generation);
         nav=Navigator{};nav.setBoundary(boundaryValue(boundary));dropOrderRefresh();observe();
         tab=Tab::Unavailable;
-        status=!why.isEmpty()?why:QCoreApplication::translate("Status","This tab's folder is unavailable: %1. Retry when it is back, or open another photo.").arg(QDir::toNativeSeparators(pendingFolder));
+        status=!why.isEmpty()?why:unavailableText();
         directoryError=status;
         emit q->imageChanged();emit q->filesInvalidated();emit q->tabsChanged();emit q->stateChanged();
     }
@@ -549,7 +560,8 @@ struct ViewerController::Private {
         [this]()->const std::vector<std::filesystem::path>&{return nav.snapshot().files;},
         [this](const QString& name){return !filter.isActive()||filter.matches(name);},
         [this]{goOnFromHere();return recoveryUx.newest().number;},
-        [this]{return recoveryUx.newest().number;}}};
+        [this]{return recoveryUx.newest().number;},
+        [this](bool canvas){return searchWaits(canvas);}}};
     QPointer<QObject> restartReport;
     glancelot::DisplayManager displayManager;
 
