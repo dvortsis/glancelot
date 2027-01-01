@@ -36,7 +36,7 @@ The same number also lands on a sidecar that was unreadable while another progra
 
 `half` is set only from the listing (lines 417 and 735), so before that `otherHalf()` is null. It takes the 300 ms of the timer, the wait until the viewer has settled, and the worker's keys and groups for the whole folder.
 
-- `IMG.jpg` is rejected inside and there is no sidecar. The person opens the folder, presses 3 on `IMG.CR2`, goes to the JPEG and presses P, all before the listing is there. The pick brings a 0, and it is written over the 3. This is the blocking point of the last round again.
+- `IMG.jpg` is rejected inside and there is no sidecar. The person opens the folder, presses 3 on `IMG.CR2`, goes to the JPEG, which is read before the 3 is on the drive, and presses P, all before the listing is there. The pick brings a 0, and it is written over the 3. Without a listing, `finished()` (line 976) doesn't read the JPEG again either, so this holds after the 3 has been saved too. This is the blocking point of the last round again.
 - It is easier after a change of folder and back. The 3 still waits behind a large selection, perhaps for minutes. The other folder's `listed()` has emptied `half` for it, and back in the first folder nothing connects the two until the new listing is there.
 
 `holdTogether()` falls back to `stemKeyOf()` when there is no listing. `half` has no fallback.
