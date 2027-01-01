@@ -50,7 +50,7 @@ There was no conflict and no edit by hand. What was followed through the joined 
 - Each program that shows `Main.qml` gets `canvasBackdrop`, through `installViewerContext()` or by itself. `SidecarService` is in `glancelot_platform`, which every program with the viewer controller links.
 - All strings of the QML files are in the catalog `glancelot_en_XA.ts`. The queue file has no key and no row twice.
 - No fixed sleep without its reason, and no wait for a result that ends before 10 seconds. The two waits of 500 ms assert that nothing happens, and say so. Two tests in `kept_files_clear_tests.cpp` measure that something does not wait, with a limit: closing in the middle of a move takes less than 8 seconds (one is meant), and the call that starts a move returns within one second (note 4).
-- Nothing was found that GCC or MSVC should refuse. Each header that brings in `windows.h` for the worker defines `NOMINMAX` first.
+- This review said that it found nothing a compiler should refuse. That was wrong: `restart_report.cpp` line 700 didn't compile (see the last section). Each header that brings in `windows.h` for the worker defines `NOMINMAX` first.
 
 ## Notes, not blocking
 
@@ -71,3 +71,8 @@ There was no conflict and no edit by hand. What was followed through the joined 
 
 - Since `8d127dc3` there is the merge of `main` with batch 19 (`36bc17fa`), which changes no file, and one line in `tests/kept_files_clear_tests.cpp`. It settles note 4: the test now asks `busy()` right after `moveAllToTrash()` instead of the clock.
 - The check is right and doesn't depend on the machine's speed: `running` goes up inside the call and goes down only in the watcher's `finished` slot, which needs this thread's event loop. It isn't a full proof that the call doesn't wait, because after a wait without an event loop `busy()` would still be true. The test that closes in the middle of a move covers that: its second file is held until after the call, and it expects that the third is never tried.
+
+## The head after the compile error, `0fe98563d0edaf96ef84be3815f7e30f1ccff0dc`: right by reading, approval waits for a green Linux run
+
+- One line changed since `212ee342`: `announcementShown()` passes `{false, {}}` to `lookNow()` instead of `{false, 0}`. 154 had made the second field a set, and this call was missed there, in the packet review and here. The empty set names no operation, as the 0 did before. So the last look is used again, except for what was in use then and what is new or has changed since. That is right here, because only the list of announced things was written, and it is read again in any case.
+- All callers of `lookNow()` and `act()` fit the set now. The other types and functions that the batch changed (the journal's `Completed`, `Folder::Record`, `Entry`, `withRoom()`, `claim()`, `mayRemove()`, `replaceInPlace()`, `store()` of the metadata cache, the recovery session) were searched for callers that still have the old form. None was found, but only the compiler settles that.
