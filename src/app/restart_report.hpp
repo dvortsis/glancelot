@@ -96,6 +96,7 @@ class RestartReport : public QObject {
 public:
     static constexpr int kMaxRows = 500;
     static constexpr int kMaxKept = 10000;
+    static constexpr int kTrashTries = 3;                       // of a folder, before the trash counts as missing there
     static constexpr int kMaxOperations = 50;
     explicit RestartReport(QObject* parent = nullptr);
     // Doesn't wait for a drive that no longer answers: the worker is left behind then, with all it uses.
@@ -132,7 +133,9 @@ public:
     // others: its record and its row say that it is such an earlier version (`folder`), the sidecar can be read and is whole as far as its
     // bytes tell, and the file is exactly what the journal has a copy of. What isn't certain stays.
     // result: moved, notTried (after stopMoving), and stayed [{mark, code, reason}]. ok only if all were moved. The codes of a file are those
-    // of moveToTrash, or "stays" with the reason "driveError", "noSidecar" or "otherContent".
+    // of moveToTrash, or "stays" with the reason "driveError", "noSidecar" or "otherContent". A file in use gets a second turn at the end.
+    // "noTrash": the trash took none of the first kTrashTries files of this folder and gave no reason, so the others there weren't tried.
+    // A file that is gone by then counts as stayed, but its row is no longer in `kept`.
     Q_INVOKABLE quint64 moveAllToTrash(const QStringList& marks);
     Q_INVOKABLE void stopMoving();                              // after the file that it is at. The answer comes as usual
     // Marks a row (by its `mark`) as seen, and nothing else: it stays in the list, and its record stays too. For a drive that isn't

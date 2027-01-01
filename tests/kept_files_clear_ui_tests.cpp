@@ -319,6 +319,7 @@ private slots:
         key(Qt::Key_Space);
         QCOMPARE(fake->stops, 1);
         QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), QString("Stopping after this file…"), kWait);
+        QCOMPARE(heard.last(), QString("Stopping after this file…"));
         QVERIFY(!item("restartStop")->isEnabled() && current()->hasActiveFocus());
         fake->kept = rows(179, "/photos/trip", "a") + rows(2, "/photos/home", "b");
         fake->answer(121, 179);
@@ -357,7 +358,7 @@ private slots:
         const auto off = qScopeGuard([] { QAccessible::setActive(false); });
         QVERIFY2(spoken(current()).contains(needed), qPrintable(spoken(current())));
         for (const auto& [code, reason, said] : std::initializer_list<std::tuple<const char*, const char*, const char*>>{
-                 {"stays", "driveError", "start Glancelot again"}, {"stays", "otherContent", "look at it first"}, {"changed", "", "has changed since"}, {"notTrashed", "pathTooLong", "too long"},
+                 {"stays", "driveError", "start Glancelot again"}, {"noTrash", "", "so the others weren't tried"}, {"stays", "otherContent", "look at it first"}, {"changed", "", "has changed since"}, {"notTrashed", "pathTooLong", "too long"},
                  {"notTrashed", "link", "through a link"}, {"notTrashed", "unsupportedPath", "a dot or a space"}, {"notTrashed", "notChecked", "couldn't be checked"},
                  {"busy", "", "in use"}, {"unwritable", "", "can't be written to"}, {"conflict", "", "something has changed"}, {"damaged", "", "can't be read"}}) {
             start("/photos/trip");
@@ -365,6 +366,24 @@ private slots:
             QTRY_VERIFY2_WITH_TIMEOUT(group("/photos/trip") && group("/photos/trip")->property("text").toString().contains(said), said, kWait);
             QCOMPARE(group("/photos/trip")->property("text").toString().count("Not moved"), 1);     // and what was said before is gone
         }
+    }
+    // A file that is gone by then has no row that could say why, so the result counts it by itself.
+    void whatIsGoneIsCountedByItself_data() {
+        QTest::addColumn<int>("listed"); QTest::addColumn<int>("notTried"); QTest::addColumn<QString>("said");
+        QTest::newRow("only-gone") << 0 << 0 << QString("Moved to the %1: 1. No longer in the list: 2.");
+        QTest::newRow("one-listed") << 1 << 0 << QString("Moved to the %1: 1. Not moved: 1. The list says why. No longer in the list: 2.");
+        QTest::newRow("stopped") << 1 << 3 << QString("Stopped. Moved to the %1: 1. Not moved: 4. No longer in the list: 2.");
+    }
+    void whatIsGoneIsCountedByItself() {
+        QFETCH(int, listed); QFETCH(int, notTried); QFETCH(QString, said);
+        openWith(rows(7, "/photos/trip", "a") + rows(1, "/photos/home", "b"));
+        start("/photos/trip");
+        QVariantList stayed{stay("a5.xmp", "changed"), stay("a6.xmp", "conflict")};
+        if (listed > 0) stayed << stay("a0.xmp", "notTrashed");
+        fake->kept = rows(listed + notTried, "/photos/trip", "a") + rows(1, "/photos/home", "b");
+        fake->answer(1, notTried, stayed);
+        QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), said.arg(bin()), kWait);
+        QVERIFY(flow()->property("statusBad").toBool());     // it isn't known why, so it doesn't look like a success
     }
     // The reason is there before anybody asks.
     void aFolderWithAnErrorOfItsDriveIsOff() {

@@ -1551,6 +1551,7 @@ private slots:
     // The folder is looked through after the transfer, not while somebody waits for it, and closing doesn't wait for it either.
     void aTransferDoesNotWaitForTheSweep() {
         Rig rig;
+        rig.install();                               // the sweep needs the journal, also in the two tests below
         const QStringList files = rig.photos(2);
         Sweeping sweep(rig);
         auto service = std::make_unique<CopyMoveService>();
@@ -1630,6 +1631,7 @@ private slots:
         QFETCH(QString, meanwhile);
         QFETCH(bool, goes);
         Rig rig;
+        rig.install();
         const QStringList files = rig.photos(2, 200000);
         Sweeping sweep(rig, 1);
         const QString leftover = sweep.leftovers.at(0);
@@ -1665,6 +1667,7 @@ private slots:
     // Another window is in the middle of a copy that is a day old, and no journal says so.
     void aRunningCopyOfAnotherWindowIsNoLeftover() {
         Rig rig;
+        rig.install();                               // the other window has none, so no record names its copy
         const QStringList files = rig.photos(2, 200000);
         const QString to = rig.temp.filePath("to");
         QDir().mkpath(to);

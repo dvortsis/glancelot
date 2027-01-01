@@ -21,6 +21,8 @@
 #include <QTimer>
 #include <QtConcurrentRun>
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <limits>
 #include <mutex>
 #include <stop_token>
@@ -763,11 +765,19 @@ quint64 RestartReport::moveAllToTrash(const QStringList& marks) {
     return d->act("trashAll", std::move(operations), [files = std::move(files), moving = d->moving, directory = d->opener->directory()](OperationJournal& journal, QVariantMap& result, const std::stop_token&) {
         const std::stop_token stop = moving->stop.get_token();
         int moved = 0, notTried = 0;
-        QVariantList stayed;
+        struct Stay { const File* file; QString code, reason; };
+        std::vector<Stay> stayed;
+        // A trash that took none of a folder's first files, and didn't say why, takes none of the others either.
+        struct Folder { int moved{0}, refused{0}; };
+        QHash<QString, Folder> folders;
+        const auto folderOf = [](const File& file) { return QFileInfo(QDir::fromNativeSeparators(file.path)).path(); };
+        const auto hasNoTrash = [&](const QString& folder) { const Folder f = folders.value(folder); return f.moved == 0 && f.refused >= RestartReport::kTrashTries; };
+        std::vector<const File*> round, busy;       // what is in use at its turn gets a second one after all the others
+        for (const File& file : files) round.push_back(&file);
         std::optional<OperationId> last;
         journal::Status read;
         OperationJournal::StillHeld held;
-        for (const File& file : files) {
+        const auto take = [&](const File& file, bool second) {
             QVariantMap answer;
             journal::Status status;
             if (!stop.stop_requested() && last != file.id) {        // the whole record once, and then each file by itself
@@ -776,16 +786,39 @@ quint64 RestartReport::moveAllToTrash(const QStringList& marks) {
             }
             if (!stop.stop_requested()) status = read.code == Code::Ok ? asShown(held, file.index, file.path, file.state, answer) : read.code == Code::Conflict ? changed(answer) : read;
             if (!stop.stop_requested() && status.code == Code::Ok) status = mayGoWithOthers(journal, directory, file.id, file.index, file.path, answer);
-            if (stop.stop_requested()) { ++notTried; continue; }    // right before the move, which isn't interrupted
-            if (status.code == Code::Ok) status = trashOne(journal, file.id, file.index, file.path, answer);
+            if (stop.stop_requested()) { ++notTried; return; }      // right before the move, which isn't interrupted
+            const QString folder = folderOf(file);
+            if (status.code == Code::Ok && !hasNoTrash(folder)) {
+                status = trashOne(journal, file.id, file.index, file.path, answer);
+                if (status.code == Code::Ok) ++folders[folder].moved;
+                else if (answer.value("code").toString() == QLatin1String("notTrashed") && !answer.contains("reason")) ++folders[folder].refused;
+            } else if (status.code == Code::Ok) {
+                answer.insert(QStringLiteral("code"), QStringLiteral("notTrashed"));
+                status = {Code::Unwritable, {}};
+            }
+            if (status.code == Code::Busy && !second) { busy.push_back(&file); return; }
             ++moving->done;
-            if (status.code == Code::Ok) { ++moved; continue; }
-            stayed.append(QVariantMap{{"mark", file.mark}, {"code", answer.value("code", codeName(status.code))}, {"reason", answer.value("reason", QString())}});
+            if (status.code == Code::Ok) ++moved;
+            else stayed.push_back({&file, answer.value("code", codeName(status.code)).toString(), answer.value("reason").toString()});
+        };
+        for (const File* file : round) take(*file, false);
+        if (!busy.empty()) {
+            std::mutex mutex;                       // whoever has it gets a moment to end, and Cancel doesn't wait for that
+            std::unique_lock lock(mutex);
+            std::condition_variable_any().wait_for(lock, stop, std::chrono::milliseconds(500), [] { return false; });
+            last.reset();
+            round.swap(busy);
+            for (const File* file : round) take(*file, true);
+        }
+        QVariantList said;
+        for (const Stay& s : stayed) {
+            const bool none = s.code == QLatin1String("notTrashed") && s.reason.isEmpty() && hasNoTrash(folderOf(*s.file));
+            said.append(QVariantMap{{"mark", s.file->mark}, {"code", none ? QStringLiteral("noTrash") : s.code}, {"reason", s.reason}});
         }
         result.insert(QStringLiteral("moved"), moved);
         result.insert(QStringLiteral("notTried"), notTried);
-        const bool all = stayed.isEmpty() && notTried == 0;
-        result.insert(QStringLiteral("stayed"), std::move(stayed));
+        const bool all = said.isEmpty() && notTried == 0;
+        result.insert(QStringLiteral("stayed"), std::move(said));
         return all ? journal::Status{Code::Ok, {}} : journal::Status{notTried > 0 ? Code::Cancelled : Code::Conflict, QStringLiteral("not all of them were moved")};
     });
 }

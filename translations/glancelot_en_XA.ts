@@ -4161,6 +4161,10 @@
         <translation>[Ît hàs çhàñgéd sîñçé ît wàs lîstéd.]</translation>
     </message>
     <message>
+        <source>The %1 didn&apos;t take the first files of this folder, so the others weren&apos;t tried. Its drive may not have one.</source>
+        <translation>[Thé %1 dîdñ&apos;t tàké thé fîrst fîlés õf thîs fõldér, sõ thé õthérs wéréñ&apos;t trîéd. Îts drîvé màý ñõt hàvé õñé.]</translation>
+    </message>
+    <message>
         <source>Its path is too long for the %1.</source>
         <translation>[Îts pàth îs tõõ lõñg fõr thé %1.]</translation>
     </message>
@@ -4623,6 +4627,14 @@
     <message>
         <source>Checking what was kept…</source>
         <translation>[Çhéçkîñg whàt wàs képt…]</translation>
+    </message>
+    <message>
+        <source>Moved to the %1: %2.</source>
+        <translation>[Mõvéd tõ thé %1: %2.]</translation>
+    </message>
+    <message>
+        <source>No longer in the list: %1.</source>
+        <translation>[Nõ lõñgér îñ thé lîst: %1.]</translation>
     </message>
     <message>
         <source>Stopping after this file…</source>

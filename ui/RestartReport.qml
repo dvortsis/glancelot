@@ -176,6 +176,7 @@ Item {
             otherContent: qsTr("It isn't certain that this is the version that was recorded, so look at it first.") })[stay.reason] || qsTr("That didn't work.")
         switch (stay.code) {
         case "changed": return qsTr("It has changed since it was listed.")
+        case "noTrash": return fill(qsTr("The %1 didn't take the first files of this folder, so the others weren't tried. Its drive may not have one."), [trashName])
         case "notTrashed": return fill(({
             pathTooLong: qsTr("Its path is too long for the %1."),
             link: qsTr("Its folder can't be read, or is reached through a link."),
@@ -400,9 +401,21 @@ Item {
         statusCaption.Accessible.announce(fill(qsTr("Moving %1 files to the %2."), [number(asked.marks.length), trashName]))
     }
     function movedText(result) {
-        const left = result.stayed.length + result.notTried
-        if (left === 0) return result.moved === 1 ? fill(qsTr("1 earlier version was moved to the %1."), [trashName]) : fill(qsTr("%1 earlier versions were moved to the %2."), [number(result.moved), trashName])
-        return fill(result.notTried > 0 ? qsTr("Stopped. Moved to the %1: %2. Not moved: %3.") : qsTr("Moved to the %1: %2. Not moved: %3. The list says why."), [trashName, number(result.moved), number(left)])
+        // A file that another window moved meanwhile, or whose drive is away, has no row any more, so the list can't say why it wasn't moved.
+        const gone = goneOf(result), listed = result.stayed.length - gone, left = listed + result.notTried
+        if (left + gone === 0) return result.moved === 1 ? fill(qsTr("1 earlier version was moved to the %1."), [trashName]) : fill(qsTr("%1 earlier versions were moved to the %2."), [number(result.moved), trashName])
+        const text = fill(result.notTried > 0 ? qsTr("Stopped. Moved to the %1: %2. Not moved: %3.") : left > 0 ? qsTr("Moved to the %1: %2. Not moved: %3. The list says why.")
+                                                                                                                : qsTr("Moved to the %1: %2."), [trashName, number(result.moved), number(left)])
+        return gone > 0 ? text + " " + fill(qsTr("No longer in the list: %1."), [number(gone)]) : text
+    }
+    function goneOf(result) {
+        const listed = new Set(Array.from(service.kept).map(row => row.mark))
+        return Array.from(result.stayed).filter(stay => !listed.has(stay.mark)).length
+    }
+    function stopMoving() { // the button can't be used after that
+        focusCurrent()
+        service.stopMoving()
+        statusCaption.Accessible.announce(qsTr("Stopping after this file…"))
     }
     function rowNow(row) {
         const now = Array.from(service.kept).concat(Array.from(service.unclear)).find(each => each.operation === row.operation && each.type === row.type && each.index === row.index)
@@ -783,7 +796,7 @@ Item {
                     text: qsTr("Cancel")
                     ignoreKeyRepeat: true
                     onVisibleChanged: dialog.noteNewButtons()
-                    onClicked: { flow.focusCurrent(); flow.service.stopMoving() } // it can't be used after that
+                    onClicked: flow.stopMoving()
                     PressGuard { frame: dialog }
                 }
             }
