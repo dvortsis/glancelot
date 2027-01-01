@@ -2,6 +2,8 @@
 
 **Verdict: APPROVED** at `c7b4398853960f6ff615f25fc1eae5276d8d8248`
 
+**Confirmed: APPROVED** at `d86429865f30e6acd4a7658c7691117a84c333bb` (`git diff c7b43988 d8642986`, the same reviewer). All six notes are dealt with, and the two new queue rows are in order. The cleaned result files differ only in the addresses of thumbnails. The cause given for `aStepListsNothing(shuffle)` agrees with the test: with the starting photo in place 59 or 60 of 60, two steps forward and two back can't return to it. That it was place 59 isn't in the job's log, so I didn't confirm the number. Not blocking: the test itself still has this fault, in both shuffled rows, and by calculation fails in about 1 of 15 runs. Nothing in the queue or `docs/RED-RUNS.yaml` tracks it.
+
 - **PR:** [dvortsis/glancelot#136](https://github.com/dvortsis/glancelot/pull/136), documents only: `AGENTS.md` and files under `docs/`
 - **Reviewed:** `git diff origin/main...c7b43988`, with `origin/main` at `5bcb9bdf`
 - **Reviewer:** a fresh session that wrote none of it. Nothing was built and no test of the app was run.
