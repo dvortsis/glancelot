@@ -5286,6 +5286,38 @@
         <source>The list ends here. Tags that aren&apos;t shown: %1</source>
         <translation>[Thé lîst éñds héré. Tàgs thàt àréñ&apos;t shõwñ: %1]</translation>
     </message>
+    <message>
+        <source>Mirrored horizontal (2)</source>
+        <translation>[Mîrrõréd hõrîzõñtàl (2)]</translation>
+    </message>
+    <message>
+        <source>Rotated 180° (3)</source>
+        <translation>[Rõtàtéd 180° (3)]</translation>
+    </message>
+    <message>
+        <source>Mirrored vertical (4)</source>
+        <translation>[Mîrrõréd vértîçàl (4)]</translation>
+    </message>
+    <message>
+        <source>Mirrored &amp; 270° CW (5)</source>
+        <translation>[Mîrrõréd &amp; 270° ÇW (5)]</translation>
+    </message>
+    <message>
+        <source>Rotated 90° CW (6)</source>
+        <translation>[Rõtàtéd 90° ÇW (6)]</translation>
+    </message>
+    <message>
+        <source>Mirrored &amp; 90° CW (7)</source>
+        <translation>[Mîrrõréd &amp; 90° ÇW (7)]</translation>
+    </message>
+    <message>
+        <source>Rotated 270° CW (8)</source>
+        <translation>[Rõtàtéd 270° ÇW (8)]</translation>
+    </message>
+    <message>
+        <source>Orientation</source>
+        <translation>[Õrîéñtàtîõñ]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataInspector</name>

@@ -113,6 +113,8 @@ private slots:
         QTest::newRow("ISO above 65535") << exif({number(0x8827, 65535), longNumber(0x8832, 102400)}) << "ISO" << "102400";
         QTest::newRow("a clock that isn't set") << exif({text(0x9003, "0000:00:00 00:00:00")}) << "Date taken" << "(not there)";
         QTest::newRow("a blank date") << exif({text(0x9003, "    :  :     :  :  ")}) << "Date taken" << "(not there)";
+        QTest::newRow("turned") << tiff({number(0x0112, 6)}) << "Orientation" << QString::fromUtf8("Rotated 90° CW (6)");
+        QTest::newRow("not turned") << tiff({number(0x0112, 1)}) << "Orientation" << "(not there)";
         QTest::newRow("no position") << tiff({}, {}, {text(1, "N"), ratio(2, {0, 0, 0, 0, 0, 0}), text(3, "E"), ratio(4, {0, 0, 0, 0, 0, 0})}) << "Position" << "(not there)";
         QTest::newRow("half a position") << tiff({}, {}, {text(1, "N"), ratio(2, {1, 1, 2, 1, 3, 1})}) << "Position" << "(not there)";
         QTest::newRow("below the sea") << tiff({}, {}, {{5, 1, 1, QByteArray(1, '\1')}, ratio(6, {43, 1})}) << "Altitude" << "43.0 m below sea level";

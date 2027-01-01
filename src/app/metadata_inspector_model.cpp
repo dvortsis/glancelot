@@ -26,6 +26,10 @@ constexpr int kFirstBlock = 10; // the sections of the raw tags have the numbers
     QT_TRANSLATE_NOOP("MetadataInspectorModel", "Pattern / Multi-Segment"), QT_TRANSLATE_NOOP("MetadataInspectorModel", "Partial"),
     QT_TRANSLATE_NOOP("MetadataInspectorModel", "Flash fired"), QT_TRANSLATE_NOOP("MetadataInspectorModel", "Flash did not fire"),
     QT_TRANSLATE_NOOP("MetadataInspectorModel", "Not calibrated"),
+    QT_TRANSLATE_NOOP("MetadataInspectorModel", "Mirrored horizontal (2)"), QT_TRANSLATE_NOOP("MetadataInspectorModel", "Rotated 180° (3)"),
+    QT_TRANSLATE_NOOP("MetadataInspectorModel", "Mirrored vertical (4)"), QT_TRANSLATE_NOOP("MetadataInspectorModel", "Mirrored & 270° CW (5)"),
+    QT_TRANSLATE_NOOP("MetadataInspectorModel", "Rotated 90° CW (6)"), QT_TRANSLATE_NOOP("MetadataInspectorModel", "Mirrored & 90° CW (7)"),
+    QT_TRANSLATE_NOOP("MetadataInspectorModel", "Rotated 270° CW (8)"),
 };
 // "2026:05:01 14:03:22" as "2026-05-01 14:03:22 +02:00". A camera whose clock isn't set writes zeros or blanks.
 QString dateText(QString date, const QString& offset) {
@@ -147,6 +151,7 @@ QList<MetadataInspectorModel::Row> MetadataInspectorModel::build() const {
     add(tr("Colour profile"), !record.iccProfileName.isEmpty() ? record.iccProfileName : record.hasIccProfile ? tr("Yes, without a name") : QString());
 
     begin(tr("More"));
+    if (!item(QLatin1StringView("Exif.Image.Orientation")).isEmpty() && record.orientationCode > 1) add(tr("Orientation"), said(record.orientationDescription));
     add(tr("Exposure compensation"), item(QLatin1StringView("Exif.Photo.ExposureBiasValue")));
     add(tr("Exposure program"), said(record.exposureProgram));
     add(tr("Metering"), said(record.meteringMode));
