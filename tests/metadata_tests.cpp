@@ -870,7 +870,7 @@ void MetadataTests::rawFiles_data() {
     // Only a preview's size is known, so no size is shown.
     QTest::newRow("only a preview") << "p.nef" << tiffFile({TiffDirectory{number(0x00FE, 1)} + image(160, 120, 3) + TiffDirectory{text(0x0110, "Cam")}}, {-1}) << " Cam " << none << none << 1;
 
-    // Not TIFF, or with a signature of their own: the header reader knows none of these, as before.
+    // Not TIFF, or with a signature of their own. Here is nothing but the signature; metadata_inspector_tests and raw_dates_tests have files with details.
     const QByteArray rest(65536, '\0');
     QTest::newRow("ORF") << "a.orf" << QByteArray("IIRO\x08\0\0\0", 8) + rest << "  " << none << none << 1;
     QTest::newRow("RW2") << "a.rw2" << QByteArray("IIU\0\x18\0\0\0", 8) + rest << "  " << none << none << 1;

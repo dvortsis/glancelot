@@ -2,6 +2,7 @@
 #include "fs_revision.hpp"
 #include "io_job_lease.hpp"
 #include "metadata_payload.hpp"
+#include "metadata_raw_date.hpp"
 #include "shared_file_read.hpp"
 #include "../core/link_policy.hpp"
 #include "../core/system_path.hpp"
@@ -85,6 +86,12 @@ std::optional<std::int16_t> offsetMinutes(const Bytes& text) {
     if (h < 0 || h > 14 || m < 0 || m > 59) return std::nullopt;
     return std::int16_t((text.data[0] == '-' ? -1 : 1) * (h * 60 + m));
 }
+// The digits behind the decimal point of a second, in milliseconds: "25" is 250.
+int fraction(const Bytes& text) {
+    int milliseconds = 0, scale = 100;
+    for (qint64 at = 0; at < std::min<qint64>(3, text.size) && digits(text, at, 1) >= 0; ++at, scale /= 10) milliseconds += digits(text, at, 1) * scale;
+    return milliseconds;
+}
 std::optional<std::int8_t> ratingFrom(int value) {
     return value >= -1 && value <= 5 ? std::optional(std::int8_t(value)) : std::nullopt;
 }
@@ -156,12 +163,8 @@ void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
             } else {
                 if (tag == 0x9003) captured = wallClock(value(entry, 1));
                 else if (tag == 0x9011) found.keys.captureOffsetMinutes = offsetMinutes(value(entry, 1));
-                else if (tag == 0x9291) {
-                    const Bytes text = value(entry, 1);
-                    int scale = 100;
-                    subsecond = 0;
-                    for (qint64 at = 0; at < std::min<qint64>(3, text.size) && digits(text, at, 1) >= 0; ++at, scale /= 10) subsecond += digits(text, at, 1) * scale;
-                } else if (tag == 0xA002) found.exifWidth = number(entry);
+                else if (tag == 0x9291) subsecond = fraction(value(entry, 1));
+                else if (tag == 0xA002) found.exifWidth = number(entry);
                 else if (tag == 0xA003) found.exifHeight = number(entry);
             }
         }
@@ -225,6 +228,15 @@ void readWebp(const Bytes& file, qint64 fileSize, Found& found) {
         at += length + length % 2;
     }
 }
+// Only the date: the JPEG beside a RAW photo has a size of its own, which isn't the photo's.
+void readRawDate(const detail::RawDate& date, Found& found) {
+    const auto bytes = [](const QByteArray& text) { return Bytes{reinterpret_cast<const uchar*>(text.constData()), text.size()}; };
+    found.damaged = date.damaged;
+    const auto captured = wallClock(bytes(date.text));
+    if (!captured) return;
+    found.keys.captureTime = *captured + fraction(bytes(date.subsecond));
+    found.keys.captureOffsetMinutes = offsetMinutes(bytes(date.offset));
+}
 MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::stop_token cancel) {
     const Bytes file{reinterpret_cast<const uchar*>(header.constData()), header.size()};
     Found found;
@@ -245,7 +257,8 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::s
         found.width = file.number(18, old ? 2 : 4, true);
         const auto height = old ? std::int32_t(file.number(20, 2, true)) : std::int32_t(file.number(22, 4, true)); // negative: rows from the top
         found.height = height < 0 ? 0U - std::uint32_t(height) : std::uint32_t(height);
-    } else found.recognised = false;
+    } else if (const auto date = detail::rawDate(header, fileSize)) readRawDate(*date, found); // CR3, RAF, ORF, RW2
+    else found.recognised = false;
 
     MetaKeys keys;
     if (found.stopped) return keys;

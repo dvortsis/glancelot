@@ -126,6 +126,33 @@ def tiff_with_blocks(iptc):
     return t.header() + ifd0(8 + len(ifd0(0))) + t.ifd(8 + len(ifd0(0)), [(0x0103, SHORT, 1, t.pack("H", 6))])
 
 
+def box(kind, data):
+    return struct.pack(">I", len(data) + 8) + kind + data
+
+
+def raw_headers(little, big, packet=b""):
+    """The start of a CR3, a RAF, an ORF and an RW2 file, as src/app/metadata_raw_date.hpp reads them. CR3 and RW2 can have XMP."""
+    t = Tiff()
+    picture = jpeg((0xE1, b"Exif\0\0" + little))
+    dates = [(0x9003, ASCII, 20, b"2000:01:01 00:00:00\0"), (0x9011, ASCII, 7, b"+01:00\0"), (0x9291, ASCII, 3, b"25\0")]
+    canon = bytes.fromhex("85c0b687820f11e08111f4ce462b6a48")
+    main_at = 0x18
+    exif_at = main_at + 2 + (3 if packet else 2) * 12 + 4
+    exif = t.ifd(exif_at, dates)
+    main = [(0x2E, 7, len(picture), exif_at + len(exif)), (EXIF_IFD, LONG, 1, exif_at)]
+    beside = b""
+    if packet:
+        main.append((0x02BC, 1, len(packet), exif_at + len(exif) + len(picture)))
+        beside = box(b"uuid", bytes.fromhex("be7acfcb97a942e89c71999491e3afac") + packet)
+    return {
+        "raw-cr3.bin": box(b"ftyp", b"crx \0\0\0\x01crx isom")
+        + box(b"moov", box(b"uuid", canon + box(b"CNCV", b"Example") + box(b"CMT2", t.header() + t.ifd(8, dates)))) + beside,
+        "raw-raf.bin": b"FUJIFILMCCD-RAW 0201".ljust(84, b"\0") + struct.pack(">II", 92, len(picture)) + picture,
+        "raw-orf.bin": b"MMOR" + big[4:],
+        "raw-rw2.bin": (b"IIU\0" + t.pack("I", main_at)).ljust(main_at, b"\0") + t.ifd(main_at, main) + exif + picture + packet,
+    }
+
+
 def one_block_often(tag, block, step):
     """Many entries that name the same block, or from `step` bytes further on each time."""
     t = Tiff()
@@ -162,7 +189,8 @@ def seeds():
                                           + b"\x1c\x02\x78\x80\x04" + struct.pack(">I", 3)), (0xED, b"Photoshop 3.0\0" + b"abc"
                                           + b"8BIM\x04\x25\0\0" + struct.pack(">I", 16) + b"\x01" * 16)),
         "webp.bin": webp(webp_chunk(b"EXIF", b"Exif\0\0" + little) + webp_chunk(b"XMP ", xmp())),
-    }
+    } | raw_headers(little, big) | {name.replace(".", "-xmp."): data for name, data in raw_headers(little, big, rdf()).items()
+                                    if name in ("raw-cr3.bin", "raw-rw2.bin")}
 
 
 def regressions():
