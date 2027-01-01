@@ -646,7 +646,12 @@ private slots:
             shown.hold(); QVERIFY(shown.drawn()); QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait); // and it ends
         }
         GraphicsCard::testForget(true); GraphicsCard::testNow = start + GraphicsCard::kMinute;
-        { Shown shown; QVERIFY(shown.drawn()); QVERIFY(!GraphicsCard::card().stopped() && !GraphicsCard::lossSeen()); QCOMPARE(messages(), 0); }
+        {
+            Shown shown; QVERIFY(shown.drawn()); QVERIFY(!GraphicsCard::card().stopped() && !GraphicsCard::lossSeen()); QCOMPARE(messages(), 0);
+            for (int loss = 0; loss < 3; ++loss) { QVERIFY(shown.lose()); QVERIFY(shown.comeBack()); }
+        }
+        GraphicsCard::testForget(true); GraphicsCard::testNow = start + GraphicsCard::kMinute + 1000; // three before, one after: that makes four
+        { Shown shown; QVERIFY(shown.drawn()); QVERIFY(!GraphicsCard::card().stopped()); QVERIFY(shown.lose()); QVERIFY(GraphicsCard::card().stopped()); }
     }
     // What the file says counts only if it can be true. Anything else is no loss.
     void oddTimesAreNoLosses_data() {
