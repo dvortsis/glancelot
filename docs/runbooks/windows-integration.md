@@ -121,9 +121,11 @@ This check signs you out of Windows. First save your work in all other programs 
 1. Inside `explorer-test`, make a folder named `many` and copy `photo-01.jpg` to `photo-06.jpg` from `photos` into it.
 2. In `many`, press **Ctrl+A**, **Ctrl+C** and **Ctrl+V**. Repeat all three keys until the folder has about 1,500 photos (eight times).
 3. Open a photo in `many` with Glancelot, press **G** for the grid, then **Ctrl+A**, then **3**.
-4. At once, open the Start menu, select your name and **Sign out**.
+4. At once, open the Start menu, select your name and then **Sign out**. On current Windows 11 it is behind the **…** button beside your name.
 
 **You should see:** a full screen of Windows that names Glancelot with "Saving your marks…". You aren't signed out.
+
+If you are signed out at once, Glancelot was done already. That is no fail: sign in, copy more photos into `many` as in step 2, and begin again at step 3 with another number. The same goes for step 6.
 
 5. Select **Cancel**. In Glancelot, press an arrow key, then close the window with its X.
 
@@ -134,6 +136,9 @@ This check signs you out of Windows. First save your work in all other programs 
 **You should see:** the same screen of Windows again.
 
 7. Don't select anything. Wait until the line about Glancelot goes or something else happens, and write down what it was: Windows signs you out by itself, or it waits for you. Both are fine. If it waits, sign out again.
+
+If the line changes to "Some ratings couldn't be saved", select **Cancel**. Glancelot shows a notice with the photos and the reason; write it down, close the notice and sign out again.
+
 8. Sign in, open `many` in Glancelot's grid and press **End**.
 
 **You should see:** three stars on the last photos.

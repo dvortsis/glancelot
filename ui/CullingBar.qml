@@ -67,7 +67,8 @@ Item {
         function onNoneUnreviewed(text) { if (!bar.host.gridScope) bar.noticeRequested(text, "info", false, undefined) }
         function onNotice(text, alert, keep) { bar.noticeRequested(text, keep ? "warning" : alert ? "alert" : "info", keep, undefined) }
         function onTold(id, text, about) {
-            bar.noticeRequested(text, about === "lost" ? "alert" : "warning", true, { id: "marks " + about, name: id, say: ids => bar.culling.toldSince(ids[0]) })
+            bar.noticeRequested(text, about === "lost" ? "alert" : "warning", true,
+                                { id: "marks " + about, name: id, say: ids => bar.culling.toldSince(ids[0]), closed: ids => bar.culling.noticeClosed(ids[ids.length - 1]) })
         }
         function onLostChanged() { bar.noticeRestated("marks lost", ids => bar.culling.toldSince(ids[0])) }
     }

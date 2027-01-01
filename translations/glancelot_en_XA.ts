@@ -4985,6 +4985,14 @@
         <source>The session didn&apos;t end, because your marks are still being saved. End it again in a moment.</source>
         <translation>[Thé séssîõñ dîdñ&apos;t éñd, béçàûsé ýõûr màrks àré stîll béîñg sàvéd. Éñd ît àgàîñ îñ à mõméñt.]</translation>
     </message>
+    <message>
+        <source>Some ratings couldn&apos;t be saved</source>
+        <translation>[Sõmé ràtîñgs çõûldñ&apos;t bé sàvéd]</translation>
+    </message>
+    <message>
+        <source>The session didn&apos;t end, because some ratings couldn&apos;t be saved. Close the notice about them, then end it again.</source>
+        <translation>[Thé séssîõñ dîdñ&apos;t éñd, béçàûsé sõmé ràtîñgs çõûldñ&apos;t bé sàvéd. Çlõsé thé ñõtîçé àbõût thém, théñ éñd ît àgàîñ.]</translation>
+    </message>
 </context>
 <context>
     <name>SavingMarks</name>

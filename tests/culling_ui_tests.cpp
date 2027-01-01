@@ -549,6 +549,9 @@ private slots:
         press(Qt::Key_3);
         QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait); QVERIFY(culling->saving());
         QVERIFY(systemIsToldNo()); QVERIFY(systemIsToldNo());
+#ifdef Q_OS_WIN
+        QVERIFY(!systemIsToldNo(ENDSESSION_LOGOFF | ENDSESSION_CRITICAL)); // no question: Qt goes on to close the app
+#endif
         QVERIFY(culling->saving()); QVERIFY(h->window->isVisible());
 #ifndef Q_OS_WIN
         QVERIFY2(canvasNotice().startsWith("The session didn't end"), qPrintable(canvasNotice())); // Windows says it itself
@@ -565,6 +568,69 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
         QVERIFY(h->window->isVisible());               // it can't know whether the session still ends, so it stays
         QVERIFY(!systemIsToldNo());
+        QCOMPARE(inFile(media.path(0)), 4); QVERIFY(media.untouched());
+    }
+    // The notice about marks that failed stands behind the system's screen. So they hold the session up as well, until the person has
+    // closed the notice or has marked the photo again. A notice from before the question holds nothing up.
+    void lostMarksAreToldBeforeTheSessionEnds_data() {
+        QTest::addColumn<QString>("then");
+        for (const char* then : {"the notice is closed", "the photo is marked again", "it was told before"}) QTest::newRow(then) << then;
+    }
+    void lostMarksAreToldBeforeTheSessionEnds() {
+        QFETCH(QString, then);
+        Photos media(1); QVERIFY(openPhotos(media));
+        QSemaphore gate{0};                            // these outlive the writes
+        std::atomic_bool broken{true};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); copy_safety::setFaultHookForTesting({}); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hooks go
+        holdWrites(gate);
+        copy_safety::setFaultHookForTesting([&broken](copy_safety::FaultPoint point, const QString&, qint64) { return broken && point == copy_safety::FaultPoint::Replace; });
+        const auto kept = [this] { return h->object("deleteFlow")->property("keptNotice").toString(); };
+        press(Qt::Key_3);
+        QTRY_VERIFY_WITH_TIMEOUT(culling->saving(), kWait);
+        if (then != "it was told before") QVERIFY(systemIsToldNo());
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
+        QVERIFY2(kept().startsWith("The mark for p1.png wasn't saved."), qPrintable(kept()));
+        if (then == "it was told before") { QVERIFY(!systemIsToldNo()); return; }
+        QVERIFY(systemIsToldNo()); QVERIFY(systemIsToldNo());
+#ifndef Q_OS_WIN
+        QVERIFY2(canvasNotice().contains("some ratings couldn't be saved"), qPrintable(canvasNotice()));
+#endif
+        if (then == "the notice is closed") clearNotices();
+        else {
+            broken = false;
+            press(Qt::Key_3);
+            QTRY_VERIFY_WITH_TIMEOUT(kept().isEmpty() && !culling->saving(), kWait);
+            QCOMPARE(inFile(media.path(0)), 3);
+        }
+        QVERIFY(!systemIsToldNo());
+        QVERIFY(h->window->isVisible()); QVERIFY(media.untouched());
+    }
+    // The window waits to close, a mark fails, and the next one makes up for it. There is no notice to read, so the window closes.
+    void aWindowDoesntStayOpenForALossThatIsMadeUpFor() {
+        Photos media(1); QVERIFY(openPhotos(media));
+        QSemaphore gate{0};                            // these outlive the writes
+        std::atomic_bool broken{true};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); copy_safety::setFaultHookForTesting({}); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hooks go
+        std::atomic_int began{0};
+        journal::detail::setHookForTesting([&](journal::detail::Point point, const QString&) {
+            if (point == journal::detail::Point::IntentsDurable) { ++began; gate.tryAcquire(1, 4 * kWait); }
+            return false;
+        });
+        copy_safety::setFaultHookForTesting([&broken](copy_safety::FaultPoint point, const QString&, qint64) { return broken && point == copy_safety::FaultPoint::Replace; });
+        press(Qt::Key_3);
+        QTRY_COMPARE_WITH_TIMEOUT(began.load(), 1, kWait);
+        QCOMPARE(culling->mark("rate-4", {media.path(0)}), 1);
+        h->window->close();
+        QVERIFY(h->window->isVisible());
+        gate.release();
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().startsWith("The mark for p1.png wasn't saved."), qPrintable(canvasNotice()), kWait);
+        QVERIFY(h->window->isVisible() && culling->saving());
+        broken = false;
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
         QCOMPARE(inFile(media.path(0)), 4); QVERIFY(media.untouched());
     }
     // A mark that is saved after all takes the notice about its loss away.

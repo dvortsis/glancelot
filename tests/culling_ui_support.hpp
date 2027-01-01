@@ -21,6 +21,7 @@
 #include <qpa/qplatformsessionmanager.h>
 #include <qpa/qwindowsysteminterface.h>
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <optional>
@@ -113,14 +114,16 @@ struct CullingWindow {
     }
     void keyUp(int key, quint32 scanCode) const { QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier, scanCode, 0, 0); QCoreApplication::sendEvent(h->window, &up); }
     // Asks as the system does at log-off, without one. True: the app answered that the session may not end.
-    static bool systemIsToldNo() {
 #ifdef Q_OS_WIN
+    static bool systemIsToldNo(quint32 how = ENDSESSION_LOGOFF) {
         MSG question{};
         question.message = WM_QUERYENDSESSION;
-        question.lParam = LPARAM(ENDSESSION_LOGOFF);
+        question.lParam = LPARAM(how);
         qintptr answer = TRUE;
         return QCoreApplication::eventDispatcher()->filterNativeEvent("windows_generic_MSG", &question, &answer) && answer == FALSE;
+    }
 #else
+    static bool systemIsToldNo() {
         struct Manager final : QPlatformSessionManager {
             Manager() : QPlatformSessionManager(QStringLiteral("id"), QStringLiteral("key")) {}
             void cancel() override { cancelled = true; }
@@ -132,8 +135,8 @@ struct CullingWindow {
         app->commitData();
         session->platformSessionManager = before;
         return manager.cancelled;
-#endif
     }
+#endif
     void openWindow() {
         QVERIFY(profile.isValid());
         qputenv("GLANCELOT_CONFIG_DIR", profile.filePath("config").toUtf8()); QVERIFY(QDir().mkpath(profile.filePath("config")));

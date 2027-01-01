@@ -14,25 +14,30 @@ Item {
     property bool waiting: false
     property bool closeAnyway: false
     property bool wentWrong: false
+    property int lostId: 0 // the first notice about lost marks while it waits
     readonly property bool modal: dialog.visible
     signal closed()
 
     function mayClose() {
         if (closeAnyway || !viewer.culling.saving) return true
         if (dialog.visible && viewer.culling.stalled) { stopWaiting(); dialog.close(); return true }
-        if (!waiting) { wentWrong = false; waiting = true; patience.restart() }
+        if (!waiting) { wentWrong = false; lostId = 0; waiting = true; patience.restart() }
         return false
     }
     function stopWaiting() { waiting = false; patience.stop() }
     Connections {
         target: viewer.culling
         function onNotice(text, alert) { if (alert) flow.wentWrong = true }
-        function onTold() { flow.wentWrong = true }
+        function onTold(id, text, about) {
+            if (about !== "lost") flow.wentWrong = true
+            else if (flow.lostId === 0) flow.lostId = id
+        }
         function onSavingChanged() {
             if (viewer.culling.saving || !flow.waiting) return
             flow.stopWaiting()
             dialog.close()
-            if (!flow.wentWrong) flow.host.close()
+            // A notice has to be read first. One about marks that were saved after all has gone by now.
+            if (!flow.wentWrong && !(flow.lostId > 0 && viewer.culling.stillLost(flow.lostId))) flow.host.close()
         }
         function onStalledChanged() { if (dialog.opened && viewer.culling.stalled) body.Accessible.announce(dialog.message) }
     }

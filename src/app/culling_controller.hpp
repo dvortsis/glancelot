@@ -88,8 +88,13 @@ public:
     void installOverlay();
     // The system asks whether the session may end. True: no, marks are still being written. Windows then shows why, and the person waits,
     // goes on anyway, or stays; the app can be used all the while. It never closes itself afterwards, because Windows doesn't tell
-    // reliably whether the person chose to stay. Each question is answered by itself, so a second one is like the first.
+    // reliably whether the person chose to stay. A second question is answered like the first. If marks fail after a no, the answer stays
+    // no, until the person has closed the notice about them or they are made up for.
     Q_INVOKABLE bool holdSessionEnd();
+    // For the notices of told(). Whether marks are still lost that were told of with this id or later, and not closed; and the person has
+    // closed the notice, up to this id.
+    Q_INVOKABLE bool stillLost(int id) const;
+    Q_INVOKABLE void noticeClosed(int id);
     void setStalledAfterForTesting(int ms);
     // Portions of a large selection: the first one, the fewest and the most photos, and how long one should take. `mostHeld`: the photos
     // that wait here; a single command is always taken.

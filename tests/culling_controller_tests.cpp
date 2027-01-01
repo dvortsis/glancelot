@@ -37,6 +37,11 @@ QByteArray photoBytes(int rating = -100) {
     return jpeg(QSize(9, 9), exifSegment(exif));
 }
 
+// A camera or a program has rejected it, and it has no sidecar.
+QByteArray rejectedInside() {
+    return jpeg(QSize(9, 9), xmpSegment("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                                        "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"-1\"/></rdf:RDF></x:xmpmeta>"));
+}
 // Each write stops before its first file until the gate lets it go on. The gate outlives the writes, and the rig takes the hook away.
 void holdWrites(QSemaphore& gate) {
     journal::detail::setHookForTesting([&gate](Point point, const QString&) {
@@ -354,9 +359,7 @@ private slots:
         QSemaphore gate{0};                                              // outlives the writes
         Rig rig;
         rig.install();
-        const QByteArray packet = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
-                                  "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"-1\"/></rdf:RDF></x:xmpmeta>";
-        const QString a = rig.photo("a.jpg", jpeg(QSize(9, 9), xmpSegment(packet))), b = rig.photo("b.jpg"), c = rig.photo("c.jpg");
+        const QString a = rig.photo("a.jpg", rejectedInside()), b = rig.photo("b.jpg"), c = rig.photo("c.jpg");
         QStringList others;
         for (int i = 0; i < 4; ++i) others << rig.photo(QString("p%1.jpg").arg(i));
         rig.start();
@@ -633,6 +636,76 @@ private slots:
         QCOMPARE(news.size(), 2);
         QCOMPARE(rig.culling->toldSince(id), QString());
         QCOMPARE(rig.notices.size(), 1);
+    }
+    // A later mark that is saved takes an older one off the notice if nothing is left to do about it, and only then.
+    void whatMakesUpForALostMark_data() {
+        QTest::addColumn<QString>("photo"); QTest::addColumn<QString>("lost"); QTest::addColumn<QString>("later"); QTest::addColumn<bool>("gone");
+        QTest::newRow("stars end a rejection") << "plain" << "flag-reject" << "rate-3" << true;
+        QTest::newRow("a rejection replaces a pick") << "plain" << "flag-pick" << "flag-reject" << true;
+        QTest::newRow("stars aren't a pick") << "plain" << "flag-pick" << "rate-3" << false;
+        QTest::newRow("a pick brings a 0 that nobody asked for") << "rejected inside" << "rate-3" << "flag-pick" << false;
+        QTest::newRow("the other half of a pair") << "pair" << "rate-3" << "rate-4" << true;
+        QTest::newRow("the other half has a sidecar of its own too") << "pair with two sidecars" << "rate-3" << "rate-4" << false;
+    }
+    void whatMakesUpForALostMark() {
+        QFETCH(QString, photo); QFETCH(QString, lost); QFETCH(QString, later); QFETCH(bool, gone);
+        Rig rig;                                                         // without a journal
+        const QString first = photo == "rejected inside" ? rig.photo("IMG.jpg", rejectedInside()) : rig.photo("IMG.jpg");
+        QStringList all{first};
+        if (photo.startsWith("pair")) all << rig.photo("IMG.CR2", "not really a photo");
+        if (photo == "pair with two sidecars") for (const char* name : {"IMG.xmp", "IMG.CR2.xmp"}) QVERIFY(writeBytes(rig.file(name), sample("lightroom-attributes")));
+        rig.start(); rig.open(first);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.culling->total(), int(all.size()), kWait);
+        if (photo == "rejected inside") QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(first).value("rejected").toBool(), kWait);
+        QCOMPARE(rig.culling->mark(lost, all), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && !rig.ids.isEmpty(), kWait);
+        const int id = rig.ids[0];
+        QVERIFY(rig.culling->stillLost(id));
+        rig.install();                                                   // the journal works again
+        QSignalSpy finished(rig.service.get(), &SidecarService::finished), read(rig.service.get(), &SidecarService::marksRead);
+        QCOMPARE(rig.culling->mark(later, {first}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty() && !rig.culling->saving(), kWait);
+        if (all.size() > 1) QTRY_VERIFY_WITH_TIMEOUT(!read.isEmpty(), kWait); // what the sidecars say for the other one
+        if (gone) QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->stillLost(id), kWait);
+        QCOMPARE(rig.culling->stillLost(id), !gone);
+        QCOMPARE(rig.culling->toldSince(id).isEmpty(), gone);
+        QCOMPARE(rig.ids.size(), 1); QVERIFY(rig.photosAreUntouched());
+    }
+    // 3 and then P at once, on a photo whose only rejection is inside it. The pick must not take the stars away that are still waiting,
+    // also when their own write fails.
+    void aPickKeepsTheStarsThatWait_data() { QTest::addColumn<bool>("fails"); QTest::newRow("all goes well") << false; QTest::newRow("the stars fail on their own") << true; }
+    void aPickKeepsTheStarsThatWait() {
+        QFETCH(bool, fails);
+        QSemaphore gate{0};                                              // these outlive the writes
+        std::atomic_int began{0};
+        std::atomic_bool broken{fails};
+        Rig rig;
+        const QString photo = rig.photo("IMG.jpg", rejectedInside());
+        rig.install(); rig.start(); rig.open(photo);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rejected").toBool(), kWait);
+        const auto release = qScopeGuard([&] { gate.release(1000); });
+        QSignalSpy finished(rig.service.get(), &SidecarService::finished);
+        if (fails) {
+            journal::detail::setHookForTesting([&](Point point, const QString&) { if (point == Point::IntentsDurable) { ++began; gate.tryAcquire(1, 4 * kWait); } return false; });
+            copy_safety::setFaultHookForTesting([&broken](FaultPoint point, const QString&, qint64) { return broken && point == FaultPoint::Replace; });
+        }
+        QVERIFY(rig.culling->markShown("rate-3"));
+        if (fails) QTRY_COMPARE_WITH_TIMEOUT(began.load(), 1, kWait);    // so the pick is a write of its own
+        QVERIFY(rig.culling->markShown("flag-pick"));
+        const auto right = [&] { return rig.rating(photo) == 3 && rig.culling->marksOf(photo).value("picked").toBool(); };
+        QVERIFY(right());
+        if (fails) {
+            gate.release();
+            QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kWait);
+            QVERIFY(right());
+            broken = false;
+            gate.release(1000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QVERIFY(right()); if (fails) QCOMPARE(finished.size(), 2);
+        QCOMPARE(rig.written(photo), std::optional<std::int8_t>(3));
+        QVERIFY(!rig.culling->stillLost(0));                             // the stars are saved after all
+        QVERIFY(rig.photosAreUntouched());
     }
     // How long the window stands still. The photos are made up, so only this thread's own work counts, and no write takes long. The
     // limits are only there to notice something that grows with the square of the number; what is measured is printed.
