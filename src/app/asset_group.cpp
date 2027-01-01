@@ -1,5 +1,6 @@
 #include "../core/revalidation.hpp"
 #include "asset_group_internal.hpp"
+#include "../core/read_target.hpp"
 #include "../core/system_path.hpp"
 #include "copy_safety.hpp"
 #include "glancelot/mutation_service.hpp"
@@ -36,7 +37,7 @@ struct RealLookup final : LookupBackend {
     }
     std::optional<MutationTarget> snapshot(const fs::path& path) override {
         std::error_code error;
-        auto target = snapshotTarget(path, error);
+        auto target = glancelot::detail::readTarget(path, error);
         return error ? std::nullopt : target;
     }
     bool caseSensitive(const fs::path& directory, const fs::path& sample) override {
@@ -100,7 +101,7 @@ AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar) {
 }
 SnapshotState compareToSnapshot(const MutationTarget& snapshot) {
     std::error_code error;
-    const auto now = snapshotTarget(snapshot.path, error);
+    const auto now = glancelot::detail::readTarget(snapshot.path, error);
     if (error) return SnapshotState::Unknown; // can't confirm it is the same item, so it isn't touched
     if (!now) return copy_safety::presenceOf(displayPath(snapshot.path)) == copy_safety::Presence::Gone ? SnapshotState::Missing : SnapshotState::Unknown;
     return glancelot::detail::stillTheSame(snapshot, *now) ? SnapshotState::Same : SnapshotState::Changed;

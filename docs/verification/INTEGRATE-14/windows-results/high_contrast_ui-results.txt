@@ -1,0 +1,36 @@
+********* Start testing of HighContrastUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : HighContrastUiTests::initTestCase()
+QWARN  : HighContrastUiTests::systemHighContrastIsFollowedWhileRunning() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+PASS   : HighContrastUiTests::systemHighContrastIsFollowedWhileRunning()
+PASS   : HighContrastUiTests::systemHighContrastPolarityPicksTheTokenSet()
+PASS   : HighContrastUiTests::pickerAlwaysOnOverridesAndFollowSystemReturns()
+PASS   : HighContrastUiTests::highContrastChoiceExposesItsSelectedState()
+QWARN  : HighContrastUiTests::sharedControlBordersReachThreeToOne() file:///<runner>/glancelot/glancelot/ui/Filmstrip.qml:125:17: QML QQuickImage*: Invalid image provider: image://e6-no-provider/e6/b.jpg
+QWARN  : HighContrastUiTests::sharedControlBordersReachThreeToOne() file:///<runner>/glancelot/glancelot/ui/Filmstrip.qml:125:17: QML QQuickImage*: Invalid image provider: image://e6-no-provider/e6/a.jpg
+PASS   : HighContrastUiTests::sharedControlBordersReachThreeToOne()
+QWARN  : HighContrastUiTests::previewTilesDrawThePlaceholderFill() file:///<runner>/glancelot/glancelot/ui/Filmstrip.qml:125:17: QML QQuickImage*: Invalid image provider: image://e6-no-provider/e6/b.jpg
+QWARN  : HighContrastUiTests::previewTilesDrawThePlaceholderFill() file:///<runner>/glancelot/glancelot/ui/Filmstrip.qml:125:17: QML QQuickImage*: Invalid image provider: image://e6-no-provider/e6/a.jpg
+PASS   : HighContrastUiTests::previewTilesDrawThePlaceholderFill()
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:58:5: QML Connections: Detected function "onChanged" in Connections element. This is probably intended to be a signal handler but no signal of the target matches the name.
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:437: TypeError: Cannot read property 'fitMode' of null
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:469: TypeError: Cannot read property 'nearest' of null
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:514:21: Unable to assign [undefined] to bool
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:647: TypeError: Cannot read property 'frozen' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:646: TypeError: Cannot read property 'region' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:643: TypeError: Cannot read property 'tree' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:661: TypeError: Cannot read property 'frozen' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:660: TypeError: Cannot read property 'extent' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:658: TypeError: Cannot read property 'tree' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:675: TypeError: Cannot read property 'tree' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:682: TypeError: Cannot read property 'tree' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:690: TypeError: Cannot read property 'tree' of undefined
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:701:21: Unable to assign [undefined] to QString
+QWARN  : HighContrastUiTests::settingsSearchFindsHighContrast() file:///<runner>/glancelot/glancelot/ui/SettingsDialog.qml:700: TypeError: Cannot read property 'length' of undefined
+PASS   : HighContrastUiTests::settingsSearchFindsHighContrast()
+PASS   : HighContrastUiTests::contrastTokensReachTheInterfaceInEveryFamily()
+PASS   : HighContrastUiTests::paletteCardsUseTheFamilysControlBorder()
+PASS   : HighContrastUiTests::cleanupTestCase()
+Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 5259ms
+********* Finished testing of HighContrastUiTests *********

@@ -26,6 +26,8 @@ COPY tests tests
 COPY translations translations
 COPY scripts scripts
 COPY tools tools
+# Compiled into the program: Settings > About shows them.
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY --from=sources /sources /sources
 ENV GLANCELOT_SOURCE_CACHE=/sources
 # REL-01 provenance (docs/RELEASING.md). The context has no .git, so the commit comes in as a build arg;
