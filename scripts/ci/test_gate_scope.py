@@ -63,6 +63,9 @@ class Files(unittest.TestCase):
                      "tools/platform/stage_windows.py", "tools/platform/test_artifacts.py", "cmake/NewTests.cmake"):
             self.assertIsNone(self.reason(path), path)
         self.assertTrue(self.reason("README.md", status="D"))
+        for path in ("THIRD_PARTY_NOTICES.md", "LICENSE"):  # part of the program, so every change counts
+            for status in "AMD":
+                self.assertTrue(self.reason(path, status=status), f"{status} {path}")
 
     def test_code_by_line(self):
         line = min(lines_with(SOURCE, "other"))

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for pr_guard.py. Run from the repository root: python3 scripts/ci/test_pr_guard.py"""
+"""Unit tests for pr_guard.py, lead-merge.ps1 -Check and .dockerignore. Run from the repository root: python3 scripts/ci/test_pr_guard.py"""
 import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 from unittest import mock
@@ -43,6 +44,98 @@ class DocsOnly(unittest.TestCase):
         self.assertFalse(pr_guard.is_docs_only("README.md", "D"))
         self.assertFalse(pr_guard.is_docs_only("THIRD_PARTY_NOTICES.md", "D"))
         self.assertTrue(pr_guard.is_docs_only("docs/a.md", "D"))
+
+    def test_a_text_that_is_part_of_the_program_builds(self):
+        # cmake/AboutPageTests.cmake compiles both into the program.
+        for path in ("THIRD_PARTY_NOTICES.md", "LICENSE"):
+            for status in ("A", "M", "D"):
+                self.assertFalse(pr_guard.is_docs_only(path, status), f"{status} {path}")
+        self.assertFalse(pr_guard.is_docs_only("assets/fonts/geist/OFL.txt"))
+        self.assertTrue(pr_guard.is_docs_only("docs/THIRD_PARTY_NOTICES.md"), "only the file at the root")
+
+    def test_license_texts_do_not_count_toward_the_size(self):
+        self.assertFalse(pr_guard.counts_toward_size("THIRD_PARTY_NOTICES.md"))
+
+
+class MergeScript(unittest.TestCase):
+    """Runs the real lead-merge.ps1 -Check. gh and git are functions of the calling session, which PowerShell finds
+    before the programs, so the script reaches no network and can't merge."""
+    SESSION = """
+$ErrorActionPreference = 'Stop'
+$sha = '1111111111111111111111111111111111111111'
+function gh {
+    $global:LASTEXITCODE = 0
+    $call = $args -join ' '
+    if ($call -match '/pulls/1/files') { return $env:FAKE_FILES -split ';' }
+    if ($call -match '/pulls/1$') {
+        return @{ state = 'open'; draft = $false; changed_files = @($env:FAKE_FILES -split ';').Count; labels = @(@{ name = 'lead-grant' })
+            head = @{ sha = $sha; ref = 'claude/x'; repo = @{ full_name = 'dvortsis/glancelot' } } } | ConvertTo-Json -Depth 5
+    }
+    if ($call -match '/status$') {
+        $statuses = @(@{ context = 'fresh-review'; state = 'success'; description = 'docs/verification/X-REVIEW.md' })
+        if ($env:FAKE_GATE) { $statuses += @{ context = 'local-gate'; state = 'success'; description = $env:FAKE_GATE } }
+        return @{ statuses = $statuses } | ConvertTo-Json -Depth 5
+    }
+    if ($call -match '^pr view 1 ') {
+        $checks = 'ci-ok', 'linux-viewer' | ForEach-Object {
+            @{ name = $_; status = 'COMPLETED'; conclusion = 'SUCCESS'; startedAt = '2026-01-01T00:00:00Z'; completedAt = '2026-01-01T00:00:00Z' } }
+        return @{ statusCheckRollup = @($checks) } | ConvertTo-Json -Depth 5
+    }
+    throw "unexpected call: gh $call"
+}
+function git {
+    $global:LASTEXITCODE = 0
+    if ($args -contains 'fetch') { return }
+    if ($args -contains 'diff') { return $env:FAKE_MAIN -split ';' | Where-Object { $_ } }
+    throw "unexpected call: git $args"
+}
+try { & $env:MERGE_SCRIPT -Pr 1 -Check } catch { Write-Host "REFUSED: $_" }
+"""
+    GATE = "Windows passed https://github.com/o/r/actions/runs/1, Docker passed, run 2"
+
+    def check(self, files, main=(), gate=""):
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            self.assertNotIn("GITHUB_ACTIONS", os.environ, "the hosted machine has PowerShell")
+            self.skipTest("no PowerShell 7 here")
+        script = Path(__file__).resolve().parents[1] / "lead-merge.ps1"
+        env = {**os.environ, "MERGE_SCRIPT": str(script), "FAKE_FILES": ";".join(files), "FAKE_MAIN": ";".join(main), "FAKE_GATE": gate}
+        result = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", self.SESSION], env=env,
+                                capture_output=True, text=True, encoding="utf-8", errors="replace")
+        return result.stdout + result.stderr
+
+    def test_docs_and_tooling_need_no_gate(self):
+        self.assertIn("meets the merge gate", self.check(["modified\tREADME.md\t", "added\tdocs/\u00fc.txt\t",
+                                                          "removed\t.claude/skills/a/b.py\t", "modified\tscripts/ci/a.py\t"]))
+
+    def test_code_needs_the_gate(self):
+        for files in (["modified\tsrc/a.cpp\t"], ["renamed\tdocs/README.md\tREADME.md"], ["modified\tdocs/a.md\t", "modified\tLICENSE\t"]):
+            self.assertIn("No local-gate status", self.check(files), files)
+
+    def test_a_text_that_is_part_of_the_program_needs_the_gate(self):
+        self.assertIn("No local-gate status", self.check(["modified\tTHIRD_PARTY_NOTICES.md\t"]))
+
+    def test_docs_on_main_need_no_new_gate(self):
+        self.assertIn("meets the merge gate", self.check(["modified\tsrc/a.cpp\t"], ["M\tREADME.md", "M\tdocs/a.md"], self.GATE))
+
+    def test_a_newer_text_on_main_needs_a_new_gate(self):
+        out = self.check(["modified\tsrc/a.cpp\t"], ["M\tTHIRD_PARTY_NOTICES.md", "M\tdocs/a.md"], self.GATE)
+        self.assertIn("main has code this head lacks (1 files)", out)
+
+
+class DockerInput(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def test_the_shared_skills_stay_out(self):
+        ignored = (self.ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        for folder in pr_guard.SHARED_SKILLS:
+            self.assertIn(folder.rstrip("/"), ignored)
+
+    def test_no_image_copies_them(self):
+        for name in ("Dockerfile", "tools/platform/Dockerfile.package"):
+            copied = [line for line in (self.ROOT / name).read_text(encoding="utf-8").splitlines() if line.startswith("COPY ")]
+            self.assertTrue(copied, name)
+            self.assertFalse([line for line in copied if ".claude" in line or ".agents" in line], name)
 
 
 class Renames(unittest.TestCase):

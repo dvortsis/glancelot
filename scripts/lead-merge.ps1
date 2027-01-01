@@ -18,11 +18,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-function Test-DocsOnly([string]$Path, [string]$Status = 'modified') {
-    # Same rule as is_docs_only in scripts/ci/pr_guard.py. Dockerfile and scripts/build.ps1 copy the two root files.
-    # The skills are instructions for agents, copied from dvortsis/skills; no build reads them.
-    if ($Path -in 'README.md', 'THIRD_PARTY_NOTICES.md') { return $Status -ne 'removed' }
-    $Path -like 'docs/*' -or $Path -like '.claude/skills/*' -or $Path -like '.agents/skills/*' -or $Path -like '*.md'
+function Select-Code([string[]]$Lines) {
+    # Of "<status><tab><path>" lines, the ones that aren't only documents. pr_guard.py uses the same rule, is_docs_only.
+    if (-not $Lines) { return }
+    $code = @($Lines | python (Join-Path $PSScriptRoot 'ci/gate_scope.py') --code)
+    if ($LASTEXITCODE) { throw 'gate_scope.py could not tell code from documents.' }
+    $code
 }
 function Test-Bookkeeping([string]$Path) { $Path -eq 'docs/WORK-QUEUE.yaml' -or $Path -like 'docs/verification/*' -or $Path -like 'docs/handoff/*' -or $Path -like 'docs/decisions/*' }
 function Test-CiTooling([string]$Path) { $Path -like '.github/*' -or $Path -like 'scripts/ci/*' -or $Path -like 'scripts/lead-*' }
@@ -55,7 +56,8 @@ $ciOk = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'ci-ok' } | So
 $linux = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'linux-viewer' } | Sort-Object { $_.status -eq 'COMPLETED' }, { -([datetime]$_.startedAt).Ticks } | Select-Object -First 1
 
 $bookkeeping = $headRef -like 'lead/*' -and -not @($paths | Where-Object { -not (Test-Bookkeeping $_) })
-$needsGate = [bool]@($entries | Where-Object { -not (Test-DocsOnly $_.Path $_.Status) -and -not (Test-CiTooling $_.Path) })
+$code = @(Select-Code @($entries | ForEach-Object { "$($_.Status)`t$($_.Path)" }))
+$needsGate = [bool]@($code | Where-Object { -not (Test-CiTooling ($_ -split "`t")[1]) })
 
 $problems = [System.Collections.Generic.List[string]]::new()
 if ((-not $Auto -or $Check) -and (-not $ciOk -or $ciOk.conclusion -ne 'SUCCESS')) { $problems.Add("ci-ok is not green on $sha.") }
@@ -87,9 +89,7 @@ if ($needsGate) {
     }
     $diff = @(git -c core.quotepath=off diff --name-status --no-renames "$sha...origin/main")
     if ($LASTEXITCODE) { throw 'Could not compare the head with main.' }
-    $drift = @($diff | Where-Object {
-        $status, $path = $_ -split "`t"
-        -not (Test-DocsOnly $path $(if ($status -eq 'D') { 'removed' } else { 'modified' })) })
+    $drift = @(Select-Code $diff)
     if ($drift.Count) { $problems.Add("main has code this head lacks ($($drift.Count) files): merge main in and gate the new head.") }
 }
 if ($headRef -like 'claude/*' -and @($pull.labels.name) -notcontains 'lead-grant') {

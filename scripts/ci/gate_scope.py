@@ -9,6 +9,9 @@ a file outside the folders the Dockerfile copies.
 Usage: python scripts/ci/gate_scope.py [--base origin/main] [--head HEAD]
 Prints "docker=true" or "docker=false", then the reasons. With $GITHUB_OUTPUT set, the first line goes there too.
 Exit code 0 in both cases; anything else is an error, and the caller must then run Docker.
+
+It also holds the rule for what is only a document (is_docs_only). pr_guard.py imports it, and lead-merge.ps1 asks for
+it with --code, which reads lines of "<status><tab><path>" and prints the ones that are not documents.
 """
 import argparse
 import os
@@ -21,8 +24,11 @@ import sys
 IMAGE_PATHS = re.compile(r"^(Dockerfile|\.dockerignore|\.gitattributes|docker/.*|scripts/linux-bootstrap\.sh|"
                          r"scripts/docker_build_args\.py|scripts/ci/gate_scope\.py|tools/platform/(qt_sbom|fetch_source|artifacts|collect_build)\.py|"
                          r"cmake/(TiffSources|ImagePlugins)\.cmake)$")
-# The Dockerfile copies these documents, so losing one breaks the build.
-SHIPPED = {"LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "assets/fonts/geist/OFL.txt"}
+# Part of the program: Settings > About shows these texts (cmake/AboutPageTests.cmake), so any change to them is code.
+COMPILED_IN = {"LICENSE", "THIRD_PARTY_NOTICES.md"}
+# The Dockerfile and scripts/build.ps1 copy these documents, so losing one breaks the build.
+SHIPPED = {"README.md", "assets/fonts/geist/OFL.txt"}
+SHARED_SKILLS = (".claude/skills/", ".agents/skills/")  # instructions for agents, copied from dvortsis/skills; no build reads them
 # Folders the Dockerfile copies, then folders the build doesn't read. It copies tools too, but needs only the files
 # that IMAGE_PATHS names, stage_linux.py (a Linux file by its name) and the tests beside them.
 # A new file anywhere else may be missing in the image.
@@ -44,6 +50,18 @@ CMAKE_IMAGE = re.compile(r"^\s*(?:find_\w+|install|qt_generate_deploy\w*|FetchCo
 CMAKE_LINK = re.compile(r"^\s*target_link_libraries\s*\(\s*\S+", re.I)
 OWN_LIBRARY = re.compile(r"(?:Qt6::\w+|Threads::Threads|glancelot\w*|PUBLIC|PRIVATE|INTERFACE|\$\{\w+\})")
 QML_IMPORT = re.compile(r"^\s*import\s+([\w.]+)")
+
+
+def is_docs_only(path, status="M"):
+    """A docs-only pull request skips the builds: nothing here reaches a compiler or a test."""
+    if path in COMPILED_IN or (path in SHIPPED and status in ("D", "removed")):  # Git's word and GitHub's
+        return False
+    return path.startswith(("docs/", *SHARED_SKILLS)) or path.endswith(".md")
+
+
+def code_lines(lines):
+    """The lines of "<status><tab><path>" whose file is not only a document."""
+    return [line for line in lines if line and not is_docs_only(*reversed(line.split("\t", 1)))]
 
 
 def split(text):
@@ -183,6 +201,8 @@ def file_reason(path, status, before, after, removed, added, known_imports=froze
     """Why this file needs Docker, or None."""
     if IMAGE_PATHS.match(path):
         return "the image or this decision is built from it"
+    if path in COMPILED_IN:
+        return "the program is built from it"
     if path in SHIPPED:
         return "the Dockerfile copies it" if status == "D" else None
     if path.startswith("docs/"):
@@ -225,7 +245,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--code", action="store_true", help="read <status><tab><path> lines and print those that aren't documents")
     args = parser.parse_args(argv)
+    if args.code:
+        lines = code_lines(split(sys.stdin.buffer.read().decode("utf-8-sig", "replace")))
+        sys.stdout.buffer.write("".join(line + "\n" for line in lines).encode("utf-8"))
+        return 0
     base = git("merge-base", args.base, args.head).strip()
     found = reasons(base, args.head)
     answer = f"docker={'true' if found else 'false'}"
