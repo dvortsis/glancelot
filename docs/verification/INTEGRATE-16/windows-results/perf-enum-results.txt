@@ -1,0 +1,49 @@
+********* Start testing of PerfEnumTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : PerfEnumTests::initTestCase()
+QINFO  : PerfEnumTests::trace10k() generated 10000 entries in 3626 ms
+QINFO  : PerfEnumTests::trace10k() PERF_ENUM_TRACE 10k-cold first_row_ms=52 full_count_ms=52 definitive_ms=52 settled_ms=817 worst_gui_gap_ms=11 enumerate_ms=32 sort_ms=3 publish_ms=0 resets=1 layouts=0 inserts=0 largest_insert=0 partial_seen=0
+QINFO  : PerfEnumTests::trace10k() PERF_ENUM_TRACE 10k-warm first_row_ms=52 full_count_ms=52 definitive_ms=52 settled_ms=1072 worst_gui_gap_ms=11 enumerate_ms=33 sort_ms=3 publish_ms=0 resets=1 layouts=0 inserts=0 largest_insert=0 partial_seen=0
+PASS   : PerfEnumTests::trace10k()
+QINFO  : PerfEnumTests::trace100k() generated 100000 entries in 34753 ms
+QINFO  : PerfEnumTests::trace100k() PERF_ENUM_TRACE 100k-cold first_row_ms=144 full_count_ms=389 definitive_ms=491 settled_ms=513 worst_gui_gap_ms=18 enumerate_ms=384 sort_ms=47 publish_ms=18 resets=0 layouts=1 inserts=17 largest_insert=12288 partial_seen=1
+QINFO  : PerfEnumTests::trace100k() PERF_ENUM_TRACE 100k-warm first_row_ms=143 full_count_ms=425 definitive_ms=537 settled_ms=588 worst_gui_gap_ms=21 enumerate_ms=417 sort_ms=56 publish_ms=21 resets=0 layouts=1 inserts=18 largest_insert=10240 partial_seen=1
+PASS   : PerfEnumTests::trace100k()
+PASS   : PerfEnumTests::arrivedRowsKeepTheirOrderUntilTheDefinitiveOrder()
+PASS   : PerfEnumTests::newerFolderOpenedDuringArrivalWins()
+QINFO  : PerfEnumTests::closingDuringArrivalIsBounded() model destruction during arrival 22 ms; arrival caught true
+PASS   : PerfEnumTests::closingDuringArrivalIsBounded()
+PASS   : PerfEnumTests::fastListingPublishesOnceWithNoProvisionalRows()
+PASS   : PerfEnumTests::arrivalGatesHoldBackQuickAndSmallListings()
+PASS   : PerfEnumTests::arrivalSortsEachBatchAndPublishesTheDefinitiveOrderOnce()
+PASS   : PerfEnumTests::definitiveOrderDoesNotWaitForIdentityProbes()
+PASS   : PerfEnumTests::renameOnDiskDuringTheProbeWindowKeepsPathsRight()
+PASS   : PerfEnumTests::deleteDuringTheProbeWindowDropsTheRow()
+PASS   : PerfEnumTests::staleProbesCannotChangeANewerListing()
+PASS   : PerfEnumTests::arrivingAlwaysClears()
+PASS   : PerfEnumTests::sortedArrivalPublishesNoSecondOrder()
+PASS   : PerfEnumTests::foldersArriveAboveFilesAndTheIndexStaysExact()
+QINFO  : PerfEnumTests::aBusyGuiStopsTheWorkerAtTheQueueBound() worker stopped after 1279 entries with a 1024-row queue
+PASS   : PerfEnumTests::aBusyGuiStopsTheWorkerAtTheQueueBound()
+PASS   : PerfEnumTests::aFinishedOlderListingCannotPublishIntoANewerOne()
+PASS   : PerfEnumTests::aHeldOlderFolderCannotPublishIntoANewerOne()
+PASS   : PerfEnumTests::failureMidListingClearsRowsAndKeepsSelectionForRecovery()
+PASS   : PerfEnumTests::refreshDuringArrivalFinishesThenRefreshes()
+PASS   : PerfEnumTests::sortChangeDuringArrivalRestarts()
+PASS   : PerfEnumTests::filterDuringArrivalProjectsEachBatch()
+QINFO  : PerfEnumTests::enumeratorMatchesListDirectory() directory symlink unavailable: "A required privilege is not held by the client."
+QINFO  : PerfEnumTests::enumeratorMatchesListDirectory() file symlink unavailable: "A required privilege is not held by the client."
+PASS   : PerfEnumTests::enumeratorMatchesListDirectory()
+PASS   : PerfEnumTests::sortKeysMatchTheViewersOrder()
+PASS   : PerfEnumTests::aFinishedScanIsNotLostAtTheDefinitiveBatch()
+PASS   : PerfEnumTests::cursorRowIsNotifiedWhenRowsMoveAroundIt()
+PASS   : PerfEnumTests::selectionTotalsFollowEveryChange()
+PASS   : PerfEnumTests::aTickThatBringsTheCursorsRowNotifiesIt()
+PASS   : PerfEnumTests::folderTicksBeforeTheCursorArrivesAreNotAnnounced()
+PASS   : PerfEnumTests::aKeptSelectionsCountIsAnnouncedAsItsRowsArrive()
+PASS   : PerfEnumTests::rowsReadTrueAsTheDefinitiveOrderIsAnnounced(layout change)
+PASS   : PerfEnumTests::rowsReadTrueAsTheDefinitiveOrderIsAnnounced(reset, a text filter)
+PASS   : PerfEnumTests::arrivalsQueueBlocksAtCapacityAndWakesOnStop()
+PASS   : PerfEnumTests::cleanupTestCase()
+Totals: 35 passed, 0 failed, 0 skipped, 0 blacklisted, 49278ms
+********* Finished testing of PerfEnumTests *********

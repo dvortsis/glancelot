@@ -5,12 +5,12 @@
 | Branch | `claude/about-page`, not stacked |
 | Base | `c24483a630931fa382208c3512e7c1d1549b88a4` (`main`) |
 | Merged in | `e252d4f1f785ff877b306c9a6a729c793e884b06` (`main` with batch 15) and `456c18783cea1eeed451c55f80cd7fab02bb67b4` (`lead/integrate-16`), both at the lead's request and without conflicts |
-| Current code | `8ff12a60bf805a86b51314aef00e784f7c0ea0f0`, with the fixes for the review. **Not built and not tested** |
-| Last tested code | `6dae6a0a1b9d08622b73b487989dc6c57dad2fe6`, before batch 16 and the fixes |
+| Current code | `8ff12a60bf805a86b51314aef00e784f7c0ea0f0`, with the fixes for the review. Built and tested on Linux at `3118d388`, with the two changes that the lead added: 13 of 13 and 10 of 10 programs passed. Since then also in the full gate of batch 17 on both systems (`docs/verification/INTEGRATE-17/README.md`) |
+| Tested before the review | `6dae6a0a1b9d08622b73b487989dc6c57dad2fe6`, before batch 16 and the fixes |
 
-## After the review: untested
+## After the review
 
-`docs/verification/ABOUT-PAGE-REVIEW.md` on `claude/review-about-page` (`f0e2c05d`) asked for changes. The fixes are `git diff 59342172..8ff12a60 -- cmake src ui tests`; `59342172` is the merge of batch 16. They were written after the user moved all builds and tests away from this PC, so nothing has compiled or run them yet.
+`docs/verification/ABOUT-PAGE-REVIEW.md` on `claude/review-about-page` (`f0e2c05d`) asked for changes. The fixes are `git diff 59342172..8ff12a60 -- cmake src ui tests`; `59342172` is the merge of batch 16. They were written after the user moved all builds and tests away from this PC, so nothing had compiled or run them when this was written. They have run since, see the table above.
 
 | Point | Change |
 | --- | --- |
@@ -23,7 +23,7 @@
 
 A double-click on a link still opens it twice. Each click is a press of its own, as on a web page.
 
-Still to run on this code, on the test machine, with the two changes of the next section:
+The list of what was still to run on this code, with the two changes of the next section:
 
 1. `about_page_ui` and `dialog_frame_ui`, all functions.
 2. `ctest -R "^(build_info|translation_coverage_ui|command_routing|command_handlers_ui|command_list_ui|high_contrast_ui|ui_settings|shortcuts_help|layout_presets_ui|open_filter_ui)$"`, and `everyInteractiveControlIsNamedForAssistiveTechnology` of `input_ui`.
