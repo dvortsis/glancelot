@@ -5,8 +5,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `1019b2bb`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
-| To see only this part | `git diff 1019b2bb HEAD` |
+| Exact base | `f6b0d579`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
+| To see only this part | `git diff f6b0d579 HEAD` |
 | Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading |
 | New since the last review | Nothing of this part. The merge of `main` came with PR 128: see below |
 | State | See "Where this stands" |
@@ -150,7 +150,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 ## Grant check
 
-`git diff --name-only 1019b2bb HEAD`:
+`git diff --name-only f6b0d579 HEAD`:
 
 ```
 CMakeLists.txt
