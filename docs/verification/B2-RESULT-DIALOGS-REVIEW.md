@@ -1,5 +1,38 @@
 # Review: the order of the result dialogs
 
+## Head `cfeda6a6244ac6a31f6d998f8810a39d88cec4b2`
+
+**APPROVED**, by reading only. Reviewed: `git diff 777e6343 cfeda6a6`. This head has no run results yet, which is an open item for the lead.
+
+### `list.begun` in `ui/RestartReport.qml`
+
+It can't stay false while the window is open. `UiDialog` emits `initialFocusGiven` each time Qt emits `opened`, whatever the list holds and whoever has the focus. With the Basic style there is no opening animation, so this happens before `open()` returns, and nobody can move in the list before it.
+
+| Way of opening | Result |
+| --- | --- |
+| The notice, the menu, the full journal | All go through `show()` and `dialog.open()` |
+| The window is open already | The list is only read again. `begun` stays true |
+| Another window is opened by the closing of this one, or this one again at once | Right. `begun = false` is the first line of `onClosed`, and `flowClosed()` the last |
+| A small window | The size plays no part |
+| The list is empty at first and filled later | `begun` doesn't depend on the entries. The focus stays on Close, and a later move of the person scrolls |
+| The folder tree in its own window | The dialog belongs to the main window. When that gets the keyboard, the focus is on Close already, not on a row |
+
+The first focus goes to the row itself, never to one of its buttons, so `revealButton` needs no such condition. A click and the arrow keys scroll through `choose()`, without `begun`.
+
+### Tests
+
+| Test | Result |
+| --- | --- |
+| `itOpensAtItsBeginning` | Fails without the condition (Z85): the row had the focus at the closing, so it gets it first at the next opening. The last check shows that the same focus does scroll in this window, so the first check isn't empty |
+| `itFitsASmallWindowWithLargeText` | Can still fail. It now asks once after the layout, without waiting for a better answer |
+| `everyRowOfALongListIsInReach` | Can still fail: if Home leaves out the heading, or if the first entry doesn't exist, the answer is no |
+| `nothingIsDrawnOutsideOfTheList` | Can still fail. Only the start is different; the 24 steps that look at the pixels are the same |
+| `aLaterResultJoinsTheListBeforeIt` | Fails if only the title is announced (Z86). The title and the text are both up to date when they are said |
+
+### Not verified
+
+Anything by running, and the fail-before runs Z68 to Z86. Z85 was seen to fail only in `itFitsASmallWindowWithLargeText`, as the handoff says, not yet in the new test.
+
 ## Head `777e6343f2cc6d2fc959f8b1780adbca253572bf`
 
 **APPROVED**, by reading only. Reviewed: `git diff b60f529f 777e6343`. The finding that was sent to the lead is dealt with, and nothing new blocks. This head has no run results yet, which is an open item for the lead.
