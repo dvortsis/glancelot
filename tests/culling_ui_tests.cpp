@@ -118,6 +118,13 @@ private slots:
         h->window->resize(kLarge);
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "gridMode") && h->window->size() == kLarge, kWait);
     }
+    // After a failure Settings may still be open. It takes every key, and then the next tests would fail, or pass, because of that.
+    void cleanup() {
+        auto* settings = h->object("settingsDialog");
+        if (!settings->property("visible").toBool()) return;
+        QMetaObject::invokeMethod(settings, "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+    }
     void cleanupTestCase() { h.reset(); mutation_journal::install(nullptr); journal.reset(); setRatingOverlay({}); qunsetenv("GLANCELOT_CONFIG_DIR"); }
 
     void aKeyOnTheCanvasMarksThePhoto() {
