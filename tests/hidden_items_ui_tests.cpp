@@ -447,15 +447,18 @@ private slots:
         shelf.gate->release(1);
         QTRY_COMPARE_WITH_TIMEOUT(shelf.begun->load(), 2, kWait); QVERIFY(grid.loading() && !grid.hiddenOnly()); // the look for a hidden item
         shelf.gate->release(1);
-        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait); QVERIFY(grid.hiddenOnly()); QCOMPARE(changes.count(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait);
+        QVERIFY(grid.hiddenOnly()); QCOMPARE(changes.count(), 1);
         grid.setIncludeHidden(true); QVERIFY(!grid.hiddenOnly()); shelf.gate->release(1);
         QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait); QCOMPARE(namesIn(grid), QStringList{".h.png"}); QVERIFY(!grid.hiddenOnly());
         grid.setIncludeHidden(false); QVERIFY(!grid.hiddenOnly()); shelf.gate->release(2);
-        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait); QCOMPARE(grid.count(), 0); QVERIFY(grid.hiddenOnly());
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait);
+        QCOMPARE(grid.count(), 0); QVERIFY(grid.hiddenOnly());
         shelf.names->append("a.png"); grid.refresh(); QVERIFY(!grid.hiddenOnly()); shelf.gate->release(1); // a file appears
         QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait); QCOMPARE(namesIn(grid), QStringList{"a.png"}); QVERIFY(!grid.hiddenOnly());
         *shelf.names = {kExport}; grid.refresh(); shelf.gate->release(2); // nothing that the switch would show
-        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait); QCOMPARE(grid.count(), 0); QVERIFY(!grid.hiddenOnly());
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait);
+        QCOMPARE(grid.count(), 0); QVERIFY(!grid.hiddenOnly());
     }
     // What can be the only copy of a file is a hidden item like any other, under the names that Glancelot really gives.
     void whatCanBeTheOnlyCopyIsListed() {
@@ -469,7 +472,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QDir(app.grid.directory()) == QDir(folder) && quiet(app.viewer, app.grid), kWait);
         QCOMPARE(namesIn(app.grid), QStringList()); QVERIFY(app.grid.hiddenOnly()); QVERIFY(glancelot::childFolders(nativePath(folder)).folders.empty());
         app.viewer.setHiddenItemsShown(true);
-        QTRY_COMPARE_WITH_TIMEOUT(namesIn(app.grid), all, kWait); QCOMPARE(int(glancelot::childFolders(nativePath(folder)).folders.size()), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(namesIn(app.grid), all, kWait);
+        QCOMPARE(int(glancelot::childFolders(nativePath(folder)).folders.size()), 1);
         for (int row = 0; row < app.grid.count(); ++row) app.grid.select(row, row ? DirectoryEntryModel::Toggle : DirectoryEntryModel::Replace);
         QCOMPARE(app.grid.selectedPaths().size(), all.size());
     }
