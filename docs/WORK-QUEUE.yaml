@@ -2159,7 +2159,7 @@ tasks:
     state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): Ctrl+C copies the file, Ctrl+Shift+C its path; an old cut asks before it moves anything. Update the keys in docs/runbooks in the same PR."
   - id: OPEN-IN-FILE-MANAGER
     title: "Show in folder works with unusual names"
-    state: "implementing"
+    state: "done"
     wave: 5
     owner: "track"
     depends: []
@@ -2169,6 +2169,7 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
     branch: "claude/open-in-file-manager"
     pr: 137
+    state_note: "Merged GAP-18 (date) in PR 139 (GAP-18, merge commit) after the full gate on 2fe28c8e: Windows GAP-18 (number of tests), Docker 114 of 114 (docs/verification/INTEGRATE-18/README.md). What is left is FILE-MANAGER-FOLLOWUP, in the same pull request 137."
   - id: FILE-MANAGER-FOLLOWUP
     title: "One plain message when the file manager can't be opened"
     state: "integration"
@@ -2303,7 +2304,7 @@ tasks:
     pr: 113
   - id: ANIMATION-STREAM
     title: "Long animations play every picture"
-    state: "implementing"
+    state: "done"
     wave: 3
     priority: 1
     owner: "track"
@@ -2313,7 +2314,7 @@ tasks:
     requirements: ["FMT-02", "PERF-06"]
     outcome: "The first picture appears at once. The others are read ahead on a worker within a memory limit, so animations with more than 64 pictures play to their end. Nothing is decoded on the GUI thread."
     acceptance: "tests/animation_stream_tests.cpp and tests/animation_visibility_ui_tests.cpp, failing on the base. Fresh review and a full gate. docs/handoff/ANIMATION-STREAM-HANDOFF.md"
-    state_note: "Limits: docs/decisions/2026-12-25-scope-and-build-rules.md."
+    state_note: "Merged GAP-18 (date) in PR 139 (GAP-18, merge commit) after the full gate on 2fe28c8e: Windows GAP-18 (number of tests), Docker 114 of 114 (docs/verification/INTEGRATE-18/README.md). Review: docs/verification/ANIMATION-STREAM-REVIEW-R4.md. Limits: docs/decisions/2026-12-25-scope-and-build-rules.md."
   # ---------------------------------------------------------------- Wave 5
   - id: COPY-DURABLE
     title: "A copy is reported once it is safely on the drive"
