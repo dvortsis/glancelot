@@ -46,13 +46,30 @@ inline QByteArray tiff(QList<Entry> main, const QList<Entry>& exif = {}, const Q
     const quint32 gpsAt = exifAt + quint32(exifBytes.size());
     return "II" + le16(42) + le32(at) + QByteArray(qsizetype(at) - 8, '\0') + pointers(exifAt, gpsAt) + exifBytes + (gps.isEmpty() ? QByteArray() : directory(gps, gpsAt));
 }
+// A main directory, and behind it the one about the small picture.
+inline QByteArray withSmallPicture(const QList<Entry>& main, const QList<Entry>& small) {
+    const quint32 next = 8 + quint32(directory(main, 8).size());
+    return "II" + le16(42) + le32(8) + directory(main, 8, next) + directory(small, next);
+}
+// Many entries with the same number. Each names the block behind them, from `step` bytes further on than the one before it.
+inline QByteArray namedOften(int tag, const QByteArray& block, int times, int step) {
+    const auto head = [&](quint32 at) {
+        QList<Entry> tags{text(0x0110, "C1")};
+        for (int i = 0; i < times; ++i) tags << Entry{tag, 1, quint32(block.size() - i * step), le32(at + quint32(i * step))};
+        return tiff(tags);
+    };
+    return head(quint32(head(0).size())) + block;
+}
 
 inline QByteArray segment(int marker, const QByteArray& payload) { return QByteArray("\xFF") + char(marker) + be16(int(payload.size() + 2)) + payload; }
 inline QByteArray exifSegment(const QByteArray& block) { return segment(0xE1, QByteArray("Exif\0\0", 6) + block); }
 inline QByteArray xmpSegment(const QByteArray& xmp) { return segment(0xE1, QByteArray("http://ns.adobe.com/xap/1.0/\0", 29) + xmp); }
 inline QByteArray dataset(int record, int number, const QByteArray& value) { return QByteArray("\x1C") + char(record) + char(number) + be16(int(value.size())) + value; }
-inline QByteArray resource(const QByteArray& iptc) { return QByteArray("8BIM\x04\x04\0\0", 8) + be32(quint32(iptc.size())) + iptc + QByteArray(iptc.size() % 2, '\0'); }
-inline QByteArray iptcSegment(const QByteArray& iptc) { return segment(0xED, QByteArray("Photoshop 3.0\0", 14) + resource(iptc)); }
+inline QByteArray resource(int number, const QByteArray& data) { return "8BIM" + be16(number) + be16(0) + be32(quint32(data.size())) + data + QByteArray(data.size() % 2, '\0'); }
+// With the checksum that the block had when the XMP was written, if there is one.
+inline QByteArray iptcSegment(const QByteArray& iptc, const QByteArray& checksum = {}) {
+    return segment(0xED, QByteArray("Photoshop 3.0\0", 14) + resource(0x0404, iptc) + (checksum.isEmpty() ? QByteArray() : resource(0x0425, checksum)));
+}
 inline QByteArray rdf(const QByteArray& inside, const QByteArray& attributes = {}) {
     return R"(<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:my="http://example.invalid/my/" )"
         + attributes + ">" + inside + "</rdf:Description></rdf:RDF></x:xmpmeta>";
@@ -72,6 +89,12 @@ inline QByteArray png(const QByteArray& chunks) {
     QImage image(320, 200, QImage::Format_RGB32); image.fill(Qt::darkGreen);
     QByteArray bytes; QBuffer buffer(&bytes); buffer.open(QIODevice::WriteOnly); image.save(&buffer, "PNG");
     return bytes.insert(33, chunks); // behind the header chunk
+}
+// A PNG file with the given chunks behind its picture data, which is this long and can't be decoded.
+inline QByteArray pngBehind(const QList<int>& picture, const QByteArray& chunks) {
+    QByteArray bytes = png({}).first(33);
+    for (const int size : picture) bytes += pngChunk("IDAT", QByteArray(size, '\x55'));
+    return bytes + chunks + pngChunk("IEND", {});
 }
 inline bool write(const QString& path, const QByteArray& bytes) { QFile file(path); return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(); }
 

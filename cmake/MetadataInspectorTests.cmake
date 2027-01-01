@@ -1,7 +1,7 @@
 # META-01-FULL: the list of all details in the metadata inspector, and its tests.
 include_guard(GLOBAL)
 target_sources(glancelot_platform PRIVATE src/app/metadata_inspector_model.cpp src/app/metadata_inspector_model.hpp
-  src/app/metadata_tag_names.hpp src/app/metadata_text.hpp)
+  src/app/metadata_tag_names.hpp src/app/metadata_text.hpp src/app/display_text.hpp)
 qt_target_qml_sources(glancelot QML_FILES ui/MetadataInspector.qml)
 
 if(BUILD_TESTING)

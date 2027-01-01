@@ -5318,6 +5318,22 @@
         <source>Orientation</source>
         <translation>[Õrîéñtàtîõñ]</translation>
     </message>
+    <message>
+        <source>Only the beginning of this file was read. It may have more details.</source>
+        <translation>[Õñlý thé bégîññîñg õf thîs fîlé wàs réàd. Ît màý hàvé mõré détàîls.]</translation>
+    </message>
+    <message>
+        <source>This file can&apos;t be read, so its details aren&apos;t known.</source>
+        <translation>[Thîs fîlé çàñ&apos;t bé réàd, sõ îts détàîls àréñ&apos;t kñõwñ.]</translation>
+    </message>
+    <message>
+        <source>%1 (direction not given)</source>
+        <translation>[%1 (dîréçtîõñ ñõt gîvéñ)]</translation>
+    </message>
+    <message>
+        <source>Changed</source>
+        <translation>[Çhàñgéd]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataInspector</name>

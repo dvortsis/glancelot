@@ -5,7 +5,7 @@ import Glancelot
 
 // META-01-FULL: all details of the photo by category, with the tags of each block folded at the end. One stop for the Tab key: the arrows
 // go from line to line, Enter or Space opens a block or copies a value, Ctrl+C copies the value or, from a heading, its whole section.
-// Every text from the file is plain text that the model has cut and cleaned (src/app/metadata_text.hpp).
+// Every text from the file is plain text that the model has cut and cleaned (src/app/display_text.hpp).
 FocusScope {
     id: root
     required property var details // the MetadataInspectorModel
@@ -18,6 +18,7 @@ FocusScope {
     property string rowKey: ""
     property string topKey: ""
     property real topOffset: 0
+    property bool topMissing: false // this photo doesn't have that line, so the list stands at its beginning until it is back
 
     onLoadingChanged: if (!loading) slow = false
     Timer { interval: 400; running: root.loading; onTriggered: root.slow = true }
@@ -26,6 +27,7 @@ FocusScope {
         target: root.details
         function onAboutToRefill() {
             if (list.count === 0) return
+            if (root.topMissing && list.contentY <= list.originY + 1) return // nobody moved it
             const top = list.contentY > list.originY + 1 ? list.indexAt(1, list.contentY + 1) : -1, line = list.itemAtIndex(top)
             root.topKey = line ? root.details.key(top) : ""
             root.topOffset = line ? list.contentY - line.y : 0
@@ -34,6 +36,7 @@ FocusScope {
             if (list.count === 0) return
             list.currentIndex = Math.max(0, root.details.rowOf(root.rowKey))
             const top = root.topKey.length > 0 ? root.details.rowOf(root.topKey) : -1
+            root.topMissing = top < 0 && root.topKey.length > 0
             if (top < 0) {
                 list.positionViewAtBeginning()
             } else {
@@ -71,6 +74,7 @@ FocusScope {
             to = Math.max(0, Math.min(count - 1, to))
             if (count === 0 || to === currentIndex) return
             const down = to > currentIndex
+            root.topMissing = false
             currentIndex = to
             root.rowKey = root.details.key(to)
             positionViewAtIndex(to, currentItem && currentItem.height > height ? (down ? ListView.Beginning : ListView.End) : ListView.Contain)

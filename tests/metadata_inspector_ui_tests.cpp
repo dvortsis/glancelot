@@ -268,7 +268,9 @@ private slots:
         QVERIFY(app.open("a.jpg")); QTRY_COMPARE_WITH_TIMEOUT(app.gate->seen(), QStringList{"a.jpg"}, kWait);
         for (const char* name : {"b.jpg", "c.jpg", "d.jpg", "e.jpg"}) { app.h->viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(app.showing(name), kWait); }
         QCOMPARE(app.gate->seen(), QStringList{"a.jpg"}); QCOMPARE(app.details()->count(), 0);
+        const int stopped = glancelot::detail::stoppedMetadataReads;
         app.gate->set(false); QVERIFY(app.detailsOf("e.jpg")); QCOMPARE(app.gate->seen(), (QStringList{"a.jpg", "e.jpg"}));
+        QCOMPARE(glancelot::detail::stoppedMetadataReads - stopped, 1); // the one of the first photo, which has been passed
     }
     void theSameLineInTheNextPhoto() {
         App app({{"a.jpg", mf::fullPhoto(250)}, {"b.jpg", mf::fullPhoto(60)}, {"c.jpg", mf::jpeg({})}}, {1000, 420}); // lower than the list
@@ -283,6 +285,23 @@ private slots:
         QCOMPARE(labels(app.details(), "note"), QStringList{"This photo has no EXIF, IPTC or XMP."}); QTRY_VERIFY_WITH_TIMEOUT(app.onALine(), kWait);
         QTest::keyClick(app.h->window, Qt::Key_Left); QTRY_VERIFY_WITH_TIMEOUT(app.showing("b.jpg"), kWait); QVERIFY(app.detailsOf("b.jpg"));
         QTRY_COMPARE_WITH_TIMEOUT(spoken(app.focus()), QString("ExposureTime, 0x829A Exif: 1/60"), kWait); QTRY_VERIFY_WITH_TIMEOUT(inView(app.item("metadataDetails"), app.focus()), kWait);
+    }
+    // Moved with the wheel: no line was chosen.
+    void theScrollPositionOutlastsAPhotoWithoutTheLine() {
+        App app({{"a.jpg", mf::fullPhoto(250)}, {"b.jpg", mf::jpeg({})}, {"c.jpg", mf::fullPhoto(60)}}, {1000, 420});
+        QVERIFY(app.begin("a.jpg")); auto* const list = app.item("metadataDetails"); auto* const rows = app.details(); QVERIFY(rows->toggle(rowOf(rows, "EXIF")));
+        int speed = 0; while (speed < rows->rowCount() && rows->data(rows->index(speed), Role::IdRole).toString() != "0x829A Exif") ++speed;
+        QVERIFY(speed < rows->rowCount()); QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, speed), Q_ARG(int, 0)); // ListView.Beginning
+        list->setProperty("contentY", list->property("contentY").toReal() + 7);
+        const auto above = [&] { // how much of that line has gone past the top; the line is the first one
+            QQuickItem* line = nullptr; const qreal y = list->property("contentY").toReal();
+            QMetaObject::invokeMethod(list, "itemAt", Q_RETURN_ARG(QQuickItem*, line), Q_ARG(qreal, 1.0), Q_ARG(qreal, y + 1));
+            return line && rows->data(rows->index(line->property("index").toInt()), Role::IdRole).toString() == "0x829A Exif" ? y - line->y() : qreal(-1000);
+        };
+        QVERIFY2(std::abs(above() - 7) < 1.5, qPrintable(QString::number(above())));
+        app.h->viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(app.showing("b.jpg"), kWait); QVERIFY(app.detailsOf("b.jpg")); QCOMPARE(labels(rows, "note").size(), 1);
+        app.h->viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(app.showing("c.jpg"), kWait); QVERIFY(app.detailsOf("c.jpg"));
+        QTRY_VERIFY2_WITH_TIMEOUT(std::abs(above() - 7) < 1.5, qPrintable(QString::number(above())), kWait);
     }
 
     // ---- what it looks like

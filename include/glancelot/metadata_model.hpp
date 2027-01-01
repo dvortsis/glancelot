@@ -17,7 +17,7 @@ struct MetadataItem {
     QString category; // "Summary", "Camera", "Image", "GPS", "IPTC", "Raw"
 };
 
-// META-01-FULL: one tag as the file has it. The texts are cut and cleaned for display (src/app/metadata_text.hpp).
+// META-01-FULL: one tag as the file has it. The texts are cut and cleaned for display (src/app/display_text.hpp).
 struct RawTag {
     enum class Block : quint8 { Exif, Iptc, Xmp, Text }; // Text: the text fields of a PNG
     Block block = Block::Exif;
@@ -66,7 +66,7 @@ struct MetadataRecord {
     QString dateTimeDigitized;
 
     // Location / GPS
-    bool hasGps = false;
+    bool hasGps = false; // both numbers, with N or S and E or W; the texts alone can be without them
     double latitude = 0.0;
     double longitude = 0.0;
     double altitude = 0.0;
@@ -85,6 +85,7 @@ struct MetadataRecord {
     QList<MetadataItem> items;
 
     // META-01-FULL: what the list of all details shows beyond the fields above.
+    QString dateTimeChanged;  // when the file was last changed, which isn't when the photo was taken
     QString dateOffset;       // of the time the photo was taken, such as "+02:00"
     QString imageDescription; // EXIF's own, which some cameras fill with their name
     QString headline, credit;
@@ -95,6 +96,8 @@ struct MetadataRecord {
     bool known = false;                 // a type of file whose metadata is read
     bool damaged = false;               // part of the metadata can't be read
     bool leftOut = false;               // part of it lies beyond what is read
+    bool unseen = false;                // the file goes on, and nobody looked whether there is more of it
+    bool unopened = false;              // the file can't be opened or read
 };
 
 } // namespace glancelot
