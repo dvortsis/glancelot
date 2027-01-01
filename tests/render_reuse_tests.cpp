@@ -558,8 +558,8 @@ private slots:
         QVERIFY(away.lose()); QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message(), kWait);
         QPointer<GraphicsMessage> message = GraphicsCard::message();
         QTest::keyClick(message.data(), Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!message, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait); QVERIFY(away.watch()->lost()); // although it is still there
         away.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!away.window.isExposed(), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait);                            // nothing had to be hidden and shown for it
         minutePasses(); GraphicsCard::testFirstWait = kNever / 1000; GraphicsCard::testHolds = kNever;
         QVERIFY(works.lose()); QCOMPARE(card.tries(), 1); QCOMPARE(messages(), 0);    // a later loss starts from the beginning
         QVERIFY(works.comeBack()); QVERIFY(works.drawn()); QVERIFY(!works.canvas->photoHeldBack());
@@ -717,7 +717,11 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message() && GraphicsCard::message()->words().action == "Close Glancelot", kWait);
         }
         auto* message = first ? shown.watch()->failure() : GraphicsCard::message();
-        QTimer::singleShot(0, message, [message, key] { QTest::keyClick(message, Qt::Key(key)); });
+        auto* hints = QGuiApplication::styleHints(); const auto before = qScopeGuard([hints, usual = hints->mouseDoubleClickInterval()] { hints->setMouseDoubleClickInterval(usual); });
+        if (!first) { hints->setMouseDoubleClickInterval(kNever); QTest::keyClick(message, Qt::Key(key)); QVERIFY(message->isVisible()); } // the second half of a double press
+        hints->setMouseDoubleClickInterval(1);
+        QTimer press; connect(&press, &QTimer::timeout, message, [message, key] { QTest::keyClick(message, Qt::Key(key)); });
+        press.start(100);
         QTimer::singleShot(kWait, &shown.window, [] { QCoreApplication::exit(99); });
         QCOMPARE(QCoreApplication::exec(), first ? 1 : 0);
     }
@@ -808,7 +812,7 @@ private slots:
             const Steps steps; GraphicsCard::testLost = true; GraphicsCard::testHolds = kNever;
             for (int loss = 0; loss < 2; ++loss) {
                 emit h.window->sceneGraphInvalidated(); QTRY_VERIFY_WITH_TIMEOUT(watch->lost(), kWait);
-                QVERIFY(h.canvas()->windowIsBlind());
+                QVERIFY(h.canvas()->windowIsBlind(h.window));
                 emit h.window->sceneGraphInitialized(); QTRY_VERIFY_WITH_TIMEOUT(!watch->lost(), kWait);
             }
             GraphicsCard::testLost = false;

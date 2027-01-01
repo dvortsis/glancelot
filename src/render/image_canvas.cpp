@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 namespace {
 QShader shader(const char* path) {
@@ -577,11 +578,12 @@ bool ImageCanvas::photoHeldBack() const { return m_photoState==PhotoState::HeldB
 bool ImageCanvas::photoWaiting() const { return m_photoState==PhotoState::Waits; }
 void ImageCanvas::followGraphics() {
     const auto now=m_photo.isNull() ? PhotoState::Drawn : glancelot::render::GraphicsCard::card().state(m_graphicsName);
+    const auto name=now==PhotoState::LeftOut ? m_graphicsName : QString();
+    const bool news=std::exchange(m_leftOutName,name)!=name && !name.isEmpty(); // also one left-out photo after another
     update();
-    if (now==m_photoState) return;
-    m_photoState=now; emit photoStateChanged();
+    if (now!=m_photoState) { m_photoState=now; emit photoStateChanged(); }
     // Later: the output gets a photo before the main window does.
-    if (photoLeftOut() && m_silent) QMetaObject::invokeMethod(this,&ImageCanvas::tellOthers,Qt::QueuedConnection);
+    if (news && m_silent) QMetaObject::invokeMethod(this,&ImageCanvas::tellOthers,Qt::QueuedConnection);
 }
 void ImageCanvas::tellOthers() {
     if (!photoLeftOut()) return;
@@ -590,7 +592,7 @@ void ImageCanvas::tellOthers() {
     for (auto* canvas : all) if (!canvas->m_silent) emit canvas->silentPhotoLeftOut();
 }
 void ImageCanvas::tryPhotoAgain() { glancelot::render::GraphicsCard::card().tryPhoto(m_graphicsName); }
-bool ImageCanvas::windowIsBlind() const { const auto* watch=glancelot::render::GraphicsWatch::of(window()); return watch && watch->blind(); }
+bool ImageCanvas::windowIsBlind(QQuickWindow* window) { const auto* watch=glancelot::render::GraphicsWatch::of(window); return watch && watch->blind(); }
 void ImageCanvas::askForDetail() {
     const auto ask=m_photo.moreDetail; // a copy: the answer may be another photo
     if (ask && m_zoom*sourceSize().width()>m_photo.pixels.width()+.5) ask();

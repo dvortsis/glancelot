@@ -1,6 +1,7 @@
 #pragma once
 #include <QAccessible>
 #include <QCloseEvent>
+#include <QElapsedTimer>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -10,6 +11,7 @@
 #include <QPointer>
 #include <QRasterWindow>
 #include <QScreen>
+#include <QStyleHints>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -55,6 +57,7 @@ public:
     void act() { const auto run=std::exchange(m_act,{}); close(); if (run) run(); }
     void dismiss() { m_act={}; close(); }                   // what it says is over
     void reword(const QString& text) { if (std::exchange(m_words.text,text)!=text) update(); } // quietly: no reader is told
+    void ignoreDoubleClick() { m_shown.start(); }           // the press that opened it may be half of one
     QAccessibleInterface* accessibleRoot() const override { return reader(0); }
     QAccessibleInterface* reader(int part) const;           // 0: the window, 1: the text, 2: the button
 protected:
@@ -72,11 +75,11 @@ protected:
         painter.setPen(m_colours.color(QPalette::ButtonText)); painter.drawText(m_button,Qt::AlignCenter,m_words.action);
     }
     void keyPressEvent(QKeyEvent* event) override {
-        if (event->isAutoRepeat()) return;
+        if (event->isAutoRepeat() || tooSoon()) return;
         if (event->key()==Qt::Key_Escape) close();
         else if (event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter || event->key()==Qt::Key_Space) act();
     }
-    void mousePressEvent(QMouseEvent* event) override { m_pressed=event->button()==Qt::LeftButton && m_button.contains(event->position()); }
+    void mousePressEvent(QMouseEvent* event) override { m_pressed=!tooSoon() && event->button()==Qt::LeftButton && m_button.contains(event->position()); }
     void mouseReleaseEvent(QMouseEvent* event) override {
         if (std::exchange(m_pressed,false) && event->button()==Qt::LeftButton && m_button.contains(event->position())) act();
     }
@@ -89,6 +92,7 @@ protected:
 private:
     static constexpr int kWidth=440, kMargin=24, kGap=8;
     static constexpr int kWords=int(Qt::AlignLeading)|int(Qt::AlignTop)|int(Qt::TextWordWrap);
+    bool tooSoon() const { return m_shown.isValid() && m_shown.elapsed()<QGuiApplication::styleHints()->mouseDoubleClickInterval(); }
     void announce(int part,QAccessible::Event what) const {
         if (!QAccessible::isActive()) return;
         QAccessibleEvent event(reader(part),what); QAccessible::updateAccessibility(&event);
@@ -97,6 +101,7 @@ private:
     QPalette m_colours;
     std::function<void()> m_act;
     bool m_always{}, m_pressed{};
+    QElapsedTimer m_shown;
     QFont m_font{QGuiApplication::font()}, m_titleFont{m_font};
     QRectF m_titleArea, m_textArea, m_button;
     mutable std::array<QAccessible::Id,3> m_readers{};

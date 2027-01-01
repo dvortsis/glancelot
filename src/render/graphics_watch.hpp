@@ -400,7 +400,8 @@ inline void GraphicsCard::say() {
         QCoreApplication::translate("GraphicsWatch","Try again")};
     std::function<void()> act=[] { auto& self=card(); self.m_said.clear(); self.retry(); };
     QString says=words.text;
-    if (m_stopped && m_wait.isActive()) {
+    const bool pausing=m_stopped && m_wait.isActive();
+    if (pausing) {
         says=QCoreApplication::translate("GraphicsWatch","Glancelot tries again in %1 s. A graphics card that keeps failing gets a pause first.");
         words.text=says.arg((pause()+999)/1000);
         words.action=QCoreApplication::translate("GraphicsWatch","Close Glancelot"); act=[] { QCoreApplication::quit(); };
@@ -410,6 +411,7 @@ inline void GraphicsCard::say() {
     m_said=says; m_teller=over;
     if (m_message) m_message->dismiss();
     tell(m_message,over,std::move(words),std::move(act));
+    if (pausing) m_message->ignoreDoubleClick();            // its button is where "Try again" was, and closes the app
 }
 inline void GraphicsCard::tell(QPointer<GraphicsMessage>& message,GraphicsWatch* over,GraphicsMessage::Words words,std::function<void()> act,bool always) {
     if (open(message)) return;

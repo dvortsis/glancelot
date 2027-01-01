@@ -458,7 +458,7 @@ ApplicationWindow {
         detachedHosts=hosts
     }
     onClosing: close => {
-        if(!transferFlow.mayClose()) { close.accepted=false; if(canvas.windowIsBlind()) transferFlow.stopAndClose(); return } // files are being moved: ask first, if the question can be seen
+        if(!transferFlow.mayClose()) { close.accepted=false; if(canvas.windowIsBlind(app)) transferFlow.stopAndClose(); return } // files are being moved: ask first, if the question can be seen
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
