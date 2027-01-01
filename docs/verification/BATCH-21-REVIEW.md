@@ -86,3 +86,59 @@ Not verified: the run at `268c1e42`, and the run without the fix (`guest-off`), 
 ## The handoff of E5-REQ, `4f9b0fdd`
 
 It closes the point of section 1, apart from the results that it marks as pending, as soon as the commit is on `main` or in the batch. It changes only documents. Its change in `docs/runbooks/keyboards.md` also settles R3-N1 of `E5-REQ-REVIEW.md`: the check now gives the plain **1** a command, so it can fail.
+
+## The head `eae6e318c9c59e78046ea4f87d0f257c539209cf`: APPROVED, by reading and from the finished runs
+
+Reviewed: `git log --first-parent 432590a8..eae6e318`. Nothing blocks. Batch 20 has to land first, and the runs under "Still open" are missing.
+
+| Merge | Brings | Reviewed |
+| --- | --- | --- |
+| `50b2fe16` | The head of batch 20 with `main`, `1a5af462` | Only `docs/` and `AGENTS.md` change |
+| `1fc3a63c` | PR 172, `62202049` | In `KEPT-FILES-SINGLE-SPEED-REVIEW.md`, at this head; here only the join |
+| `7a191ef9` | PR 173, `956a79a5` | The fix in the section above, the test fix here |
+| `951ed4b8` | PR 174, `960386bc` | Here |
+| `e0dbce14` | PR 175, `59b5337d` | Here |
+| `e0c87114` | Batch 20 with the smaller decoder, `aaa37163` (`93df14d0`) | In `BATCH-20-REVIEW.md`, at this head; here only the join |
+| `0e052ba3` | The handoff of E5-REQ, `104506d1` | Documents only |
+| `eae6e318` | PR 181, `1d05da9c` (code `91870ec1`) | Here, in depth |
+
+No merge has an edit by hand. For all but the first, a script found the same added and removed lines as in the branch that came in. In `93df14d0` the moved functions are word for word the old ones, no test program lists the two old files by itself, and nothing in batch 21 makes the decoder link more.
+
+### PR 181: made-up keys as the system's own
+
+Read against the source of Qt 6.8.3, not from memory.
+
+- **The claim is right.** `QQuickDeliveryAgentPrivate::deliverKeyEvent()` calls `qt_sendShortcutOverrideEvent()` for a key press that isn't marked `spontaneous()`. That function makes a new event without scan code, key code or native modifiers, sends it to the focused item, and then looks for a shortcut. So nothing there can tell AltGr from Ctrl+Alt. `sendEvent()` clears the mark, so `notify()` is the right way to send it.
+- **A real AltGr press is handled right.** The Windows plugin puts left Ctrl and right Alt into the native modifiers (0x42, as in the test). `processKeyEvent()` looks for a shortcut once, with them, and the app's filter sees that at the window. Then it sends the press with `sendSpontaneousEvent()`, so there is no second look. The app itself sends no key events and has no popup windows that would pass them on.
+- **The order of the possible keys** in the test's Windows table is the one of `possibleKeyCombinations()`. This settles what section 4 left open ("checked from memory").
+- **No test passes without checking.** `altGrTypesAndRunsNothing` also presses left Ctrl with left Alt, which must run the command. With the app's guard taken out, it fails at its first line. The other changed places still check the result of the shortcut lookup, and that call didn't change. Only the second look is gone, which no real key press has.
+
+### The test fixes: each still finds its fault
+
+- **173, `theSwitchDecidesWhatIsListed`:** it only waits until Settings has given itself the focus. The switch is still pressed by the keyboard, and every view is still compared.
+- **174, `aStepNeverWaitsForLookahead`:** the old test stepped out of the range that steps cover. Now it widens the range first, and the search hangs before the step begins. With fault 36, both rows are red at the step itself.
+- **175, `aCompositionKeepsItsKeys` and `aFavoriteOfTheOtherSystemIsNotOpened`:** both wait for the folder panel's focus, and the second also until the row stays in its place. What they check afterwards is unchanged. The second is red on Windows with a fault in the paths of the other system. For the first, the fault run is still missing.
+
+### Runs
+
+| Run | Result |
+| --- | --- |
+| Linux, `432590a8` | 63 of 66. The three red ones are the tests above |
+| Linux, `e0dbce14` | 16 of 16, among them the four that the fixes touch or that were red: `hidden_items_ui`, `input_layout_ui`, `fs_watch`, `input_ui` |
+| Linux, `960386bc` | green; with fault 36 both rows red, as they should be |
+| Windows, `0e052ba3` | 56 of 57. Red: `altGrTypesAndRunsNothing`, which PR 181 settles |
+| Windows, `91870ec1` | 8 of 8, and the three faults are red |
+
+Since `0e052ba3` only one test file and a handoff have changed. So Windows has compiled all the code of this head.
+
+### Notes, not blocking
+
+1. `theGeneratedKeysAreTheSystemsOwn` was skipped on Windows: the remote session could load no keyboard layout, not even the US one. So the made-up keyboards have never been compared with the real ones. Run it once in a session that is signed in at the machine, or the gate may skip it as well.
+2. The run under "Not verified" for note 1 of this review is half settled: both rows of `aHiddenPhotoThatABrokenListingMissedStillLeaves` are green on Linux at `e0dbce14`. The run without the fix (`guest-off`) is still missing.
+
+### Still open
+
+- `input_layout_ui` at `91870ec1` on Linux. It matters, because the changed helper sends every key there too.
+- The fault runs of the packets: E5-REQ on Linux, A7A with `guest-off`, and the rest of E1B.
+- The joined code together with the smaller decoder on Linux. `theDecoderStaysSmall` is green for it on Windows, and on Linux only in batch 20. The hosted `linux-viewer` job covers it.
+- Real keyboards, input methods, containers and RAW files, as before.
