@@ -181,7 +181,8 @@ Item {
             pathTooLong: qsTr("Its path is too long for the %1."),
             link: qsTr("Its folder can't be read, or is reached through a link."),
             unsupportedPath: qsTr("A name in its path ends in a dot or a space."),
-            notChecked: qsTr("It couldn't be checked.") })[stay.reason] || qsTr("The %1 didn't take it. The drive may not have one. Try again, or move it by itself."), [trashName])
+            notChecked: qsTr("It couldn't be checked.") })[stay.reason]
+            || (stay.noneMoved ? qsTr("The %1 didn't take it. The drive may not have one. Try again, or move it by itself.") : qsTr("The %1 didn't take it. Try again, or move it by itself.")), [trashName])
         }
         return resultText({ name: "", type: "file" }, { ok: false, action: "trashAll", code: stay.code })
     }
@@ -310,10 +311,14 @@ Item {
         }
         if (focus) focusCurrent()
     }
-    // The rows of a group are entries of their own, so they aren't compared twice.
+    // Whether two entries show the same. The rows of a group are entries of their own, so they aren't compared twice. That a row was seen
+    // changes nothing but the actions of a record whose place is away, and it comes with the look after the window has opened.
     function same(a, b) {
-        return a.kind === b.kind && a.key === b.key && a.title === b.title && a.text === b.text && a.discard === b.discard && a.blocked === b.blocked
-            && (a.kind !== "row" || JSON.stringify(a.row) === JSON.stringify(b.row))
+        if (a.kind !== b.kind || a.key !== b.key || a.title !== b.title || a.text !== b.text || a.discard !== b.discard || a.blocked !== b.blocked) return false
+        if (a.kind !== "row") return true
+        const before = a.row, now = b.row, away = now.type === "record" && now.state === "away"
+        for (const field in now) if (now[field] !== before[field] && (field !== "seen" || away)) return false
+        return true
     }
     function reachable(entry) { return entry !== undefined && entry.kind !== "heading" }
     function nearest(all, at) {
@@ -455,7 +460,7 @@ Item {
         movingAll = null
         if (all) {
             const left = ({})
-            for (const stay of Array.from(result.stayed || [])) left[stay.mark] = stay
+            for (const stay of Array.from(result.stayed || [])) left[stay.mark] = Object.assign({ noneMoved: result.moved === 0 }, stay)
             stays = left
             const text = result.code === "unavailable" ? resultText(null, result) : movedText(result)
             if (dialog.visible) say(text, !result.ok)

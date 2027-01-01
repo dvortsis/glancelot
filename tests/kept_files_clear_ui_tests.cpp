@@ -6,6 +6,7 @@
 #include "mutation_journal.hpp"
 #include "restart_report.hpp"
 #include <QAccessible>
+#include <QElapsedTimer>
 #include <QMetaMethod>
 #include <QPointer>
 #include <QTranslator>
@@ -282,24 +283,61 @@ private slots:
     }
     // The list is read again just after the window has opened, and that must not swallow a press that is on its way.
     void aPressOutlivesTheSameList_data() {
-        QTest::addColumn<bool>("mouse");
-        QTest::newRow("key") << false;
-        QTest::newRow("mouse") << true;
+        QTest::addColumn<bool>("mouse"); QTest::addColumn<bool>("seen");
+        QTest::newRow("key") << false << false;
+        QTest::newRow("mouse") << true << false;
+        QTest::newRow("key, and the rows count as seen now") << false << true;      // as after the window has opened on something new
+        QTest::newRow("mouse, and the rows count as seen now") << true << true;
     }
     void aPressOutlivesTheSameList() {
-        QFETCH(bool, mouse);
+        QFETCH(bool, mouse); QFETCH(bool, seen);
         openWith(rows(3, "/photos/trip", "a") + rows(2, "/photos/home", "b"));
         QTRY_VERIFY_WITH_TIMEOUT(all("/photos/home"), kWait);
         const QPointer<QQuickItem> button = all("/photos/home");
         const QPoint at = sceneRect(button).center().toPoint();
         button->forceActiveFocus(Qt::TabFocusReason);
         if (mouse) QTest::mousePress(h->window, Qt::LeftButton, {}, at); else QTest::keyPress(h->window, Qt::Key_Space);
-        emit fake->keptChanged();
+        QVariantList again;
+        for (const QVariant& each : std::as_const(fake->kept)) { QVariantMap one = each.toMap(); one["seen"] = seen; again << one; }
+        fake->set(again);
         QCoreApplication::processEvents();
         QVERIFY(button && button->hasActiveFocus());
         if (mouse) QTest::mouseRelease(h->window, Qt::LeftButton, {}, at); else QTest::keyRelease(h->window, Qt::Key_Space);
         QTRY_VERIFY_WITH_TIMEOUT(opened("restartMoveAllDialog") && focused("restartMoveAllCancel"), kWait);
         QVERIFY(text("restartMoveAllText").contains("/photos/home"));
+    }
+    // For a record whose place is away it does change something: there is nothing more to hide.
+    void aSeenRecordChangesItsActions() {
+        QVariantMap record = row("held.jpg", "");
+        record["type"] = QString("record");
+        record["state"] = QString("away");
+        record["canPutBack"] = record["canTrash"] = false;
+        openWith({record});
+        QTRY_VERIFY_WITH_TIMEOUT(shown("restart-hide"), kWait);
+        record["seen"] = true;
+        fake->set({record});
+        QTRY_VERIFY_WITH_TIMEOUT(!shown("restart-hide"), kWait);
+    }
+    // The window compares the lists itself, so the time goes into the log. There is no tight limit, because the computer may be busy.
+    void aVeryLongListIsReadAgain() {
+        QVariantList many = rows(RestartReport::kMaxKept, "/photos/trip", "a");
+        openWith(many);
+        QTRY_VERIFY_WITH_TIMEOUT(all("/photos/trip"), kWait);
+        const QPointer<QQuickItem> button = all("/photos/trip");
+        QElapsedTimer clock;
+        clock.start();
+        fake->set(many);
+        const qint64 same = clock.restart();
+        QCoreApplication::processEvents();
+        QVERIFY(button);
+        QVariantMap last = many.last().toMap();
+        last["state"] = QString("changed");
+        many.last() = last;
+        clock.restart();
+        fake->set(many);
+        const qint64 other = clock.elapsed();
+        qInfo("%d rows: %lld ms for the same list, %lld ms when the last row is another", RestartReport::kMaxKept, static_cast<long long>(same), static_cast<long long>(other));
+        QVERIFY(same < kWait && other < kWait);
     }
     // It names the number and the folder, and what comes into the list while it is open isn't moved with the others.
     void theQuestionNamesWhatItIsAbout() {
@@ -376,7 +414,7 @@ private slots:
         fake->kept = rows(3, "/photos/trip", "a");
         fake->answer(2, 0, {stay("a0.xmp", "stays", "noSidecar"), stay("a1.xmp", "stays", "noSidecar"), stay("a2.xmp", "notTrashed")});
         QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), "Moved to the " + bin() + ": 2. Not moved: 3. The list says why.", kWait);
-        const QString needed = "The current file can't be read in full, so this earlier version may still be needed.", none = "The " + bin() + " didn't take it. The drive may not have one. Try again, or move it by itself.";
+        const QString needed = "The current file can't be read in full, so this earlier version may still be needed.", none = "The " + bin() + " didn't take it. Try again, or move it by itself.";  // two went, so there is one
         QTRY_VERIFY_WITH_TIMEOUT(group("/photos/trip"), kWait);
         QCOMPARE(group("/photos/trip")->property("text").toString(), "/photos/trip\nNot moved: 2. " + needed + "\nNot moved: 1. " + none);
         current()->forceActiveFocus(Qt::TabFocusReason);
@@ -386,7 +424,8 @@ private slots:
         const auto off = qScopeGuard([] { QAccessible::setActive(false); });
         QVERIFY2(spoken(current()).contains(needed), qPrintable(spoken(current())));
         for (const auto& [code, reason, said] : std::initializer_list<std::tuple<const char*, const char*, const char*>>{
-                 {"stays", "driveError", "start Glancelot again"}, {"noTrash", "", "so the others weren't tried. The drive may not have one."}, {"stays", "otherContent", "look at it first"}, {"changed", "", "has changed since"}, {"notTrashed", "pathTooLong", "too long"},
+                 {"stays", "driveError", "start Glancelot again"}, {"noTrash", "", "so the others weren't tried. The drive may not have one."}, {"notTrashed", "", "didn't take it. The drive may not have one."},
+                 {"stays", "otherContent", "look at it first"}, {"changed", "", "has changed since"}, {"notTrashed", "pathTooLong", "too long"},
                  {"notTrashed", "link", "through a link"}, {"notTrashed", "unsupportedPath", "a dot or a space"}, {"notTrashed", "notChecked", "couldn't be checked"},
                  {"busy", "", "in use"}, {"unwritable", "", "can't be written to"}, {"conflict", "", "something has changed"}, {"damaged", "", "can't be read"}}) {
             start("/photos/trip");

@@ -4197,6 +4197,10 @@
         <translation>[Thé %1 dîdñ&apos;t tàké ît. Thé drîvé màý ñõt hàvé õñé. Trý àgàîñ, õr mõvé ît bý îtsélf.]</translation>
     </message>
     <message>
+        <source>The %1 didn&apos;t take it. Try again, or move it by itself.</source>
+        <translation>[Thé %1 dîdñ&apos;t tàké ît. Trý àgàîñ, õr mõvé ît bý îtsélf.]</translation>
+    </message>
+    <message>
         <source>1 earlier version in “%1”</source>
         <translation>[1 éàrlîér vérsîõñ îñ “%1”]</translation>
     </message>

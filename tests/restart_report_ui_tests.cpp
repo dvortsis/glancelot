@@ -1063,7 +1063,11 @@ private slots:
         // It begins with what happened, also after the list was read again, until the person moves.
         settle();
         QVERIFY(atTop());
-        emit fake->keptChanged();
+        QVariantList again = fake->kept;
+        QVariantMap second = again.at(1).toMap();
+        second["state"] = QString("changed");                    // or else the list isn't built again
+        again[1] = second;
+        fake->set(again);
         settle();
         QVERIFY(atTop());
         QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))), kWait);
