@@ -557,6 +557,8 @@ ApplicationWindow {
     }
     readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
     function focusContent() { const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
+    // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
+    function focusBack() { if (focusRegion === "tree" && treePanel.visible && treeFocusItem) treeFocusItem.forceActiveFocus(Qt.PopupFocusReason); else focusContent() }
     function showCanvas() {
         if (combinedMode) { focusPane("preview"); wakeHud(); return }
         gridMode = false; canvas.forceActiveFocus(); wakeHud()
@@ -2609,7 +2611,7 @@ ApplicationWindow {
             function onNotice(text, kind, keep) { if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind) }
             function onOffer(what) { deleteFlow.offerNotice(what) }
             function onWithdraw(id) { deleteFlow.withdrawNotice(id) }
-            function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusContent) }
+            function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusBack) }
         }
     }
     SettingsDialog {
@@ -2620,7 +2622,7 @@ ApplicationWindow {
         width: Math.min(800, app.width - 2 * Theme.gapLg)
         height: Math.min(640, app.height - 2 * Theme.gapLg)
         // Command search closes before it runs a command, so the tree gets the keys back: the command acts on its folder.
-        onClosed: if (app.focusRegion === "tree" && treePanel.visible && app.treeFocusItem) app.treeFocusItem.forceActiveFocus(Qt.PopupFocusReason); else app.focusContent()
+        onClosed: app.focusBack()
     }
     ShortcutCheatSheet {
         id: shortcutsCheatSheet

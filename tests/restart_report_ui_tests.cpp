@@ -347,6 +347,7 @@ private slots:
         QTest::newRow("trashed") << file << "trash" << QVariantMap{{"ok", true}, {"code", "ok"}} << "“a.jpg” was moved to the" << "success" << false;
         QTest::newRow("not trashed") << file << "trash" << QVariantMap{{"ok", false}, {"code", "busy"}} << "“a.jpg” wasn't moved to the" << "alert" << true;
         QTest::newRow("no trash there") << file << "trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}} << "“a.jpg” couldn't be moved to the" << "alert" << true;
+        QTest::newRow("a path too long for the trash") << file << "trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}, {"reason", "pathTooLong"}} << "“a.jpg” stays where it is, because its path" << "alert" << true;
         QTest::newRow("back, but not finished") << file << "putBack" << QVariantMap{{"ok", false}, {"code", "unconfirmed"}} << "“a.jpg” has its own name again, but" << "warning" << true;
         QTest::newRow("won't come up") << away << "hide" << QVariantMap{{"ok", true}, {"code", "ok"}} << "“a.jpg” won't come up by itself while" << "success" << false;
         const QVariantMap copy = row("copy", "open", "a.xmp");
@@ -750,7 +751,11 @@ private slots:
         QTest::newRow("don't show again") << "restart-hide" << QVariantMap{{"ok", true}, {"code", "ok"}} << "won't come up by itself while its place can't be checked";
         QTest::newRow("not finished") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "unconfirmed"}} << "looks at it again when it next starts";
         QTest::newRow("changed") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "changed"}} << "has changed since it was listed, so nothing was done";
-        QTest::newRow("no trash") << "restart-trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}} << "so it stays where it is";
+        QTest::newRow("no trash") << "restart-trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}} << "so it stays where it is. Its drive may not have one.";
+        for (const auto& [reason, says] : std::initializer_list<std::pair<const char*, const char*>>{{"pathTooLong", "stays where it is, because its path is too long"},
+                 {"pathInsideTooLong", "because a path in it is too long"}, {"link", "because its folder is reached through a link"},
+                 {"unsupportedPath", "ends in a dot or a space"}, {"notChecked", "not everything in it could be checked"}})
+            QTest::addRow("no trash, %s", reason) << "restart-trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}, {"reason", QString(reason)}} << says;
         QTest::newRow("name taken meanwhile") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "conflict"}} << "couldn't be put back";
         QTest::newRow("in use") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "busy"}} << "in use";
         QTest::newRow("something new") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "whatever"}} << "That didn't work.";
@@ -1048,6 +1053,34 @@ private slots:
             return all.join(" < ");
         };
         QTRY_VERIFY2_WITH_TIMEOUT(opened() && focused("restartClose"), qPrintable(keys()), kWait);
+    }
+    // Whatever had the keyboard: the window takes it, and gives it back.
+    void theKeyboardGoesBackToWhereItWas_data() {
+        QTest::addColumn<bool>("tree"); QTest::addColumn<bool>("notice");
+        QTest::newRow("from the folder tree, by the notice") << true << true;
+        QTest::newRow("from the folder tree, by the command") << true << false;
+        QTest::newRow("from the photo, by the notice") << false << true;
+    }
+    void theKeyboardGoesBackToWhereItWas() {
+        QFETCH(bool, tree); QFETCH(bool, notice);
+        const bool treeBefore = h->viewer.property("treeVisible").toBool();
+        const auto back = qScopeGuard([&] { h->viewer.setTreeVisible(treeBefore); });
+        h->viewer.setTreeVisible(true);
+        QCoreApplication::processEvents();              // the tree takes the keyboard when it appears
+        QMetaObject::invokeMethod(object("folderTree"), "focusList");
+        const auto inTree = [&] {
+            for (QQuickItem* at = h->window->activeFocusItem(); at; at = at->parentItem()) if (at->objectName() == "folderTree") return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(inTree(), kWait);
+        if (!tree) focusCanvas(*h);
+        QCOMPARE(inTree(), tree);
+        fake->set({row("file", "free", "a.jpg")});
+        if (notice) openByNotice(interrupted(1)); else openByCommand();
+        key(Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen(), kWait);
+        if (tree) QTRY_VERIFY_WITH_TIMEOUT(inTree(), kWait);
+        else QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->hasActiveFocus(), kWait);
     }
     // In a small window a row is often only partly in view. What has left the list isn't drawn beside or above it. The pixels are looked at,
     // from an icon that is just inside to one that is well outside, because Qt draws an item differently once its clip is empty.
