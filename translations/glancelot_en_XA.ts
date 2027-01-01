@@ -3798,6 +3798,10 @@
         <translation>[Nõt évérýthîñg îñ thîs fõldér wàs çõpîéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
     </message>
     <message>
+        <source>Not everything in this folder was moved, because the folder was replaced or couldn&apos;t be checked. Check both folders before you delete anything.</source>
+        <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé thé fõldér wàs réplàçéd õr çõûldñ&apos;t bé çhéçkéd. Çhéçk bõth fõldérs béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
         <source>Not everything in this folder was moved.</source>
         <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs mõvéd.]</translation>
     </message>

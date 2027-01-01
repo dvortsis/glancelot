@@ -305,7 +305,7 @@ private slots:
         QTest::newRow("by a folder, between two files") << int(BetweenFiles) << "folder" << QString("Incomplete: Changed: " + rest) << 1;
 #ifndef Q_OS_WIN // where a folder that is being listed, or whose file is open, can lose its name
         QTest::newRow("by a link, while it is listed") << int(WhileListed) << "link" << link << 0;
-        QTest::newRow("by nothing, while it is listed") << int(WhileListed) << "nothing" << changed << 0;
+        QTest::newRow("by nothing, while it is listed") << int(WhileListed) << "nothing" << "Missing: it no longer exists." << 0;
         QTest::newRow("by a link back to it, during a file") << int(DuringAFile) << "itself" << QString("Incomplete: LinkKept: " + rest) << 1;
 #endif
     }

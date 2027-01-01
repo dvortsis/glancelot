@@ -275,6 +275,7 @@ Item {
         if (error.startsWith("Incomplete: NotRecorded"))
             return resultIsMove ? qsTr("Not everything in this folder was moved, because Glancelot could no longer record the change.")
                                 : qsTr("Not everything in this folder was copied, because Glancelot could no longer record the change.")
+        if (stoppedAtFolder(error)) return qsTr("Not everything in this folder was moved, because the folder was replaced or couldn't be checked. Check both folders before you delete anything.")
         if (error.startsWith("Incomplete")) return resultIsMove ? qsTr("Not everything in this folder was moved.") : qsTr("Not everything in this folder was copied.")
         if (error.startsWith("SourceKept: the original folder"))
             return qsTr("The original folder couldn't be removed. Check it for anything left behind.")
@@ -293,8 +294,10 @@ Item {
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
         return error
     }
-    // Whether a failure says nothing certain about where its original is now. A folder that was replaced or went away partway is one.
-    function originalUncertain(error) { return /^(Missing|Unreadable|Interrupted|PartialLeft|CopyUnconfirmed|Incomplete: (Unreadable|Changed|LinkKept|LinkUnknown))/.test(error) }
+    // Whether a move stopped partway because the folder isn't known to be the same one any more.
+    function stoppedAtFolder(error) { return /^Incomplete: (Missing|Unreadable|Changed|LinkKept|LinkUnknown)/.test(error) }
+    // Whether a failure says nothing certain about where its original is now.
+    function originalUncertain(error) { return stoppedAtFolder(error) || /^(Missing|Unreadable|Interrupted|PartialLeft|CopyUnconfirmed)/.test(error) }
     // ---- Closing the window while files are being copied, moved or taken to the Recycle Bin (F-114): it asks first, and stopping
     // happens with the window still there, so nothing freezes and what couldn't be cleaned up can still be shown.
     // A rename or a new folder is one step that can't be stopped. So when nothing else runs, the window closes by itself as soon as

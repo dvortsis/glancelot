@@ -2710,6 +2710,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     if (leadsNow != Leads::Nowhere) return whyKept(leadsNow);
                     const auto now = copy_safety::conditionOf(src, sourceFolder);
                     if (now == copy_safety::Condition::Unchanged) return {};
+                    if (now == copy_safety::Condition::Gone) return QStringLiteral("Missing: it no longer exists.");
                     return now == copy_safety::Condition::Unknown || !sourceFolder.item.known ? unreadable : sourceChanged;
                 };
                 if (mode == TransferMode::Move)
