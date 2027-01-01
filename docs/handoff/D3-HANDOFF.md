@@ -4,7 +4,7 @@
 | --- | --- |
 | Branch | `claude/d3-render-reuse`, stacked on `claude/view-05-07`. Draft PR 163 |
 | Base | `d5a31a19f73f34222076fd6db85f47f957de255f`, the tip of `claude/view-05-07` (PR 141) |
-| Code | `21fa70ad1fcec38387be7b726b42c48c3d552294` (the first review read `62090665`, the second `423f28a4`) |
+| Code | `e2c51e305aef86c6aced4954d1abc453bff120e7` (the first review read `62090665`, the second `423f28a4`) |
 | Status | In review. Both reviews asked for changes ([first](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r1/docs/verification/D3-REVIEW.md), [second](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r2/docs/verification/D3-REVIEW-R2.md)); they are in. **Nothing has been compiled or tested yet:** the Linux runs are in the line, the Windows plan is ready |
 
 - Stepping through photos reuses what is on the graphics card.
@@ -115,7 +115,7 @@ By reading, two tests are red on the head of the second review (`423f28a4`):
 
 Not covered by a test: closing the app while files are being moved and the card is away.
 
-Results: to come, from the Linux runs `d3-21fa70ad` and `d3-21fa70ad-faults`. They draw with a software renderer.
+Results: to come, from the Linux runs `d3-e2c51e30` and `d3-e2c51e30-faults`. They draw with a software renderer.
 
 ## Only a real graphics card can show
 
@@ -130,8 +130,8 @@ Results: to come, from the Linux runs `d3-21fa70ad` and `d3-21fa70ad-faults`. Th
 
 - **OpenGL on Linux** may not report that the card was reset, because Qt Quick doesn't ask for it. Then nothing here starts.
 - **A window that draws nothing** notices a loss only with its next frame.
-- **Two photos in view that both stop the card later than 3 seconds after each return:** neither is left out, because both are new. The limit still holds, so the message comes if it happens four times within a minute.
-- **A photo can be left out wrongly** when the card fails for another reason within a minute after that photo came back. "Try again" in its place brings it back.
+- **The wrong photo can be left out** when a photo stops the card later than 3 seconds after its return. If another photo came back in between, that innocent one is left out, and the cause is found only later, perhaps after the message. The same happens when the card fails for another reason within a minute after a photo came back. "Try again" in its place brings a photo back.
+- **A busy spinner** (`ui/UiIcon.qml`) turns on Qt's render thread, which asks nobody. If the card of its window outlived all four losses (a second graphics card), it goes on turning during the stop. Everything else stands still.
 - **Closing the app and opening it again** starts the count anew.
 - **A message from Qt's fallback** can't be given: WARP counts as a working card.
 
@@ -143,7 +143,7 @@ Results: to come, from the Linux runs `d3-21fa70ad` and `d3-21fa70ad-faults`. Th
 - **The quiet line comes with the second photo, not with a 3-second timer.** A single photo returns just after 3 seconds, so a timer would only make a text appear and go.
 - **A photo that stops the card in the minute after its trial is left out,** if it is the only new one. Otherwise a photo that fails every 20 to 60 seconds would never reach the limit and would go on for ever.
 - **The pause comes after the press.** The person's wish is kept, and nobody has to press twice.
-- **After "Try again" the pause message has "Close Glancelot" as its button.** A second Enter closes the app. Photos are not at risk.
+- **After "Try again" the pause message has "Close Glancelot" as its button.** A double press is ignored. A later Enter closes the app, and that also stops a file move that is running (safely, as "Stop and close" does).
 - **A left-out photo stays left out when the person comes back to it.** Trying it again costs a loss of the card, so it is asked for. One loss is then enough to leave it out again.
 - **The message opens again with the next key or click after Escape,** instead of a silent try.
 - **Five tries, then only by hand.** No endless loop, and no polling of a broken driver.
