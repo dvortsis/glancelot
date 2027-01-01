@@ -470,7 +470,9 @@ bool KnownRecord::isStill(const Core& core, quint64 id) const {
     const QString path = core.operationPath(id);
     if (!sameFile(look(path).now, at_)) return false;
     QFile file(path);
-    return file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) && file.seek(qint64(at_.bytes) - last_.size()) && file.read(last_.size()) == last_;
+    return file.open(QIODevice::ReadOnly | QIODevice::Unbuffered)
+        && file.size() == qint64(at_.bytes)                     // also of the open file, not only by its path
+        && file.seek(qint64(at_.bytes) - last_.size()) && file.read(last_.size()) == last_;
 }
 bool KnownRecord::copyIsStill(quint32 index) const {
     const QFileInfo copy(core_->preimagePath(id_, index));
