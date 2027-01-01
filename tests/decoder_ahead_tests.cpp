@@ -23,7 +23,7 @@ class DecoderAheadTests : public QObject {
     QString red,blue;
     static bool running(const QProcess* process) { return process&&process->state()==QProcess::Running; }
     static QStringList fit(const QString& path) { return {"--tier","fit","--edge",QString::number(glancelot::kFitBucketMinEdge),path}; }
-    QString lockFile() const { return root.filePath("ahead.lock"); }
+    QString lockFile() const { return config.filePath("ahead.lock"); }
 private slots:
     void initTestCase() {
         QVERIFY(config.isValid()&&root.isValid());qputenv("GLANCELOT_CONFIG_DIR",config.path().toUtf8());
@@ -71,6 +71,7 @@ private slots:
         mine.setActive(true);QVERIFY(mine.waiting());
         other.setActive(true);other.prepare();QVERIFY(!other.waiting());
 
+        bool waitsAtOnce=false;
         DecodeClient client(this,[]{return quint64(1);});
         const auto decoded=[&](const QString& file,bool revision=false)->QColor {
             QColor colour;bool over=false;
@@ -80,7 +81,7 @@ private slots:
             handlers.failed=[&](DecodeFailure,const QString&){over=true;};
             handlers.exited=[&](int,QProcess::ExitStatus){over=true;};
             handlers.revision=[&](const QString&){over=true;};
-            handlers.decoded=[&](DecodeClient::Result result){colour=result.pixels.pixelColor(0,0);client.acknowledge();};
+            handlers.decoded=[&](DecodeClient::Result result){QTimer::singleShot(0,this,[&]{waitsAtOnce=mine.waiting()!=nullptr;});colour=result.pixels.pixelColor(0,0);client.acknowledge();};
             client.start(request,handlers);
             return QTest::qWaitFor([&]{return over;},kWait)?colour:QColor();
         };
@@ -90,8 +91,9 @@ private slots:
             (void)decoded(file,true);client.cancel();
             QCOMPARE(mine.waiting(),waited.data()); // a look at the file's identity doesn't take it
             QCOMPARE(decoded(file),QColor(colour));
-            QVERIFY(mine.waiting()&&mine.waiting()!=waited.data()); // that one has ended, and another one waits
-            QTRY_VERIFY_WITH_TIMEOUT(!waited,kWait);
+            QVERIFY(!waitsAtOnce); // the photo is drawn first
+            QTRY_VERIFY_WITH_TIMEOUT(!waited,kWait); // that one has ended, and another one waits
+            QTRY_VERIFY_WITH_TIMEOUT(mine.waiting(),kWait);
             QVERIFY(!other.waiting());
         }
         mine.setActive(false);QVERIFY(!mine.waiting());
@@ -102,7 +104,7 @@ private slots:
     void noneWithoutMemory() {
         auto& ledger=ResourceLedger::instance();
         ledger.setEnforcement(glancelot::resource::Enforcement::Enforce);
-        DecoderAhead ahead;ahead.enable(root.filePath("memory.lock"));ahead.setActive(true);
+        DecoderAhead ahead;ahead.enable(config.filePath("memory.lock"));ahead.setActive(true);
         ledger.setLedgerCeiling(glancelot::resource::Ledger::WorkerScratch,DecoderAhead::kCountedBytes-1);
         ahead.prepare();const bool refused=!ahead.waiting();
         ledger.setLedgerCeiling(glancelot::resource::Ledger::WorkerScratch,glancelot::resource::kUnknown);
@@ -129,7 +131,7 @@ private slots:
         fs_watch::controllerTestHooks=&hooks;
         ViewerController viewer;viewer.setBoundaryMode("stop");
         const auto shows=[&](Qt::GlobalColor colour){return !viewer.loading()&&viewer.imageReady()&&viewer.image().pixelColor(0,0)==QColor(colour);};
-        viewer.keepDecoderReady(root.filePath(dies?"dies.lock":"works.lock"));
+        viewer.keepDecoderReady(config.filePath(dies?"dies.lock":"works.lock"));
         viewer.open(red);
         QTRY_VERIFY2_WITH_TIMEOUT(shows(Qt::red),qPrintable(viewer.status()),kWait);
         QVERIFY(!started.contains("--ahead"));

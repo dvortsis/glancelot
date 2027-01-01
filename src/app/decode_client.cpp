@@ -199,7 +199,7 @@ void DecodeClient::deliver(Result result) {
     const auto keep=handlers;
     auto* ahead=request.ahead;
     keep->decoded(std::move(result));
-    if(ahead)ahead->prepare();
+    if(ahead)ahead->prepareSoon();
 }
 
 bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {

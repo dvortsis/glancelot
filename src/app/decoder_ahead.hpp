@@ -17,10 +17,13 @@ class DecoderAhead {
 public:
     static constexpr int kIdleMs=5*60*1000;             // nobody has opened a photo for so long: end it until somebody does
     static constexpr qint64 kCountedBytes=32LL*1024*1024; // an estimate of what the waiting process takes
+    static constexpr int kAfterMs=100;                  // the photo is drawn first: starting a process holds up the window
     static constexpr int kMostLost=3;                   // so many that ended on their own: start no more
     DecoderAhead() {
         idle.setSingleShot(true);idle.setInterval(kIdleMs);
         QObject::connect(&idle,&QTimer::timeout,&context,[this]{wanted=false;drop();});
+        soon.setSingleShot(true);soon.setInterval(kAfterMs);
+        QObject::connect(&soon,&QTimer::timeout,&context,[this]{prepare();});
     }
     ~DecoderAhead() {
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -56,7 +59,8 @@ public:
         if(!active) { drop();lock.reset(); }
         else if(wanted)prepare();
     }
-    // A photo has been shown, so the next one may follow.
+    // The pixels of a photo are there, so the next one may follow. Steps in quick succession don't put it off.
+    void prepareSoon() { if(!lockPath.isEmpty()&&!soon.isActive())soon.start(); }
     void prepare() {
         wanted=true;
         if(lockPath.isEmpty()||!active||lost>=kMostLost)return;
@@ -95,11 +99,11 @@ public:
 #endif
 private:
     void drop() {
-        idle.stop();counted.release();
+        idle.stop();soon.stop();counted.release();
         if(process)retireIoProcess(std::exchange(process,nullptr),{},&context,{},lock); // the lock stays until the process has ended
     }
     QObject context;
-    QTimer idle;
+    QTimer idle,soon;
     QProcess* process{};
     std::shared_ptr<FileLock> lock;
     QString lockPath;

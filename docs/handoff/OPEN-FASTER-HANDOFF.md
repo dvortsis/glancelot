@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/open-faster`, a draft pull request with base `lead/integrate-24`. The tip is the head of the pull request.
 - **Base:** `b00fbeb8b96931e3ff33b4dda50512256800ddf2` (the head of `lead/integrate-24`), nothing stacked in between.
-- **Commits:** one for each packet, in this order, so the last one can be taken out without the others: `bfe7487c`, `ae1ffbd6`, `ff9c0773`, `b57dfeb9`. What the others share with DECODER-AHEAD is only a neighbouring line in `cmake/OpenFasterTests.cmake` and `docs/contracts/DECODE-TIER.md`.
+- **Commits:** one for each packet, in this order, so DECODER-AHEAD can be taken out without the others: `bfe7487c`, `ae1ffbd6`, `ff9c0773`, and for DECODER-AHEAD `b57dfeb9` and the one after the first handoff. What the others share with DECODER-AHEAD is only a neighbouring line in `cmake/OpenFasterTests.cmake` and `docs/contracts/DECODE-TIER.md`.
 - **State:** nothing has been compiled, run or measured yet. The runs are queued, see "Runs".
 
 ## What a person notices
@@ -12,7 +12,7 @@
 | NO-NEEDLESS-RESTART | A photo in a folder whose drive answers slowly was decoded, and when the watcher had looked at the folder, decoded again from the start | It is decoded once. Only if the file did change in between is it read again |
 | OPEN-BEFORE-THUMBNAILS | Thumbnails went on starting beside the photo that was being opened | None starts until the photo is there. If photos are opened without a pause for two seconds, thumbnails come one at a time |
 | GRID-KEEPS-LIST | From Grid to Both the tiles went away and the folder was listed again | The tiles stay |
-| DECODER-AHEAD | Each opened photo waited until a decoder process had started and loaded its codecs | The decoder is ready from the second photo on. Measured earlier (D1A, on another base): 60 to 90 ms sooner |
+| DECODER-AHEAD | A photo that wasn't read ahead (picked in the grid or the filmstrip, a jump, steps faster than the reading ahead) waited until a decoder process had started and loaded its codecs | The decoder is ready from the second photo on. Measured earlier (D1A, on another base): the first picture 33 to 90 ms sooner |
 
 ## How it works
 
@@ -20,9 +20,9 @@
 
 **OPEN-BEFORE-THUMBNAILS.** `ThumbnailService::pump()` starts nothing while the I/O scheduler has a foreground job (`photoGoesFirst()`). What runs is finished, because stopping it would throw work away. The decoder says `takes` before it reads a file for which its codec holds more than 16 MiB, and the viewer counts that in E1B's resource ledger until the worker is done or has ended. It isn't booked in the I/O scheduler, so it can't keep a photo waiting. The case of the row (67 megapixels, 8 seconds) was for the most part solved by D1B already: 16 MiB always stay free for small jobs, a refused photo waits for its place, and large thumbnails give way.
 
-**GRID-KEEPS-LIST.** On the way from one view to the other the grid is hidden and shown again in one go. It now lets go of its rows only if it is still hidden a moment later.
+**GRID-KEEPS-LIST.** On the way from one view to the other the grid is hidden and shown again in one go. It now lets go of its rows only if it is still hidden a moment later. That it is hidden at all was found by reading. If `of_fault_grid` passes, the cause is another one, and this commit should go.
 
-**DECODER-AHEAD.** `src/app/decoder_ahead.hpp`, used by `DecodeClient::start()`. The rules are in `docs/contracts/DECODE-TIER.md`, "Decoder ahead". It isn't what D1A's experiment did: that kept one for each `DecodeClient`, this keeps one in the whole app.
+**DECODER-AHEAD.** The gain is still there to be had at this base, by reading: every first scaled decode starts a process of its own, and D1B and E1B changed what it may take, not how it starts. `src/app/decoder_ahead.hpp`, used by `DecodeClient::start()`. The rules are in `docs/contracts/DECODE-TIER.md`, "Decoder ahead". It isn't what D1A's experiment did: that kept one for each `DecodeClient`, this keeps one in the whole app.
 
 ## Security and lifetime of the waiting decoder (for the reviewer)
 
@@ -45,7 +45,7 @@
 | The codec's memory is counted after the worker has read the header, and a refusal doesn't stop it | Nobody knows the amount earlier, and the work has begun |
 | The grid waits a moment in `ui/PhotoGrid.qml`, not in the model | Tests of the model rely on it letting go at once |
 | Only the first scaled decode of an opened photo takes the waiting decoder | If it dies there, the photo is decoded in full by another one, which the viewer does already. Full detail and reading ahead aren't what a person waits for |
-| The next one starts when the photo is on screen | Earlier it would take processor time from that photo |
+| The next one starts 100 ms after the pixels of a photo are there | Starting a process holds up the interface for a moment, and would delay the very photo that is to come sooner |
 | Only the active window has one | The memory is used where somebody is working. The first photo after a switch of windows has one only if this window had shown a photo before |
 | 32 MiB as its share of memory | An estimate. To be replaced by the measured value |
 | `kDecodeProtocolVersion` is 6 | The arguments of the worker have a new form |
@@ -69,7 +69,7 @@ Linux machine, at the tip that the log names.
 | Run | Log | Expected |
 | --- | --- | --- |
 | Every test program that compiles a changed file or starts the decoder | `open-faster-<sha>-all.log` | green |
-| The fixes taken back, one at a time (`OF_FAULT`) | `open-faster-<sha>-faults.log` | each `of_fault_*` red |
+| The fixes taken back, one at a time (`OF_FAULT`), and as a control `needless_restart`, `late_baseline`, `thumbnail_order` and `decoder_ahead` from the same build without a fault | `open-faster-<sha>-faults.log` | each `of_fault_*` red, the four others green |
 | Windows, plain and faults | the lead's plan | not started |
 
 | Fault | Test that must fail |
@@ -80,14 +80,14 @@ Linux machine, at the tip that the log names.
 | `first`, `forever`, `together`: no order, no bound, more than one beside a photo | `thePhotoGoesFirst`, `butNotForEver` (both) |
 | `uncounted`, `trusting`, `silent` | `itsMemoryCounts`, `aWorkerThatCountsWrongIsStopped`, `theDecoderSaysWhatItTakes` |
 | `grid`: lets go at once | `theGridKeepsItsRows` |
-| `unused`, `unused2`, `each`, `idle` | `oneWaitsForAllWindowsAndServesOnePhoto`, `theNextPhotoUsesIt` |
+| `unused`, `unused2`, `each`, `idle`, `atonce` | `oneWaitsForAllWindowsAndServesOnePhoto`, `theNextPhotoUsesIt` |
 | `greedy`, `loose`, `loose2`, `dead` | `noneWithoutMemory`, `theWorkerTakesOnlyAScaledPhoto` ("a whole photo", "no full path"), `theNextPhotoUsesIt` ("it dies") |
 
 ## To measure, on a quiet machine with a screen
 
-1. **The waiting decoder's gain.** Builds of `ff9c0773` and `b57dfeb9`, the same folder of 24 MP JPEGs, in turns:
-   `python tools/perf/replay.py --exe <build>/glancelot --fixtures <folder> --output <new folder> --runs 10 --steps 20 --cycles 2 --require-render`
-   Compare the medians of `decode` for the steps. The window has to be the active one, or none waits. If the gain is under about 30 ms, the packet isn't worth its process: take out `b57dfeb9`.
+1. **The waiting decoder's gain.** As D1A measured its first step ("A decoder started ahead of time" there). `tools/perf/replay.py` doesn't show it: it steps without a pause, so the waiting decoder hasn't loaded its codecs yet, and its way back comes from the cache. Builds of `ff9c0773` and of the tip, in turns, each with a folder of 12 JPEGs of 24 MP and the window active:
+   `glancelot --perf-report <file> --no-resume <folder>/p01.jpg`, then pick every third photo in the filmstrip, one each two seconds, and close. None of them was read ahead or is in the cache.
+   Compare the medians of `decode` without the first photo, for views of 2048 and 3840. If the gain is under about 20 ms, the packet isn't worth its process: take out both DECODER-AHEAD commits.
 2. **Its memory.** One photo open, then on Linux `grep -E 'VmRSS|RssAnon|VmHWM' /proc/$(pgrep -f 'glancelot-decoder --ahead')/status`, on Windows `Get-Process glancelot-decoder | Select-Object Id,PrivateMemorySize64,WorkingSet64`. Put the private part into `kCountedBytes`.
 3. **A 67 MP photo beside 60 thumbnails.** Builds of `bfe7487c` and `ae1ffbd6`, a folder with 60 JPEGs of 24 MP and one of 67 MP that sorts last. `glancelot --perf-report <file> --show-grid <folder>`, open the large one while the tiles are still coming, close. Compare its `decode` with the same photo alone in a folder. The row allows a quarter longer.
 

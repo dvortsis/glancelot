@@ -291,7 +291,7 @@ Granted by the lead for D1B. It adds to the protocol and to the limits; the rule
 
 ### Decoder ahead (DECODER-AHEAD, protocol version 6)
 
-argv `[--ahead]`. After a photo has been shown, the viewer starts one decoder for the next one. It loads the codecs and waits for one line, `{"arguments": [...]}`, with the arguments of a scaled decode and an absolute path. Then it goes on as if it had been started with them: probe, reply, decoded, end. It refuses every other request and ends. So no process sees two files, and there is no state to reset and no request id.
+argv `[--ahead]`. 100 milliseconds after the pixels of a photo are there, so that it is drawn first, the viewer starts one decoder for the next one. It loads the codecs and waits for one line, `{"arguments": [...]}`, with the arguments of a scaled decode and an absolute path. Then it goes on as if it had been started with them: probe, reply, decoded, end. It refuses every other request and ends. So no process sees two files, and there is no state to reset and no request id.
 
 - **Who uses it.** Only the first scaled decode of an opened photo. Everything else starts a decoder of its own: full detail, reading ahead, checks of a file's identity, a comparison, a pinned photo. If none waits, or the path can't be written as JSON, a decoder starts as usual.
 - **One in the whole app.** Each window is a process, so the one that has a decoder waiting holds `decoder-ahead.lock` in the settings folder. The system frees that lock when the process ends. Only the app that the user works with keeps one: it ends as soon as the window is no longer active, after five minutes without a new photo, and when memory is short.
