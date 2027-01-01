@@ -23,7 +23,7 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 
 | Finding | Answer |
 | --- | --- |
-| B1: three tests wait for a sweep without an installed journal | `aTransferDoesNotWaitForTheSweep`, `aLeftoverIsLookedAtAgainBeforeItGoes` and `aRunningCopyOfAnotherWindowIsNoLeftover` call `rig.install()`. Their expectations are the same. In the third one the other window still has no journal, so only its lock keeps the copy; fault K19 takes that check away and has to turn the test red. All other tests that run, wait for or call the sweep were read: see below |
+| B1: three tests of the sweep need an installed journal | `aTransferDoesNotWaitForTheSweep`, `aLeftoverIsLookedAtAgainBeforeItGoes` and `aRunningCopyOfAnotherWindowIsNoLeftover` call `rig.install()`. Their expectations are the same. In the third one the other window still has no journal, so only its lock keeps the copy; fault K19 takes that check away and has to turn the test red. All other tests that run, wait for or call the sweep were read: see below |
 | 1: an error of the drive is known to one process | Under "Limits" |
 | 2: "The list says why" isn't always true | A file that has no row any more is counted by itself: "No longer in the list: 2." The sentence doesn't say that it is gone for good: its drive may be away. `whatIsGoneIsCountedByItself` |
 | 3: one busy moment stops a whole change | When the record of a change is in use, its files get a second turn after all the others, half a second later. A file that another program has open doesn't. Cancel and closing don't wait for that. `whatIsInUseGetsASecondTurn` |
@@ -40,7 +40,7 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | 2: three locked files looked like a missing trash, and the same three kept the others from their turn | The last file of the folder is tried before the rest is left. The text says what is known and what helps: "The Recycle Bin didn't take the first files, so the others weren't tried. Try again, or move a file by itself." |
 | 3: "the others" without others | Only if at least one file wasn't tried. Otherwise "The Recycle Bin didn't take it. Try again, or move it by itself." `withoutATrashItEndsSoon`, the rows with three and four files |
 | 4: "a file in use" | The comment and this file say that it is about the record |
-| 5: two gaps in the tests | `theWaitForTheSecondTurnCanBeEnded` with a wait far longer than the test; the row "a file changes meanwhile" of `whatIsInUseGetsASecondTurn` |
+| 5: two gaps in the tests | `theWaitForTheSecondTurnCanBeEnded` with a wait longer than the test allows; the row "a file changes meanwhile" of `whatIsInUseGetsASecondTurn` |
 | 6: one fault with two tests | K19 and K23 now, one test each |
 | 7: the announcement after Cancel | It comes from the progress bar, which a screen reader can see at that moment |
 
@@ -122,7 +122,7 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 
 | Fault | Test that should fail |
 | --- | --- |
-| K01, K02: the sweep without the journal | `aFullJournalKeepsThePartialsItNames` |
+| K01, K02: the sweep needs the journal | `aFullJournalKeepsThePartialsItNames` |
 | K03: no check for an error of the drive | `whatChangesMeanwhileStays`, `nothingGoesAfterAnErrorOfTheDrive` |
 | K04, K05: no check of the sidecar's content, or whether it can be read | `whatIsNotCertainStays`; K04 also `whatChangesMeanwhileStays` |
 | K06: no comparison with the recorded content | `whatIsNotCertainStays`, `whatChangesMeanwhileStays` |
