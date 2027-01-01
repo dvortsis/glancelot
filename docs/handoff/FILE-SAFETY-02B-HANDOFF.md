@@ -10,7 +10,7 @@
 - Planning a deletion of very many files takes time in proportion to their number, and a stop is heard at every step.
 - An exported settings file holds the preferences only. An import takes in preferences only and leaves the open windows, their recovery records and the favourites of this computer alone. Under the button it says "Settings imported." or how many entries were left out, as in "Settings imported. 3 entries in the file aren't preferences, so they were left out."
 - A file that an earlier version exported can still be imported.
-- **Favourites no longer travel with the settings.** They are folders of one computer, and an import used to replace the whole list.
+- **Favourites no longer travel with the settings.** They are folders of one computer.
 - An export onto the settings file itself, or onto its last good copy, is refused: "This is the file that holds your settings. Choose another name or another folder for the export."
 - A new folder whose path would have 260 characters or more is refused on Windows with "This name makes the path too long. Choose a shorter one." If no name would fit, it says "The path is too long to add a folder here. Shorten the name of a folder above it, then try again."
 
@@ -89,7 +89,7 @@ pr_guard: code=True, 0 error(s)
 | `long_paths`, `newFolderWithALongPath` (new, Windows) | 259 characters are made, 260 are refused, both messages |
 | `file_safety_02`, `whichMarksAreLinks` (three rows more) | The tags of DFS, DFSR and NFS |
 
-**Fail-before.** 34 faults are built into one program each and switched on one at a time, 30 on both systems and 4 on Windows only. Each has to make its test fail, and six runs without a fault have to pass. They cover every new or changed test except the two on names that Windows keeps for itself. Those two describe what the system and the app do today. No code changed for them, so there is no fault for them.
+**Fail-before.** 36 faults are built in and switched on one at a time, 32 on both systems and 4 on Windows only. Each has to make its test fail, and six runs without a fault have to pass. They reach every new or changed test except the two on names that Windows keeps for itself. Those two describe what the system and the app do today. No code changed for them, so there is no fault for them.
 
 **Recycle Bin.** It is used by `theNeighbourStays` only where `GLANCELOT_TRASH_SMOKE` is set, as in `file_operation_service`. Elsewhere the test moves the file aside itself, and the log says which it was.
 
@@ -99,6 +99,7 @@ pr_guard: code=True, 0 error(s)
 - **A folder that repeats another one still counts as a folder that goes.** When one folder is mounted at two places and both are selected, what is in the second goes with the first, and is no target of its own. Before, such an item stayed in the plan and was found missing later.
 - **The list allows, it doesn't forbid.** A setting that nobody listed stays here. The other way round, a forgotten one would travel.
 - **Favourites aren't preferences,** because they are paths of this computer. The alternative, adding those of the file to the list, would bring folders that don't exist there.
+- **Layouts and display preferences travel, also those kept for each window.** `layouts` and `monitorCustomization` have an entry for each window number, and the second one names displays. They say how windows look, not where they are or what is open, and existing tests carry them through an export. The places, recovery records and open folders of the windows don't travel.
 - **The export never replaces the settings file.** Before, such an export changed nothing. Now it would have removed the places of the windows.
 - **No rule for reserved names.** Whether "nul.jpg" is a file or a device depends on the version of Windows. The app asks the system each time, so a rule by text would refuse files that work.
 - **DFS and NFS: a link.** What these marks stand for is on another computer, so it is treated like every other link: listed, and left where it is. The price is that such a folder can't be copied as a whole.
@@ -123,6 +124,7 @@ Textual conflicts of this branch, most of which the base has too: with 166 `clau
 ## Not verified
 
 - Everything in "Tests" until the runs have ended.
+- The neighbour test with the Recycle Bin itself. It is the shell that could mix up the two names, so the Windows run of `file_safety_02b` needs `GLANCELOT_TRASH_SMOKE=1` once.
 - DFS and NFS on a real server. The tests check the rule by number, and no folder with such a mark was made.
 - The stop while sidecars are sorted out (`buildPlan`, `buildTransferPlan`) is covered by reading only.
 - The smallest tile with the largest text has no test of its own for the new point.
@@ -132,3 +134,4 @@ Textual conflicts of this branch, most of which the base has too: with 166 `clau
 
 1. The row's text says "a 300-character path lists and trashes". As decided, it should say: "a 300-character path lists; delete, move, rename and a new folder there are refused with a message that names the cause".
 2. Favourites no longer travel with exported settings. Is that right for 1.0? If not, an import could add them instead of replacing the list.
+3. `layouts` and `monitorCustomization` still travel. Is that what "window slots never leave" means? If not, only `layoutPresets` would stay a preference.
