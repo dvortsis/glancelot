@@ -282,27 +282,28 @@ inline bool hasAdobeMarker(QIODevice& source) {
 }
 
 // A picture in cyan, magenta, yellow and black becomes one in sRGB: by its own profile, or else as if each ink took away
-// all of its colour. Others stay as they are.
-inline QImage inkToRgb(QImage image) {
+// all of its colour, which `plainInk` then says. Others stay as they are.
+inline QImage inkToRgb(QImage image, bool* plainInk = nullptr) {
     if (image.format() != QImage::Format_CMYK8888) return image;
     if (image.colorSpace().colorModel() == QColorSpace::ColorModel::Cmyk) {
         const QImage shown = image.convertedToColorSpace(QColorSpace::SRgb, QImage::Format_RGB32);
         if (!shown.isNull()) return shown;
     }
+    if (plainInk) *plainInk = true;
     image.setColorSpace({});
     image.convertTo(QImage::Format_RGB32);
     return image;
 }
 
 // Reads the picture that the reader has come to, in a format whose pixels the reader gets right or nearly so.
-inline QImage readPage(QImageReader& reader) {
+inline QImage readPage(QImageReader& reader, bool* plainInk = nullptr) {
     const QByteArray format = reader.format();
     if (format == "tiff") {
         const QImage::Format pixels = reader.imageFormat();
         const bool direct = pixels == QImage::Format_CMYK8888 || (pixels != QImage::Format_Invalid && QImage::toPixelFormat(pixels).bitsPerPixel() >= 64);
         if (direct && !tiffRowsAreWhole(*reader.device(), (std::max)(0, reader.currentImageNumber()), QImage::toPixelFormat(pixels).typeInterpretation() == QPixelFormat::FloatingPoint)) return {};
         QImage image = emptyPicture(reader, pixels);
-        return reader.read(&image) ? inkToRgb(std::move(image)) : QImage();
+        return reader.read(&image) ? inkToRgb(std::move(image), plainInk) : QImage();
     }
     if (format == "gif") passFrontFrame(reader);
     QImage image = reader.read();
@@ -313,7 +314,7 @@ inline QImage readPage(QImageReader& reader) {
             std::transform(line, line + qsizetype(image.width()) * 4, line, [](uchar value) { return uchar(255 - value); });
         }
     }
-    return inkToRgb(std::move(image));
+    return inkToRgb(std::move(image), plainInk);
 }
 
 // Reads the first picture; the reader goes on behind it. The canvas of an animated WebP file is transparent where no
@@ -343,7 +344,7 @@ inline QImage readFirstPicture(QImageReader& reader, QBuffer& copy) {
 
 // Reads the picture of a reader that selectFormat set up: the right way up, and never in CMYK. Use it in place of
 // QImageReader::read, except for RAW previews, which are JPEG, and files with several pictures (readFirstPicture, readPage).
-inline QImage readImage(QImageReader& reader) {
+inline QImage readImage(QImageReader& reader, bool* plainInk = nullptr) {
     const QByteArray format = reader.format();
     if (format == "webp") {
         QBuffer copy;
@@ -356,7 +357,7 @@ inline QImage readImage(QImageReader& reader) {
         const auto turns = reader.autoTransform() ? transformation(reader) : QImageIOHandler::TransformationNone;
         return transformed(reader.read(), turns);
     }
-    if (format != "tga" && format != "bmp") return readPage(reader);
+    if (format != "tga" && format != "bmp") return readPage(reader, plainInk);
     // Scale at the end, when the pixels are right.
     const QSize scaled = reader.scaledSize();
     reader.setScaledSize({});

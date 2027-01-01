@@ -3376,6 +3376,10 @@
         <source>date modified</source>
         <translation>[dàté mõdîfîéd]</translation>
     </message>
+    <message>
+        <source>CMYK without a colour profile; colours may differ.</source>
+        <translation>[ÇMÝK wîthõût à çõlõûr prõfîlé; çõlõûrs màý dîffér.]</translation>
+    </message>
 </context>
 <context>
     <name>Theme</name>
@@ -4923,6 +4927,10 @@
     <message>
         <source>Paths are on the server, not this computer.</source>
         <translation>[Pàths àré õñ thé sérvér, ñõt thîs çõmpûtér.]</translation>
+    </message>
+    <message>
+        <source>CMYK without a colour profile; colours may differ</source>
+        <translation>[ÇMÝK wîthõût à çõlõûr prõfîlé; çõlõûrs màý dîffér]</translation>
     </message>
 </context>
 <context>

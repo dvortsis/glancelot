@@ -81,7 +81,7 @@ private:
     QString m_folder, m_scope;              // the folder and its key
     quint64 m_question{}, m_lastQuestion{}; // 0: nothing is asked
     QString m_questionScope;
-    bool m_folderWaits{};
+    bool m_folderWaits{}, m_askedAgain{};   // the second: a late answer has led to another question about this folder
     std::shared_ptr<detail::IoJobLease> m_lease;
     QTimer m_sourceDeadline;
     QSet<QString> m_silent;                 // keys of folders whose question hasn't come back. Each holds a thread, so they are few

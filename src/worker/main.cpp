@@ -402,7 +402,8 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
-    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader));
+    bool plainInk = false;
+    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &plainInk));
     source.close();
     if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw && (!initial.file || glancelot::detail::fileStamp(path) != initial)) return fail("File changed while decoding; retry when the writer finishes.");
@@ -422,7 +423,7 @@ int decodePhoto(const PhotoRequest& requested) {
         return fail("Source revision changed while decoding; retry when the writer finishes.");
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
     reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
-        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : "Untagged source assumed sRGB"},
+        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : plainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
         {"sourceToken",verifiedToken},
         {"fileStamp", QStringLiteral("%1:%2").arg(initial.size).arg(initial.modified.toMSecsSinceEpoch())}}, image.size()));
     // Parent copies the immutable pixels before acknowledging. No original file handle is held here.

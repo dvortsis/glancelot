@@ -187,6 +187,8 @@ void CapabilityService::publishColour() {
         if (!colour.contains(QStringLiteral("tagged"))) add("colour.source", Support::Unknown, Evidence::None, label);
         else if (colour.value(QStringLiteral("tagged")).toBool())
             add("colour.source", Support::Supported, Evidence::RuntimeProbe, label, QCoreApplication::translate("Capabilities", "Converted from its colour profile"), QStringLiteral("profile"));
+        else if (colour.value(QStringLiteral("description")).toString() == QLatin1String(detail::kPlainInk))
+            add("colour.source", Support::Supported, Evidence::Assumed, label, QCoreApplication::translate("Capabilities", "CMYK without a colour profile; colours may differ"), QStringLiteral("CMYK"));
         else add("colour.source", Support::Supported, Evidence::Assumed, label, QCoreApplication::translate("Capabilities", "It has no colour profile, so sRGB is assumed"), QStringLiteral("sRGB"));
         add("colour.sourceBitDepth", Support::Unknown, Evidence::None, QCoreApplication::translate("Capabilities", "Bits per colour in this photo"),
             QCoreApplication::translate("Capabilities", "Glancelot doesn't read this yet."));
@@ -339,6 +341,7 @@ void CapabilityService::followFolder() {
     if (scope == m_scope) return;
     m_folder = folder;
     m_scope = scope;
+    m_askedAgain = false;
     setSourceScope(scope); // before anything else: what an earlier question finds is not about this folder
     if (!scope.isEmpty()) publishSource(std::nullopt, QCoreApplication::translate("Capabilities", "Not checked yet."));
     lookAtFolder();
@@ -360,8 +363,12 @@ void CapabilityService::lookAtFolder() {
     const quint64 question = ++m_lastQuestion;
     const bool asked = m_work.run([look = m_options.lookAtSource, folder = m_folder] { return look(folder); },
         [this, question, scope = m_scope](const detail::SourceFacts& facts) {
+            const bool sameDrive = (m_scope + QLatin1Char('/')).startsWith(driveOf(scope));
             m_silent.remove(scope);
-            if (question != m_question) return; // too late
+            if (question != m_question) { // too late to count, but the drive answers now: one new question for each folder, or a slow drive would be asked for ever
+                if (sameDrive && !m_question && !std::exchange(m_askedAgain, true)) lookAtFolder();
+                return;
+            }
             endQuestion();
             if (scope == m_scope) publishSource(facts, QCoreApplication::translate("Capabilities", "Glancelot couldn't check this folder."));
             if (m_folderWaits) lookAtFolder();

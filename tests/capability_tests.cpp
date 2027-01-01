@@ -5,7 +5,9 @@
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/metadata_parser.hpp"
 #include "glancelot/viewer_controller.hpp"
+#include <QBuffer>
 #include <QColorSpace>
+#include <QDataStream>
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
@@ -69,6 +71,26 @@ bool photo(const QString& path, const QColorSpace& space = {}) {
     image.fill(QColor(200, 90, 40));
     if (space.isValid()) image.setColorSpace(space);
     return image.save(path, "PNG");
+}
+bool write(const QString& path, const QByteArray& bytes) { QFile file(path); return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(); }
+// A JPEG photo whose EXIF data says the colour space `space` and, if `index` is given, has an interoperability directory with it.
+QByteArray exifPhoto(quint16 space, const QByteArray& index, bool indexFirst = false, const QColorSpace& profile = {}) {
+    QByteArray tiff; QDataStream out(&tiff, QIODevice::WriteOnly); out.setByteOrder(QDataStream::LittleEndian);
+    const auto entry = [&](int tag, int type, quint32 count, quint32 what) { out << quint16(tag) << quint16(type) << count << what; };
+    const quint16 entries = index.isEmpty() ? 1 : 2;
+    out.writeRawData("II", 2); out << quint16(42) << quint32(8);
+    out << quint16(1); entry(0x8769, 4, 1, 26); out << quint32(0);                      // 8: points to 26
+    out << entries;                                                                     // 26: the EXIF directory
+    if (indexFirst) entry(0xA005, 4, 1, 56);
+    entry(0xA001, 3, 1, space);
+    if (!index.isEmpty() && !indexFirst) entry(0xA005, 4, 1, 56);
+    out << quint32(0);
+    if (!index.isEmpty()) { out << quint16(1) << quint16(1) << quint16(2) << quint32(4); out.writeRawData(index.leftJustified(4, '\0').constData(), 4); out << quint32(0); } // 56
+    QImage image(64, 48, QImage::Format_RGB32); image.fill(QColor(200, 90, 40)); if (profile.isValid()) image.setColorSpace(profile);
+    QByteArray jpeg; QBuffer buffer(&jpeg); buffer.open(QIODevice::WriteOnly); image.save(&buffer, "JPEG");
+    const QByteArray payload = QByteArray("Exif\0\0", 6) + tiff;
+    QByteArray header("\xFF\xE1"); header += char((payload.size() + 2) >> 8); header += char((payload.size() + 2) & 255);
+    return jpeg.insert(2, header + payload);
 }
 DisplayInfo monitor(const QString& id, const QString& model) {
     DisplayInfo info;
@@ -369,6 +391,33 @@ private slots:
         auto& scheduler = IoScheduler::instance(); // the drive is back, and the person looks at the folder's settings
         QVERIFY(QTest::qWaitFor([&] { emit scheduler.profileChanged(scheduler.profile()); return service.sourceReadOnly() == "yes"; }, kWait));
     }
+    void aDriveThatWakesUpIsAskedOnceMore() { // as a disk does that was asleep
+        const QString a = folder("asleep"); QVERIFY(!a.isEmpty());
+        Drive drive; drive.facts = [](const QString&) { return here(true); };
+        const auto release = qScopeGuard([&] { drive.gate.release(100); });
+        ViewerController viewer; auto options = quiet(); options.sourceDeadlineMs = 2000; options.lookAtSource = drive.look();
+        CapabilityService service(viewer, options);
+        viewer.navigateDirectory(a);
+        QTRY_COMPARE_WITH_TIMEOUT(value(service, "source.reachable", "detail"), QString("The drive didn't answer in time."), kWait);
+        drive.gate.release(100);
+        QTRY_COMPARE_WITH_TIMEOUT(service.sourceReadOnly(), QString("yes"), kWait); // nobody did anything
+        QCOMPARE(drive.looks.load(), 2);
+    }
+    void aDriveThatIsAlwaysLateIsNotAskedForEver() {
+        const QString a = folder("sluggish"); QVERIFY(!a.isEmpty());
+        Drive drive; drive.facts = [](const QString&) { return here(true); };
+        const auto release = qScopeGuard([&] { drive.gate.release(100); });
+        ViewerController viewer; auto options = quiet(); options.sourceDeadlineMs = 200; options.lookAtSource = drive.look();
+        CapabilityService service(viewer, options);
+        const QString late = "The drive didn't answer in time.";
+        viewer.navigateDirectory(a);
+        QTRY_COMPARE_WITH_TIMEOUT(value(service, "source.reachable", "detail"), late, kWait);
+        drive.gate.release(1); QTRY_COMPARE_WITH_TIMEOUT(drive.looks.load(), 2, kWait);
+        QTest::qWait(1000); // sleep-ok: past the limit of the second question, which changes nothing that can be seen
+        drive.gate.release(1); QTRY_COMPARE_WITH_TIMEOUT(drive.answered.load(), 2, kWait);
+        QTest::qWait(500); // sleep-ok: no third question comes
+        QCOMPARE(drive.looks.load(), 2); QCOMPARE(value(service, "source.reachable", "detail"), late);
+    }
     void aFolderThatIsGoneSaysSo() {
         const QString a = folder("gone"); QVERIFY(!a.isEmpty());
         ViewerController viewer; auto options = quiet(); options.lookAtSource = [](const QString&) { SourceFacts facts; facts.reach = SourceFacts::Reach::Gone; return facts; };
@@ -456,10 +505,45 @@ private slots:
         for (const char* id : {"colour.working", "colour.embeddedProfiles", "colour.output.main", "colour.output.presentation", "colour.hdr", "colour.physical"}) QVERIFY2(!service.item(QString::fromLatin1(id)).isEmpty(), id);
         QCOMPARE(service.colourSummary(), QString("Colours are shown in sRGB."));
     }
+    void onlyAColourProblemIsInTheStatus() {
+        const QString path = media->filePath("inks"); QVERIFY(QDir().mkpath(path));
+        QImage inks(64, 48, QImage::Format_CMYK8888); inks.fill(0x20408010u);
+        QVERIFY(inks.save(path + "/a.jpg", "JPEG") && photo(path + "/b.png") && photo(path + "/c.png", QColorSpace(QColorSpace::DisplayP3)));
+        ViewerController viewer; CapabilityService service(viewer, quiet());
+        const QString notice = "CMYK without a colour profile; colours may differ";
+        const auto shows = [&](const QString& name) { return viewer.imageReady() && viewer.fileName() == name; };
+        viewer.open(path + "/a.jpg"); QTRY_VERIFY_WITH_TIMEOUT(shows("a.jpg"), kWait);
+        QCOMPARE(viewer.status(), notice + '.'); QCOMPARE(value(service, "colour.source", "detail"), notice); QCOMPARE(value(service, "colour.source", "evidence"), QString("assumed"));
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 3, kWait);
+        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("b.png"), kWait); QCOMPARE(viewer.status(), QString()); // taken for sRGB, as most photos are
+        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("c.png"), kWait); QCOMPARE(viewer.status(), QString()); // converted
+        viewer.open(path + "/a.jpg"); QTRY_VERIFY_WITH_TIMEOUT(shows("a.jpg"), kWait);
+        QVERIFY(viewer.isLastDecodeCacheHit()); QCOMPARE(viewer.status(), notice + '.'); // from memory too
+        viewer.setSafeMode(true); QCOMPARE(viewer.status(), "Safe mode · " + notice + '.');
+        viewer.open(path + "/b.png"); QTRY_VERIFY_WITH_TIMEOUT(shows("b.png"), kWait); QCOMPARE(viewer.status(), QString("Safe mode"));
+    }
     void theMetadataInventsNothing() {
         const QString path = media->filePath("plain.png"); QVERIFY(photo(path));
         const auto record = MetadataParser::parse(path);
         QCOMPARE(record.bitDepth, 0); QCOMPARE(record.colorSpace, QString());
+    }
+    void notCalibratedIsNotAdobeRgb_data() {
+        QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<QString>("space"); QTest::addColumn<QString>("line");
+        const QString adobe = "Adobe RGB", none = "Not calibrated";
+        QTest::newRow("sRGB") << exifPhoto(1, "R98") << "sRGB" << "sRGB";
+        QTest::newRow("not calibrated") << exifPhoto(0xFFFF, {}) << QString() << none;
+        QTest::newRow("another index") << exifPhoto(0xFFFF, "R98") << QString() << none;
+        QTest::newRow("Adobe RGB") << exifPhoto(0xFFFF, "R03") << adobe << adobe;
+        QTest::newRow("the index first") << exifPhoto(0xFFFF, "R03", true) << adobe << adobe;
+        QTest::newRow("with a profile") << exifPhoto(0xFFFF, {}, false, QColorSpace(QColorSpace::DisplayP3)) << "ICC Profile" << none;
+    }
+    void notCalibratedIsNotAdobeRgb() {
+        QFETCH(QByteArray, bytes); QFETCH(QString, space); QFETCH(QString, line);
+        const QString path = media->filePath("space.jpg"); QVERIFY(write(path, bytes));
+        const auto record = MetadataParser::parse(path);
+        QCOMPARE(record.colorSpace, space);
+        QStringList lines; for (const auto& item : record.items) if (item.key == "Exif.Photo.ColorSpace") lines << item.value;
+        QCOMPARE(lines, QStringList(line));
     }
 
     // ---- the texts

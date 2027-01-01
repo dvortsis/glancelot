@@ -270,6 +270,8 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "metadataDetail"), QString("Shown in full detail."), kWait);
         QCOMPARE(textOf(h, "metadataColours"), QString("It has no colour profile, so sRGB is assumed. Colours are shown in sRGB."));
         QCOMPARE(textOf(h, "metadataBitDepth"), QString("Bits per colour: unknown"));
+        QMetaObject::invokeMethod(h.window, "wakeHud"); QVERIFY(h.window->property("hudVisible").toBool());
+        QCOMPARE(h.viewer.status(), QString()); QVERIFY(!shown(h, "statusToast")); // all is as expected, so nothing lies over the photo
         h.viewer.next();
         QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "metadataColours"), QString("Converted from its colour profile. Colours are shown in sRGB."), kWait);
     }

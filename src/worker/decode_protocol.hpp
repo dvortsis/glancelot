@@ -17,6 +17,10 @@ inline constexpr qsizetype kMaxControlBytes = 65536;
 // What a codec may keep of a file beside the pictures: the coefficients of a whole JPEG file (jpegHeld in main.cpp).
 inline constexpr qint64 kMaxHeldBytes = 5 * kMaxPictureBytes;
 
+// "color" in the worker's "decoded" message for a photo in CMYK that has no usable profile. The viewer tells the person then; the
+// other texts say what is usual.
+inline constexpr char kPlainInk[] = "CMYK without a colour profile; colours may differ";
+
 // The long edges a Fit decode may ask for: the powers of two from kFitBucketMinEdge to kFitBucketMaxEdge.
 constexpr bool isFitBucket(int edge) {
     return edge >= kFitBucketMinEdge && edge <= kFitBucketMaxEdge && (edge & (edge - 1)) == 0;

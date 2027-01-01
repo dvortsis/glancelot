@@ -210,7 +210,7 @@ Rectangle {
                 spacing: Theme.gapXs
                 Layout.fillWidth: true
                 Layout.fillHeight: false
-                UiIcon { name: "lock"; size: 14; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                UiIcon { name: "lock"; size: Theme.textSmall + 2; color: Theme.text; Layout.alignment: Qt.AlignTop }
                 Fact {
                     color: Theme.text
                     text: qsTr("Read-only drive: this photo can't be renamed, moved or deleted.")

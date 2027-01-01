@@ -44,7 +44,7 @@ Give one place that states what this build, this machine and this source can act
 
 ## Who populates each section, and when
 
-All populators are D2 library classes under `src/app/capability_*.{hpp,cpp}`, in the viewer sources (`cmake/ViewerSources.cmake`), because `glancelot_platform` doesn't link `Qt6::GuiPrivate`. One builder owns each (section, scope) and resends the whole section on any change, so a per-image update keeps `colour.output.*`.
+All populators are D2 library classes under `src/app/capability_*.{hpp,cpp}`, in a list of their own next to the viewer sources (`GLANCELOT_CAPABILITY_SOURCES` in `cmake/ViewerSources.cmake`). `glancelot_platform` doesn't link `Qt6::GuiPrivate`, and neither do most of the test programs that compile the viewer sources. One builder owns each (section, scope) and resends the whole section on any change, so a per-image update keeps `colour.output.*`.
 
 | Section | Items (examples) | Source | When | Evidence |
 | --- | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ D2's brief grants the `reference-pin` handler (`Main.qml:755`) and the `referenc
 
 - **Settings (D2):** a "Capabilities" section lists `section("decoder")`, `section("colour")`, `section("display")` and `section("source")` with the label, the detail and a text support badge. The badge is never colour-only and uses theme tokens and the ui-design-skills. It replaces `SettingsDialog.qml:845`. `ui/MonitorSettings.qml:90` keeps showing `outputColorStatus`; the same value also appears as `colour.output.presentation`.
 - **Metadata HUD (D2):** per-image lines combine `viewer.imageTier` and the descriptor (DECODE-TIER) with `colour.source` and `colourSummary` for the window's screen. Bit depth shows "unknown" until parsed, and colour space shows "unknown" when the parser found neither EXIF nor ICC.
-- **Status text:** " · display profile not yet managed" is removed. The status shows the tier label and the source-colour detail. The output-transform state lives in the HUD and Settings.
+- **Status text:** " · display profile not yet managed" is removed. The decoder's words about the source colour leave the status too: what works as expected is no news there, and the inspector says it. The status speaks of colour only when a person should know, as for a CMYK photo without a colour profile. The output-transform state lives in the HUD and Settings.
 - **F075 / Track B:** a read-only badge and disabled mutation actions with the reason when `sourceReadOnly == "yes"`. `"unknown"` leaves actions enabled, and the service's own check decides.
 - **`docs/SUPPORTED-CAPABILITIES.md`** stays hand-written. `exportText()` serves E2's diagnostics, not that page.
 

@@ -34,7 +34,7 @@ struct MetadataRecord {
     QString orientationDescription;
     QString colorSpace;
     QString iccProfileName;
-    int bitDepth = 8;
+    int bitDepth = 0;
 
     // Camera / Lens / Exposure
     QString cameraMake;
