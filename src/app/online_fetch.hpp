@@ -3,6 +3,7 @@
 // src/worker/main.cpp). Opening or reading such a file can block for as long as the sync program likes. In a process of its own that
 // blocks nobody, and it can be ended at any time: closing the app never waits for it.
 #include "decode_client.hpp"
+#include "opened_online.hpp"
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -30,6 +31,7 @@ public:
     static inline int restMs{600};
     void start(const QString& file,const QString& program,const QStringList& leadingArguments,Handlers next) {
         cancel();
+        path=file;
         handlers=std::make_shared<const Handlers>(std::move(next));
         process=new QProcess(owner);
         auto* mine=process;
@@ -65,7 +67,10 @@ private:
             const auto phase=message.value("phase").toString();
             if(message.value("protocol").toInt()!=kDecodeProtocolVersion)over(QStringLiteral("version"));
             else if(phase==QLatin1String("fetching")) { const auto keep=handlers; keep->progress(message.value("bytes").toInteger(),message.value("total").toInteger()); }
-            else if(phase==QLatin1String("fetched"))over({});
+            else if(phase==QLatin1String("fetched")) {
+                if(const auto kept=message.value("kept").toString();!kept.isEmpty())OpenedOnline::add(path,kept); // it still has its mark
+                over({});
+            }
             else { const auto reason=message.value("reason").toString(); over(reason.isEmpty()?QStringLiteral("other"):reason); }
         }
     }
@@ -73,6 +78,7 @@ private:
     QProcess* process{};
     std::shared_ptr<const Handlers> handlers;
     QByteArray output;
+    QString path;
 };
 
 // What happened and what helps, for the reasons of OnlineFetch.

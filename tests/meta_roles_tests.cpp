@@ -598,8 +598,8 @@ private slots:
     }
 #ifdef Q_OS_WIN
     void remoteFilesAreRecognised() {
-        for (const DWORD flag : {FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS}) QVERIFY(detail::contentIsRemote(flag | FILE_ATTRIBUTE_ARCHIVE));
-        QVERIFY(!detail::contentIsRemote(FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN));
+        for (const DWORD flag : {FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS}) QVERIFY(detail::contentIsRemote(flag | FILE_ATTRIBUTE_ARCHIVE));
+        QVERIFY(!detail::contentIsRemote(FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_EA));
     }
     void aRemotePhotoIsNotRead() {
         const Folder folder; const QString p6 = folder.dir.filePath("p6.jpg");

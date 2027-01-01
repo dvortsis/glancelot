@@ -1,5 +1,5 @@
 #pragma once
-// CLOUD-FILES tests, Windows only: what the shell itself does when it is asked to recycle something whose content is only online.
+// CLOUD-FILES tests, Windows only: the folder that they have for themselves, and what the shell itself does when it is asked to recycle something whose content is only online.
 // The test program does it in a process of its own, started with --shell-delete and a path. It asks as Glancelot does, but it lets
 // the shell go on where Glancelot refuses. So it takes only what is inside the folder that the tests have made for themselves.
 #include <QCoreApplication>
@@ -15,7 +15,14 @@
 #include <shobjidl.h>
 
 namespace cloud_test {
-inline QString syncHome() { return QDir::cleanPath(QDir::tempPath() + "/glancelot-cloud-files-test"); }
+// The same place for every run, so that one finds what another has left. The folder for temporary files can be a new one each time.
+inline QString syncHome() {
+    PWSTR found = nullptr;
+    const HRESULT result = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &found);
+    const QString local = SUCCEEDED(result) ? QDir::cleanPath(QString::fromWCharArray(found)) : QString();
+    CoTaskMemFree(found);
+    return local.isEmpty() ? QString() : local + "/glancelot-cloud-files-test";
+}
 class ShellAnswers final : public IFileOperationProgressSink { // lives on the stack, and the shell is done with it before that ends
 public:
     QStringList said;
@@ -51,7 +58,7 @@ public:
 };
 inline int shellDelete(const QString& given) {
     const QString path = QDir::cleanPath(given), home = syncHome();
-    if (!QFileInfo(home + "/glancelot-test-folder").isFile() || !path.startsWith(home + '/', Qt::CaseInsensitive)) { std::puts("not a file of the tests"); return 2; }
+    if (home.isEmpty() || !QFileInfo(home + "/glancelot-test-folder").isFile() || !path.startsWith(home + '/', Qt::CaseInsensitive)) { std::puts("not a file of the tests"); return 2; }
     ShellAnswers answers;
     const auto end = [&](const char* what, HRESULT result) {
         answers.said << QString("%1 0x%2").arg(what).arg(quint32(result), 0, 16);

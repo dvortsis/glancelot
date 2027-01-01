@@ -11,9 +11,10 @@ namespace glancelot::detail {
 inline constexpr int kDecodeProtocolVersion = 4;
 
 // What the worker answers, for a photo and for a thumbnail, about a file whose content is only online: reading it would download
-// it. Only `--fetch` reads such a file, and a decode with `--fetched` before its other arguments, which comes after that.
-// `--fetch path` reads the file to its end and keeps nothing of it: "fetching" with "bytes" of "total" now and then, and "fetched",
-// or "error" with a "reason" (fetchReasonText in the viewer).
+// it. `--fetch path` reads such a file to its end and keeps nothing of it: "fetching" with "bytes" of "total" now and then, and
+// "fetched", or "error" with a "reason" (fetchReasonText in the viewer). If the file still has its mark then, "fetched" has its
+// version as "kept" (fs_watch::contentVersion). With `--opened version` before the other arguments, or as "opened" in a request for a
+// thumbnail, that version of the file is read like any other.
 inline constexpr char kOnlineOnly[] = "The content of this file is only online.";
 
 // The limits that both sides check for themselves: a picture, as RGBA pixels, and the text that one side has to keep.

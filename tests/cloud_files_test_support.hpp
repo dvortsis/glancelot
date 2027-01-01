@@ -4,6 +4,7 @@
 // with CLOUD_WORKER(argc, argv).
 //   <photo>.online  the content of this photo is only online; a finished download takes the file away
 //   mode            what a download does: nothing or no file: it finishes. "hold": it waits. Anything else: it fails for this reason
+//   keeps           a file of this name: a photo keeps its mark when it has been downloaded, as with some sync programs
 //   refused         a line for each photo that the worker wouldn't read
 #include "fs_monitor.hpp"
 #include "../src/worker/decode_protocol.hpp"
@@ -41,6 +42,7 @@ inline int answer(QJsonObject message, int code) {
     std::fwrite(line.constData(), 1, std::size_t(line.size()), stdout); std::fflush(stdout);
     return code;
 }
+inline QString versionOf(const QString& path) { return fs_watch::contentVersion(fs_watch::probe(fs_watch::native(path))); }
 // `arguments`: the control folder, and then what the viewer asks its worker for.
 inline int worker(const QStringList& arguments) {
     const QDir control(arguments.value(0));
@@ -56,10 +58,12 @@ inline int worker(const QStringList& arguments) {
             if (!mode.isEmpty()) return answer({{"phase", "error"}, {"error", "test"}, {"reason", QString::fromLatin1(mode)}}, 1);
             break;
         }
+        if (QFile::exists(control.filePath("keeps"))) return answer({{"phase", "fetched"}, {"kept", versionOf(asked.last())}}, 0);
         QFile::remove(mark);
         return answer({{"phase", "fetched"}}, 0);
     }
-    if (asked.first() != "--source-revision" && !asked.contains("--fetched") && QFile::exists(mark)) {
+    const bool opened = asked.first() == "--opened" && asked.value(1) == versionOf(asked.last());
+    if (asked.first() != "--source-revision" && !opened && QFile::exists(mark)) {
         QFile refused(control.filePath("refused"));
         if (refused.open(QIODevice::Append)) { refused.write(name.toUtf8() + '\n'); refused.close(); }
         return answer({{"phase", "error"}, {"error", glancelot::detail::kOnlineOnly}}, 1);
@@ -111,6 +115,7 @@ struct Place {
         for (const auto& start : starts) if (start.purpose == "decode" && start.process && start.process->state() != QProcess::NotRunning) return false;
         return true;
     }
+    int refusals(int photo) const { return int(contentsOf(control.filePath("refused")).split('\n').count(name(photo).toUtf8())); }
     bool fetching() const { for (const auto& start : starts) if (start.purpose == "fetch" && start.process && start.process->state() != QProcess::NotRunning) return true; return false; }
 };
 struct HookScope {

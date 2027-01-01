@@ -326,6 +326,10 @@
         <source>“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it</source>
         <translation>[“%1” îñ ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Dõwñlõàd sûçh fîlés fîrst, õr délété thé fõldér wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
     </message>
+    <message>
+        <source>Windows couldn&apos;t tell whether its content is on this computer. Check that you can open its folder, then try again</source>
+        <translation>[Wîñdõws çõûldñ&apos;t téll whéthér îts çõñtéñt îs õñ thîs çõmpûtér. Çhéçk thàt ýõû çàñ õpéñ îts fõldér, théñ trý àgàîñ]</translation>
+    </message>
 </context>
 <context>
     <name>DeleteFlow</name>
@@ -1522,6 +1526,14 @@
     <message>
         <source>There are no kept files.</source>
         <translation>[Théré àré ñõ képt fîlés.]</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>[Stõp]</translation>
+    </message>
+    <message>
+        <source>Stop the download</source>
+        <translation>[Stõp thé dõwñlõàd]</translation>
     </message>
 </context>
 <context>

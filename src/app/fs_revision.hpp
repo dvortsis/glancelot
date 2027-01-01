@@ -63,6 +63,10 @@ struct Revision {
         return QString::number(volume,16)+':'+QString::number(object,16)+':'+QString::number(born,16);
     }
 };
+// Size and time of a file, by which a version of its content is known again (opened_online.hpp). Empty for anything else.
+inline QString contentVersion(const Revision& file) {
+    return file.known&&file.regular?QString::number(file.size)+QLatin1Char(':')+QString::number(file.modified):QString();
+}
 // `path` goes to the system as it is: the caller knows that no name in it needs the other form, or that it has it already.
 inline Revision probeAsGiven(const std::filesystem::path& path) {
     Revision result;

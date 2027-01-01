@@ -1,6 +1,7 @@
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
 #include "fs_source_token.hpp"
+#include "opened_online.hpp"
 #include "../worker/decode_protocol.hpp"
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -42,7 +43,8 @@ QString DecodeClient::defaultProgram() {
 
 QStringList DecodeClient::workerArguments(const Request& request) {
     if(request.revisionOnly)return request.leadingArguments+QStringList{"--source-revision",request.file};
-    const QStringList first=request.fetched?request.leadingArguments+QStringList{"--fetched"}:request.leadingArguments;
+    QStringList first=request.leadingArguments;
+    if(const auto opened=OpenedOnline::version(request.file);!opened.isEmpty())first<<"--opened"<<opened;
     if(request.edge>0)return first+QStringList{"--tier",QLatin1String(decodeTierName(request.tier).data()),"--edge",QString::number(request.edge),request.file};
     if(request.tier==DecodeTier::Preview)return first+QStringList{"--tier","preview",request.file};
     return first+QStringList{request.file};

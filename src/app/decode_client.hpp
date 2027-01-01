@@ -74,7 +74,6 @@ public:
         QStringList leadingArguments;         // test seams, placed before the worker's own arguments
         DecodeTier tier{DecodeTier::Full};
         int edge{};                           // Fit and a scaled Preview: the bucket (isFitBucket). 0: not scaled
-        bool fetched{};                       // a person waited for its content, which was only online (online_fetch.hpp)
     };
     // What a probe says about the photo, already checked against the request.
     struct Probe {

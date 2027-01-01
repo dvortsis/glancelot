@@ -2,7 +2,10 @@
 // placeholder in it for each file of a content folder and of the folder "Album" in that, and hands the content over when somebody
 // reads a placeholder. Facts of the Cloud Files API: cfapi.h and learn.microsoft.com/windows/win32/cfapi.
 //   cloud_files_provider <root> <content>   "ready" or the reason, then a line for each request: "fetch <name>", "cancel <name>"
-//   cloud_files_provider --clean <home>     unregisters and deletes what an earlier run has left in the marked folder <home>
+//   cloud_files_provider --clean <home>     unregisters and deletes what broken-off runs have left in the marked folder <home>
+// A run is a folder in <home> with a file "in-use" that the test keeps open, and with the sync root "Photos". --clean leaves a run
+// alone while that file is open, and it unregisters only a sync root that has this program's own identity. Everything else stays as
+// it is. A third argument takes the place of that identity, for the test of this.
 // On its input: "mode give" (the start), "mode hold", "mode offline", "ping". Each is answered with "done". The end of the input
 // ends it, so it never outlives the test; the folder is unregistered then.
 #undef NTDDI_VERSION
@@ -20,6 +23,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
@@ -28,6 +32,7 @@
 #include <mutex>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -38,6 +43,7 @@ std::condition_variable changed;
 Mode mode = Mode::Give;
 bool ending = false;
 fs::path content;
+const std::wstring ownIdentity = L"glancelot-cloud-files-test/6f1d6c0e-2b0a-4f0e-9a51-3d527e11c742";
 
 void say(const std::string& text) {
     static std::mutex out;
@@ -107,38 +113,71 @@ HRESULT place(const fs::path& root, const fs::path& item) {
     const HRESULT result = CfCreatePlaceholders((root / item).parent_path().c_str(), &made, 1, CF_CREATE_FLAG_NONE, &done);
     return FAILED(result) ? result : made.Result;
 }
-int clean(const fs::path& home) {
+enum class Owner { None, Own, Other }; // of the sync root that this path is in. Other: also if it can't be told
+Owner ownerOf(const fs::path& path, const std::wstring& own) {
+    alignas(CF_SYNC_ROOT_STANDARD_INFO) static char buffer[sizeof(CF_SYNC_ROOT_STANDARD_INFO) + 4096];
+    DWORD length = 0;
+    const HRESULT result = CfGetSyncRootInfoByPath(path.c_str(), CF_SYNC_ROOT_INFO_STANDARD, buffer, sizeof(buffer), &length);
+    if (result == HRESULT_FROM_WIN32(ERROR_CLOUD_FILE_NOT_UNDER_SYNC_ROOT) || result == HRESULT_FROM_WIN32(ERROR_NOT_A_CLOUD_FILE)) return Owner::None;
+    if (FAILED(result)) { failed("CfGetSyncRootInfoByPath", result); return Owner::Other; }
+    const auto* info = reinterpret_cast<const CF_SYNC_ROOT_STANDARD_INFO*>(buffer);
+    const std::size_t bytes = own.size() * sizeof(wchar_t);
+    return info->SyncRootIdentityLength == bytes && std::memcmp(info->SyncRootIdentity, own.data(), bytes) == 0 ? Owner::Own : Owner::Other;
+}
+int clean(const fs::path& home, const std::wstring& own) {
     std::error_code error;
     if (!fs::exists(home, error)) return 0;
     if (!isTestHome(home)) return 2;
     std::vector<fs::path> runs;
-    for (const auto& entry : fs::directory_iterator(home, error)) if (entry.is_directory(error) && entry.path().parent_path() == home) runs.push_back(entry.path());
+    for (const auto& entry : fs::directory_iterator(home, error)) {
+        const DWORD marks = GetFileAttributesW(entry.path().c_str());
+        const bool folder = marks != INVALID_FILE_ATTRIBUTES && (marks & FILE_ATTRIBUTE_DIRECTORY) && !(marks & FILE_ATTRIBUTE_REPARSE_POINT);
+        if (folder && entry.path().parent_path() == home) runs.push_back(entry.path());
+    }
     for (const auto& run : runs) {
+        // Without this file the run has only just begun, and if it is open, the run goes on.
+        const auto mark = run / L"in-use";
+        const HANDLE held = CreateFileW(mark.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (held == INVALID_HANDLE_VALUE) continue;
+        struct Close { HANDLE handle; ~Close() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); } } close{held};
         const auto root = run / L"Photos";
-        CfUnregisterSyncRoot(root.c_str()); // fails if it isn't one any more
+        if (fs::exists(root, error)) {
+            const auto owner = ownerOf(root, own);
+            if (owner == Owner::Other) { say("left alone: not a sync root of this program"); continue; }
+            if (owner == Owner::Own) {
+                const HRESULT result = CfUnregisterSyncRoot(root.c_str());
+                if (FAILED(result)) { failed("CfUnregisterSyncRoot", result); continue; } // the next run tries again
+            }
+        }
         for (const auto& folder : {root / L"Album", root}) {
             std::vector<fs::path> files;
             for (const auto& entry : fs::directory_iterator(folder, error)) if (entry.path().parent_path() == folder) files.push_back(entry.path());
             for (const auto& file : files) DeleteFileW(file.c_str());
             if (folder != root) RemoveDirectoryW(folder.c_str());
         }
-        RemoveDirectoryW(root.c_str()); RemoveDirectoryW(run.c_str());
+        RemoveDirectoryW(root.c_str());
+        if (fs::exists(root, error) || error) continue; // the mark stays with what couldn't be deleted
+        CloseHandle(std::exchange(close.handle, INVALID_HANDLE_VALUE));
+        DeleteFileW(mark.c_str()); RemoveDirectoryW(run.c_str());
     }
     return 0;
 }
 }
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc < 3 || argc > 4) return 2;
+    if (std::wstring(argv[1]) == L"--clean") return clean(argv[2], argc == 4 ? std::wstring(argv[3]) : ownIdentity);
     if (argc != 3) return 2;
-    if (std::wstring(argv[1]) == L"--clean") return clean(argv[2]);
     const fs::path root = argv[1];
     content = argv[2];
     if (!isTestHome(root.parent_path().parent_path())) { say("not a folder of the test"); return 2; }
+    if (ownerOf(root, ownIdentity) != Owner::None) { say("the folder is in a sync root already"); return 2; }
 
     CF_SYNC_REGISTRATION registration{};
     registration.StructSize = sizeof(registration);
     registration.ProviderName = L"Glancelot tests"; registration.ProviderVersion = L"1";
     registration.ProviderId = {0x6f1d6c0e, 0x2b0a, 0x4f0e, {0x9a, 0x51, 0x3d, 0x52, 0x7e, 0x11, 0xc7, 0x42}};
+    registration.SyncRootIdentity = ownIdentity.data(); registration.SyncRootIdentityLength = DWORD(ownIdentity.size() * sizeof(wchar_t));
     CF_SYNC_POLICIES policies{};
     policies.StructSize = sizeof(policies);
     policies.Hydration.Primary = CF_HYDRATION_POLICY_FULL;

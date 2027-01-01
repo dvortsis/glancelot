@@ -138,9 +138,29 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_Escape);
         QTRY_VERIFY2_WITH_TIMEOUT(!h.viewer.loading() && h.viewer.status().contains("stopped the download"), qPrintable(now(h)), kWait);
         QCOMPARE(flag(h, "combinedMode"), both); QCOMPARE(flag(h, "gridScope"), grid); // and that was all it did
-        QVERIFY(!flag(h, "fetching")); QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
+        QVERIFY(!flag(h, "fetching")); QCOMPARE(h.window->property("fetchPath").toString(), QString()); QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
         if (where == "grid") { QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "gridScope"), kWait); } // the next one is the usual one
         place.mode({}); h.viewer.trigger("refresh"); VERIFY_SHOWS(h, place.path(2));
+    }
+    // The same for a mouse or a finger.
+    void aButtonStopsTheDownload_data() { QTest::addColumn<bool>("both"); QTest::newRow("both") << true; QTest::newRow("photo view") << false; }
+    void aButtonStopsTheDownload() {
+        QFETCH(bool, both);
+        Place place(2); place.away(2); place.mode("hold");
+        const cloud_test::HookScope hooks(place.hooks); Harness h;
+        startBoth(h, place); if (QTest::currentTestFailed()) return;
+        if (!both) { h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait); }
+        QQuickItem* button = named(h.window, "stopDownload"); QVERIFY(button && !button->isVisible());
+        if (both) QTest::keyClick(h.window, Qt::Key_Right); else h.viewer.next();
+        QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "fetching") && button->isVisible(), qPrintable(now(h)), kWait);
+        auto* spoken = QAccessible::queryAccessibleInterface(button); QVERIFY(spoken); QCOMPARE(spoken->text(QAccessible::Name), QString("Stop the download"));
+        QTRY_VERIFY_WITH_TIMEOUT(button->width() >= 44 && button->height() >= 44, kWait);
+        QQuickItem* box = named(h.window, "previewProgress"); QVERIFY(box && box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
+        const bool grid = flag(h, "gridScope");
+        QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(button));
+        QTRY_VERIFY2_WITH_TIMEOUT(!h.viewer.loading() && h.viewer.status().contains("stopped the download"), qPrintable(now(h)), kWait);
+        QVERIFY(!button->isVisible()); QCOMPARE(flag(h, "combinedMode"), both); QCOMPARE(flag(h, "gridScope"), grid);
+        QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
     }
     // A person who starts a slideshow wants its photos, so it downloads them, one at a time. It doesn't stand still for one.
     void theSlideshowGoesOnWithoutAPhotoThatDoesNotCome_data() {
@@ -176,7 +196,7 @@ private slots:
         const auto restore = qScopeGuard([] { go.release(); glancelot::detail::folderHookForTesting = nullptr; });
         glancelot::detail::folderHookForTesting = [](const std::filesystem::path& folder) { if (folder.filename() == L"deep") { came.release(); (void)go.tryAcquire(1, kWait); } return false; };
         QVERIFY(QMetaObject::invokeMethod(flow, "confirmPlan"));
-        QTRY_VERIFY_WITH_TIMEOUT(came.tryAcquire(), kWait); // the look goes on, and the window still answers
+        QTRY_VERIFY_WITH_TIMEOUT(came.available() > 0, kWait); came.acquire(); // the look goes on, and the window still answers
         QQuickItem *words = nullptr, *stop = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((words = named(h.window, "deleteChecking")) && words->isVisible() && words->property("text").toString().contains("first checks"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT((stop = named(h.window, "deleteCancel")) && stop->hasActiveFocus() && stop->property("text").toString() == "Stop", kWait);

@@ -3,7 +3,8 @@
 #include "glancelot/io_scheduler.hpp"
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
-#include "../core/link_policy.hpp"
+#include "fs_revision.hpp"
+#include "opened_online.hpp"
 #include <QFileInfo>
 #include <QFile>
 #include <QLocale>
@@ -869,7 +870,8 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
     // unreadable file keeps its name and size; the tags stay empty. So does one whose content is only online: this read would
     // download it.
     QFile source;
-    if (!isOnlineOnly(QFileInfo(filePath).filesystemFilePath())) (void)openSharedRead(source, filePath);
+    const auto native = QFileInfo(filePath).filesystemFilePath();
+    if (!isOnlineOnly(native) || OpenedOnline::has(filePath, fs_watch::contentVersion(fs_watch::probe(native)))) (void)openSharedRead(source, filePath);
     const QByteArray headerBytes = source.isOpen() ? source.read(maxReadBytes) : QByteArray();
     source.close();
 

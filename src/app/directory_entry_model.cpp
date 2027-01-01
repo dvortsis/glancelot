@@ -31,9 +31,9 @@ constexpr int kDrainIntervalMs = 16;
 constexpr qint64 kDrainBudgetMs = 6;
 // While rows are provisional the index stores positions inside the folder or file segment: inserting a folder shifts
 // every file's row, and this keeps that insert from rewriting the index. See Private::rowOfKey.
-constexpr int kOnlineOnlyRole = Qt::UserRole + 100; // "onlineOnly", CLOUD-FILES: a photo whose content isn't on this computer
 constexpr int kMetaTickMs = 16, kMetaTickBudgetMs = 4, kMetaRowsPerSignal = 64;
 constexpr int kFolderSegment = 1 << 30;
+constexpr int kOnlineOnlyRole = Qt::UserRole + 100; // "onlineOnly", CLOUD-FILES: a photo whose content isn't on this computer
 
 glancelot::SortSpec sortSpec(const QString& key, bool descending) {
     glancelot::SortSpec spec;

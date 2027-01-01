@@ -3,6 +3,7 @@
 // part (cloud_files_test_support.hpp). On Windows the real worker also gets files with the system's own mark, and, where the system
 // lets a test register a folder of its own, files that a sync program of the test keeps online (cloud_files_provider.cpp).
 #include "cloud_files_test_support.hpp"
+#include "animation_stream.hpp"
 #include "decode_client.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/directory_entry_model.hpp"
@@ -15,6 +16,7 @@
 #include "directory_scan.hpp"
 #include "metadata_payload.hpp"
 #include "online_fetch.hpp"
+#include "opened_online.hpp"
 #include "platform_trash.hpp"
 #include "../src/core/link_policy.hpp"
 #include "../src/core/read_target.hpp"
@@ -22,6 +24,7 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <QUuid>
 #include <QtTest>
 #include <atomic>
 #include <memory>
@@ -82,19 +85,39 @@ struct Bin final : TrashBackend { // takes nothing away
     DeleteResult moveToTrash(const MutationTarget& target) override { ++calls; return {target.path, DeleteOutcome::Trashed, {}}; }
 };
 
-// A folder of the test's own that a sync program of the test manages. All of it is inside one marked folder in the system's folder
-// for temporary files. The program unregisters it when its input ends, also when this process dies, and the next run clears what
-// is left after a power cut.
+// An extended attribute, as the Linux subsystem and some backup programs add them. Returns the system's status, 0 when it is there.
+quint32 addExtendedAttribute(const QString& path) {
+    using SetEa = LONG(WINAPI*)(HANDLE, void*, void*, ULONG);
+    const auto set = reinterpret_cast<SetEa>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSetEaFile")));
+    const HANDLE file = CreateFileW(native(path).c_str(), FILE_WRITE_EA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (!set || file == INVALID_HANDLE_VALUE) { if (file != INVALID_HANDLE_VALUE) CloseHandle(file); return 1; }
+    struct { ULONG next; UCHAR flags, nameLength; USHORT valueLength; char text[16]; } entry{0, 0, 9, 5, "GLANCELOT\0value"}; // FILE_FULL_EA_INFORMATION
+    void* status[2]{}; // IO_STATUS_BLOCK
+    const LONG result = set(file, status, &entry, ULONG(sizeof(entry)));
+    CloseHandle(file);
+    return quint32(result);
+}
+
+// A folder of the test's own that a sync program of the test manages. All of it is inside one marked folder, which is the same for
+// every run (syncHome()). The program unregisters it when its input ends, also when this process dies. If the program itself is
+// broken off, the next run finds the folder there and clears it.
 struct SyncedFolder {
-    QString home = cloud_test::syncHome(), root, problem;
+    QString home = cloud_test::syncHome(), run, root, problem;
+    HANDLE inUse = INVALID_HANDLE_VALUE; // while it is open, no other run clears this one
     QTemporaryDir content; // what is "online"
     QProcess provider;
     QStringList said;
     static QString program() { return QCoreApplication::applicationDirPath() + "/cloud_files_provider.exe"; }
     explicit SyncedFolder(const QStringList& names) {
-        QProcess::execute(program(), {"--clean", QDir::toNativeSeparators(home)});
-        root = home + QString("/%1/Photos").arg(QCoreApplication::applicationPid());
-        if (!QDir().mkpath(root) || !cloud_test::put(home + "/glancelot-test-folder", "made by cloud_files_tests")) { problem = "no folder"; return; }
+        if (home.isEmpty()) { problem = "no place for the folder"; return; }
+        const QString marker = home + "/glancelot-test-folder";
+        if (!QFileInfo(marker).isFile() && !QDir(home).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) { problem = "a folder of this name that isn't the test's"; return; }
+        if (!QDir().mkpath(home) || !cloud_test::put(marker, "made by cloud_files_tests")) { problem = "no folder"; return; }
+        clean();
+        run = home + '/' + QUuid::createUuid().toString(QUuid::WithoutBraces); root = run + "/Photos";
+        if (!QDir().mkpath(run)) { problem = "no folder"; return; }
+        inUse = CreateFileW(native(run + "/in-use").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (inUse == INVALID_HANDLE_VALUE || !QDir().mkpath(root)) { problem = "no folder"; return; }
         int seed = 0;
         if (!QDir(content.path()).mkpath("Album")) { problem = "no folder"; return; }
         for (const auto& name : names) {
@@ -108,9 +131,12 @@ struct SyncedFolder {
     }
     ~SyncedFolder() {
         provider.closeWriteChannel();
-        if (!provider.waitForFinished(kWait)) qWarning("the provider did not end");
-        QProcess::execute(program(), {"--clean", QDir::toNativeSeparators(home)});
+        if (provider.state() != QProcess::NotRunning && !provider.waitForFinished(kWait)) { qWarning("the provider did not end"); provider.kill(); provider.waitForFinished(kWait); }
+        leave();
+        if (!home.isEmpty()) clean();
     }
+    void leave() { if (inUse != INVALID_HANDLE_VALUE) CloseHandle(std::exchange(inUse, INVALID_HANDLE_VALUE)); }
+    void clean(const QStringList& identity = {}) const { QProcess::execute(program(), QStringList{"--clean", QDir::toNativeSeparators(home)} + identity); }
     bool until(const std::function<bool()>& done) {
         return QTest::qWaitFor([&] { while (provider.canReadLine()) said << QString::fromUtf8(provider.readLine()).trimmed(); return done(); }, kWait);
     }
@@ -169,9 +195,10 @@ private slots:
     }
     void onlyRecallMarksMeanOnline() {
 #ifdef Q_OS_WIN
-        for (const DWORD mark : {FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS}) QVERIFY(detail::contentIsRemote(mark | FILE_ATTRIBUTE_ARCHIVE));
-        // What somebody wants for a file ("always keep on this device", "free up space") isn't where its content is.
-        for (const DWORD other : {FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_UNPINNED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_ARCHIVE}) QVERIFY(!detail::contentIsRemote(other));
+        for (const DWORD mark : {FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS}) QVERIFY(detail::contentIsRemote(mark | FILE_ATTRIBUTE_ARCHIVE));
+        // What somebody wants for a file ("always keep on this device", "free up space") isn't where its content is. Extended attributes
+        // have the same bit as FILE_ATTRIBUTE_RECALL_ON_OPEN.
+        for (const DWORD other : {FILE_ATTRIBUTE_EA, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_UNPINNED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_ARCHIVE}) QVERIFY(!detail::contentIsRemote(other));
         QVERIFY(detail::showOnlineOnlyFiles()); // this Windows knows the call
 #else
         QTemporaryDir dir; const auto file = dir.filePath("a.jpg"); QVERIFY(cloud_test::put(file, "a"));
@@ -185,7 +212,7 @@ private slots:
         QTemporaryDir dir; const auto file = dir.filePath("big.bin");
         QVERIFY(cloud_test::put(file, QByteArray(3'000'000, 'x')));
         const auto said = ask({"--fetch", file}, true);
-        QCOMPARE(phase(said), QString("fetched")); QVERIFY(said.size() >= 2);
+        QCOMPARE(phase(said), QString("fetched")); QVERIFY(said.size() >= 2); QCOMPARE(said.last().value("kept").toString(), QString()); // it has no mark
         QCOMPARE(said.first().value("phase").toString(), QString("fetching")); QCOMPARE(said.first().value("total").toInteger(), qint64(3'000'000));
         QCOMPARE(said.first().value("protocol").toInt(), detail::kDecodeProtocolVersion);
         const auto gone = ask({"--fetch", dir.filePath("gone.bin")}, true);
@@ -195,17 +222,17 @@ private slots:
     void theWorkerKnowsTheWord() {
         const Place place(1);
         QCOMPARE(phase(ask({place.path(1)}, false)), QString("probe"));
-        QCOMPARE(phase(ask({"--fetched", place.path(1)}, false)), QString("probe"));
-        QCOMPARE(phase(ask({"--fetched", "--tier", "fit", "--edge", "1024", place.path(1)}, false)), QString("probe"));
-        QCOMPARE(phase(ask({"--fetched", "--fetched", place.path(1)}, false)), QString("error"));
-        QCOMPARE(phase(ask({"--fetched"}, false)), QString("error"));
+        QCOMPARE(phase(ask({"--opened", "1:2", place.path(1)}, false)), QString("probe"));
+        QCOMPARE(phase(ask({"--opened", "1:2", "--tier", "fit", "--edge", "1024", place.path(1)}, false)), QString("probe"));
+        QCOMPARE(phase(ask({"--opened", "1:2", "--opened", "1:2", place.path(1)}, false)), QString("error"));
+        QCOMPARE(phase(ask({"--opened", place.path(1)}, false)), QString("error"));
         using detail::DecodeClient;
         DecodeClient::Request request{"/p.png", 1, JobPriority::Foreground}; request.leadingArguments = {"--first"};
         QCOMPARE(DecodeClient::workerArguments(request), (QStringList{"--first", "/p.png"}));
-        request.fetched = true;
-        QCOMPARE(DecodeClient::workerArguments(request), (QStringList{"--first", "--fetched", "/p.png"}));
+        detail::OpenedOnline::add("/p.png", "7:8");
+        QCOMPARE(DecodeClient::workerArguments(request), (QStringList{"--first", "--opened", "7:8", "/p.png"}));
         request.tier = DecodeTier::Preview;
-        QCOMPARE(DecodeClient::workerArguments(request), (QStringList{"--first", "--fetched", "--tier", "preview", "/p.png"}));
+        QCOMPARE(DecodeClient::workerArguments(request), (QStringList{"--first", "--opened", "7:8", "--tier", "preview", "/p.png"}));
     }
 
     // ---- The viewer
@@ -344,6 +371,38 @@ private slots:
         QCOMPARE(place.fetches().size(), 1); // it isn't tried again by itself
         place.mode({}); viewer->trigger("refresh"); VERIFY_SHOWS(viewer, place, 1);
     }
+    // Something about the photo changes on disk afterwards, and it is opened again by itself. What went wrong is still true.
+    void aLateChangeKeepsTheReason_data() { QTest::addColumn<QByteArray>("mode"); QTest::addColumn<QString>("says"); QTest::newRow("failed") << QByteArray("connection") << "there is no connection"; QTest::newRow("stopped") << QByteArray("hold") << "stopped the download"; }
+    void aLateChangeKeepsTheReason() {
+        QFETCH(QByteArray, mode); QFETCH(QString, says);
+        Place place(2); place.away(1); place.mode(mode);
+        Viewer viewer(place); viewer->open(place.path(1));
+        if (mode == "hold") { QTRY_VERIFY_WITH_TIMEOUT(place.fetching() && !viewer->navigating(), kWait); viewer->trigger("stop-download"); }
+        QTRY_VERIFY2_WITH_TIMEOUT(!viewer->loading() && viewer->status().contains(says) && viewer->fileCount() == 2, qPrintable(viewer.now()), kWait);
+        const int before = place.refusals(1);
+        QVERIFY(QFile::setPermissions(place.path(1), QFile::ReadOwner | QFile::ReadUser));
+        const auto restore = qScopeGuard([&] { QFile::setPermissions(place.path(1), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser); });
+        QTRY_VERIFY_WITH_TIMEOUT(place.refusals(1) > before && place.refused(1), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(!viewer->loading(), qPrintable(viewer.now()), kWait);
+        QVERIFY2(viewer->status().contains(says), qPrintable(viewer.now())); QCOMPARE(place.fetches().size(), 1);
+        // It belongs to that photo and that download only.
+        viewer->open(place.path(2)); VERIFY_SHOWS(viewer, place, 2);
+        viewer->preview(place.path(1), false); VERIFY_OFFERS(viewer, place, 1);
+        QVERIFY2(!viewer->status().contains(says), qPrintable(viewer.now()));
+    }
+    // Some sync programs leave the mark on a file that they have downloaded.
+    void whatWasOpenedCountsAsHere() {
+        Place place(2); place.away(1); QVERIFY(cloud_test::put(place.control.filePath("keeps"), "1"));
+        { Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1); }
+        QCOMPARE(place.fetches(), QStringList{"p1.png"});
+        Viewer later(place); later->open(place.path(2)); VERIFY_SHOWS(later, place, 2); // it has nothing in its memory
+        later->preview(place.path(1), false); VERIFY_SHOWS(later, place, 1); QCOMPARE(place.fetches(), QStringList{"p1.png"});
+        // Another version of the file is another content.
+        later->open(place.path(2)); VERIFY_SHOWS(later, place, 2);
+        QImage other(QSize(300, 200), QImage::Format_RGB32); other.fill(Qt::red); QVERIFY(other.save(place.path(1)));
+        later->preview(place.path(1), false); VERIFY_OFFERS(later, place, 1);
+        later->open(place.path(1)); VERIFY_SHOWS(later, place, 1); QCOMPARE(later->image().width(), 300); QCOMPARE(place.fetches().size(), 2);
+    }
     void aShownPhotoStaysWhenItsContentLeaves() {
         Place place(1); Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
         place.away(1);
@@ -373,7 +432,8 @@ private slots:
         const auto refused = ask({place.path(2)}, true);
         QCOMPARE(phase(refused), QString("error")); QCOMPARE(refused.last().value("error").toString(), QString(detail::kOnlineOnly));
         QCOMPARE(phase(ask({"--animation", place.path(2)}, true)), QString("error"));
-        QCOMPARE(phase(ask({"--fetched", place.path(2)}, false)), QString("probe"));
+        QCOMPARE(phase(ask({"--opened", cloud_test::versionOf(place.path(2)), place.path(2)}, false)), QString("probe"));
+        QCOMPARE(phase(ask({"--opened", "1:2", place.path(2)}, true)), QString("error")); // another version of it
         // Steps go over it, and the grid has it with its name, size and time.
         Navigator steps; std::error_code error;
         QVERIFY(steps.open(native(place.path(1)), error)); QCOMPARE(int(steps.snapshot().files.size()), 3);
@@ -447,11 +507,45 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(place.of("prefetch").contains("p3.png"), kWait); // the next one is here
         QVERIFY(!place.of("prefetch").contains("p2.png"));
     }
+    void extendedAttributesDoNotMeanOnline() {
+        const Place place(1);
+        const auto status = addExtendedAttribute(place.path(1));
+        if (status == 0xC000004Fu) QSKIP("This drive has no extended attributes"); // STATUS_EAS_NOT_SUPPORTED
+        QVERIFY2(status == 0, qPrintable(QString("0x%1").arg(status, 0, 16)));
+        QVERIFY(detail::contentOf(native(place.path(1))) == detail::Content::Here);
+        QCOMPARE(phase(ask({place.path(1)}, false)), QString("probe"));
+    }
+    // If Windows can't say where the content is, the Recycle Bin isn't asked. The targets are of another file, so that the shell would
+    // be refused them too.
+    void aFileThatCannotBeCheckedStays() {
+        const Place place(2); std::error_code error;
+        auto target = snapshotTarget(native(place.path(2)), error); QVERIFY(target.has_value() && !error);
+        target->path = native(place.path(1));
+        detail::entryHookForTesting = [](const std::filesystem::path&) { return true; };
+        const auto restore = qScopeGuard([] { detail::entryHookForTesting = nullptr; });
+        const auto bin = platform_trash::make();
+        const auto kept = bin->moveToTrash(*target);
+        QVERIFY(kept.outcome == DeleteOutcome::Failed); QVERIFY2(QString::fromStdString(kept.message).contains("couldn't tell"), kept.message.c_str());
+        QVERIFY(QFileInfo::exists(place.path(1)));
+        target->path = native(place.path(3)); // there is none
+        QVERIFY(bin->moveToTrash(*target).outcome == DeleteOutcome::Missing);
+    }
     void aMarkThatStaysDoesNotKeepAPhotoAway() { // an archive's files can keep it
-        Place place(1); QVERIFY(setOffline(place.path(1), true));
+        Place place(1);
+        QImage image(QSize(65, 48), QImage::Format_RGB32); image.fill(Qt::green); image.setText("Title", "Boat"); QVERIFY(image.save(place.path(1)));
+        QVERIFY(setOffline(place.path(1), true));
+        const auto title = [&] { return detail::readMetadata(place.path(1), {}).iptcTitle; };
+        const std::atomic<bool> stop{false};
+        const auto stream = [&] { detail::AnimationDecoder decoder(place.path(1), stop); return decoder.open().has_value(); }; // for the other pictures in the file
+        QCOMPARE(title(), QString()); QVERIFY(!stream());
         place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear(); // the real worker
         Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
         QCOMPARE(place.fetches(), QStringList{"p1.png"}); QVERIFY(detail::isOnlineOnly(native(place.path(1))));
+        QCOMPARE(title(), QString("Boat")); QVERIFY(stream()); // the person has it, and everything about it
+        ThumbnailService thumbnails(cloud_test::realDecoder()); QSignalSpy ready(&thumbnails, &ThumbnailService::ready);
+        QVERIFY(thumbnails.request(place.path(1), 64, thumbnails.epoch())); QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait); thumbnails.shutdown();
+        image.fill(Qt::red); image.setText("Title", "Another boat"); QVERIFY(image.save(place.path(1)) && setOffline(place.path(1), true)); // a new version
+        QCOMPARE(title(), QString()); QVERIFY(!stream());
     }
 
     // ---- A folder goes to the Recycle Bin only when everything in it is on this computer
@@ -562,6 +656,18 @@ private slots:
         const auto folder = executeDeletion(planDeletion({native(synced->path("Album"))}), bin); QCOMPARE(int(folder.size()), 1);
         QCOMPARE(QString::fromStdString(folder[0].message), QString(detail::kOnlineInside) + "inside.png"); QCOMPARE(calls.load(), 0);
         QVERIFY(synced->fetched("Album").isEmpty());
+    }
+    // A run whose sync program was broken off leaves its folder registered. The next one clears it, and nothing that isn't the test's.
+    void aBrokenOffRunIsClearedByTheNext() {
+        NEED_SYNC_ROOT;
+        SyncedFolder left({"left.png"}); QVERIFY2(left.problem.isEmpty(), qPrintable(left.problem));
+        left.provider.kill(); QVERIFY(left.provider.waitForFinished(kWait));
+        left.clean(); QVERIFY(QFileInfo::exists(left.path("left.png"))); // that run still goes on
+        left.leave();
+        left.clean({"somebody else"}); QVERIFY(QFileInfo::exists(left.path("left.png"))); // it has another identity
+        QVERIFY(detail::isOnlineOnly(native(left.path("left.png"))));
+        left.clean(); QVERIFY2(!QFileInfo::exists(left.run), qPrintable(QDir(left.run).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).join(", ")));
+        QVERIFY(QFileInfo::exists(synced->path("browse2.png")) && synced->tell("ping")); // and this run's own is as it was
     }
     // It only reports, so that the refusal above can be judged. The shell may put both into the Recycle Bin of this machine.
     void whatTheShellDoesByItself() {

@@ -138,7 +138,14 @@ public:
         DeleteResult out{target.path, DeleteOutcome::Failed, {}};
         if (name_guard::ambiguous({displayPath(target.path)})) { out.message = name_guard::text().toStdString(); return out; }
         // Windows doesn't keep such a file in the Recycle Bin of this computer (Microsoft, "Save disk space with OneDrive Files On-Demand").
-        if (target.kind == TargetKind::File && glancelot::detail::isOnlineOnly(target.path)) {
+        const auto content = target.kind == TargetKind::File ? glancelot::detail::contentOf(target.path) : glancelot::detail::Content::Here;
+        if (content == glancelot::detail::Content::Unknown) {
+            std::error_code error;
+            if (!snapshotTarget(target.path, error) && !error) out.outcome = DeleteOutcome::Missing;
+            out.message = QCoreApplication::translate("Delete","Windows couldn't tell whether its content is on this computer. Check that you can open its folder, then try again").toStdString();
+            return out;
+        }
+        if (content == glancelot::detail::Content::Online) {
             out.message = QCoreApplication::translate("Delete","it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it").toStdString();
             return out;
         }

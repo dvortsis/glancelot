@@ -101,7 +101,7 @@ ApplicationWindow {
         function onViewCommand(id) {
             if (id === "open-failed") {
                 if (canvas.zoomLock && viewer.imageWidth > 0 && canvas.fitMode === "") app.keptZoom = canvas.zoom
-                app.noteFailure()
+                app.noteFailure(); app.fetchPath = "" // a download that was stopped or failed is over too
             } else if (id === "fetch-begins") { app.failurePath = ""; app.fetchPath = viewer.filePath }
             else if (id === "fetch-ends") app.fetchPath = ""
             else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
@@ -1345,18 +1345,23 @@ ApplicationWindow {
             color: Qt.alpha(Theme.background, viewer.imageWidth > 0 && !downloading ? 0.55 : 1)
             z: 1
             Rectangle {
-                visible: app.combinedMode
-                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Theme.gapLg }
-                width: Math.min(parent.width - 2 * Theme.gapMd, loadingRow.implicitWidth + 2 * Theme.gapMd)
-                height: Theme.controlHeight
-                radius: Theme.radiusControl
+                objectName: "previewProgress"
+                readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
+                visible: app.combinedMode || previewLoadingPanel.downloading
+                x: area.x - parent.x + (area.width - width) / 2
+                y: area.y - parent.y + area.height - height - Theme.gapLg
+                readonly property int end: previewLoadingPanel.downloading ? Theme.gapXs : Theme.gapMd // the button's own edge is the margin
+                width: Math.min(area.width - 2 * Theme.gapMd, loadingRow.implicitWidth + Theme.gapMd + end)
+                height: previewLoadingPanel.downloading ? stopDownloadButton.implicitHeight + 2 * Theme.gapXs : Theme.controlHeight
+                radius: previewLoadingPanel.downloading ? Theme.radiusCard : Theme.radiusControl // the button's corners are inside these
                 color: Theme.surface
                 border.width: Theme.borderWidth
                 border.color: Theme.border
                 RowLayout {
                     id: loadingRow
-                    anchors.centerIn: parent
-                    width: Math.min(implicitWidth, parent.width - 2 * Theme.gapMd)
+                    x: Theme.gapMd
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - Theme.gapMd - parent.end
                     spacing: Theme.gapSm
                     UiIcon { name: "spinner"; color: Theme.muted }
                     Label {
@@ -1367,6 +1372,17 @@ ApplicationWindow {
                         color: Theme.text
                         font.pixelSize: Theme.textSmall
                         Accessible.role: Accessible.AlertMessage
+                    }
+                    UiButton { // for mouse and touch. The keyboard has Escape, so the focus stays where it is.
+                        id: stopDownloadButton
+                        objectName: "stopDownload"
+                        variant: "outline"
+                        visible: previewLoadingPanel.downloading
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: Math.max(44, Theme.controlHeight)
+                        text: qsTr("Stop")
+                        Accessible.name: qsTr("Stop the download")
+                        onClicked: app.stopDownload()
                     }
                 }
             }

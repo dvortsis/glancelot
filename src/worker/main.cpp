@@ -49,7 +49,9 @@ int failDecode(const QString& path, const fs_watch::Revision& initial, const QSt
     return fail(initial.known && initial != fs_watch::probe(fs_watch::native(path)) ? "Source revision changed while decoding; retry when the writer finishes." : message);
 }
 using glancelot::detail::openSharedRead;
-bool onlineOnly(const QString& path) { return glancelot::detail::isOnlineOnly(fs_watch::native(path)); }
+QString openedVersion; // of the file that is asked for: a person has opened it, and it has kept its mark
+QString versionOf(const QString& path) { return fs_watch::contentVersion(fs_watch::probe(fs_watch::native(path))); }
+bool onlineOnly(const QString& path) { return glancelot::detail::isOnlineOnly(fs_watch::native(path)) && (openedVersion.isEmpty() || openedVersion != versionOf(path)); }
 
 // Reading a file whose content is only online downloads it. The system says when a part is here, or why it can't be had. Nobody
 // can tell it to give up, so the viewer ends this process for that.
@@ -72,7 +74,7 @@ int fetchFile(const QString& path) {
         case ERROR_CLOUD_FILE_NETWORK_UNAVAILABLE: case ERROR_NETWORK_UNREACHABLE: case ERROR_HOST_UNREACHABLE: case ERROR_BAD_NETPATH: return failed("connection");
         case ERROR_CLOUD_FILE_REQUEST_TIMEOUT: case ERROR_SEM_TIMEOUT: return failed("time");
         case ERROR_CLOUD_FILE_ACCESS_DENIED: case ERROR_CLOUD_FILE_REQUEST_CANCELED: case ERROR_CLOUD_FILE_REQUEST_ABORTED: case ERROR_ACCESS_DENIED: return failed("refused");
-        case ERROR_CLOUD_FILE_INSUFFICIENT_RESOURCES: case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: return failed("space");
+        case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: return failed("space");
         default: return failed("other");
         }
     };
@@ -97,7 +99,7 @@ int fetchFile(const QString& path) {
         if (read < 0) return failed("other");
     }
 #endif
-    reply({{"phase", "fetched"}});
+    reply({{"phase", "fetched"}, {"kept", onlineOnly(path) ? versionOf(path) : QString()}});
     return 0;
 }
 
@@ -288,6 +290,7 @@ int thumbnailServer() {
         if (path.isEmpty() || edge < kMinEdge || edge > kMaxEdge) { sendThumbnailError(id, "Invalid thumbnail request."); continue; }
         QString error;
         qint64 held = 0;
+        openedVersion = request.value("opened").toString();
         const QImage image = makeThumbnail(path, edge, request.value("alone").toBool(), held, error);
         if (held > 0) { send({{"id", double(id)}, {"phase", "large"}, {"held", double(held)}}); continue; }
         if (image.isNull()) { sendThumbnailError(id, error); continue; }
@@ -304,18 +307,12 @@ struct PhotoRequest {
     glancelot::DecodeTier tier{glancelot::DecodeTier::Full};
     int edge{}; // Fit, or a scaled Preview: no side of the result is longer. 0: not scaled
     QString path;
-    bool fetched{}; // somebody asked for it and waited for its content, so it is read even if its mark has stayed
 };
 
 // argv: [path] is Full, [--tier fit --edge N path] is Fit, [--tier preview path] is the whole preview of a RAW file and
-// [--tier preview --edge N path] the same preview scaled. [--fetched] may stand before each. Nothing else is a request.
+// [--tier preview --edge N path] the same preview scaled. Nothing else is a request.
 std::optional<PhotoRequest> photoRequest(const QStringList& arguments) {
     using glancelot::DecodeTier;
-    if (!arguments.isEmpty() && arguments[0] == "--fetched") {
-        auto request = arguments.value(1) == "--fetched" ? std::nullopt : photoRequest(arguments.mid(1));
-        if (request) request->fetched = true;
-        return request;
-    }
     if (arguments.size() == 1 && !arguments[0].startsWith("--")) return PhotoRequest{DecodeTier::Full, 0, arguments[0]};
     if (arguments.size() == 3 && arguments[0] == "--tier" && arguments[1] == "preview") return PhotoRequest{DecodeTier::Preview, 0, arguments[2]};
     if (arguments.size() == 5 && arguments[0] == "--tier" && (arguments[1] == "fit" || arguments[1] == "preview") && arguments[2] == "--edge") {
@@ -379,7 +376,7 @@ QImage withoutExcess(const QImage& image, QSizeF excess, QImageIOHandler::Transf
 int decodePhoto(const PhotoRequest& requested) {
     using glancelot::DecodeTier;
     const QString& path = requested.path;
-    if (!requested.fetched && onlineOnly(path)) return fail(glancelot::detail::kOnlineOnly);
+    if (onlineOnly(path)) return fail(glancelot::detail::kOnlineOnly);
     const auto initialRevision=fs_watch::probe(fs_watch::native(path));
     const auto initialToken=fs_watch::sourceToken(initialRevision);
     const bool raw = glancelot::detail::isRawFile(path);
@@ -513,21 +510,27 @@ int main(int argc, char** argv) {
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
     QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
-    if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
-    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
-        if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
-        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
+    QStringList arguments = app.arguments();
+    if (arguments.value(1) == "--opened") {
+        if (arguments.size() < 4 || arguments.at(3) == "--opened") return fail("Expected one image path.");
+        openedVersion = arguments.at(2);
+        arguments.remove(1, 2);
+    }
+    if (arguments.size() == 2 && arguments.at(1) == "--thumbnail-server") return thumbnailServer();
+    if (arguments.size() >= 2 && arguments.at(1) == "--source-revision") {
+        if(arguments.size()!=3||!QDir::isAbsolutePath(arguments.at(2)))return fail("Expected an absolute source path.");
+        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(arguments.at(2))}});
         return 0;
     }
-    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--animation") {
-        if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
-        return animationServer(app.arguments().at(2));
+    if (arguments.size() >= 2 && arguments.at(1) == "--animation") {
+        if (arguments.size() != 3 || !QDir::isAbsolutePath(arguments.at(2))) return fail("Expected an absolute source path.");
+        return animationServer(arguments.at(2));
     }
-    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--fetch") {
-        if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
-        return fetchFile(app.arguments().at(2));
+    if (arguments.size() >= 2 && arguments.at(1) == "--fetch") {
+        if (arguments.size() != 3 || !QDir::isAbsolutePath(arguments.at(2))) return fail("Expected an absolute source path.");
+        return fetchFile(arguments.at(2));
     }
-    const auto request = photoRequest(app.arguments().mid(1));
+    const auto request = photoRequest(arguments.mid(1));
     if (!request) return fail("Expected one image path.");
     return decodePhoto(*request);
 }

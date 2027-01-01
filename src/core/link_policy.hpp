@@ -2,6 +2,7 @@
 // Private core helper (not a public contract): the one link/reparse-point policy shared by traversal
 // (navigation.cpp) and the mixed directory listing (directory_listing.cpp).
 #include "system_path.hpp"
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <stop_token>
@@ -37,22 +38,30 @@ inline bool leadsElsewhere(HANDLE handle, DWORD attributes) {
     return !GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &mark, sizeof(mark)) || tagLeadsElsewhere(mark.ReparseTag);
 }
 // The content isn't on this computer, as sync programs and archives mark it: reading the file, or opening it, may fetch it.
+// FILE_ATTRIBUTE_RECALL_ON_OPEN isn't asked for. It has the same bit as FILE_ATTRIBUTE_EA, which an ordinary file with extended
+// attributes can have, and what a sync program keeps online has FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.
 inline bool contentIsRemote(DWORD attributes) {
-    return (attributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)) != 0;
+    return (attributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)) != 0;
 }
 #endif
-// The same of a file. It reads the folder's entry, the only place that has all of these marks, and fetches nothing. Linux has none.
-inline bool isOnlineOnly([[maybe_unused]] const std::filesystem::path& path) {
+// The same of a file. It reads the folder's entry and fetches nothing. Linux has no such files.
+enum class Content { Here, Online, Unknown }; // Unknown: the entry can't be read, or there is none
+// Test-only: true makes the entry of this file unreadable (Windows).
+using EntryHook = bool (*)(const std::filesystem::path& path);
+inline std::atomic<EntryHook> entryHookForTesting{nullptr};
+inline Content contentOf([[maybe_unused]] const std::filesystem::path& path) {
 #ifdef _WIN32
+    if (const auto hook = entryHookForTesting.load(); hook && hook(path)) return Content::Unknown;
     WIN32_FIND_DATAW data{};
     const HANDLE find = FindFirstFileExW(systemPath(path).c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
-    if (find == INVALID_HANDLE_VALUE) return false;
+    if (find == INVALID_HANDLE_VALUE) return Content::Unknown;
     FindClose(find);
-    return contentIsRemote(data.dwFileAttributes);
+    return contentIsRemote(data.dwFileAttributes) ? Content::Online : Content::Here;
 #else
-    return false;
+    return Content::Here;
 #endif
 }
+inline bool isOnlineOnly(const std::filesystem::path& path) { return contentOf(path) == Content::Online; }
 // Windows can hide from a program that the content of a file is only online, and does so for some. Glancelot has to know, or it
 // would download whole folders. Called at the start of each program, before it looks at any file. True if Windows took it.
 inline bool showOnlineOnlyFiles() {

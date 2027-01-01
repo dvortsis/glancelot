@@ -17,6 +17,7 @@
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
 #include "online_fetch.hpp"
+#include "opened_online.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
@@ -229,6 +230,8 @@ struct ViewerController::Private {
     enum class Wish { None, Stay, Now };
     std::optional<Wish> nextWish;         // for the next open(), which decides by itself without one
     Wish wish{};                          // for the photo of this generation
+    bool keepReason{};                    // the same photo is opened again because something about it has changed on disk
+    QString offerReason;                  // why it isn't here: what stopped or failed the last download, until somebody asks again
     bool sameOnDisk{};                    // it is opened again, and its size and its time are what they were
     quint64 offered{},fetched{};          // the generation that says how to download it, and the one that has done so
     glancelot::detail::OnlineFetch online{q};
@@ -1020,8 +1023,9 @@ struct ViewerController::Private {
             if (cancelToken.stop_requested()) return std::nullopt;
             navCopy.setCancellation(cancelToken);
             const auto found=discover?discover(direction,cancelToken):navCopy.folder(direction);
-            if(!found||glancelot::detail::isOnlineOnly(*found))return std::nullopt; // reading it ahead would download it
+            if(!found)return std::nullopt;
             const QString file=displayPath(*found);
+            if(glancelot::detail::isOnlineOnly(*found)&&!glancelot::detail::OpenedOnline::has(file,fs_watch::contentVersion(fs_watch::probe(*found))))return std::nullopt; // reading it ahead would download it
             const auto stamp=glancelot::detail::fileStamp(file);
             return Neighbour{*found,stamp.file?QStringLiteral("%1:%2:").arg(stamp.size).arg(stamp.modified.toMSecsSinceEpoch())+file:QString{}};
         });
@@ -1084,17 +1088,17 @@ struct ViewerController::Private {
             loadMetadata(path,generation);
             return;
         }
-        if(wish==Wish::None||fetched==generation){offerContent(offerText);return;}
+        if(wish==Wish::None||fetched==generation){offerContent(offerReason.isEmpty()?offerText:offerReason);return;}
         finishDecodeTrace(glancelot::perf::Failed);
         retire(decodeClient);
         fetchRest.start(wish==Wish::Now?0:int(std::max<qint64>(0,glancelot::detail::OnlineFetch::restMs-currentSince.elapsed())));
     }
     // It isn't downloaded, for this reason, until somebody asks for it.
-    void offerContent(const QString& message) { wish=Wish::None;offered=generation;fail(message,true); }
+    void offerContent(const QString& message) { wish=Wish::None;offered=generation;offerReason=message;fail(message,true); }
     // Somebody asks for the photo that is open already, without opening it again.
     void wantContent() {
         if(wish!=Wish::None||(offered!=generation&&!loading))return;
-        wish=Wish::Stay;
+        wish=Wish::Stay;offerReason.clear();
         if(offered!=generation)return; // the worker hasn't said yet where its content is
         offered=0;loading=true;
         fetchRest.start(0);
@@ -1129,7 +1133,7 @@ struct ViewerController::Private {
     void retryLater() { static constexpr int pace[]{2000,5000,15000}; reloadSettle.start(pace[std::min(reloadTries++,2)]); }
     bool showsCurrentPath() const { return !image.isNull()&&!path.isEmpty()&&fs_watch::key(shownPath)==fs_watch::key(path); }
     // Reads the photo on screen again after a change on disk. A retry the user asked for counts as an open.
-    void reopen(const QString& target,bool manual=false,bool same=false) { sameOnDisk=same&&imageReady; reloadOpen=!manual&&showsCurrentPath(); if(manual)nextWish=Wish::Now; q->open(target); }
+    void reopen(const QString& target,bool manual=false,bool same=false) { sameOnDisk=same&&imageReady; reloadOpen=!manual&&showsCurrentPath(); keepReason=!manual&&fs_watch::key(target)==fs_watch::key(path); if(manual)nextWish=Wish::Now; q->open(target); }
     static constexpr int kReloadSettleMs=3000,kReloadWaitMs=2000;
     static bool windowShown() {
         const auto windows=QGuiApplication::topLevelWindows();
@@ -1645,7 +1649,7 @@ struct ViewerController::Private {
         if (result.sourceToken.isEmpty()) cache.removeSource(source);
         notifyCacheChanged();
         finishDecodeTrace(glancelot::perf::None,std::uint64_t(image.sizeInBytes()));
-        loading=false; imageReady=true;
+        loading=false; imageReady=true; offerReason.clear();
         if(!refinementPending)decodeClient.stopDeadline(); // a Fit's worker must end too: the whole photo waits for it
         const auto described=result.message.value("color").toString()+" · display profile not yet managed";
         if(refine ? status==firstTierStatus||(detailRetrying&&status==detailStatus) : !std::exchange(quietDecode,false))status=described;
@@ -1668,7 +1672,7 @@ struct ViewerController::Private {
         if(earlyWanted!=token||token!=generation||earlyFull||fullClient.active()||heldClient.active()||!decodeClient.active()||
            IoScheduler::instance().effectiveStorageType(file)==glancelot::StorageDeviceType::Rotational)return; // two readers slow a hard disk down
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground};
-        request.tier=wholeKey(file).tier;request.fetched=fetched==token;
+        request.tier=wholeKey(file).tier;
         const auto over=[this,file,token]{
             retire(fullClient);
             if(token==generation&&earlyStep){const auto step=*std::exchange(earlyStep,std::nullopt);decode(file,token,true,step);}
@@ -1753,7 +1757,7 @@ struct ViewerController::Private {
         perfDecoding = -1; perfFlags = perfFirstDecode ? glancelot::perf::Cold : glancelot::perf::None;
         perfFirstDecode = false;
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground,revisionOnly,true};
-        request.tier=key.tier;request.edge=key.sizeBucket;request.fetched=fetched==token;
+        request.tier=key.tier;request.edge=key.sizeBucket;
         const bool scaled=key.sizeBucket>0&&!revisionOnly;
         glancelot::detail::DecodeClient::Handlers handlers;
         if(scaled)handlers.raiseToFull=[this,token](const glancelot::detail::DecodeClient::Probe& photo) {
@@ -2577,6 +2581,7 @@ void ViewerController::open(const QString& value){
     // Consume the caller's intent once: decode may wait for registration, while
     // a nested explicit open must not inherit the navigation-only cache policy.
     const bool fromNavigation=std::exchange(d->navigationOpen,false),reload=std::exchange(d->reloadOpen,false);
+    if(!std::exchange(d->keepReason,false))d->offerReason.clear();
     auto wish=std::exchange(d->nextWish,std::nullopt).value_or(fromNavigation||d->automaticMoves>0?Private::Wish::None:Private::Wish::Now);
     if(!fromNavigation){d->explicitPositionIntent=true;d->restorePending=false;d->noteUserMove();}
     d->directoryPending=false;d->directoryError.clear();
