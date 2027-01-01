@@ -86,9 +86,9 @@ The 30 sources that were compiled most often, on Windows. The app's own compile 
 | `build-once`, `build` | everything, from an empty folder, 8 at a time | built; note "built in … s" |
 | `build-once` | all tests without the label `budget`, three at a time | green; a red test must be compared with the base before it counts against this change |
 | `build-once-before`, `build-before` | the base, from an empty folder, 8 at a time | built; the time to compare with |
-| `build-once-mut` | the three faults above | red as listed |
+| `build-once-mut-key`, `-mut-late`, `-mut-scan` | the three faults above | red as listed |
 
-The base run only gives the time to compare with. It takes the machine for about half an hour and can be taken out of the line.
+The base run only gives the time to compare with; it runs no tests. If a test is red in `build-once`, run that test alone on the base. It takes the machine for about half an hour and can be taken out of the line.
 
 CMake prints the numbers, on Linux "Test programs: 106 list 1554 app sources, compiled 67 times, 55 of them shared". That line is in the configure output in the machine's build folder, not in the log.
 
