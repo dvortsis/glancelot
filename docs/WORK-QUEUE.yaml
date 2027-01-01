@@ -2138,7 +2138,9 @@ tasks:
     granted_files: [src/app/settings_*, ui/ShortcutConflictView.qml, "ui/SettingsDialog.qml (one page registration line and the reset handlers)", tests/input_layout_ui_tests.cpp, cmake/InputLayoutTests.cmake, "CMakeLists.txt (one include line)"]
   - id: BACKGROUND-PRESET-KEEP
     title: "The chosen background stays after a restart"
-    state: "ready"
+    state: "implementing"
+    branch: "claude/background-preset-keep"
+    pr: 150
     wave: 5
     owner: "track"
     depends: []

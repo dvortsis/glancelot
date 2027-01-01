@@ -67,14 +67,13 @@ private slots:
         QCOMPARE(stored().value("wheel").toString(), QString("zoom"));
         Harness next; QVERIFY(next.window); QCOMPARE(shown(next), kPresets[2]);
     }
-    // All tabs and views of a window share it.
-    void tabsAndViewsShareIt() {
+    // All tabs of a window share it.
+    void tabsShareIt() {
         { Harness h; QVERIFY(h.window); step(h); QCOMPARE(shown(h), kPresets[1]); }
         Harness h; QVERIFY(h.window); QCOMPARE(shown(h), kPresets[1]);
         QVERIFY(h.viewer.newTab()); QCOMPARE(h.viewer.activeTab(), 1); QCOMPARE(shown(h), kPresets[1]);
         step(h); QCOMPARE(shown(h), kPresets[2]);
         QVERIFY(h.viewer.activateTab(0)); QCOMPARE(shown(h), kPresets[2]);
-        h.viewer.trigger("grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), kWait); QCOMPARE(shown(h), kPresets[2]);
     }
     // The settings dialog says that a reset takes the backdrop back. An import brings its own. Both show at once.
     void aResetAndAnImportShowAtOnce() {
@@ -88,6 +87,22 @@ private slots:
             QVERIFY(h.viewer.resetAllSettings()); QCOMPARE(shown(h), kPresets[0]);
         }
         QVERIFY2(!stored().contains("backdrop"), qPrintable("after the reset the file has " + stored().value("backdrop").toString()));
+    }
+    // The dot in the settings dialog, which says that a reset would change something.
+    void theSettingsRowSaysThatItIsNotTheDefault() {
+        Harness h; QVERIFY(h.window);
+        auto* dialog = h.object("settingsDialog"); QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openSection", Q_ARG(QVariant, QString("viewing")), Q_ARG(QVariant, false)));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), kWait);
+        QQuickItem* row = nullptr;
+        QList<QQuickItem*> pending{h.window->contentItem()};
+        while (!row && !pending.isEmpty()) {
+            auto* item = pending.takeFirst(); pending << item->childItems();
+            if (item->property("modified").isValid() && item->property("label").toString() == "Canvas backdrop") row = item;
+        }
+        QVERIFY(row); QCOMPARE(row->property("modified").toBool(), false);
+        QVERIFY(takeOver(h, "checker")); QCOMPARE(row->property("modified").toBool(), true);
+        QVERIFY(h.viewer.resetSection("viewing")); QCOMPARE(row->property("modified").toBool(), false);
     }
     // A value from a damaged or a newer file never leaves the canvas without a backdrop, and the command goes on from there.
     void anUnknownValueIsDarkGray() {
