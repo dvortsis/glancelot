@@ -644,6 +644,9 @@ struct ViewerController::Private {
         const QDeadlineTimer deadline(1000); // for both, as both may hang on the same drive
         if(navigationPool->waitForDone(deadline))delete navigationPool;
         if(sortKeyPool->waitForDone(deadline))delete sortKeyPool;
+        // CLOSE-CLEAN-SLOW: the slot is given back right after this, and a save that still runs is refused then. The next
+        // start would take this close for a crash and find the position before the last. The window is gone by now.
+        if(recoverySession)recoverySession->waitClosed();
     }
     void notePosition(const QString& file) {
         lastDecodedPath=file;
@@ -666,7 +669,7 @@ struct ViewerController::Private {
             }
             if(final&&!recoveryFinalized) {
                 recoveryFinalized=true;recoveryPoll.stop();
-                return recoverySession->close(1000,!positionDirty);
+                recoverySession->beginClose(recovery::Session::FinalCloseMs,!positionDirty); // ~Private waits for it last
             }
             return !positionDirty;
         }

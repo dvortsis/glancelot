@@ -26,6 +26,7 @@
 using namespace glancelot::recovery;
 
 namespace {
+constexpr int kWait = 20000; // for a save: with slow writes several of them, one after another
 #ifdef Q_OS_WIN
 const QString root = "C:/generated";
 #else
@@ -59,7 +60,12 @@ CheckpointInput withTabs(const QList<TabLocation>& tabs, int active, quint64 seq
 }
 struct Hooks {
     const glancelot::settings_detail::TransactionHooks* old = glancelot::settings_detail::transactionHooks;
-    explicit Hooks(const glancelot::settings_detail::TransactionHooks& hooks) { glancelot::settings_detail::transactionHooks = &hooks; }
+    glancelot::settings_detail::TransactionHooks all;
+    explicit Hooks(const glancelot::settings_detail::TransactionHooks& hooks) : all(hooks) {
+        // Slow writes (initTestCase) stay slow under a test's own hooks.
+        if (old && old->observe) all.observe = [slow = old->observe, own = hooks.observe](glancelot::settings_detail::Stage stage) { slow(stage); if (own) own(stage); };
+        glancelot::settings_detail::transactionHooks = &all;
+    }
     ~Hooks() { glancelot::settings_detail::transactionHooks = old; }
 };
 bool same(const QString& a, const QString& b) { return QDir::cleanPath(a).compare(QDir::cleanPath(b), Qt::CaseInsensitive) == 0; }
@@ -115,7 +121,7 @@ class TabsRecoveryTests final : public QObject {
     // Opens alpha, beta and gamma in three tabs of a claimed viewer, settles on `active` and waits until that is saved.
     static bool openThreeTabs(const QString& config, ViewerController& viewer, const Media& media, int active) {
         return showThreeTabs(viewer, media, active) &&
-               QTest::qWaitFor([&] { return storedTabsDiffer(config, images(media), active).isEmpty(); }, 5000);
+               QTest::qWaitFor([&] { return storedTabsDiffer(config, images(media), active).isEmpty(); }, kWait);
     }
     // Empty when the live tab strip holds exactly these images (each in its own folder) with `active` selected.
     static QString liveTabsDiffer(const ViewerController& viewer, const QStringList& images, int active) {
@@ -149,6 +155,17 @@ class TabsRecoveryTests final : public QObject {
     }
 
 private slots:
+    // CLOSE-CLEAN-SLOW: with GLANCELOT_TEST_WRITE_DELAY_MS every write of settings.json takes that much longer, as on a slow
+    // disk. ctest runs part of this file that way (tabs_recovery_slow).
+    void initTestCase() {
+        const int delay = qEnvironmentVariableIntValue("GLANCELOT_TEST_WRITE_DELAY_MS");
+        if (delay <= 0) return;
+        static glancelot::settings_detail::TransactionHooks slow;
+        slow.observe = [delay](glancelot::settings_detail::Stage stage) {
+            if (stage == glancelot::settings_detail::Stage::BeforeReplace) std::this_thread::sleep_for(std::chrono::milliseconds(delay)); // sleep-ok: a slow disk
+        };
+        glancelot::settings_detail::transactionHooks = &slow;
+    }
     void init() { qunsetenv("GLANCELOT_CONFIG_DIR"); }
 
     // ---- checkpoint and session level
@@ -337,21 +354,21 @@ private slots:
         QTemporaryDir dir; QVERIFY(dir.isValid()); WindowSlot slot(dir.path(), 0); Hooks installed(hooks);
         const QList<TabLocation> tabs{tab("a"), tab("b")};
         {
-            Session session(slot.claimIdentity()); QVERIFY(session.waitForIdle(3000)); QVERIFY(session.snapshot().begun);
+            Session session(slot.claimIdentity()); QVERIFY(session.waitForIdle(kWait)); QVERIFY(session.snapshot().begun);
             const auto original = readBytes(dir.path());
-            *failing = true; QVERIFY(session.accept(withTabs(tabs, 1, 1))); QVERIFY(session.waitForIdle(3000));
+            *failing = true; QVERIFY(session.accept(withTabs(tabs, 1, 1))); QVERIFY(session.waitForIdle(kWait));
             QCOMPARE(session.snapshot().lastAttempt.status.code, Code::WriteFailed);
-            QVERIFY(!session.close(3000));   // the newest tab snapshot never persisted: not clean
+            QVERIFY(!session.close(kWait));   // the newest tab snapshot never persisted: not clean
             QCOMPARE(session.snapshot().finalStatus.code, Code::WriteFailed);
             QCOMPARE(readBytes(dir.path()), original);
             QCOMPARE(record(dir.path()).value("state"), QJsonValue("dirty"));
         }
         // Retry under the same claim with a newer sequence: the tab snapshot persists and the session cleans.
         *failing = false;
-        Session retry(slot.claimIdentity()); QVERIFY(retry.waitForIdle(3000)); QVERIFY(retry.snapshot().begun);
-        QVERIFY(retry.accept(withTabs(tabs, 1, 2))); QVERIFY(retry.waitForIdle(3000));
+        Session retry(slot.claimIdentity()); QVERIFY(retry.waitForIdle(kWait)); QVERIFY(retry.snapshot().begun);
+        QVERIFY(retry.accept(withTabs(tabs, 1, 2))); QVERIFY(retry.waitForIdle(kWait));
         QCOMPARE(retry.snapshot().lastAttempt.status.code, Code::Committed);
-        QVERIFY(retry.close(3000));
+        QVERIFY(retry.close(kWait));
         QCOMPARE(position(dir.path()).value("tabs"), QJsonValue(rows(tabs)));
         QCOMPARE(record(dir.path()).value("state"), QJsonValue("clean"));
     }
@@ -368,7 +385,7 @@ private slots:
             std::lock_guard lock(written->mutex); written->sequences.append(sequence.isEmpty() ? "none" : sequence);
         };
         Hooks installed(hooks);   // copied into the session's worker at construction
-        Session session(slot.claimIdentity()); QVERIFY(session.waitForIdle(3000)); QVERIFY(session.snapshot().begun);
+        Session session(slot.claimIdentity()); QVERIFY(session.waitForIdle(kWait)); QVERIFY(session.snapshot().begun);
         std::mutex mutex; std::condition_variable changed; bool ready = false; std::atomic_bool acquired = false;
         std::jthread contender([&] {
             FileLock held(dir.filePath("settings.json.lock")); acquired = held.acquire(0);
@@ -386,7 +403,7 @@ private slots:
         const QList<TabLocation> latest{tab("a"), tab("b"), tab("c"), tab("d", "d.png")};
         QVERIFY(session.accept(withTabs(latest, 3, 3)));
         QVERIFY(!session.accept(withTabs({tab("z"), tab("y")}, 0, 3)));   // stale sequence refused at the session
-        QVERIFY(session.close(3000));
+        QVERIFY(session.close(kWait));
         const auto state = session.snapshot(); QCOMPARE(state.finalStatus.code, Code::Committed);
         QCOMPARE(state.persistedSequence, quint64(3));
         QCOMPARE(position(dir.path()).value("tabs"), QJsonValue(rows(latest)));
@@ -407,18 +424,18 @@ private slots:
         glancelot::settings_detail::TransactionHooks hooks;
         hooks.fail = [](glancelot::settings_detail::Stage stage) { return stage == glancelot::settings_detail::Stage::BeforeReplace; };
         WindowSlot slot(dir.path(), 0); Hooks installed(hooks);
-        Session session(slot.claimIdentity()); QVERIFY(session.waitForIdle(5000));
+        Session session(slot.claimIdentity()); QVERIFY(session.waitForIdle(kWait));
         const auto state = session.snapshot();
         QVERIFY(state.beginFinished); QVERIFY(!state.begun); QCOMPARE(state.beginning.status.code, Code::WriteFailed);
         QVERIFY(state.readOnlyResume.has_value());
         QCOMPARE(state.readOnlyResume->tabs, tabs); QCOMPARE(state.readOnlyResume->activeTab, 1);
         // A checkpoint offered after the failed begin never authorizes a write: the worker only retries the begin.
-        session.accept(withTabs(tabs, 1, 1)); QVERIFY(session.waitForIdle(5000));
+        session.accept(withTabs(tabs, 1, 1)); QVERIFY(session.waitForIdle(kWait));
         const auto after = session.snapshot();
         QVERIFY(!after.begun); QCOMPARE(after.persistedSequence, quint64(0));
         QVERIFY(after.lastAttempt.status.code != Code::Committed); QVERIFY(after.lastAttempt.checkpointRevision.isEmpty());
         QCOMPARE(readBytes(dir.path()), before);
-        QVERIFY(!session.close(3000));
+        QVERIFY(!session.close(kWait));
         QCOMPARE(readBytes(dir.path()), before);
     }
 
@@ -440,7 +457,7 @@ private slots:
         // Switching restores the other tab's location.
         QVERIFY(viewer.activateTab(2));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady() && same(viewer.filePath(), media.file("gamma/c.png")), 10000);
-        QTRY_COMPARE_WITH_TIMEOUT(position(config.path()).value("activeTab"), QJsonValue(2), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(position(config.path()).value("activeTab"), QJsonValue(2), kWait);
     }
 
     void tabChangeWithoutNavigationIsSavedBeforeTheSessionCleans() {
@@ -506,7 +523,7 @@ private slots:
             WindowSlot slot(config.path(), 0); ViewerController viewer; viewer.setWindowClaim(slot.claimIdentity());
             QVERIFY(openThreeTabs(config.path(), viewer, media, 2));
             QVERIFY(viewer.closeTab(0));   // inactive: no switch
-            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), {files[1], files[2]}, 1).isEmpty(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), {files[1], files[2]}, 1).isEmpty(), kWait);
             QVERIFY(viewer.closeTab(1)); QVERIFY(viewer.tabs().isEmpty());
             QVERIFY(!viewer.imageReady());
         }
@@ -528,7 +545,7 @@ private slots:
             QVERIFY(viewer.newTab()); viewer.open(broken);
             QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading() && same(viewer.filePath(), broken), 10000); QVERIFY(!viewer.imageReady());
             QVERIFY(viewer.newTab()); viewer.open(files[2]); QTRY_VERIFY_WITH_TIMEOUT(shows(viewer, files[2]), 10000);
-            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), files, 2).isEmpty(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), files, 2).isEmpty(), kWait);
             QVERIFY(viewer.activateTab(1));
             QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading() && same(viewer.filePath(), broken), 10000);
             QVERIFY(!viewer.imageReady());   // decode failed: notePosition never ran for the target
@@ -658,7 +675,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading() && !viewer.directoryPending(), 10000);
             // Precondition: the switch failed and every tab still holds its own location, live and stored.
             const auto before = liveTabsDiffer(viewer, expected, 1); QVERIFY2(before.isEmpty(), qPrintable(before));
-            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), expected, 1).isEmpty(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), expected, 1).isEmpty(), kWait);
             if (trigger == "edit") {
                 QImage changed(48, 32, QImage::Format_RGB32); changed.fill(Qt::darkRed); QVERIFY(changed.save(files[2]));
                 QCOMPARE(QImage(files[2]).width(), 48);   // gamma's image really changed on disk
@@ -755,7 +772,7 @@ private slots:
             QTRY_VERIFY2_WITH_TIMEOUT(shows(viewer, files[1]), qPrintable(viewer.status() + " showing " + viewer.filePath()), 10000);
             const auto live = liveTabsDiffer(viewer, files, 1); QVERIFY2(live.isEmpty(), qPrintable(live));
             QVERIFY(!viewer.tabs().value(1).toMap().value("unavailable").toBool());
-            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), files, 1).isEmpty(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), files, 1).isEmpty(), kWait);
         }
         const auto differ = storedTabsDiffer(config.path(), files, 1); QVERIFY2(differ.isEmpty(), qPrintable(differ));
         QCOMPARE(record(config.path()).value("state"), QJsonValue("clean"));
@@ -784,7 +801,7 @@ private slots:
                 const auto live = liveTabsDiffer(viewer, files, 1); QVERIFY2(live.isEmpty(), qPrintable(live));
                 const auto state = unavailableDiffers(viewer); QVERIFY2(state.isEmpty(), qPrintable(state));
             }
-            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), files, 1).isEmpty(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), files, 1).isEmpty(), kWait);
         }
         const auto differ = storedTabsDiffer(config.path(), files, 1); QVERIFY2(differ.isEmpty(), qPrintable(differ));
         QCOMPARE(record(config.path()).value("state"), QJsonValue("clean"));
@@ -817,7 +834,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading() && !viewer.directoryPending(), 10000);
             const auto state = onlyUnavailableTabDiffers(viewer, QFileInfo(files[0]).absolutePath(), files[0]);
             QVERIFY2(state.isEmpty(), qPrintable(state));
-            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), {files[0]}, 0).isEmpty(), 5000);   // one location, its own
+            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), {files[0]}, 0).isEmpty(), kWait);   // one location, its own
         }
         const auto differ = storedTabsDiffer(config.path(), {files[0]}, 0); QVERIFY2(differ.isEmpty(), qPrintable(differ));
         QCOMPARE(record(config.path()).value("state"), QJsonValue("clean"));
@@ -831,7 +848,7 @@ private slots:
             ViewerController viewer; viewer.setWindowClaim(slot.claimIdentity());
             QVERIFY(openThreeTabs(config.path(), viewer, media, 2));
             QVERIFY(viewer.closeTab(0));   // alpha: beta and gamma, gamma active
-            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), {files[1], files[2]}, 1).isEmpty(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), {files[1], files[2]}, 1).isEmpty(), kWait);
             QVERIFY(QDir(media.dir.filePath("beta")).removeRecursively());
             QVERIFY(viewer.activateTab(0));   // beta is gone: unavailable, with two tabs
             QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading() && !viewer.directoryPending(), 10000);
@@ -840,7 +857,7 @@ private slots:
             QVERIFY(viewer.closeTab(1));   // the other (inactive) tab goes; the unavailable one is the last
             const auto state = onlyUnavailableTabDiffers(viewer, QFileInfo(files[1]).absolutePath(), files[1]);
             QVERIFY2(state.isEmpty(), qPrintable(state));
-            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), {files[1]}, 0).isEmpty(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(storedTabsDiffer(config.path(), {files[1]}, 0).isEmpty(), kWait);
         }
         const auto differ = storedTabsDiffer(config.path(), {files[1]}, 0); QVERIFY2(differ.isEmpty(), qPrintable(differ));
         QCOMPARE(record(config.path()).value("state"), QJsonValue("clean"));
@@ -971,7 +988,7 @@ private slots:
         WindowSlot slot(config.path(), 0); QCOMPARE(slot.number(), 1); ViewerController viewer;
         viewer.setWindowClaim(slot.claimIdentity()); viewer.restoreWindow();
         // Wait for the claim's begin (its dirty marker) so the restore has really run before checking it restored nothing.
-        QTRY_COMPARE_WITH_TIMEOUT(record(config.path()).value("state"), QJsonValue("dirty"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(record(config.path()).value("state"), QJsonValue("dirty"), kWait);
         QTest::qWait(300);
         QVERIFY(viewer.tabs().isEmpty()); QVERIFY(viewer.filePath().isEmpty());
         QVERIFY(!position(config.path()).contains("tabs"));
