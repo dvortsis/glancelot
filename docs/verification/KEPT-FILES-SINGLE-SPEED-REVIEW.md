@@ -1,5 +1,7 @@
 # KEPT-FILES-SINGLE-SPEED: review of the faster cleanup of single changes
 
+**Verdict at `62202049`: APPROVED**, by reading, see "Confirmation of the fix" at the end. What follows is the review of `dfa625b4`.
+
 **Verdict at `dfa625b4`: CHANGES REQUIRED**, for one line in `ui/RestartReport.qml`. The journal part, which is the reason for the packet, is approved by reading.
 
 | | |
@@ -58,3 +60,20 @@
 - `restart_report_ui` at `dfa625b4`, with and without U25, on both systems.
 - `operation_journal`, `operation_journal_service` and `restart_report` with the changed engine.
 - The blocking point, which was read and not seen.
+
+## Confirmation of the fix
+
+**`62202049`: APPROVED**, by reading. Reviewed: `git diff dfa625b4 62202049`. Nothing of it has been compiled or run yet, so the runs have to be green first.
+
+- **The blocking point is settled.** In `ui/RestartReport.qml`, only the entry to be shown, or one above it, calls `reveal()` now. What Qt builds anew below the list doesn't any more, so the circle is broken.
+- **The new test sees the fault, also when nothing moves on the screen.** In `aListComesToRestWithTheFocusOnARow`:
+  - Each turn of the circle moves the list up and down again before the next picture is drawn. Qt reports both moves at once with `contentYChanged`, and the test counts these reports, not what is drawn.
+  - The circle can't go on without such moves, because Qt only throws an entry away when the list moves.
+  - By calculation the six heights are enough to have an entry begin in the strip that matters. Only U31 can show it.
+- **Two things would make the test firmer. Neither blocks.**
+  - It ends with the first quiet round. If Qt took longer than one round to build an entry, the fault could slip through. Three quiet rounds in a row would rule that out.
+  - If U31 stays green, count the built entries instead: `childrenChanged` of the list's `contentItem`, or whether `itemAtIndex` gives another item for the last entry that Qt keeps below the list.
+- **The limit of 2.5** is right. 2.057 was measured, and the old code comes to about four by estimate.
+- **The contract** is true and in the right order now. It also says that a look in between keeps nothing.
+- **The handoffs** are up to date. They say openly that U25 passed before, and U25 to U31 are planned to tell which part keeps the button in sight.
+- **Compile errors:** none found by eye.
