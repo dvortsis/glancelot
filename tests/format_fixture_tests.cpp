@@ -13,6 +13,7 @@
 #include "glancelot/navigation.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "transfer_segment.hpp"
+#include "../src/worker/decode_protocol.hpp"
 
 namespace {
 constexpr int kDeadline = 20000;
@@ -47,7 +48,7 @@ QJsonObject nextMessage(QProcess& decoder) {
 
 struct Decoded {
     QImage image;
-    QString error;
+    QString error, colours;
     bool ended = false; // the process answered and ended by itself
 };
 
@@ -69,6 +70,7 @@ Decoded decodePhoto(const QString& path) {
     }
     const QString phase = message.value("phase").toString();
     result.error = message.value("error").toString();
+    result.colours = message.value("color").toString();
     decoder.write("\n");
     decoder.closeWriteChannel();
     result.ended = decoder.waitForFinished(kDeadline) && decoder.exitStatus() == QProcess::NormalExit
@@ -534,6 +536,9 @@ void FormatFixtureTests::decodes() {
         QCOMPARE(problem(photo, fixture.now), QString());
         QCOMPARE(problem(thumbnail, fixture.now), QString());
     }
+    // Only inks without a profile get a word of warning. The first page of the file with pages is in colour.
+    const bool plainInk = (fixture.name.contains("cmyk") || fixture.name.contains("ycck")) && !fixture.name.contains("icc") && !fixture.name.contains("pages");
+    if (!photo.image.isNull()) QCOMPARE(photo.colours == QLatin1String(glancelot::detail::kPlainInk), plainInk);
     if (gap) QEXPECT_FAIL("", qPrintable("Known gap: " + fixture.gap), Continue);
     QCOMPARE(problem(photo, expected), QString());
     if (gap) QEXPECT_FAIL("", qPrintable("Known gap: " + fixture.gap), Continue);

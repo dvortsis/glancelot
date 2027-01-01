@@ -746,6 +746,12 @@ struct ViewerController::Private {
     static glancelot::detail::DecodeFacts facts(const glancelot::detail::DecodeClient::Result& result) {
         return {result.sourceSize,{{"tagged",result.message.value("tagged").toBool()},{"description",result.message.value("color").toString()}},glancelot::detail::PictureFacts::from(result.message),result.pictures,result.held,fs_watch::seenFrom(result.message.value("seen").toObject())};
     }
+    // What a person should know about the colours of the photo. That they were converted, or taken for sRGB, is usual: the
+    // inspector says it, and the status says nothing.
+    static QString colourNotice(const glancelot::detail::DecodeFacts& about) {
+        return about.colour.value("description").toString()==QLatin1String(glancelot::detail::kPlainInk)
+            ? QCoreApplication::translate("Status","CMYK without a colour profile; colours may differ.") : QString();
+    }
     // An animation or a document can't show the next picture. The one on screen stays, and the status says why.
     void animationProblemChanged() {
         const auto problem=animationController.problem();
@@ -1648,7 +1654,7 @@ struct ViewerController::Private {
         finishDecodeTrace(glancelot::perf::None,std::uint64_t(image.sizeInBytes()));
         loading=false; imageReady=true;
         if(!refinementPending)decodeClient.stopDeadline(); // a Fit's worker must end too: the whole photo waits for it
-        const auto described=result.message.value("color").toString()+" · display profile not yet managed";
+        const auto described=colourNotice(about);
         if(refine ? status==firstTierStatus||(detailRetrying&&status==detailStatus) : !std::exchange(quietDecode,false))status=described;
         if(!refine){firstTierStatus=described;notePosition(path);reportDroppedCopy();}
         detailRetrying=false;
@@ -1875,7 +1881,7 @@ struct ViewerController::Private {
             const auto hitStart=glancelot::perf::detail::begin();
             const auto contents=contentsOf(path,sourceToken);
             show(reused,hit.tier,hit.sizeBucket,about,sourceToken,contents);lastDecodeCacheHit=true;loading=false;imageReady=true;
-            firstTierStatus=status="Cached · display profile not yet managed";notePosition(path);reportDroppedCopy();
+            firstTierStatus=status=colourNotice(about);notePosition(path);reportDroppedCopy();
             glancelot::perf::detail::finish(glancelot::perf::Stage::Decode,token,hitStart,
                 glancelot::perf::Flag::CacheHit,std::uint64_t(image.sizeInBytes()));
             displayManager.updatePhoto(path, photo(), generation);
@@ -1962,7 +1968,7 @@ struct ViewerController::Private {
                 else if(result.sortCompletion) {
                     // A partial order says so until the rest is in; that must not replace what has been said since.
                     if(nav.sortPartial())sortingFeedback=status=sortingStatus(nav.sort());
-                    else if(!result.orderComplete||status==sortingFeedback)setSortFeedback(QString("Sorted by %1%2").arg(sortLabel(nav.sort().key),nav.sort().descending?" (reversed)":""));
+                    else if(!result.orderComplete||(!status.isEmpty()&&status==sortingFeedback))setSortFeedback(QString("Sorted by %1%2").arg(sortLabel(nav.sort().key),nav.sort().descending?" (reversed)":""));
                     emit q->stateChanged();
                 }
                 else if(scanJob && !result.message.isEmpty()) { status=result.message; emit q->stateChanged(); }
@@ -2452,7 +2458,7 @@ bool ViewerController::openTerminal(const QString& directory) {
     }
     return true;
 }
-QString ViewerController::status() const{return d->safeMode?QStringLiteral("Safe mode · ")+d->status:d->status;}
+QString ViewerController::status() const{return !d->safeMode?d->status:d->status.isEmpty()?QStringLiteral("Safe mode"):QStringLiteral("Safe mode · ")+d->status;}
 bool ViewerController::loading() const{return d->loading;}
 bool ViewerController::imageReady() const{return d->imageReady;}
 bool ViewerController::navigating() const{return d->navigationBusy||d->navigationSettling||d->pendingNavigation.has_value()||!d->navigationIntents.empty();}

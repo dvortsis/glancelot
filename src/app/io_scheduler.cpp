@@ -338,8 +338,8 @@ private:
 };
 
 IoScheduler& IoScheduler::instance() {
-    static IoSchedulerImpl s_instance;
-    return s_instance;
+    static auto& scheduler = *new IoSchedulerImpl; // never destroyed: a thread that hangs on a drive can come back while the program ends
+    return scheduler;
 }
 
 } // namespace glancelot

@@ -17,6 +17,7 @@
 #include "resource_limit_probe.hpp"
 #include "file_operation_wiring.hpp"
 #include "viewer_context.hpp"
+#include "capability_service.hpp"
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/thumbnail_service.hpp"
 #include "thumbnail_provider.hpp"
@@ -310,13 +311,14 @@ int main(int argc,char** argv) {
         if (!filePath.isEmpty() && QFileInfo::exists(filePath)) viewer.open(filePath);
         else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
     });
+    glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
     // The same helper wires every shipped-QML test harness (src/app/viewer_context.hpp).
     installViewerContext(*engine.rootContext(),{.viewer=viewer,.paneLayout=paneLayout,.monitorCustomization=monitorCustomization,
         .filmstrip=filmstrip,.folderTree=folderTree,.favoritesModel=favorites,.folderHistory=folderHistory,.fileGrid=fileGrid,
-        .theme=theme,.fileOperations=fileOperations});
+        .theme=theme,.fileOperations=fileOperations,.capabilities=&capabilities});
     QObject::connect(&engine,&QQmlApplicationEngine::objectCreationFailed,&app,[]{QCoreApplication::exit(2);},Qt::QueuedConnection);
     engine.loadFromModule("Glancelot","Main");
     if(engine.rootObjects().isEmpty())return 2;
@@ -325,6 +327,7 @@ int main(int argc,char** argv) {
     if(parser.isSet("show-grid"))QTimer::singleShot(100,&viewer,[&]{viewer.trigger("grid");});
     auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     monitorCustomization.setControllerWindow(window);
+    capabilities.setWindow(window);
     const auto graphicsEvidence=std::make_shared<GraphicsEvidence>();
     if(window) {
         QObject::connect(window,&QQuickWindow::beforeRendering,&app,[window,graphicsEvidence]{

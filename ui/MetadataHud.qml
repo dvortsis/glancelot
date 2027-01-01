@@ -8,7 +8,20 @@ Rectangle {
     clip: true
 
     property var model: null
+    property var capabilities: null // D2: null in a program without the model
     signal closeRequested()
+
+    component Fact: Text {
+        textFormat: Text.PlainText
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.textSmall
+        color: Theme.muted
+        wrapMode: Text.Wrap
+        visible: text.length > 0
+        Layout.fillWidth: true
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
 
     property string copiedMessage: ""
     Timer {
@@ -163,6 +176,46 @@ Rectangle {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // D2: how this photo is shown, and what holds for its folder. Also without metadata.
+        ColumnLayout {
+            id: shownAs
+            objectName: "metadataShownAs"
+            // Reading the summary is what makes this look again when a fact changes.
+            readonly property string colours: root.capabilities ? root.capabilities.colourSummary : ""
+            readonly property var source: root.capabilities && root.capabilities.colourSummary.length ? root.capabilities.item("colour.source") : ({})
+            // The decoder tells only of the first page of a document.
+            readonly property bool pages: viewer.animationController.frameCount > 1 && !viewer.animationController.isAnimated
+            visible: root.capabilities !== null && viewer.imageTier.length > 0 // there is a photo
+            spacing: Theme.gapXxs
+            Layout.fillWidth: true
+            Layout.fillHeight: false // the room belongs to the list
+            Fact {
+                objectName: "metadataDetail"
+                text: viewer.imageTier === "full" ? qsTr("Shown in full detail.") : viewer.imageTier === "fit" ? qsTr("Shown scaled to the window.")
+                    : viewer.imageTier === "preview" ? qsTr("Shows the preview inside the file.") : ""
+            }
+            Fact {
+                objectName: "metadataColours"
+                text: shownAs.source.detail ? (shownAs.pages ? qsTr("First page: %1. %2") : qsTr("%1. %2")).arg(shownAs.source.detail).arg(shownAs.colours) : shownAs.colours
+            }
+            Fact {
+                objectName: "metadataBitDepth"
+                text: qsTr("Bits per colour: unknown")
+            }
+            RowLayout {
+                objectName: "metadataReadOnly"
+                visible: root.capabilities !== null && root.capabilities.sourceReadOnly === "yes"
+                spacing: Theme.gapXs
+                Layout.fillWidth: true
+                Layout.fillHeight: false
+                UiIcon { name: "lock"; size: Theme.textSmall + 2; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                Fact {
+                    color: Theme.text
+                    text: qsTr("Read-only drive: this photo can't be renamed, moved or deleted.")
                 }
             }
         }

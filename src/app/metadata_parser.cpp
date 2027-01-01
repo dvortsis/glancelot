@@ -133,10 +133,31 @@ struct ParseWork {
     qint64 xmpNamespaceLookups = 0;
     int xmpEntries = 0;        // list entries read, limited like the rows
     bool xmpKeywords = false;  // the record's keywords came from XMP
+    bool uncalibrated = false; // the current payload: EXIF names no colour space, and the interoperability index is Adobe RGB's
+    bool adobeRgb = false;
+    qsizetype colorSpaceRow = -1; // its row in the record
     QStringList languages;     // names of the interface language, best first; filled when first needed
 };
 
 bool itemsFull(const MetadataRecord& record) { return record.items.size() >= detail::kMaxMetadataItems; }
+
+// Cameras say Adobe RGB in two places: EXIF calls the colour space "not calibrated", and the interoperability directory has the
+// index R03. The first alone can be any colour space.
+bool hasAdobeRgbIndex(const TiffReader& tiff, qint64 directory) {
+    if (directory <= 0 || !tiff.canRead(directory, 2)) return false;
+    const int entries = (std::min)(int(tiff.u16(directory)), 16);
+    for (int i = 0; i < entries; ++i) {
+        const qint64 entry = directory + 2 + 12 * i;
+        if (!tiff.canRead(entry, 12)) return false;
+        if (tiff.u16(entry) == 0x0001) return tiff.u16(entry + 2) == 2 && tiff.u32(entry + 4) == 4 && tiff.string(entry + 8, 4) == QLatin1String("R03");
+    }
+    return false;
+}
+void nameAdobeRgb(MetadataRecord& record, const ParseWork& work) {
+    if (!work.uncalibrated || !work.adobeRgb) return;
+    if (record.colorSpace.isEmpty()) record.colorSpace = QStringLiteral("Adobe RGB"); // a profile says more
+    record.items[work.colorSpaceRow].value = QStringLiteral("Adobe RGB");
+}
 
 void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& record,
                   ParseWork& work, int depth, const QString& parentCategory = QStringLiteral("Camera")) {
@@ -321,9 +342,18 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
             }
             case 0xA001: { // ColorSpace
                 const quint16 cs = tiff.u16(valueOffset);
-                if (cs == 1) record.colorSpace = QStringLiteral("sRGB");
-                else if (cs == 0xFFFF || cs == 2) record.colorSpace = QStringLiteral("Adobe RGB");
-                record.items.append(MetadataItem{QStringLiteral("Exif.Photo.ColorSpace"), QStringLiteral("Color Space"), record.colorSpace, QString::number(cs), QStringLiteral("Image")});
+                const QString name = cs == 1 ? QStringLiteral("sRGB") : cs == 2 ? QStringLiteral("Adobe RGB") : QString();
+                if (!name.isEmpty()) record.colorSpace = name;
+                work.uncalibrated = cs == 0xFFFF;
+                work.colorSpaceRow = record.items.size();
+                record.items.append(MetadataItem{QStringLiteral("Exif.Photo.ColorSpace"), QStringLiteral("Color Space"),
+                    !name.isEmpty() ? name : cs == 0xFFFF ? QStringLiteral("Not calibrated") : QStringLiteral("Unknown"), QString::number(cs), QStringLiteral("Image")});
+                nameAdobeRgb(record, work);
+                break;
+            }
+            case 0xA005: { // Interoperability IFD pointer
+                work.adobeRgb = hasAdobeRgbIndex(tiff, tiff.u32(valueOffset));
+                nameAdobeRgb(record, work);
                 break;
             }
             case 0xA405: { // FocalLengthIn35mmFilm
@@ -427,6 +457,8 @@ void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record, Pa
 
     const quint32 firstIfd = tiff.u32(4);
     work.visited.clear();
+    work.uncalibrated = work.adobeRgb = false;
+    work.colorSpaceRow = -1;
     parseTiffIFD(tiff, firstIfd, record, work, 0);
 }
 
@@ -861,9 +893,6 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
         record.storedHeight = record.displayHeight = stored.height();
     }
     setRecordOrientation(record, raw ? 1 : facts.orientation); // turns the display size
-
-    record.bitDepth = 8;
-    record.colorSpace = QStringLiteral("sRGB");
 
     // A short-lived shared-delete handle, so that this never blocks deleting or renaming the image away (EN-11). An
     // unreadable file keeps its name and size; the tags stay empty.

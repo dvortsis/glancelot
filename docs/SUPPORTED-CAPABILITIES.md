@@ -129,7 +129,8 @@ These features came with the October 2026 stack. Their corrections are done and 
 | Breadcrumbs and path completion (F002) | Path bar breadcrumbs, cancellable completion | — |
 | Zoom presets, zoom lock, navigator (F037) | 50/200/400% presets, keep zoom across photos | — |
 | Slideshow (F031) | Start/stop, faster/slower | The timer doesn't wait for an animation to finish (E5) |
-| Reference window (F040) | Pin a photo in a separate window | No check yet for platforms that can't support it |
+| Reference window (F040) | Pin a photo in a separate window. Where the display system can't show a second window, Glancelot says so and pins nothing (`tests/capability_ui_tests.cpp`) | Wayland is **unverified** |
+| What is supported here (F043) | **Settings → Capabilities** shows what this installation, this computer and the open folder support: photo formats, colours, display and source. What Glancelot can't tell is shown as Unknown (`docs/contracts/CAPABILITY.md`) | The bit depth of a photo isn't read yet. Whether a monitor shows the right colours needs a measurement |
 | Focus mode and named layout presets (F049) | Hide bars and panels; cycle presets | — |
 | Details view in the grid (F009) | Details or thumbnails toggle | — |
 | Grid badges (F014) | File-type and failed-preview badges | Rating, dimension and quality badges not delivered |
