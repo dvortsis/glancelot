@@ -610,7 +610,7 @@ private slots:
         DirectoryEntryModel grid;
         grid.setDirectory(place.from);
         grid.setActive(true);
-        QTRY_VERIFY_WITH_TIMEOUT(held->there && grid.count() == 3, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(held->there && grid.count() == 3 && !grid.arriving(), kWait);
         QVERIFY(grid.loading());
         const QString b = place.file("b.jpg");
         grid.select(grid.rowOf(b));
