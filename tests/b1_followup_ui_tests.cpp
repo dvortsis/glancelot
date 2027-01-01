@@ -495,8 +495,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && h.window->activeFocusItem()->property("selectedText").toString() == "a", kWait);
         QTest::keyClick(h.window, 'A', Qt::ShiftModifier);
         QTest::keyClick(h.window, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(cstest::entriesIn(dir.path()).value(0).startsWith(".tmp_rename_"), kWait); // on a worker
         const QString left = cstest::entriesIn(dir.path()).value(0);
-        QVERIFY(left.startsWith(".tmp_rename_"));
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left), kWait);
         QTest::keyClick(h.window, 'b'); // typing no longer clears it, because the message is all that says where the file is
         QVERIFY(shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left));

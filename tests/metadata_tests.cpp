@@ -7,6 +7,7 @@
 #include "glancelot/metadata_model.hpp"
 #include "glancelot/metadata_parser.hpp"
 #include "metadata_payload.hpp"
+#include "../src/worker/picture_reader.hpp"
 #include <QLocale>
 #include <QScopeGuard>
 #include <QSemaphore>
@@ -339,13 +340,20 @@ void MetadataTests::testSearchAndCategoryFilter() {
     QCOMPARE(model.data(model.index(0, 0), MetadataModel::KeyRole).toString(), QStringLiteral("FocalLength"));
 }
 
+// What the decoder process says about a file.
+static glancelot::detail::PictureFacts factsOfFile(const QString& path) {
+    QFile file(path);
+    QImageReader reader;
+    return file.open(QIODevice::ReadOnly) && glancelot::detail::selectFormat(reader, file) ? glancelot::detail::factsOf(reader) : glancelot::detail::PictureFacts{};
+}
+
 void MetadataTests::testParserWithSampleImage() {
     const QString imgPath = tempDir_->filePath("sample.png");
     QImage testImg(100, 80, QImage::Format_RGB32);
     testImg.fill(Qt::blue);
     QVERIFY(testImg.save(imgPath, "PNG"));
 
-    const auto record = glancelot::MetadataParser::parse(imgPath, 1);
+    const auto record = glancelot::detail::readMetadata(imgPath, factsOfFile(imgPath), 1);
     QVERIFY(record.valid);
     QCOMPARE(record.storedWidth, 100);
     QCOMPARE(record.storedHeight, 80);
@@ -963,7 +971,7 @@ void MetadataTests::formatsByContent() {
     QImage picture(40, 30, QImage::Format_RGB32);
     picture.fill(Qt::darkCyan);
     QVERIFY(picture.save(path, format.constData()));
-    const auto record = glancelot::MetadataParser::parse(path, 31);
+    const auto record = glancelot::detail::readMetadata(path, factsOfFile(path), 31);
     QVERIFY(record.valid);
     QCOMPARE(record.fileFormat, shown);
     QCOMPARE(QSize(record.storedWidth, record.storedHeight), size);

@@ -441,7 +441,7 @@ bool FileOperationService::confirm(quint64 id) {
         auto [results, notRecorded] = watcher->result(); watcher->deleteLater();
         const bool newer = d->planningId || d->readyId;
         if (!notRecorded.isEmpty() && newer) { // something newer was asked for meanwhile, so this one is over
-            const std::string why = mutation_journal::unrecordedNotice().toStdString();
+            const std::string why = mutation_journal::unrecordedText(notRecorded).toStdString();
             for (const auto& target : plan->targets) results.push_back({target.path, DeleteOutcome::Cancelled, why});
         } else if (!notRecorded.isEmpty()) {
             // Nothing was touched. Back to the confirmation once, which now says that this can't be recorded.

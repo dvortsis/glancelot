@@ -6,13 +6,13 @@
 #include "glancelot/directory_listing.hpp"
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
-#include "glancelot/metadata_parser.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/operation_journal.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/selection_export.hpp"
 #include "copy_safety.hpp"
+#include "metadata_payload.hpp"
 #include "name_guard.hpp"
 #include "platform_trash.hpp"
 #include "selection_export_service.hpp"
@@ -400,7 +400,7 @@ private slots:
         QFile file;
         QVERIFY(detail::openSharedRead(file, photo));
         QCOMPARE(file.readAll(), mine);
-        const MetadataRecord record = MetadataParser::parse(photo, 1);
+        const MetadataRecord record = detail::readMetadata(photo, {"PNG", QSize(30, 20)}, 1);
         QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(30, 20));
         QCOMPARE(record.fileSize, qint64(mine.size()));
 
