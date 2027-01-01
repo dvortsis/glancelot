@@ -318,6 +318,10 @@
         <source>you don&apos;t have permission to change its folder</source>
         <translation>[ýõû dõñ&apos;t hàvé pérmîssîõñ tõ çhàñgé îts fõldér]</translation>
     </message>
+    <message>
+        <source>it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it</source>
+        <translation>[ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Õpéñ ît fîrst, õr délété ît wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
+    </message>
 </context>
 <context>
     <name>DeleteFlow</name>
