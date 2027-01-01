@@ -17,6 +17,7 @@ current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
   B3-FOLLOWUPS: "File conflict with a running slice: its Export item for the context menu needs ui/PhotoGrid.qml, which C2A (PR 134) is changing. Starts when that has merged."
   TEST-MACHINE: "CI queue, December 31, 2026: one gate machine works at a time, and its queue is full. It holds every ready slice that has to be built. Ends when the queue has room."
+  MERGE-RULES-REST: "CI queue: it changes the scripts that the gate and the merge check use, and the gate machines' queue is full. Starts when the queue has room."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -1781,6 +1782,17 @@ tasks:
     acceptance: "A UI test at a photo for Space and Return on a top bar button, and for Space on the photo; the first fails on the base. Fresh review and a full gate."
     granted_files: ["ui/UiButton.qml", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
     state_note: "Lead, December 30, 2026: 1.0, keyboard access. Small; it can go together with KEY-REPEAT-PAN or B3-FOLLOWUPS. COPY-DURABLE solves it for the button of a notice."
+  - id: EXPORT-QUESTION-TIMING
+    title: "A question that appears during an export takes no press in its first moment"
+    state: "ready"
+    wave: 4
+    owner: "track"
+    depends: []
+    requirements: ["SYS-06", "UX-11"]
+    outcome: "When the export dialog asks a question while it works, a click or key press that was meant for the button before it has no effect. After a short moment the question's buttons work as usual."
+    acceptance: "A UI test presses at the same place right when the question appears, which does nothing, and again later, which answers it; the first part fails on the base. Fresh review and a full gate."
+    granted_files: ["ui/ExportDialog.qml", "ui/UiDialog.qml (only if the guard belongs in the frame)", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
+    state_note: "Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md."
   - id: OPEN-BEFORE-THUMBNAILS
     title: "The photo the user opens goes before thumbnail work"
     state: "planned"
@@ -2306,8 +2318,8 @@ tasks:
     owner: "track"
     depends: ["B2-SLIM-B"]
     requirements: ["SYS-06"]
-    outcome: "The report after an interruption recognises a drive by more than its volume number, so that fewer files stay listed as unclear. A person can say that a drive is gone for good."
-    acceptance: "Tests for both points of the outcome. Fresh review and a full gate."
+    outcome: "The report after an interruption recognises a drive by more than its volume number, so that fewer files stay listed as unclear."
+    acceptance: "Tests on Windows and Linux. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
     state_note: "From the reviews of part 3 of B2-SLIM-B. Until then an unclear file is listed, and a person decides."
   - id: JOURNAL-LOCK-LONG-PATH
@@ -2321,6 +2333,17 @@ tasks:
     acceptance: "A Windows test with a data folder at such a path. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
     state_note: "From the reviews of part 3 of B2-SLIM-B. Today the lock is refused there. 1.1 by rule 2 of docs/decisions/2026-12-25-scope-and-build-rules.md."
+  - id: SIDECAR-PAIR-LONG-PATH
+    title: "A photo and its sidecar near the path limit stay together"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: ["LONG-PATHS"]
+    requirements: ["META-07"]
+    outcome: "On Windows, a photo and its sidecar are moved or deleted together or not at all when only one of them has a path that is too long. The message names the file that is too long."
+    acceptance: "Windows tests for move and delete with a photo just below the limit and its sidecar above it. Fresh review and a full gate."
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "From docs/verification/LONG-PATHS-2-REVIEW.md, under Minor. Each refusal is reported today."
   - id: F4
     title: Soak and fuzz (PERF-SOAK)
     requirements: [SYS-02, SYS-05]

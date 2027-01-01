@@ -232,12 +232,13 @@ Browse chain
   A1 [PR 7] -> A2, A7A, A1-DRIFT-FIX
   A2 -> RATING-BADGE
 Join
-  C1B, A2, FAILED-OPEN-CLEAR -> C2
+  C1B, A2, FAILED-OPEN-CLEAR -> C2A
+  C2A -> C2B
 Release
   E6 [PR 25] -> E6-PART2
   REL-01 [PR 28], B8A -> F6
   B9 [PR 27] -> TAB-LIST-EXTRACT
-  C2, C3, D4, E4, E6-PART2, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, INFO-PANE-FIX, F5B, F6 -> F7
+  C2A, C2B, C3, D4, E4, E6-PART2, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, INFO-PANE-FIX, F5B, F6 -> F7
 ```
 
 These are exactly the `depends` entries of the new rows and row corrections that point at a row not yet `done` (checked by script). Not listed: dependencies on rows already done (EN-05, EN-07, PHASE2-CONTRACTS). No unmet dependency: LEAD-TOOLING, FOLDER-TREE-LOCAL, B2-SLIM-A, VIEW-05-07, F5A, MILESTONES, DEP-01-DECISION, COLOUR-SPACE-DECISION, OPEN-FILTER-STRINGS, FMT-ICO, FMT-FIXTURES, DIAG, LOCALE, E5-REQ. B2-UNDO is 1.1; TAB-LIST-EXTRACT is 1.1 unless PR 27's review says otherwise. After F7 come the release gate and 1.0.

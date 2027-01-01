@@ -6,11 +6,13 @@ PR 135, head `f58efe452957bd4f4b99822809d0f51bf7fff3ab`, merged as `5bcb9bdf` on
 | --- | --- | --- |
 | Windows `scripts/build.ps1 -Test` | 114 of 114, 3645 s, no retries | [run 52766476766](https://github.com/dvortsis/glancelot/actions/runs/52766476766), [ctest-windows.txt](ctest-windows.txt), [windows-results](windows-results) |
 | `docker build` | 111 of 111, 2151 s | [run 52752823376](https://github.com/dvortsis/glancelot/actions/runs/52752823376), [ctest-docker.txt](ctest-docker.txt) |
-| Hosted CI | All jobs green | [run 52742098539](https://github.com/dvortsis/glancelot/actions/runs/52742098539) |
+| Hosted CI | All jobs green; in the `viewer` job one test passed only on the retry, see below | [run 52742098539](https://github.com/dvortsis/glancelot/actions/runs/52742098539) |
 
 All three ran on December 30, 2026 on the head that was merged. It is `4b14e5ba` plus an empty commit, which starts the hosted jobs.
 
-The QTest files count 4966 test functions passed, 2 failed and 158 skipped. The two failures are on purpose: `budget_selftest_strict` passes only if its missed time budgets are reported as failures. Of the skipped ones, 116 are rows of `b1_followup_opened_ui` that run as tests of their own. Three opt-in tests ran only in the hosted `viewer` job: `testOverwriteMoveCrossVolume`, `realTrashSmoke` and `realTrashLockedFileStays`. The temporary folder and the runner's folder in paths are replaced with `<temp>` and `<runner>`.
+The QTest files count 4966 test functions passed, 2 failed and 158 skipped. The two failures are on purpose: `budget_selftest_strict` passes only if its missed time budgets are reported as failures. Of the skipped ones, 116 are rows of `b1_followup_opened_ui` that run as tests of their own. Three opt-in tests ran only in the hosted jobs: `testOverwriteMoveCrossVolume`, `realTrashSmoke` and `realTrashLockedFileStays`. The temporary folder and the runner's folder in paths are replaced with `<temp>` and `<runner>`.
+
+In the hosted `viewer` job, `step_without_listing` failed once, at `aStepListsNothing(shuffle)`, and passed when it was repeated. The test walks two photos forward and two back and expects the same photos. This time it started at photo 59 of 60, and the steps stopped at the last one. The shuffled order puts its starting photo at any place, also near the end. Neither half of the gate had this failure.
 
 ## The attempts before
 

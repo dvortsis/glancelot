@@ -10,7 +10,7 @@ PR 124, head `7e9ba09533af4efa3c10fb0d035c2c09fc87b17e`. It carries PR 103 (DIAL
 
 This is the first batch whose two parts ran as jobs on the two gate machines.
 
-The QTest files count 4777 test functions passed, 2 failed and 140 skipped. The two failures are on purpose: `budget_selftest_strict` passes only if its missed time budgets are reported as failures. Of the skipped ones, 116 are rows of `b1_followup_opened_ui` that run as tests of their own. Three opt-in tests ran only in the hosted `viewer` job: `testOverwriteMoveCrossVolume`, `realTrashSmoke` and `realTrashLockedFileStays`. The temporary folder and the runner's folder in paths are replaced with `<temp>` and `<runner>`.
+The QTest files count 4777 test functions passed, 2 failed and 140 skipped. The two failures are on purpose: `budget_selftest_strict` passes only if its missed time budgets are reported as failures. Of the skipped ones, 116 are rows of `b1_followup_opened_ui` that run as tests of their own. Three opt-in tests ran only in the hosted jobs: `testOverwriteMoveCrossVolume`, `realTrashSmoke` and `realTrashLockedFileStays`. The temporary folder and the runner's folder in paths are replaced with `<temp>` and `<runner>`.
 
 ## Why it was not merged by itself
 

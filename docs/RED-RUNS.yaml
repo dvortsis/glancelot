@@ -351,7 +351,7 @@ causes:
     fixed_in: "ffef7170"
 
   - id: target-of-the-other-system
-    match: "ninja: error: unknown target"
+    match: "^ninja: error: unknown target 'long_paths_ui_tests'"
     example: "ninja: error: unknown target 'long_paths_ui_tests', did you mean 'long_paths_tests'?"
     cause: "A targeted Linux run asked for a test program that is only defined on Windows, so nothing was built."
     lesson: "Before naming targets for a run, check in cmake/ on which systems each one is defined."
@@ -382,7 +382,7 @@ causes:
     fixed_in: "d5d281ea"
 
   - id: rights-of-a-remote-session
-    match: "FAIL: permission-denied folder is inaccessible"
+    match: "^FAIL: permission-denied folder is inaccessible$"
     example: "FAIL: permission-denied folder is inaccessible"
     cause: "A targeted Windows run was started in a remote administrator session. Its backup rights read past access lists, so files and folders that the tests had made unreadable could be read (directory_listing, and aMoveWithFailures in operation_journal_service)."
     lesson: "Give a targeted run the same rights as the gate's runner. When only tests of refused access fail, look at the rights of the session first."
