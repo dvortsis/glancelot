@@ -133,3 +133,76 @@ None found by reading, for GCC and MSVC: the structs with a base that are filled
 ## Unverified
 
 Everything that needs a build or a run, on both systems. That FAT and exFAT report no time of change on Windows, and that they keep a file's number when it is renamed, is taken from the packet and wasn't tried.
+
+---
+
+# Confirmation
+
+| Part | Reviewed | Verdict |
+|---|---|---|
+| 1, `claude/c3` (PR 156) | `git diff 3627056f ed502fea3905bccf3d1bc8a0f1368eb10ad55dfa` | **CHANGES REQUIRED**: R4-2 is solved, R4-1 is solved as it was described, but one way to the same wrong name is left. One condition closes it |
+| 2, `claude/c3-view` (PR 157) | `b5f0698c..620aadf3c97d45bdcdcb406442f7cd6d93e212a9` | **APPROVED** for the merge only. `46694c98` had no conflict, its code is line for line that of part 1, and after it only the handoff changed. It waits for part 1 |
+
+Same reviewer, by reading, and with the new `follow()`, `fileRead()`, the table and the stories in the Python copy. All 120 rows pass there, and so do the 200 stories for each of the seven drives, with the same random numbers as in the test. With 1,500 stories for each drive nothing was wrong either. Nothing of the app was built or run. Line numbers are those of `ed502fea`.
+
+## Blocking: R4-1, what is left
+
+A listing takes time, and the worker can open a photo while one is being made. Then the first listing that a pane hears after its picture is older than the picture. Without a proof the pane learns its file from just that listing (`compare_follow.cpp:50`, `stayed`). On a FAT card:
+
+| Step | What happens | Pane |
+|---|---|---|
+| 1 | The last listing has `a:1 b:2`. The next one is being made and has looked at `b` already | `b` is on its way |
+| 2 | Another program renames `b` to `d` and `a` to `b`. Then the worker opens `b`: the photo that was `a` | `b` shows photo 1 |
+| 3 | The listing arrives: `a:1 b:2`. Both listings agree, so the pane takes file 2 as its own | `b` shows photo 1 |
+| 4 | The next one has `b:1 d:2` | follows: **`d` shows photo 1** |
+
+All later listings agree with that, so it lasts, and a command on `d` takes a photo that nobody sees. The window is as long as a listing of the card takes. My fix for R4-1 in the review above had the same gap.
+
+Fix, `compare_follow.cpp:104`: a picture goes along to a new name only with a proof. Without one, the pane reads the photo under its new name.
+
+```cpp
+answer.what = unchanged && pane.shown && isProven(pane.contents) ? Answer::Follow : Answer::Read;
+```
+
+That ends this kind of error and not only this case: whatever a pane without a proof has learned wrongly, it then only reads once more. The price is a short blank when a photo on a FAT card gets a new name. In the copy, 1,500 stories for each drive with listings that are heard later than they are made end with a wrong photo twice on FAT without the line, and never with it.
+
+What changes in the test: "fat: renamed" becomes `a b>c*`, "fat: the worker finds the photo of another pane" becomes `a>b* b!`, and `followed > 0` holds only for NTFS and Linux (`compare_follow_tests.cpp:497`). To add: the four steps above, with a picture that is read between two listings, or stories in which a listing is made first and heard later. Two sentences of the handoff change too: what two equal listings mean, and the limit for FAT.
+
+## The five questions
+
+**1. Drives with changing numbers.** The rule is right, and the flicker without end is gone.
+
+| Case | Result |
+|---|---|
+| One file in the folder | Right where there is a time of change: two files never share name, size and all times |
+| Everything replaced at once | The same. On FAT, which has no time of change, files with the same size, time and creation time would count as the old ones, and the old pictures would stay. Not blocking, because it has to be the whole folder. Simple to avoid: `return a.changed && a == b;` in `sameButNumber`. All 120 rows still pass |
+| A cut listing | Right. What is in both listings decides |
+| A listing that fails | One read for each pane at the next good listing, then quiet |
+| From one state to the other | Quiet when the numbers begin to change. One read for each pane when a number comes back that another file had just before. The handoff names it |
+
+**2. "Once".** It holds for good listings: a pane on its way without a proof, a pane shown before the first listing and a picture that fits no listing each get one more read, then it is quiet. After a listing that failed or was cut before the name, a pane that hasn't learned its file reads once more. So on a drive where every second listing fails, it goes blank at every second one. That is rare, and no wrong photo stays.
+
+**3. Gone, and nobody knew the file.** It stays gone until a file has its name again. Then the pane reads it, whether it is the same photo or another one. If the photo comes back under another name, the pane can't know it and stays gone. That is right. The entry without a number, size or time can't match a real file, also not on drives without numbers.
+
+On FAT, a pane can say "gone" for a moment after the app has renamed its photo, if that happens before two listings have shown it: older listings don't have the new name. The next one brings it back.
+
+**4. `anyStory`.** It checks the promise itself. The stories keep their own account of which file has which name, and compare it with the picture after each listing. They ask `follow()` for nothing but its answers. With the old `follow()` they fail on every drive, in 30 to 148 of 200 stories. With the old `fileRead` only one story fails (FAT, seed 45), but the table has rows for that. `carryOut` is a copy of what the controller does, so the controller itself isn't checked here.
+
+What it leaves out isn't all unnoticeable, as the comment says (`compare_follow_tests.cpp:89`):
+
+- A listing that is heard later than it was made exists only after a rename by the app and only with a proof (`:219`). That is the point above.
+- A file that leaves its name and comes back between two listings can be noticed with a proof, and the code does notice it. In my runs no wrong photo lasted. For a moment, up to two listings after a rename by the app, a pane can have a name that another file has taken. The third review accepted that.
+- Without a proof, the same case can't be noticed in practice.
+- Two photos with the same size and time: the table has the cases that can be told apart.
+
+The comment should say so. The stories don't have to cover it, apart from the first line.
+
+**5. Two renames by the app within about two seconds.** Confirmed. The pane has the name in between until the next listing, and no file has that name, because the app has just given it up. Delete and Rename find no file, and a copied path leads nowhere. The only exception: somebody gives that name to another photo in the same two seconds. Then a command takes that one. Add that to the limit's sentence.
+
+## Compile errors
+
+None found by reading, for GCC and MSVC. The new includes, the class with the stories, the conditional expressions and the loop over `m_jobs` in `lose` are right.
+
+## Unverified
+
+Everything that needs a build or a run, as above.
