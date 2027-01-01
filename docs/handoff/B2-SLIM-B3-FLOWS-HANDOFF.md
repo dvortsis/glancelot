@@ -5,20 +5,32 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `266a9711`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff 266a9711 HEAD`, which also shows batch 16 until PR 125 has it |
+| Exact base | `266a9711`, the tip of PR 125, merged in. `main` at `5bcb9bdf` came with it |
+| To see only this part | `git diff 266a9711 HEAD` |
 | Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one. `-R3.md`: APPROVED at `23853b44` by reading. `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `3fcb49e3` by reading |
-| New since that review | One line in `ui/TransferFlow.qml` with its test (a paste that "Stop and close" drops is named if the window stays: "What you pasted last wasn't copied.", so that it can't be taken for an earlier copy that stopped partway), and the merge of PR 125, without a conflict |
+| New since that review | The merge of PR 125 with `main` in it (below). Confirmed in the same document at `1019b2bb`: one line in `ui/TransferFlow.qml` with its test (a paste that "Stop and close" drops is named if the window stays: "What you pasted last wasn't copied.", so that it can't be taken for an earlier copy that stopped partway) |
 | State | See "Where this stands" |
 
-## Where this stands on December 30, 2026
+## The merge of `main` (December 31, 2026)
+
+Batch 16, with DIALOG-FRAME, was merged here before. So `main` brought only batch 17. Three places conflicted, because PR 126 had to be fitted to DIALOG-FRAME too, and this branch had done that already. This branch's side was kept in all three:
+
+| Place | Resolution |
+| --- | --- |
+| `ui/RenameFlow.qml`, the Create button | `executeCreateFolder(true)`, as before |
+| `ui/TransferFlow.qml`, the results' footer | The condition that knows `Incomplete: NotRecorded`, as before |
+| `translations/glancelot_en_XA.ts` | The entries of this branch, which include both of the other side's |
+
+Compared afterwards: in `ui/` and in the catalog, the difference to `1019b2bb` is exactly what batch 17 changed there.
+
+## Where this stands on December 31, 2026
 
 - **The second and third round are built and tested on Linux** at the top of the stack (`26d86531`): every program of this part passed. The one line since then has never been built.
 - **What PR 126 changed here.** Its rounds changed `ui/TransferFlow.qml`, and rounds 4, 5 and 7 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files. Since round 7 a notice can say that it stays (`tellLater(text, keep)`); here only the new folder that could not be removed uses that.
 - **Never built or run on Windows.**
 - **Open runs:** the whole stack at the head of PR 129, which is queued. No result for this head.
 - The changes under "Fail-before evidence" are ready as one patch for this head.
-- **Next steps, in this order:** (1) the Linux run; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) the reviewer's look at the third round. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
+- **Next steps, in this order:** (1) the Linux run; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) the reviewer's look at the third round. PR 126 and PR 125 land first.
 
 ## Third round
 

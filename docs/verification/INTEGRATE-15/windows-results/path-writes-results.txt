@@ -1,0 +1,28 @@
+********* Start testing of PathWritesTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : PathWritesTests::initTestCase()
+PASS   : PathWritesTests::sees(QSaveFile file(path);)
+PASS   : PathWritesTests::sees(file.open(QIODevice::WriteOnly))
+PASS   : PathWritesTests::sees(file.open(QIODevice::ReadWrite))
+PASS   : PathWritesTests::sees(QFile::remove(path);)
+PASS   : PathWritesTests::sees(QFile::rename(a, b);)
+PASS   : PathWritesTests::sees(QFile::copy(a, b);)
+PASS   : PathWritesTests::sees(file.remove();)
+PASS   : PathWritesTests::sees(QDir().mkpath(path);)
+PASS   : PathWritesTests::sees(dir.removeRecursively();)
+PASS   : PathWritesTests::sees(std::filesystem::remove_all(path);)
+PASS   : PathWritesTests::sees(fs::rename(a, b);)
+PASS   : PathWritesTests::sees(fs::copy_file(a, b);)
+PASS   : PathWritesTests::sees(std::ofstream out(path);)
+PASS   : PathWritesTests::sees(MoveFileExW(a, b, 0);)
+PASS   : PathWritesTests::sees(DeleteFileW(a);)
+PASS   : PathWritesTests::sees(image.save(path);)
+PASS   : PathWritesTests::sees(const HANDLE h = CreateFileW(p, GENERIC_WRITE, 0);)
+PASS   : PathWritesTests::sees(const HANDLE h = CreateFileW(p,
+    GENERIC_READ | DELETE, 0);)
+PASS   : PathWritesTests::sees(operation->DeleteItem(item, sink);)
+PASS   : PathWritesTests::ignores()
+PASS   : PathWritesTests::everyPlaceAsksOrHasAReason()
+PASS   : PathWritesTests::cleanupTestCase()
+Totals: 23 passed, 0 failed, 0 skipped, 0 blacklisted, 420ms
+********* Finished testing of PathWritesTests *********

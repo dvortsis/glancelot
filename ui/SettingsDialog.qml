@@ -142,8 +142,7 @@ UiDialog {
             return false
         }
         if (secId === "about") {
-            return rowMatches("About", "Glancelot local-first photo viewer")
-                || rowMatches("Glancelot", "About version commit built build")
+            return aboutPage.anyMatch()
                 || rowMatches("Settings management", "Export import backup reset")
                 || rowMatches("Type", "Geist fonts")
         }
@@ -156,7 +155,11 @@ UiDialog {
         if (focusSearch) { resetCommandList(); Qt.callLater(() => commandSearch.forceActiveFocus(Qt.ShortcutFocusReason)) }
         else Qt.callLater(focusSection)
     }
-    function focusSection() { const button = nav.itemAtIndex(sectionIndex); if (button) button.forceActiveFocus(Qt.TabFocusReason) }
+    function focusSection() {
+        nav.forceLayout() // just opened for the first time, the list may have no buttons yet
+        const button = nav.itemAtIndex(sectionIndex)
+        if (button) button.forceActiveFocus(Qt.TabFocusReason)
+    }
     // Settings is already open, so its own row is listed for remapping but is not runnable.
     // INPUT-02: the window's scope data (routeAllows) replaced its grid allow-list; behaviour in the grid view is unchanged.
     function commandRunnable(id) { return id !== "settings" && host.routeAllows(id) }
@@ -165,6 +168,7 @@ UiDialog {
     function run(id) {
         if (!commandRunnable(id)) return
         if (id === "palette") { openSection("controls", true); return }
+        if (id === "about") { openSection("about", false); return }
         close()
         host.invoke(id)
     }
@@ -923,22 +927,7 @@ UiDialog {
             }
 
             Page {
-                heading: qsTr("About")
-                Label {
-                    textFormat: Text.PlainText
-                    text: qsTr("Glancelot %1").arg(Qt.application.version)
-                    color: Theme.text
-                    font.pixelSize: Theme.textBody
-                    font.weight: Font.Medium
-                    visible: dialog.rowMatches("Glancelot", "About")
-                }
-                AboutBuildInfo { // REL-01: version, commit, build time and kind
-                    visible: info !== null && dialog.rowMatches("Glancelot", "About version commit built build")
-                }
-                Note {
-                    text: qsTr("A local-first photo viewer. Viewing never changes your photos.")
-                    visible: dialog.rowMatches("About", text)
-                }
+                AboutPage { id: aboutPage; settings: dialog } // its name and version are the heading
                 SectionLabel {
                     text: qsTr("Settings management")
                     visible: dialog.rowMatches("Settings management", "Export import backup restore reset")

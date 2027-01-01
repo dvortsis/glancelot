@@ -1,0 +1,45 @@
+********* Start testing of PhotoCanvasTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : PhotoCanvasTests::initTestCase()
+QINFO  : PhotoCanvasTests::theSwapDoesNotShow(100 %, upright) position 0.0118158 px (7 borders), flat colour 0 (6 areas), edges: mean 0.0448507, largest patch 4
+PASS   : PhotoCanvasTests::theSwapDoesNotShow(100 %, upright)
+QINFO  : PhotoCanvasTests::theSwapDoesNotShow(100 %, turned) position 0.00242347 px (7 borders), flat colour 0 (6 areas), edges: mean 0.0167309, largest patch 2
+PASS   : PhotoCanvasTests::theSwapDoesNotShow(100 %, turned)
+QINFO  : PhotoCanvasTests::theSwapDoesNotShow(125 %, upright) position 0.0118158 px (7 borders), flat colour 0 (6 areas), edges: mean 0.0448507, largest patch 4
+PASS   : PhotoCanvasTests::theSwapDoesNotShow(125 %, upright)
+QINFO  : PhotoCanvasTests::theSwapDoesNotShow(125 %, turned) position 0.00242347 px (7 borders), flat colour 0 (6 areas), edges: mean 0.0167309, largest patch 2
+PASS   : PhotoCanvasTests::theSwapDoesNotShow(125 %, turned)
+QINFO  : PhotoCanvasTests::theSwapDoesNotShow(200 %, upright) position 0.0118158 px (7 borders), flat colour 0 (6 areas), edges: mean 0.0448507, largest patch 4
+PASS   : PhotoCanvasTests::theSwapDoesNotShow(200 %, upright)
+QINFO  : PhotoCanvasTests::theSwapDoesNotShow(200 %, turned) position 0.00242347 px (7 borders), flat colour 0 (6 areas), edges: mean 0.0167309, largest patch 2
+PASS   : PhotoCanvasTests::theSwapDoesNotShow(200 %, turned)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(100 %, zoom 0.51) position 0.00970341 px (4 borders), flat colour 0 (2 areas), edges: mean 0.0496505, largest patch 3
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(100 %, zoom 0.51)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(100 %, zoom 0.75) position 0.00178551 px (1 borders), flat colour 0 (2 areas), edges: mean 0.0294752, largest patch 4
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(100 %, zoom 0.75)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(100 %, zoom 1.00) position 0.00266667 px (1 borders), flat colour 0 (1 areas), edges: mean 0.0593641, largest patch 3
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(100 %, zoom 1.00)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(125 %, zoom 0.51) position 0.00970341 px (4 borders), flat colour 0 (2 areas), edges: mean 0.0496505, largest patch 3
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(125 %, zoom 0.51)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(125 %, zoom 0.75) position 0.00178551 px (1 borders), flat colour 0 (2 areas), edges: mean 0.0294752, largest patch 4
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(125 %, zoom 0.75)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(125 %, zoom 1.00) position 0.00266667 px (1 borders), flat colour 0 (1 areas), edges: mean 0.0593641, largest patch 3
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(125 %, zoom 1.00)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(200 %, zoom 0.51) position 0.00920624 px (4 borders), flat colour 0 (2 areas), edges: mean 0.0496505, largest patch 3
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(200 %, zoom 0.51)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(200 %, zoom 0.75) position 0.00178551 px (1 borders), flat colour 0 (2 areas), edges: mean 0.0294752, largest patch 4
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(200 %, zoom 0.75)
+QINFO  : PhotoCanvasTests::zoomTakesTheFullPhoto(200 %, zoom 1.00) position 0.00266667 px (1 borders), flat colour 0 (1 areas), edges: mean 0.0593641, largest patch 3
+PASS   : PhotoCanvasTests::zoomTakesTheFullPhoto(200 %, zoom 1.00)
+PASS   : PhotoCanvasTests::aLargerOrDenserViewTakesTheFullPhoto()
+PASS   : PhotoCanvasTests::theLoupeStaysOpen()
+PASS   : PhotoCanvasTests::anotherPhotoStartsANewView()
+PASS   : PhotoCanvasTests::changedContentsShowAtOnce()
+PASS   : PhotoCanvasTests::aFullPhotoThatDoesNotFitLeavesTheScaledOne()
+PASS   : PhotoCanvasTests::aFullPhotoThatWaitsTriesAgainByItself()
+PASS   : PhotoCanvasTests::aTextureTheCardRefusesCostsNothing()
+PASS   : PhotoCanvasTests::aFullPhotoWithoutRoomYetLeavesTheScaledOne()
+PASS   : PhotoCanvasTests::clearingAKeptTextureClearsTheView()
+PASS   : PhotoCanvasTests::cleanupTestCase()
+Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 4184ms
+********* Finished testing of PhotoCanvasTests *********

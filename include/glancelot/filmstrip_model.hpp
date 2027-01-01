@@ -1,7 +1,6 @@
 #pragma once
 #include "contracts.hpp"
 #include <QAbstractListModel>
-#include <QStringList>
 
 // Read-only list of the current folder's eligible images for the virtualized filmstrip.
 // sync() is called on every navigation state change; it only resets the model when the folder
@@ -32,7 +31,7 @@ signals:
     void epochChanged();
 private:
     QString directory_;
-    QStringList paths_;
+    glancelot::SharedFiles files_;   // the list that next and previous go through, not a copy
     int current_{-1};
     quint64 epoch_{1};
 };

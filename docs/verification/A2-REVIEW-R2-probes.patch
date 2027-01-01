@@ -1,0 +1,311 @@
+diff --git a/cmake/MetaRolesTests.cmake b/cmake/MetaRolesTests.cmake
+index 7515abf6..b092574e 100644
+--- a/cmake/MetaRolesTests.cmake
++++ b/cmake/MetaRolesTests.cmake
+@@ -8,7 +8,7 @@ if(BUILD_TESTING)
+   # GLANCELOT_PERF_ENUM_TESTING: the listing's tuning, so that a test decides when rows may show.
+   qt_add_executable(meta_roles_tests tests/meta_roles_tests.cpp tests/meta_roles_test_support.hpp
+     ${GLANCELOT_VIEWER_SOURCES}
+-    src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp)
++    src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp src/app/thumbnail_service.cpp include/glancelot/thumbnail_service.hpp)
+   target_include_directories(meta_roles_tests PRIVATE include src/app tests)
+   target_compile_definitions(meta_roles_tests PRIVATE GLANCELOT_PERF_ENUM_TESTING)
+   target_link_libraries(meta_roles_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+diff --git a/src/app/metadata_keys.cpp b/src/app/metadata_keys.cpp
+index 0543c819..0ba07ae2 100644
+--- a/src/app/metadata_keys.cpp
++++ b/src/app/metadata_keys.cpp
+@@ -811,12 +811,12 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
+ }
+ SortKeyLease::SortKeyLease(const QString& folder, std::function<void()> complete)
+     : folder_(fs_watch::key(folder)), complete_(std::move(complete)), pass_(passOf(fs_watch::display(fs_watch::native(folder)), folder_)) {
+-    SortKeyLeases::all().push_back(this);
++    SortKeyLeases::all().push_back(this); const ra2::T timer("lease");
+     const std::scoped_lock lock(pass_->mutex);
+     ++pass_->leases;
+     startReader(pass_);
+ }
+-SortKeyLease::~SortKeyLease() {
++SortKeyLease::~SortKeyLease() { const ra2::T timer("lease end");
+     std::erase(SortKeyLeases::all(), this);
+     const std::scoped_lock lock(pass_->mutex);
+     if (--pass_->leases == 0 && pass_->shows && (pass_->queued || pass_->read)) pass_->hide();
+@@ -836,6 +836,7 @@ void refreshSortKeys(const QString& folder) {
+ }
+ void endSortKeyWait() {
+     if (landings == 0) return;
++    const ra2::T timer("key");
+     const std::scoped_lock all(passes().mutex);
+     for (const auto& pass : passes().folders) {
+         const std::scoped_lock lock(pass->mutex);
+@@ -845,7 +846,7 @@ void endSortKeyWait() {
+         pass->changed.notify_all();
+     }
+ }
+-bool sortKeysShown(const QString& folder) {
++bool sortKeysShown(const QString& folder) { const ra2::T timer("shown");
+     std::shared_ptr<FolderPass> pass;
+     { const std::scoped_lock lock(passes().mutex); pass = passes().folders.value(fs_watch::key(folder)); }
+     if (!pass) return false;
+diff --git a/src/app/metadata_keys.hpp b/src/app/metadata_keys.hpp
+index cf050ebb..1120cde6 100644
+--- a/src/app/metadata_keys.hpp
++++ b/src/app/metadata_keys.hpp
+@@ -8,6 +8,8 @@
+ #include <memory>
+ #include <optional>
+ #include <stop_token>
++#include <QElapsedTimer>
++namespace ra2 { inline double worst; inline const char* where = ""; struct T { const char* n; QElapsedTimer c; explicit T(const char* x) : n(x) { c.start(); } ~T() { const double m = double(c.nsecsElapsed()) / 1e6; if (m > worst) { worst = m; where = n; } } }; }
+ 
+ namespace glancelot {
+ enum class MetaState : std::uint8_t { Unrequested, Pending, Ready, Unavailable, Failed };
+diff --git a/tests/meta_roles_tests.cpp b/tests/meta_roles_tests.cpp
+index 756b86b0..09da6775 100644
+--- a/tests/meta_roles_tests.cpp
++++ b/tests/meta_roles_tests.cpp
+@@ -8,6 +8,7 @@
+ #include "../src/core/link_policy.hpp"
+ #include "perf_enum_test_support.hpp"
+ #include "settings_policy.hpp"
++#include "glancelot/thumbnail_service.hpp"
+ #include <QBuffer>
+ #include <QDeadlineTimer>
+ #include <QGuiApplication>
+@@ -1070,6 +1071,207 @@ private slots:
+         grid.model.requestAllMetadata(); QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 1), QVariant(4), kWait);
+     }
+ 
++    // ---- ra2 probes
++    void ra2_modifiedMsIsStable_data() { QTest::addColumn<qint64>("sub"); QTest::newRow("whole second") << qint64(0); QTest::newRow("100 ns after") << qint64(1); QTest::newRow("mid ms") << qint64(5000); QTest::newRow("100 ns before") << qint64(9999); }
++    void ra2_modifiedMsIsStable() {
++        QFETCH(qint64, sub);
++        FileMeta m; m.known = true; m.size = 1;
++        const auto now = fs::file_time_type::clock::now().time_since_epoch().count();
++        m.modified = (now / 10000000 - 3600) * 10000000 + sub;
++        QHash<qint64, int> seen;
++        for (int i = 0; i < 1000000; ++i) ++seen[directory_scan::modifiedMs(m)];
++        QStringList all; for (auto it = seen.begin(); it != seen.end(); ++it) all << QString("%1:%2").arg(it.key() % 1000).arg(it.value());
++        qInfo("sub %lld: %s", (long long)sub, qPrintable(all.join(' ')));
++        QCOMPARE(seen.size(), 1);
++    }
++    void ra2_refreshWithoutChange_data() { QTest::addColumn<int>("rows"); QTest::addColumn<bool>("random"); for (int n : {6, 10000, 100000}) for (bool r : {false, true}) QTest::addRow("%d %s", n, r ? "any time" : "whole seconds") << n << r; }
++    void ra2_refreshWithoutChange() {
++        QFETCH(int, rows); QFETCH(bool, random);
++        const QTemporaryDir dir;
++        const auto base = (fs::file_time_type::clock::now().time_since_epoch().count() / 10000000 - 3600) * 10000000;
++        directory_scan::testSeam = {};
++        directory_scan::testSeam.enumerator = [rows, base, random](const fs::path& d, bool, std::stop_token, std::size_t, const directory_scan::Sink& sink) {
++            for (int i = 0; i < rows; ++i) { DirectoryEntry e; e.path = d / ("f" + std::to_string(1000000 + i) + ".jpg"); e.kind = EntryKind::Image; e.meta = {base - (random ? i * std::int64_t(7919) * 104729 % 300000000000 : i * std::int64_t(20000000)), std::uintmax_t(i + 1), true}; sink(std::move(e)); }
++            return directory_scan::Outcome{};
++        };
++        const auto off = qScopeGuard([] { directory_scan::testSeam = {}; });
++        Grid grid(dir.path(), "name"); QVERIFY(grid.settle()); QCOMPARE(grid.model.count(), rows);
++        QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged);
++        int refreshes = 0, signalled = 0; qint64 widest = 0;
++        for (int i = 0; i < 20; ++i) {
++            changes.clear(); grid.model.refresh(); QVERIFY(grid.settle()); ++refreshes;
++            if (changes.count()) { ++signalled; for (const auto& c : changes) widest = std::max<qint64>(widest, c[1].toModelIndex().row() - c[0].toModelIndex().row() + 1); }
++        }
++        qInfo("%d rows, nothing changed: %d of %d refreshes sent dataChanged, widest range %lld rows", rows, signalled, refreshes, (long long)widest);
++        QCOMPARE(signalled, 0);
++    }
++    void ra2_guiLocks_data() { QTest::addColumn<int>("rows"); QTest::newRow("10000") << 10000; QTest::newRow("100000") << 100000; }
++    void ra2_guiLocks() {
++        QFETCH(int, rows);
++        const auto ms = [](const auto& work) { QElapsedTimer c; c.start(); work(); return double(c.nsecsElapsed()) / 1e6; };
++        const QTemporaryDir a, b;
++        const auto list = [rows](const QString& folder, std::vector<fs::path>& files, std::vector<FileMeta>& meta) {
++            const auto root = native(folder);
++            for (int i = 0; i < rows; ++i) { files.push_back(root / ("IMG_" + std::to_string(1000000 + i) + ".jpg")); meta.push_back({.modified = 1, .size = 1, .known = true}); }
++        };
++        std::vector<fs::path> files, files2; std::vector<FileMeta> meta, meta2; list(a.path(), files, meta); list(b.path(), files2, meta2);
++        QList<double> shown, ctor, dtor, refresh, key, hideUnused, listing;
++        for (int round = 0; round < 3; ++round) {
++            detail::forgetSortKeys(); MetadataKeyCache::instance().clear();
++            detail::setMetaReadSeam({.folderFiles = 0});
++            auto lease = std::make_unique<SortKeyLease>(a.path(), [] {});
++            const auto during = [&](QList<double>& into, const auto& gui) {
++                std::atomic_bool started{}; auto m = meta;
++                auto worker = QtConcurrent::run([&] { started = true; QElapsedTimer c; c.start(); readSortKeys(files, m, {}); listing << double(c.nsecsElapsed()) / 1e6; });
++                while (!started) std::this_thread::yield();
++                QElapsedTimer total; total.start(); double longest = 0;
++                while (!worker.isFinished()) longest = std::max(longest, ms(gui));
++                into << longest;
++            };
++            during(shown, [&] { sortKeysShown(a.path()); });
++            detail::forgetSortKeys(); lease = std::make_unique<SortKeyLease>(a.path(), [] {});
++            during(ctor, [&] { SortKeyLease second(a.path(), [] {}); });
++            during(key, [&] { endSortKeyWait(); });
++            during(refresh, [&] { refreshSortKeys(a.path()); });
++            dtor << ms([&] { lease.reset(); });
++            { auto m = meta2; readSortKeys(files2, m, {}); }
++            hideUnused << ms([&] { SortKeyLease other(QDir::tempPath() + "/ra2-none", [] {}); });
++        }
++        const auto text = [](const QList<double>& v) { QStringList s; for (double x : v) s << QString::number(x, 'f', 1); return s.join(", "); };
++        qInfo("%d rows, longest GUI call in ms, three rounds", rows);
++        qInfo("  sortKeysShown during a listing: %s", qPrintable(text(shown)));
++        qInfo("  SortKeyLease() + ~ during a listing: %s", qPrintable(text(ctor)));
++        qInfo("  endSortKeyWait during a listing (no landing): %s", qPrintable(text(key)));
++        qInfo("  refreshSortKeys during a listing: %s", qPrintable(text(refresh)));
++        qInfo("  ~SortKeyLease of the last lease: %s", qPrintable(text(dtor)));
++        qInfo("  SortKeyLease() that drops old records: %s", qPrintable(text(hideUnused)));
++        qInfo("  readSortKeys itself: %s", qPrintable(text(listing)));
++    }
++    void ra2_partialOrderIsNatural_data() { QTest::addColumn<bool>("again"); QTest::newRow("a listing in reverse") << false; QTest::newRow("F5, leave, return") << true; }
++    void ra2_partialOrderIsNatural() {
++        QFETCH(bool, again);
++        const Folder folder(0), elsewhere(1);
++        for (int i = 1; i <= 12; ++i) { folder.add(QString("p%1.jpg").arg(i), day(28 - i)); folder.settle(QString("p%1.jpg").arg(i)); }
++        const auto off = qScopeGuard([] { directory_scan::testSeam = {}; });
++        if (!again) {
++            directory_scan::testSeam = {};
++            directory_scan::testSeam.enumerator = [](const fs::path& d, bool h, std::stop_token s, std::size_t l, const directory_scan::Sink& sink) {
++                std::vector<DirectoryEntry> all;
++                const auto outcome = directory_scan::enumerate(d, h, s, l, [&](DirectoryEntry&& e) { all.push_back(std::move(e)); return true; });
++                for (auto it = all.rbegin(); it != all.rend(); ++it) sink(std::move(*it));
++                return outcome;
++            };
++        }
++        ReadGate gate(true, 2);
++        if (again) {
++            detail::setMetaReadSeam({});
++            QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
++        }
++        std::unique_ptr<ReadGate> held;
++        if (again) {
++            Grid grid(folder.path); QVERIFY(grid.settle()); QVERIFY(!grid.model.sortPartial());
++            held = std::make_unique<ReadGate>(false, 2);
++            refreshSortKeys(folder.path); grid.model.refresh(); QVERIFY(grid.settle());
++            QTRY_COMPARE_WITH_TIMEOUT(held->reads(), 1, kWait);
++            grid.model.setDirectory(elsewhere.path); held->allow(folder.path);
++            QTRY_COMPARE_WITH_TIMEOUT(held->reads(), 2, kWait);
++            held->open(); QVERIFY(grid.settle()); QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
++            held->close(); held->forget();
++            held->allow(2);
++            grid.model.setDirectory(folder.path); QVERIFY(grid.settle());
++            qInfo("read first: %s; order: %s", qPrintable(held->paths().replaceInStrings(folder.path + "/", "").join(' ')), qPrintable(namesOf(grid.model).join(' ')));
++            return;
++        }
++        gate.close(); gate.allow(2);
++        Grid grid(folder.path); QVERIFY(grid.settle());
++        qInfo("read first: %s; order: %s", qPrintable(gate.paths().replaceInStrings(folder.path + "/", "").join(' ')), qPrintable(namesOf(grid.model).join(' ')));
++        QCOMPARE(namesOf(grid.model).first(), QString("p2.jpg"));
++    }
++#ifdef Q_OS_WIN
++    void ra2_remoteNearAMillisecond() {
++        const Folder folder; const QString p6 = folder.dir.filePath("p6.jpg");
++        std::error_code error;
++        const auto second = (fs::file_time_type::clock::now().time_since_epoch().count() / 10000000 - 3600) * 10000000;
++        fs::last_write_time(native(p6), fs::file_time_type(fs::file_time_type::duration(second + 9999)), error); QVERIFY(!error);
++        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
++        QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged);
++        int wrong = 0;
++        for (int i = 0; i < 100; ++i) {
++            changes.clear(); QVERIFY(setRemote(p6, i % 2 == 0)); grid.model.refresh(); QVERIFY(grid.settle());
++            bool plain = false; for (const auto& c : changes) plain = plain || c[2].value<QList<int>>().isEmpty();
++            wrong += plain;
++        }
++        QVERIFY(setRemote(p6, false));
++        qInfo("only the attribute changed, 100 times: %d times the row was taken for a changed file", wrong);
++        QCOMPARE(wrong, 0);
++    }
++#endif
++    void ra2_guiChangesTheOrder_data() { QTest::addColumn<int>("rows"); QTest::newRow("10000") << 10000; QTest::newRow("100000") << 100000; }
++    void ra2_guiChangesTheOrder() { // the arrow key in Settings goes over "Date taken" to "Date modified"
++        QFETCH(int, rows);
++        const QTemporaryDir dir; FakeFolder fake; fake.total = rows; const SeamScope source(&fake, 2048);
++        detail::setMetaReadSeam({.folderFiles = 0});
++        DirectoryEntryModel grid; grid.setActive(true); grid.setDirectory(dir.path());
++        const auto idle = [&] { return !grid.loading() && !grid.sortPending(); };
++        QTRY_VERIFY_WITH_TIMEOUT(idle() && grid.count() == rows, kWait);
++        QStringList all; int over = 0;
++        for (int after = 0; after < 1000; after += 50) {
++            detail::forgetSortKeys(); MetadataKeyCache::instance().clear();
++            grid.setSort("captured", false);
++            QElapsedTimer c; c.start(); QTRY_VERIFY_WITH_TIMEOUT(c.elapsed() >= after, kWait);
++            ra2::worst = 0; grid.setSort("modified", false);
++            all << QString::number(ra2::worst, 'f', 1); over += ra2::worst > 8;
++            QTRY_VERIFY_WITH_TIMEOUT(idle(), kWait); grid.setSort("name", false); QTRY_VERIFY_WITH_TIMEOUT(idle(), kWait);
++        }
++        qInfo("%d rows, leaving date taken after 0, 50, ... 950 ms: GUI waits of %s ms; %d of 20 over 8 ms", rows, qPrintable(all.join(", ")), over);
++    }
++    void ra2_thumbnailsBesideThePass() {
++        const QTemporaryDir photos, many;
++        for (int i = 0; i < 120; ++i) { QImage p(1600, 1200, QImage::Format_RGB32); for (int y = 0; y < p.height(); ++y) { auto* l = reinterpret_cast<QRgb*>(p.scanLine(y)); for (int x = 0; x < p.width(); ++x) l[x] = qRgb((x * y + i) & 255, (x + i) & 255, y & 255); } QVERIFY(p.save(photos.filePath(QString("t%1.jpg").arg(i)), "JPEG", 80)); }
++        for (int i = 0; i < 6000; ++i) { Exif e; e.date = day(1 + i % 28); QVERIFY(writeFile(many.filePath(QString("m%1.jpg").arg(i)), jpeg(QSize(9, 9), exifSegment(e)))); }
++        for (const auto type : {StorageDeviceType::Ssd, StorageDeviceType::Rotational}) {
++            for (const auto& each : {photos.path(), many.path()}) IoScheduler::instance().setPathOverride(each, type);
++            QList<double> alone, beside; int readsBeside = 0;
++            for (int round = 0; round < 6; ++round) {
++                const bool pass = round % 2;
++                detail::forgetSortKeys(); MetadataKeyCache::instance().clear();
++                std::atomic_int reads{};
++                detail::setMetaReadSeam({.beforeRead = [&](const QString&) { ++reads; }, .folderFiles = 0});
++                Grid grid(many.path(), pass ? "captured" : "name"); QVERIFY(grid.settle());
++                if (pass) QVERIFY(grid.model.sortPartial());
++                ThumbnailService service(QCoreApplication::applicationDirPath() + "/glancelot-decoder");
++                int done = 0; connect(&service, &ThumbnailService::ready, this, [&] { ++done; }); connect(&service, &ThumbnailService::failed, this, [&] { ++done; });
++                service.request(photos.filePath("t0.jpg"), 200, service.epoch()); QTRY_COMPARE_WITH_TIMEOUT(done, 1, kWait);
++                const int before = reads; QElapsedTimer c; c.start();
++                for (int i = 1; i < 120; ++i) service.request(photos.filePath(QString("t%1.jpg").arg(i)), 200, service.epoch());
++                QTRY_COMPARE_WITH_TIMEOUT(done, 120, 60000);
++                (pass ? beside : alone) << c.nsecsElapsed() / 1e6; if (pass) readsBeside = reads - before;
++                service.shutdown(); grid.model.setActive(false); QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
++                detail::setMetaReadSeam({});
++            }
++            qInfo("%s: 119 previews alone %.0f, %.0f, %.0f ms; beside the background pass %.0f, %.0f, %.0f ms (%d headers read meanwhile)", type == StorageDeviceType::Ssd ? "SSD" : "hard disk", alone[0], alone[1], alone[2], beside[0], beside[1], beside[2], readsBeside);
++        }
++    }
++    void ra2_guiInTheApp() {
++        const QTemporaryDir dir, other;
++        for (int i = 0; i < 10000; ++i) { Exif e; e.date = day(1 + i % 28); QVERIFY(writeFile(dir.filePath(QString("IMG_%1.jpg").arg(10000 + i)), jpeg(QSize(9, 9), exifSegment(e)))); }
++        QVERIFY(writeFile(other.filePath("a.jpg"), jpeg(QSize(9, 9))));
++        const QTemporaryDir config; const ConfigDir scope(config.path());
++        ViewerController viewer; viewer.setSortKey("captured");
++        DirectoryEntryModel grid; grid.setSort("captured", false); grid.setActive(true);
++        connect(&viewer, &ViewerController::stateChanged, &grid, [&] { const auto d = directory_scan::displayPath(viewer.snapshot().directory); if (!d.isEmpty() && directory_scan::keyFor(d) != directory_scan::keyFor(grid.directory())) grid.setDirectory(d); });
++        QStringList all;
++        for (int round = 0; round < 5; ++round) {
++            viewer.open(other.filePath("a.jpg")); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.size() == 1 && !grid.loading(), kWait);
++            detail::forgetSortKeys(); MetadataKeyCache::instance().clear();
++            ra2::worst = 0; ra2::where = "";
++            viewer.open(dir.filePath("IMG_10003.jpg"));
++            QTRY_VERIFY_WITH_TIMEOUT(viewer.snapshot().files.size() == 10000 && grid.count() == 10000, 60000);
++            QTRY_VERIFY_WITH_TIMEOUT(!grid.sortPartial() && !grid.sortPending() && !grid.loading() && !viewer.navigating(), 60000);
++            all << QString("%1 (%2)").arg(ra2::worst, 0, 'f', 1).arg(ra2::where);
++        }
++        qInfo("10,000 real photos, longest wait of the GUI thread for the reader's locks, ms: %s", qPrintable(all.join(", ")));
++    }
+     // ---- Settings
+     void theNewOrdersSurviveARestart_data() { QTest::addColumn<QString>("key"); QTest::newRow("captured") << "captured"; QTest::newRow("dimensions") << "dimensions"; }
+     void theNewOrdersSurviveARestart() {
+diff --git a/tests/meta_roles_ui_tests.cpp b/tests/meta_roles_ui_tests.cpp
+index 7b65726b..47836e6b 100644
+--- a/tests/meta_roles_ui_tests.cpp
++++ b/tests/meta_roles_ui_tests.cpp
+@@ -74,6 +74,24 @@ private slots:
+             QCOMPARE(h.viewer.sortKey(), key); QVERIFY(!button->property("text").toString().isEmpty());
+         }
+     }
++    void ra2_theHeaderFits() {
++        QTemporaryDir dir;
++        for (int i = 0; i < 40; ++i) QVERIFY(writeFile(photo(dir, i), jpeg(QSize(40, 30))));
++        ReadGate gate(false, 1, 100);
++        Harness h; QVERIFY(h.window); h.window->show();
++        h.viewer.navigateDirectory(dir.path()); h.viewer.trigger("grid");
++        QQuickItem* grid = nullptr; QTRY_VERIFY_WITH_TIMEOUT((grid = named(h.window, "photoGridView")), 15000);
++        QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.count(), 40, 15000);
++        for (const double scale : {1.0, 2.0}) for (const int width : {1200, 900, 760, 640}) for (const char* key : {"name", "captured"}) {
++            h.viewer.setProperty("textScale", scale); h.window->resize(width, 800); h.viewer.setSortKey(key);
++            auto* notice = named(h.window, "gridSorting"); auto* name = named(h.window, "gridFolderName"); auto* sort = named(h.window, "sortButton");
++            QElapsedTimer c; c.start(); QTRY_VERIFY_WITH_TIMEOUT(c.elapsed() > 1500, 15000);
++            QQuickItem* row = notice->parentItem(); qreal right = 0; QString last;
++            for (auto* child : row->childItems()) if (child->isVisible() && child->width() > 0 && child->x() + child->width() > right) { right = child->x() + child->width(); last = child->objectName(); }
++            qInfo("scale %.0f window %d %-8s row %.0f, content ends at %.0f (%s), folder name %.0f wide, notice %d, sort button '%s' visible %d", scale, width, key, row->width(), right, qPrintable(last), name->width(), int(notice->isVisible()), qPrintable(sort ? sort->property("text").toString() : QString("none")), int(sort && sort->isVisible()));
++        }
++        gate.open();
++    }
+     void aLongSortSaysSoAndKeepsThePlace() {
+         QTemporaryDir dir;
+         for (int i = 0; i < kPhotos; ++i) {
