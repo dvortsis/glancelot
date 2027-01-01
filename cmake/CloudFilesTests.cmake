@@ -3,6 +3,7 @@ include_guard(GLOBAL)
 if(BUILD_TESTING)
   qt_add_executable(cloud_files_tests tests/cloud_files_tests.cpp tests/cloud_files_test_support.hpp
     ${GLANCELOT_VIEWER_SOURCES}
+    src/app/thumbnail_service.cpp include/glancelot/thumbnail_service.hpp
     src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp
     src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp)
   target_include_directories(cloud_files_tests PRIVATE include src/app tests)

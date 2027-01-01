@@ -2611,7 +2611,7 @@ void ViewerController::open(const QString& value){
     if(!fromNavigation||!d->standsAt(path))d->scan(path,d->generation);
 }
 void ViewerController::preview(const QString& file,bool wanted){
-    if(isCurrentImage(file)&&(d->loading||d->offered==d->generation)){if(wanted)d->wantContent();return;}
+    if(d->offered==d->generation&&isCurrentImage(file)){if(wanted)d->wantContent();return;}
     d->nextWish=wanted?Private::Wish::Stay:Private::Wish::None;
     open(file);
 }

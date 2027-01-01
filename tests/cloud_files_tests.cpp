@@ -256,6 +256,29 @@ private slots:
         VERIFY_SHOWS(viewer, place, photo);
         QCOMPARE(place.fetches(), QStringList{place.name(photo)});
     }
+    // For a photo that is here preview() is open(), whoever put the cursor there.
+    void aPreviewOfALocalPhotoIsAnOpen_data() {
+        QTest::addColumn<bool>("wanted"); QTest::addColumn<int>("photo");
+        QTest::newRow("another photo, chosen") << true << 2; QTest::newRow("another photo, placed") << false << 2;
+        QTest::newRow("the shown photo, chosen") << true << 1; QTest::newRow("the shown photo, placed") << false << 1;
+    }
+    void aPreviewOfALocalPhotoIsAnOpen() {
+        QFETCH(bool, wanted); QFETCH(int, photo);
+        const auto run = [&](bool preview) -> QStringList {
+            Place place(3); Viewer viewer(place); QStringList said;
+            viewer->open(place.path(1));
+            if (!viewer.shows(place, 1) || !QTest::qWaitFor([&] { return viewer->fileCount() == 3; }, kWait)) return {"not ready: " + viewer.now()};
+            connect(viewer.viewer.get(), &ViewerController::viewCommand, this, [&](const QString& id) { said << "command " + id; });
+            connect(viewer.viewer.get(), &ViewerController::photoOpened, this, [&](const QString& path, bool automatic) { said << QString("opened %1 %2").arg(QFileInfo(path).fileName()).arg(int(automatic)); });
+            if (preview) viewer->preview(place.path(photo), wanted); else viewer->open(place.path(photo));
+            said << QString("at once: %1 %2 %3").arg(viewer.now()).arg(int(viewer->loading())).arg(int(viewer->imageReady()));
+            if (!viewer.shows(place, photo)) return {"not shown: " + viewer.now()};
+            said << QString("then: %1 %2 of %3").arg(viewer->image().width()).arg(viewer->currentIndex()).arg(viewer->fileCount()) << place.fetches();
+            return said;
+        };
+        const auto opened = run(false); QVERIFY2(opened.size() >= 3, qPrintable(opened.join('\n')));
+        QCOMPARE(run(true), opened);
+    }
     void aCursorThatRestsDownloads() {
         Place place(3); place.away(2); place.away(3);
         Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
@@ -340,7 +363,7 @@ private slots:
         // Steps go over it, and the grid has it with its name, size and time.
         Navigator steps; std::error_code error;
         QVERIFY(steps.open(native(place.path(1)), error)); QCOMPARE(int(steps.snapshot().files.size()), 3);
-        QCOMPARE(steps.step(1).value_or(std::filesystem::path()).filename(), std::filesystem::path("p2.png"));
+        QVERIFY(steps.step(1).value_or(std::filesystem::path()).filename() == std::filesystem::path("p2.png"));
         Navigator straight; QVERIFY(straight.open(native(place.path(2)), error));
         DirectoryEntryModel grid; grid.setSort("name", false); grid.setActive(true); grid.setDirectory(place.media.path());
         QTRY_VERIFY_WITH_TIMEOUT(grid.count() == 3 && !grid.loading() && !grid.arriving(), kWait);
@@ -356,18 +379,59 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!grid.data(grid.index(1), role).toBool(), kWait);
         QVERIFY(std::any_of(changed.begin(), changed.end(), [&](const auto& signal) { const auto roles = signal[2].template value<QList<int>>(); return roles.isEmpty() || roles.contains(role); }));
     }
-    void markedFilesHaveNoPreviewOfOurMaking() {
-        const Place place(1); QVERIFY(setOffline(place.path(1), true));
-        ThumbnailService thumbnails(cloud_test::realDecoder());
-        QSignalSpy ready(&thumbnails, &ThumbnailService::ready), failed(&thumbnails, &ThumbnailService::failed);
-        QVERIFY(thumbnails.request(place.path(1), 64, thumbnails.epoch()));
-        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, kWait);
-        QCOMPARE(failed[0][1].toString(), QString(detail::kOnlineOnly)); QCOMPARE(ready.count(), 0);
-        QCOMPARE(detail::readMetadata(place.path(1), {}).fileSize, QFileInfo(place.path(1)).size());
-        QVERIFY(setOffline(place.path(1), false));
-        QVERIFY(thumbnails.request(place.path(1), 64, thumbnails.epoch()));
-        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
-        thumbnails.shutdown();
+    // Everything that reads a photo without a person's wish for it, with the real worker. The same file without the mark is read.
+    void nobodyReadsAMarkedFile_data() {
+        QTest::addColumn<QString>("who");
+        for (const char* who : {"preview tile", "details", "look-ahead", "look-ahead of a RAW preview", "comparison", "comparison in full"}) QTest::newRow(who) << who;
+    }
+    void nobodyReadsAMarkedFile() {
+        QFETCH(QString, who);
+        const QTemporaryDir dir; const QString photo = dir.filePath("p1.png");
+        QImage image(QSize(65, 48), QImage::Format_RGB32); image.fill(Qt::green); image.setText("Title", "Boat"); QVERIFY(image.save(photo));
+        const auto reads = [&]() -> QString { // "yes", or why not
+            if (who == "details") { // read by the viewer itself, by the same rule
+                const auto record = detail::readMetadata(photo, {});
+                return record.fileSize != QFileInfo(photo).size() ? "no size" : record.iptcTitle == "Boat" ? "yes" : QString(detail::kOnlineOnly);
+            }
+            QString said;
+            if (who == "preview tile") {
+                ThumbnailService thumbnails(cloud_test::realDecoder());
+                connect(&thumbnails, &ThumbnailService::ready, this, [&] { said = "yes"; });
+                connect(&thumbnails, &ThumbnailService::failed, this, [&](quint64, const QString& message) { said = message; });
+                if (!thumbnails.request(photo, 64, thumbnails.epoch())) return "not taken";
+                if (!QTest::qWaitFor([&] { return !said.isEmpty(); }, kWait)) return "no answer";
+                thumbnails.shutdown();
+                return said;
+            }
+            using detail::DecodeClient;
+            QObject owner; DecodeClient client(&owner, [] { return quint64(1); });
+            // As the look-ahead and the comparison (C3) ask: neither says that somebody waited for the content.
+            DecodeClient::Request request{photo, 1, who.startsWith("look-ahead") ? JobPriority::Prefetch : JobPriority::Foreground};
+            request.program = cloud_test::realDecoder();
+            if (who.endsWith("RAW preview")) request.tier = DecodeTier::Preview;
+            else if (who == "comparison") { request.tier = DecodeTier::Fit; request.edge = 1024; }
+            DecodeClient::Handlers handlers;
+            handlers.raiseToFull = [](const DecodeClient::Probe&) { return true; };
+            handlers.fits = [](const DecodeClient::Need&, quint64) { return true; };
+            handlers.failed = [&](detail::DecodeFailure, const QString& message) { said = message; client.cancel(); };
+            handlers.timedOut = [&] { said = "too late"; client.cancel(); };
+            handlers.exited = [&](int, QProcess::ExitStatus) { said = "ended"; };
+            handlers.decoded = [&](DecodeClient::Result) { said = "yes"; client.cancel(); };
+            client.start(std::move(request), std::move(handlers));
+            return QTest::qWaitFor([&] { return !said.isEmpty(); }, kWait) ? said : QString("no answer");
+        };
+        QVERIFY(setOffline(photo, true)); QCOMPARE(reads(), QString(detail::kOnlineOnly));
+        QVERIFY(setOffline(photo, false));
+        QCOMPARE(reads(), who.endsWith("RAW preview") ? QString("This file has no preview to decode.") : QString("yes")); // it got as far as the format
+    }
+    void theViewerLooksAheadOnlyAtPhotosThatAreHere() {
+        Place place(3); QVERIFY(setOffline(place.path(2), true));
+        place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
+        Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(viewer->fileCount(), 3, kWait);
+        viewer->next(); VERIFY_SHOWS(viewer, place, 2); QCOMPARE(place.fetches(), QStringList{"p2.png"});
+        QTRY_VERIFY_WITH_TIMEOUT(place.of("prefetch").contains("p3.png"), kWait); // the next one is here
+        QVERIFY(!place.of("prefetch").contains("p2.png"));
     }
     void aMarkThatStaysDoesNotKeepAPhotoAway() { // an archive's files can keep it
         Place place(1); QVERIFY(setOffline(place.path(1), true));
