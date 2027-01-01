@@ -63,6 +63,12 @@ AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar);
 // A sidecar belongs to its photo by name: if that is the photo that was seen, the sidecar goes along, also when another program has
 // written it since. Every other companion has something to show, so it has to be the file that was seen itself.
 inline bool goesByName(const Planned& planned) { return planned.companion && planned.member.role == Role::Sidecar; }
+// The same for a sidecar that was asked for itself: a mark writes it, and the grid doesn't list the folder again for that, so what it
+// says of the file may be older. `seen` is what was seen under the name of `now`. Only a file that holds its contents itself goes by
+// its name, not a link or a folder. A question of its own, because goesByName() also says which sidecars stay with a photo that stays,
+// and one that was asked for itself goes. Worker only: it may look at the file.
+bool requestedByName(const SeenFile& seen, const MutationTarget& now);
+bool namedAsSidecar(const std::filesystem::path& path); // by the name alone; no look at the file
 
 // The summary keys every scoped plan shares: companions [{path, name, role, requestedBy, included, exclusion}] (included
 // ones first, at most kMaxExcludedListed), companionsNotListed, companionsIncomplete. `exclusion` is empty on an included

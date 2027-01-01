@@ -1859,7 +1859,8 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             rejected.append(rejection(planned.member.path, gone ? QStringLiteral("missing") : QStringLiteral("inaccessible")));
             continue;
         }
-        if (const auto match = goesByName(planned) ? glancelot::detail::SeenMatch::Same : glancelot::detail::matchSeen(seen.find(displayPath(planned.member.path)), *snapshot); match != glancelot::detail::SeenMatch::Same) {
+        const SeenFile was = goesByName(planned) ? SeenFile{} : seen.find(displayPath(planned.member.path));
+        if (const auto match = requestedByName(was, *snapshot) ? glancelot::detail::SeenMatch::Same : glancelot::detail::matchSeen(was, *snapshot); match != glancelot::detail::SeenMatch::Same) {
             rejected.append(rejection(planned.member.path, match == glancelot::detail::SeenMatch::Changed ? QStringLiteral("changedSinceSeen")
                 : snapshot->kind == TargetKind::Folder ? QStringLiteral("anotherFolder") : QStringLiteral("anotherFile")));
             if (!planned.companion && refused.insert(planned.member.path).second) refusals.append(rejected.last());
