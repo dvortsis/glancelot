@@ -2,7 +2,8 @@
 
 - Reviewed: `git diff b1369aab7f99841a7269e2438cfa1ee4116346f4 70ac2c938881ad96e96c83cdd53618f3de028411`, PR 148, stacked on `claude/c1b`.
 - Scope: `operation_journal.cpp`, `operation_journal_internal.hpp`, `operation_journal_reconcile.cpp`, `operation_journal_tests.cpp`, the eight planned fault runs and the measurement patch. By reading only; nothing was built or run.
-- Verdict: **CHANGES REQUIRED**, for one point.
+- Verdict of the first round: **CHANGES REQUIRED**, for one point.
+- **Second round, head `a7fd309d64cefaebb12e2cb4e68cfa3c2e17e7c6`: CHANGES REQUIRED**, for one new test that does not compile. The code of the journal is fine. See "Second round" at the end.
 
 ## Blocking
 
@@ -55,3 +56,42 @@
 - That it compiles, on Linux and on Windows. No compile error was found by reading.
 - All test results, the eight fault runs, and the numbers before and after.
 - That sizes and times in a Windows listing equal those that the index has. `theListingAgreesWithTheIndex` shows it once it runs there.
+
+## Second round
+
+- Reviewed: `git diff 70ac2c938881ad96e96c83cdd53618f3de028411 a7fd309d64cefaebb12e2cb4e68cfa3c2e17e7c6`, and the planned fault runs and the measurement patch as they are now. By reading only; nothing was built or run.
+- Verdict: **CHANGES REQUIRED**, for B2. The fix is mechanical and only in the test.
+
+### Blocking
+
+**B2. `aLargeOperationThatJustEndedCountsAsItIs` doesn't compile, and would fail if it did** (`operation_journal_tests.cpp`).
+
+- Line 4120 gives a `QString` to `Rig::file()`, which takes only a `const char*` (line 267). So the whole test program doesn't build, and no run of it can start, the fault runs included.
+- Line 4125 records 65 intents in one call. `recordIntents()` refuses more than `kMaxIntentBatch`, 64, with `LimitExceeded` (`operation_journal.cpp:742`).
+- Line 4126 seals them all afterwards, but `sealPreimage()` only knows the items of the last batch. Each batch has to be sealed before the next one is recorded.
+- Possible fix: take the path from `rig.media()`, and record and seal in batches as the test around line 3728 does, with the end of a batch limited to the number of items as in line 2263, because 65 is not a multiple of 64.
+
+### The points of the first round
+
+- **B1 is resolved.** A late outcome opens the record again while the operation still holds its lock, and only writes when the file has its known size. Then it is closed and read again. A write that fails is cut off and the next try works, as `aLateOutcomeIsRecorded` checks; after a failed sync the log takes nothing more, as before. On Windows, a second window that reads at that moment doesn't hinder it, because both sides share reading and writing. Nothing prunes the record meanwhile, because that needs the operation's lock.
+- **N1 is resolved.** A record that said "running" is read once more when its window is gone, and its copies are looked at. This can't loop: it is one more look for each record in each measurement, and an unchanged record comes from the index. It isn't read while it is being pruned in a harmful way either: the owner's lock for pruning is taken under `journal.lock`, and a record that has vanished is skipped. Its listed copies may then still count, which errs on the safe side, as before. `AskOwners` does nothing in the app: no hook is set there, and its answer isn't used.
+- **N2 is resolved.** The real copies count. When they can't be listed to the end, the larger one of copies and grant counts.
+- **N3, N6 and N7 are resolved** in the handoff, the contract and the fault runs, except for the rows below. The measurement now has a case for a journal that is full by size.
+- **N4 and N5 are resolved.** The seal is checked by its type, and three rows damage the grant in the order that is written now.
+
+### Is run f enough for the three rows of `whatEndsAfterTheRecordsWereReadCounts`?
+
+Yes. On the base these rows are red only because the hook never fires, so that red proves nothing, and the handoff should say so. Run f keeps the hook and takes only the fix away. "It ends, and it is one of the history" depends on reading the record again, and "its window is gone" on looking at the copies, so each half has a row of its own. When the output is there, check that the red is at the comparisons at the end and not at `QVERIFY(right)`.
+
+### Not blocking
+
+- **Expected rows.** In run d `aLargeOperationThatJustEndedCountsAsItIs` is red too: the grant isn't in the record, so `grantIn(record)` is 0. On the base `damagedRecordNamesTheHeldFile` is red too: there the line after the intent is the grant, not the seal. Both are missing from the lists.
+- In run f `aLargeOperationThatJustEndedCountsAsItIs` is red only when the measurement begins within about 100 ms after the end. On a slow machine it can be green by chance. The test itself stays right.
+- One failed try to open the record again ends the log for good, for example when another program has the file without sharing it. Only a wrong size has to be final. The item then stays without a result and the next start judges it from the disk.
+- The last check of `aLateOutcomeIsRecorded`, one listing, can't show that `recordOutcomes()` reads the record again, because `journal->list()` just before does that anyway.
+
+### Unverified
+
+- That it compiles apart from B2, on Linux and on Windows. No other compile error was found by reading.
+- All test results, all fault runs and the numbers before and after.
+- Windows: the sizes and times in a listing, and opening the record again.
