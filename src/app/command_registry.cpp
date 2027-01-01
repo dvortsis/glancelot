@@ -144,6 +144,8 @@ static const std::vector<Command> registry {
     {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
     // B2-SLIM-B
     {"kept-files","Show files kept after an interruption","",false,"global"},
+    // ABOUT-PAGE
+    {"about","About Glancelot","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
 };
     return {registry.data(),registry.size()};

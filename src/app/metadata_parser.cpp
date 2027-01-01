@@ -838,20 +838,21 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     record.filePath = filePath;
 
     QFileInfo info(filePath);
-    if (!info.exists() || !info.isFile()) {
+    const detail::FileStamp stamp = detail::fileStamp(filePath);
+    if (!stamp.file) {
         record.valid = false;
         return record;
     }
 
     record.valid = true;
     record.fileName = info.fileName();
-    record.fileSize = info.size();
+    record.fileSize = stamp.size;
 
     // One short-lived shared-delete handle serves the reader and the header read,
     // so parsing never blocks deleting or renaming the image away (EN-11).
     // An unreadable file keeps its name and size, as before; format and headers stay empty.
     QFile source;
-    if (detail::openSharedRead(source, filePath)) record.fileSize = source.size(); // of the file itself, whatever its name ends in
+    (void)detail::openSharedRead(source, filePath);
 
     // Query basic metadata with QImageReader without decoding full pixels. A RAW file's come from its header, below.
     const bool raw = detail::isRawFile(filePath);

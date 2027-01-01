@@ -134,8 +134,19 @@ private slots:
         QCOMPARE(object->property("details").toString(), glancelot::build::versionText());
     }
 
-    // About shows the short commit (full SHA in the description), build time and kind.
+    // About shows the short commit (full SHA in the description), the day of the build (exact UTC time in the description) in
+    // the format of the user's language, and the kind.
+    void aboutShowsProvenance_data() {
+        QTest::addColumn<QLocale>("locale"); QTest::addColumn<QString>("format");
+        QTest::newRow("en_US") << QLocale(QLocale::English, QLocale::UnitedStates) << "MMM d, yyyy";
+        QTest::newRow("de_DE") << QLocale(QLocale::German, QLocale::Germany) << "d. MMM yyyy";
+        QTest::newRow("ja_JP") << QLocale(QLocale::Japanese, QLocale::Japan) << QStringLiteral("yyyy年M月d日");
+    }
     void aboutShowsProvenance() {
+        QFETCH(QLocale, locale); QFETCH(QString, format);
+        const QLocale before;
+        QLocale::setDefault(locale);
+        const auto restore = qScopeGuard([&] { QLocale::setDefault(before); });
         ThemeManager theme;
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
@@ -152,19 +163,19 @@ private slots:
         const auto& info = glancelot::build::current();
         const bool known = info.sha != QLatin1String("unknown");
         QCOMPARE(child(about, "aboutCommit")->property("text").toString(), known ? info.shortSha() : QStringLiteral("Unknown"));
-        QCOMPARE(child(about, "aboutBuilt")->property("text").toString(), info.builtAt);
+        const QDate day = QDateTime::fromString(info.builtAt, Qt::ISODate).toLocalTime().date();
+        QCOMPARE(child(about, "aboutBuilt")->property("text").toString(), locale.toString(day, format));
         QCOMPARE(child(about, "aboutKind")->property("text").toString(), englishKind(info.kind));
         QCOMPARE(child(about, "aboutCommit")->property("readOnly").toBool(), true);
         QTRY_VERIFY_WITH_TIMEOUT(child(about, "aboutKind")->property("width").toDouble() > 0, 10000); // laid out
-        // The full SHA is reachable without hovering: it is the commit value's accessible description.
-        auto* commit = qobject_cast<QQuickItem*>(child(about, "aboutCommit"));
-        QVERIFY(commit);
-        QObject* accessible = nullptr;
-        for (auto* attached : commit->children())
-            if (attached->inherits("QQuickAccessibleAttached")) accessible = attached;
-        QVERIFY(accessible);
-        QCOMPARE(accessible->property("description").toString(),
-                 known ? info.sha : QStringLiteral("This build does not record its commit."));
+        // The full SHA and the exact time are reachable without hovering, as accessible descriptions.
+        const auto description = [&](const char* name) {
+            for (auto* attached : child(about, name)->children())
+                if (attached->inherits("QQuickAccessibleAttached")) return attached->property("description").toString();
+            return QString();
+        };
+        QCOMPARE(description("aboutCommit"), known ? info.sha : QStringLiteral("This build does not record its commit."));
+        QCOMPARE(description("aboutBuilt"), info.builtAt);
     }
 
     // Every About provenance string has a finished pseudo-locale translation, so translation_coverage_ui stays green

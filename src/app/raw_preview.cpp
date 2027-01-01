@@ -2,7 +2,6 @@
 #include "name_guard.hpp"
 #include "shared_file_read.hpp"
 #include <QFile>
-#include <QFileInfo>
 #include <QElapsedTimer>
 #include <QSet>
 #include <algorithm>
@@ -272,8 +271,7 @@ RawPreviewResult RawPreviewExtractor::extractPreview(const QString& filePath) {
     QElapsedTimer timer;
     timer.start();
 
-    QFileInfo info(filePath);
-    if (!info.exists()) {
+    if (!detail::fileStamp(filePath).file) {
         result.error = QStringLiteral("File does not exist: %1").arg(filePath);
         return result;
     }

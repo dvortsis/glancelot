@@ -872,13 +872,16 @@ private slots:
             }
             else if (way == "drop") drop(h, files.path("d/e/s1.png"));
             else {
+                listing.allow(0); // the watcher reports the photo soon, but the grid's listing takes longer
                 QVERIFY(TwoFolders::paint(files.path("d/new.png"), 40));
                 drop(h, files.path("d/new.png"));
-                // Nobody watched this folder, so the grid doesn't have the photo yet. The preview does, and the cursor follows with the row.
-                QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && shown(h) == after, kWait);
+                // The grid doesn't have the photo yet. The preview does, and the cursor follows with the row.
+                QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating() && h.viewer.imageReady() && shown(h) == after, kWait);
                 QCOMPARE(h.fileGrid.rowOf(files.path("d/new.png")), -1);
                 focusPane(h, "preview");
                 QCOMPARE(taken(h), QStringList{after});
+                QCOMPARE(h.fileGrid.rowOf(files.path("d/new.png")), -1);
+                listing.release();
                 h.viewer.trigger("refresh");
             }
         }
