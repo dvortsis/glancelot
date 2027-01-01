@@ -5,10 +5,10 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `f6b0d579`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
-| To see only this part | `git diff f6b0d579 HEAD` |
-| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading |
-| New since the last review | Nothing of this part. The merge of `main` came with PR 128: see below |
+| Exact base | `ac400e00`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
+| To see only this part | `git diff ac400e00 HEAD` |
+| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge" |
+| New since the last review | `git diff d33ca668 HEAD` |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
@@ -25,11 +25,22 @@ Compared afterwards: in `ui/`, the difference to `03fc03ad` is exactly what `mai
 
 ## Where this stands on December 31, 2026
 
-- **The second round was built and run on Linux** at `26d86531`, with the whole stack. All programs passed but four; see "Test output". Their causes are fixed.
-- **The third round hasn't been built yet.** A run of the whole stack at this branch's head is queued.
+- **The whole stack was built and run on Linux** at `03fc03ad`, before the merge of `main`: 28 of 30 programs passed. The causes of the other two are fixed; see "Test output".
+- **With `main` merged in, it hasn't been built yet.** Runs of this branch's head are queued.
 - **Never built or run on Windows.**
-- The changes under "Fail-before evidence" and the pictures are ready as patches for this head. Neither has run.
+- The changes under "Fail-before evidence" and the pictures are ready as patches for this head, and queued as well.
 - **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) the lead's merge. This lands last, after PR 126, 125 and 128, because it switches recording on.
+
+## After the review of the merge
+
+| Point | What changed | Test |
+| --- | --- | --- |
+| `theNoticeFitsBesideAPanel`, the three rows with the folder tree | **The fault is in the test, by reading.** When the folder tree appears, it takes the keyboard in the next turn of the event loop. The test went on without waiting. `QTest::keyClick` runs the event loop between the press and the release of a key, so the tree took the focus while Space was down on "Show", and a button that loses the focus gives up its press. The window never opened. The information panel doesn't take the keyboard, so its rows passed. Checked in Qt's source. A run without the new line is queued to show it: its message names the item that has the focus | It waits until the tree has the keyboard. The check is unchanged |
+| The window gets the keyboard whatever had it, and gives it back | By reading, it does get it, and the new test checks that. **On closing, the keyboard went to the photo or the grid, also when it came from the folder tree.** It goes back to the tree now. `focusBack()` in `ui/Main.qml` has the rule that the Settings dialog already followed, and both use it | `theKeyboardGoesBackToWhereItWas`: from the tree by the notice and by the command, and from the photo |
+| Move to Trash | The kept-files window uses the same path as Delete. When a file stays where it is because of one of Delete's checks, the window says which | `moveToTrashChecksWhatDeleteChecks`, `aFolderGoesToTheTrashWhole`, `whatAnActionSays`, `whatIsSaidAfterTheWindowClosed` |
+| "Show in folder" and PR 137 | Left for the merge after batch 18: see below | |
+
+**Left: "Show in folder" after PR 137.** Then a yes from `revealInFileManager()` only means that the request was taken. A file or drive that is missing is reported later, through the viewer's own status text, behind this window. That text doesn't say which request it belongs to, and other things set it too, so code that is right with both versions isn't simple. Plan for the merge: the service `RestartReport` gets an action of its own for it, which asks the platform integration and answers through `finished` like the others. Then the window says itself that the file couldn't be shown.
 
 ## Third round
 
@@ -147,10 +158,12 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 15. **Discard isn't offered** when the number of kept versions isn't known, or while another row of the same change can only be decided later.
 16. **The notice places its parts by hand,** because the buttons change their line. Alternative: two layouts, one of them hidden, with every button twice.
 17. **At most 16 pages of a record are read for the question before Discard, and 64 for whether it has a folder.** What wasn't looked at counts as not known, so the texts promise less, never more.
+18. **A refusal to move something to the trash is a reason beside the code "notTrashed".** Alternative: a code for each, which every place that knows "notTrashed" would have to learn.
+19. **`focusBack()` is for windows that can open from anywhere.** The other dialogs keep `focusContent()`, because changing them isn't part of this packet.
 
 ## Grant check
 
-`git diff --name-only f6b0d579 HEAD`:
+`git diff --name-only ac400e00 HEAD`:
 
 ```
 CMakeLists.txt
@@ -169,6 +182,7 @@ src/app/viewer_controller.cpp
 tests/operation_journal_service_tests.cpp
 tests/operation_journal_tests.cpp
 tests/operation_journal_ui_tests.cpp
+tests/path_writes_tests.cpp
 tests/restart_report_tests.cpp
 tests/restart_report_ui_tests.cpp
 tests/shortcuts_help_tests.cpp
@@ -185,6 +199,7 @@ Granted for this step by the lead, and confirmed after the first review:
 - Second round: `ui/ShortcutCheatSheet.qml`, one line, and the dated line in `docs/decisions/2026-12-21-b2-slim.md`.
 - Second round, confirmed on December 30: three lines in the `Loader`'s `Connections` in `ui/Main.qml`, which pass the notice on, and the second button of the notice in `ui/DeleteFlow.qml`.
 - Third round: `tests/shortcuts_help_tests.cpp`, the number of lines in the Help sheet and a check for the new one. It follows from the line granted above.
+- After the review of the merge: `focusBack()` in `ui/Main.qml`, its use here and in the line of the Settings dialog that had the same rule, and one row less in `tests/path_writes_tests.cpp`, for a line that is gone.
 - `CMakeLists.txt`: `ui/RestartReport.qml` in `qt_add_qml_module`, and the journal's sources with `restart_report` in the app's target.
 - `include/glancelot/viewer_controller.hpp`, `src/app/viewer_controller.cpp`: the property `restartReport` in its frozen form, with a setter for `main.cpp`.
 - `app/main.cpp`, `ui/RestartReport.qml`, `src/app/restart_report.*`, the block in `src/app/command_registry.cpp`, the tests, `cmake/OperationJournalTests.cmake`, the catalog: queue row and earlier grants.
@@ -250,11 +265,34 @@ Granted for this step by the lead, and confirmed after the first review:
 | Z58, Z59: The buttons stay beside the text; the text can't be scrolled | `theNoticeFitsBesideAPanel` |
 | Z60: The full journal is said the same way with an empty list | `aFullJournalOpensItOnce` |
 | Z61: A failure to save counts as unconfirmed | `whatIsSaidAfterTheWindowClosed` |
+| Z64: No words for the reason of a refusal | `whatAnActionSays`, `whatIsSaidAfterTheWindowClosed` |
+| Z65, Z66: The trash is asked directly; the reason isn't passed on | `moveToTrashChecksWhatDeleteChecks` |
+| Z67: The keyboard goes to the photo on closing | `theKeyboardGoesBackToWhereItWas` |
 | Z62, Z63: No number of files that are back; numbers although a result isn't known | `aFolderThatWasDoneInPart`; `nothingLeftIsSaidOnce` |
 
 ## Test output
 
-**This head: none yet.** The second round ran at `26d86531`, with the whole stack: 26 of 30 programs passed. The four others, and why:
+**This head: none yet.** The last run was at `03fc03ad`, with the whole stack and before the merge of `main`. 28 of 30 programs passed:
+
+```text
+restart_report 35.2 s, operation_journal 21.2 s, operation_journal_service 53.9 s, asset_group_ui 86.2 s, lasting_notice_ui 51.9 s,
+recovery_process 26.5 s, folder_grid 204.0 s, input_ui 70.2 s, meta_roles 16.6 s, b1_followup_opened_ui 72.7 s,
+b1_followup_targets_ui 39.6 s, command_list_ui 40.0 s, command_handlers_ui 33.7 s, dialog_frame_ui 31.4 s, b1_followup_ui 31.4 s, export_ui 23.5 s
+93% tests passed, 2 tests failed out of 27
+100% tests passed, 0 tests failed out of 3    (the tests that measure time, alone)
+```
+
+The two others failed in six rows. They had not been on the list of causes:
+
+| Program | Cause | To do differently |
+| --- | --- | --- |
+| `operation_journal_ui`, one row of `whatStoppedByItselfIsShownBeforeTheWindowGoes` | The step opens two result dialogs, and the test closed one. The notice waits for both. Fixed in the test, in PR 128 | A test that expects a notice closes every dialog that the same step opens |
+| `restart_report_ui`, two rows of `itFitsASmallWindowWithLargeText` | A fault of the product: the list went to its beginning by `originY`, which is only an estimate while the first entry is out of sight. Fixed here with `positionViewAtBeginning()` | Go to a place in a `ListView` by index, not by `originY` |
+| `restart_report_ui`, three rows of `theNoticeFitsBesideAPanel` | The test pressed a key while the folder tree was still to take the focus. Fixed in the test | After showing a panel that takes the keyboard, wait until it has it. `QTest::keyClick` runs the event loop between press and release |
+
+The results for PR 126, 125 and 128 stand here as well, because their heads stay as they were approved.
+
+The second round ran at `26d86531`, with the whole stack: 26 of 30 programs passed. The four others, and why:
 
 | Program | Cause | To do differently |
 | --- | --- | --- |
@@ -288,7 +326,8 @@ Red runs on the way, and why:
 
 ## Unverified
 
-- **On Windows, when its machine is ready:** the programs above. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
+- **On Windows only:** the row "a path in it is too long" of `moveToTrashChecksWhatDeleteChecks` in `restart_report`. Linux skips it, and Windows skips "its folder is reached through a link". The real trash isn't part of any test.
+- **On Windows, when its machine is ready:** the programs above, and `long_paths`, `long_paths_ui` and `long_paths_journal` from `main`. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
 - **Speed on a normal PC:** the first check under 2 seconds for one move of 20,000 files and for 500 unclear operations, and how smoothly 10,000 rows scroll on a screen. On the Linux test machine, off screen, the window opens with 10,000 rows in 0.19 s, and 30 rows down with the arrow key take 0.3 s.
 - **The catalog was written by hand** in the style of the others. `lupdate` should find nothing new in the contexts "RestartReport", "Main" and "Journal".
 - **The design review needs new pictures.** A patch takes them: the notice, the window while it checks, with nothing kept, an unusable folder, a full journal, a damaged record and the lines for what isn't listed, and the questions before Discard, each dark, light, in high contrast, and with longer texts and large targets, at 1280 x 800 and at 540 x 360 with 200 % text; and the pictures that the review of PR 128 asks for. Longer texts stand in for en_XA. The third round adds the notice alone, with the information and with the folder tree, in the Both view, and the two new questions. The notice above a running transfer is in the pictures for PR 126. Those from the Linux run at `211414ac` are all looked at: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, each also with the next row open, and the question before Discard with one copy and with four.
