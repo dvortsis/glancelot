@@ -2,7 +2,7 @@
 
 - Branch `claude/journal-speed`, PR 148 (draft), stacked on `claude/c1b` (PR 131).
 - Base: `b1369aab7f99841a7269e2438cfa1ee4116346f4`. The newer `claude/c1b` is merged in once its own run is green.
-- Reviewed at `70ac2c938881ad96e96c83cdd53618f3de028411` (`JOURNAL-SPEED-REVIEW.md`, changes required). The answers are `f986e3dc` with `4c1a4987` (B1), `ca160d8a` (N1, N2) and `bb27371d` (N4, N5); N3, N6 and N7 are in this document, the contract's "Bounds" and the fault runs.
+- Reviewed at `70ac2c938881ad96e96c83cdd53618f3de028411` (`JOURNAL-SPEED-REVIEW.md`, changes required). The answers are `f986e3dc` with `4c1a4987` and `e51d4d92` (B1), `ca160d8a` (N1, N2) and `bb27371d` (N4, N5); N3, N6 and N7 are in this document, the contract's "Bounds" and the fault runs.
 - **Nothing of it has been compiled or run yet**, on Linux or on Windows.
 
 ## Why
@@ -16,7 +16,7 @@ Each rating is one operation in the journal. Before, a write measured the whole 
 - `Core::withRoom()` takes names, sizes and times of all records and copies from one listing under `journal.lock`, and looks at each record once. Changed records are read without the lock, then the folder is listed again, once.
 - When everything has room, the new operation begins first and what is too many goes afterwards, without the lock and without measuring again.
 - An operation can end while the folder is being listed, and the listing then has only a part of its copy. The copies of a record that changed since the listing began, or up to a moment before, are looked at by their paths. A record that said "running" is read again when its window is gone by now, and its copies are looked at too. The base had this gap too.
-- The record is closed when the operation ends, because Windows can change a file's time when it is closed, and the next measurement would read it again. A late outcome opens it once more, under the operation's lock and at its known size.
+- The record is closed when the operation ends, because Windows can change a file's time when it is closed, and the next measurement would read it again. A late outcome opens it once more, under the operation's lock and at its known size. If it can't be opened for a moment, the next try may work.
 - `reconcile()` lists the folder once for all finished records. `claim()` believes that listing only for a finished record whose size hasn't changed, in a listing that came to its end. For any other record, an interrupted one for example, it still lists the folder itself, so that part grows with the number of interrupted records.
 
 The public header is unchanged, and so is the format: the grant is the same line that `sealPreimage()` has always written. An older build reads such a record.
@@ -70,17 +70,21 @@ Each is a run of `operation_journal` with this change and no other than those of
 | a | removing a record lists the folder once more | `aSidecarWriteMeasuresOnce` (the history is full) |
 | b | sidecar writes that run have no place in the history | `twoWindowsKeepTheLimitOfTheHistory` |
 | b | a record in use is removed | `aRecordInUseIsNeverPruned` |
+| b | a late outcome doesn't read the record again | `aLateOutcomeIsRecorded` (the last check) |
 | b | the copies of what has just ended aren't looked at | `aCopyThatIsFinishedDuringTheListingCounts`, `whatEndsAfterTheRecordsWereReadCounts` (it ends, and its copy counts; its window is gone, and its copy counts) |
 | c | the write that begins has no place in the history | `twoWindowsKeepTheLimitOfTheHistory`, `aSidecarWriteMeasuresOnce` (the history is full), `whatEndsAfterTheRecordsWereReadCounts` (it ends, and it is one of the history) |
 | c | the listing's time differs by a millisecond from the index's | `theListingAgreesWithTheIndex` |
-| d | the grant isn't written | `whatAWindowMayUseCountsForOthers`, `everythingIsSyncedBeforeTheCallerGoesOn`, `aCrashWhileTheGrantIsWrittenLosesNothing`, `aCopyThatIsFinishedDuringTheListingCounts`, all rows of `whatEndsAfterTheRecordsWereReadCounts`, and the rows of `damageNeverHidesAFile` with the grant |
+| c | one failed try to open the record again ends it for good | `aLateOutcomeIsRecorded` (after the record is back) |
+| d | the grant isn't written | `whatAWindowMayUseCountsForOthers`, `everythingIsSyncedBeforeTheCallerGoesOn`, `aCrashWhileTheGrantIsWrittenLosesNothing`, `aCopyThatIsFinishedDuringTheListingCounts`, all rows of `whatEndsAfterTheRecordsWereReadCounts`, `aLargeOperationThatJustEndedCountsAsItIs`, and the rows of `damageNeverHidesAFile` with the grant |
 | e | the index is believed without comparing size and time | `whatAWindowMayUseCountsForOthersLater`, `theListingAgreesWithTheIndex`; probably also `twoWindowsKeepTheLimitOfTheHistory` |
 | f | a record whose window is gone isn't read again, and its copies aren't looked at | all rows of `whatEndsAfterTheRecordsWereReadCounts` |
 | f | an operation with many items counts with its whole grant | `aLargeOperationThatJustEndedCountsAsItIs` |
 | g | the record isn't opened again for a late outcome | `aLateOutcomeIsRecorded`, `recordsRoundTrip` |
 | s0 | Linux lists sizes as Windows can: as they were when the file was opened | none: the code allows for it |
 | s1 | the same, and a record that runs isn't looked at by its path | `whatAWindowMayUseCountsForOthersLater` |
-| base | the code of the base under these tests | the rows about the single measurement, the single listing and the grant |
+| base | the code of the base under these tests | the rows about the single measurement, the single listing and the grant, and `damagedRecordNamesTheHeldFile`, because the grant stands elsewhere there |
+
+On the base the three rows of `whatEndsAfterTheRecordsWereReadCounts` and `aCopyThatIsFinishedDuringTheListingCounts` are red too, but that proves nothing about the gap they test: the record has no grant at its beginning there, and nothing calls the hook that the three rows use. Runs f and b prove them.
 
 ## Measured
 

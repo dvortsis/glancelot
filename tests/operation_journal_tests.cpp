@@ -4116,19 +4116,26 @@ void OperationJournalTests::aLargeOperationThatJustEndedCountsAsItIs() {
     QVERIFY(operation);
     const quint64 id = operation->id().value;
     const QString record = rig.onlyRecord();
-    std::vector<ItemIntent> intents;
     std::vector<ItemOutcome> outcomes;
-    for (quint32 i = 0; i < items; ++i) {
-        const QString path = rig.file(QStringLiteral("s%1.xmp").arg(i));
-        QVERIFY(writeBytes(path, kOld));
-        intents.push_back(sidecarIntent(path, *operation, i));
-        outcomes.push_back({i, Outcome::Done, {}, {}, {}, std::uint32_t(UndoCapability::RestorePreimage), {}});
+    for (quint32 from = 0; from < items; from += quint32(kMaxIntentBatch)) {
+        std::vector<ItemIntent> batch;
+        for (quint32 i = from; i < (std::min)(items, from + quint32(kMaxIntentBatch)); ++i) {
+            const QString path = rig.media() + QStringLiteral("/s%1.xmp").arg(i);
+            QVERIFY(writeBytes(path, kOld));
+            batch.push_back(sidecarIntent(path, *operation, i));
+            outcomes.push_back({i, Outcome::Done, {}, {}, {}, std::uint32_t(UndoCapability::RestorePreimage), {}});
+        }
+        QCOMPARE(operation->recordIntents(batch).code, Code::Ok);
+        for (const ItemIntent& intent : batch) QCOMPARE(operation->sealPreimage(intent.index).code, Code::Ok);
     }
-    QCOMPARE(operation->recordIntents(intents).code, Code::Ok);
-    for (const ItemIntent& intent : intents) QCOMPARE(operation->sealPreimage(intent.index).code, Code::Ok);
     QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
     QCOMPARE(operation->setState(State::Completed).code, Code::Ok);
     operation.reset();
+    {   // A record is looked at closely only shortly after its end. This time keeps it there also on a slow machine.
+        QFile file(record);
+        QVERIFY(file.open(QIODevice::ReadWrite | QIODevice::ExistingOnly));
+        QVERIFY(file.setFileTime(QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch() + 30), QFileDevice::FileModificationTime));
+    }
     const qint64 used = QFileInfo(record).size() + items * kOld.size();
     QVERIFY(grantIn(record) > items * kOld.size() + 200 * 1024);
     QVERIFY(roomFor(*other, detail::limits().journalBytes - used - 100 * 1024));
