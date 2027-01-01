@@ -485,6 +485,9 @@ private slots:
     void whatAWindowMayUseCountsForOthers();
     void whatAWindowMayUseCountsForOthersLater();
     void aCopyThatIsFinishedDuringTheListingCounts();
+    void whatEndsAfterTheRecordsWereReadCounts_data();
+    void whatEndsAfterTheRecordsWereReadCounts();
+    void aLargeOperationThatJustEndedCountsAsItIs();
     void aRecordInUseIsNeverPruned();
     void aCrashBeforeTheOldestGoesLosesNothing();
     void aCrashWhileTheGrantIsWrittenLosesNothing();
@@ -3958,7 +3961,7 @@ void OperationJournalTests::twoWindowsKeepTheLimitOfTheHistory() {
 }
 
 namespace {
-// Whether an operation that asks for `bytes` can begin. It leaves nothing behind.
+// Whether an operation that asks for `bytes` can begin. It ends at once, and only its small record stays.
 bool roomFor(OperationJournal& journal, qint64 bytes) {
     OperationHeader header;
     header.totalPathBytes = quint64(bytes - detail::Core::estimate({})) / 3;
@@ -4029,6 +4032,96 @@ void OperationJournalTests::aCopyThatIsFinishedDuringTheListingCounts() {
     QVERIFY(finished);
     QCOMPARE(QFileInfo(intent.preimagePath).size(), size);
     QVERIFY(!room);
+}
+
+// The records are read first, and then each one that runs is asked whether its window is still there. In between, the other window finishes
+// its copy and ends, or is gone.
+void OperationJournalTests::whatEndsAfterTheRecordsWereReadCounts_data() {
+    QTest::addColumn<bool>("ends");
+    QTest::addColumn<bool>("number");
+    QTest::newRow("it ends, and its copy counts") << true << false;
+    QTest::newRow("it ends, and it is one of the history") << true << true;
+    QTest::newRow("its window is gone, and its copy counts") << false << false;
+}
+void OperationJournalTests::whatEndsAfterTheRecordsWereReadCounts() {
+    QFETCH(bool, ends);
+    QFETCH(bool, number);
+    Rig rig;
+    const auto one = rig.open(), other = rig.open();
+    detail::limits().journalBytes = 4 << 20;
+    constexpr int most = detail::kSidecarWritesPerOther;
+    if (number) { detail::limits().retained = 1; for (int i = 1; i < most; ++i) QVERIFY(rate(*other, rig.media())); }
+    constexpr qint64 size = 50 * 1024;
+    const QByteArray content(size, 's');
+    QVERIFY(writeBytes(rig.file("a.xmp"), content));
+    auto operation = beginOne(*one, Kind::SidecarWrite);
+    QVERIFY(operation);
+    const quint64 id = operation->id().value;
+    const QString record = rig.journalDir() + "/op-" + detail::hex(id) + ".gjl";
+    QVERIFY(grantIn(record) >= size);                                             // so nothing has to be measured to seal it
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QVERIFY(writeBytes(intent.partialPath, kNew) && writeBytes(intent.preimagePath, "a part"));
+    // Until its time no longer tells that something may have changed.
+    const qint64 stamp = QFileInfo(record).lastModified().toMSecsSinceEpoch();
+    QVERIFY(QTest::qWaitFor([stamp] { return QDateTime::currentMSecsSinceEpoch() - stamp > (stamp % 1000 ? 200 : 3100); }, 10000));
+    bool done = false, right = false;
+    detail::setHookForTesting([&](Point p, const QString&) {
+        if (p != Point::AskOwners || done) return false;
+        done = true;
+        right = QFile::remove(intent.preimagePath);
+        if (ends) {
+            right = right && operation->sealPreimage(0).code == Code::Ok
+                && operation->recordOutcomes({{0, Outcome::Done, {}, {}, {}, std::uint32_t(UndoCapability::RestorePreimage), {}}}).code == Code::Ok
+                && operation->setState(State::Completed).code == Code::Ok;
+        } else right = right && writeBytes(intent.preimagePath, content);
+        operation.reset();
+        return false;
+    });
+    if (number) {
+        const auto next = beginOne(*other, Kind::SidecarWrite);
+        detail::setHookForTesting({});
+        QVERIFY(right && next);
+        QCOMPARE(ratingsIn(*other), most);
+        return;
+    }
+    const bool room = roomFor(*other, detail::limits().journalBytes - size / 2);
+    detail::setHookForTesting({});
+    QVERIFY(right);
+    QCOMPARE(room, ends);                                                         // what has ended makes room, and what nobody can judge stays
+    QCOMPARE(QFile::exists(intent.preimagePath), !ends);
+    QCOMPARE(lists(*other, id), !ends);
+}
+
+// So many copies aren't looked at one by one. Counting the whole grant for them would drop history for nothing.
+void OperationJournalTests::aLargeOperationThatJustEndedCountsAsItIs() {
+    Rig rig;
+    const auto one = rig.open(), other = rig.open();
+    detail::limits().journalBytes = 32 << 20;
+    constexpr quint32 items = 65;
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = items; header.totalPathBytes = 100000;
+    auto operation = one->begin(header, nullptr);
+    QVERIFY(operation);
+    const quint64 id = operation->id().value;
+    const QString record = rig.onlyRecord();
+    std::vector<ItemIntent> intents;
+    std::vector<ItemOutcome> outcomes;
+    for (quint32 i = 0; i < items; ++i) {
+        const QString path = rig.file(QStringLiteral("s%1.xmp").arg(i));
+        QVERIFY(writeBytes(path, kOld));
+        intents.push_back(sidecarIntent(path, *operation, i));
+        outcomes.push_back({i, Outcome::Done, {}, {}, {}, std::uint32_t(UndoCapability::RestorePreimage), {}});
+    }
+    QCOMPARE(operation->recordIntents(intents).code, Code::Ok);
+    for (const ItemIntent& intent : intents) QCOMPARE(operation->sealPreimage(intent.index).code, Code::Ok);
+    QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
+    QCOMPARE(operation->setState(State::Completed).code, Code::Ok);
+    operation.reset();
+    const qint64 used = QFileInfo(record).size() + items * kOld.size();
+    QVERIFY(grantIn(record) > items * kOld.size() + 200 * 1024);
+    QVERIFY(roomFor(*other, detail::limits().journalBytes - used - 100 * 1024));
+    QVERIFY(lists(*other, id));
 }
 
 // Neither while it is written, nor at its end as long as its window still has it.

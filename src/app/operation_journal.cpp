@@ -31,7 +31,7 @@ namespace {
 constexpr int kLockTimeoutMs = 4000;
 constexpr qint64 kMaxIndexBytes = 16 << 20;
 constexpr qint64 kAheadShare = 64, kMinAhead = 4096, kMaxAhead = 1 << 20;     // the grant that a sidecar write begins with
-constexpr quint32 kMaxLooks = 64;               // copies of one operation that are looked at by their paths
+constexpr quint32 kMaxLooks = 64;               // copies of one operation that are looked at by their paths. More are listed
 constexpr qint64 kOutcomeReserve = 1024;        // room kept for the outcome of every item that has an intent
 constexpr qsizetype kMaxMessage = 256, kMaxToken = 32767;
 const QString kNotNow = QStringLiteral("the operation's record can't be read right now");
@@ -359,26 +359,33 @@ Status Core::withRoom(qint64 need, int timeoutMs, const std::function<Status(qin
         for (auto it = listing.preimages.cbegin(); it != listing.preimages.cend(); ++it) for (const Preimage& p : it.value()) { bytes[it.key()] += p.bytes; total += p.bytes; }
         std::vector<Completed> completed, victims;
         std::size_t writing = startsSidecarWrite ? 1 : 0;       // sidecar writes that run
+        hook(Point::AskOwners, dir);
         for (std::size_t i = 0; i < entries.size(); ++i) {
-            const Entry& e = entries[i];
+            Entry& e = entries[i];
             const quint64 id = listing.records[i].id;
             if (e.health == Health::Missing) continue;      // deleted since the listing
             if (e.health == Health::Empty) { if (!stuck.contains(id)) victims.push_back({0, id}); continue; }    // begin() never returned
+            const bool growing = running(e) && !ownerGone(id);
+            if (running(e) && !growing) e = entry(id);      // it may have ended since it was read
+            if (e.health == Health::Missing) continue;
             qint64 charge = e.fileBytes;
             if (e.health == Health::Good && prunable(e.summary, e.unresolved)) {
                 if (!stuck.contains(id)) completed.push_back({e.summary.createdMs, id, e.summary.header.kind == Kind::SidecarWrite});
             }
-            const bool growing = running(e) && !ownerGone(id);
             if (growing) {
                 // Still growing: what it may yet use counts as used.
                 charge = std::max(charge, estimate(e.summary.header)) + std::max<qint64>(0, e.reserve - bytes.value(id));
                 if (e.summary.header.kind == Kind::SidecarWrite) ++writing;
             }
-            // It may have ended while the folder was listed, and then the listing can lack a copy or have only a part of it.
-            if (!growing && inPlace(e.summary.header.kind) && (e.fileBytes != listing.records[i].bytes || !sureOf(e.stamp, listedAt))) {
+            // It may have ended, or its window may have gone, since the folder was listed, and then the listing can lack a copy or have only
+            // a part of it.
+            if (!growing && inPlace(e.summary.header.kind) && (running(e) || e.fileBytes != listing.records[i].bytes || !sureOf(e.stamp, listedAt))) {
                 const quint32 items = e.summary.header.itemCount;
-                qint64 copies = items > kMaxLooks ? e.reserve : 0;
+                bool whole = true;
+                qint64 copies = 0;
                 if (items <= kMaxLooks) for (quint32 n = 0; n < items; ++n) copies += QFileInfo(preimagePath(id, n)).size();
+                else for (const Preimage& p : preimages(id, &whole).value(id)) copies += p.bytes;
+                if (!whole) copies = std::max(copies, e.reserve);
                 charge += std::max<qint64>(0, copies - bytes.value(id));
             }
             bytes[id] += charge;

@@ -32,6 +32,7 @@ enum class Point {
     MoveBackLinked,  // POSIX: the original name exists again, the held name is not unlinked yet
     OutcomeDurable,  // reconcile has recorded outcomes and has not removed the preimages it no longer needs
     MakeRoom,        // the whole journal is about to be measured
+    AskOwners,       // all records were read, and now each one that runs is asked whether its window is still there
     Scan,            // a record is about to be read from start to end
     Compare,         // part of a held file was read, to compare it before it is removed
 };
