@@ -2,14 +2,15 @@
 
 Written for: the lead and the reviewer of batch 21. Implementer: a Claude Code (Opus) subagent. It did not review this packet.
 
-**No test of this packet has run yet, on either system.** It is approved by reading (docs/verification/E5-REQ-REVIEW.md on `claude/review-e5-req`, at the code tip). The places for the results are marked "PENDING" below.
+**It has run on Linux, as part of batch 21, and never on Windows.** In the joined run two of the 18 functions in `input_layout_ui` were red, both through the test itself; the fix is on `claude/e5-batch21-fix`. The packet is approved by reading (docs/verification/E5-REQ-REVIEW.md on `claude/review-e5-req`, at the code tip). What is still open is marked "PENDING" below.
 
 | | |
 | --- | --- |
 | Branch / PR | `claude/e5-req`, PR 147 |
 | Base | cut from `d3abeefe07cc42a3851c252973946f5dd9123d32` (`origin/main` at the time), not stacked; `main` at `f4e12ffd4269d366a3b109b52006ebd97c2b7313` is merged in by `0d2fa3e8` |
 | Code tip | `7c41b04fe52f64e127fddb044b133a81cf12eb19`. The commit after it has only this file and one correction in `docs/runbooks/keyboards.md` |
-| In the batch | `lead/integrate-21`, merged by `bbb7e85f` |
+| In the batch | `lead/integrate-21`, merged by `bbb7e85f`; the fix by `e0dbce14` |
+| Fix after the joined run | `claude/e5-batch21-fix`, PR 175, cut from the batch at `432590a8`. Only `tests/input_layout_ui_tests.cpp` and this file change: `59b5337d62350188b476ddeb8337edf8d2896945` |
 
 `0d2fa3e8` holds the merge with `main` and the fixes for the first review in one commit. `git show --remerge-diff 0d2fa3e8` shows the fixes alone.
 
@@ -59,18 +60,51 @@ All in `tests/input_layout_ui_tests.cpp` (test `input_layout_ui`), with the real
 
 ## Test results
 
-Source: the joined run of batch 21, `b21-432590a8` (Linux). It had printed nothing yet when this was written.
+### Joined run of batch 21
 
-<!-- PENDING: results of b21-432590a8 -->
-**PENDING: results of `b21-432590a8`** for `input_layout_ui`, `input_ui`, `command_list_ui`, `command_routing`, `favorites`, `path_writes`, `viewport` and the other programs that the packet touches.
+`b21-432590a8` (Linux, offscreen, the batch at `432590a8`): 66 programs, 63 passed. Red: `input_layout_ui`, `hidden_items_ui` and `fs_watch`. The last two aren't tests of this packet and aren't looked into here.
+
+```text
+50/58 Test #111: command_list_ui ..................   Passed   43.56 sec
+52/58 Test #116: dialog_frame_ui ..................   Passed   44.29 sec
+57/58 Test #120: input_layout_ui ..................***Failed   52.70 sec
+3/8 Test  #13: input_ui .........................   Passed   73.47 sec
+FAIL!  : InputLayoutUiTests::aCompositionKeepsItsKeys() 'compose(typed)' returned FALSE. ()
+   Loc: [/src/tests/input_layout_ui_tests.cpp(548)]
+FAIL!  : InputLayoutUiTests::aFavoriteOfTheOtherSystemIsNotOpened() 'row->parentItem()->parentItem()->hasActiveFocus()' returned FALSE. ()
+   Loc: [/src/tests/input_layout_ui_tests.cpp(728)]
+Totals: 16 passed, 2 failed, 0 skipped, 0 blacklisted, 52664ms
+```
+
+Also passed, among the programs that the packet touches: `viewer_acceptance`, `viewport`, `ui_settings`, `favorites`, `shortcuts_help`, `recovery`, `recovery_startup`, `recovery_controller`, `contract_headers`, `command_routing`, `command_handlers_ui`, `translation_coverage_ui`, `literal_text_ui`, `high_contrast_ui`, `path_writes` and `window_slots`.
+
+### The two red functions
+
+Both are faults of the test. The app doesn't change.
+
+1. `aCompositionKeepsItsKeys`
+   - **Cause:** the folder panel takes the keyboard one turn of the event loop after it appears. The test had given it to the address field before that. Its first key press let the event loop run, the panel took the keyboard, and the next composition went to the folder list. A person can't reach the field within that one turn.
+   - **Lesson:** the one of `panel-takes-the-keyboard-late` in `docs/RED-RUNS.yaml`: after showing a panel that takes the keyboard, wait until it has it.
+   - **Fix:** the test waits for the folder list's focus, and then types into the field with a key instead of setting its text.
+2. `aFavoriteOfTheOtherSystemIsNotOpened`
+   - **Cause, inferred from the code:** the test clicked as soon as the row had a size, before the panel's nested layouts had put it in its place, so the click missed it. Nothing in the window lies above the panel that could take the click.
+   - **Lesson:** before a click into a panel that has just appeared, run the pending layout and click only once the target stays in its place. Let the failed wait print the places and the focus.
+   - **Fix:** the test does so.
+
+### Run with the fix
+
+<!-- PENDING: results of b21-e0dbce14-fixes -->
+**PENDING.** The batch with the fix (`e0dbce14`) runs `input_layout_ui`, `favorites` and `input_ui` as `b21-e0dbce14-fixes`. It had printed nothing yet when this was written.
 <!-- /PENDING -->
 
-None of my own runs got as far as building. The ones at earlier heads were taken out of the line when the code changed, and the one at `7c41b04f` was replaced by the joined run.
+None of my own runs without faults got as far as building. They were taken out of the line when the code changed or when a joined run took their place.
 
 ## Fail-before evidence
 
-<!-- PENDING: fault run e5-7c41b04f-faults -->
-**PENDING.** The fault run at `7c41b04f` waits in the line. It puts these faults into the code at once. The right column is what should fail, not what has failed:
+The joined run above shows both fixed waits failing without the fix. For the other checks:
+
+<!-- PENDING: fault run e5-59b5337d-faults -->
+**PENDING.** The fault run waits in the line, on the fix commit, so that the two functions can only fail through a fault. It replaces the one at `7c41b04f`, which never started. It puts these faults into the code at once. The right column is what should fail, not what has failed:
 
 | Fault | Test that should fail |
 | --- | --- |
@@ -103,7 +137,7 @@ None of my own runs got as far as building. The ones at earlier heads were taken
 
 ## Unverified
 
-- **Everything that a run would show**, until the marked places are filled. That includes compiling with MSVC.
+- **Everything on Windows**, compiling with MSVC included, and the fault run, until its marked place is filled.
 - **Windows:** the AltGr guard in the real app, a Linux favorite kept word for word, the texts with "Win+", and the made-up keyboards against the real layouts need the Windows run.
 - **Real keyboards.** The tests run offscreen, where Qt's Windows keyboard code isn't loaded, so no run proves what Windows sends for AltGr. An earlier version had the wrong value for it, and only reading Qt's source showed that.
 - **Real input methods, Alt+Tab and the Windows key while recording**, and holds on a real key. docs/runbooks/keyboards.md has the steps for these and for the layouts.
