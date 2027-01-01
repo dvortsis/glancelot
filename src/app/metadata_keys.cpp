@@ -4,6 +4,7 @@
 #include "metadata_payload.hpp"
 #include "shared_file_read.hpp"
 #include "../core/link_policy.hpp"
+#include "../core/system_path.hpp"
 #include "glancelot/raw_preview.hpp"
 #include <QCache>
 #include <QCoreApplication>
@@ -383,7 +384,7 @@ private:
 // Whether the file is still the one that was listed. Checked after the read, so a change before or during it is seen.
 bool unchanged(const fs::path& path, const FileMeta& listed) {
     std::error_code error;
-    const fs::directory_entry entry(path, error);
+    const fs::directory_entry entry(detail::systemPath(path), error);
     if (error) return false;
     const auto size = entry.file_size(error);
     if (error) return false;
@@ -394,7 +395,7 @@ bool unchanged(const fs::path& path, const FileMeta& listed) {
     // A safeguard without a test, because NTFS can't show it: a folder's list may differ from the file itself, for example in a rounded or an older time on a network share, and
     // the listing came from there. Without this such a photo would be read at every listing and never be known.
     WIN32_FIND_DATAW data{};
-    const HANDLE find = FindFirstFileExW(path.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
+    const HANDLE find = FindFirstFileExW(detail::systemPath(path).c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
     if (find == INVALID_HANDLE_VALUE) return false;
     FindClose(find);
     return ((std::uint64_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow) == listed.size &&
@@ -407,7 +408,7 @@ bool unchanged(const fs::path& path, const FileMeta& listed) {
 // Asked just before a file is opened: a sync program may have taken its content away since it was listed.
 bool remoteNow([[maybe_unused]] const QString& path) {
 #ifdef Q_OS_WIN
-    const auto attributes = GetFileAttributesW(fs_watch::native(path).c_str());
+    const auto attributes = GetFileAttributesW(detail::systemPath(fs_watch::native(path)).c_str());
     return attributes != INVALID_FILE_ATTRIBUTES && detail::contentIsRemote(attributes);
 #else
     return false;
@@ -889,7 +890,8 @@ SortKeyLease::SortKeyLease(const QString& folder, std::function<void()> complete
     : folder_(fs_watch::key(folder)), complete_(std::move(complete)), pass_(passOf(fs_watch::display(fs_watch::native(folder)), folder_)) {
     SortKeyLeases::all().push_back(this);
     ++pass_->leases;
-    if (pass_->queued) readers().start([pass = pass_] { const std::scoped_lock lock(pass->mutex); pass->catchUp(); startReader(pass); });
+    // Also when everything has been read already but doesn't show yet: the reader may have ended before there was a lease.
+    if (pass_->queued || pass_->read) readers().start([pass = pass_] { const std::scoped_lock lock(pass->mutex); pass->catchUp(); startReader(pass); finishOrder(*pass); });
 }
 SortKeyLease::~SortKeyLease() {
     std::erase(SortKeyLeases::all(), this);
