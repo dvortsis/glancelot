@@ -815,7 +815,7 @@ private slots:
         h->window->close();                             // nobody has read it yet, so the question says it
         QVERIFY(h->window->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking") && focused("closeKeepRunning"), kWait);
-        QVERIFY2(text("closeWhileWorkingText").contains("Nothing was moved"), qPrintable(text("closeWhileWorkingText")));
+        QVERIFY2(text("closeWhileWorkingText").contains(trash ? "Nothing was moved to the " : "What you pasted last wasn't moved yet."), qPrintable(text("closeWhileWorkingText")));
         enter();
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking"), kWait);
         QCoreApplication::processEvents();
@@ -968,13 +968,58 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(isOpen("transferResults") && !isOpen("closeWhileWorking"), kWait);
         QVERIFY(h->window->isVisible());
         QVERIFY(textIn(item("transferFailures")).contains("could no longer record the change"));
-        // The window stays, so there is also what Stop left in place, and then the paste.
-        QTRY_VERIFY_WITH_TIMEOUT(isOpen("deleteResults"), kWait);
+        // The window stays, so there is also what Stop left in place, one after the other, and then the paste.
+        QTRY_VERIFY_WITH_TIMEOUT(object("deleteFlow")->property("resultsWait").toBool(), kWait);
+        QCoreApplication::processEvents();
+        QVERIFY(!isOpen("deleteResults"));
+        invoke(object("transferResults"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("deleteResults") && focused("deleteResultsClose"), kWait);
         QCOMPARE(notice(), QString());
         invoke(object("deleteResults"), "close");
-        invoke(object("transferResults"), "close");
         QTRY_COMPARE_WITH_TIMEOUT(notice(), QString("What you pasted last wasn't copied."), kWait);
         QVERIFY(entriesIn(work + "/to").isEmpty());
+    }
+    // Whichever comes second waits for the first. Closing the window meanwhile asks, because nobody has read the second one.
+    void resultsAreShownOneAfterTheOther_data() {
+        QTest::addColumn<QString>("first"); QTest::addColumn<QString>("second");
+        QTest::newRow("the paste first") << "transferResults" << "deleteResults";
+        QTest::newRow("the trash first") << "deleteResults" << "transferResults";
+    }
+    void resultsAreShownOneAfterTheOther() {
+        QFETCH(QString, first); QFETCH(QString, second);
+        const QByteArray one = first.toUtf8(), two = second.toUtf8();
+        QObject* trash = object("deleteFlow");
+        const auto back = qScopeGuard([&] {
+            for (QObject* flow : {transfers(), trash}) { flow->setProperty("resultsWait", false); flow->setProperty("failures", QVariantList()); }
+            transfers()->setProperty("batchTotal", 0);
+        });
+        QVERIFY(transfers()->setProperty("failures", QVariantList{QVariantMap{{"name", "a.jpg"}, {"path", file("a.jpg")}, {"destination", work + "/to/a.jpg"},
+            {"error", "The drive is full."}, {"warning", false}, {"incomplete", false}}}) && transfers()->setProperty("batchTotal", 1));
+        QVERIFY(trash->setProperty("failures", QVariantList{QVariantMap{{"path", file("b.jpg")}, {"outcome", "failed"}, {"message", "It is in use."}}}));
+        const auto end = [&](const QString& dialog) { // as its batch ends
+            if (dialog == "transferResults") { invoke(transfers(), "openResults"); return; }
+            QVERIFY(trash->setProperty("resultsWait", true));
+            invoke(trash, "showWaiting");
+        };
+        end(first);
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(one.constData()), kWait);
+        end(second);
+        QCoreApplication::processEvents();
+        QVERIFY(isOpen(one.constData()) && !isOpen(two.constData()));
+        h->window->close();
+        QVERIFY(h->window->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking") && focused("closeKeepRunning"), kWait);
+        const QString title = object(two.constData())->property("title").toString();
+        QVERIFY2(!title.isEmpty() && text("closeWhileWorkingText").contains(title), qPrintable(text("closeWhileWorkingText")));
+        enter();
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking"), kWait);
+        QCoreApplication::processEvents();
+        QVERIFY(isOpen(one.constData()) && !isOpen(two.constData()));
+        invoke(object(one.constData()), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen(one.constData()) && isOpen(two.constData()), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(focused((two + "Close").constData()), kWait);
+        invoke(object(two.constData()), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
     }
     void stopAndCloseAsksNothingMore() {
         fake->refuse("folder", false);

@@ -7,8 +7,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
 | Exact base | `ac400e00`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
 | To see only this part | `git diff ac400e00 HEAD` |
-| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge" |
-| New since the last review | `git diff d33ca668 HEAD` |
+| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading |
+| New since the last review | `git diff 66fef92c HEAD`: the four notes of that review and two small fixes, see "After the last review" |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
@@ -30,6 +30,19 @@ Compared afterwards: in `ui/`, the difference to `03fc03ad` is exactly what `mai
 - **Never built or run on Windows.**
 - The changes under "Fail-before evidence" and the pictures are ready as patches for this head, and queued as well.
 - **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) the lead's merge. This lands last, after PR 126, 125 and 128, because it switches recording on.
+
+## After the last review
+
+| Point | What changed | Test |
+| --- | --- | --- |
+| Note 1, the sentence for a link | "… because its folder can't be read, or is reached through a link." | `whatIsSaidAfterTheWindowClosed` |
+| Note 2, the sentence for something that couldn't be checked | "… because its path couldn't be checked. Make sure you can open it, then try again." It fits a file and a folder | `whatIsSaidAfterTheWindowClosed` |
+| Note 3, the folder tree in a window of its own | That window comes to the front again, and the item in it that had the keyboard gets it back. The Settings dialog has this now as well | `theKeyboardGoesBackToATreeInItsOwnWindow` |
+| Note 4, the reasons | The two that the core has as constants are compared with those | `moveToTrashChecksWhatDeleteChecks` |
+| The question before closing, with a paste that waits | "What you pasted last wasn't copied yet." It said that nothing was copied, also after an earlier paste | `noDialogOpensOverAnother` |
+| The results of a paste and of a deletion | One list after the other, whichever comes second. If the window is closed meanwhile, the question names the one that nobody has read | `resultsAreShownOneAfterTheOther`, `whatStoppedByItselfIsShownBeforeTheWindowGoes` |
+
+The last two are in `ui/TransferFlow.qml` and `ui/DeleteFlow.qml`, which belong to PR 128. They are here, with the lead's grant for these lines, so that the head of PR 128 stays as it was approved.
 
 ## After the review of the merge
 
@@ -160,6 +173,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 17. **At most 16 pages of a record are read for the question before Discard, and 64 for whether it has a folder.** What wasn't looked at counts as not known, so the texts promise less, never more.
 18. **A refusal to move something to the trash is a reason beside the code "notTrashed".** Alternative: a code for each, which every place that knows "notTrashed" would have to learn.
 19. **`focusBack()` is for windows that can open from anywhere.** The other dialogs keep `focusContent()`, because changing them isn't part of this packet.
+20. **The list of results that comes second waits,** also when both end without Stop. Alternative: one list for both, which would have two kinds of sentences.
 
 ## Grant check
 
@@ -191,6 +205,7 @@ ui/DeleteFlow.qml
 ui/Main.qml
 ui/RestartReport.qml
 ui/ShortcutCheatSheet.qml
+ui/TransferFlow.qml
 ```
 
 Granted for this step by the lead, and confirmed after the first review:
@@ -199,7 +214,8 @@ Granted for this step by the lead, and confirmed after the first review:
 - Second round: `ui/ShortcutCheatSheet.qml`, one line, and the dated line in `docs/decisions/2026-12-21-b2-slim.md`.
 - Second round, confirmed on December 30: three lines in the `Loader`'s `Connections` in `ui/Main.qml`, which pass the notice on, and the second button of the notice in `ui/DeleteFlow.qml`.
 - Third round: `tests/shortcuts_help_tests.cpp`, the number of lines in the Help sheet and a check for the new one. It follows from the line granted above.
-- After the review of the merge: `focusBack()` in `ui/Main.qml`, its use here and in the line of the Settings dialog that had the same rule, and one row less in `tests/path_writes_tests.cpp`, for a line that is gone.
+- After the last review: the lines in `ui/TransferFlow.qml` and `ui/DeleteFlow.qml` named above, with `tests/operation_journal_ui_tests.cpp`.
+- After the review of the merge, confirmed by the lead: `focusBack()` in `ui/Main.qml`, its use here and in the line of the Settings dialog that had the same rule, and one row less in `tests/path_writes_tests.cpp`, for a line that is gone.
 - `CMakeLists.txt`: `ui/RestartReport.qml` in `qt_add_qml_module`, and the journal's sources with `restart_report` in the app's target.
 - `include/glancelot/viewer_controller.hpp`, `src/app/viewer_controller.cpp`: the property `restartReport` in its frozen form, with a setter for `main.cpp`.
 - `app/main.cpp`, `ui/RestartReport.qml`, `src/app/restart_report.*`, the block in `src/app/command_registry.cpp`, the tests, `cmake/OperationJournalTests.cmake`, the catalog: queue row and earlier grants.
@@ -268,6 +284,10 @@ Granted for this step by the lead, and confirmed after the first review:
 | Z64: No words for the reason of a refusal | `whatAnActionSays`, `whatIsSaidAfterTheWindowClosed` |
 | Z65, Z66: The trash is asked directly; the reason isn't passed on | `moveToTrashChecksWhatDeleteChecks` |
 | Z67: The keyboard goes to the photo on closing | `theKeyboardGoesBackToWhereItWas` |
+| Z68: The window of the folder tree isn't brought to the front | `theKeyboardGoesBackToATreeInItsOwnWindow` |
+| Z69, Z70: The results of a deletion open over those of a paste; the other way round | `resultsAreShownOneAfterTheOther` |
+| Z71: The window closes without a word about results that nobody has read | `resultsAreShownOneAfterTheOther` |
+| Z72: The question says that nothing was moved yet | `noDialogOpensOverAnother` |
 | Z62, Z63: No number of files that are back; numbers although a result isn't known | `aFolderThatWasDoneInPart`; `nothingLeftIsSaidOnce` |
 
 ## Test output

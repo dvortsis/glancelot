@@ -394,9 +394,9 @@ Item {
         case "notTrashed": return fill(({
             pathTooLong: qsTr("“%1” stays where it is, because its path is too long for the %2."),
             pathInsideTooLong: qsTr("“%1” stays where it is, because a path in it is too long for the %2. Shorten a folder name in it, then try again."),
-            link: qsTr("“%1” stays where it is, because its folder is reached through a link."),
+            link: qsTr("“%1” stays where it is, because its folder can't be read, or is reached through a link."),
             unsupportedPath: qsTr("“%1” stays where it is, because a name in its path ends in a dot or a space."),
-            notChecked: qsTr("“%1” stays where it is, because not everything in it could be checked. Make sure you can open every folder in it, then try again.")
+            notChecked: qsTr("“%1” stays where it is, because its path couldn't be checked. Make sure you can open it, then try again.")
         })[result.reason] || qsTr("“%1” couldn't be moved to the %2, so it stays where it is. Its drive may not have one."), [name, trashName])
         case "taken": return qsTr("A file already has that name. Choose another one.")
         case "name": return qsTr("Windows can't tell that name from another one. Choose another name.")

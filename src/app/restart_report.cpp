@@ -1,6 +1,7 @@
 #include "restart_report.hpp"
 #include "mutation_journal.hpp"
 #include "name_guard.hpp"
+#include "../core/read_target.hpp"
 #include "glancelot/operation_journal.hpp"
 #include <QCryptographicHash>
 #include <QDir>
@@ -616,8 +617,8 @@ quint64 RestartReport::putBack(const QString& operation, int index, const QStrin
 }
 // Which check refused the file (the messages of executeDeletion and of the journal), in the words that DeleteFlow.qml uses. Empty for none of them.
 static QString refusalOf(const QString& message) {
-    static const std::pair<const char*, const char*> known[] = {{"its path is too long", "pathTooLong"}, {"path of something in it is too long", "pathInsideTooLong"},
-        {"reached through a link", "link"}, {"is a link now", "link"}, {"ends in a dot or a space", "unsupportedPath"}, {"not everything in it could be checked", "notChecked"}};
+    static const std::pair<const char*, const char*> known[] = {{glancelot::detail::kPathTooLong, "pathTooLong"}, {"path of something in it is too long", "pathInsideTooLong"},
+        {"reached through a link", "link"}, {"is a link now", "link"}, {"ends in a dot or a space", "unsupportedPath"}, {glancelot::detail::kNotChecked, "notChecked"}};
     for (const auto& [words, reason] : known) if (message.contains(QLatin1String(words))) return QString::fromLatin1(reason);
     return {};
 }

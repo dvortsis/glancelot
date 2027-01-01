@@ -45,6 +45,10 @@ Item {
         ? qsTr("Copied, but Glancelot couldn't confirm that every file is saved, because the drive reported an error. Check the copies before you delete the originals. Free some space if the drive is full, then restart Glancelot.")
         : qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals.")
     readonly property var results: failures.concat(warnings)
+    // The user hasn't closed the list of them yet, and it has more than what Stop left behind. A folder that something else stopped
+    // partway says what that was.
+    readonly property bool needsAttention: (resultsDialog.visible || resultsWait)
+        && results.some(r => !r.error.startsWith("Cancelled") && (!r.incomplete || /^Incomplete: [A-Z]/.test(r.error)))
     // How long a plan may take before anything appears, so the usual paste shows nothing at all. Only a slow share gets this far.
     property int progressDelay: 400
     readonly property bool isMove: request ? request.move : false
@@ -182,7 +186,16 @@ Item {
         confirmWaits = false
         confirmDialog.open()
     }
-    function openResults() { if (closeDialog.visible) resultsWait = true; else resultsDialog.open() }
+    function openResults() { resultsWait = true; showResults() }
+    function showResults() { // not over the question, nor over the results of a deletion
+        if (!resultsWait || closeDialog.visible || (trashFlow && trashFlow.resultsOpen)) return
+        resultsWait = false
+        resultsDialog.open()
+    }
+    Connections {
+        target: flow.trashFlow
+        function onFlowClosed() { flow.showResults() }
+    }
     function discardPlan() {
         if (planId !== 0) service.planTransfer([], "", 0, "file") // withdraws the plan, and stops its lookups
         planId = 0
@@ -285,7 +298,8 @@ Item {
     function mayClose() {
         if (closeAnyway || (closePhase === "stopping" && stopIsSlow)) return true
         if (!working) {
-            if (closePhase === "waiting" || waitingText().length === 0) return true
+            const unread = (resultsWait && needsAttention) || (!!trashFlow && trashFlow.resultsWait && trashFlow.needsAttention)
+            if (closePhase === "waiting" || (!unread && waitingText().length === 0)) return true
             if (closePhase === "") ask("waiting")
         } else if (closePhase === "" || closePhase === "waiting") {
             closeWhenDone = !service.active && !fileOperations.busy
@@ -303,7 +317,7 @@ Item {
     // What nobody has read yet, because a dialog is open.
     function waitingText() {
         const all = [renameFlow ? renameFlow.waitingText : "", trashFlow ? trashFlow.waitingText : ""]
-        if (confirmWaits && phase === "confirm") all.push(isMove ? qsTr("Nothing was moved yet.") : qsTr("Nothing was copied yet."))
+        if (confirmWaits && phase === "confirm") all.push(isMove ? qsTr("What you pasted last wasn't moved yet.") : qsTr("What you pasted last wasn't copied yet."))
         return all.filter(text => text.length > 0).join("\n")
     }
     function stopAndClose() {
@@ -320,10 +334,7 @@ Item {
         if (working || closePhase === "" || closePhase === "waiting") return
         const leaving = closePhase === "stopping" || closeWhenDone
         // Stop was the answer, so what it left undone needs no word. Anything else that went wrong is shown before the window goes.
-        // A folder that something else stopped partway says what that was.
-        const mine = (resultsDialog.visible || resultsWait)
-            && results.some(r => !r.error.startsWith("Cancelled") && (!r.incomplete || /^Incomplete: [A-Z]/.test(r.error)))
-        const said = !mine && !trashFlow.needsAttention && !renameFlow.endedBadly && waitingText().length === 0
+        const said = !needsAttention && !trashFlow.needsAttention && !renameFlow.endedBadly && waitingText().length === 0
         closePhase = ""
         closeDialog.close()
         if (leaving && said) host.close()
@@ -712,7 +723,7 @@ Item {
             slowStop.stop()
             flow.closePhase = ""
             // What waited behind this question.
-            if (flow.resultsWait) { flow.resultsWait = false; resultsDialog.open() }
+            flow.showResults()
             flow.showConfirm()
             if (!flow.modal) flow.flowClosed()
         }
@@ -762,7 +773,8 @@ Item {
                                                 : (n === 1 ? qsTr("1 item wasn't copied") : qsTr("%L1 items weren't copied").arg(n))
             return flow.results.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.results.length)
         }
-        onClosed: flow.flowClosed()
+        onVisibleChanged: if (flow.trashFlow) flow.trashFlow.otherResults = visible
+        onClosed: { if (flow.trashFlow) flow.trashFlow.showWaiting(); flow.flowClosed() } // its results may have waited for these
         contentItem: ListView { // the sentences around the list scroll with it, so the names keep the space in a short window
             id: failureList
             objectName: "transferFailures"

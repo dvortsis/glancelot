@@ -171,8 +171,8 @@ class RestartReportUiTests : public QObject {
         QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now, at, global, Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress);
         QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now + 40, at, global, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease);
     }
-    bool inTree() const { // has the folder tree the keyboard?
-        for (QQuickItem* at = h->window->activeFocusItem(); at; at = at->parentItem()) if (at->objectName() == "folderTree") return true;
+    bool inTree(QQuickWindow* window = nullptr) const { // has the folder tree the keyboard?
+        for (QQuickItem* at = (window ? window : h->window)->activeFocusItem(); at; at = at->parentItem()) if (at->objectName() == "folderTree") return true;
         return false;
     }
     void openByCommand() {
@@ -757,8 +757,8 @@ private slots:
         QTest::newRow("changed") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "changed"}} << "has changed since it was listed, so nothing was done";
         QTest::newRow("no trash") << "restart-trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}} << "so it stays where it is. Its drive may not have one.";
         for (const auto& [reason, says] : std::initializer_list<std::pair<const char*, const char*>>{{"pathTooLong", "stays where it is, because its path is too long"},
-                 {"pathInsideTooLong", "because a path in it is too long"}, {"link", "because its folder is reached through a link"},
-                 {"unsupportedPath", "ends in a dot or a space"}, {"notChecked", "not everything in it could be checked"}})
+                 {"pathInsideTooLong", "because a path in it is too long"}, {"link", "because its folder can't be read, or is reached through a link"},
+                 {"unsupportedPath", "ends in a dot or a space"}, {"notChecked", "because its path couldn't be checked"}})
             QTest::addRow("no trash, %s", reason) << "restart-trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}, {"reason", QString(reason)}} << says;
         QTest::newRow("name taken meanwhile") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "conflict"}} << "couldn't be put back";
         QTest::newRow("in use") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "busy"}} << "in use";
@@ -1083,6 +1083,28 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen(), kWait);
         if (tree) QTRY_VERIFY_WITH_TIMEOUT(inTree(), kWait);
         else QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->hasActiveFocus(), kWait);
+    }
+    void theKeyboardGoesBackToATreeInItsOwnWindow() {
+        const auto displays = h->viewer.displayManager()->displays();
+        QVERIFY(!displays.isEmpty());
+        const bool treeBefore = h->viewer.property("treeVisible").toBool();
+        const auto back = qScopeGuard([&] { h->monitor.redockPane("tree"); h->viewer.setTreeVisible(treeBefore); });
+        h->viewer.setTreeVisible(true);
+        QVERIFY(h->monitor.detachPane("tree", displays.first().id));
+        const auto host = [&]() -> QQuickWindow* {
+            for (auto* window : QGuiApplication::topLevelWindows()) if (window->objectName() == "detached-tree" && window->isVisible()) return qobject_cast<QQuickWindow*>(window);
+            return nullptr;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(host(), kWait);
+        host()->requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT(host()->isActive(), kWait);
+        QMetaObject::invokeMethod(object("folderTree"), "focusList");
+        QTRY_VERIFY_WITH_TIMEOUT(inTree(host()) && h->window->property("focusRegion").toString() == "tree", kWait);
+        fake->set({row("file", "free", "a.jpg")});
+        openByCommand();
+        QTRY_COMPARE_WITH_TIMEOUT(QGuiApplication::focusWindow(), h->window, kWait);
+        key(Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen() && QGuiApplication::focusWindow() == host() && inTree(host()), kWait);
     }
     // In a small window a row is often only partly in view. What has left the list isn't drawn beside or above it. The pixels are looked at,
     // from an icon that is just inside to one that is well outside, because Qt draws an item differently once its clip is empty.

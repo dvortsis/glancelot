@@ -34,6 +34,8 @@ Item {
     property bool offerWaits: false     // for that question, or for another dialog
     property bool focusWaits: false     // for that question: the open dialog gets the focus after it
     property bool resultsWait: false
+    property bool otherResults: false   // the results of a paste are open (TransferFlow): one list after the other
+    readonly property bool resultsOpen: resultsDialog.visible
     readonly property string resultsTitle: resultsDialog.title
     // What nobody has read yet, for that question.
     readonly property string waitingText: offerWaits ? qsTr("Nothing was moved to the %1 yet.").arg(trashName) + " " + unrecordedText : ""
@@ -182,7 +184,7 @@ Item {
     }
     function dropOffer() { if (offerWaits) discardPlan() } // the window closes, and nothing was agreed to
     function showWaiting() {
-        if (questionOpen) return
+        if (questionOpen || otherResults) return
         if (focusWaits) { focusWaits = false; if (confirmDialog.visible) confirmDialog.focusWithRing(secondary) }
         if (resultsWait) { resultsWait = false; resultsDialog.open() }
         else if (offerWaits && !host.modalOpen) { offerWaits = false; confirmDialog.open() }
@@ -302,7 +304,7 @@ Item {
             if (confirmDialog.visible) confirmDialog.close()
             if (failed.length === 0)
                 flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName), "success")
-            else if (flow.questionOpen) flow.resultsWait = true
+            else if (flow.questionOpen || flow.otherResults) flow.resultsWait = true
             else resultsDialog.open()
         }
     }

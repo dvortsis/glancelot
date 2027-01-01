@@ -558,7 +558,12 @@ ApplicationWindow {
     readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
     function focusContent() { const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
-    function focusBack() { if (focusRegion === "tree" && treePanel.visible && treeFocusItem) treeFocusItem.forceActiveFocus(Qt.PopupFocusReason); else focusContent() }
+    function focusBack() {
+        const item = treeFocusItem
+        if (focusRegion !== "tree" || !treePanel.visible || !item) { focusContent(); return }
+        focusDetachedPane("tree") // brings its own window to the front, if it has one
+        item.forceActiveFocus(Qt.PopupFocusReason)
+    }
     function showCanvas() {
         if (combinedMode) { focusPane("preview"); wakeHud(); return }
         gridMode = false; canvas.forceActiveFocus(); wakeHud()
