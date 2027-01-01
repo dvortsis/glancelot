@@ -1070,7 +1070,7 @@ UiDialog {
                 Note {
                     visible: dialog.settingsFeedback.length > 0
                     text: dialog.settingsFeedback
-                    color: Theme.accent
+                    color: Theme.text
                 }
                 SectionLabel {
                     text: qsTr("Type")
