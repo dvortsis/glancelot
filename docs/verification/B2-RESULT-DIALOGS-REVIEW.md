@@ -1,5 +1,37 @@
 # Review: the order of the result dialogs
 
+## Head `b60f529f30286c3cf73e51ac6c812107fe7050bd`
+
+**CHANGES REQUIRED**, by reading only: one finding about this round was sent to the lead, with a small fix. Everything else is good: R1, the five notes and the left-over sentence are dealt with. Reviewed: `git diff 272af9aa b60f529f`. The verdict on `272af9aa` is below. This head has no run results yet.
+
+| Point | Result |
+| --- | --- |
+| R1, the folder tree in its own window | Fixed. Who had the keyboard is noted when the dialog opens, before Qt moves the focus. By reading, the test can pass now, and fails without it |
+| Note 1, a later result joins the list | Right for a list that waits and for one that is open. See below |
+| Note 2, the second list and a pane in its own window | Fixed: an open dialog is looked at again in the next turn. It has no test, as the handoff says |
+| Note 3, the sentence | True for a file and for a folder |
+| Note 4, the test lets a batch end | Right. Without the words in `onFinished` it fails now |
+| Note 5, the question behind the results | Fixed. It gets the keyboard after the list, on Cancel |
+| The left-over sentence | Right in the program, the catalog and the tests |
+| Translations | The same 122, 19 and 147 texts, complete, none left over |
+
+### A result that joins an open list
+
+- **Seen:** the title and the line above the list count it at once ("Moved 1 of 2 items" becomes "Moved 2 of 4 items"). New rows come last, so in a long list they can be out of sight. If everything went well, the title is the only sign, which the handoff says in decision 21.
+- **Focus:** it stays on Close. Opening a dialog that is open does nothing, and the list isn't where the focus is. If the question about the second deletion was in front, the focus goes back to Close when that closes.
+- **A list that was closed** isn't joined: the next result starts a new one.
+- **The counts** are right in each order, because both numbers are carried on together.
+
+Note, doesn't block: a screen reader isn't told that an open list grew. Smallest fix, in `onFinished` of `ui/DeleteFlow.qml` before `resultsDialog.open()`: `if (resultsDialog.visible) failureList.Accessible.announce(resultsDialog.title)`.
+
+### Tests
+
+The new ones can fail, as the handoff's Z73 to Z81 say. Z76 and Z77, which the handoff doubts, should be red off screen, by reading: the command runs in the same turn in which the other window is only asked to come to the front. No fixed sleeps, and every deadline is 10 s. Files are touched only inside the folder of the test.
+
+### Not verified
+
+Anything by running, and the fail-before runs Z68 to Z81.
+
 ## Head `272af9aaef97fc061e23b81aa9602d27996fb18c`
 
 **CHANGES REQUIRED**, by reading only, for one small point that isn't about the result dialogs: the keyboard doesn't go back to a folder tree in its own window, and by reading, the new test for it can't pass. The order of the two lists and the new sentences are good, except for one sentence, see note 3.
