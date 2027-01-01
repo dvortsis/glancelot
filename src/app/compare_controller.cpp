@@ -404,7 +404,7 @@ void CompareController::give(quint64 generation, const QImage& pixels, const QSi
     job->photo = PhotoImage(pixels, source, generation, job->revision, tier);
     job->photo.sourceToken = contents;
     const bool had = std::exchange(job->shown, true);
-    job->file = compare_follow::fileRead(contents, job->file, !had);
+    job->file = compare_follow::fileRead(contents, job->file);
     job->wantsDetail = false;
     if (m_blocked == generation) { m_blocked = 0; m_roomTimer.stop(); }
     const int pane = paneOf(generation);
