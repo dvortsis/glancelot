@@ -97,3 +97,22 @@ Reviewed: `git diff 0fe98563 0c6b0473`. It is `51c3bab7` (143, the faster contra
 - Without the folder for evidence, `theDeleteConfirmationIsPictured` does nothing and passes. It only takes pictures. `QSKIP` would say so more clearly (not blocking).
 
 **Compile errors:** none found for GCC or MSVC, in the program or in the tests. As the last section shows, only the runs settle that.
+
+## The last head, `0cb74c7a43ed138be3e0a9cc39fa5ec76f5d29a5`: nothing blocks in the code, one run is still missing
+
+Reviewed: `git diff 0c6b0473 0cb74c7a`, one commit in `ui/RestartReport.qml` and `tests/restart_report_ui_tests.cpp`. `KEPT-FILES-CLEAR-REVIEW-SIGHT.md` (at `f525441b`) reviews the change itself. In the batch it touches nothing that another packet changed: it stays inside the list of that window, and adds no text and no C++ outside the test.
+
+The runs, read in their logs:
+
+| Run | Result |
+|---|---|
+| Linux, `0c6b0473` | 51 of 52 programs green. Red: `restart_report_ui`, one row of `itFitsASmallWindowWithLargeText` (200 %, large targets and longer texts) |
+| Windows, `0c6b0473` | 6 of 7 green, `contrast_ui` in 41 s. Red: the same row at the same check |
+| Linux, `0cb74c7a` | `restart_report_ui` and `kept_files_clear_ui` green, so the row that was red passes with the fix |
+| Windows, `0fe98563` | 49 of 52 green. The three red ones (`kept_files_clear`, `kept_files_clear_ui`, `contrast_ui`) are green at `0c6b0473` |
+
+So the joined program compiles with GCC and MSVC, which the earlier sections left open.
+
+**Still missing:** the review of the last commit says that its verdict needs a second run, with the fix taken out, that is red in `aButtonComesIntoSightWithTheFocus` and in the row "a button" of `aResultLeavesTheFocusInSight`. That run has no output yet. The `fresh-review` status waits for it.
+
+**Not verified:** the last commit on Windows, which the full gate covers, and the other runs with broken copies that the handoffs still list as open.
