@@ -4,6 +4,7 @@
 #include <QtTest>
 #include <algorithm>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDirIterator>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -1167,8 +1168,8 @@ private slots:
         QTest::newRow("numbers move up, none of them is open") << QStringList{"a", "b"} << "e" << QStringList{"c>d", "b>c", "a>b"} << QStringList{"b", "c"};
         QTest::newRow("two change their names") << QStringList{"a", "b", "c"} << "a" << QStringList{"b>t", "c>b", "t>c"} << QStringList{"a", "c", "b"};
         QTest::newRow("two change their names, one is open") << QStringList{"a", "b"} << "a" << QStringList{"a>t", "b>a", "t>b"} << QStringList{"b", "a"};
-        QTest::newRow("another photo in the place of one") << QStringList{"a", "b", "c"} << "a" << QStringList{"b=yellow"} << QStringList{"a", "b", "c"};
-        QTest::newRow("another photo in the place of the open one") << QStringList{"a", "b"} << "a" << QStringList{"a=yellow"} << QStringList{"a", "b"};
+        QTest::newRow("another photo in the place of one") << QStringList{"a", "b", "c"} << "a" << QStringList{"b=gold"} << QStringList{"a", "b", "c"};
+        QTest::newRow("another photo in the place of the open one") << QStringList{"a", "b"} << "a" << QStringList{"a=gold"} << QStringList{"a", "b"};
         QTest::newRow("one takes the place of one that is gone") << QStringList{"a", "b", "c"} << "a" << QStringList{"b-", "c>b"} << QStringList{"a", "!b", "b"};
     }
     void namesAndPicturesStayTogether() {
@@ -1178,8 +1179,13 @@ private slots:
         QFETCH(QStringList, names);
         Desk desk;
         desk.config["color"] = "file";
-        const QMap<QString, QByteArray> colours{{"a", "red"}, {"b", "blue"}, {"c", "lime"}, {"e", "cyan"}};
-        for (auto one = colours.begin(); one != colours.end(); ++one) QVERIFY(write(desk.path(one.key() + ".jpg"), one.value()));
+        const QMap<QString, QByteArray> colours{{"a", "teal"}, {"b", "blue"}, {"c", "lime"}, {"e", "cyan"}};
+        // All of the same length and time, so that only their identity tells them apart.
+        const auto put = [time = QDateTime::currentDateTime().addDays(-1)](const QString& path, const QByteArray& colour) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(colour) == 4 && file.flush() && file.setFileTime(time, QFileDevice::FileModificationTime);
+        };
+        for (auto one = colours.begin(); one != colours.end(); ++one) QVERIFY(put(desk.path(one.key() + ".jpg"), one.value()));
         QVERIFY(desk.start({}));
         QVERIFY(desk.open(open + ".jpg", 4));
         QStringList files;
@@ -1196,7 +1202,7 @@ private slots:
             else if (step.contains('>')) QVERIFY(QFile::rename(desk.path(step.section('>', 0, 0) + ".jpg"), desk.path(step.section('>', 1) + ".jpg")));
             else {
                 const auto target = desk.path(step.section('=', 0, 0) + ".jpg");
-                QVERIFY(write(desk.path("new.tmp"), step.section('=', 1).toUtf8()) && QFile::remove(target) && QFile::rename(desk.path("new.tmp"), target));
+                QVERIFY(put(desk.path("new.tmp"), step.section('=', 1).toUtf8()) && QFile::remove(target) && QFile::rename(desk.path("new.tmp"), target));
             }
         }
         // The colour that the file with the pane's name has now.
@@ -1224,6 +1230,21 @@ private slots:
             // A photo that only has another name isn't read again.
             if (known && desk.state(pane) == "ready" && shown.contains(colour(pane).rgb())) QCOMPARE(desk.canvases[pane]->image().cacheKey(), shown[colour(pane).rgb()]);
         }
+    }
+    // The app's own rename is told after the watcher has seen it, and another photo has the old name by then. The pane may be named
+    // wrongly for a moment, but a listing always has the last word.
+    void aRenameThatIsToldLateDoesNotLast() {
+        Desk desk;
+        QVERIFY(desk.start({"a.jpg", "b.jpg", "c.jpg"}));
+        QVERIFY(desk.open("a.jpg", 3));
+        QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg"})));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.settled(), qPrintable(desk.all()), kDeadline);
+        if (fs_watch::probe(fs_watch::native(desk.path("b.jpg"))).identity().isEmpty()) return;
+        QVERIFY(QFile::rename(desk.path("c.jpg"), desk.path("d.jpg")) && QFile::rename(desk.path("b.jpg"), desk.path("c.jpg")));
+        QTRY_COMPARE_WITH_TIMEOUT(desk.name(1), QString("c.jpg"), kDeadline);
+        desk.viewer->reconcileRenamedPath(desk.path("c.jpg"), desk.path("d.jpg"));
+        QCOMPARE(desk.name(1), QString("d.jpg"));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.name(1) == "c.jpg" && desk.state(1) == "ready", qPrintable(desk.all()), kDeadline);
     }
     // The viewer takes no report while it is busy with a step. The panes don't wait for that, and don't take its old picture.
     void aBusyViewerHoldsNothingBack() {

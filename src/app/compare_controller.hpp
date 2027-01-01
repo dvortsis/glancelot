@@ -119,6 +119,7 @@ private:
         QString path;                            // as it is called now
         QString readAs;                          // as it was called when its picture was read
         fs_watch::Revision file;                 // which file that is, once the watcher's listing has shown it
+        int older{};                             // listings since the app renamed it that still had the old name
         bool lost{};                             // that file is gone
         PhotoImage photo;                        // what was delivered last
         quint64 revision{1};
