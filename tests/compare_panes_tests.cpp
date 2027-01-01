@@ -2,12 +2,14 @@
 // surface with real canvases, the viewer with a scripted worker, where every order of events is forced and not timed, and the
 // viewer with the real decoder and four photos of 24 megapixels.
 #include <QtTest>
+#include <algorithm>
 #include <QCryptographicHash>
 #include <QDirIterator>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>
 #include <QPointer>
 #include <QProcess>
 #include <QQuickItem>
@@ -26,6 +28,7 @@
 #include "decode_ladder.hpp"
 #include "fs_monitor.hpp"
 #include "glancelot/compare_panes.hpp"
+#include "glancelot/copy_move_service.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/viewer_controller.hpp"
@@ -68,6 +71,17 @@ QMap<QString, QByteArray> contentsOf(const QString& folder) {
 }
 qint64 charged(Ledger ledger = Ledger::CpuPixels) { return ResourceLedger::instance().snapshot().ledgers[size_t(ledger)].charged; }
 int held(Ledger ledger = Ledger::CpuPixels) { return ResourceLedger::instance().snapshot().ledgers[size_t(ledger)].live; }
+
+// What is stored about a comparison: under a name of its own, or as the mode of the content. Paths are not looked at, because the
+// folder of this test has the word in its name.
+bool tellsOfAComparison(const QJsonValue& value) {
+    if (value.isString()) return value.toString() == "compare2" || value.toString() == "compare4";
+    if (value.isArray()) { const auto all = value.toArray(); return std::any_of(all.begin(), all.end(), [](const QJsonValue& one) { return tellsOfAComparison(one); }); }
+    const auto object = value.toObject();
+    for (auto one = object.begin(); one != object.end(); ++one)
+        if ((one.key().contains("compare", Qt::CaseInsensitive) && !one.key().contains('/')) || tellsOfAComparison(one.value())) return true;
+    return false;
+}
 
 // Takes notes of what the session asks of it.
 struct Notes final : ICompareSurface {
@@ -119,12 +133,14 @@ class ComparePanesTests : public QObject {
         std::array<std::unique_ptr<ImageCanvas>, kMaxComparePanes> canvases;
         std::unique_ptr<ViewerController> viewer;
         CompareController* compare{};
-        QJsonObject config{{"width", 4096}, {"height", 3072}, {"scales", true}}, files;
+        QJsonObject config{{"width", 4096}, {"height", 3072}, {"scales", true}, {"sourceToken", "file"}}, files;
         QString root = folder.path();           // where the photos are
         QStringList decoded, looked;            // by the comparison: photos, and those of which it only asked the revision
         QStringList ahead;                      // by the viewer, before anybody asked for them
-        QString stuck;                          // nobody hears that the worker for this photo has ended
-        QList<QPointer<QProcess>> workers;      // of the comparison
+        // Nobody hears anything of such a worker, not even that it has ended, until answer().
+        std::function<bool(const QString& purpose, const QString& name)> hangs;
+        QList<QPointer<QProcess>> workers, hanging;   // the first: of the comparison
+        std::shared_ptr<const fs_watch::Snapshot> listed;   // what the viewer's watcher saw last
         int overlaps{}, ends{};
 
         ~Desk() { viewer.reset(); fs_watch::controllerTestHooks = previous; }
@@ -154,12 +170,13 @@ class ComparePanesTests : public QObject {
             hooks.baselineDeadlineMs = 5000;
             hooks.workerStarted = [this](QProcess* process, const QString& purpose, const QString& file) {
                 if (purpose == "prefetch") ahead << QFileInfo(file).fileName();
+                if (hangs && hangs(purpose, QFileInfo(file).fileName())) { process->blockSignals(true); hanging << process; }
                 if (!purpose.startsWith("compare")) return;
-                if (QFileInfo(file).fileName() == stuck) process->blockSignals(true);
                 (purpose == "compare" ? decoded : looked) << QFileInfo(file).fileName();
                 for (const auto& other : workers) overlaps += other && other->state() != QProcess::NotRunning;
                 workers << process;
             };
+            hooks.pending = [this](const fs_watch::Observation& seen) { listed = seen.after; };
             fs_watch::controllerTestHooks = &hooks;
             viewer = std::make_unique<ViewerController>();
             viewer->setBoundaryMode("stop");
@@ -174,6 +191,11 @@ class ComparePanesTests : public QObject {
             }
             return true;
         }
+        // The workers that hung have ended after all.
+        void answer() {
+            for (const auto& process : std::exchange(hanging, {})) if (process) { process->blockSignals(false); emit process->finished(9, QProcess::CrashExit); }
+        }
+        bool sees(const QString& name) const { return listed && listed->entries.contains(fs_watch::key(path(name))); }
         bool open(const QString& name, int count) {
             viewer->open(path(name));
             return QTest::qWaitFor([&] { return viewer->fileName() == name && viewer->imageReady() && viewer->imageFinal() && viewer->fileCount() == count
@@ -887,15 +909,10 @@ private slots:
     void aWorkerThatHangsCostsOnlyItsPane() {
         QFETCH(bool, ends);
         Desk desk;
-        // The signals of the worker are blocked, so that it seems to go on for ever. What they would have given back is given back here.
-        const auto after = qScopeGuard([&] {
-            if (ends || desk.workers.size() < 2 || !desk.workers[1]) return;
-            desk.workers[1]->blockSignals(false);
-            emit desk.workers[1]->finished(9, QProcess::CrashExit);
-        });
+        const auto after = qScopeGuard([&] { desk.answer(); });
         desk.hold("b.jpg");
-        if (!ends) desk.stuck = "b.jpg";
-        desk.hooks.foregroundDeadlineMs = 5000;
+        if (!ends) desk.hangs = [](const QString&, const QString& name) { return name == "b.jpg"; };
+        desk.hooks.foregroundDeadlineMs = 10000;
         QVERIFY(desk.start({"a.jpg", "b.jpg", "c.jpg"}));
         const int before = held();
         QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg", "c.jpg"})));
@@ -903,8 +920,52 @@ private slots:
         QVERIFY2(desk.pane(1)["message"].toString().contains("took too long"), qPrintable(desk.all()));
         QTRY_VERIFY2_WITH_TIMEOUT(desk.state(0) == "ready" && desk.state(2) == "ready", qPrintable(desk.all()), kDeadline);
         QCOMPARE(desk.decoded, (QStringList{"a.jpg", "b.jpg", "c.jpg"}));
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kDeadline);   // nobody waits for what it had booked
         desk.compare->end();
         QCOMPARE(held(), before);
+    }
+    // Each one that hangs is a process that stays. There are never more than two, and then the panes say what they wait for.
+    void aDriveThatNeverAnswers() {
+        Desk desk;
+        const auto after = qScopeGuard([&] { desk.answer(); });
+        desk.hangs = [](const QString&, const QString& name) { return name == "a.jpg" || name == "b.jpg"; };
+        desk.hooks.foregroundDeadlineMs = 5000;
+        QVERIFY(desk.start({"a.jpg", "b.jpg", "c.jpg", "d.jpg"}));
+        QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg", "c.jpg", "d.jpg"})));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.state(2) == "failed" && desk.state(3) == "failed", qPrintable(desk.all()), 2 * kDeadline);
+        QCOMPARE(desk.decoded, (QStringList{"a.jpg", "b.jpg"}));
+        for (const int pane : {2, 3}) QCOMPARE(desk.pane(pane)["message"].toString(), compare_messages::noAnswer());
+        QCOMPARE(IoScheduler::instance().activeJobCount(), 0);
+        desk.answer();   // the drive is back
+        const auto again = [&] { if (desk.state(2) == "failed") desk.compare->retry(2); return desk.state(2) == "ready"; };
+        QTRY_VERIFY2_WITH_TIMEOUT(again(), qPrintable(desk.all()), kDeadline);
+    }
+    // A pane that gave way goes on when the open photo is given up, although the worker for it never says that it has ended.
+    void theOpenPhotoHangs() {
+        Desk desk;
+        const auto after = qScopeGuard([&] { desk.answer(); });
+        desk.hooks.foregroundDeadlineMs = 10000;
+        QVERIFY(desk.start({"a.jpg", "b.jpg"}));
+        QVERIFY(desk.open("a.jpg", 2));
+        QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg"})));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.settled(), qPrintable(desk.all()), kDeadline);
+        desk.files["a.jpg"] = QJsonObject{{"sourceToken", "r1:" + QString(64, 'b')}, {"held", 40 * kMiB}};
+        desk.files["b.jpg"] = QJsonObject{{"held", 200 * kMiB}};
+        desk.hold("b.jpg");
+        QVERIFY(desk.script());
+        desk.decoded.clear();
+        desk.compare->setLinked(false);
+        desk.canvases[1]->zoomTo(1);
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.decoded == QStringList("b.jpg") && IoScheduler::instance().admittedBytes() > 200 * kMiB, qPrintable(desk.all()), kDeadline);
+        const QPointer<QProcess> worker = desk.workers.last();
+        // The first decode of the open photo finds no room. The next one, once the pane has given way, hangs.
+        desk.hangs = [&desk, worker](const QString& purpose, const QString& name) {
+            return purpose == "decode" && name == "a.jpg" && desk.hanging.isEmpty() && (!worker || worker->state() == QProcess::NotRunning);
+        };
+        desk.viewer->open(desk.path("a.jpg"));
+        QTRY_COMPARE_WITH_TIMEOUT(desk.hanging.size(), qsizetype(1), kDeadline);
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.decoded.count("b.jpg") > 1, qPrintable(desk.all()), 2 * kDeadline);
+        QVERIFY(desk.compare->isOpen());
     }
     void withoutItsWorkerItSaysSo() {
         Desk desk;
@@ -990,6 +1051,8 @@ private slots:
             QVERIFY(desk.compare->isOpen());
         }
         QCOMPARE(desk.viewer->fileName(), QString("z.jpg"));
+        if (fs_watch::probe(fs_watch::native(desk.path("y.jpg"))).identity().isEmpty()) return;   // nothing says that it is the same file
+        QTRY_VERIFY_WITH_TIMEOUT(desk.sees("y.jpg") && desk.sees("z.jpg") && !desk.sees("a.jpg") && desk.settled(), kDeadline);
         // Its detail is read under the new name, without a fresh start.
         desk.decoded.clear();
         desk.compare->setLinked(false);
@@ -1092,6 +1155,128 @@ private slots:
         QCOMPARE(QFileInfo(desk.compare->activePath()).fileName(), QString("y.jpg"));
         QCOMPARE(desk.canvases[1]->image().cacheKey(), shown);
     }
+    // Another program gives the photos new numbers, so that the new name of one is the old name of another, or puts another photo in
+    // the place of one. Whatever a pane is called then, its picture is the one of that file.
+    void namesAndPicturesStayTogether_data() {
+        QTest::addColumn<QStringList>("compared");   // the first one is open, except where the row says otherwise
+        QTest::addColumn<QString>("open");
+        QTest::addColumn<QStringList>("steps");      // from>to, or name=colour: another photo in its place
+        QTest::addColumn<QStringList>("names");      // afterwards; ! is a photo that is gone
+        QTest::newRow("numbers move up") << QStringList{"a", "b", "c"} << "a" << QStringList{"c>d", "b>c"} << QStringList{"a", "c", "d"};
+        QTest::newRow("numbers move up, one is open") << QStringList{"b", "a"} << "b" << QStringList{"b>c", "a>b"} << QStringList{"c", "b"};
+        QTest::newRow("numbers move up, none of them is open") << QStringList{"a", "b"} << "e" << QStringList{"c>d", "b>c", "a>b"} << QStringList{"b", "c"};
+        QTest::newRow("two change their names") << QStringList{"a", "b", "c"} << "a" << QStringList{"b>t", "c>b", "t>c"} << QStringList{"a", "c", "b"};
+        QTest::newRow("two change their names, one is open") << QStringList{"a", "b"} << "a" << QStringList{"a>t", "b>a", "t>b"} << QStringList{"b", "a"};
+        QTest::newRow("another photo in the place of one") << QStringList{"a", "b", "c"} << "a" << QStringList{"b=yellow"} << QStringList{"a", "b", "c"};
+        QTest::newRow("another photo in the place of the open one") << QStringList{"a", "b"} << "a" << QStringList{"a=yellow"} << QStringList{"a", "b"};
+        QTest::newRow("one takes the place of one that is gone") << QStringList{"a", "b", "c"} << "a" << QStringList{"b-", "c>b"} << QStringList{"a", "!b", "b"};
+    }
+    void namesAndPicturesStayTogether() {
+        QFETCH(QStringList, compared);
+        QFETCH(QString, open);
+        QFETCH(QStringList, steps);
+        QFETCH(QStringList, names);
+        Desk desk;
+        desk.config["color"] = "file";
+        const QMap<QString, QByteArray> colours{{"a", "red"}, {"b", "blue"}, {"c", "lime"}, {"e", "cyan"}};
+        for (auto one = colours.begin(); one != colours.end(); ++one) QVERIFY(write(desk.path(one.key() + ".jpg"), one.value()));
+        QVERIFY(desk.start({}));
+        QVERIFY(desk.open(open + ".jpg", 4));
+        QStringList files;
+        for (const auto& name : compared) files << name + ".jpg";
+        QVERIFY(desk.compare->start(desk.paths(files)));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(int(files.size())) && desk.settled(), qPrintable(desk.all()), kDeadline);
+        QHash<QRgb, qint64> shown;
+        const auto colour = [&desk](int pane) { return desk.canvases[pane]->image().pixelColor(5, 5); };
+        for (int pane = 0; pane < files.size(); ++pane) shown[colour(pane).rgb()] = desk.canvases[pane]->image().cacheKey();
+        QCOMPARE(shown.size(), files.size());
+        const bool known = !fs_watch::probe(fs_watch::native(desk.path("a.jpg"))).identity().isEmpty();
+        for (const auto& step : steps) {
+            if (step.endsWith('-')) QVERIFY(QFile::remove(desk.path(step.chopped(1) + ".jpg")));
+            else if (step.contains('>')) QVERIFY(QFile::rename(desk.path(step.section('>', 0, 0) + ".jpg"), desk.path(step.section('>', 1) + ".jpg")));
+            else {
+                const auto target = desk.path(step.section('=', 0, 0) + ".jpg");
+                QVERIFY(write(desk.path("new.tmp"), step.section('=', 1).toUtf8()) && QFile::remove(target) && QFile::rename(desk.path("new.tmp"), target));
+            }
+        }
+        // The colour that the file with the pane's name has now.
+        const auto right = [&](int pane) {
+            QFile file(desk.path(desk.name(pane)));
+            return file.open(QIODevice::ReadOnly) && QColor(QString::fromUtf8(file.readAll())) == colour(pane);
+        };
+        const auto now = [&] {
+            QStringList all;
+            for (int pane = 0; pane < files.size(); ++pane) all << (desk.state(pane) == "ready" ? "" : desk.state(pane) == "failed" ? "!" : "?") + QFileInfo(desk.name(pane)).baseName();
+            return all;
+        };
+        const auto done = [&] {
+            if (known && now() != names) return false;
+            for (int pane = 0; pane < files.size(); ++pane) if (desk.state(pane) == "loading" || (desk.state(pane) == "ready" && !right(pane))) return false;
+            return desk.settled();
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(done(), qPrintable(now().join(' ') + " | " + desk.all()), kDeadline);
+        QCOMPARE(desk.ends, 0);
+        for (int pane = 0; pane < files.size(); ++pane) {
+            desk.compare->setActivePane(pane);
+            const auto file = desk.compare->activePath();
+            QCOMPARE(file.isEmpty(), desk.state(pane) != "ready");
+            if (!file.isEmpty()) QCOMPARE(QFileInfo(file).fileName(), desk.name(pane));
+            // A photo that only has another name isn't read again.
+            if (known && desk.state(pane) == "ready" && shown.contains(colour(pane).rgb())) QCOMPARE(desk.canvases[pane]->image().cacheKey(), shown[colour(pane).rgb()]);
+        }
+    }
+    // The viewer takes no report while it is busy with a step. The panes don't wait for that, and don't take its old picture.
+    void aBusyViewerHoldsNothingBack() {
+        bool busy = false;
+        Desk desk;
+        desk.hooks.deferReconciliation = [&busy] { return busy; };
+        desk.config["color"] = "file";
+        QVERIFY(write(desk.path("a.jpg"), "red") && write(desk.path("b.jpg"), "blue"));
+        QVERIFY(desk.start({}));
+        QVERIFY(desk.open("a.jpg", 2));
+        QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg"})));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.settled(), qPrintable(desk.all()), kDeadline);
+        busy = true;
+        QVERIFY(write(desk.path("new.tmp"), "yellow") && QFile::remove(desk.path("a.jpg")) && QFile::rename(desk.path("new.tmp"), desk.path("a.jpg")));
+        QVERIFY(QFile::rename(desk.path("b.jpg"), desk.path("y.jpg")));
+        const bool known = !fs_watch::probe(fs_watch::native(desk.path("y.jpg"))).identity().isEmpty();
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.state(0) == "ready" && desk.canvases[0]->image().pixelColor(5, 5) == QColor("yellow") && (!known || desk.name(1) == "y.jpg"),
+                                  qPrintable(desk.all()), kDeadline);
+        QCOMPARE(desk.viewer->image().pixelColor(5, 5), QColor("red"));
+        busy = false;
+        QTRY_VERIFY_WITH_TIMEOUT(desk.viewer->imageReady() && desk.viewer->image().pixelColor(5, 5) == QColor("yellow"), kDeadline);
+        QCOMPARE(desk.ends, 0);
+        QCOMPARE(desk.state(0), QString("ready"));
+    }
+    // The app moves a photo to another folder, and its watcher sees first that it is gone.
+    void aPhotoThatTheAppMovesKeepsItsPane() {
+        Desk desk;
+        QVERIFY(QDir(desk.folder.path()).mkpath("more"));
+        QVERIFY(desk.start({"a.jpg", "b.jpg"}));
+        QVERIFY(desk.open("a.jpg", 2));
+        QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg"})));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.settled(), qPrintable(desk.all()), kDeadline);
+        QVERIFY(QFile::rename(desk.path("b.jpg"), desk.path("more/b.jpg")));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.state(1) == "failed", qPrintable(desk.all()), kDeadline);
+        emit desk.viewer->copyMoveService()->pathsMutated(desk.paths({"b.jpg"}), desk.paths({"more/b.jpg"}), true);
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2), qPrintable(desk.all()), kDeadline);
+        desk.compare->setActivePane(1);
+        QVERIFY(QFileInfo(desk.compare->activePath()) == QFileInfo(desk.path("more/b.jpg")));
+    }
+    // Another program is still writing it.
+    void aHalfWrittenPhotoIsTriedAgain() {
+        Desk desk;
+        desk.config["color"] = "file";
+        QVERIFY(write(desk.path("a.jpg"), "red") && write(desk.path("b.jpg"), ""));
+        QVERIFY(desk.start({}));
+        QVERIFY(desk.open("a.jpg", 2));
+        QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg"})));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.state(0) == "ready" && desk.state(1) == "failed" && desk.settled(), qPrintable(desk.all()), kDeadline);
+        const auto tries = desk.decoded.size();
+        QVERIFY(write(desk.path("b.jpg"), "blue"));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.canvases[1]->image().pixelColor(5, 5) == QColor("blue"), qPrintable(desk.all()), kDeadline);
+        QVERIFY(desk.decoded.size() > tries);
+    }
     void aDeletedPhotoLeavesItsPane() {
         Desk desk;
         QVERIFY(desk.start({"a.jpg", "b.jpg", "c.jpg", "d.jpg"}));
@@ -1176,10 +1361,10 @@ private slots:
             QTRY_VERIFY2_WITH_TIMEOUT(!window().contains("tabs"), stored().constData(), kDeadline);
             QVERIFY(desk.compare->isOpen());
             QVERIFY(window().value("image").toString().endsWith("a.jpg"));
-            QVERIFY2(!stored().contains("b.jpg") && !stored().contains("compare"), stored().constData());
+            QVERIFY2(!stored().contains("b.jpg") && !tellsOfAComparison(QJsonDocument::fromJson(stored()).object()), stored().constData());
         }
         QVERIFY(window().value("image").toString().endsWith("a.jpg"));
-        QVERIFY2(!stored().contains("b.jpg") && !stored().contains("compare"), stored().constData());
+        QVERIFY2(!stored().contains("b.jpg") && !tellsOfAComparison(QJsonDocument::fromJson(stored()).object()), stored().constData());
     }
     // Two windows are two processes, and each counts its own memory. The second one is this program once more.
     void twoWindowsCompareTheSamePhotos() {

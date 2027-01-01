@@ -130,6 +130,7 @@ public:
     QPointer<QProcess> runningProcess() const { return process; }
     quint64 generation() const { return request.generation; }
     qint64 admitted() const { return admittedShare; } // its share of the scheduler's memory
+    std::weak_ptr<IoJobLease> booked() const { return lease; }     // to give back what a worker booked that can't be ended
     Need need() const { return {admittedBytes,admittedHeld}; }     // of the admitted decode; nothing if there is none
 
     static QString defaultProgram();

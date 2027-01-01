@@ -581,6 +581,7 @@ struct ViewerController::Private {
         monitorOptions.manualBaseline=true;
         monitor=std::make_unique<fs_watch::Monitor>(q,[this](fs_watch::Observation value){
             noteFolder(value); // also when it comes too late for the photo that it was about
+            compare.folderChanged(value.directory,value.before,value.after);
             if(value.scope!=monitor->generation()||value.revision<=observationRevision)return;
             observationRevision=value.revision;
             if(!path.isEmpty()&&value.image==path) {
@@ -1231,11 +1232,10 @@ struct ViewerController::Private {
         if(!changed&&!value.fileEvent&&!value.forced)return;
         orderDoubt=fs_watch::key(value.directory); // checkOrder() follows
         cache.clear();notifyCacheChanged();emit q->filesInvalidated();
-        if(value.before)compare.folderChanged(value.directory,*value.before,current);
         if(removedCovers(path)||removedCovers(path.isEmpty()?value.directory:QString{}))return;
         if(!path.isEmpty()) {
             const auto oldKey=fs_watch::key(path);
-            if(!value.renamedImage.isEmpty()) {compare.renamed(path,value.renamedImage);reopen(value.renamedImage);return;}
+            if(!value.renamedImage.isEmpty()) {compare.openPhotoRenamed(value.renamedImage);reopen(value.renamedImage);return;}
             const auto at=current.entries.constFind(oldKey);
             if(at==current.entries.cend()) {
                 const QScopedValueRollback<bool> vanished(goneByItself,true);

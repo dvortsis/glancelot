@@ -88,11 +88,14 @@ public:
 
     // From the viewer. A move to another photo, folder or tab ends the comparison; a new name or a deleted file doesn't.
     void viewerChanged();
-    void renamed(const QString& from, const QString& to);
+    void renamed(const QString& from, const QString& to);   // a file or a folder, by the app or proven by its watcher
+    void openPhotoRenamed(const QString& to);               // the viewer follows its photo. The panes know it from folderChanged
     // `asked`: the person deleted them here, so they leave the comparison. Otherwise their panes say that they are gone.
     void removed(const std::function<bool(const QString&)>& gone, bool asked);
-    // What its watcher saw in the folder, for every photo but the open one: that one is the viewer's own business.
-    void folderChanged(const QString& folder, const fs_watch::Snapshot& before, const fs_watch::Snapshot& after);
+    // What the watcher saw in the folder, as soon as it says so. A pane's name and its picture always belong to the same file: the
+    // pane follows that file to its new name, and where that isn't clear it reads again what its name means now, or says that the
+    // photo is gone. Hearing the same twice changes nothing.
+    void folderChanged(const QString& folder, const std::shared_ptr<const fs_watch::Snapshot>& before, const std::shared_ptr<const fs_watch::Snapshot>& after);
     // The open photo has no room among the reads that run. It goes first: the pane's photo is decoded again after it.
     void giveWay();
     bool decoding() const { return m_client.active() || m_stopping > 0; }
@@ -109,7 +112,10 @@ private:
     // One request of the session, named by its generation, for as long as its photo is in a pane.
     struct Job {
         int pane{};                              // where it was asked for; once it is shown, the surface knows
-        QString path;
+        QString path;                            // as it is called now
+        QString readAs;                          // as it was called when its picture was read
+        fs_watch::Revision file;                 // which file that is, once the watcher's listing has shown it
+        bool lost{};                             // that file is gone
         PhotoImage photo;                        // what was delivered last
         quint64 revision{1};
         bool shown{};                            // the first picture is there
@@ -129,8 +135,11 @@ private:
     void give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents);
     void failed(quint64 generation, detail::DecodeFailure failure, const QString& detail);
     void refuse(quint64 generation, PaneState state, const QString& message);
-    void lose(int pane);                         // its file is gone
+    void ask(int pane, const QString& path, const fs_watch::Revision& file);   // reads the pane's photo anew
+    void lose(int pane, const fs_watch::Revision& file = {});   // its file is gone
+    void rename(quint64 generation, const QString& to);
     void laterDetail(Job& job);                  // there is no memory for it now
+    void wakeIn(qint64 ms);
     void stop();                                 // the worker, and go on when it is gone
     bool pending(quint64 generation) const;      // it still wants a picture
     void wantDetail(quint64 generation);
@@ -151,10 +160,10 @@ private:
     QSize m_source;                              // the size of its photo, once the worker has said so
     qint64 m_booked{};                           // what it asked of the memory that all reads share
     int m_stopping{};                            // workers on their way out; the next one waits for them, but not for ever
+    int m_hanging{};                             // workers that didn't end in time
     bool m_yielded{};                            // giveWay, until the open photo is there
     bool m_worked{};                             // Viewer::working has been told that decodes began
     quint64 m_newest{};                          // request
-    QHash<int, QString> m_names;                 // during a swap: what the photos are called now, by their new pane
     bool m_waiting{};                            // there was no room among the running reads; a place that is given back ends it
     quint64 m_blocked{};                         // the request that found none, and how long it goes on trying
     QTimer m_roomTimer, m_detailTimer;
@@ -162,6 +171,7 @@ private:
     int m_paneEdge{};
     QString m_photo, m_folder;                   // what was open when the comparison began, as the viewer names it now
     bool m_photoGone{};                          // it was deleted, so the viewer goes to another one
+    std::shared_ptr<const fs_watch::Snapshot> m_seen;   // the last listing that folderChanged heard of
     detail::DecodeClient m_client;
 };
 
