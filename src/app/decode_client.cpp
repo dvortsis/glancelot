@@ -42,9 +42,10 @@ QString DecodeClient::defaultProgram() {
 
 QStringList DecodeClient::workerArguments(const Request& request) {
     if(request.revisionOnly)return request.leadingArguments+QStringList{"--source-revision",request.file};
-    if(request.edge>0)return request.leadingArguments+QStringList{"--tier",QLatin1String(decodeTierName(request.tier).data()),"--edge",QString::number(request.edge),request.file};
-    if(request.tier==DecodeTier::Preview)return request.leadingArguments+QStringList{"--tier","preview",request.file};
-    return request.leadingArguments+QStringList{request.file};
+    const QStringList first=request.fetched?request.leadingArguments+QStringList{"--fetched"}:request.leadingArguments;
+    if(request.edge>0)return first+QStringList{"--tier",QLatin1String(decodeTierName(request.tier).data()),"--edge",QString::number(request.edge),request.file};
+    if(request.tier==DecodeTier::Preview)return first+QStringList{"--tier","preview",request.file};
+    return first+QStringList{request.file};
 }
 
 std::optional<QString> DecodeClient::responseSourceToken(const QJsonObject& message) {

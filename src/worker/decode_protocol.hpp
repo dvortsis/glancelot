@@ -8,7 +8,13 @@ namespace glancelot::detail {
 // The version of the photo protocol (probe, reply, decoded, revision, error). Every message of the worker carries it as
 // "protocol", errors too, so a viewer paired with a worker of another version can say so. Workers up to December 2026 sent
 // none. Raise it with every change to the arguments, to a message or to the reply. The thumbnail server is separate.
-inline constexpr int kDecodeProtocolVersion = 3;
+inline constexpr int kDecodeProtocolVersion = 4;
+
+// What the worker answers, for a photo and for a thumbnail, about a file whose content is only online: reading it would download
+// it. Only `--fetch` reads such a file, and a decode with `--fetched` before its other arguments, which comes after that.
+// `--fetch path` reads the file to its end and keeps nothing of it: "fetching" with "bytes" of "total" now and then, and "fetched",
+// or "error" with a "reason" (fetchReasonText in the viewer).
+inline constexpr char kOnlineOnly[] = "The content of this file is only online.";
 
 // The limits that both sides check for themselves: a picture, as RGBA pixels, and the text that one side has to keep.
 inline constexpr int kMaxPictureSide = 32768;

@@ -1,3 +1,4 @@
+#include "../core/link_policy.hpp"
 #include "../core/perf_context.hpp"
 #include "../core/read_target.hpp"
 #include "name_guard.hpp"
@@ -136,6 +137,11 @@ public:
     DeleteResult moveToTrash(const MutationTarget& target) override {
         DeleteResult out{target.path, DeleteOutcome::Failed, {}};
         if (name_guard::ambiguous({displayPath(target.path)})) { out.message = name_guard::text().toStdString(); return out; }
+        // Windows doesn't keep such a file in the Recycle Bin of this computer (Microsoft, "Save disk space with OneDrive Files On-Demand").
+        if (target.kind == TargetKind::File && glancelot::detail::isOnlineOnly(target.path)) {
+            out.message = QCoreApplication::translate("Delete","it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it").toStdString();
+            return out;
+        }
         // IFileOperation requires a single-threaded apartment; each call owns its own initialization.
         const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         if (init == RPC_E_CHANGED_MODE) { out.message = QCoreApplication::translate("Delete","the shell file operation is unavailable on this thread").toStdString(); return out; }

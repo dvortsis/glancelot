@@ -75,7 +75,7 @@ fs::path absolutePath(const fs::path& p, std::error_code& ec) {
     if (p.is_absolute()) { ec.clear(); return p.lexically_normal(); } // Windows would drop a dot or a space at the end
     return fs::absolute(p, ec).lexically_normal();
 }
-// Junctions and other reparse points are also excluded, including volume mounts (src/core/link_policy.hpp).
+// Junctions and volume mounts are also excluded (src/core/link_policy.hpp).
 bool link(const fs::path& p, bool* remote = nullptr) { return detail::isLink(p, remote); }
 using detail::safePath;
 struct ScanCancelled {};
@@ -368,7 +368,7 @@ Look lookAt(const fs::path& file) {
         return look;
     }
     FindClose(find);
-    if (data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE)) { look.seen = Seen::Gone; return look; }
+    if ((data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_DEVICE)) || detail::leadsElsewhere(data)) { look.seen = Seen::Gone; return look; }
     look.meta = {std::int64_t((std::uint64_t(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime),
                  (std::uintmax_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow, true};
     look.meta.remote = detail::contentIsRemote(data.dwFileAttributes);
@@ -494,7 +494,8 @@ bool Navigator::open(const fs::path& file, std::error_code& error) {
         if (!error) error = std::make_error_code(std::errc::invalid_argument);
         return false;
     }
-    std::ifstream readable(detail::systemPath(path), std::ios::binary);
+    // One whose content is only online isn't opened here: even that may fetch it.
+    const bool readable = detail::isOnlineOnly(path) || std::ifstream(detail::systemPath(path), std::ios::binary).is_open();
     if (cancelled()) return false;
     if (!readable) { error = std::make_error_code(std::errc::permission_denied); return false; }
     auto order = listFolder(path.parent_path(), sort_, cancel_);

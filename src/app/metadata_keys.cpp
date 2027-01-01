@@ -406,13 +406,8 @@ bool unchanged(const fs::path& path, const FileMeta& listed) {
 }
 
 // Asked just before a file is opened: a sync program may have taken its content away since it was listed.
-bool remoteNow([[maybe_unused]] const QString& path) {
-#ifdef Q_OS_WIN
-    const auto attributes = GetFileAttributesW(detail::systemPath(fs_watch::native(path)).c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && detail::contentIsRemote(attributes);
-#else
-    return false;
-#endif
+bool remoteNow(const QString& path) {
+    return detail::isOnlineOnly(fs_watch::native(path));
 }
 
 // ---- One reader per folder

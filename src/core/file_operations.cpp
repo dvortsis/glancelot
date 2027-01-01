@@ -100,13 +100,14 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     const bool disk = GetFileType(handle) == FILE_TYPE_DISK;
     const bool ok = disk && GetFileInformationByHandle(handle, &info);
     const DWORD last = GetLastError();
+    const bool link = ok && detail::leadsElsewhere(handle, info.dwFileAttributes);
     CloseHandle(handle);
     if (!disk) { result.special = true; result.target.path = path; return result; }
     if (!ok) { error = std::error_code(int(last), std::system_category()); return std::nullopt; }
     auto& t = result.target;
     t.path = path;
     t.kind = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? TargetKind::Folder : TargetKind::File;
-    t.link = (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    t.link = link;
     t.identity = {info.dwVolumeSerialNumber, (std::uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow};
     if (const auto none = detail::noFileIndexForTesting.load(); none && none(path)) t.identity.file = 0;
     // FILETIME ticks are file_clock ticks on MSVC (the same unit directory_listing publishes).

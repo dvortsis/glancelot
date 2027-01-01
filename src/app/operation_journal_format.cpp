@@ -1,6 +1,7 @@
 #include "operation_journal_internal.hpp"
 #include "copy_safety.hpp"
 #include "name_guard.hpp"
+#include "../core/link_policy.hpp"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
@@ -394,6 +395,7 @@ Status Log::append(const QByteArray& lines, bool sync) {
 }
 
 std::optional<QByteArray> hashFile(const QString& path, std::stop_token cancel) {
+    if (glancelot::detail::isOnlineOnly(QFileInfo(path).filesystemFilePath())) return std::nullopt; // a check downloads nothing
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
     QCryptographicHash hash(QCryptographicHash::Sha256);

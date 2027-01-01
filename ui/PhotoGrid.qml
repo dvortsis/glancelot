@@ -338,7 +338,7 @@ Rectangle {
         if (awaitsPhoto()) { host.nothingToTake(); return }
         const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
         if (kind === "folder") { enterFolder(path); return }
-        if (kind === "image") { if (!viewer.isCurrentImage(path)) viewer.open(path); itemActivated(path); return }
+        if (kind === "image") { if (viewer.isCurrentImage(path)) viewer.trigger("download-photo"); else viewer.open(path); itemActivated(path); return }
         // Unsupported files are never decoded, previewed or launched.
         const name = path.slice(path.lastIndexOf("/") + 1)
         // The name goes in last, because it can hold a "%1" of its own.
@@ -1051,6 +1051,7 @@ Rectangle {
             required property string path
             required property string kind
             required property bool isLink
+            required property bool onlineOnly // the content of this photo isn't on this computer, and only a person's wish downloads it
             required property bool isSelected
             required property bool isCursor
             required property var size
@@ -1074,17 +1075,17 @@ Rectangle {
             Accessible.role: Accessible.ListItem
             Accessible.name: kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
                            : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
-                           : name + (ratingText.length ? ", " + ratingText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
+                           : name + (ratingText.length ? ", " + ratingText : "") + (onlineOnly ? ", " + qsTr("online only") : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
             Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
-                                  : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
+                                  : (previewFailed ? "Preview unavailable. " : "") + (onlineOnly ? qsTr("Press Enter or double-click to download and open it.") : "Press Enter or double-click to open.")
             Accessible.selected: isSelected
             Accessible.focusable: true
             Accessible.focused: isCursor && grid.activeFocus
             Accessible.onPressAction: { panel.settleByUser(); panel.select(index); panel.activate() }
             ToolTip.visible: hovered
             ToolTip.delay: 600
-            ToolTip.text: name + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "")
+            ToolTip.text: name + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "") + (onlineOnly ? " (" + qsTr("online only") + ")" : "")
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
                 radius: Theme.radiusCard
@@ -1110,33 +1111,39 @@ Rectangle {
                         asynchronous: true
                         // Only image rows have a source; the epoch term re-requests after an on-disk change,
                         // and the path term after a new order puts another row under this delegate.
-                        source: cell.image ? (fileGrid.epoch, cell.path, fileGrid.thumbnailSource(cell.index, panel.thumbEdge)) : ""
+                        source: cell.image && !askAgain ? (fileGrid.epoch, cell.path, fileGrid.thumbnailSource(cell.index, panel.thumbEdge)) : ""
                         sourceSize.width: panel.thumbEdge
                         sourceSize.height: panel.thumbEdge
                         fillMode: Image.PreserveAspectFit
                         visible: status === Image.Ready
-                        onStatusChanged: cell.previewFailed = cell.image && status === Image.Error
+                        // A photo that is only online may still have a preview from before. Without one it isn't a failure, and it
+                        // is asked for once more when the content has come.
+                        readonly property bool online: cell.onlineOnly
+                        property bool askAgain: false
+                        onOnlineChanged: if (status === Image.Error) { askAgain = true; askAgain = false }
+                        onStatusChanged: cell.previewFailed = cell.image && status === Image.Error && !online
                         Component.onDestruction: cell.previewFailed = false
                     }
                     Label {
                         textFormat: Text.PlainText
                         anchors.centerIn: parent
                         width: parent.width - 12
-                        visible: cell.image && thumb.status !== Image.Ready
+                        visible: cell.image && !cell.onlineOnly && thumb.status !== Image.Ready
                         text: cell.previewFailed ? "Preview unavailable" : "Loading preview…"
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
                         font.pixelSize: Theme.textSmall
                     }
-                    Column { // folder and generic-file glyphs: one outline family, a lighter stroke at tile size
-                        visible: !cell.image
+                    Column { // folder, generic-file and online-only glyphs: one outline family, a lighter stroke at tile size
+                        objectName: "gridGlyph"
+                        visible: !cell.image || (cell.onlineOnly && thumb.status !== Image.Ready)
                         anchors.centerIn: parent
                         spacing: Theme.gapXs
                         readonly property int glyph: Math.max(24, Math.min(48, Math.round(preview.height * 0.42)))
                         UiIcon {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            name: cell.kind === "folder" ? "folder" : "file"
+                            name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"
                             size: parent.glyph
                             lineWidth: 1.5 * 22 / parent.glyph
                             color: cell.kind === "folder" ? Theme.text : Theme.muted
@@ -1151,6 +1158,17 @@ Rectangle {
                             font.pixelSize: Theme.textCaption
                             font.weight: Font.Medium
                             font.letterSpacing: 0.4
+                        }
+                        Label {
+                            textFormat: Text.PlainText
+                            objectName: "gridOnlineOnly"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Math.min(implicitWidth, preview.width - 2 * Theme.gapXs)
+                            visible: cell.onlineOnly
+                            text: qsTr("Online only")
+                            elide: Text.ElideRight
+                            color: Theme.muted
+                            font.pixelSize: Theme.textSmall
                         }
                     }
                     // F014 badges from data the grid already has: the photo type, and a failed preview. Words, not colour

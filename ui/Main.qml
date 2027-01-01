@@ -82,6 +82,14 @@ ApplicationWindow {
     property string changedPath: ""
     property string changedStatus: ""
     readonly property bool changedUnread: changedPath.length > 0 && changedPath === viewer.filePath && !viewer.imageReady && viewer.imageWidth > 0
+    // CLOUD-FILES: the photo whose content is being downloaded. Escape stops that before anything else.
+    property string fetchPath: ""
+    readonly property bool fetching: viewer.loading && fetchPath.length > 0 && fetchPath === viewer.filePath
+    function stopDownload() {
+        if (!fetching || gridMode) return false
+        stopSlideshow(); viewer.trigger("stop-download")
+        return true
+    }
     property real keptZoom: 0 // zoom lock: the magnification from before a failed open, for the next photo that opens
     readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"]
     // Only after a failed open: while a photo loads, or with none open, keys and chords work as always.
@@ -94,7 +102,9 @@ ApplicationWindow {
             if (id === "open-failed") {
                 if (canvas.zoomLock && viewer.imageWidth > 0 && canvas.fitMode === "") app.keptZoom = canvas.zoom
                 app.noteFailure()
-            } else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
+            } else if (id === "fetch-begins") { app.failurePath = ""; app.fetchPath = viewer.filePath }
+            else if (id === "fetch-ends") app.fetchPath = ""
+            else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
         }
         function onStateChanged() { if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = "" }
     }
@@ -171,6 +181,15 @@ ApplicationWindow {
     }
     // Also a photo whose changed file can't be read: its picture is still there, and opening it again would drop it.
     function previewHolds(path) { return pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady || viewer.imageWidth > 0) }
+    // The photo a person has put the cursor on. Only that is downloaded for the preview, if its content is only online: not the
+    // one that the app puts the cursor on in a folder that opens, or after a delete.
+    property string pickedPath: ""
+    function pickPreview() {
+        const path = cursorImage() // none while a folder opens
+        pickedPath = path
+        if (path.length && previewHolds(path)) { pickedPath = ""; viewer.trigger("download-photo") }
+        schedulePreview()
+    }
     function schedulePreview() {
         const path = cursorImage()
         if (path.length && !previewHolds(path)) previewDebounce.restart()
@@ -199,8 +218,9 @@ ApplicationWindow {
         objectName: "previewDebounce"
         interval: 120
         onTriggered: {
-            const path = app.cursorImage()
-            if (path.length && !app.previewHolds(path)) viewer.open(path)
+            const path = app.cursorImage(), picked = path === app.pickedPath
+            app.pickedPath = ""
+            if (path.length && !app.previewHolds(path)) viewer.preview(path, picked)
         }
     }
     Timer { id: splitMessageTimer; interval: 5000; onTriggered: app.splitMessage = "" }
@@ -480,6 +500,7 @@ ApplicationWindow {
     }
     function escapeContent() {
         if(chordPending) { chordCancel(); return } // the first Escape only abandons the pending chord
+        if(stopDownload()) return
         if(slideshowOn) { stopSlideshow(); return }
         if(focusMode) { focusMode=false; return }
         canvas.endLoupe()
@@ -1309,10 +1330,13 @@ ApplicationWindow {
             objectName: "previewLoading"
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
-            visible: app.combinedMode && app.paneAvailable("preview") && app.previewState === "loading" && app.previewLoadingShown
-            color: Qt.alpha(Theme.background, viewer.imageWidth > 0 ? 0.55 : 1)
+            visible: app.combinedMode && app.paneAvailable("preview") && app.previewState === "loading" && app.previewLoadingShown || downloading
+            // A download can take long. The photo before it would pass for this one, so it goes; in the Photo view the status says the rest.
+            readonly property bool downloading: app.fetching && app.paneAvailable("preview") && app.pathKey(app.previewSubject) === app.pathKey(viewer.filePath)
+            color: Qt.alpha(Theme.background, viewer.imageWidth > 0 && !downloading ? 0.55 : 1)
             z: 1
             Rectangle {
+                visible: app.combinedMode
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Theme.gapLg }
                 width: Math.min(parent.width - 2 * Theme.gapMd, loadingRow.implicitWidth + 2 * Theme.gapMd)
                 height: Theme.controlHeight
@@ -1329,7 +1353,7 @@ ApplicationWindow {
                     Label {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
+                        text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
                         elide: Text.ElideMiddle
                         color: Theme.text
                         font.pixelSize: Theme.textSmall
@@ -1527,14 +1551,14 @@ ApplicationWindow {
         objectName: "photoGrid"
         host: app
         goTo: app.combinedMode && app.previewSource === "opened" ? viewer.filePath : ""
-        onCursorMoved: { app.previewSource = "cursor"; app.schedulePreview() }
+        onCursorMoved: { app.previewSource = "cursor"; app.pickPreview() }
         x: app.paneRect("grid").x; y: app.paneRect("grid").y
         width: app.paneRect("grid").width; height: app.paneRect("grid").height
         visible: app.paneAvailable("grid")
         inputEnabled: !app.modalOpen
         // Combined view: Enter on a photo moves keys to the preview and stays combined; Escape does the same.
         onItemActivated: { previewDebounce.stop(); if (app.combinedMode) app.focusPane("preview"); else app.showCanvas() }
-        onDismissed: { if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
+        onDismissed: { if(app.stopDownload())return; if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
         onFoldersRequested: { if (!viewer.treeVisible) viewer.treeVisible = true; else treePanel.focusList() }
         onContextRequested: (x, y, row) => app.openGridMenu(x, y, row)
         yields: app.remapped

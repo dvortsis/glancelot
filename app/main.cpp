@@ -28,6 +28,7 @@
 #include "restart_report.hpp"
 #include "build_info.hpp"
 #include "diagnostics.hpp"
+#include "../core/link_policy.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -171,6 +172,7 @@ void useOwnPluginsFirst(char* program) {
 }
 int main(int argc,char** argv) {
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
+    glancelot::detail::showOnlineOnlyFiles();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
     useOwnPluginsFirst(argv[0]);

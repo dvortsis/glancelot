@@ -1,5 +1,6 @@
 #pragma once
 // FS-WATCH-01 private worker-only identity/revision probes. Never call on the GUI thread.
+#include "../core/link_policy.hpp"
 #include "../core/system_path.hpp"
 #include <QString>
 #include <QDir>
@@ -79,7 +80,7 @@ inline Revision probeAsGiven(const std::filesystem::path& path) {
         result.born=(std::uint64_t(info.ftCreationTime.dwHighDateTime)<<32)|info.ftCreationTime.dwLowDateTime;
         result.links=info.nNumberOfLinks;
         result.directory=(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)!=0;
-        result.link=(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)!=0;
+        result.link=glancelot::detail::leadsElsewhere(handle,info.dwFileAttributes);
         result.regular=!result.directory&&!result.link&&GetFileType(handle)==FILE_TYPE_DISK;
         FILE_BASIC_INFO basic{};
         if(GetFileInformationByHandleEx(handle,FileBasicInfo,&basic,sizeof(basic)))
