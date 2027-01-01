@@ -2982,7 +2982,9 @@ tasks:
     state_note: "User, December 25, 2026: 1.1 (docs/decisions/2026-12-25-scope-and-build-rules.md)."
   - id: CLOSE-CLEAN-SLOW
     title: "A normal close on a slow disk is not taken for a crash"
-    state: "planned"
+    state: "implementing"
+    branch: "claude/close-clean-slow"
+    pr: 151
     wave: 4
     owner: "track"
     depends: []
