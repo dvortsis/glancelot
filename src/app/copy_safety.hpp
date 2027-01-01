@@ -217,4 +217,7 @@ inline bool looksWithoutChangeTime(const QString& path) {
     return hook && hook(path);
 }
 
+// How long a source that is held open may go unread, in ms, before it is compared with its copy after all.
+inline std::atomic<qint64> heldRestLimitForTesting{10000};
+
 } // namespace glancelot::copy_safety

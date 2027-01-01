@@ -677,6 +677,20 @@ private slots:
         QVERIFY2(shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text), qPrintable(shown));
         QCOMPARE(shown.contains("still where they were"), whereTheyWere);
     }
+    void aCopySaysWhatItLeftOut() { // in its own words: in a copy nothing was going to leave its place
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        for (const auto& [error, text] : {std::pair<QString, QString>{"LinkKept: a link inside a copied folder is not followed.", "It's a link to a folder, so it wasn't copied."},
+                                          {"LinkKept: a link to a folder is not moved file by file.", "It's a link to a folder, so it was left where it was."},
+                                          {"Changed: it changed while it was being copied, so it was not copied.", "It changed while it was being copied, so it wasn't copied. Try again."},
+                                          {"Changed: it changed while it was being moved, so it was left in place.", "It changed after you confirmed, so it was left in place."},
+                                          {"Changed: it isn't the file you confirmed.", "It changed after you confirmed, so it was left in place."}}) {
+            QVariant shown;
+            QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, error), Q_ARG(QVariant, QString("x"))));
+            QCOMPARE(shown.toString(), text);
+        }
+    }
     // The copies are there and count as done. One small notice, and no list to close.
     void aCopyThatTheDriveCannotConfirmIsSaidOnce() {
         Scene scene;

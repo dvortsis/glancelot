@@ -71,11 +71,12 @@ template <typename What> void untilItShows(const QString& path, What what) {
     timer.start();
     do what(); while (changeTime(path) == before && timer.elapsed() < kWait);
 }
-void edit(const QString& path, bool keepTime) {
+bool edit(const QString& path, bool keepTime) { // false when it can't be opened for writing
     QFile file(path);
-    if (file.open(QIODevice::ReadWrite)) writeEdit(file);
+    if (!file.open(QIODevice::ReadWrite)) return false;
+    const bool written = writeEdit(file);
     file.close();
-    if (keepTime) age(path);
+    return written && (!keepTime || age(path));
 }
 void touchAttributes(const QString& path) { // leaves the contents and the modified time as they are
 #ifdef Q_OS_WIN
@@ -115,15 +116,22 @@ Ran transfer(const QString& source, const QString& target, Mode mode, const std:
     return ran;
 }
 
-// A source folder whose drive keeps no change time, until this is gone.
+// A source folder whose drive keeps no change time, until this is gone. `rested`: as if the source had gone unread for long.
 QString withoutChangeTime;
 struct NoChangeTime {
-    explicit NoChangeTime(const QString& folder) {
+    explicit NoChangeTime(const QString& folder, bool rested = false) {
         withoutChangeTime = folder + '/';
+        if (rested) copy_safety::heldRestLimitForTesting = -1;
         copy_safety::noChangeTimeHookForTesting = [](const QString& path) { return path.startsWith(withoutChangeTime); };
     }
-    ~NoChangeTime() { copy_safety::noChangeTimeHookForTesting = nullptr; }
+    ~NoChangeTime() { copy_safety::noChangeTimeHookForTesting = nullptr; copy_safety::heldRestLimitForTesting = 10000; }
 };
+#ifdef Q_OS_WIN
+constexpr bool kHeld = true;  // nobody can write to such a source while it is moved, so it is read once
+#else
+constexpr bool kHeld = false; // it is compared with its copy instead
+#endif
+constexpr int kNever = -1, kPaused = -2;
 struct Place {
     QTemporaryDir root;
     QString from{root.filePath("from")}, to{root.filePath("to")};
@@ -334,11 +342,11 @@ private slots:
         QCOMPARE(contents(place.from + "/p.bin"), kBytes);
     }
 
-    // ---- A move from a drive without a change time compares the contents
+    // ---- A move from a drive without a change time holds its source, or compares the contents
     void aMoveWithoutAChangeTime_data() {
         QTest::addColumn<int>("when");
         QTest::addColumn<bool>("overwrite");
-        for (const auto& [name, point] : {std::pair{"never", -1}, {"while it is read", int(FaultPoint::AfterChunk)}, {"sync", int(FaultPoint::Sync)}, {"delete", int(FaultPoint::RemoveSource)}}) {
+        for (const auto& [name, point] : {std::pair{"never", kNever}, {"while it is read", int(FaultPoint::AfterChunk)}, {"sync", int(FaultPoint::Sync)}, {"delete", int(FaultPoint::RemoveSource)}, {"in a pause", kPaused}}) {
             QTest::newRow(name) << point << false;
             QTest::addRow("%s, overwrite", name) << point << true;
         }
@@ -351,18 +359,28 @@ private slots:
         if (overwrite) QVERIFY(cstest::writeBytes(place.to + "/p.bin", "older"));
         const NoChangeTime drive(place.from);
         const QString photo = place.from + "/p.bin";
-        bool done = false;
-        const Ran ran = transfer(photo, place.to, Mode::Move, [&](FaultPoint point, CopyMoveService&) {
-            if (int(point) == when && !std::exchange(done, true)) edit(photo, true);
+        bool done = false, readable = true, written = false;
+        const Ran ran = transfer(photo, place.to, Mode::Move, [&](FaultPoint point, CopyMoveService& service) {
+            if (int(point) != (when == kPaused ? int(FaultPoint::AfterChunk) : when) || std::exchange(done, true)) return false;
+            const auto editIt = [&] {
+                readable = contents(photo) == kBytes; // other programs can go on reading it
+                written = edit(photo, true);
+            };
+            if (when != kPaused) { editIt(); return false; }
+            service.pause();
+            QMetaObject::invokeMethod(&service, [&service, editIt] { editIt(); service.resume(); }, Qt::QueuedConnection);
             return false;
         }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
-        QCOMPARE(done, when >= 0);
-        QVERIFY(ran.again > 0);
+        QCOMPARE(done, when != kNever);
+        QVERIFY(readable);
+        QCOMPARE(written, done && !kHeld);
+        QCOMPARE(ran.again > 0, !kHeld);
         QCOMPARE(ran.warnings, QStringList{});
-        if (when < 0) {
+        if (!written) {
             QCOMPARE(ran.failures, QStringList{});
             QVERIFY(!QFileInfo::exists(photo));
             QCOMPARE(contents(place.to + "/p.bin"), kBytes);
+            QCOMPARE(QFileInfo(place.to + "/p.bin").lastModified().toUTC(), kOld);
             return;
         }
         const bool replaced = overwrite && when == int(FaultPoint::RemoveSource); // it can't be put back then
@@ -370,6 +388,71 @@ private slots:
         QCOMPARE(contents(photo), edited());
         QCOMPARE(entriesIn(place.to), overwrite ? QStringList{"p.bin"} : QStringList{});
         if (overwrite) QCOMPARE(contents(place.to + "/p.bin"), replaced ? kBytes : QByteArray("older"));
+    }
+    // The copy has to look for another name on the way. What was held stays held.
+    void aMoveWhoseNameIsTakenMeanwhile() {
+        Place place;
+        QVERIFY(place.make());
+        const NoChangeTime drive(place.from);
+        const QString photo = place.from + "/p.bin";
+        bool done = false, written = false;
+        const Ran ran = transfer(photo, place.to, Mode::Move, [&](FaultPoint point, CopyMoveService&) {
+            if (point != FaultPoint::Place || std::exchange(done, true)) return false;
+            cstest::writeBytes(place.to + "/p.bin", "theirs");
+            written = edit(photo, true);
+            return true;
+        });
+        QVERIFY(done);
+        QCOMPARE(written, !kHeld);
+        QCOMPARE(contents(place.to + "/p.bin"), QByteArray("theirs"));
+        QCOMPARE(ran.failures, kHeld ? QStringList{} : QStringList{kMoveChanged});
+        QCOMPARE(QFileInfo::exists(photo), !kHeld);
+        const QStringList names = entriesIn(place.to);
+        QCOMPARE(names.size(), kHeld ? 2 : 1);
+        for (const QString& name : names) if (name != "p.bin") QCOMPARE(contents(place.to + '/' + name), kBytes);
+    }
+    // Another program had the source open for writing first, so it can't be held. It closes it before the original would go.
+    void aMoveWhoseSourceCannotBeHeld_data() {
+        QTest::addColumn<bool>("edits");
+        QTest::addColumn<bool>("overwrite");
+        QTest::newRow("edited") << true << false;
+        QTest::newRow("edited, overwrite") << true << true;
+        QTest::newRow("not edited") << false << false;
+    }
+    void aMoveWhoseSourceCannotBeHeld() {
+        QFETCH(bool, edits);
+        QFETCH(bool, overwrite);
+        Place place;
+        QVERIFY(place.make());
+        if (overwrite) QVERIFY(cstest::writeBytes(place.to + "/p.bin", "older"));
+        const NoChangeTime drive(place.from);
+        const QString photo = place.from + "/p.bin";
+        QFile writer(photo);
+        QVERIFY(writer.open(QIODevice::ReadWrite));
+        bool done = false;
+        const Ran ran = transfer(photo, place.to, Mode::Move, [&](FaultPoint point, CopyMoveService&) {
+            if (point == FaultPoint::AfterChunk && edits && !done) done = writeEdit(writer) && writer.setFileTime(kOld, QFileDevice::FileModificationTime);
+            if (point == FaultPoint::Sync) writer.close();
+            return false;
+        }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
+        QCOMPARE(done, edits);
+        QVERIFY(ran.again > 0);
+        QCOMPARE(ran.warnings, QStringList{});
+        QCOMPARE(ran.failures, edits ? QStringList{kMoveChanged} : QStringList{});
+        QCOMPARE(QFileInfo::exists(photo), edits);
+        if (edits) QCOMPARE(contents(photo), edited());
+        QCOMPARE(entriesIn(place.to), edits && !overwrite ? QStringList{} : QStringList{"p.bin"});
+        if (!edits || overwrite) QCOMPARE(contents(place.to + "/p.bin"), edits ? QByteArray("older") : kBytes);
+    }
+    void aMoveAfterALongRestReadsAgain() {
+        Place place;
+        QVERIFY(place.make());
+        const NoChangeTime drive(place.from, true);
+        const Ran ran = transfer(place.from + "/p.bin", place.to, Mode::Move);
+        QVERIFY(ran.again > 0);
+        QCOMPARE(ran.failures + ran.warnings, QStringList{});
+        QCOMPARE(entriesIn(place.from), QStringList{});
+        QCOMPARE(contents(place.to + "/p.bin"), kBytes);
     }
     void aMoveWithAChangeTimeReadsOnce() {
         Place place;
@@ -395,7 +478,7 @@ private slots:
         Place place;
         QVERIFY(place.make());
         std::optional<NoChangeTime> drive;
-        if (move) drive.emplace(place.from);
+        if (move) drive.emplace(place.from, true); // so that it is compared everywhere
         const QString photo = place.from + "/p.bin";
         bool done = false;
         const Ran ran = transfer(photo, place.to, move ? Mode::Move : Mode::Copy, [&](FaultPoint point, CopyMoveService& service) {

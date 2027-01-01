@@ -3446,6 +3446,10 @@
         <translation>[Ît çàñ&apos;t bé mõvéd.]</translation>
     </message>
     <message>
+        <source>It changed while it was being copied, so it wasn&apos;t copied. Try again.</source>
+        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, sõ ît wàsñ&apos;t çõpîéd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>It changed after you confirmed, so it was left in place.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé.]</translation>
     </message>
@@ -3744,6 +3748,10 @@
     <message>
         <source>It leads back to a folder it&apos;s in, so it was skipped.</source>
         <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s a link to a folder, so it wasn&apos;t copied.</source>
+        <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàsñ&apos;t çõpîéd.]</translation>
     </message>
     <message>
         <source>It&apos;s a link to a folder, so it was left where it was.</source>
