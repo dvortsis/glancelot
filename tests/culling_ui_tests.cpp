@@ -574,11 +574,12 @@ private slots:
     // closed the notice or has marked the photo again. A notice from before the question holds nothing up.
     void lostMarksAreToldBeforeTheSessionEnds_data() {
         QTest::addColumn<QString>("then");
-        for (const char* then : {"the notice is closed", "the photo is marked again", "it was told before"}) QTest::newRow(then) << then;
+        for (const char* then : {"the notice is closed", "the photo is marked again", "one of two is marked again, then the notice is closed", "it was told before"}) QTest::newRow(then) << then;
     }
     void lostMarksAreToldBeforeTheSessionEnds() {
         QFETCH(QString, then);
-        Photos media(1); QVERIFY(openPhotos(media));
+        const bool two = then.startsWith("one of two");
+        Photos media(2); QVERIFY(openPhotos(media));
         QSemaphore gate{0};                            // these outlive the writes
         std::atomic_bool broken{true};
         const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); copy_safety::setFaultHookForTesting({}); });
@@ -586,12 +587,13 @@ private slots:
         holdWrites(gate);
         copy_safety::setFaultHookForTesting([&broken](copy_safety::FaultPoint point, const QString&, qint64) { return broken && point == copy_safety::FaultPoint::Replace; });
         const auto kept = [this] { return h->object("deleteFlow")->property("keptNotice").toString(); };
-        press(Qt::Key_3);
+        if (two) QCOMPARE(culling->mark("rate-3", {media.path(0), media.path(1)}), 1);
+        else press(Qt::Key_3);
         QTRY_VERIFY_WITH_TIMEOUT(culling->saving(), kWait);
         if (then != "it was told before") QVERIFY(systemIsToldNo());
         gate.release(1000);
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
-        QVERIFY2(kept().startsWith("The mark for p1.png wasn't saved."), qPrintable(kept()));
+        QVERIFY2(kept().startsWith(two ? "The marks for p1.png and 1 other photo weren't saved." : "The mark for p1.png wasn't saved."), qPrintable(kept()));
         if (then == "it was told before") { QVERIFY(!systemIsToldNo()); return; }
         QVERIFY(systemIsToldNo()); QVERIFY(systemIsToldNo());
 #ifndef Q_OS_WIN
@@ -601,8 +603,9 @@ private slots:
         else {
             broken = false;
             press(Qt::Key_3);
-            QTRY_VERIFY_WITH_TIMEOUT(kept().isEmpty() && !culling->saving(), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT((two ? kept().startsWith("The mark for p2.png wasn't saved.") : kept().isEmpty()) && !culling->saving(), kWait);
             QCOMPARE(inFile(media.path(0)), 3);
+            if (two) { QVERIFY(systemIsToldNo()); clearNotices(); }
         }
         QVERIFY(!systemIsToldNo());
         QVERIFY(h->window->isVisible()); QVERIFY(media.untouched());

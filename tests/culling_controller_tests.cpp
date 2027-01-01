@@ -637,6 +637,18 @@ private slots:
         QCOMPARE(rig.culling->toldSince(id), QString());
         QCOMPARE(rig.notices.size(), 1);
     }
+    // A lost mark that is still to be read holds the session up after a no, but never an app that closes.
+    void nothingHoldsTheSessionUpOnceTheAppCloses() {
+        Rig rig;                                                         // without a journal
+        const QString photo = rig.photo("a.jpg");
+        rig.start(); rig.open(photo);
+        QCOMPARE(rig.culling->mark("rate-3", {photo}), 1);
+        QVERIFY(rig.culling->holdSessionEnd());
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QVERIFY(rig.culling->stillLost(rig.ids.value(0))); QVERIFY(rig.culling->holdSessionEnd());
+        QVERIFY(QMetaObject::invokeMethod(QCoreApplication::instance(), "aboutToQuit", Qt::DirectConnection));
+        QVERIFY(!rig.culling->holdSessionEnd());
+    }
     // A later mark that is saved takes an older one off the notice if nothing is left to do about it, and only then.
     void whatMakesUpForALostMark_data() {
         QTest::addColumn<QString>("photo"); QTest::addColumn<QString>("lost"); QTest::addColumn<QString>("later"); QTest::addColumn<bool>("gone");

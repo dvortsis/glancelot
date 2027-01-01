@@ -7,7 +7,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
 | To see only this part | `git diff a9751920 HEAD` |
-| State | The code is complete. Three reviews have read it: `C2A-REVIEW.md` at `710584af`, `C2A-REVIEW-R2.md` at `903546d4` and `C2A-REVIEW-R3.md` at `296b6c05` (in `docs/verification/`, on `claude/review-c2a`, `-r2` and `-r3`). What the last two asked for is in "After the third review" and "After the second review". `0a27fa2a`, which the first review read with its later merges, is built and its 16 programs pass on Linux; the changes after that are queued, see "Runs". Never built on Windows |
+| State | The code is complete. Three reviews have read it: `C2A-REVIEW.md` at `710584af`, `C2A-REVIEW-R2.md` at `903546d4` and `C2A-REVIEW-R3.md` at `296b6c05` (in `docs/verification/`, on `claude/review-c2a`, `-r2` and `-r3`). What the last two asked for is in "After the third review" and "After the second review". `0a27fa2a`, which the first review read with its later merges, is built and its 16 programs pass on Linux; the changes after that have never been built, and their runs are queued, see "Runs". Never built on Windows |
 
 ## After the first review
 
@@ -33,7 +33,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Point | What changed |
 | --- | --- |
 | Blocking 1: 3 and then P wrote 0 stars | On a photo whose only rejection is inside it, a pick or U still brings a 0, but not when stars are waiting to be saved. Then it brings those stars. So they are saved even if their own write fails, and the rejection doesn't come back in the grid. Nobody asked for the 0, so it isn't named when it fails and makes up for no lost stars |
-| Blocking 2: marks that fail behind Windows' sign-out screen | After a no, marks that fail hold the session up as well, with "Some ratings couldn't be saved" as the reason, until the person has closed the notice or has marked the photos again. A failure that was told before the question holds nothing up, and without a failure nothing changes |
+| Blocking 2: marks that fail behind Windows' sign-out screen | After a no, marks that fail hold the session up as well, with "Some ratings couldn't be saved" as the reason, until the person has closed the notice or has marked the photos again. A failure that was told before the question holds nothing up, and without a failure nothing changes. An app that closes lets go of it at once |
 | A notice names a photo that needs nothing more | Saved stars, a pick or U make up for a lost rejection, because each ends one. After a write, the other half of a RAW and JPEG pair is made up for too, if all of its sidecars were written. With a sidecar of its own it stays in the notice |
 | The window stays open and doesn't say why | If the marks that failed while it waited are made up for, it closes. Otherwise the notice is there |
 | `probe()` | lists the folder through `systemPath()`, as the helper does. Only Windows shows the difference, and no test does |
@@ -247,7 +247,7 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | --- | --- |
 | `aMarkShowsAtOnceAndIsWritten` | four stars show only once they are written |
 | `aSavedMarkStaysWhenTheDriveReportsAnError` | the service's note isn't shown |
-| `aDriveThatDoesntAnswerIsNoticed`, `theEndOfTheSessionIsPutOff`, `lostMarksAreToldBeforeTheSessionEnds` (closed, marked again) | only the first question gets a no |
+| `aDriveThatDoesntAnswerIsNoticed`, `theEndOfTheSessionIsPutOff`, `lostMarksAreToldBeforeTheSessionEnds` (all rows but the last), `nothingHoldsTheSessionUpOnceTheAppCloses` | only the first question gets a no |
 | `aPickKeepsTheStarsThatWait`, both rows | the pick always brings a 0 |
 | `whatMakesUpForALostMark`, the first five rows | a saved mark makes up for the other kinds instead of its own |
 | `aWindowDoesntStayOpenForALossThatIsMadeUpFor` | the window takes "made up for" and "still lost" for each other |

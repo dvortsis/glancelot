@@ -1056,7 +1056,7 @@ CullingController::CullingController(SidecarService& service, Viewer viewer, QOb
     });
     connect(&service, &SidecarService::writesPendingChanged, this, [this] { d->followSaving(); });
     // After the service, which has made its last writes then. Nothing is left to wait for.
-    if (auto* app = QCoreApplication::instance()) connect(app, &QCoreApplication::aboutToQuit, this, [this] { d->queueClosed = true; d->followSaving(); });
+    if (auto* app = QCoreApplication::instance()) connect(app, &QCoreApplication::aboutToQuit, this, [this] { d->queueClosed = true; d->followSaving(); d->followEnd(); });
     if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         app->installEventFilter(this);
         connect(app, &QGuiApplication::focusWindowChanged, this, [this] { d->keysDown.clear(); }); // the release goes to another window, or nowhere
