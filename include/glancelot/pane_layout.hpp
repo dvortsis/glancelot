@@ -11,7 +11,10 @@ class PaneLayout final : public QObject {
     Q_PROPERTY(QVariantMap centerSplit READ centerSplit NOTIFY changed)
     Q_PROPERTY(bool locked READ locked WRITE setLocked NOTIFY changed)
     Q_PROPERTY(QString feedback READ feedback NOTIFY changed)
-    Q_PROPERTY(QString contentMode READ contentMode NOTIFY changed)   // "preview" | "grid" | "combined"
+    // "preview" | "grid" | "combined" | "compare2" | "compare4". Compare modes are session-only:
+    // never persisted, never saved in presets or monitor snapshots (baseContentMode is stored instead).
+    Q_PROPERTY(QString contentMode READ contentMode NOTIFY changed)
+    Q_PROPERTY(QString baseContentMode READ baseContentMode NOTIFY changed) // mode restored on exit
     // F049 named layout presets: three built-ins plus up to 12 user presets stored once for all windows ("layoutPresets").
     Q_PROPERTY(QStringList presetNames READ presetNames NOTIFY presetsChanged)
 public:
@@ -22,6 +25,8 @@ public:
     Q_INVOKABLE bool setCenterRatio(double ratio);
     QString contentMode() const;
     Q_INVOKABLE bool setContentMode(const QString& mode);              // false for unknown values; no-op when equal
+    QString baseContentMode() const;
+    Q_INVOKABLE bool exitCompare();                                    // contentMode = baseContentMode
     bool locked() const { return locked_; }
     QString feedback() const { return feedback_; }
     void setSlot(int slot);
@@ -52,6 +57,7 @@ private:
     QJsonObject snapshotExtras_; // MONITOR-CUSTOM-01: unknown root layout fields
     QJsonObject center_{{"orientation","horizontal"},{"ratio",0.5}};
     QString mode_{QStringLiteral("preview")};
+    QString baseMode_{QStringLiteral("preview")};
     bool editCenter(const QJsonObject& fields);
     QJsonObject userPresets() const;
     QJsonObject presetObject(const QString& name) const;

@@ -13,6 +13,7 @@
 #include <QMimeData>
 #include "glancelot/viewer_controller.hpp"
 #include "glancelot/seen_files.hpp"
+#include "compare_controller.hpp"
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
@@ -242,6 +243,54 @@ struct ViewerController::Private {
 #endif
     glancelot::detail::DecodeCache cache{[this]{notifyCacheChanged();}};
     bool cacheNotificationPending{},ioNotificationPending{};
+    // C3: photos side by side. It decodes with a client of its own, fenced by its own counter.
+    bool goneByItself{};                  // a file that vanished, not one that was deleted here
+    glancelot::CompareController compare{compareViewer()};
+    glancelot::CompareController::Viewer compareViewer() {
+        glancelot::CompareController::Viewer viewer;
+        viewer.path=[this]{return path;};
+        viewer.folder=[this]{return q->directory();};
+        viewer.loading=[this]{return loading;};
+        viewer.photo=[this]{return imageReady?photo():glancelot::PhotoImage{};};
+        viewer.generation=[this]{return generation;};
+        viewer.decodeBytes=[this] {
+            quint64 bytes=0;
+            for(const auto* client:{&decodeClient,&fullClient,&heldClient})if(client->active())bytes+=client->need().total();
+            return bytes;
+        };
+        viewer.decoding=[this]{return decoding();};
+        viewer.working=[this](bool begins) {
+            if(begins)cancelLookahead();
+            else if(!loading&&imageReady&&navigationReady)scheduleLookahead();
+        };
+        viewer.facts=[](const glancelot::detail::DecodeClient::Result& result){return facts(result);};
+        viewer.contents=[](const QString& file,const glancelot::detail::DecodeClient::Result& result){return contentsOf(file,result);};
+        viewer.cachedContents=[](const QString& file,const QString& sourceToken){return contentsOf(file,sourceToken);};
+        viewer.neighbour=[this](const QString& from,int direction,const std::function<bool(const QString&)>& wanted){return neighbour(from,direction,wanted);};
+        viewer.cacheChanged=[this]{notifyCacheChanged();notifyIoStatsChanged();};
+        viewer.slot=[this]{return slot;};
+        viewer.cache=&cache;
+#ifdef GLANCELOT_FS_WATCH_TESTING
+        if(testHooks) {
+            viewer.program=testHooks->decoderProgram;viewer.arguments=testHooks->decoderArguments;
+            viewer.deadlineMs=testHooks->foregroundDeadlineMs;
+            viewer.started=[this](QProcess* process,const QString& purpose,const QString& file){if(testHooks->workerStarted)testHooks->workerStarted(process,purpose,file);};
+        }
+#endif
+        return viewer;
+    }
+    QString neighbour(const QString& from,int direction,const std::function<bool(const QString&)>& wanted) const {
+        const auto& files=nav.snapshot().files;
+        auto at=std::find(files.begin(),files.end(),nativePath(from));
+        if(at==files.end())at=std::find_if(files.begin(),files.end(),[name=fs_watch::key(from)](const std::filesystem::path& file){return fs_watch::key(displayPath(file))==name;});
+        if(at==files.end())return {};
+        for(auto row=std::ptrdiff_t(at-files.begin())+direction;row>=0&&row<std::ptrdiff_t(files.size());row+=direction) {
+            const auto& file=files[std::size_t(row)];
+            if(filter.isActive()&&!filter.matches(displayPath(file.filename())))continue;
+            if(const auto name=displayPath(file);wanted(name))return name;
+        }
+        return {};
+    }
     QString storageProfile{"auto"};
     struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}, orderComplete{}, folderLost{}, folderDenied{}; };
     // `stepIn`: the folder that the job only steps in, so it takes the order that shows there without waiting (SortKeyScope).
@@ -711,6 +760,7 @@ struct ViewerController::Private {
         monitorOptions.manualBaseline=true;
         monitor=std::make_unique<fs_watch::Monitor>(q,[this](fs_watch::Observation value){
             noteFolder(value); // also when it comes too late for the photo that it was about
+            compare.folderChanged(value.before,value.after);
             if(value.scope!=monitor->generation()||value.revision<=observationRevision)return;
             observationRevision=value.revision;
             if(!path.isEmpty()&&value.image==path) {
@@ -786,6 +836,7 @@ struct ViewerController::Private {
                 return a == b;
 #endif
             };
+            if (isMove) for (int i = 0; i < sources.size(); ++i) compare.renamed(sources[i], destinations.value(i));
             if (isMove && !path.isEmpty()) {
                 for (int i = 0; i < sources.size(); ++i) {
                     if (pathMatches(path, sources[i])) {
@@ -825,6 +876,7 @@ struct ViewerController::Private {
         // one notice for that (referenceShed), so the controller status is left to the photo it describes.
         QObject::connect(&displayManager,&glancelot::DisplayManager::referenceChanged,q,&ViewerController::referenceChanged);
         QObject::connect(q,&ViewerController::stateChanged,q,[this]{ if(tabList.size()>1) emit q->tabsChanged(); });
+        for(const auto changed:{&ViewerController::stateChanged,&ViewerController::imageChanged})QObject::connect(q,changed,q,[this]{compare.viewerChanged();});
     }
     ~Private() {
         monitor.reset();writePosition(true);navigationStop.request_stop();sortKeyStop.request_stop();orderStop.request_stop();metadataStop.request_stop();
@@ -832,11 +884,11 @@ struct ViewerController::Private {
         // A killed worker's segment is released when it has stopped (retireIoProcess). The event loop that would see that is
         // ending, so wait a moment here: a segment nobody removes outlives every process. Windows needs no wait: closing the
         // last handle is enough, and the system does that for both processes.
-        const QPointer<QProcess> retiring[]{decodeClient.runningProcess(),fullClient.runningProcess(),prefetchClient.runningProcess(),heldClient.runningProcess()};
-        cancel();retire(heldClient);
+        const QPointer<QProcess> retiring[]{decodeClient.runningProcess(),fullClient.runningProcess(),prefetchClient.runningProcess(),heldClient.runningProcess(),compare.runningProcess()};
+        compare.end();cancel();retire(heldClient);
         for(const auto& process:retiring)if(process)process->waitForFinished(1000);
 #else
-        cancel();retire(heldClient);
+        compare.end();cancel();retire(heldClient);
 #endif
         // A blocked filesystem call cannot honor cancellation. Jobs own only by-value
         // captures, so a stalled thread can be abandoned rather than freezing window close.
@@ -1110,7 +1162,7 @@ struct ViewerController::Private {
         return true;
     }
     void startPrefetch(const QString& file, const QString& stamp, quint64 token) {
-        if (loading || refinementPending || decoding() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
+        if (loading || refinementPending || decoding() || fullClient.active() || heldClient.active() || prefetchClient.active() || compare.decoding()) return;
         if (!IoScheduler::instance().isPrefetchPermitted(file) || !mayReadAhead(file,stamp)) return;
         const auto key = wholeKey(file);
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Prefetch};
@@ -1442,6 +1494,7 @@ struct ViewerController::Private {
         // A proven original identity wins even when a new object already reused
         // its former pathname. Matching was performed on the monitor worker.
         if(!value.renamedDirectory.isEmpty()) {
+            compare.renamed(value.directory,value.renamedDirectory);
             if(path.isEmpty())q->navigateDirectory(value.renamedDirectory);
             else reopen(QDir(value.renamedDirectory).filePath(QFileInfo(path).fileName()));
             return;
@@ -1452,6 +1505,7 @@ struct ViewerController::Private {
             if(current.missing&&value.parentBefore&&value.parentAfter) {
                 if(value.before&&value.before->complete&&value.parentAfter->complete&&
                    !value.parentAfter->entries.contains(fs_watch::key(value.directory))) {
+                    const QScopedValueRollback<bool> vanished(goneByItself,true);
                     if(!removedCovers(value.directory))q->reconcileRemovedPaths({value.directory});
                     return;
                 }
@@ -1485,9 +1539,10 @@ struct ViewerController::Private {
         if(removedCovers(path)||removedCovers(path.isEmpty()?value.directory:QString{}))return;
         if(!path.isEmpty()) {
             const auto oldKey=fs_watch::key(path);
-            if(!value.renamedImage.isEmpty()) {reopen(value.renamedImage);return;}
+            if(!value.renamedImage.isEmpty()) {compare.openPhotoRenamed(value.renamedImage);reopen(value.renamedImage);return;}
             const auto at=current.entries.constFind(oldKey);
             if(at==current.entries.cend()) {
+                const QScopedValueRollback<bool> vanished(goneByItself,true);
                 q->reconcileRemovedPaths({path});return;
             }
             // Windows case-only renames keep the same lookup key. Publish the
@@ -2045,6 +2100,7 @@ struct ViewerController::Private {
                 waitingPlace=glancelot::detail::admitIoJob(JobPriority::Foreground,0,file);
                 endingWait.start();
                 retire(decodeClient);
+                compare.giveWay();
             };
             if(failure==DecodeFailure::Admission&&endingBytes>0&&roomForProbed(endingBytes)){wait();return;}
             if(memory&&heldClient.active()) {
@@ -2880,6 +2936,7 @@ QVariantList ViewerController::tabs() const {
 int ViewerController::activeTab() const{return d->tabList.size()<2?0:d->activeTabIndex;}
 bool ViewerController::newTab() {
     if(d->tabList.size()>=recovery::MaxTabs)return false;
+    d->compare.end();
     const auto here=d->activeLocation();
     if(d->tabList.isEmpty())d->tabList.append(here);
     else d->tabList[d->activeTabIndex]=here;
@@ -2892,6 +2949,7 @@ bool ViewerController::activateTab(int index) {
     if(d->tabList.size()<2||index<0||index>=d->tabList.size()||index==d->activeTabIndex)return false;
     d->tabList[d->activeTabIndex]=d->activeLocation();
     d->activeTabIndex=index;
+    d->compare.end();
     const auto target=d->tabList[index];
     // Until the target is noted, a checkpoint saves its stored location as the slot's position: every tab keeps its own.
     d->settleOn(target);
@@ -2909,7 +2967,7 @@ bool ViewerController::closeTab(int index) {
     else if(closingActive)d->activeTabIndex=qMin(index,int(d->tabList.size())-1);
     const auto target=d->tabList[d->activeTabIndex];
     if(d->tabList.size()<2){d->tabList.clear();d->activeTabIndex=0;}
-    if(closingActive)d->settleOn(target); // the closed tab's location is never saved again
+    if(closingActive){d->compare.end();d->settleOn(target);} // the closed tab's location is never saved again
     d->positionDirty=d->slot>0;if(d->positionDirty)d->positionTimer.start();
     emit tabsChanged();
     if(closingActive)d->goToTarget();
@@ -3196,6 +3254,7 @@ void ViewerController::raiseRoot(){
 void ViewerController::reconcileRemovedPaths(const QStringList& paths) {
     if(paths.isEmpty())return;
     d->removedPaths=paths;
+    d->compare.removed([this](const QString& file){return d->removedCovers(file);},!d->goneByItself);
     // Thumbnails and cached pixels of removed paths are stale; the grid and filmstrip relist (newest generation wins).
     d->cache.clear();d->notifyCacheChanged();
     emit filesInvalidated();
@@ -3470,6 +3529,7 @@ void ViewerController::reconcileRenamedPath(const QString& oldPath, const QStrin
         }
         return {};
     };
+    d->compare.renamed(old,replacement);
     d->cache.clear();d->notifyCacheChanged();
     const auto image=remap(d->path);
     const auto folder=remap(directory());
@@ -3496,6 +3556,7 @@ glancelot::SidecarService* ViewerController::sidecarService() const {
 
 QObject* ViewerController::culling() const { return &d->culling; }
 
+QObject* ViewerController::compare() const { return &d->compare; }
 QObject* ViewerController::restartReport() const { return d->restartReport; }
 void ViewerController::setRestartReport(QObject* report) {
     if (d->restartReport == report) return;

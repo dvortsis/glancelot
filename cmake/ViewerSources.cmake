@@ -9,6 +9,11 @@ set(GLANCELOT_VIEWER_SOURCES
   src/app/decode_client.cpp src/app/decode_client.hpp
   # E4: what the view offers when something can't be opened, and questions to a drive away from the GUI thread.
   src/app/recovery_ux.cpp src/app/recovery_ux.hpp src/app/drive_look.hpp src/app/folder_history_wiring.hpp src/app/folder_history_press.hpp
+  # C3: photos side by side.
+  src/app/compare_controller.cpp src/app/compare_controller.hpp
+  src/app/compare_follow.cpp src/app/compare_follow.hpp
+  src/app/compare_session.cpp include/glancelot/compare_panes.hpp
+  src/app/compare_surface.cpp src/app/compare_surface.hpp
   src/app/settings_file.cpp include/glancelot/settings_file.hpp)
 # EN-04: the context services src/app/viewer_context.hpp installs beyond the controller.
 # Every target that loads the shipped ui/Main.qml through that helper compiles this list
