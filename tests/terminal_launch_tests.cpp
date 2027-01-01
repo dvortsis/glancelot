@@ -121,15 +121,13 @@ private slots:
     void systemProgramsAreFullPaths() {
         QTemporaryDir root;
         QVERIFY(root.isValid());
-        for (const auto* name : {"explorer.exe", "powershell.exe"})
-            QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), root.filePath(QLatin1String(name))));
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), root.filePath(QStringLiteral("powershell.exe"))));
         const QString before = QDir::currentPath();
         const auto restore = qScopeGuard([&] { QDir::setCurrent(before); });
         QVERIFY(QDir::setCurrent(root.path()));
-        for (const QString& program : {glancelot::detail::explorerProgram(), glancelot::detail::powershellProgram()}) {
-            QVERIFY2(QDir::isAbsolutePath(program) && QFileInfo(program).isFile(), qPrintable(program));
-            QVERIFY2(!QFileInfo(program).canonicalFilePath().startsWith(QFileInfo(root.path()).canonicalFilePath(), Qt::CaseInsensitive), qPrintable(program));
-        }
+        const QString program = glancelot::detail::powershellProgram();
+        QVERIFY2(QDir::isAbsolutePath(program) && QFileInfo(program).isFile(), qPrintable(program));
+        QVERIFY2(!QFileInfo(program).canonicalFilePath().startsWith(QFileInfo(root.path()).canonicalFilePath(), Qt::CaseInsensitive), qPrintable(program));
         QVERIFY(glancelot::detail::windowsProgram(&GetSystemDirectoryW, QStringLiteral("glancelot-missing.exe")).isEmpty());
     }
     // Runs the real fallback: the argument checks above can't see where PowerShell ends up.

@@ -2573,8 +2573,8 @@ private slots:
         QCOMPARE(viewer.status(), QString("No folder is open to open a terminal."));
 
         // When nonexistent path is passed, controller attempts operation and reports failure
-        QVERIFY(!viewer.revealInFileManager("C:/nonexistent_file_path_12345.png"));
-        QCOMPARE(viewer.status(), QString("Could not open file manager."));
+        QVERIFY(viewer.revealInFileManager("C:/nonexistent_file_path_12345.png"));
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.status(), QString("Could not open file manager."), 10000);
 
         QVERIFY(!viewer.openTerminal("C:/nonexistent_dir_path_12345"));
         QCOMPARE(viewer.status(), QString("Could not open terminal."));

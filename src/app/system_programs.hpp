@@ -48,7 +48,6 @@ inline QString windowsProgram(UINT(WINAPI* folder)(LPWSTR, UINT), const QString&
     const QString program = QDir(QString::fromWCharArray(buffer, int(length))).filePath(relativePath);
     return QFileInfo(program).isFile() ? QDir::toNativeSeparators(program) : QString();
 }
-inline QString explorerProgram() { return windowsProgram(&GetSystemWindowsDirectoryW, QStringLiteral("explorer.exe")); }
 inline QString powershellProgram() {
     return windowsProgram(&GetSystemDirectoryW, QStringLiteral("WindowsPowerShell/v1.0/powershell.exe"));
 }
