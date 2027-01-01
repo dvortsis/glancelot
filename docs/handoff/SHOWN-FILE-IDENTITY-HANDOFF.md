@@ -1,8 +1,8 @@
 # SHOWN-FILE-IDENTITY handoff: a file command names the file that was shown
 
-- **Branch:** `claude/shown-file-identity`, PR (draft) against `claude/file-safety-02`
+- **Branch:** `claude/shown-file-identity`, PR [dvortsis/glancelot#162](https://github.com/dvortsis/glancelot/pull/162) (draft), against `claude/file-safety-02`
 - **Exact base:** `7bf51f3e1c87f1949477334fb7d0fccbc740f58a`, the tip of `claude/file-safety-02`
-- **Code tip:** `d3f65af28e0ed9f0c90f2fb2efd08697febb4561`. Later commits change only this document unless they say otherwise
+- **Code tip:** `5c02a9f8a7e64454b5f5317922d1149dfc329d25`. Later commits change only this document unless they say otherwise
 - **State:** neither compiled nor tested yet. Two Linux runs are queued, and the Windows runs are planned. See "Tests"
 
 ## What a person sees
@@ -29,7 +29,7 @@
 | FUSE, FAT under Linux, network shares | Size and modified time decide | Equal size and modified time |
 
   A file that became a folder or a link, or the reverse, is always another one. A folder's own times say nothing, so they aren't compared.
-- **Who checks.** `planDeletion`, `planTransfer`, `planRename` and the export each compare the snapshot they take anyway. That snapshot is checked again right before the file is moved: deletion did so already. A move by renaming, a copy and a rename do it now too, after the journal was written. So from the picture to the move it is one file. Undo, the journal's format and recovery are unchanged.
+- **Who checks.** `planDeletion`, `planTransfer`, `planRename` and the export each compare the snapshot they take anyway. That snapshot is checked again right before the change. Undo, the journal's format and recovery are unchanged.
 - **Following the open photo.** `fs_watch::renamedItem` is what `renames()` and the grid's folder rename use. Volume and number must be equal, and the creation time too, or on Windows size and modified time. `keepNumber` keeps the earlier number where the volume's numbers are made up and nothing else changed.
 
 ## Changes to shared headers
@@ -42,14 +42,9 @@ All of them only add something. A caller that passes nothing gets what it got be
 - `selection_export.hpp`: `ExportSkip::AnotherFile` and `ChangedSinceSeen`
 - `viewer_controller.hpp`, `directory_entry_model.hpp`: `seenFiles()`
 
-## Where the path alone still decides, and why
+## Without a record
 
-- **The folder tree.** It shows names, no pictures.
-- **A photo that is still loading or couldn't be read.** No picture of it was shown.
-- **Grid rows without a record:** while a folder is still being read, and in very large folders past the limit on that record.
-- **Copy as files or paths for other programs, and showing a file in the file manager.** These hand over a name only.
-- **Deleting the current folder, and the report of files that an interrupted rename left behind.** Neither starts from a picture.
-- `pasteTo`, `enqueueTransfer` and `renamePath` have no caller in the interface.
+A command that gets no record goes by the path, as before. The lead has the list of places.
 
 Dragging files out and "Open with" don't exist yet. They can take `seenFiles()` with the paths and call `matchSeen` before they hand a file over. The pair commands are the choice of files in each question (`asset`), and it uses the same record.
 
@@ -119,7 +114,7 @@ ui/TransferFlow.qml
 | `theOthersGoOn` | Delete, copy, move and export, with nothing changed, another photo, one written anew, a folder, an edit, and without a record |
 | `aRename` | The same for a rename |
 | `companionsOfARefusedFile` | Its own and shared companions; each file is named once |
-| `theLastLook`, `theLastLookOfARename` | Another photo after the plan, right before the move |
+| `theLastLook`, `theLastLookOfARename` | The check right before the change |
 | `theListingSaysWhichFilesItFound` | The grid's record, in the units of what it is compared with, also from a listing during which the folder changed |
 | `theViewerSaysWhichFileItRead` | The decoder's answer, with the real decoder |
 | `oneItemUnderTwoNames`, `theShownPhotoTakesANameThatWasJustGivenUp` | Following a name that was just given up |
@@ -130,7 +125,7 @@ ui/TransferFlow.qml
 **Runs.** Output follows when they have ended.
 
 - Linux, targeted, on the code tip: queued
-- Linux, with 34 deliberate faults and two controls: queued
+- Linux, with 36 deliberate faults and two controls: queued
 - Windows, targeted and with the faults: planned, to be started by the lead
 
 ## Decisions taken
@@ -140,11 +135,12 @@ ui/TransferFlow.qml
 - **Where only size and time can tell, a changed photo is refused.** Edited can't be told from replaced there. The sentence says so and asks to check.
 - **The companions of a refused photo stay.** They belong to the photo that was meant.
 - **For the photo on screen, export goes by its picture,** also when the grid has it selected.
+- **The protocol version is 4.** Any other open branch that changes the decoder's answers has to take the next free one.
 - **An export leaves out another photo** as the other commands do, although it writes only its name.
 
 ## Open questions for the lead
 
-None.
+- Some programs save a photo by writing a new file and giving it the old name. That is another file, so a command refuses it until the folder has been looked at again. What was copied or cut before such a save has to be copied or cut again. Is that right? The other choice is to take a file with a new number for the same photo, and nothing then tells the two cases apart.
 
 ## Not verified
 
