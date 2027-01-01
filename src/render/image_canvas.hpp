@@ -27,6 +27,9 @@ class ImageCanvas : public QQuickRhiItem {
     // reservation. When true, the canvas makes its window's scene graph non-persistent and releases the window's
     // resources when it hides, which destroys the renderer and frees all three. Main-window canvases leave it false.
     Q_PROPERTY(bool releaseWhenHidden READ releaseWhenHidden WRITE setReleaseWhenHidden NOTIFY releaseWhenHiddenChanged)
+    // C3: the panes of a comparison are driven by name (src/app/compare_surface.cpp), not bound to.
+    Q_PROPERTY(qint64 textureBudget READ textureBudget WRITE setTextureBudget)
+    Q_PROPERTY(qint64 admittedTextureBytes READ admittedTextureBytes)
 public:
 #ifdef GLANCELOT_CANVAS_TESTING
     static inline bool testRefuseTextures{}; // the graphics card has no memory for a better tier
@@ -58,6 +61,10 @@ public:
     void setTextureBudget(qint64 bytes);
     // Internal presentation ownership: both canvases and all renderer incarnations share one cap.
     void shareTextureAdmissionWith(ImageCanvas* owner){m_gpuAdmission=owner->m_gpuAdmission;}
+    Q_INVOKABLE void joinTextureGroup(QObject* canvas){if(auto* owner=qobject_cast<ImageCanvas*>(canvas))shareTextureAdmissionWith(owner);}
+    // While the window can't be seen: frees what its canvases hold in video memory and returns how much of this group that was.
+    // Showing the window again uploads the pixels again. Does nothing, and returns 0, while the window is on screen.
+    Q_INVOKABLE qint64 releaseHiddenTextures();
     void setAggregateTextureBudget(qint64 bytes){m_aggregateTextureBudget=bytes;update();}
     Q_INVOKABLE void fit(const QString& mode = QStringLiteral("shrink"));
     Q_INVOKABLE void actualSize();

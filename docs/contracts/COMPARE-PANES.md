@@ -115,7 +115,7 @@ Every site that writes the mode writes `baseMode_` while compare is active:
 - **Persistence and compatibility:** compare mode survives neither restart nor `savePreset`. `snapshot()` and `persistWhole` store `baseContentMode`. A settings file with `"mode":"compare2"` (hand-edited) loads as `preview`, keeping today's fallback. `applyPreset` during compare exits compare and obeys its lock and freeze refusals.
 - **Tabs and reference:** a tab switch during compare ends it, and the recovery checkpoint holds no compare state. A reference window stays open and unchanged through entering and leaving compare.
 - **Linking:** linked zoom, pan and rotate propagate. Independent mode keeps per-pane state. `restoreViewport` round-trips.
-- **Keyboard and scope:** 1 to 4 select a pane, Tab cycles, L toggles the link, Escape exits. Text fields and modals take precedence (IN-02). Large text and 540x360 layouts keep pane labels readable (E6).
+- **Keyboard and scope:** Tab and Shift+Tab, Left and Right, and a click select a pane, L toggles the link, Escape exits. The digits 0 to 5 are the stars (C2A) here too, because people rate while they compare (lead, C3). Text fields and modals take precedence (IN-02). Large text and 540x360 layouts keep pane labels readable (E6).
 
 ## Not covered
 

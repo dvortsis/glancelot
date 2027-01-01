@@ -281,6 +281,61 @@
     </message>
 </context>
 <context>
+    <name>Compare</name>
+    <message>
+        <source>There isn&apos;t enough free memory for this photo beside the others. Remove another photo or close other programs, then try again. Two photos need less than four.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý fõr thîs phõtõ bésîdé thé õthérs. Rémõvé àñõthér phõtõ õr çlõsé õthér prõgràms, théñ trý àgàîñ. Twõ phõtõs ñééd léss thàñ fõûr.]</translation>
+    </message>
+    <message>
+        <source>There isn&apos;t enough free memory for this photo beside the other one. Close other programs, then try again.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý fõr thîs phõtõ bésîdé thé õthér õñé. Çlõsé õthér prõgràms, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is too large to compare with three others, where each can have 16 megapixels. Compare two photos, which can have 32 each, or open it on its own.</source>
+        <translation>[Thîs phõtõ îs tõõ làrgé tõ çõmpàré wîth thréé õthérs, whéré éàçh çàñ hàvé 16 mégàpîxéls. Çõmpàré twõ phõtõs, whîçh çàñ hàvé 32 éàçh, õr õpéñ ît õñ îts õwñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is too large to compare, as each of two photos can have 32 megapixels. Open it on its own.</source>
+        <translation>[Thîs phõtõ îs tõõ làrgé tõ çõmpàré, às éàçh õf twõ phõtõs çàñ hàvé 32 mégàpîxéls. Õpéñ ît õñ îts õwñ.]</translation>
+    </message>
+    <message>
+        <source>The part of Glancelot that reads photos is from another version. Install Glancelot again.</source>
+        <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs îs frõm àñõthér vérsîõñ. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is no longer available. Check that it still exists, that its drive is connected and that you have permission to open it.</source>
+        <translation>[Thîs phõtõ îs ñõ lõñgér àvàîlàblé. Çhéçk thàt ît stîll éxîsts, thàt îts drîvé îs çõññéçtéd àñd thàt ýõû hàvé pérmîssîõñ tõ õpéñ ît.]</translation>
+    </message>
+    <message>
+        <source>This photo changed while it was opening. Try again when the other program has finished saving.</source>
+        <translation>[Thîs phõtõ çhàñgéd whîlé ît wàs õpéñîñg. Trý àgàîñ whéñ thé õthér prõgràm hàs fîñîshéd sàvîñg.]</translation>
+    </message>
+    <message>
+        <source>This RAW file has no preview that Glancelot can show, or it is damaged.</source>
+        <translation>[Thîs RÀW fîlé hàs ñõ prévîéw thàt Glàñçélõt çàñ shõw, õr ît îs dàmàgéd.]</translation>
+    </message>
+    <message>
+        <source>This photo is damaged, or it isn&apos;t a photo that Glancelot can read.</source>
+        <translation>[Thîs phõtõ îs dàmàgéd, õr ît îsñ&apos;t à phõtõ thàt Glàñçélõt çàñ réàd.]</translation>
+    </message>
+    <message>
+        <source>Something went wrong while opening this photo. Try again, or choose another photo.</source>
+        <translation>[Sõméthîñg wéñt wrõñg whîlé õpéñîñg thîs phõtõ. Trý àgàîñ, õr çhõõsé àñõthér phõtõ.]</translation>
+    </message>
+    <message>
+        <source>Opening this photo took too long. Its drive may be slow or disconnected.</source>
+        <translation>[Õpéñîñg thîs phõtõ tõõk tõõ lõñg. Îts drîvé màý bé slõw õr dîsçõññéçtéd.]</translation>
+    </message>
+    <message>
+        <source>A part of Glancelot is missing (glancelot-decoder), so photos can&apos;t be opened. Install Glancelot again.</source>
+        <translation>[À pàrt õf Glàñçélõt îs mîssîñg (glàñçélõt-déçõdér), sõ phõtõs çàñ&apos;t bé õpéñéd. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t open this photo. It has more than 67 megapixels, or a side longer than 32,768 pixels.</source>
+        <translation>[Glàñçélõt çàñ&apos;t õpéñ thîs phõtõ. Ît hàs mõré thàñ 67 mégàpîxéls, õr à sîdé lõñgér thàñ 32,768 pîxéls.]</translation>
+    </message>
+</context>
+<context>
     <name>Delete</name>
     <message>
         <source>the shell file operation is unavailable on this thread</source>

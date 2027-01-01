@@ -7,6 +7,10 @@ set(GLANCELOT_VIEWER_SOURCES
   src/app/decode_cache.cpp src/app/decode_cache.hpp
   # EN-12: the decoder worker session shared by the decode and prefetch paths.
   src/app/decode_client.cpp src/app/decode_client.hpp
+  # C3: photos side by side.
+  src/app/compare_controller.cpp src/app/compare_controller.hpp
+  src/app/compare_session.cpp include/glancelot/compare_panes.hpp
+  src/app/compare_surface.cpp src/app/compare_surface.hpp
   src/app/settings_file.cpp include/glancelot/settings_file.hpp)
 # EN-04: the context services src/app/viewer_context.hpp installs beyond the controller.
 # Every target that loads the shipped ui/Main.qml through that helper compiles this list
