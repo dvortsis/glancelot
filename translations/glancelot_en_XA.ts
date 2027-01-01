@@ -3735,4 +3735,31 @@
         <translation>[Mõdîfîéd frõm défàûlt]</translation>
     </message>
 </context>
+<context>
+    <name>GraphicsWatch</name>
+    <message>
+        <source>The graphics card isn&apos;t responding</source>
+        <translation>[Thé gràphîçs çàrd îsñ&apos;t réspõñdîñg]</translation>
+    </message>
+    <message>
+        <source>This window can&apos;t be shown. Close it, and open it again when the graphics card works.</source>
+        <translation>[Thîs wîñdõw çàñ&apos;t bé shõwñ. Çlõsé ît, àñd õpéñ ît àgàîñ whéñ thé gràphîçs çàrd wõrks.]</translation>
+    </message>
+    <message>
+        <source>Close the window</source>
+        <translation>[Çlõsé thé wîñdõw]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t show anything until it works again. Your photos are safe. If trying again doesn&apos;t help, restart the computer.</source>
+        <translation>[Glàñçélõt çàñ&apos;t shõw àñýthîñg ûñtîl ît wõrks àgàîñ. Ýõûr phõtõs àré sàfé. Îf trýîñg àgàîñ dõésñ&apos;t hélp, réstàrt thé çõmpûtér.]</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>The graphics card stopped several times while this photo was shown. Choose a photo to go on.</source>
+        <translation>[Thé gràphîçs çàrd stõppéd sévéràl tîmés whîlé thîs phõtõ wàs shõwñ. Çhõõsé à phõtõ tõ gõ õñ.]</translation>
+    </message>
+</context>
 </TS>

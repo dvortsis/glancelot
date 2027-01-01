@@ -1,0 +1,540 @@
+// D3: what the canvas makes on the graphics card, when it draws, and how a photo comes back after the card was lost. The pixels are
+// read back. Everything is counted, nothing is timed. A loss is played: the scene graph ends, the QRhi with its device is destroyed
+// and a new one is made, which is what Qt 6.8 does after a real loss. What a driver does in a real one is in the runbook.
+#include <QtTest>
+#include <QProcess>
+#include <QQuickGraphicsConfiguration>
+#include <QQuickItem>
+#include <QQuickRenderControl>
+#include <QQuickRenderTarget>
+#include <QQuickWindow>
+#include <QScopeGuard>
+#include <private/qquickrendercontrol_p.h>
+#include <rhi/qrhi.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <vector>
+#include "fs_monitor.hpp"
+#include "ui_test_support.hpp"
+#include "graphics_watch.hpp"
+#include "presentation_window.hpp"
+#include "glancelot/resource_ledger.hpp"
+#ifdef Q_OS_LINUX
+#include <csignal>
+#include <sys/prctl.h>
+#endif
+
+using glancelot::DecodeTier;
+using glancelot::PhotoImage;
+using glancelot::render::GraphicsWatch;
+namespace resource = glancelot::resource;
+
+namespace {
+constexpr int kWait = 20000;
+constexpr QSize kView(300, 200);
+
+qint64 charged(resource::Ledger ledger) { return resource::ResourceLedger::instance().snapshot().ledgers[size_t(ledger)].charged; }
+
+// What the canvases have made since this object was.
+struct Since {
+    int pipelines0{ImageCanvas::testCounts.pipelines}, textures0{ImageCanvas::testCounts.textures};
+    int uploads0{ImageCanvas::testCounts.uploads}, draws0{ImageCanvas::testCounts.draws};
+    int pipelines() const { return ImageCanvas::testCounts.pipelines - pipelines0; }
+    int textures() const { return ImageCanvas::testCounts.textures - textures0; }
+    int uploads() const { return ImageCanvas::testCounts.uploads - uploads0; }
+    int draws() const { return ImageCanvas::testCounts.draws - draws0; }
+};
+
+// A window that draws into a texture of the test.
+class Stage {
+public:
+    QQuickRenderControl control;
+    std::unique_ptr<QQuickWindow> window;
+    ImageCanvas* canvas{};
+    QRhi* rhi{};
+    bool ready{};
+    explicit Stage(QSize pixels = kView) : size(pixels) {
+        window = std::make_unique<QQuickWindow>(&control);
+        window->setGeometry(0, 0, pixels.width(), pixels.height());
+        window->contentItem()->setSize(window->size());
+        ready = start();
+        canvas = new ImageCanvas(window->contentItem());
+        canvas->setSize(QSizeF(pixels));
+    }
+    ~Stage() { delete canvas; window.reset(); }
+    QImage draw() {
+        QCoreApplication::processEvents();
+        QRhiReadbackResult result;
+        control.polishItems(); control.beginFrame(); control.sync(); control.render();
+        auto* batch = rhi->nextResourceUpdateBatch();
+        batch->readBackTexture(QRhiReadbackDescription(texture.get()), &result);
+        control.commandBuffer()->resourceUpdate(batch);
+        control.endFrame();
+        if (rhi->isRecordingFrame() || result.data.isEmpty()) rhi->finish();
+        QImage frame = QImage(reinterpret_cast<const uchar*>(result.data.constData()), result.pixelSize.width(), result.pixelSize.height(), QImage::Format_RGBA8888).copy();
+        QCoreApplication::processEvents(); // what the renderer has to say reaches the canvas
+        return rhi->isYUpInFramebuffer() ? frame.mirrored() : frame;
+    }
+    QImage settle() { draw(); draw(); return draw(); } // with the smaller levels, which come with the second frame
+    // True when the old device is really gone and a new one is there.
+    bool loseDevice() {
+        auto gone = std::make_shared<bool>(false);
+        rhi->addCleanupCallback([gone](QRhi*) { *gone = true; });
+        window->setRenderTarget(QQuickRenderTarget());
+        control.invalidate();
+        target.reset(); pass.reset(); depth.reset(); texture.reset();
+        rhi = nullptr;
+        QQuickRenderControlPrivate::get(&control)->resetRhi(QQuickGraphicsConfiguration());
+        ready = *gone && start();
+        return ready;
+    }
+private:
+    bool start() {
+        if (!control.initialize()) return false;
+        rhi = window->rhi();
+        texture.reset(rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+        if (!texture->create()) return false;
+        depth.reset(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size, 1));
+        if (!depth->create()) return false;
+        QRhiTextureRenderTargetDescription description{QRhiColorAttachment(texture.get())};
+        description.setDepthStencilBuffer(depth.get());
+        target.reset(rhi->newTextureRenderTarget(description));
+        pass.reset(target->newCompatibleRenderPassDescriptor()); target->setRenderPassDescriptor(pass.get());
+        if (!target->create()) return false;
+        window->setRenderTarget(QQuickRenderTarget::fromRhiRenderTarget(target.get()));
+        return true;
+    }
+    QSize size;
+    std::unique_ptr<QRhiTexture> texture;
+    std::unique_ptr<QRhiRenderBuffer> depth;
+    std::unique_ptr<QRhiTextureRenderTarget> target;
+    std::unique_ptr<QRhiRenderPassDescriptor> pass;
+};
+
+// Every `seed` is another picture, and no two places of one look alike.
+QImage picture(QSize size, int seed) {
+    QImage image(size, QImage::Format_RGBA8888);
+    for (int y = 0; y < size.height(); ++y) {
+        auto* line = image.scanLine(y);
+        for (int x = 0; x < size.width(); ++x) {
+            line[x * 4] = uchar(x * 255 / size.width());
+            line[x * 4 + 1] = uchar(y * 255 / size.height());
+            line[x * 4 + 2] = uchar(seed * 60);
+            line[x * 4 + 3] = 255;
+        }
+    }
+    return image;
+}
+int farthest(const QImage& one, const QImage& two) { // the largest difference of one channel anywhere
+    if (one.size() != two.size() || one.isNull()) return 256;
+    int most = 0;
+    for (int y = 0; y < one.height(); ++y) for (int i = 0; i < one.width() * 4; ++i) most = std::max(most, std::abs(one.constScanLine(y)[i] - two.constScanLine(y)[i]));
+    return most;
+}
+// The picture as a canvas draws it that has never shown another one.
+QImage fresh(const QImage& photo) {
+    Stage stage; stage.canvas->setImage(photo);
+    return stage.ready ? stage.draw() : QImage();
+}
+const QSize kTable(1089, 33); // the colours of a monitor
+QImage table(QColor everywhere) { QImage atlas(kTable, QImage::Format_RGBA8888); atlas.fill(everywhere); return atlas; }
+const QString kTooLarge = QStringLiteral("Image exceeds");
+
+// Counts the decoder processes that were started for the photo on screen.
+struct Decodes {
+    fs_watch::ControllerTestHooks hooks;
+    const fs_watch::ControllerTestHooks* before{fs_watch::controllerTestHooks};
+    int count{};
+    Decodes() {
+        hooks.workerStarted = [this](QProcess*, const QString& purpose, const QString&) { if (purpose == "decode") ++count; };
+        fs_watch::controllerTestHooks = &hooks;
+    }
+    ~Decodes() { fs_watch::controllerTestHooks = before; }
+};
+// The middle of a canvas in a real window, away from everything that lies over it.
+QImage middle(QQuickWindow& window, ImageCanvas& canvas) {
+    const auto frame = window.grabWindow().convertToFormat(QImage::Format_RGBA8888);
+    const auto at = canvas.mapToScene(QPointF(canvas.width() / 2, canvas.height() / 2)).toPoint();
+    return frame.copy(at.x() - 60, at.y() - 40, 120, 80);
+}
+// A window that shows a photo on a real screen, with a fast watch.
+struct Shown {
+    QQuickWindow window;
+    ImageCanvas* canvas{new ImageCanvas(window.contentItem())};
+    Shown() {
+        GraphicsWatch::testLost = true; GraphicsWatch::testFirstWait = 20;
+        window.setGeometry(0, 0, kView.width(), kView.height()); canvas->setSize(QSizeF(kView));
+        canvas->setPhoto(PhotoImage{picture(kView, 1), kView, 1, 1, DecodeTier::Full});
+        window.show();
+    }
+    GraphicsWatch* watch() const { return GraphicsWatch::of(&window); }
+    bool drawn() const { return QTest::qWaitFor([&] { return canvas->admittedTextureBytes() > 0; }, kWait); }
+    // The news of a loss, as the scene graph sends it. The card itself goes on, so nothing ends the tries but the test.
+    void loseWithoutReturn() { emit window.sceneGraphInvalidated(); }
+    void comeBack() { emit window.sceneGraphInitialized(); }
+};
+}
+
+class RenderReuseTests : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() {
+        Stage stage; QVERIFY2(stage.ready, "No graphics device for drawing off screen.");
+        qInfo("backend %s, device \"%s\"", stage.rhi->backendName(), stage.rhi->driverInfo().deviceName.constData());
+        QQuickStyle::setStyle("Basic");
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+    }
+    void cleanup() { GraphicsWatch::testLost = false; GraphicsWatch::testFirstWait = 0; }
+
+    void sameSizeStepsMakeNothing_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<int>("frames");
+        QTest::newRow("as large as the view") << kView << 1;
+        QTest::newRow("four times the view") << kView * 4 << 1;
+        QTest::newRow("with smaller levels") << kView * 9 << 2; // the second frame reads a smaller level
+    }
+    void sameSizeStepsMakeNothing() {
+        QFETCH(QSize, size); QFETCH(int, frames);
+        const std::vector<QImage> photos{picture(size, 1), picture(size, 2), picture(size, 3)};
+        std::vector<QImage> first; for (const auto& photo : photos) first.push_back(fresh(photo));
+        QVERIFY(farthest(first[0], first[1]) > 40);
+        Stage stage; QVERIFY(stage.ready);
+        stage.canvas->setImage(photos[0]); stage.settle();
+        const Since since; const auto held = stage.canvas->admittedTextureBytes();
+        for (int step = 1; step <= 6; ++step) {
+            stage.canvas->setImage(photos[size_t(step % 3)]);
+            QCOMPARE(farthest(stage.draw(), first[size_t(step % 3)]), 0); // the first frame already has the new photo
+            stage.draw(); stage.draw();
+        }
+        QCOMPARE(since.pipelines(), 0); QCOMPARE(since.textures(), 0); QCOMPARE(since.uploads(), 6);
+        QCOMPARE(since.draws(), 6 * frames); // nothing but the photo, and its smaller levels, asked for a frame
+        QCOMPARE(stage.canvas->admittedTextureBytes(), held);
+        QCOMPARE(stage.canvas->rendererError(), QString());
+    }
+    void uprightAndWideTakeTurns() {
+        const QSize wide(1200, 800), upright(800, 1200), square(900, 900);
+        const std::vector<QImage> photos{picture(wide, 1), picture(upright, 2), picture(wide, 3), picture(upright, 4)};
+        std::vector<QImage> first; for (const auto& photo : photos) first.push_back(fresh(photo));
+        Stage stage; QVERIFY(stage.ready);
+        stage.canvas->setImage(photos[0]); stage.draw(); stage.canvas->setImage(photos[1]); stage.draw();
+        {
+            const Since since;
+            for (int step = 2; step < 10; ++step) {
+                stage.canvas->setImage(photos[size_t(step % 4)]);
+                QCOMPARE(farthest(stage.draw(), first[size_t(step % 4)]), 0); // never what the other texture still held
+            }
+            QCOMPARE(since.pipelines(), 0); QCOMPARE(since.textures(), 0); QCOMPARE(since.uploads(), 8);
+        }
+        const Since since; // a third size makes one texture, and no more than two are kept
+        stage.canvas->setImage(picture(square, 5)); stage.draw();
+        QCOMPARE(since.pipelines(), 0); QCOMPARE(since.textures(), 1);
+        QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(4) * (900 * 900 + 1200 * 800));
+        stage.canvas->setImage({}); stage.draw();
+        QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(0));
+    }
+    // What is kept never takes room from a photo: not its own, and not that of the canvas beside it.
+    void theKeptTextureGivesWay() {
+        const QSize wide(600, 400), upright(400, 600); const qint64 bytes = 600 * 400 * 4;
+        Stage stage; QVERIFY(stage.ready);
+        ImageCanvas beside(stage.window->contentItem()); beside.setSize(QSizeF(100, 100)); beside.shareTextureAdmissionWith(stage.canvas);
+        for (auto* canvas : {stage.canvas, &beside}) { canvas->setAggregateTextureBudget(3 * bytes); canvas->setTextureBudget(bytes * 3 / 2); }
+        for (int step = 0; step < 4; ++step) {
+            stage.canvas->setImage(picture(step % 2 ? upright : wide, step)); beside.setImage(picture(step % 2 ? wide : upright, step));
+            stage.draw();
+            QCOMPARE(stage.canvas->admittedTextureBytes(), 2 * bytes);
+            QCOMPARE(stage.canvas->rendererError(), QString()); QCOMPARE(beside.rendererError(), QString());
+        }
+        stage.canvas->setTextureBudget(3 * bytes); // room for one more, until the limit is lowered
+        stage.canvas->setImage(picture(wide, 1)); stage.draw(); QCOMPARE(stage.canvas->admittedTextureBytes(), 3 * bytes);
+        stage.canvas->setTextureBudget(bytes); stage.draw(); QCOMPARE(stage.canvas->admittedTextureBytes(), 2 * bytes);
+    }
+    void movingTheViewMakesNothing() {
+        Stage stage; QVERIFY(stage.ready);
+        stage.canvas->setImage(picture(kView * 2, 1)); stage.settle();
+        const std::vector<std::function<void()>> changes{
+            [&] { stage.canvas->zoomTo(1); }, [&] { stage.canvas->panBy(12, 7); }, [&] { stage.canvas->rotateClockwise(); },
+            [&] { stage.canvas->setNearest(true); }, [&] { stage.canvas->setCheckerboard(true); }, [&] { stage.canvas->setBackground(Qt::white); },
+            [&] { stage.canvas->setSize(QSizeF(200, 150)); }, [&] { stage.canvas->fit(); }};
+        const Since since; int most = 0;
+        for (const auto& change : changes) { change(); stage.draw(); ++most; QVERIFY(since.draws() <= most); }
+        QVERIFY(since.draws() > 4);
+        QCOMPARE(since.pipelines(), 0); QCOMPARE(since.textures(), 0); QCOMPARE(since.uploads(), 0);
+        stage.settle(); const int before = since.draws(); stage.settle(); QCOMPARE(since.draws(), before); // nothing changed: nothing is drawn
+    }
+    // D4's place: another table costs its own upload only.
+    void anotherColourTableIsOnlyUploaded() {
+        Stage stage; QVERIFY(stage.ready);
+        stage.canvas->setImage(picture(kView, 1)); const auto plain = stage.settle();
+        const Since since;
+        stage.canvas->setOutputColorLut(table(Qt::green)); const auto green = stage.draw();
+        QCOMPARE(since.textures(), 1); // one texel becomes the table
+        stage.canvas->setOutputColorLut(table(Qt::blue)); const auto blue = stage.draw();
+        QCOMPARE(since.textures(), 1); QCOMPARE(since.pipelines(), 0); QCOMPARE(since.uploads(), 0);
+        QVERIFY(farthest(green, blue) > 200); QVERIFY(farthest(green, plain) > 100);
+        stage.canvas->setOutputColorLut({}); QCOMPARE(farthest(stage.draw(), plain), 0);
+    }
+    // The pixels on their way to the card are the photo's own, and they are let go when the next photo is there.
+    void uploadedPixelsAreGivenBack() {
+        const QSize size(400, 300);
+        static std::atomic<int> alive; alive = 0;
+        const auto make = [&] {
+            ++alive; auto* data = new uchar[size_t(size.width() * size.height() * 4)]();
+            return QImage(data, size.width(), size.height(), size.width() * 4, QImage::Format_RGBA8888,
+                          [](void* pixels) { delete[] static_cast<uchar*>(pixels); --alive; }, data);
+        };
+        Stage stage; QVERIFY(stage.ready);
+        const Since since;
+        for (int step = 0; step < 5; ++step) {
+            stage.canvas->setImage(make());
+            for (int frame = 0; frame < 4; ++frame) { stage.canvas->update(); stage.draw(); }
+            QCOMPARE(alive.load(), 1); // the one on screen
+        }
+        QCOMPARE(since.uploads(), 5); // one for each photo, however often it is drawn
+        stage.canvas->setImage({}); for (int frame = 0; frame < 4; ++frame) { stage.canvas->update(); stage.draw(); }
+        QCOMPARE(alive.load(), 0);
+    }
+
+    void aLostCardBringsTheSamePhotoBack_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<QString>("how");
+        QTest::newRow("whole photo") << kView * 2 << "";
+        QTest::newRow("zoomed, moved and turned") << kView * 2 << "view";
+        QTest::newRow("with smaller levels") << kView * 9 << "";
+        QTest::newRow("with the colours of a monitor") << kView << "colour";
+        QTest::newRow("smaller decode") << kView * 4 << "fit";
+        QTest::newRow("whole photo too large for the card") << kView * 4 << "behind";
+    }
+    void aLostCardBringsTheSamePhotoBack() {
+        QFETCH(QSize, size); QFETCH(QString, how);
+        const auto pixels = charged(resource::Ledger::CpuPixels);
+        Stage stage; QVERIFY(stage.ready);
+        if (how == "fit" || how == "behind") {
+            const auto half = picture(size / 2, 1);
+            if (how == "behind") stage.canvas->setTextureBudget(half.sizeInBytes() * 2);
+            stage.canvas->setPhoto(PhotoImage{half, size, 7, 1, DecodeTier::Fit}); stage.draw();
+            if (how == "behind") stage.canvas->setPhoto(PhotoImage{picture(size, 1), size, 7, 1, DecodeTier::Full});
+        } else stage.canvas->setImage(picture(size, 1));
+        if (how == "view") { stage.canvas->rotateClockwise(); stage.canvas->zoomTo(1.5); stage.canvas->panBy(20, -10); }
+        if (how == "colour") stage.canvas->setOutputColorLut(picture(kTable, 2));
+        const auto before = stage.settle(); const auto view = stage.canvas->viewState();
+        const auto admitted = stage.canvas->admittedTextureBytes(), textures = charged(resource::Ledger::GpuTextures);
+        QVERIFY(admitted > 0); QCOMPARE(stage.canvas->rendererError(), QString());
+        for (int loss = 0; loss < 3; ++loss) { // one after the other; the last one comes before anything was drawn
+            const Since since;
+            QVERIFY(stage.loseDevice());
+            QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(0));
+            if (loss == 2) QVERIFY(stage.loseDevice());
+            const auto after = stage.settle();
+            QCOMPARE(stage.canvas->rendererError(), QString());
+            QCOMPARE(farthest(after, before), 0); QCOMPARE(stage.canvas->viewState(), view);
+            QCOMPARE(stage.canvas->admittedTextureBytes(), admitted); QCOMPARE(charged(resource::Ledger::GpuTextures), textures);
+            QCOMPARE(since.uploads(), 1);
+        }
+        // The smaller pixels are held, and counted, only while nothing else could be drawn.
+        QCOMPARE(charged(resource::Ledger::CpuPixels) - pixels, how == "behind" ? qint64(size.width()) * size.height() : qint64(0));
+        stage.canvas->setImage({}); QCOMPARE(charged(resource::Ledger::CpuPixels), pixels);
+    }
+    // The whole photo waited behind a smaller decode, whose pixels are gone: the whole photo is drawn, with its own reservation.
+    void afterALossTheWholePhotoStandsIn() {
+        const QSize size = kView * 4; const auto whole = picture(size, 1);
+        Stage stage; QVERIFY(stage.ready);
+        const auto half = picture(size / 2, 1);
+        stage.canvas->setPhoto(PhotoImage{half, size, 7, 1, DecodeTier::Fit}); stage.draw();
+        stage.canvas->setPhoto(PhotoImage{whole, size, 7, 1, DecodeTier::Full}); stage.draw();
+        QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(half.sizeInBytes()));
+        const auto view = stage.canvas->viewState();
+        QVERIFY(stage.loseDevice());
+        QCOMPARE(farthest(stage.draw(), fresh(whole)), 0);
+        QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(whole.sizeInBytes()));
+        QCOMPARE(stage.canvas->viewState(), view); QCOMPARE(stage.canvas->rendererError(), QString());
+    }
+    void aLossWhileThePhotoChanges() {
+        const auto one = picture(kView * 9, 1), two = picture(QSize(1800, 2700), 2);
+        Stage stage; QVERIFY(stage.ready);
+        stage.canvas->setImage(one); stage.settle();
+        stage.canvas->setImage(two); QVERIFY(stage.loseDevice());          // chosen, not yet drawn
+        QCOMPARE(farthest(stage.draw(), fresh(two)), 0);
+        QVERIFY(stage.loseDevice());                                      // drawn, its smaller levels not yet
+        QCOMPARE(farthest(stage.draw(), fresh(two)), 0);
+        QVERIFY(stage.loseDevice()); stage.canvas->setImage(one);          // chosen while there is no card
+        QCOMPARE(farthest(stage.draw(), fresh(one)), 0);
+        QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(one.sizeInBytes()));
+        QVERIFY(stage.loseDevice()); stage.canvas->setImage({}); stage.draw();
+        QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(0)); QCOMPARE(stage.canvas->rendererError(), QString());
+    }
+    void twoPhotosSideBySideComeBack() {
+        Stage stage; QVERIFY(stage.ready);
+        stage.canvas->setSize(QSizeF(150, 200));
+        ImageCanvas second(stage.window->contentItem()); second.setSize(QSizeF(150, 200)); second.setX(150); second.shareTextureAdmissionWith(stage.canvas);
+        stage.canvas->setImage(picture(kView, 1)); second.setImage(picture(kView * 2, 3)); second.zoomTo(1);
+        const auto before = stage.settle(); const auto held = stage.canvas->admittedTextureBytes();
+        QCOMPARE(held, qint64(kView.width()) * kView.height() * 4 * 5);
+        QVERIFY(stage.loseDevice()); QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(0));
+        QCOMPARE(farthest(stage.settle(), before), 0); QCOMPARE(stage.canvas->admittedTextureBytes(), held);
+    }
+    void aMessageBelongsToItsPhoto() {
+        Stage stage; QVERIFY(stage.ready);
+        stage.canvas->setTextureBudget(1000);
+        for (int seed = 1; seed < 4; ++seed) { // each photo that can't be shown says so, not only the first
+            stage.canvas->setImage(picture(kView, seed)); stage.draw();
+            QVERIFY2(stage.canvas->rendererError().startsWith(kTooLarge), qPrintable(stage.canvas->rendererError()));
+        }
+        QVERIFY(stage.loseDevice());
+        stage.canvas->setTextureBudget(1 << 20); stage.draw(); // the new renderer never had the message, and takes it back
+        QCOMPARE(stage.canvas->rendererError(), QString()); QVERIFY(stage.canvas->admittedTextureBytes() > 0);
+    }
+
+    void aCardThatStaysAwayIsSaidOnce() {
+        Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch(); QVERIFY(watch);
+        QTRY_VERIFY_WITH_TIMEOUT(!watch->lost(), kWait);
+        shown.loseWithoutReturn();
+        QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait);
+        QCOMPARE(watch->tries(), GraphicsWatch::kTries); QVERIFY(!watch->trying()); // no more tries by itself
+        QPointer<glancelot::render::GraphicsMessage> message = watch->message();
+        QTRY_VERIFY_WITH_TIMEOUT(message && message->isExposed(), kWait);
+        QVERIFY(QRect(QPoint(), message->size()).contains(message->button().toRect())); QVERIFY(message->text().contains("photos are safe"));
+        QTest::keyClick(message.data(), Qt::Key_Return);                          // Try again
+        QTRY_VERIFY_WITH_TIMEOUT(!message, kWait); QVERIFY(watch->lost());
+        QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait);
+        message = watch->message();
+        QTRY_VERIFY_WITH_TIMEOUT(message && message->isExposed(), kWait);
+        QTest::mouseClick(message.data(), Qt::LeftButton, Qt::NoModifier, message->button().center().toPoint());
+        QTRY_VERIFY_WITH_TIMEOUT(!message, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait);
+        message = watch->message();
+        QTest::keyClick(message.data(), Qt::Key_Escape);                          // closes, and starts nothing
+        QTRY_VERIFY_WITH_TIMEOUT(!message, kWait); QVERIFY(!watch->trying()); QVERIFY(watch->lost());
+        shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->lost(), kWait);
+    }
+    void theMessageGoesWhenTheCardIsBack() {
+        Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
+        shown.loseWithoutReturn(); QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait);
+        shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->message(), kWait);
+        QVERIFY(!watch->lost()); QVERIFY(!watch->trying());
+    }
+    void aHiddenWindowWaits() {
+        Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
+        shown.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!shown.window.isExposed(), kWait);
+        shown.loseWithoutReturn(); QTRY_VERIFY_WITH_TIMEOUT(watch->lost(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!watch->trying(), kWait);
+        QCOMPARE(watch->tries(), 0); QVERIFY(!watch->message());
+        shown.window.show(); QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait); // only now it matters
+        shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->message(), kWait);
+    }
+    void aClosedWindowIsNoLoss() {
+        Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
+        GraphicsWatch::testLost = false;
+        shown.loseWithoutReturn(); shown.comeBack(); QCoreApplication::processEvents();
+        QVERIFY(!watch->lost()); QVERIFY(!watch->trying());
+    }
+    void aPhotoThatStopsTheCardIsLeftAlone() {
+        Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
+        for (int loss = 1; loss <= GraphicsWatch::kLosses; ++loss) {
+            QVERIFY(!GraphicsWatch::paused(&shown.window));
+            shown.loseWithoutReturn(); QTRY_VERIFY_WITH_TIMEOUT(watch->lost(), kWait);
+            shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->lost(), kWait);
+        }
+        QVERIFY(GraphicsWatch::paused(&shown.window));
+        shown.canvas->update();
+        QTRY_VERIFY_WITH_TIMEOUT(shown.canvas->rendererError().contains("stopped several times"), kWait);
+        QCOMPARE(shown.canvas->admittedTextureBytes(), qint64(0));
+        shown.canvas->setPhoto(PhotoImage{picture(kView, 2), kView, 2, 2, DecodeTier::Full}); // another photo goes on
+        QTRY_VERIFY_WITH_TIMEOUT(shown.canvas->admittedTextureBytes() > 0, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(shown.canvas->rendererError(), QString(), kWait);
+    }
+
+    // The shipped window and the real decoder: a still photo draws nothing, steps of one size reuse everything, and a card that
+    // went away while the window was hidden brings the photo back without a new decode.
+    void theShippedWindow() {
+        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        Decodes decodes; const Media media(4, QSize(1500, 1000));
+        Harness h; QVERIFY(h.window); h.window->resize(900, 600);
+        QVERIFY(openFolder(h, media)); focusCanvas(h);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && h.canvas()->admittedTextureBytes() > 0, kWait);
+        for (int index = 1; index < media.count; ++index) {
+            const Since since;
+            QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QVariant("next"))));
+            QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(h.viewer.filePath()).fileName() == QFileInfo(media.path(index)).fileName() && h.viewer.imageReady() && h.viewer.imageFinal() && since.uploads() > 0, kWait);
+            QCOMPARE(since.pipelines(), 0); QVERIFY2(since.textures() <= 1, qPrintable(QString::number(since.textures())));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!h.window->property("hudVisible").toBool(), kWait);
+        std::atomic<int> frames{0}; const auto counting = connect(h.window, &QQuickWindow::frameSwapped, this, [&] { ++frames; }, Qt::DirectConnection);
+        int last = -1; // the bars have faded when half a second brings no frame
+        QVERIFY(QTest::qWaitFor([&] { const int now = frames; if (now == last) return true; last = now; QTest::qWait(500); return false; }, kWait)); // sleep-ok: one look at the frames every half second
+        frames = 0; const Since since;
+        QTest::qWait(2000); // sleep-ok: a still photo draws no frame for 2 seconds
+        QCOMPARE(frames.load(), 0); QCOMPARE(since.draws(), 0);
+        disconnect(counting);
+
+        h.canvas()->zoomTo(2); h.canvas()->panBy(30, 20);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && !h.canvas()->photo().isScaled(), kWait); // every pixel is there
+        const int decoded = decodes.count; QVERIFY(decoded > 0);
+        comesBackAfterAHiddenLoss(*h.window, *h.canvas());
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(decodes.count, decoded);
+    }
+    void thePresentationWindow() {
+        glancelot::PresentationWindow window; window.setGeometry(0, 0, 500, 300);
+        window.setOutputColorProfile(QColorSpace(QColorSpace::DisplayP3));
+        QTRY_VERIFY_WITH_TIMEOUT(!window.outputColorAtlas().isNull(), kWait);
+        window.setComparisonMode(true); window.setPrimaryImage(picture(kView * 2, 1)); window.setSecondaryImage(picture(kView * 2, 3));
+        window.show();
+        QTRY_COMPARE_WITH_TIMEOUT(window.primaryCanvas()->admittedTextureBytes(), qint64(kView.width()) * kView.height() * 4 * 8, kWait);
+        comesBackAfterAHiddenLoss(window, *window.secondaryCanvas());
+    }
+private:
+    // Qt destroys the device of a window that hides, when it is told that neither device nor scene graph has to stay.
+    void comesBackAfterAHiddenLoss(QQuickWindow& window, ImageCanvas& canvas) {
+        QImage before; QTRY_VERIFY_WITH_TIMEOUT((before = middle(window, canvas), farthest(before, middle(window, canvas)) == 0), kWait);
+        const auto view = canvas.viewState(); const auto textures = charged(resource::Ledger::GpuTextures); QVERIFY(textures > 0);
+        auto gone = std::make_shared<std::atomic<bool>>(false);
+        auto once = std::make_shared<std::atomic<bool>>(false);
+        const auto proof = connect(&window, &QQuickWindow::beforeRendering, this, [&window, gone, once] {
+            if (!once->exchange(true)) window.rhi()->addCleanupCallback([gone](QRhi*) { *gone = true; });
+        }, Qt::DirectConnection);
+        window.update(); QTRY_VERIFY_WITH_TIMEOUT(once->load(), kWait); disconnect(proof);
+        window.setPersistentGraphics(false); window.setPersistentSceneGraph(false);
+        GraphicsWatch::testLost = true;
+        window.hide(); window.releaseResources();
+        QTRY_VERIFY_WITH_TIMEOUT(gone->load(), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(canvas.admittedTextureBytes(), qint64(0), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(GraphicsWatch::of(&window)->lost(), kWait);
+        GraphicsWatch::testLost = false;
+        window.show();
+        QTRY_COMPARE_WITH_TIMEOUT(charged(resource::Ledger::GpuTextures), textures, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(farthest(middle(window, canvas), before), 0, kWait);
+        QCOMPARE(canvas.viewState(), view); QCOMPARE(canvas.rendererError(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!GraphicsWatch::of(&window)->lost(), kWait);
+        QVERIFY(!GraphicsWatch::of(&window)->message());
+    }
+};
+
+int main(int argc, char** argv) {
+    qputenv("QSG_RHI_DISABLE_DISK_CACHE", "1");
+    qputenv("QSG_RENDER_LOOP", "threaded"); // as on a user's computer; the basic loop keeps the device of a hidden window
+    QQuickWindow::setSceneGraphBackend("rhi"); // without a graphics card Qt would choose its software renderer, which has no canvas
+#ifdef Q_OS_WIN
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+#endif
+#ifdef RENDER_REUSE_XVFB
+    // OpenGL needs an X server. Only this program uses this one, which also ends with it after a crash.
+    QProcess server;
+    const auto stop = qScopeGuard([&] { if (server.state() != QProcess::NotRunning) { server.kill(); server.waitForFinished(10000); } });
+    server.setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGKILL); });
+    server.start(QStringLiteral(RENDER_REUSE_XVFB), {"-displayfd", "1", "-screen", "0", "1024x768x24", "-nolisten", "tcp", "-noreset"});
+    QByteArray display;
+    while (!display.contains('\n') && server.waitForReadyRead(30000)) display += server.readAllStandardOutput();
+    if (display.trimmed().isEmpty()) { qCritical("Xvfb did not start: %s", server.readAllStandardError().constData()); return 1; }
+    qputenv("DISPLAY", ":" + display.trimmed()); qputenv("QT_QPA_PLATFORM", "xcb"); qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
+#endif
+    QGuiApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+    RenderReuseTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+#include "render_reuse_tests.moc"

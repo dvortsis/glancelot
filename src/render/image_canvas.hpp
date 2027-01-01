@@ -1,6 +1,7 @@
 #pragma once
 #include "glancelot/photo_image.hpp"
 #include "canvas_texture_admission.hpp"
+#include <atomic>
 #include <memory>
 #include <QQuickRhiItem>
 #include <QImage>
@@ -30,6 +31,9 @@ class ImageCanvas : public QQuickRhiItem {
 public:
 #ifdef GLANCELOT_CANVAS_TESTING
     static inline bool testRefuseTextures{}; // the graphics card has no memory for a better tier
+    // D3: what every canvas of the program has made and drawn.
+    struct TestCounts { std::atomic<int> pipelines{}, textures{}, uploads{}, draws{}; };
+    static inline TestCounts testCounts;
 #endif
     explicit ImageCanvas(QQuickItem* parent = nullptr);
     ~ImageCanvas() override;
@@ -114,6 +118,11 @@ private:
     void askForDetail();
     QSize sourceSize() const { return m_photo.size(); } // all geometry is in these pixels
     glancelot::PhotoImage m_photo;
+    // D3: the smaller pixels that are on screen while m_photo is too large for the graphics card. Only then: without them the
+    // photo could not be drawn again after its texture was lost. Written by the renderer while the GUI thread waits.
+    void keepDrawable(const glancelot::PhotoImage& photo);
+    glancelot::PhotoImage m_drawable;
+    glancelot::resource::Reservation m_drawableBytes;
     QImage m_outputColorLut;
     qreal m_zoom{1};
     qreal m_lastDpr{1};

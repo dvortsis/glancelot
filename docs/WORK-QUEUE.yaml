@@ -2053,7 +2053,8 @@ tasks:
     title: PERF-RENDER (texture and pipeline reuse, device-loss recovery)
     requirements: [PERF-01, PERF-06]
     owner: lead
-    state: planned
+    state: implementing
+    branch: "claude/d3-render-reuse"
     depends: [E1, VIEW-05-07]
     wave: 4
     outcome: "Texture and pipeline reuse, bounded staging, event-driven redraw, recovery from device loss out of CPU state. The 60 and 144 Hz frame-pacing runbook is written in F5B and run by the user."
