@@ -7,7 +7,7 @@
 //  2. AltGr is Ctrl+Alt on Windows. A character typed with it is that character; left Ctrl with left Alt stays Ctrl+Alt and the key.
 //  3. A letter that isn't Latin is named by the Latin letter on the same key if the layout offers one, so a shortcut goes on working when
 //     the layout is switched.
-// Only public Qt, and no state: the caller passes what Qt tries for the press.
+// Only public Qt. The caller passes what Qt tries for the press.
 #include <QChar>
 #include <QKeySequence>
 #include <QList>
@@ -23,6 +23,11 @@ inline constexpr System kThisSystem = System::Linux;
 inline constexpr Qt::KeyboardModifiers kShortcutModifiers = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
 inline constexpr Qt::KeyboardModifiers kCtrlAlt = Qt::ControlModifier | Qt::AltModifier;
 inline constexpr quint32 kWindowsAltRight = 0x20; // QKeyEvent::nativeModifiers() of Qt's Windows plugin
+
+// The physical key of the last press in any window, or 0 where the system doesn't say. KeyInput writes it before a shortcut can run, and a
+// command that lasts while its key is down keeps it: the release can have another key code (Shift up first, or a Russian letter that ran "Z").
+// It is here, without key_input.cpp, because the canvas is also built alone. GUI thread only.
+inline quint32 pressedScanCode{};
 
 // A key press by value: nothing here can go away.
 struct Press {

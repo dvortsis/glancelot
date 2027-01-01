@@ -99,6 +99,7 @@ const LayoutKey kFrench1{0x31, u'&', u'1'}, kFrench2{0x32, u'\u00e9', u'2', u'~'
 const LayoutKey kGermanQ{0x51, u'q', u'Q', u'@'}, kGerman7{0x37, u'7', u'/', u'{'}, kGermanO{0xc0, u'\u00f6', u'\u00d6'};
 const LayoutKey kPolishC{0x43, u'c', u'C', u'\u0107'};
 const LayoutKey kRussianR{0x52, u'\u043a', u'\u041a', 0, Qt::Key_R}, kRussianB{0xbc, u'\u0431', u'\u0411'}, kRussianAlone{0x52, u'\u043a', u'\u041a'};
+const LayoutKey kRussianZ{0x5a, u'\u044f', u'\u042f', 0, Qt::Key_Z};
 const LayoutKey kGreekR{0x52, u'\u03c1', u'\u03a1', 0, Qt::Key_R}, kGreekQ{0x51, u';', u':', 0, Qt::Key_Q};
 
 // Qt's platform plugin, except that it answers for the generated key what the lookup should try. Only for the time of one key press.
@@ -360,6 +361,35 @@ private slots:
         QCOMPARE(h.viewer.sortDescending(), descending);
         QVERIFY(strike(h, here(kPolishC, kCtrl | kAlt)));
         QCOMPARE(h.viewer.sortDescending(), !descending);
+    }
+    // "Actual size while held" ends with the physical key. Its release can have another key code than the shortcut: a Russian letter, or the
+    // digit when Shift went up first. Another key's tap and the key's own repeat don't end it.
+    void aHoldEndsWithItsPhysicalKey() {
+        struct Row { const char* name; QString step; Stroke down, up; quint32 scan; };
+        const QList<Row> rows{{"Russian Z key", "Z", here(kRussianZ), here(kRussianZ), 0x2c}, {"US Shift+1, Shift up first", "!", here(kUs1, kShift), here(kUs1), 0x02}};
+        QVERIFY(onlyBindings({{"hold-actual", "Z"}}));
+        Media media(1);
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+        QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+        auto* canvas = h.canvas();
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && flag(h, "keysLive"), kWait);
+        const auto release = [&h](const Stroke& stroke, quint32 scan, bool repeat) {
+            QKeyEvent up(QEvent::KeyRelease, stroke.key, stroke.modifiers, scan, 0, stroke.native, stroke.text, repeat);
+            QCoreApplication::sendEvent(h.window, &up);
+        };
+        for (const auto& row : rows) {
+            QVERIFY2(h.viewer.setBinding("hold-actual", row.step), row.name);
+            WAIT_FIRST_KEY(h, row.step);
+            {   const Keyboard keyboard(row.down);
+                QVERIFY2(QWindowSystemInterface::handleShortcutEvent(h.window, 1, row.down.key, row.down.modifiers, row.scan, 0, row.down.native, row.down.text), row.name);
+            }
+            QVERIFY2(canvas->loupeActive(), row.name);
+            release(row.up, row.scan, true); QVERIFY2(canvas->loupeActive(), row.name);
+            QKeyEvent tap(QEvent::KeyPress, Qt::Key_F24, Qt::NoModifier, 0x76, 0, 0);
+            QCoreApplication::sendEvent(h.window, &tap);
+            release(::named(Qt::Key_F24), 0x76, false); QVERIFY2(canvas->loupeActive(), row.name);
+            release(row.up, row.scan, false); QVERIFY2(!canvas->loupeActive(), row.name);
+        }
     }
     // Settings of an earlier version: "Shift+!" runs, also after another shortcut is changed, and the file keeps its text.
     void anOldShiftedSymbolWorksAgain() {

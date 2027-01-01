@@ -14,6 +14,7 @@ namespace {
 Press& lastPress() { static Press press; return press; }
 void remember(const QKeyEvent& event) {
     lastPress() = {event.key(), event.modifiers(), event.nativeModifiers(), event.text(), QKeyMapper::possibleKeys(&event)};
+    pressedScanCode = event.nativeScanCode();
 }
 // Alone they are no shortcut. Key_unknown is among them: switching the keyboard layout sends it.
 bool isModifier(int key) {
