@@ -2645,23 +2645,27 @@ private slots:
         QCOMPARE(client.write({b}, flag(xmp::Flag::Pick)).photos.at(0).marks->stars, 4); // the same key again, now that it can be read
         QVERIFY(rig.photosAreUntouched());
     }
-    // Another program is saving the shared sidecar, with 4 stars. A 0 in the RAW file's own one would hide them.
+    // Another program is saving the RAW file's own sidecar, with 4 stars. The JPEG is rejected inside, so a pick for both needs a number
+    // in the shared one. Written now, that would be a 0.
     void aPickWaitsForTheStarsThatAreBeingSaved() {
         Rig rig;
         rig.install();
-        const QString photo = rig.photo("IMG.CR2", rejectedInside()), other = rig.photo("b.CR2");
+        const QString raw = rig.photo("IMG.CR2"), jpg = rig.photo("IMG.jpg", rejectedInside()), other = rig.photo("b.CR2");
         Decoder decoder;
         xmp::Marks marks;
-        QVERIFY(writeBytes(rig.file("IMG.CR2.xmp"), decoder.edited({}, label("Red"), &marks).value()));
-        QVERIFY(writeBytes(rig.file("IMG.xmp"), ""));
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), decoder.edited({}, label("Red"), &marks).value_or(QByteArray())));
+        QVERIFY(writeBytes(rig.file("IMG.CR2.xmp"), ""));
         Client client;
-        QVERIFY(client.service.write({photo}, flag(xmp::Flag::Pick)) != 0 && client.service.write({other}, stars(1)) != 0);
+        QVERIFY(client.service.write({raw, jpg}, flag(xmp::Flag::Pick)) != 0 && client.service.write({other}, stars(1)) != 0);
         QVERIFY(client.finished(1));                 // so the first one has looked and waits
-        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
+        QVERIFY(writeBytes(rig.file("IMG.CR2.xmp"), sample("lightroom-attributes")));
         QVERIFY(client.finished(2));
-        QCOMPARE(client.results[1].written, 1);
-        QCOMPARE(client.read(photo).rating(), std::optional<std::int8_t>(4));
-        QCOMPARE(client.read(photo).marks.flag, xmp::Flag::Pick);
+        QCOMPARE(client.results[1].written, 2);
+        for (const QString& photo : {raw, jpg}) {
+            QCOMPARE(client.read(photo).rating(), std::optional<std::int8_t>(4));
+            QCOMPARE(client.read(photo).marks.flag, xmp::Flag::Pick);
+        }
+        QVERIFY(rig.photosAreUntouched());
     }
     void aRejectionKeepsTheStarsInsideThePhoto() {
         Rig rig;

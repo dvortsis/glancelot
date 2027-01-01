@@ -305,11 +305,12 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `starsThatNobodyAskedFor` and `whatIsWrittenDoesntDependOnWhatWasRead`, the rows with 4 inside the RAW and a key on the JPEG | the service doesn't look at the other half (ways 3 and 4) |
 | `starsThatNobodyAskedFor`, both rows with another program's rejection | its -1 counts like one without stars |
 | `whatCantBeReadBringsNoStars` | a 0 is written although a photo can't be read |
-| `aPickWaitsForTheStarsThatAreBeingSaved` | a pick doesn't wait for the other sidecar |
+| `aPickWaitsForTheStarsThatAreBeingSaved` | a pick doesn't wait for the other sidecar, and with the change above it then brings a 0 |
 | `theOtherHalfComesWithTheResult`, `theLastKeyWinsForAPair`, `photosWithOneSidecarShareTheMark` | the other half's marks in the result aren't used |
 | `aLabelIsOnlyTakenFromWhoHasIt` | two photos count as a pair before their sidecars are known |
-| `aRejectionEndsBeforeItsSidecarWasRead` | the grid isn't told that a rejection ends |
-| `whatMakesUpForALostMark`, the first five rows | a saved mark makes up for the other kinds instead of its own |
+| `aRejectionEndsBeforeItsSidecarWasRead` for U; `whatIsWrittenDoesntDependOnWhatWasRead`, the rows with 3 on the RAW; `aPickLeavesTheStarsBeforeIt`, "the stars fail on their own" | the controller adds the stars that it knows at the key press, as before (ways 1 and 2) |
+| `aRejectionEndsBeforeItsSidecarWasRead` for P | the grid isn't told that a rejection ends |
+| `whatMakesUpForALostMark`, the first five rows; `aZeroThatNobodyAskedForMakesUpForNothing` | a saved mark makes up for the other kinds instead of its own |
 | `aWindowDoesntStayOpenForALossThatIsMadeUpFor` | the window takes "made up for" and "still lost" for each other |
 | `portionsFollowTheSpeed`, both rows | the size never changes |
 | `aPairIsNeverSplit` | a portion ends anywhere |
@@ -341,7 +342,7 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `theConflictSignWorksWithTheKeyboard` | the text shows under the pointer only |
 | `aChangedPhotoIsNoticedBesideASidecar`, "the photo too" | the changed photo isn't looked at |
 
-`culling_large_ui` has no such change: it measures, and its limits are far off on purpose. Two rows of `whatIsWrittenDoesntDependOnWhatWasRead` and `aPickLeavesTheStarsBeforeIt`, `aZeroThatNobodyAskedForMakesUpForNothing` guard against the code that was there at 8fe25ffa, where the stars were added at the key press; a small change doesn't bring that back. Three more have none, because only the opposite of a change above would make them fail: "it was told before" in `lostMarksAreToldBeforeTheSessionEnds`, "the other half has a sidecar of its own too" in `whatMakesUpForALostMark` (it would fail if one written sidecar were enough), and `photosWithASidecarEachShareNothing`.
+`culling_large_ui` has no such change: it measures, and its limits are far off on purpose. Three have none either, because only the opposite of a change above would make them fail: "it was told before" in `lostMarksAreToldBeforeTheSessionEnds`, "the other half has a sidecar of its own too" in `whatMakesUpForALostMark` (it would fail if one written sidecar were enough), and `photosWithASidecarEachShareNothing`.
 
 ## Runs
 
@@ -389,6 +390,7 @@ Missing: the full offscreen suite, and everything on Windows.
 - The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours.
 - The look with real GPU rendering. The pictures come from the software renderer, with a stand-in for the photo.
 - The tile of a photo that isn't open and hasn't been read yet, at the moment when U or P ends its rejection (`knownRating` in `ui/PhotoGrid.qml`): the controller's part is tested, the line in QML is only read.
+- The cost of X, P and U on a large selection: where the sidecar says no stars, the service reads the headers of both halves. That is on its own thread, and `culling_large_ui` measures it only for photos without a pair.
 - Screen readers; a drive that is slow or disconnects; folders of tens of thousands of photos (nothing was measured).
 
 ## Known limits
@@ -413,4 +415,6 @@ A mark needs no listing of the folder at all: what the service wrote itself can'
 
 ## Open questions for the lead
 
-None. Keyboard advance stays off by default (the lead's decision).
+X on a photo whose other half can't be read now, for example a RAW file that is only online: it is saved, and stars that only that other file has inside are then behind a 0 after U. The photo itself isn't touched, and a star key settles it. The alternative is to refuse X there, as for a photo that can't be read itself. I chose to save it, because else nobody could cull the JPEG files of such a folder.
+
+Otherwise none. Keyboard advance stays off by default (the lead's decision).
