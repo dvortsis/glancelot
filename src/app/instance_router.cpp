@@ -86,7 +86,7 @@ struct InstanceRouter::Private {
         }
         if (tell) tell();
     }
-    enum class Answer { Taken, No };
+    enum class Answer { Taken, No, Unasked }; // Unasked: it has no time, or isn't one of those that count
     Answer ask(Line line, const QString& name, const QStringList& paths, bool newWindow) {
         const auto wait = [this](int ms) {
 #ifdef GLANCELOT_INSTANCE_TESTING
@@ -97,11 +97,11 @@ struct InstanceRouter::Private {
         const QDeadlineTimer until = wait(options.answerMs);
         bool dead = false;
         if (!line) line = connectTo(folder, name, until, &dead);
-        if (!line || !line.trusted()) return Answer::No;
+        if (!line || !line.trusted()) return Answer::Unasked;
         const QByteArray state = line.read(1, until);
-        if (state.isEmpty()) return Answer::No;
+        if (state.isEmpty()) return Answer::Unasked;
         const bool starting = state[0] == kStarting;
-        if (newWindow && !starting) return Answer::No;
+        if (newWindow && !starting) return Answer::Unasked;
         line.letComeToFront();
         const QByteArray message = messageFor(paths);
         QByteArray size(sizeof(quint32), Qt::Uninitialized);
@@ -121,9 +121,8 @@ bool InstanceRouter::handOver(const QStringList& paths, bool newWindow) {
     // hangs, the first gets a new one, and the others follow it there.
     QStringList asked;
     for (int turn = 0; turn < 2; ++turn) {
-        Line line;
-        QString name;
-        QStringList seen;
+        Line line; // to the first one that is there
+        QStringList there;
         {
             // Whether there is a window is asked and answered under the lock, so that of two first starts only one finds none. No wait
             // for an answer happens in here.
@@ -132,15 +131,20 @@ bool InstanceRouter::handOver(const QStringList& paths, bool newWindow) {
             for (const Entry& entry : entries(d->folder)) {
                 if (asked.contains(entry.name)) continue;
                 bool dead = false;
-                if (name.isEmpty()) line = connectTo(d->folder, entry.name, QDeadlineTimer(0), &dead);
-                if (dead) { forget(d->folder, entry.name); continue; }
-                if (name.isEmpty()) name = entry.name;
-                seen.append(entry.name);
+                if (there.isEmpty()) line = connectTo(d->folder, entry.name, QDeadlineTimer(0), &dead);
+                if (dead) forget(d->folder, entry.name);
+                else there.append(entry.name);
             }
-            if (name.isEmpty()) { listen(true); return false; }
+            if (there.isEmpty()) { listen(true); return false; }
         }
-        if (d->ask(std::move(line), name, paths, newWindow) == Private::Answer::Taken) return true;
-        asked += seen;
+        // Only the one that was used last; but with `newWindow` the one that is starting can stand behind others.
+        const QDeadlineTimer until(d->options.answerMs);
+        for (const QString& name : there) {
+            const auto answer = d->ask(std::exchange(line, Line()), name, paths, newWindow);
+            if (answer == Private::Answer::Taken) return true;
+            if (answer == Private::Answer::No || !newWindow || until.hasExpired()) break;
+        }
+        asked += there;
     }
     listen(true);
     return false;

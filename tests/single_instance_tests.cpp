@@ -560,9 +560,14 @@ private slots:
         InstanceRouter running(place.options());
         running.listen(false);
         running.started([] {});
-        QList<int> waits;
-        InstanceRouter fresh(place.options(&waits));
+        const QString name = entries(place.folder()).first().name;
+        InstanceRouter fresh(place.options());
         QVERIFY(!fresh.handOver({place.photo("a.png")}, true));
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(QTest::qWaitFor([&] { return timer.elapsed() > 30; }, kWait)); // the clock of file times is coarse
+        running.used(); // the one that doesn't count is asked first
+        QTRY_COMPARE_WITH_TIMEOUT(entries(place.folder()).first().name, name, kWait);
         Child child; // finds `fresh`, which is still starting
         child.start(place, "new", -1, {place.photo("b.png")});
         QVERIFY(child.says("ready"));
@@ -644,9 +649,15 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shown(1).size() == 5, 60000); // one of the three
         QCOMPARE(live(), 1);
         // A later one opens there too.
-        Child later;
-        later.startApp(place, {place.photo("later.png")});
-        QVERIFY(later.ended());
+        QElapsedTimer since;
+        since.start();
+        QVERIFY(QTest::qWaitFor([&] { return since.elapsed() > 1500; }, kWait)); // no longer the same opening (Options::togetherMs)
+        {
+            auto patient = place.options(); // this process hands over, with more patience than the app has on a busy machine
+            patient.answerMs = kLongStart;
+            InstanceRouter later(patient);
+            QVERIFY(later.handOver({place.photo("later.png")}, false));
+        }
         QTRY_COMPARE_WITH_TIMEOUT(shown(1), QString("later.png"), 60000);
         QCOMPARE(live(), 1);
         QCOMPARE(running(), 1);

@@ -161,7 +161,7 @@ void Line::close() {
 
 QString folder(const QString& settingsDirectory) {
     if (settingsDirectory.isEmpty() || ownIdentity().whole.isEmpty()) return {};
-    const QString place = settingsDirectory + "/open-windows/" + scopeOf(ownIdentity().whole, settingsDirectory);
+    const QString place = QDir::cleanPath(QFileInfo(settingsDirectory).absoluteFilePath()) + "/open-windows/" + scopeOf(ownIdentity().whole, settingsDirectory);
     return QDir().mkpath(place) ? place : QString();
 }
 void forget(const QString& folder, const QString& name) {
