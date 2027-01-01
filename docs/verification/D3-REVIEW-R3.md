@@ -34,7 +34,7 @@ So the photo isn't found before the message, and the limit comes one frame late.
 
 The waiting frame still comes, but without the photo. After an ordinary loss the photo is missing for that one frame.
 
-**Test:** send the end of the scene graph and its new start without returning to the event loop, draw a frame, and expect no texture. Today it has one. A second row does the same at the second loss and expects the photo to stay a suspect.
+**Test:** send the end of the scene graph and its new start, then `canvas->update()` and `window.grabWindow()`. That draws without returning to the event loop, which would deliver the news first. Expect no texture; today there is one. A second row does the same at the second loss and expects the photo to stay a suspect.
 
 ### B2. Closing Glancelot and opening it again skips the pause
 
@@ -82,13 +82,13 @@ The metadata panel takes `UiIcon { name: "spinner" }` like all other places, and
 6. **A problem while stopping.** `workChanged()` keeps the window open when something went wrong, and shows a list that nobody can see. The line just goes from the message. Closing again works.
 7. **Place of the message.** It is centred over its window without looking at the screen. If that window is partly off screen, the buttons can be too. Keep it inside `availableGeometry()`, also after `reword()` makes it taller.
 8. **Minimised owner.** If the window under the message is minimised, the message goes with it. A click in another window then only activates the hidden message (`insist()`). Say it again over the window that was clicked.
-9. **A window that fails on its own just after another one** isn't counted (`:270`). That needs a device that outlived the other window's loss, for example two windows with the same photo. Taking over `m_seen` in `frameShown()`, as soon as a window has shown a frame after the last count, closes most of it. A failure in the very first frame after it can't be told from a late report.
+9. **A window that fails on its own just after another one** isn't counted (`:270`). That needs a device that outlived the other window's loss, for example two windows with the same photo. Most of it closes if `count()` also sets `m_asked` on the windows that it updates, and `frameShown()` takes over `m_seen` for a window that isn't lost before its early return. A failure in the very first frame after it can't be told from a late report.
 
 ## The lead's questions
 
 | Question | Result |
 | --- | --- |
-| Paths to a further loss | B1, B2 and the bar of B3. Otherwise none found: resize, show and new windows (tooltips, panels, presentation, reference) are held at `Expose`, and every other request at `UpdateRequest`. Filmstrip and thumbnails draw only with their window. The message is a raster window. `grabWindow()` is used only for the command-line screenshot |
+| Paths to a further loss | B1, B2, the bar of B3, and the uncounted window of point 9. Otherwise none found: resize, show and new windows (tooltips, panels, presentation, reference) are held at `Expose`, and every other request at `UpdateRequest`. Filmstrip and thumbnails draw only with their window. The message is a raster window. `grabWindow()` is used only for the command-line screenshot |
 | Count shared by all windows | Yes, one `GraphicsCard` for the process. Two processes count separately |
 | A press during the pause | Right. `pause()` looks at the oldest of the last four, and the try begins only when that one is a minute old |
 | `goOn()` | Sound. I went through lost, back, hidden, shown, closed, given up and "Try again" in different orders. Each ends in a running timer, in drawing or in a message. With no window in view it waits, and the next one that is shown brings it on |
