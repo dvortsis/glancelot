@@ -58,7 +58,7 @@ ctest -N -L budget                       # list the tests a label selects, witho
 - **Every test has its own settings and cache folder,** `test-home/<test>` in the build directory, set through CTest. Configure empties them; a plain `ctest` keeps them between runs. A test program started by hand doesn't get them: set `GLANCELOT_CONFIG_DIR` and `QML_DISK_CACHE_PATH` yourself, or it writes to your account's folders.
 - **For a run like the gate's, use the same runner:** `python scripts/ci/ctest_report.py run --build-dir <build> -- -R <tests>`. It adds a TEMP folder of its own, which it deletes afterwards, and a report of failures and skips. `--retry-failed` runs the failed tests once more and keeps the first attempt's result files. [CI-GATE-RUNNER.md](CI-GATE-RUNNER.md) has the details and the required opt-in tests.
 - **Timing budgets have a self-test.** `budget_selftest_strict` misses two budgets on purpose and is registered as expected to fail; `budget_selftest_advisory` misses the same ones with `GLANCELOT_BUDGET_ADVISORY=1` and must pass with a warning.
-- **Tests with labels can run in parallel.** Budget tests hold `RESOURCE_LOCK budget` and clipboard tests hold `RESOURCE_LOCK clipboard`, so `ctest -j N` never runs two of either kind at once. Budget tests still compete with everything else running on the machine, so run them serially, or with nothing heavy alongside, when timing matters.
+- **Several tests run at a time:** `ctest -j 3`, or the runner above, which takes 3 by default (`--jobs N`). Budget tests start one by one after all others, and two tests with the same lock never run together. Budget tests still compete with other programs on the machine, so run them with nothing heavy alongside.
 - **These subsets do not replace the full suite.** The PR's hosted `viewer` job and the full gate on the merge head run everything; AGENTS.md (pre-handoff checklist) says who runs what.
 - **When a packet adds a test,** label it in the packet's own `cmake/<Feature>Tests.cmake`, right after its `add_test`. Do not edit `cmake/TestLabels.cmake`.
 
@@ -69,9 +69,20 @@ ctest -N -L budget                       # list the tests a label selects, witho
 
   Add each label that applies:
   - `ui` if it loads `ui/Main.qml`;
-  - `budget` if it asserts timing. This also adds `RESOURCE_LOCK budget`;
+  - `budget` if it asserts timing. It then runs alone, after all tests that aren't budget tests;
   - `native` if it touches the real shell, trash, `subst`, `mklink` or a window that is not forced offscreen;
   - `process` if it starts any child process, including the decoder through `ViewerController::open` or `ThumbnailService`;
   - `clipboard` if it reaches the system clipboard, including through product code such as the viewer's or metadata model's copy functions. This also adds `RESOURCE_LOCK clipboard`.
 
-  `LOCKS budget clipboard` adds a lock without the label. Never declare `fast`: a test with none of `ui`, `budget` or `native` gets it automatically, and that includes a test with no `glancelot_test_labels` call at all.
+  Two other tests may run beside yours. Add a lock with `LOCKS <name>...` if it can't stand one of them:
+  - `drive-letters` if it maps a free drive letter, or needs one that stays free;
+  - `desktop` if it opens a window on the real desktop, or starts an X server;
+  - `large-photos` if it holds more than about 1 GB of memory;
+  - `transfer-sizes` if it counts the machine's shared memory segments of a certain size, or makes one of 2000 × 1500 or 2000 × 1400 pixels;
+  - `budget` or `clipboard` for those locks without the label.
+
+  Add `ALONE` to a short test with a limit of a few seconds that a busy machine could miss: it then runs like a budget test. In a long test, give such a limit more room instead. Everything else that two processes could share, such as a pipe, a port or a folder, gets a name of its own in the test.
+
+  A test that takes 20 s or more names its seconds, so that it starts early: `set_tests_properties(<test> PROPERTIES COST 60)`. Its `TIMEOUT` is at least three times what it takes on the Windows gate machine.
+
+  Never declare `fast`: a test with none of `ui`, `budget` or `native` gets it automatically, and that includes a test with no `glancelot_test_labels` call at all.

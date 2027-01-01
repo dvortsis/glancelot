@@ -23,7 +23,7 @@ if(BUILD_TESTING)
     glancelot_attach_monitor_customization(${b1_suite}_tests)
     add_dependencies(${b1_suite}_tests glancelot-decoder)
     add_test(NAME ${b1_suite} COMMAND ${b1_suite}_tests -o "${CMAKE_CURRENT_BINARY_DIR}/${b1_suite}-results.txt,txt" -o -,txt)
-    set_tests_properties(${b1_suite} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
+    set_tests_properties(${b1_suite} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 600)
     glancelot_test_labels(${b1_suite} LABELS ui process)
   endforeach()
   # A1's seam for listings that arrive row by row.

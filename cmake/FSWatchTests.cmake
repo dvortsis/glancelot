@@ -21,7 +21,7 @@ add_dependencies(fs_watch_tests fs_watch_decoder_fixture)
 add_test(NAME fs_watch COMMAND fs_watch_tests -o "${CMAKE_CURRENT_BINARY_DIR}/fs-watch-results.txt,txt" -o -,txt)
 add_test(NAME fs_watch_budget COMMAND fs_watch_budget_tests -o "${CMAKE_CURRENT_BINARY_DIR}/fs-watch-budget-results.txt,txt" -o -,txt)
 set_tests_properties(fs_watch fs_watch_budget PROPERTIES
-  ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 360)
 
 # EN-11 provisional target (cloud track S7); the lead may move or replace it.
 qt_add_executable(late_baseline_tests tests/late_baseline_tests.cpp ${fs_watch_backend_sources})

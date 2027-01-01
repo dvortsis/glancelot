@@ -3,9 +3,11 @@
 
 Run the suite (scripts/build.ps1 -Test and the viewer jobs of .github/workflows/build.yml):
 
-    python scripts/ci/ctest_report.py run --build-dir build [--config Release] [--retry-failed]
-        [--opt-in auto|require] -- --output-on-failure [other ctest arguments]
+    python scripts/ci/ctest_report.py run --build-dir build [--config Release] [--jobs 3]
+        [--retry-failed] [--opt-in auto|require] -- --output-on-failure [other ctest arguments]
 
+- Up to --jobs tests run at a time, the long ones first. The tests that measure time run alone, one by one, after all
+  others. cmake/TestLabels.cmake sets that order, and the locks that keep some tests apart.
 - TEMP, TMP and TMPDIR name a new folder outside the checkout. This run creates it and deletes it afterwards;
   nothing else in the temporary folder is ever deleted.
 - The selected tests' old result files and their folders under <build>/test-home (cmake/TestLabels.cmake) are cleared.
@@ -13,7 +15,7 @@ Run the suite (scripts/build.ps1 -Test and the viewer jobs of .github/workflows/
   link or junction lies between it and the build directory. Otherwise the run fails.
   This protects against links, mix-ups and parallel runs, not against a program that attacks the PC on purpose.
   On Linux, a file system mounted inside such a folder is emptied too; nothing in this project mounts one there.
-- --retry-failed: failed tests run once more, in a second ctest. The first attempt's result files and logs are kept in
+- --retry-failed: failed tests run once more, one at a time, in a second ctest. The first attempt's result files and logs are kept in
   <build>/Testing/run/attempt-1, so the report can name the function that failed first.
 - Every selected test must have started in the first attempt, and every test that passed must have a complete QTest
   result file that agrees, or be in NO_QTEST. Otherwise, or if no test is selected, the run fails.
@@ -58,6 +60,7 @@ SUFFIX = "-results.txt"
 NOT_RUN = "Not run"
 MARKER = ".glancelot-test-run"  # cmake/TestLabels.cmake writes it too
 TESTS_FAILED = 8  # ctest's exit code when it ran to the end and tests failed
+JOBS = 3  # tests at a time on a gate machine, which has 8 threads; the hosted jobs in build.yml name their own number
 
 # Tests without a QTest result file: only their exit code counts. Every other test needs `-o <build>/<name>-results.txt,txt`.
 NO_QTEST = {"build_hardening", "build_hardening_tool", "contract_headers", "directory_listing", "docker_build_args",
@@ -250,6 +253,11 @@ def report(build_dir, title):
     lines = [f"## {title}", "", f"{len(runs)} tests, {len(failed)} failed, {len(retried)} passed only on a retry.", ""]
     annotations = []
     problems = run_problems(build_dir, state) if state else []
+    if "jobs" in state:
+        left_out = len(state["registered"]) - len(state["selected"])
+        lines += [f"Up to {state['jobs']} at a time, then {len(state['alone'])} alone."
+                  + (f" The ctest arguments leave out {left_out} of {len(state['registered'])} registered tests." if left_out
+                     else ""), ""]
     if problems:
         lines += ["### Not proven by this run", ""] + [f"- {problem}" for problem in problems] + [""]
         annotations += [f"::error title=Test not run::{problem}" for problem in problems]
@@ -408,9 +416,10 @@ class TemporaryFolder:
 
 
 def listed_tests(ctest, arguments):
-    """[(name, command, names of the properties that are set)] for the tests that these ctest arguments select."""
+    """[(name, command, {property: value} where it is set)] for the tests that these ctest arguments select."""
     output = subprocess.run([*ctest, *arguments, "--show-only=json-v1"], check=True, stdout=subprocess.PIPE).stdout
-    return [(test["name"], test.get("command", []), {item["name"] for item in test.get("properties", []) if item["value"]})
+    return [(test["name"], test.get("command", []),
+             {item["name"]: item["value"] for item in test.get("properties", []) if item["value"]})
             for test in json.loads(output.decode("utf-8", errors="replace"))["tests"]]
 
 
@@ -503,7 +512,15 @@ def clear(build_dir, homes, files, folders=()):
                 path.unlink(missing_ok=True)
 
 
+def at_least_one(text):
+    if int(text) < 1:
+        raise ValueError
+    return int(text)
+
+
 def run(options, arguments):
+    if any(argument.startswith(("-j", "--parallel")) for argument in arguments):
+        raise SystemExit("Give the number of tests at a time with --jobs, before the --.")
     build_dir = Path(options.build_dir).resolve()
     program = shutil.which("ctest")
     if not program:
@@ -513,20 +530,27 @@ def run(options, arguments):
     # Before the first ctest, because even listing the tests rewrites LastTest.log.
     logs, state_dir = build_dir / "Testing" / "Temporary", run_folder(build_dir)
     log_files = [Path("Testing", "Temporary", name) for name in ("LastTest.log", "LastTestsFailed.log")]
+    costs = Path("Testing", "Temporary", "CTestCostData.txt")  # lets ctest start the last run's failures first
     with working_in(build_dir):
-        for path in (*log_files, run_folder("."), Path("test-home")):
+        for path in (*log_files, costs, run_folder("."), Path("test-home")):
             check_inside(path)
     registered = [name for name, _, _ in listed_tests(ctest, [])]
     selection = listed_tests(ctest, arguments)
     selected = sorted({name for name, _, _ in selection})
     results = {name: result_file(command, build_dir, Path(os.path.abspath(options.build_dir))) for name, command, _ in selection}
     results = {name: path for name, path in results.items() if path}
+    alone = {name for name, _, properties in selection if "RUN_SERIAL" in properties}
+    beside = {name for name, _, properties in selection if "budget" in properties.get("LABELS", [])} - alone
+    if beside:
+        raise SystemExit(f"These tests measure time but may run beside others: {', '.join(sorted(beside))}. "
+                         "Run CMake again: cmake/TestLabels.cmake sets RUN_SERIAL for the label budget.")
 
     # Nothing of an earlier run may count for this one.
-    stale = [Path(path) for path in results.values()] + log_files[: 1 if "--rerun-failed" in arguments else 2]
+    stale = [Path(path) for path in results.values()] + log_files[: 1 if "--rerun-failed" in arguments else 2] + [costs]
     clear(build_dir, test_homes(build_dir, selected), stale, [run_folder(".")])
     make_owned(state_dir)
     state = {"opt_in": options.opt_in, "registered": sorted(set(registered)), "selected": selected, "results": results,
+             "jobs": options.jobs, "alone": sorted(alone),
              "expected": Counter(name for name, _, properties in selection if "DISABLED" not in properties),
              "disabled": sorted({name for name, _, properties in selection if "DISABLED" in properties}),
              "will_fail": sorted({name for name, _, properties in selection if "WILL_FAIL" in properties}),
@@ -537,12 +561,12 @@ def run(options, arguments):
     print(f"Temporary folder of this run: {temporary.path}", flush=True)
     environment = {**os.environ, **dict.fromkeys(("TEMP", "TMP", "TMPDIR"), temporary.path)}
 
-    def start(extra, junit_file):
+    def start(jobs, extra, junit_file):
         output = ["--output-junit", junit_file] if junit_file else []
-        return subprocess.run([*ctest, *arguments, *extra, *output], env=environment).returncode
+        return subprocess.run([*ctest, *arguments, f"-j{jobs}", *extra, *output], env=environment).returncode
 
     try:
-        code = start([], junit)
+        code = start(options.jobs, [], junit)
         failed = failed_list(logs)
         if code == TESTS_FAILED and failed and options.retry_failed:  # any other code: ctest itself went wrong
             first = state_dir / "attempt-1"
@@ -555,7 +579,8 @@ def run(options, arguments):
             clear(build_dir, test_homes(build_dir, failed), old)
             print(f"\nRetrying {len(failed)} failed: {', '.join(failed)}", flush=True)
             name, extension = os.path.splitext(junit or "")
-            code = start([] if "--rerun-failed" in arguments else ["--rerun-failed"], junit and f"{name}-retry{extension}")
+            code = start(1, [] if "--rerun-failed" in arguments else ["--rerun-failed"],
+                         junit and f"{name}-retry{extension}")
     finally:
         temporary.delete()
 
@@ -585,6 +610,7 @@ def main(argv=None):
     parser.add_argument("--title", default="Tests")
     if argv[:1] == ["run"]:
         parser.add_argument("--config", help="ctest -C, for a multi-config build")
+        parser.add_argument("--jobs", type=at_least_one, default=JOBS, help="tests at a time (default: %(default)s)")
         parser.add_argument("--retry-failed", action="store_true")
         parser.add_argument("--opt-in", choices=("auto", "require"), default="auto")
         at = argv.index("--") if "--" in argv else len(argv)

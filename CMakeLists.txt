@@ -168,7 +168,7 @@ if(GLANCELOT_BUILD_VIEWER)
     qt_add_shaders(grid_ui_tests "grid_canvas_shaders" PREFIX "/shaders" FILES src/render/image.vert src/render/image.frag)
     add_dependencies(grid_ui_tests glancelot-decoder)
     add_test(NAME folder_grid COMMAND grid_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/folder_grid-results.txt,txt" -o -,txt)
-    set_tests_properties(folder_grid PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
+    set_tests_properties(folder_grid PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 1000)
     # INPUT-02: scoped keys, chords, holds, wheel matrix and context menus (its own file; grid_ui_tests stays untouched).
     qt_add_executable(input_ui_tests tests/input_ui_tests.cpp
       ${GLANCELOT_VIEWER_SOURCES}
@@ -190,7 +190,7 @@ if(GLANCELOT_BUILD_VIEWER)
     qt_add_shaders(input_ui_tests "input_canvas_shaders" PREFIX "/shaders" FILES src/render/image.vert src/render/image.frag)
     add_dependencies(input_ui_tests glancelot-decoder)
     add_test(NAME input_ui COMMAND input_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/input_ui-results.txt,txt" -o -,txt)
-    set_tests_properties(input_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 240)
+    set_tests_properties(input_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
     # F002: breadcrumbs and path completion (its own file; grid_ui_tests stays untouched).
     qt_add_executable(pathbar_ui_tests tests/pathbar_ui_tests.cpp
       ${GLANCELOT_VIEWER_SOURCES}

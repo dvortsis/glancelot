@@ -10,7 +10,7 @@ if(BUILD_TESTING)
   add_dependencies(distinct_names_tests glancelot-decoder)
   add_test(NAME distinct_names COMMAND distinct_names_tests -o "${CMAKE_CURRENT_BINARY_DIR}/distinct_names-results.txt,txt" -o -,txt)
   set_tests_properties(distinct_names PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
-  glancelot_test_labels(distinct_names LABELS native process)
+  glancelot_test_labels(distinct_names LABELS native process LOCKS drive-letters)
   # What the viewer hands to other programs: the clipboard, the file manager and a terminal.
   qt_add_executable(handed_paths_tests tests/handed_paths_tests.cpp tests/system_path_test_support.hpp app/startup_intent.cpp ${GLANCELOT_VIEWER_SOURCES})
   target_include_directories(handed_paths_tests PRIVATE include src/app tests)
@@ -31,7 +31,7 @@ if(BUILD_TESTING)
   add_dependencies(long_paths_tests glancelot-decoder)
   add_test(NAME long_paths COMMAND long_paths_tests -o "${CMAKE_CURRENT_BINARY_DIR}/long-paths-results.txt,txt" -o -,txt)
   set_tests_properties(long_paths PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
-  glancelot_test_labels(long_paths LABELS native process)
+  glancelot_test_labels(long_paths LABELS native process LOCKS drive-letters)
   # The same photos in the operation journal. Restarts itself as a child process that is killed in the middle of a copy.
   qt_add_executable(long_paths_journal_tests tests/long_paths_journal_tests.cpp tests/system_path_test_support.hpp ${GLANCELOT_JOURNAL_SOURCES}
     src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp)

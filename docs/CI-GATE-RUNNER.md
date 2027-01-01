@@ -32,6 +32,13 @@ The list is `REQUIRED_OPT_IN` in `scripts/ci/ctest_report.py`. Every run's repor
 - Old result files are deleted first, so a test that never started can't show an old pass.
 - In the build directory it deletes a folder only if it has the marker file `.glancelot-test-run`, which CMake or an earlier run wrote. If a link or junction lies on the way to anything it would delete, or the marker is missing, the run fails, and the log names the path. While it deletes, it works in the build directory and renames `test-home` and `Testing`. If it is stopped then, `<folder>.deleting-<16 hex digits>` stays; configure again. This protects against links, mix-ups and parallel runs, not against a program that attacks the PC on purpose.
 
+**Three tests run at a time, and the tests that measure time run alone.** `scripts/ci/ctest_report.py run` decides how many: `--jobs`, by default 3, which the gate machines with their 8 threads use. `scripts/build.ps1 -Test` and the `docker build` take that default; `-TestJobs N` changes it for one run. The hosted viewer jobs have 4 vCPUs and name 2. The number can't be given among the ctest arguments.
+
+- It is one ctest run. So there is one `LastTest.log`, one `ctest-junit.xml` and one report, as when the tests ran one after another.
+- The long tests start first. The tests with the label `budget`, and a few short ones with tight limits, have `RUN_SERIAL` and the lowest `COST`: ctest starts them one by one when nothing else runs any more. Two tests with the same lock never run together. All of this is in `cmake/TestLabels.cmake`; [TESTING.md](TESTING.md) says when a new test needs which.
+- A run that stops before the tests that run alone is red, because they never started. The report names the tests that the ctest arguments left out.
+- `-RetryFailed` runs the failed tests of both kinds once more, one at a time.
+
 **A run fails if it proves less than it seems to:** no test was selected, a selected test never started in the first attempt, or a test passed without proof. Proof is a QTest result file (`-o <build>/<name>-results.txt,txt`) with a `Totals:` line that counts no failure. Programs without QTest are listed in `NO_QTEST` in `scripts/ci/ctest_report.py`; add a new one there. A retry doesn't excuse any of these. Tests disabled in CMake are named in the report and don't count.
 
 The workflow refuses any commit that does not contain merge `334065e` (the Windows native fixture hold).
@@ -49,7 +56,7 @@ A failure seen only on the hosted job is triaged against the authoritative **lea
 Every job that runs the viewer suite (the two `build.yml` viewer jobs, Windows and Linux, and both gate jobs) ends with `scripts/ci/ctest_report.py`. It reads every attempt from `Testing/Temporary/LastTest.log` and the QTest result files, and writes to the run summary:
 
 - each failed test, with the QTest functions that failed (also an `::error::` annotation);
-- each test that passed only on a retry, with the function that failed first, as a `::warning::` annotation, so a flake is visible instead of hidden by the retry. Only the viewer jobs in `build.yml` retry: they run the failed tests once more and keep the first attempt's logs and result files in `Testing/run/attempt-1`, which is uploaded too. The gate never retries. For a local run there is `scripts/build.ps1 -Test -RetryFailed`;
+- each test that passed only on a retry, with the function that failed first, as a `::warning::` annotation, so a flake is visible instead of hidden by the retry. Only the viewer jobs in `build.yml` retry: they run the failed tests once more, one at a time, and keep the first attempt's logs and result files in `Testing/run/attempt-1`, which is uploaded too. The gate never retries. For a local run there is `scripts/build.ps1 -Test -RetryFailed`;
 - each timing budget missed on a hosted runner, as a `::warning::` annotation;
 - the required opt-in tests, and every other test function that skipped, with its reason.
 

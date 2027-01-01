@@ -3,7 +3,7 @@
 #
 # Labels (definitions in docs/TESTING.md):
 #   ui         loads the shipped QML (ui/Main.qml) in a QQuickWindow
-#   budget     asserts wall-clock budgets; can flake under load (adds RESOURCE_LOCK budget)
+#   budget     asserts wall-clock budgets; can flake under load (runs alone, after all other tests)
 #   native     touches the real OS: desktop shell integration, trash, subst, cmd mklink, or a
 #              window on the real platform plugin (not forced offscreen)
 #   process    starts any child process, directly or through product code: glancelot-decoder
@@ -15,7 +15,16 @@
 #              An undeclared test is therefore fast.
 #
 # A feature cmake file labels its own tests next to add_test:
-#   glancelot_test_labels(<test> [LABELS ui budget native process clipboard] [LOCKS budget clipboard])
+#   glancelot_test_labels(<test> [LABELS ui budget native process clipboard] [LOCKS <name>...] [ALONE])
+#
+# Several tests at a time (scripts/ci/ctest_report.py run --jobs). Two tests with the same lock never run together:
+#   drive-letters   maps a free drive letter (subst), or needs one that stays free. All take the first free one from Z:
+#   desktop         a window on the real desktop, or an X server of its own
+#   large-photos    holds photos of 48 to 67 megapixels several times over, so more than 1 GB
+#   transfer-sizes  counts the machine's shared memory segments of certain sizes, or makes one of such a size (Linux)
+# ALONE: a limit of a few seconds on a child process or a wait, in a short test that isn't a budget test.
+# Tests with ALONE or the label budget get RUN_SERIAL and the lowest COST: ctest starts them one by one after all others.
+# GLANCELOT_TEST_COSTS below lets the long tests start first.
 # Configure fails only when a declaration names a test that is not registered, or uses an
 # unknown label or lock.
 #
@@ -26,12 +35,24 @@
 include_guard(GLOBAL)
 
 set(GLANCELOT_TEST_LABEL_NAMES ui budget native process clipboard)
-set(GLANCELOT_TEST_LOCK_NAMES budget clipboard)
+set(GLANCELOT_TEST_LOCK_NAMES budget clipboard drive-letters desktop large-photos transfer-sizes)
+
+# Seconds that the tests of 20 s or more take on the slower gate machine (docs/verification/INTEGRATE-17). Only the order
+# counts. A new long test names its own next to add_test: set_tests_properties(<test> PROPERTIES COST <seconds>).
+set(GLANCELOT_TEST_COSTS
+  failed_open_ui=221 stack_confirm_ui=204 decode_tier=190 perf_enum_ui=177 b1_followup_opened_ui=133
+  asset_group_ui=124 tabs_recovery=79 b1_followup_targets_ui=78 step_without_listing=71 tab_file_name_ui=66
+  b1_followup_opened_grid_1_ui=64 b1_followup_opened_grid_2_ui=64 b1_followup_opened_preview_1_ui=64
+  b1_followup_opened_preview_2_ui=64 command_handlers_ui=63 command_list_ui=58 xmp_engine=51 b1_followup_ui=50
+  operation_journal=50 own_plugins=48 export_ui=46 layout_presets_ui=44 operation_journal_service=44
+  reference_pin_native=44 reference_pin=42 dialog_frame_ui=40 diagnostics=37 monitor_customization_ui=36
+  long_paths=35 recovery_process=35 about_page_ui=32 directory_model=32 translation_coverage_ui=30
+  diagnostics_folder_ui=26 rating_badge_ui=26 info_pane_ui=24 asset_group=22)
 
 function(glancelot_test_labels test_name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "LABELS;LOCKS")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "ALONE" "" "LABELS;LOCKS")
   if(arg_UNPARSED_ARGUMENTS)
-    message(FATAL_ERROR "glancelot_test_labels(${test_name}): unexpected arguments '${arg_UNPARSED_ARGUMENTS}'. Use LABELS and LOCKS.")
+    message(FATAL_ERROR "glancelot_test_labels(${test_name}): unexpected arguments '${arg_UNPARSED_ARGUMENTS}'. Use LABELS, LOCKS and ALONE.")
   endif()
   set(locks ${arg_LOCKS})
   foreach(label IN LISTS arg_LABELS)
@@ -47,6 +68,9 @@ function(glancelot_test_labels test_name)
       message(FATAL_ERROR "glancelot_test_labels(${test_name}): unknown lock '${lock}'. Allowed: ${GLANCELOT_TEST_LOCK_NAMES}.")
     endif()
   endforeach()
+  if(arg_ALONE OR "budget" IN_LIST arg_LABELS)
+    set_property(GLOBAL APPEND PROPERTY GLANCELOT_TESTS_ALONE ${test_name})
+  endif()
   set_property(GLOBAL APPEND PROPERTY GLANCELOT_LABELLED_TESTS ${test_name})
   set_property(GLOBAL APPEND PROPERTY GLANCELOT_TEST_LABELS_${test_name} ${arg_LABELS})
   set_property(GLOBAL APPEND PROPERTY GLANCELOT_TEST_LOCKS_${test_name} ${locks})
@@ -74,6 +98,7 @@ function(glancelot_finalize_test_labels)
 
   get_property(declared GLOBAL PROPERTY GLANCELOT_LABELLED_TESTS)
   list(REMOVE_DUPLICATES declared)
+  get_property(alone GLOBAL PROPERTY GLANCELOT_TESTS_ALONE)
   foreach(test_name IN LISTS declared)
     if(NOT test_name IN_LIST registered)
       message(FATAL_ERROR "glancelot_test_labels(${test_name} ...): '${test_name}' is not a registered test. Fix the name or remove the declaration.")
@@ -115,6 +140,14 @@ function(glancelot_finalize_test_labels)
         set_property(TEST ${test_name} ${in_dir} APPEND PROPERTY LABELS fast)
       endif()
 
+      # The order, when several run at a time.
+      get_property(cost TEST ${test_name} ${in_dir} PROPERTY COST)
+      if(test_name IN_LIST alone)
+        set_tests_properties(${test_name} ${in_dir} PROPERTIES RUN_SERIAL TRUE COST -1)
+      elseif(NOT cost AND ";${GLANCELOT_TEST_COSTS};" MATCHES ";${test_name}=([0-9]+);")
+        set_tests_properties(${test_name} ${in_dir} PROPERTIES COST ${CMAKE_MATCH_1})
+      endif()
+
       # Settings, Qt's cache of compiled QML, and Qt Quick's pipeline cache (which has no path variable, so it is off).
       # Without these, Qt puts them in the account's local application data, under the test program's name.
       file(MAKE_DIRECTORY "${test_home}/${test_name}/config")
@@ -135,7 +168,7 @@ endfunction()
 # Existing tests, declared centrally (EN-03). New packets call glancelot_test_labels in their
 # own cmake file instead of editing this block. Tests with no line here are fast.
 # Core tests (registered with or without the viewer):
-glancelot_test_labels(selection_export LABELS native process)   # cmd mklink /J fallback
+glancelot_test_labels(selection_export LABELS native process ALONE)   # cmd mklink /J fallback; 5 s for one export
 glancelot_test_labels(directory_listing LABELS native process)  # cmd mklink /J
 glancelot_test_labels(file_operations LABELS native process)    # std::system mklink /J
 if(GLANCELOT_BUILD_VIEWER)
@@ -152,9 +185,9 @@ if(GLANCELOT_BUILD_VIEWER)
   glancelot_test_labels(window_slots LABELS budget native process)
   glancelot_test_labels(recovery_controller LABELS budget process)
   # Real OS shell, trash, subst or a native app window.
-  glancelot_test_labels(platform_integration LABELS native process)
-  glancelot_test_labels(file_operation_service LABELS native process)
-  glancelot_test_labels(recovery_process LABELS native process)
+  glancelot_test_labels(platform_integration LABELS native process ALONE) # 2 to 3 s for a helper program
+  glancelot_test_labels(file_operation_service LABELS native process LOCKS drive-letters)
+  glancelot_test_labels(recovery_process LABELS native process LOCKS desktop)
   # Child processes only (still fast).
   glancelot_test_labels(viewer_acceptance LABELS process)
   glancelot_test_labels(thumbnails LABELS process)
@@ -163,7 +196,7 @@ if(GLANCELOT_BUILD_VIEWER)
   glancelot_test_labels(io_scheduler LABELS process)
   glancelot_test_labels(copy_move LABELS process)
   glancelot_test_labels(recovery LABELS process)
-  glancelot_test_labels(recovery_startup LABELS process)
+  glancelot_test_labels(recovery_startup LABELS process ALONE) # 3 to 5 s for a helper program
   # Clipboard through MetadataModel::copySummary/copyGps/copyTag.
   glancelot_test_labels(metadata LABELS clipboard)
 endif()
