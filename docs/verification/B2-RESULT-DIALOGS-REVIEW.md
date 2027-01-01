@@ -1,0 +1,97 @@
+# Review: the order of the result dialogs
+
+## Head `272af9aaef97fc061e23b81aa9602d27996fb18c`
+
+**CHANGES REQUIRED**, by reading only, for one small point that isn't about the result dialogs: the keyboard doesn't go back to a folder tree in its own window, and by reading, the new test for it can't pass. The order of the two lists and the new sentences are good, except for one sentence, see note 3.
+
+PR 129, `claude/b2-slim-b3-report`, `git diff 66fef92c 272af9aa`. The review before is `B2-SLIM-B3-REPORT-REVIEW-LAST.md` at `66fef92c`. Nothing was built or run. This head has no run results yet, which is an open item for the lead and not a reason for the verdict. What Qt does was read in the source of 6.8.3. One finding was sent to the lead.
+
+## To change
+
+**R1. `focusBack()` looks at `focusRegion` too late** (`ui/Main.qml:561`, `:156`; `tests/restart_report_ui_tests.cpp:1087`).
+
+| Step, with the folder tree in its own window | Where |
+| --- | --- |
+| The main window keeps a focused item of its own, normally the photo | `focus: !app.gridMode` on the canvas; every `focusContent()` sets it again |
+| The kept-files window opens, the main window becomes active, and `focusRegion` stays "tree" | `onModalOpenChanged` |
+| It closes. Before `closed` is emitted, Qt gives the focus back to the content of the main window, so to the photo. The grid gets it a moment later, when it is enabled again | `QQuickPopupPrivate::finalizeExitTransition` |
+| `onInputFocusItemChanged` sets `focusRegion` to "canvas" or "grid". Unlike `keysHost`, this has no check for an open dialog | `ui/Main.qml:153` to `:156` |
+| `focusBack()` runs afterwards, finds "canvas", and calls `focusContent()` | `ui/Main.qml:563` |
+
+- So note 3 is solved only when the main window has no focused item at all. In the usual case the keyboard goes to the photo or the grid, as it did before this commit. Nothing is worse than before, but the handoff says otherwise.
+- **By reading, the test can't pass its last line.** The case before it leaves the focus on the photo. `setTreeVisible(true)` only queues the focus for the tree, and `detachPane()` moves the tree at once when the settings file is free, so the main window never loses the photo as its focused item.
+- A tree inside the main window isn't affected: there Qt gives the focus back to the tree itself.
+
+Smallest fix, in `ui/Main.qml`: remember it when the dialog opens.
+
+```qml
+property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
+// in onModalOpenChanged, first thing:
+if (modalOpen) treeHadKeys = focusRegion === "tree"
+// in focusBack():
+if (!treeHadKeys || !treePanel.visible || !item) { focusContent(); return }
+focusRegion = "tree" // right already before the other window is active
+// then focusDetachedPane("tree") and forceActiveFocus(), as now
+```
+
+The test can stay as it is. The alternative is to take note 3 and its test out again, because that note didn't block.
+
+## Two lists, one after the other
+
+| Question | Result |
+| --- | --- |
+| Can a waiting list be lost? | Not by Escape, the button, the window's question, a change of view, or a cancelled batch: every way of closing emits `closed`, and that shows the other one. Only by a third result, see note 1 |
+| Shown twice? | No. `resultsWait` is cleared before the dialog opens, and both sides do it in one step |
+| Blocked for good? | No. `otherResults` and `resultsOpen` follow the dialogs themselves. Neither dialog is destroyed before the window is. If the first is closed while the question is open, the end of the question shows the second |
+| Both wait behind the question | The paste's list comes first, then the deletion's, then the small notices and a waiting paste |
+| Over the question before closing | Neither list opens there |
+| Over the kept-files window | That window doesn't open by itself over a list. A list can still open over it when a batch ends, as before this commit |
+| Closing the window | The question names a list that waits. One that holds only what Stop left behind doesn't bring up the question, by the rule that already existed. After "Stop and close", both sides use the same rule, so the window can't hang between them |
+| Focus | "Close" is the only button of both and has the focus. `keepFocus()` runs after a `focusContent()` that is still queued, so the second dialog keeps it. With a pane in its own window see note 2 |
+| A key or click meant for the first | A held Enter or Space does nothing in the second, and neither does the rest of a double-click. A second press of Enter, or Escape held down, closes the second too. That was so with both on top of each other |
+
+## Sentences
+
+- "What you pasted last wasn't copied yet." and "… moved yet." are true in each state in which they appear: a paste that waits for its dialog, also one that comes back because it couldn't be recorded, and also after an earlier paste that went well.
+- The sentence for a link is true for each message that leads to it.
+- The sentence for something that couldn't be checked fits a file, but not every folder, see note 3.
+- **Reasons:** the two constants are the ones that the core puts into its messages. No pattern matches the message of another.
+- **Translations:** the three files have 122, 19 and 147 texts. Each is in the catalog once, none is unfinished, none is left over.
+
+## The left-over sentence
+
+"Nothing was moved to the Recycle Bin yet." is just as easy to correct, without new logic:
+
+| File | Change |
+| --- | --- |
+| `ui/DeleteFlow.qml:41` | `qsTr("The last move to the %1 hasn't started yet.")` instead of `qsTr("Nothing was moved to the %1 yet.")` |
+| `translations/glancelot_en_XA.ts:325` | The same source with `&apos;`, and `[Thé làst mõvé tõ thé %1 hàsñ&apos;t stàrtéd ýét.]` |
+| `tests/operation_journal_ui_tests.cpp:818`, `:934`, `:935` | Look for "The last move to the" instead of "Nothing was moved to the" |
+
+The title "Nothing was moved to the Recycle Bin" of the results is another text. In its own dialog it is clear. In the question it has the same weakness after an earlier deletion, and can stay.
+
+## Tests
+
+| Test | Can it fail? |
+| --- | --- |
+| `resultsAreShownOneAfterTheOther` | Yes: on the order, on the question and its text, and on the focus. But see note 4 |
+| `whatStoppedByItselfIsShownBeforeTheWindowGoes` | Yes: on the second list opening too early |
+| `noDialogOpensOverAnother` | Yes, for the paste |
+| `whatIsSaidAfterTheWindowClosed` | Yes, on both changed sentences |
+| `theKeyboardGoesBackToATreeInItsOwnWindow` | By reading, it can't pass, see R1 |
+
+No fixed sleeps, and every deadline is 10 s.
+
+## Notes, none blocks
+
+1. **A third result can replace a list that nobody has read** (`ui/DeleteFlow.qml:295`). This needs the folder tree in its own window: its row menu still works while a list is open in the main window, so another folder can be moved to the trash. `onFinished` then replaces `failures`. If that second move goes well, an empty list opens later. Only a report is lost, never a file. Smallest fix: while `resultsWait` is set, add the new failures and the new count to the old ones, and decide by the combined list.
+2. **With the grid or the photo in its own window, the second list can lose the keyboard** (`ui/Main.qml:2266`), when the deletion's list closes first. `focusContent` is queued before the paste's list opens, and then brings the other window to the front. No key does anything wrong there. Smallest fix, as in line 1541: `Qt.callLater(() => { if (!app.modalOpen) app.focusContent() })`.
+3. **"Its path couldn't be checked. Make sure you can open it" misleads for a folder** in which one folder can't be read (`ui/RestartReport.qml:399`). The folder itself opens, and the next try fails again. The last review suggested these words, and they went too far. One text for both: "because not all of it could be checked. If it's a folder, make sure you can open every folder in it, then try again."
+4. **`|| flow.otherResults` in `onFinished` has no test** (`ui/DeleteFlow.qml:307`). The test sets `resultsWait` by hand, and in the other test the question is open. Without these words every test stays green. Smallest fix: let the test set `executionId` and emit `fileOperations.finished(id, list)`.
+5. **Older, next to this change:** `offerAgain()` in `ui/DeleteFlow.qml` can move the focus to Cancel in a dialog that the paste's list covers. `if (questionOpen || otherResults) focusWaits = true` is enough, because `showWaiting()` does the rest.
+
+## Not verified
+
+- Anything by running, on Linux or Windows, R1 included: it follows from the code and from Qt's source. If the run shows `theKeyboardGoesBackToATreeInItsOwnWindow` green, R1 needs another look.
+- The fail-before runs Z68 to Z72 of the handoff.
+- The order in which the two handlers of note 2 run.
