@@ -1666,6 +1666,14 @@
         <source>First page: %1. %2</source>
         <translation>[Fîrst pàgé: %1. %2]</translation>
     </message>
+    <message>
+        <source>Overview</source>
+        <translation>[Õvérvîéw]</translation>
+    </message>
+    <message>
+        <source>All details</source>
+        <translation>[Àll détàîls]</translation>
+    </message>
 </context>
 <context>
     <name>MonitorSettings</name>
@@ -4990,6 +4998,332 @@
     <message>
         <source>Open folder</source>
         <translation>[Õpéñ fõldér]</translation>
+    </message>
+</context>
+<context>
+    <name>MetadataInspectorModel</name>
+    <message>
+        <source>Manual</source>
+        <translation>[Màñûàl]</translation>
+    </message>
+    <message>
+        <source>Normal Program (Auto)</source>
+        <translation>[Ñõrmàl Prõgràm (Àûtõ)]</translation>
+    </message>
+    <message>
+        <source>Aperture Priority</source>
+        <translation>[Àpértûré Prîõrîtý]</translation>
+    </message>
+    <message>
+        <source>Shutter Priority</source>
+        <translation>[Shûttér Prîõrîtý]</translation>
+    </message>
+    <message>
+        <source>Creative (Depth of Field)</source>
+        <translation>[Çréàtîvé (Dépth õf Fîéld)]</translation>
+    </message>
+    <message>
+        <source>Action (High Shutter)</source>
+        <translation>[Àçtîõñ (Hîgh Shûttér)]</translation>
+    </message>
+    <message>
+        <source>Portrait Mode</source>
+        <translation>[Põrtràît Mõdé]</translation>
+    </message>
+    <message>
+        <source>Landscape Mode</source>
+        <translation>[Làñdsçàpé Mõdé]</translation>
+    </message>
+    <message>
+        <source>Average</source>
+        <translation>[Àvéràgé]</translation>
+    </message>
+    <message>
+        <source>Center-Weighted Average</source>
+        <translation>[Çéñtér-Wéîghtéd Àvéràgé]</translation>
+    </message>
+    <message>
+        <source>Spot</source>
+        <translation>[Spõt]</translation>
+    </message>
+    <message>
+        <source>Multi-Spot</source>
+        <translation>[Mûltî-Spõt]</translation>
+    </message>
+    <message>
+        <source>Pattern / Multi-Segment</source>
+        <translation>[Pàttérñ / Mûltî-Ségméñt]</translation>
+    </message>
+    <message>
+        <source>Partial</source>
+        <translation>[Pàrtîàl]</translation>
+    </message>
+    <message>
+        <source>Flash fired</source>
+        <translation>[Flàsh fîréd]</translation>
+    </message>
+    <message>
+        <source>Flash did not fire</source>
+        <translation>[Flàsh dîd ñõt fîré]</translation>
+    </message>
+    <message>
+        <source>Not calibrated</source>
+        <translation>[Ñõt çàlîbràtéd]</translation>
+    </message>
+    <message>
+        <source>Some details of this photo are damaged and can&apos;t be read.</source>
+        <translation>[Sõmé détàîls õf thîs phõtõ àré dàmàgéd àñd çàñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>This photo has more details than are read here.</source>
+        <translation>[Thîs phõtõ hàs mõré détàîls thàñ àré réàd héré.]</translation>
+    </message>
+    <message>
+        <source>EXIF, IPTC and XMP aren&apos;t read from this type of file.</source>
+        <translation>[ÉXÎF, ÎPTÇ àñd XMP àréñ&apos;t réàd frõm thîs týpé õf fîlé.]</translation>
+    </message>
+    <message>
+        <source>This photo has no EXIF, IPTC or XMP.</source>
+        <translation>[Thîs phõtõ hàs ñõ ÉXÎF, ÎPTÇ õr XMP.]</translation>
+    </message>
+    <message>
+        <source>Photo</source>
+        <translation>[Phõtõ]</translation>
+    </message>
+    <message>
+        <source>Camera</source>
+        <translation>[Çàmérà]</translation>
+    </message>
+    <message>
+        <source>Lens</source>
+        <translation>[Léñs]</translation>
+    </message>
+    <message>
+        <source>Focal length in 35 mm terms</source>
+        <translation>[Fõçàl léñgth îñ 35 mm térms]</translation>
+    </message>
+    <message>
+        <source>Focal length</source>
+        <translation>[Fõçàl léñgth]</translation>
+    </message>
+    <message>
+        <source>%1 (like %2 in 35 mm terms)</source>
+        <translation>[%1 (lîké %2 îñ 35 mm térms)]</translation>
+    </message>
+    <message>
+        <source>Aperture</source>
+        <translation>[Àpértûré]</translation>
+    </message>
+    <message>
+        <source>Shutter speed</source>
+        <translation>[Shûttér spééd]</translation>
+    </message>
+    <message>
+        <source>ISO</source>
+        <translation>[ÎSÕ]</translation>
+    </message>
+    <message>
+        <source>Date taken</source>
+        <translation>[Dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>[Sîzé]</translation>
+    </message>
+    <message>
+        <source>Place</source>
+        <translation>[Plàçé]</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>[Põsîtîõñ]</translation>
+    </message>
+    <message>
+        <source>Altitude</source>
+        <translation>[Àltîtûdé]</translation>
+    </message>
+    <message>
+        <source>%1 below sea level</source>
+        <translation>[%1 bélõw séà lévél]</translation>
+    </message>
+    <message>
+        <source>Location</source>
+        <translation>[Lõçàtîõñ]</translation>
+    </message>
+    <message>
+        <source>City</source>
+        <translation>[Çîtý]</translation>
+    </message>
+    <message>
+        <source>State or province</source>
+        <translation>[Stàté õr prõvîñçé]</translation>
+    </message>
+    <message>
+        <source>Country</source>
+        <translation>[Çõûñtrý]</translation>
+    </message>
+    <message>
+        <source>Author and rights</source>
+        <translation>[Àûthõr àñd rîghts]</translation>
+    </message>
+    <message>
+        <source>Author</source>
+        <translation>[Àûthõr]</translation>
+    </message>
+    <message>
+        <source>Credit</source>
+        <translation>[Çrédît]</translation>
+    </message>
+    <message>
+        <source>Copyright</source>
+        <translation>[Çõpýrîght]</translation>
+    </message>
+    <message>
+        <source>Caption and keywords</source>
+        <translation>[Çàptîõñ àñd kéýwõrds]</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>[Tîtlé]</translation>
+    </message>
+    <message>
+        <source>Headline</source>
+        <translation>[Héàdlîñé]</translation>
+    </message>
+    <message>
+        <source>Caption</source>
+        <translation>[Çàptîõñ]</translation>
+    </message>
+    <message>
+        <source>Image description</source>
+        <translation>[Îmàgé désçrîptîõñ]</translation>
+    </message>
+    <message>
+        <source>Keywords</source>
+        <translation>[Kéýwõrds]</translation>
+    </message>
+    <message>
+        <source>Colour</source>
+        <translation>[Çõlõûr]</translation>
+    </message>
+    <message>
+        <source>Colour space</source>
+        <translation>[Çõlõûr spàçé]</translation>
+    </message>
+    <message>
+        <source>Colour profile</source>
+        <translation>[Çõlõûr prõfîlé]</translation>
+    </message>
+    <message>
+        <source>Yes, without a name</source>
+        <translation>[Ýés, wîthõût à ñàmé]</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>[Mõré]</translation>
+    </message>
+    <message>
+        <source>Exposure compensation</source>
+        <translation>[Éxpõsûré çõmpéñsàtîõñ]</translation>
+    </message>
+    <message>
+        <source>Exposure program</source>
+        <translation>[Éxpõsûré prõgràm]</translation>
+    </message>
+    <message>
+        <source>Metering</source>
+        <translation>[Métérîñg]</translation>
+    </message>
+    <message>
+        <source>Flash</source>
+        <translation>[Flàsh]</translation>
+    </message>
+    <message>
+        <source>Software</source>
+        <translation>[Sõftwàré]</translation>
+    </message>
+    <message>
+        <source>Date digitized</source>
+        <translation>[Dàté dîgîtîzéd]</translation>
+    </message>
+    <message>
+        <source>File name</source>
+        <translation>[Fîlé ñàmé]</translation>
+    </message>
+    <message>
+        <source>File size</source>
+        <translation>[Fîlé sîzé]</translation>
+    </message>
+    <message>
+        <source>File format</source>
+        <translation>[Fîlé fõrmàt]</translation>
+    </message>
+    <message>
+        <source>PNG text</source>
+        <translation>[PÑG téxt]</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>[%1 õf %2]</translation>
+    </message>
+    <message>
+        <source>Tag without a name</source>
+        <translation>[Tàg wîthõût à ñàmé]</translation>
+    </message>
+    <message>
+        <source>Can&apos;t be read</source>
+        <translation>[Çàñ&apos;t bé réàd]</translation>
+    </message>
+    <message>
+        <source>Empty</source>
+        <translation>[Émptý]</translation>
+    </message>
+    <message>
+        <source>Data, %1</source>
+        <translation>[Dàtà, %1]</translation>
+    </message>
+    <message>
+        <source>The list ends here. Tags that aren&apos;t shown: %1</source>
+        <translation>[Thé lîst éñds héré. Tàgs thàt àréñ&apos;t shõwñ: %1]</translation>
+    </message>
+</context>
+<context>
+    <name>MetadataInspector</name>
+    <message>
+        <source>Copied!</source>
+        <translation>[Çõpîéd!]</translation>
+    </message>
+    <message>
+        <source>All details</source>
+        <translation>[Àll détàîls]</translation>
+    </message>
+    <message>
+        <source>%1, tags: %2, open</source>
+        <translation>[%1, tàgs: %2, õpéñ]</translation>
+    </message>
+    <message>
+        <source>%1, tags: %2, closed</source>
+        <translation>[%1, tàgs: %2, çlõséd]</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>[Çõpý]</translation>
+    </message>
+    <message>
+        <source>Copy this section (Ctrl+C)</source>
+        <translation>[Çõpý thîs séçtîõñ (Çtrl+Ç)]</translation>
+    </message>
+    <message>
+        <source>Copy this value (Ctrl+C)</source>
+        <translation>[Çõpý thîs vàlûé (Çtrl+Ç)]</translation>
+    </message>
+    <message>
+        <source>Reading metadata...</source>
+        <translation>[Réàdîñg métàdàtà...]</translation>
+    </message>
+    <message>
+        <source>No metadata available</source>
+        <translation>[Ñõ métàdàtà àvàîlàblé]</translation>
     </message>
 </context>
 </TS>

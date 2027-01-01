@@ -2,6 +2,7 @@
 #include "glancelot/metadata_model.hpp"
 #include "picture_facts.hpp"
 #include <QByteArray>
+#include <QIODevice>
 #include <QSize>
 
 namespace glancelot::detail {
@@ -23,7 +24,19 @@ inline constexpr int kMaxXmpAttributes = 16384;
 inline constexpr int kMaxXmpElementNamespaces = 128;
 inline constexpr int kMaxXmpNamespaces = 1024;
 inline constexpr int kMaxXmpNamespaceLookups = 1 << 22; // names, each times the declarations before it
-void parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record);
+// META-01-FULL: tags of one block (EXIF, IPTC, XMP, PNG text) in the list of raw tags. The others are only counted.
+inline constexpr int kMaxRawTags = 512;
+inline constexpr int kMaxWebpChunks = 64;
+// What is known of the file beside its leading bytes.
+struct FileRest {
+    qint64 fileSize = 0;  // 0: no more than the leading bytes
+    QByteArray late;      // another part of it, from lateAt on, which isn't before the end of the leading bytes
+    qint64 lateAt = 0;
+};
+void parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record, const FileRest& rest = {});
+// The leading bytes of a file, at most `limit`. Two formats can have their details behind the picture, and then there are more reads of
+// at most `limit` bytes together: of a WebP file the result is its details alone, and of a TIFF file the other part is in `rest`.
+QByteArray readMetadataBytes(QIODevice& file, qint64 limit, FileRest& rest, bool& leftOut);
 // The stored size of the photo in a TIFF-based RAW file, from its leading bytes; invalid if they don't give it.
 QSize rawPhotoSize(const QByteArray& header);
 

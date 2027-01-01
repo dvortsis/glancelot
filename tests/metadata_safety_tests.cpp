@@ -261,7 +261,7 @@ void MetadataSafetyTests::outOfRangeRationalsFormatWithoutIntConversion() {
     t.u32(0xFFFFFFFFu).u32(1).u32(0xFFFFFFFFu).u32(1).u32(0).u32(1);
     QCOMPARE(t.bytes.size(), 100);
     const auto record = parseHeader(t.bytes);
-    QCOMPARE(record.exposureTime, QStringLiteral("1/4294967295s"));
+    QCOMPARE(record.exposureTime, QStringLiteral("1/4294967295 s"));
     QVERIFY(record.hasGps);
     QCOMPARE(record.gpsLatitudeStr, QString::fromUtf8("4294967295\u00B0 4294967295' 0.0\" N"));
 }

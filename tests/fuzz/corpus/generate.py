@@ -101,6 +101,31 @@ def webp(body):
     return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
 
 
+def icc_profile():
+    name = b"Example RGB\0"
+    desc = b"desc\0\0\0\0" + struct.pack(">I", len(name)) + name + b"\0" * 79
+    return b"\0" * 128 + struct.pack(">I", 1) + b"desc" + struct.pack(">II", 144, len(desc)) + desc
+
+
+def rdf():
+    return (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+            b'<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" photoshop:City="Nowhere">'
+            b"<dc:subject><rdf:Bag><rdf:li>one</rdf:li><rdf:li>two</rdf:li></rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>")
+
+
+def tiff_with_blocks(iptc):
+    """Each block a TIFF file can hold, the types that only the list of raw tags reads, and a second directory."""
+    t = Tiff()
+
+    def ifd0(next_ifd):
+        return t.ifd(8, [
+            (0x0102, SHORT, 3, t.pack("3H", 8, 8, 8)), (0x010E, ASCII, 5, b"Text\0"), (0x02BC, 1, len(rdf()), rdf()),
+            (0x83BB, 7, len(iptc), iptc), (0x8773, 7, len(icc_profile()), icc_profile()), (0x9000, 7, 4, b"0232"),
+            (0x9286, 7, 12, b"UNICODE\0H\0i\0"), (0x927C, 7, 20, b"\x01" * 20), (0x9C9B, 1, 6, b"H\0i\0\0\0"),
+            (0xC000, 11, 1, t.pack("f", 0.5)), (0xC001, 12, 1, t.pack("d", 0.25)), (0xC002, 6, 2, b"\xff\x01")], next_ifd)
+    return t.header() + ifd0(8 + len(ifd0(0))) + t.ifd(8 + len(ifd0(0)), [(0x0103, SHORT, 1, t.pack("H", 6))])
+
+
 def seeds():
     little, big = valid_tiff("<"), valid_tiff(">")
     iptc = b"".join(b"\x1c\x02" + bytes([dataset]) + struct.pack(">H", len(value)) + value for dataset, value in
@@ -112,6 +137,16 @@ def seeds():
                          (0xED, b"Photoshop 3.0\0" + iptc), (0xE2, b"ICC_PROFILE\0\x01\x01")),
         "png.bin": PNG_SIGNATURE + png_chunk(b"tEXt", b"Title\0Hello") + png_chunk(b"iTXt", b"Author\0Nobody")
         + png_chunk(b"eXIf", big) + png_chunk(b"IEND", b""),
+        "tiff-blocks.bin": tiff_with_blocks(iptc),
+        "tiff-late-directory.bin": Tiff().header(600) + b"\0" * 592 + Tiff().ifd(600, [(MODEL, ASCII, 10, b"Synthetic\0")]),
+        "jpeg-resources.bin": jpeg((0xED, b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0" + struct.pack(">I", len(iptc)) + iptc
+                                    + b"\0" * (len(iptc) % 2) + b"8BIM\x03\xed\x04Name\0" + struct.pack(">I", 2) + b"ab"),
+                                   (0xE2, b"ICC_PROFILE\0\x01\x01" + icc_profile()), (0xE1, b"http://ns.adobe.com/xap/1.0/\0" + rdf())),
+        "png-blocks.bin": PNG_SIGNATURE + png_chunk(b"iCCP", b"Example RGB\0\0packed")
+        + png_chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0" + rdf()) + png_chunk(b"iTXt", b"Title\0\0\0en\0Titel\0Hello")
+        + png_chunk(b"IEND", b""),
+        "webp-late.bin": webp(webp_chunk(b"VP8X", b"\x2c" + b"\0" * 9) + webp_chunk(b"ICCP", icc_profile()) + webp_chunk(b"VP8 ", b"\0" * 400)
+                              + webp_chunk(b"EXIF", little) + webp_chunk(b"XMP ", rdf())),
         "webp.bin": webp(webp_chunk(b"EXIF", b"Exif\0\0" + little) + webp_chunk(b"XMP ", xmp())),
     }
 

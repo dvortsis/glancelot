@@ -379,9 +379,9 @@ void MetadataTests::testValidJpegExif() {
     QCOMPARE(record.cameraMake, QStringLiteral("Sony"));
     QCOMPARE(record.cameraModel, QStringLiteral("ILCE-7RM5"));
     QCOMPARE(record.isoRating, QStringLiteral("400"));
-    QCOMPARE(record.exposureTime, QStringLiteral("1/250s"));
+    QCOMPARE(record.exposureTime, QStringLiteral("1/250 s"));
     QCOMPARE(record.fNumber, QStringLiteral("f/2.8"));
-    QCOMPARE(record.focalLength, QStringLiteral("50.0 mm"));
+    QCOMPARE(record.focalLength, QStringLiteral("50 mm"));
     QCOMPARE(record.dateTimeOriginal, QStringLiteral("2026:10:18 15:30:00"));
     QCOMPARE(record.orientationCode, 1);
 }
@@ -508,10 +508,10 @@ void MetadataTests::testClipboardHelpers() {
     record.cameraMake = QStringLiteral("Canon");
     record.cameraModel = QStringLiteral("EOS R5");
     record.lensModel = QStringLiteral("RF 24-70mm F2.8L IS USM");
-    record.exposureTime = QStringLiteral("1/500s");
+    record.exposureTime = QStringLiteral("1/500 s");
     record.fNumber = QStringLiteral("f/2.8");
     record.isoRating = QStringLiteral("100");
-    record.focalLength = QStringLiteral("70.0 mm");
+    record.focalLength = QStringLiteral("70 mm");
     record.displayWidth = 8192;
     record.displayHeight = 5464;
     record.hasGps = true;
@@ -528,7 +528,7 @@ void MetadataTests::testClipboardHelpers() {
     const QString summary = model.copySummary();
     QVERIFY(summary.contains("IMG_0042.JPG"));
     QVERIFY(summary.contains("Canon EOS R5"));
-    QVERIFY(summary.contains("1/500s"));
+    QVERIFY(summary.contains("1/500 s"));
     QVERIFY(summary.contains("37° 46' 29.6\" N"));
 
     const QString gps = model.copyGps();
