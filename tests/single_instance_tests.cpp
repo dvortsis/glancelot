@@ -719,6 +719,24 @@ private slots:
         QCOMPARE(entries(place.folder()).size(), 2);
     }
 
+    void withTheSettingARefusalDoesntEndTheSearch() {
+        const Place place;
+        InstanceRouter window(place.options());
+        QVERIFY(!window.handOver({place.photo("a.png")}, true));
+        window.started([] {});
+        QVERIFY(pass(kFileClockMs));
+        InstanceRouter empty(place.options()); // started without a file, and newer
+        empty.listen(false, true);
+        QCOMPARE(entries(place.folder()).size(), 2);
+        auto patient = place.options();
+        patient.answerMs = kWait;
+        InstanceRouter sender(patient);
+        QVERIFY(sender.handOver({place.photo("b.png")}, true)); // of the same selection as a.png
+        QCOMPARE(window.take(true).more, QStringList{place.photo("b.png")});
+        const auto arrivals = empty.take(true);
+        QCOMPARE(arrivals.open + arrivals.more, QStringList());
+    }
+
     void whatOneMessageCantCarryStaysHere() {
         const Place place;
         InstanceRouter router(place.options());

@@ -7,6 +7,7 @@
 #include "instance_router.hpp"
 #include "open_requests.hpp"
 #include <QBuffer>
+#include <QJSValue>
 #include <QSemaphore>
 #include <atomic>
 #include <cstdio>
@@ -20,6 +21,19 @@ namespace {
 constexpr int kWait = 20000;
 QSemaphore drive; // gives the answers of a drive one by one, while `driveHolds`
 std::atomic_bool driveHolds{false};
+void holdDrive() { drive.tryAcquire(drive.available()); driveHolds = true; }
+void letDriveGo(int answers) { driveHolds = false; drive.release(answers); }
+// What the window says until the person closes it, oldest first.
+QStringList notices(Harness& h) {
+    QVariant kept = h.object("deleteFlow")->property("keptNotices");
+    if (kept.metaType() == QMetaType::fromType<QJSValue>()) kept = kept.value<QJSValue>().toVariant();
+    QStringList texts;
+    for (const QVariant& one : kept.toList()) texts << one.toMap().value("text").toString();
+    return texts;
+}
+bool says(Harness& h, const QString& part) {
+    return QTest::qWaitFor([&] { return !notices(h).filter(part).isEmpty(); }, kWait);
+}
 
 QQuickItem* item(Harness& h, const QString& name) { return named(h.window, name); }
 bool shown(Harness& h, const QString& name) { auto* found = item(h, name); return found && found->isVisible(); }
@@ -149,16 +163,16 @@ private slots:
         router.listen(false);
         OpenRequests requests(h.viewer);
         QVERIFY(!requests.follow(router, h.window));
-        const auto says = [&](const QString& text) { return QTest::qWaitFor([&] { return h.object("deleteFlow")->property("noticeText").toString() == text; }, kWait); };
         { Sender sender(options(), {one.path(0)}); QVERIFY(sender.answered(1)); }
         QVERIFY(showing(h, one.path(0)));
         { Sender sender(options(), {two.path(0)}); QVERIFY(sender.answered(1)); }
-        QVERIFY2(says("1 photo from another folder wasn't opened."), qPrintable(h.object("deleteFlow")->property("noticeText").toString()));
+        QVERIFY2(says(h, "1 photo from another folder wasn't opened."), qPrintable(notices(h).join('\n')));
         { Sender sender(options(), {one.path(1), two.path(0), two.path(1), three.path(0)}); QVERIFY(sender.answered(1)); } // the first one is a neighbour
-        QVERIFY2(says("3 photos from other folders weren't opened."), qPrintable(h.object("deleteFlow")->property("noticeText").toString()));
+        QVERIFY2(says(h, "3 photos from other folders weren't opened."), qPrintable(notices(h).join('\n')));
         shot(h, "other-folders");
         { Sender sender(options(), {three.dir.path(), two.path(0)}); QVERIFY(sender.answered(1)); }
-        QVERIFY2(says("2 more items weren't opened."), qPrintable(h.object("deleteFlow")->property("noticeText").toString()));
+        QVERIFY2(says(h, "2 more items weren't opened."), qPrintable(notices(h).join('\n')));
+        QCOMPARE(notices(h).size(), 3); // none took the place of another
         QCOMPARE(h.viewer.filePath(), one.path(0));
     }
     // An answer of the drive that comes after the person has gone on, and the end of the wait for it.
@@ -175,18 +189,59 @@ private slots:
         QVERIFY(showing(h, here.path(0)));
         QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
         InstanceRouter router(options());
-        driveHolds = true;
+        holdDrive();
         OpenRequests requests(h.viewer);
         QVERIFY(!requests.follow(router, h.window));
         requests.open({there.dir.path()});
         h.viewer.open(here.path(1)); // the person goes on
         if (answers) drive.release();
         const QString name = QFileInfo(there.dir.path()).fileName();
-        const bool told = QTest::qWaitFor([&] { return h.object("deleteFlow")->property("noticeText").toString().contains(name); }, kWait);
-        driveHolds = false;
-        if (!answers) drive.release();
+        const bool told = says(h, name);
+        letDriveGo(answers ? 0 : 1);
         QVERIFY(told);
         QCOMPARE(h.viewer.filePath(), here.path(1));
+    }
+    void aNewerRequestNamesTheOneThatLost() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        const Media there(2);
+        InstanceRouter router(options());
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        holdDrive();
+        const QString folder = there.dir.path(), root = QDir::rootPath();
+        requests.open({folder});
+        requests.open({folder}); // the same one again is no news
+        const QStringList early = notices(h);
+        requests.open({root});
+        requests.open({there.path(1)});
+        const QStringList late = notices(h);
+        letDriveGo(4);
+        QCOMPARE(early, QStringList());
+        QCOMPARE(late.size(), 2);
+        QVERIFY(late[0].contains("“" + QFileInfo(folder).fileName() + "”"));
+        QVERIFY(late[1].contains("“" + QDir::toNativeSeparators(root) + "”")); // which has no name
+        QVERIFY(showing(h, there.path(1)));
+    }
+    void aSlideshowStepIsNotThePersons() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        const Media here(3), there(2);
+        QVERIFY(openFolder(h, here));
+        QVERIFY(showing(h, here.path(0)));
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
+        InstanceRouter router(options());
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        h.window->setProperty("slideshowSeconds", 60); // its steps come from here
+        QVERIFY(QMetaObject::invokeMethod(h.window, "startSlideshow"));
+        holdDrive();
+        requests.open({there.dir.path()});
+        QSignalSpy opened(&h.viewer, &ViewerController::photoOpened);
+        const bool asked = QMetaObject::invokeMethod(h.window, "slideshowStep");
+        const bool stepped = QTest::qWaitFor([&] { return !opened.isEmpty(); }, kWait);
+        letDriveGo(1);
+        QVERIFY(asked && stepped);
+        QVERIFY(showing(h, there.path(0)));
+        QCOMPARE(notices(h), QStringList());
     }
     void aFolderOpensAsAFolder() {
         Harness h; QVERIFY(h.window);

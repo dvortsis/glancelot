@@ -83,17 +83,14 @@ struct InstanceRouter::Private {
         if (!paths) return;
         std::function<void()> tell;
         {
-            std::unique_lock lock(mutex);
+            const std::lock_guard lock(mutex);
             const bool joins = together();
             if (onlyTogether && !joins) return; // the sender opens a window of its own
             if (waiting.size() >= std::size_t(kMostWaiting)) return;
             // The interface has taken this opening and may be busy with its first photo. The others don't wait for that.
             const bool settled = joins && arrived && opened == opening;
-            if (settled) {
-                lock.unlock();
-                if (!line.write(QByteArray(1, kTaken), QDeadlineTimer(kByteMs))) return;
-                lock.lock();
-            }
+            // Said under the mutex: when the sender hears it, take() finds the files.
+            if (settled && !line.write(QByteArray(1, kTaken), QDeadlineTimer(kByteMs))) return;
             if (!joins) { ++opening; since.start(); }
             last.start();
             waiting.push_back({std::move(line), *paths, opening, settled});
@@ -153,12 +150,13 @@ bool InstanceRouter::handOver(const QStringList& paths, bool newWindow) {
             }
             if (there.isEmpty()) { listen(true, newWindow); return false; }
         }
-        // Only the one that was used last; but with `newWindow` the one that is starting can stand behind others.
+        // Only the one that was used last; but with `newWindow` the one that is starting can stand behind others, also behind one that
+        // refuses because it is starting for something else.
         const QDeadlineTimer until(d->options.answerMs);
         for (const QString& name : there) {
             const auto answer = d->ask(std::exchange(line, Line()), name, paths, newWindow);
             if (answer == Private::Answer::Taken) return true;
-            if (answer == Private::Answer::No || !newWindow || until.hasExpired()) break;
+            if (!newWindow || until.hasExpired()) break;
         }
         asked += there;
     }
