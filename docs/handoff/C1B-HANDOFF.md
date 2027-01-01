@@ -86,7 +86,7 @@ Everything else merged by itself. The change of meaning in that text is what the
 - **`finished()` isn't always in the order of the calls:** a write with an empty sidecar can take two seconds, and later ones for other photos overtake it. Go by the id. For one photo the results are always in the order of the calls. A mark for a photo of a selection with an empty sidecar can therefore take two seconds; `pendingEdit()` shows it meanwhile.
 - **`write()` returns 0** also when more than 100,000 photos would be waiting. It is the same refusal as for a full queue, for which C2A has a text already.
 - **New code `WrittenNotChecked`** (it is `landed()`): the mark is written, but the file that was replaced is still there and can't be read, so nobody knows whether another program saved it at the same moment. `detail` is that file. A text like the one for `WrittenOverEdit` fits, with "may have".
-- **`writesPending`** (a property with `writesPendingChanged()`) is true while a write waits or runs. It changes after `finished()` and `pendingChanged()`. Closing can wait for it; `finishQueue()` still runs at the end and gives what is left five seconds.
+- **`writesPending`** (a property with `writesPendingChanged()`) is true while a write waits or runs. It changes after `finished()` and `pendingChanged()`. `finishQueue()` still runs at the end, gives what is left five seconds and leaves out the rest. So C2 has to hold closing while it is true, see "Time with many kept copies".
 - **`PhotoResult::help`** is a translated sentence for the user, set where the code alone doesn't say what helps: an empty sidecar (`Changed`) and a rejection of a photo that can't be read (`Unreadable`). Show it instead of the text for the code when it isn't empty.
 - `WriteResult::why` goes into `mutation_journal::unrecordedText`. The other codes have no text of their own.
 - `Written` with a `detail`: the earlier file is still beside the sidecar because another program had it open, and it was compared. The journal lists it. Nothing has to be said.
@@ -375,18 +375,20 @@ Measured on Linux at `4888b427` with a stand-in for the drive, one write at a ti
 | A write, from the call to `finished()` | 79 ms (69 to 102) | 357 ms (348 to 365) |
 | Of it the journal without any item: begin and finish | 12 ms | 196 ms |
 | The first write after the records came, once | | 780 ms |
-| After a restart: the journal's check in the background | | 22.4 s |
+| After a restart: the journal's check in the background, `open()` and `reconcile()` only; the app's check also looks for what to show | | 22.4 s |
 | After a restart: start of the service | | 0 ms |
 | After a restart: the first write, the second, one without a copy | | 703, 423 and 383 ms |
 
-The mark is on the screen at once, from `pendingEdit()`. What comes later is `finished()`, and closing with a full queue takes longer.
+The mark is on the screen at once, from `pendingEdit()`. What comes later is the sidecar and `finished()`.
+
+**That matters when the app closes.** `finishQueue()` gives the writes that wait 5 s in all and leaves out the rest (decision 10). Writes for different photos aren't joined, so 5 s are enough for about 60 of them at 79 ms and for about 14 at 357 ms. Quick culling can have more than that waiting. So C2 has to hold closing while `writesPending` is true.
 
 Why, read from the code and not measured part by part:
 
 - **The write.** `Core::withRoom()` measures the whole journal, and a write calls it three times: in `begin()`, in `reserve()` for the earlier content, and at the end in `setState()`. Each time it lists the folder three times and looks at the size and time of every record twice. Begin and finish alone are two of the three and cost 184 ms more with the records, so 92 ms each; three are 276 ms, and the write is 278 ms slower. What the service does itself has no visible part in it after the first write.
 - **The check at the start.** `reconcile()` lists the whole journal folder once for each record that keeps a file (`claim()`, `preimages()`), so its time grows with the square of their number.
 
-The history of sidecar writes alone may have 1,000 records (decision 14), and the same three measurements look at them too.
+**Without any error of the drive,** the history of sidecar writes may have 1,000 records (decision 14), and the same measurements look at them too. Once it is full, each write makes one record too many at its end, removes the oldest and measures a fourth time. This is read from the code and not measured; the test has only records that can't be removed.
 
 ### A test that had to change
 
@@ -461,7 +463,7 @@ Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finis
 Open:
 
 1. Decision 18 and the known limit need a change of the sidecar format, in CLOUD-FILES.
-2. The time with many records ("Time with many kept copies"). Nothing is built for it. The smallest remedy, in `src/app/operation_journal.cpp`: `begin()` writes a small grant for the earlier content of a sidecar write into the record when there is room, so `reserve()` needs no measurement of its own, and a sidecar write doesn't measure again at its end, because the next `begin()` does. That leaves one of three measurements, by calculation about 170 ms instead of 357. To come near the 20 ms that the lead named, that one has to take size and time from a single listing and look at each record once. For the check at the start: one listing before the loop, passed on to `claim()`, as `list()` and `unnamedFiles()` do it.
+2. The time with many records ("Time with many kept copies"). Nothing is built for it. The smallest remedy, in `src/app/operation_journal.cpp`: `begin()` writes a small grant for the earlier content of a sidecar write into the record when there is room, so `reserve()` needs no measurement of its own, and a sidecar write doesn't measure again at its end, because the next `begin()` does. That leaves one of three measurements, by calculation about 170 ms instead of 357, and two of four once the history is full. To come near the 20 ms that the lead named, that one has to take size and time from a single listing and look at each record once. For the check at the start: one listing before the loop, passed on to `claim()`, as `list()` and `unnamedFiles()` do it.
 
 Answered on December 31, 2026: the decision above replaces the earlier plan to refuse a write in such a folder; no text from the replace counts as confirmed; `releaseBackup()` has its grant; a photo that isn't marked again keeps its copy.
 
