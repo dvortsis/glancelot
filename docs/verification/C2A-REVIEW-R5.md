@@ -90,3 +90,58 @@ No compile error was found for GCC or MSVC. The new tests can fail for the reaso
 ## Unverified
 
 Everything that needs a run: compiling on both systems, every test result, the fail-before evidence of the new rows, all times (2,000 pairs, a slow drive, closing), a real drive that vanishes, a screen reader, and how Lightroom or darktable show a sidecar whose rating was taken out. Which real cameras put their XMP behind the first 64 KiB wasn't checked with real files.
+
+# Confirmation
+
+**Verdict: APPROVED.** The blocking point is solved, and nothing blocking came in.
+
+| | |
+|---|---|
+| Confirmed head | `26a1ed9c7ed5200bd06c3599f35562960d4ab162` |
+| Scope | `git diff 1531198f 26a1ed9c`, 18 files, by the reader of the fifth round |
+| Method | Reading only. Nothing was built or run |
+
+## The blocking point
+
+The service asks `MetaKeys::ratingKnown` now and no longer the state. Where that is false, a rejection keeps "not known", U and P take the rating out, and X isn't refused. That holds for a CR3 alone, for a JPEG beside one, and after another program's rejection. `whatNobodyLooksIntoIsNoZero` covers each of them and would fail without the change.
+
+`ratingKnown` is false by default. Each way to true:
+
+| Format | True if | Checked |
+|---|---|---|
+| All | the XMP packet has an `xmp:Rating` from -1 to 5 | A value cut off by the read limit, 3.5, 99 or `xmp:RatingPercent` isn't taken for one |
+| JPEG | the frame was reached, and nothing before it was `hidden` | Any other APP1, such as the second part of a long XMP packet, counts as hidden. A segment that is cut off ends the search before the frame |
+| TIFF, DNG, NEF, CR2, ARW | the main directory and its packet were within reach | More than 1,024 entries, a second packet and a packet out of reach count as hidden. BigTIFF isn't recognised, so it stays false |
+| PNG | `IEND` was reached | Compressed XMP and ImageMagick's text count as hidden |
+| WebP | the whole file was read, and each part is whole | A part that is cut off makes it false |
+
+Another prefix and UTF-16 in both byte orders count as hidden. So does EXIF 0x4746 with another type or an impossible value, and 0x4749 without 0x4746. Damaged and stopped reads return before the flag is set. The maker note is the exception that the lead accepted, and the handoff names it.
+
+Two places could still be missed. Neither blocks, because I know of no camera or common program that writes them:
+
+- **A JPEG with its XMP between the frame and the pixels.** The standard allows APP1 there. The search ends at the frame and says "known". Going on to the start of the pixels would close it.
+- **A TIFF whose packet has a type of more than one byte.** `value(entry, 1)` takes the count as bytes, so a packet stored as LONG is read to a quarter.
+
+## The other questions
+
+- **Who else reads `MetaKeys`.** The grid, the badges, progress and sorting use `rating`, the date and the size as before. Only the service uses `ratingKnown`, straight from the file, so a sidecar's rating can't get into it through the overlay.
+- **The second look.** It can't loop: only the step from "the sidecar decides" to "it doesn't" asks for it, and its answer starts nothing. A newer key stays in front, and a sidecar that decides by then wins over the answer. An old rejection can still show after U if it was another program's and had no `xmpDM:pick`. The handoff says so.
+- **Note 1** is solved: a sidecar of the other half that can't be read counts as "not known".
+- **Note 2** is solved: the shared sidecar gets no 0 if the other half has stars of its own, and the bar shows them without the sign. One case stays and is in the handoff: a JPEG that is rejected inside needs a number.
+- **Note 3** is solved: a sidecar that rejects with `pick="-1"` alone is enough.
+- **Note 4** is solved, with a row in the tests and the new edit in the random ones.
+- **Note 7** is solved: the two halves share a sidecar in the result and count once. The new text is right for formats that are never searched, too. The translations fit.
+- **The split of `culling_large_ui`.** The three functions are spread over the two entries, none is left out, and each entry has its own results file. Both entries are limited to 300 s. Each step with the pairs has 80 s for its 2,000 sidecars, which is 40 ms for each.
+- **Compile errors.** None found for GCC or MSVC, in the code or the tests.
+- There are no fixed sleeps. The branch merges with `main` without a conflict. With `claude/raw-dates` only `CMakeLists.txt` conflicts, and `ratingKnown` stays false for what that branch reads.
+
+## Not blocking
+
+1. **The second look can't be stopped.** `lookInside()` passes no stop token, and each portion can bring some hundred photos. After a large U on CR3 files, the reading goes on after a change of folder, and closing waits a second for it and then leaves it behind. It gives way to the rows on screen and to a photo that is being opened. The folder's own token would end it.
+2. **A pair counts as "many".** U on one half brings both halves, so the open photo is read with the folder's rank instead of first. Its stars can show a little later.
+3. **A rejection that is only in EXIF, with an XMP packet that can't be searched.** The photo shows as rejected, but the service takes its rating as not known, so U writes no number that ends it. I know of no program that writes -1 there.
+4. **The lists of formats** in the contract and under "Known limits" leave out GIF and BMP. They aren't searched either, so after U such a photo counts as not reviewed.
+
+## Unverified
+
+Everything that needs a run: compiling on both systems, every test, the fail-before evidence, whether 80 s for each step and 200 s for each entry hold on Windows, and the time that the second look takes after a large U on CR3 files. No real camera files were looked at.
