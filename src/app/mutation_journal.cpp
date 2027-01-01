@@ -2,7 +2,6 @@
 #include "copy_safety.hpp"
 #include "operation_journal_internal.hpp"
 #include "../core/system_path.hpp"
-#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QScopeGuard>
@@ -42,8 +41,8 @@ journal::Status removeBackup(journal::Operation& operation, quint32 index, Patie
 }
 class RealRecord final : public Record {
 public:
-    RealRecord(std::shared_ptr<journal::OperationJournal> journal, std::unique_ptr<journal::Operation> operation, const QString& directory)
-        : journal_(std::move(journal)), operation_(std::move(operation)), directory_(directory) {}
+    RealRecord(std::shared_ptr<journal::OperationJournal> journal, std::unique_ptr<journal::Operation> operation)
+        : journal_(std::move(journal)), operation_(std::move(operation)) {}
     journal::Status intents(const std::vector<journal::ItemIntent>& batch) override {
         batch_.clear();
         sealed_.clear();
@@ -87,40 +86,7 @@ public:
         patience_ -= before - patience.left();
         return status;
     }
-    std::vector<KeptCopy> keptCopies(QSet<quint64>& seen) const override {
-        const quint64 own = id().value;
-        bool news = false;
-        for (QDirIterator it(directory_, {QStringLiteral("op-*.gjl")}, QDir::Files | QDir::Hidden); !news && it.hasNext();) {
-            bool ok = false;
-            const quint64 one = QStringView(QFileInfo(it.next()).completeBaseName()).sliced(3).toULongLong(&ok, 16);
-            news = ok && one != own && !seen.contains(one);
-        }
-        std::vector<KeptCopy> kept;
-        if (!news) return kept;
-        for (const journal::OperationSummary& operation : journal_->list(std::size_t(-1))) {
-            // One that runs, or that nobody has checked after a crash, may say something else later.
-            if (operation.id.value == own || operation.inUse || seen.contains(operation.id.value) || (!journal::detail::terminal(operation.state) && !operation.reconciled)) continue;
-            bool whole = true;
-            std::vector<KeptCopy> found;
-            if (operation.header.kind == journal::Kind::SidecarWrite && operation.heldBackups > 0) {
-                for (quint32 first = 0;;) {
-                    journal::Status status;
-                    const auto page = journal_->items(operation.id, first, journal::kMaxIntentBatch, &status);
-                    whole = status.code != journal::Code::Busy;
-                    if (page.empty() || !whole) break;
-                    first = page.back().intent.index + 1;
-                    for (const auto& item : page)
-                        if (item.outcome && item.outcome->outcome == journal::Outcome::Failed && !item.intent.backupPath.isEmpty())
-                            found.push_back({operation.id, item.intent.index, item.intent.target, item.intent.backupPath});
-                }
-            }
-            if (!whole) continue;                                   // the next call reads it again
-            seen.insert(operation.id.value);
-            kept.insert(kept.end(), found.begin(), found.end());
-        }
-        return kept;
-    }
-    journal::Status release(const KeptCopy& copy, const QByteArray& sha256) override { return journal_->releaseBackup(copy.operation, copy.index, sha256); }
+    journal::Status release(journal::OperationId operation, quint32 index, const QByteArray& sha256) override { return journal_->releaseBackup(operation, index, sha256); }
     journal::OperationId id() const override { return operation_->id(); }
 private:
     std::vector<journal::ItemIntent> batch_;                // the last one that became durable
@@ -128,7 +94,6 @@ private:
     int patience_{5 * copy_safety::patienceMs.load()};      // for a folder where every file is in use
     std::shared_ptr<journal::OperationJournal> journal_;    // outlives the operation
     std::unique_ptr<journal::Operation> operation_;
-    const QString directory_;
 };
 class RealJournal final : public Journal {
 public:
@@ -152,7 +117,7 @@ public:
         if (!journal_) { if (status) *status = unusable(); return nullptr; }
         auto operation = journal_->begin(header, status);
         if (!operation) return nullptr;
-        return std::make_unique<RealRecord>(journal_, std::move(operation), directory_);
+        return std::make_unique<RealRecord>(journal_, std::move(operation));
     }
 private:
     static journal::Status unusable() { return {journal::Code::Unwritable, QStringLiteral("the journal folder can't be used")}; }

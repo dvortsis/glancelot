@@ -9,6 +9,7 @@
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QProcess>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
@@ -154,6 +155,7 @@ int ratingInTheGrid(const MetaFile& file) {
 }
 
 // What the drive answers when it is asked whether the names in the photos' folder are saved. Two threads use it, one after the other.
+QByteArrayList sorted(QByteArrayList all) { std::sort(all.begin(), all.end()); return all; }
 struct Drive {
     std::atomic_int errors{0};                       // so many of the next answers are an error
     std::atomic_int asked{0};
@@ -205,6 +207,12 @@ struct Rig {
     QStringList copies() const {                     // what is kept beside the sidecars
         QStringList found;
         for (const QString& name : entriesIn(media())) if (name.startsWith(".~gb")) found << file(name);
+        return found;
+    }
+    QByteArrayList kept() const {                    // and what they say, sorted
+        QByteArrayList found;
+        for (const QString& copy : copies()) found << contentOf(copy);
+        std::sort(found.begin(), found.end());
         return found;
     }
     bool remembers(quint64 id) const {
@@ -449,10 +457,8 @@ private slots:
         QVERIFY(!error.isEmpty());
         QVERIFY(!displaced);
         QVERIFY(!plain.replaceInPlace({}, nullptr, nullptr));
-        QSet<quint64> seen;
         QVERIFY(plain.removeHeld({}).code != Code::Ok);
-        QVERIFY(plain.release({}, {}).code != Code::Ok);
-        QVERIFY(plain.keptCopies(seen).empty());
+        QVERIFY(plain.release({}, 0, {}).code != Code::Ok);
 
         Rig rig;
         rig.install();
@@ -1327,63 +1333,73 @@ private slots:
         QCOMPARE(heldBy(*rig.journal), quint32(photos));
         QVERIFY(rig.photosAreUntouched());
     }
-    // Two photos in one write, so the record goes with its second copy.
+    // Within one run of the app. An error of the drive counts for its folder until the next start, so these tests let the app forget it: as
+    // when nobody could ask the drive for a moment (aDriveThatCantBeAskedIsNoError).
     void aSavedChangeRemovesTheCopy() {
         Rig rig;
         rig.install();
         Drive drive;
         rig.use(drive);
         const QByteArray before = sample("lightroom-attributes");
-        const QString one = rig.photo("A.CR2"), two = rig.photo("B.CR2");
-        QVERIFY(writeBytes(rig.file("A.xmp"), before) && writeBytes(rig.file("B.xmp"), before));
-        drive.errors = 1;
-        QCOMPARE(Client().write({one, two}, stars(2)).written, 2);
-        QCOMPARE(rig.copies().size(), 2);
-        rig.startAgain();
-        QCOMPARE(rig.copies().size(), 2);                                       // the start leaves them
-        const quint64 id = rig.journal->list().at(0).id.value;
+        const QString one = rig.photo("A.CR2"), two = rig.photo("B.CR2"), three = rig.photo("C.CR2");
+        for (const char* name : {"A.xmp", "B.xmp", "C.xmp"}) QVERIFY(writeBytes(rig.file(name), before));
         Client client;
+        drive.errors = 1;
+        QCOMPARE(client.write({one, two}, stars(2)).written, 2);
+        const quint64 both = rig.journal->list().at(0).id.value;
+        QCOMPARE(client.write({three}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
+        quint64 single = 0;
+        for (const OperationSummary& s : rig.journal->list()) if (s.id.value != both) single = s.id.value;
+        QVERIFY(single != 0);
+        QCOMPARE(rig.kept(), (QByteArrayList{before, before, before}));
+        copy_safety::forgetUnsavedFoldersForTesting();
         drive.asked = 0;
         const WriteResult first = client.write({one}, stars(3));
         QCOMPARE(first.photos.at(0).code, SidecarCode::Written);
         QCOMPARE(first.note, QString());
         const int asked = drive.asked;
-        QCOMPARE(rig.copies().size(), 1);
-        QCOMPARE(contentOf(rig.copies().value(0)), before);
-        QCOMPARE(heldBy(*rig.journal), 1u);
-        QVERIFY(rig.remembers(id));
+        QCOMPARE(rig.kept(), (QByteArrayList{before, before}));
+        QCOMPARE(heldBy(*rig.journal), 2u);
         QCOMPARE(client.write({two}, stars(3)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(rig.kept(), QByteArrayList{before});
+        QVERIFY(rig.remembers(both));                                           // each of its two photos may need the other's sealed copy
+        QVERIFY(rig.remembers(single));
+        QCOMPARE(client.write({three}, stars(3)).photos.at(0).code, SidecarCode::Written);
         QCOMPARE(rig.copies(), QStringList());
         QCOMPARE(heldBy(*rig.journal), 0u);
-        QVERIFY(!rig.remembers(id));
-        QCOMPARE(QDir(rig.journalDir()).entryList({QStringLiteral("pre-%1-*").arg(journal::detail::hex(id))}, QDir::Files | QDir::Hidden), QStringList());
+        QVERIFY(!rig.remembers(single));
+        QCOMPARE(QDir(rig.journalDir()).entryList({QStringLiteral("pre-%1-*").arg(journal::detail::hex(single))}, QDir::Files | QDir::Hidden), QStringList());
         drive.asked = 0;
-        QCOMPARE(client.write({two}, stars(1)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(client.write({one}, stars(1)).photos.at(0).code, SidecarCode::Written);
         QCOMPARE(asked, drive.asked.load());                                    // a write that removes a copy asks no more than one that doesn't
-        for (const char* name : {"A.xmp", "B.xmp"}) QVERIFY(contentOf(rig.file(name)).contains("xmp:Rating="));
+        for (const char* name : {"A.xmp", "B.xmp", "C.xmp"}) QVERIFY(contentOf(rig.file(name)).contains("xmp:Rating="));
     }
-    void anotherErrorAfterARestartKeepsTheFirstCopy() {
+    // What an earlier run left is the person's: nothing shows any more what is newer.
+    void aRestartLeavesTheCopies() {
         Rig rig;
         rig.install();
         Drive drive;
         rig.use(drive);
-        const QByteArray before = sample("lightroom-attributes");
-        const QString photo = rig.photo("IMG.CR2");
-        QVERIFY(writeBytes(rig.file("IMG.xmp"), before));
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));
+        QByteArrayList replaced;
         for (const int value : {2, 3}) {
+            replaced << contentOf(sidecar);
             drive.errors = 1;
             const WriteResult result = Client().write({photo}, stars(value));
             QCOMPARE(result.photos.at(0).code, SidecarCode::Unconfirmed);
             QVERIFY(!result.note.isEmpty());                                    // once more in each run of the app
-            QCOMPARE(rig.copies().size(), 1);
-            QCOMPARE(contentOf(rig.copies().value(0)), before);
-            QCOMPARE(heldBy(*rig.journal), 1u);
             rig.startAgain();
+            QCOMPARE(rig.kept(), sorted(replaced));
+            QCOMPARE(heldBy(*rig.journal), quint32(replaced.size()));
         }
-        QCOMPARE(Client().write({photo}, stars(5)).photos.at(0).code, SidecarCode::Written);
-        QCOMPARE(rig.copies(), QStringList());
+        Client client;
+        for (const int value : {5, 1}) {
+            QCOMPARE(client.write({photo}, stars(value)).photos.at(0).code, SidecarCode::Written);
+            QCOMPARE(rig.kept(), sorted(replaced));
+        }
     }
-    void aNewSidecarLeavesNoCopy() {
+    void aNewSidecarKeepsOneCopy() {
         Rig rig;
         rig.install();
         Drive drive;
@@ -1391,8 +1407,16 @@ private slots:
         drive.errors = 1;
         const QString photo = rig.photo("NEW.CR2");
         Client client;
-        for (const int value : {2, 3, 4}) QCOMPARE(client.write({photo}, stars(value)).photos.at(0).code, SidecarCode::Unconfirmed);
-        QCOMPARE(entriesIn(rig.media()), (QStringList{"NEW.CR2", "NEW.xmp"}));  // nothing of it was ever confirmed
+        QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"NEW.CR2", "NEW.xmp"}));
+        const QByteArray first = contentOf(rig.file("NEW.xmp"));
+        for (const int value : {3, 4, 5}) {
+            QCOMPARE(client.write({photo}, stars(value)).photos.at(0).code, SidecarCode::Unconfirmed);
+            QCOMPARE(rig.kept(), QByteArrayList{first});
+        }
+        copy_safety::forgetUnsavedFoldersForTesting();
+        QCOMPARE(client.write({photo}, stars(1)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"NEW.CR2", "NEW.xmp"}));
         QCOMPARE(heldBy(*rig.journal), 0u);
     }
     void anotherProgramsVersionStaysBesideTheCopy() {
@@ -1404,42 +1428,125 @@ private slots:
         const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
         QVERIFY(writeBytes(sidecar, before));
         drive.errors = 1;
-        {
-            Client client;
-            QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
-            drive.beforeReplace = [&] { writeBytes(sidecar, "theirs"); };
-            const WriteResult result = client.write({photo}, stars(3));
-            drive.beforeReplace = {};
-            QCOMPARE(result.photos.at(0).code, SidecarCode::WrittenOverEdit);
-            QCOMPARE(contentOf(result.photos.at(0).detail), QByteArray("theirs"));
-            QCOMPARE(rig.copies().size(), 2);
-        }
-        rig.startAgain();
-        QCOMPARE(Client().write({photo}, stars(5)).photos.at(0).code, SidecarCode::Written);
-        QCOMPARE(rig.copies().size(), 1);
-        QCOMPARE(contentOf(rig.copies().value(0)), QByteArray("theirs"));
-        QCOMPARE(heldBy(*rig.journal), 1u);
+        Client client;
+        QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
+        drive.beforeReplace = [&] { writeBytes(sidecar, "theirs"); };
+        const WriteResult result = client.write({photo}, stars(3));
+        drive.beforeReplace = {};
+        QCOMPARE(result.photos.at(0).code, SidecarCode::WrittenOverEdit);
+        QCOMPARE(contentOf(result.photos.at(0).detail), QByteArray("theirs"));
+        QCOMPARE(rig.kept(), sorted({before, "theirs"}));
+        copy_safety::forgetUnsavedFoldersForTesting();
+        QCOMPARE(client.write({photo}, stars(5)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(rig.kept(), sorted({before, "theirs"}));
+        QCOMPARE(heldBy(*rig.journal), 2u);
+        const QByteArray saved = contentOf(sidecar);
+        drive.errors = 1;
+        QCOMPARE(client.write({photo}, stars(1)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(rig.kept(), sorted({before, "theirs", saved}));                // their version doesn't stand for the confirmed state
     }
-    void aCopyThatTheUserRemovedCountsNoMore() {
+    // The sidecar isn't the one that this window wrote last, though one half of the proof would say so.
+    void aFileThatIsNotOursEndsTheChain_data() {
+        QTest::addColumn<bool>("sameFile");
+        QTest::addColumn<bool>("confirmed");
+        QTest::newRow("another content, and the next write is confirmed") << true << true;
+        QTest::newRow("another content, and the next write isn't") << true << false;
+        QTest::newRow("another file, and the next write is confirmed") << false << true;
+        QTest::newRow("another file, and the next write isn't") << false << false;
+    }
+    void aFileThatIsNotOursEndsTheChain() {
+        QFETCH(bool, sameFile);
+        QFETCH(bool, confirmed);
         Rig rig;
         rig.install();
         Drive drive;
         rig.use(drive);
         const QByteArray before = sample("lightroom-attributes");
-        QByteArray later = before;
-        later.replace("xmp:Rating=\"4\"", "xmp:Rating=\"1\"");
-        QVERIFY(later != before);
-        const QString photo = rig.photo("IMG.CR2");
-        QVERIFY(writeBytes(rig.file("IMG.xmp"), before));
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, before));
+        drive.errors = 1;
+        Client client;
+        QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QByteArray theirs = contentOf(sidecar);
+        const auto path = assets::detail::nativePath(sidecar);
+        const auto time = std::filesystem::last_write_time(path);
+        if (sameFile) {                                                         // as large, and with its old time
+            theirs.replace("xmp:Rating=\"2\"", "xmp:Rating=\"1\"");
+            QVERIFY(theirs != contentOf(sidecar));
+            QFile file(sidecar);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QCOMPARE(file.write(theirs), theirs.size());
+        } else {                                                                // as another window writes the same mark
+            const QString other = rig.file("other.tmp");
+            QVERIFY(writeBytes(other, theirs));
+            std::filesystem::rename(assets::detail::nativePath(other), path);
+        }
+        std::filesystem::last_write_time(path, time);
+        QCOMPARE(contentOf(sidecar), theirs);
+        if (confirmed) copy_safety::forgetUnsavedFoldersForTesting();
+        QCOMPARE(client.write({photo}, stars(3)).photos.at(0).code, confirmed ? SidecarCode::Written : SidecarCode::Unconfirmed);
+        QCOMPARE(rig.kept(), confirmed ? QByteArrayList{before} : sorted({before, theirs}));
+    }
+    // The write that the drive didn't confirm is lost, and the person marks the photo again. The copy has what other programs had written.
+    void aSidecarThatWasLostAndMadeAnewLeavesTheCopy_data() {
+        QTest::addColumn<bool>("restart");
+        QTest::newRow("in one run") << false;
+        QTest::newRow("after a restart") << true;
+    }
+    void aSidecarThatWasLostAndMadeAnewLeavesTheCopy() {
+        QFETCH(bool, restart);
+        Rig rig;
+        rig.install();
+        Drive drive;
+        rig.use(drive);
+        const QByteArray before = sample("lightroom-attributes");
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, before));
+        drive.errors = 1;
+        auto client = std::make_unique<Client>();
+        QCOMPARE(client->write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QVERIFY(QFile::remove(sidecar));
+        copy_safety::forgetUnsavedFoldersForTesting();
+        if (restart) {
+            client.reset();
+            rig.startAgain();
+            client = std::make_unique<Client>();
+        }
+        for (const int value : {3, 5}) {
+            QCOMPARE(client->write({photo}, stars(value)).photos.at(0).code, SidecarCode::Written);
+            QCOMPARE(rig.kept(), QByteArrayList{before});
+            QCOMPARE(heldBy(*rig.journal), 1u);
+        }
+    }
+    void aCopyThatIsGoneCountsNoMore_data() {
+        QTest::addColumn<QString>("what");
+        for (const char* what : {"it was removed", "another file has its name", "the sidecar is another one too"}) QTest::newRow(what) << QString(what);
+    }
+    void aCopyThatIsGoneCountsNoMore() {
+        QFETCH(QString, what);
+        Rig rig;
+        rig.install();
+        Drive drive;
+        rig.use(drive);
+        const QByteArray before = sample("lightroom-attributes");
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, before));
         drive.errors = 1;
         Client client;
         QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
         QCOMPARE(rig.copies().size(), 1);
-        QVERIFY(QFile::remove(rig.copies().value(0)));
-        QVERIFY(writeBytes(rig.file("IMG.xmp"), later));                        // by another program
+        const QString copy = rig.copies().value(0);
+        QVERIFY(QFile::remove(copy));
+        QByteArrayList expected;
+        if (what == "another file has its name") { QVERIFY(writeBytes(copy, "somebody else's")); expected << "somebody else's"; }
+        if (what == "the sidecar is another one too") {
+            QByteArray later = before;
+            later.replace("xmp:Rating=\"4\"", "xmp:Rating=\"1\"");
+            QVERIFY(later != before && writeBytes(sidecar, later));
+        }
+        expected << contentOf(sidecar);
         QCOMPARE(client.write({photo}, stars(5)).photos.at(0).code, SidecarCode::Unconfirmed);
-        QCOMPARE(rig.copies().size(), 1);
-        QCOMPARE(contentOf(rig.copies().value(0)), later);
+        QCOMPARE(rig.kept(), sorted(expected));
     }
     // A confirmed write couldn't remove the file it replaced. That one is older than the last state that the drive has confirmed.
     void aLeftoverDoesntStandForTheLastState() {
@@ -1474,43 +1581,126 @@ private slots:
         copies.removeOne(leftover);
         QCOMPARE(contentOf(copies.value(0)), saved);
     }
-    void twoWindowsKeepOneCopy() {
+    // Each window knows its own writes only. A state that the drive confirmed for the other one stays.
+    void anotherWindowsWritesAreNotOurs() {
         Rig rig;
         rig.install();
         Drive drive;
         rig.use(drive);
         const QByteArray before = sample("lightroom-attributes");
-        const QString one = rig.photo("A.CR2"), two = rig.photo("B.CR2");
-        QVERIFY(writeBytes(rig.file("A.xmp"), before) && writeBytes(rig.file("B.xmp"), before));
-        drive.errors = 1;
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, before));
         Client here, there;
-        QCOMPARE(here.write({one}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
-        QCOMPARE(there.write({two}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
-        QCOMPARE(here.write({two}, stars(3)).photos.at(0).code, SidecarCode::Unconfirmed);
-        QCOMPARE(rig.copies().size(), 2);
-        for (const QString& copy : rig.copies()) QCOMPARE(contentOf(copy), before);
+        drive.errors = 1;
+        QCOMPARE(here.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
+        copy_safety::forgetUnsavedFoldersForTesting();
+        QCOMPARE(there.write({photo}, stars(3)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(rig.kept(), QByteArrayList{before});
+        const QByteArray saved = contentOf(sidecar);
+        drive.errors = 1;
+        QCOMPARE(here.write({photo}, stars(5)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(rig.kept(), sorted({before, saved}));
+        const QByteArray unconfirmed = contentOf(sidecar);
+        QCOMPARE(there.write({photo}, stars(1)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(rig.kept(), sorted({before, saved, unconfirmed}));
+        copy_safety::forgetUnsavedFoldersForTesting();
+        QCOMPARE(there.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(rig.kept(), sorted({before, saved}));                          // the one that this window kept itself
+        QCOMPARE(here.write({photo}, stars(3)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(rig.kept(), sorted({before, saved}));
     }
-    void aCopyInUseGoesWithALaterWrite() {
+    // The same sidecar by two paths: each has a chain of its own, and none releases or removes what the other one left.
+    void twoSpellingsOfAFolderShareNothing() {
+        Rig rig;
+        rig.install();
+        Drive drive;
+        rig.use(drive);
+        const QByteArray before = sample("lightroom-attributes");
+        const QString photo = rig.photo("IMG.CR2"), fresh = rig.photo("NEW.CR2"), sidecar = rig.file("IMG.xmp");
+#ifdef Q_OS_WIN
+        const QString again = rig.temp.filePath("PHOTOS/IMG.CR2");
+#else
+        QVERIFY(QFile::link(rig.media(), rig.temp.filePath("link")));
+        const QString again = rig.temp.filePath("link/IMG.CR2");
+#endif
+        QVERIFY(writeBytes(sidecar, before));
+        drive.errors = 1;
+        Client client;
+        QByteArrayList replaced{before};
+        QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
+        replaced << contentOf(sidecar);
+        QCOMPARE(client.write({again}, stars(3)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(rig.kept(), sorted(replaced));
+        copy_safety::forgetUnsavedFoldersForTesting();
+        QCOMPARE(client.write({photo}, stars(5)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(rig.kept(), sorted(replaced));
+        replaced << contentOf(sidecar);
+        drive.errors = 1;
+        QCOMPARE(client.write({fresh}, stars(1)).photos.at(0).code, SidecarCode::Unconfirmed); // the error, for both paths of the folder
+        QCOMPARE(client.write({again}, stars(1)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(rig.kept(), sorted(replaced));
+    }
+    // The confirmed write can't remove the copy. It stays for the person, and never stands for a later state.
+    void aCopyInUseStaysAndCountsNoMore() {
         if (!InUse::works()) QSKIP("this account can read every file");
         Rig rig;
         rig.install();
         Drive drive;
         rig.use(drive);
-        const QString photo = rig.photo("IMG.CR2");
-        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
+        const QByteArray before = sample("lightroom-attributes");
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, before));
         drive.errors = 1;
-        QCOMPARE(Client().write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
-        rig.startAgain();
-        QCOMPARE(rig.copies().size(), 1);
         Client client;
+        QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(rig.copies().size(), 1);
+        copy_safety::forgetUnsavedFoldersForTesting();
         {
             const InUse scanner(rig.copies().value(0), false);
             QCOMPARE(client.write({photo}, stars(3)).photos.at(0).code, SidecarCode::Written);
-            QCOMPARE(rig.copies().size(), 1);
         }
-        QCOMPARE(client.write({photo}, stars(5)).photos.at(0).code, SidecarCode::Written);
-        QCOMPARE(rig.copies(), QStringList());
-        QCOMPARE(heldBy(*rig.journal), 0u);
+        QCOMPARE(rig.kept(), QByteArrayList{before});
+        const QByteArray saved = contentOf(sidecar);
+        drive.errors = 1;
+        QCOMPARE(client.write({photo}, stars(5)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(rig.kept(), sorted({before, saved}));
+        copy_safety::forgetUnsavedFoldersForTesting();
+        QCOMPARE(client.write({photo}, stars(1)).photos.at(0).code, SidecarCode::Written);
+        QCOMPARE(rig.kept(), QByteArrayList{before});
+        QCOMPARE(heldBy(*rig.journal), 1u);
+    }
+    void closingStopsBetweenTwoCopies() {
+        Rig rig;
+        rig.install();
+        Drive drive;
+        rig.use(drive);
+        QStringList photos;
+        for (int i = 0; i < 4; ++i) {
+            photos << rig.photo(QStringLiteral("P%1.CR2").arg(i));
+            QVERIFY(writeBytes(rig.file(QStringLiteral("P%1.xmp").arg(i)), sample("lightroom-attributes")));
+        }
+        drive.errors = 1;
+        Client client(QStringLiteral(GLANCELOT_DECODER_PATH), 0, kLong, 50);
+        QCOMPARE(client.write(photos, stars(2)).written, 4);
+        QStringList copies;
+        for (const QString& copy : rig.copies()) copies << QFileInfo(copy).fileName();
+        QCOMPARE(copies.size(), 4);
+        copy_safety::forgetUnsavedFoldersForTesting();
+        QSemaphore reached, closed;
+        std::atomic_bool waited{false};
+        journal::detail::setHookForTesting([&](Point point, const QString& path) { // the thread stands still at the first copy
+            if (point == Point::Look && copies.contains(QFileInfo(path).fileName()) && !waited.exchange(true)) { reached.release(); closed.tryAcquire(1, kLong); }
+            return false;
+        });
+        QVERIFY(client.service.write(photos, stars(3)) != 0);
+        const bool there = reached.tryAcquire(1, kLong);
+        client.service.finishQueue();                                           // it gives the thread its time, and then leaves it
+        closed.release();
+        QTRY_COMPARE_WITH_TIMEOUT(client.results.size(), 2u, kLong);
+        journal::detail::setHookForTesting({});
+        QVERIFY(there);
+        QCOMPARE(client.results.back().written, 4);
+        QCOMPARE(rig.copies().size(), 3);                                       // the one that it was at, and no other
     }
 #ifndef Q_OS_WIN
     // Too many files are open, so nobody can ask the drive. That is no error, and the next write can be confirmed.
@@ -1597,13 +1787,13 @@ private slots:
         timer.start();
         Client client;
         const double start = double(timer.nsecsElapsed()) / 1e6;
-        const double first = timed(client, photos.at(0), 3), second = timed(client, photos.at(1), 3), plain = timed(client, photos.at(1), 1);
-        qInfo("after a restart: the check of the journal %.1f ms, the start of the service %.1f ms, the first write %.1f ms, the second %.1f ms, one without a copy %.1f ms",
-              check, start, first, second, plain);
+        const double first = timed(client, photos.at(0), 3), second = timed(client, photos.at(1), 3), third = timed(client, photos.at(1), 1);
+        qInfo("after a restart: the check of the journal %.1f ms, the start of the service %.1f ms, the first write %.1f ms, the second %.1f ms, the third %.1f ms",
+              check, start, first, second, third);
         QCOMPARE(client.results.size(), 3u);
         for (const WriteResult& result : client.results) QCOMPARE(result.photos.at(0).code, SidecarCode::Written);
-        QCOMPARE(rig.copies().size(), kKeptRecords + 2 * kTimed - 2);
-        QCOMPARE(heldBy(*rig.journal), quint32(kKeptRecords + 2 * kTimed - 2));
+        QCOMPARE(rig.copies().size(), kKeptRecords + 2 * kTimed);               // all from before the restart
+        QCOMPARE(heldBy(*rig.journal), quint32(kKeptRecords + 2 * kTimed));
     }
 
     // ---- a worker that can't be trusted ----

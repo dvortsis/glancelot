@@ -1259,8 +1259,12 @@ Status OperationJournal::releaseBackup(OperationId operation, quint32 index, con
     auto owner = std::move(h.claim->lock);
     h.claim.reset();                                    // it has the record open, and Windows doesn't delete an open file
     const Scan now = scanFile(core.operationPath(operation.value));
-    // Otherwise it stays in the history like any other. So it does when it can't be removed now.
-    if (std::none_of(now.items.begin(), now.items.end(), [](const ItemState& i) { return i.outcome == Outcome::Done; })) d->core->remove(operation.value, std::move(owner), Core::Why::Dismiss);
+    // Otherwise it stays in the history like any other, also for what it says of its other files, until it is pruned. So it does when it
+    // can't be removed now.
+    bool whole = false;
+    const auto copies = core.preimages(operation.value, &whole).value(operation.value);
+    const bool alone = whole && std::all_of(copies.begin(), copies.end(), [index](const Core::Preimage& p) { return p.index == qint64(index); });
+    if (alone && std::none_of(now.items.begin(), now.items.end(), [](const ItemState& i) { return i.outcome == Outcome::Done; })) d->core->remove(operation.value, std::move(owner), Core::Why::Dismiss);
     return recorded;
 }
 }
