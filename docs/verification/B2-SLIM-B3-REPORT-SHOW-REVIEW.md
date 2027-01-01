@@ -69,3 +69,16 @@ An answer before the call returns also fails, in the call with the empty path. T
 - Nothing was compiled or run at this head, on Linux or Windows. Z87 to Z92 are read, not seen to fail.
 - The look of the window with the new sentence, also with large text and right to left.
 - On Windows: whether Explorer comes to the front of the open window, and what it does with a name that starts with a dot.
+
+## Confirmation at `4f3c94fc631237e45b0cf5d20406f2d18ab5616d`
+
+**APPROVED** by reading. Only `git diff ba627948 4f3c94fc` was looked at: one commit, 5 files.
+
+| Note | Result |
+| --- | --- |
+| N1 | Closed. The sentence from before is back. The catalog has it again, and the entry that nothing in this window uses any more is gone. The tests expect the new text, also in the check that nothing was said |
+| N4 | Closed. The stand-in says that it has begun before the service is deleted, and the answer is let go after that. Answers come in order, so a wrong use of the deleted service would come before the next answer. The comment and the handoff say what the step can show: most likely a crash, and no fault was run for it |
+| N5 | Closed. The handoff calls the sentence the window's own |
+| N2, N3 | Left for `B3-FOLLOWUPS`, as the handoff says |
+
+Nothing new was found. Nothing was compiled or run at this head either, so the points under "Unverified" stay open.
