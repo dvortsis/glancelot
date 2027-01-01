@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/file-safety-02`, PR [dvortsis/glancelot#155](https://github.com/dvortsis/glancelot/pull/155) (draft), against `lead/integrate-19`
 - **Exact base:** `a38fd11a52b24b78d94f6531a0075d61f3372e5c` (`lead/integrate-19`)
-- **Code tip:** `2e13df40039d9ce36c6bd4ffe692ec8ebd7b74ca`. Later commits change only this document unless they say otherwise
+- **Code tip:** `d1461ff1052673fc284ecaccec47575efd173f78`. Later commits change only this document unless they say otherwise
 - **State:** neither compiled nor tested yet. Two Linux runs are queued, and the Windows runs are planned. See "Tests"
 
 ## What was open at the base
@@ -22,7 +22,7 @@ These come from reading the code. The tests that show them are in the queued run
 - A link that was picked itself is treated as before. A link behind it isn't followed.
 - Folders and files that OneDrive or another cloud service keeps are no links. They are copied as before.
 - A copy compares its source at the end. If the source changed, the item is listed as changed and the destination has no copy of it. With Overwrite, the old file in the destination stays.
-- A move from a drive without a change time, such as most memory cards, reads the original once more before it goes. The status says "Checking ..." meanwhile. It can be paused and cancelled.
+- A move from a drive without a change time, such as most memory cards, reads the original once more before it goes, and with Overwrite also before the old file in the destination is replaced. The status says "Checking ..." meanwhile. It can be paused and cancelled.
 
 ## How it works
 
@@ -60,9 +60,9 @@ All of them are granted by the row or by the lead's brief (`copy_safety.hpp`, an
 | `aLinkToAFileIsStillCopiedAsAFile` | As before |
 | `otherMarkedFolders` (Windows) | Another kind of link is left alone; a mark that is no link isn't called one |
 | `aCopyComparesItsSourceAtTheEnd` | New copy, Overwrite and in a folder; changes that matter, and changes that don't (attributes, and outside Windows a new name, a removal, a replacement). An unchanged source is read once |
-| `aSourceThatIsOpenForWriting` | Copy and move while another program has the source open |
+| `aSourceThatIsOpenForWriting` | Copy and move, also with Overwrite, while another program has the source open |
 | `aCopyWhoseSourceCannotBeLookedAtAgain` | "Unreadable", not "Changed", and no copy |
-| `aMoveWithoutAChangeTime` | Four moments, each as a new copy and with Overwrite |
+| `aMoveWithoutAChangeTime` | Four moments, each as a new copy and with Overwrite, and what the destination holds afterwards |
 | `aMoveWithAChangeTimeReadsOnce` | No second read where none is needed |
 | `theComparisonDoesNotEnd` | Unreadable and cancelled, copy and move |
 | `operation_journal_service`: `aCopyWhoseSourceChangedIsRecordedSo` | The journal's outcome |
@@ -82,7 +82,7 @@ A drive without a change time is a test hook (`noChangeTimeHookForTesting`). No 
 - **If only the change time moved, the contents decide.** Setting an attribute or fetching a file from the cloud moves that time too. Refusing those copies would be wrong; ignoring the time would be unsafe. It costs a second read, in this case only.
 - **Without a change time, the contents are compared and the original goes.** Always keeping the original would make a move from a card useless.
 - **An unknown file system counts as one without a change time.** A second read is the cheaper mistake.
-- **With Overwrite, a move from such a drive compares after the replacement**, not before it as well, which would mean a third read. If the original changed, it stays and the message says that an older copy may be in the destination.
+- **With Overwrite, a move from such a drive compares twice:** before the old file is replaced, and before the original goes. That is a third read, for these moves only.
 - **A link to a file in a folder is still copied as the file it leads to**, in a copy and in a move, as before.
 
 ## Open questions for the lead
