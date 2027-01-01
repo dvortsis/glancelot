@@ -1,7 +1,6 @@
 #include "compare_controller.hpp"
 #include "compare_messages.hpp"
 #include "decode_ladder.hpp"
-#include "fs_source_token.hpp"
 #include "io_job_lease.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/raw_preview.hpp"
@@ -9,7 +8,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QPointer>
-#include <QSet>
 #include <QUrl>
 #include <algorithm>
 #include <memory>
@@ -20,12 +18,13 @@ namespace glancelot {
 using detail::DecodeClient;
 using detail::DecodeFailure;
 using detail::DecodeLadder;
+using compare_follow::isProven;
+using compare_follow::wasReadFrom;
 namespace {
 constexpr int kRoomWaitMs = 15000;       // other reads end, or are stopped, long before that
 constexpr int kDetailWaitMs = 2000;      // doubles up to a minute
 constexpr int kYieldMs = 500;            // how often a pane that gave way looks whether the open photo is there
 constexpr int kEndingMs = 5000;          // a worker that hasn't ended by then hangs, and the other panes don't wait for it
-constexpr int kOlderListings = 2;        // that can be on their way when the app renames a file: one waits, one is being made
 constexpr int kMaxHanging = 2;           // each is a process that nobody can end, so there are never more
 constexpr int kUnknownPaneEdge = 1024;
 qint64 bytesOf(const QSize& size) { return qint64(size.width()) * size.height() * 4; }
@@ -38,22 +37,6 @@ QString remapped(const QString& value, const QString& from, const QString& to) {
     const auto end = old.endsWith('/') ? old.size() - 1 : old.size();
     if (clean.size() <= end + 1 || clean.at(end) != QLatin1Char('/') || !sameFile(clean.left(end), old.left(end))) return {};
     return QDir::cleanPath(to + '/' + clean.mid(end + 1));
-}
-const fs_watch::Entry* entryOf(const fs_watch::Snapshot* listing, const QString& key) {
-    if (!listing) return nullptr;
-    const auto at = listing->entries.constFind(key);
-    return at == listing->entries.cend() || !at->revision.known ? nullptr : &*at;
-}
-// The same file, whatever it is called. Without a proven identity (fs_watch::Revision::identity) only under the same name.
-bool isFile(const fs_watch::Revision& a, const fs_watch::Revision& b) {
-    return a.known && b.known && a.volume == b.volume && a.object == b.object && a.born == b.born;
-}
-bool sameContents(const fs_watch::Revision& a, const fs_watch::Revision& b) { return a.size == b.size && a.modified == b.modified; }
-// Whether the worker proved which file it read, and whether that was this one (Viewer::contents).
-bool isProven(const QString& contents) { return contents.startsWith(QLatin1String("r1:")); }
-bool wasReadFrom(const QString& contents, const fs_watch::Revision& file) {
-    const auto token = fs_watch::sourceToken(file);
-    return !token.isEmpty() && contents.startsWith(token + ':');
 }
 // The worker's fixed English for what the person reads. What the worker can't tell apart is said as one sentence.
 QString reason(DecodeFailure failure, const QString& detail) {
@@ -252,11 +235,13 @@ void CompareController::renamed(const QString& from, const QString& to) {
         const auto& job = m_jobs[generation];
         const auto now = remapped(job.path, from, to);
         if (now.isEmpty()) continue;
+        // One that is gone stays so when the photo of another pane has its name and is the one that gets a new one.
+        if (job.lost && std::any_of(m_jobs.cbegin(), m_jobs.cend(), [&](const Job& other) { return other.shown && (sameFile(other.path, job.path) || sameFile(other.path, now)); })) continue;
         if (job.shown) { rename(generation, now); m_jobs[generation].older = 0; any = true; }
         else unread.emplace_back(generation, now);
     }
     // Without a picture it begins again: a worker may have looked for the old name, or the watcher has called the photo gone.
-    for (const auto& [generation, now] : unread) if (isOpen() && m_jobs.contains(generation)) ask(paneOf(generation), now, {});
+    for (const auto& [generation, now] : unread) if (isOpen() && m_jobs.contains(generation)) ask(paneOf(generation), now);
     if (any) emit changed();
 }
 void CompareController::rename(quint64 generation, const QString& to) {
@@ -276,86 +261,39 @@ void CompareController::removed(const std::function<bool(const QString&)>& gone,
     }
     if (photoCount() == 0) end();
 }
-void CompareController::folderChanged(const QString& folder, const std::shared_ptr<const fs_watch::Snapshot>& first, const std::shared_ptr<const fs_watch::Snapshot>& after) {
+void CompareController::folderChanged(const std::shared_ptr<const fs_watch::Snapshot>& before, const std::shared_ptr<const fs_watch::Snapshot>& after) {
     if (!isOpen() || !after) return;
-    // From what was heard last, so that nothing is answered twice while the viewer is too busy to take the report.
-    const auto known = m_seen && sameFile(m_seen->directory, folder) ? m_seen : first;
-    m_seen = after;
-
-    // First all answers, from the same two listings. Only then the panes change, all at once: with numbers moved up, the new name of
-    // one photo is the old name of the next.
-    enum class Answer { Keep, Follow, Read, Lose };
-    struct Look {
-        quint64 generation{};
-        fs_watch::Revision mine;                 // the file that the picture was read from, or that is to be read
-        const fs_watch::Entry* now{};            // what the pane's name means now
-        const fs_watch::Entry* found{};          // what that file is called now
-        Answer answer{Answer::Keep};
-    };
-    std::vector<Look> looks;
+    std::vector<quint64> requests;
+    std::vector<compare_follow::Pane> panes;
     for (auto job = m_jobs.cbegin(); job != m_jobs.cend(); ++job) {
-        if (!sameFile(QFileInfo(job->path).path(), folder)) continue;
-        const auto name = fs_watch::key(job->path);
-        const auto *was = entryOf(known.get(), name), *now = entryOf(after.get(), name);
-        Look look{job.key(), job->file, now};
-        const auto& contents = job->photo.sourceToken;
-        if (!look.mine.known && job->shown && isProven(contents)) {
-            for (const auto* one : {entryOf(known.get(), fs_watch::key(job->readAs)), was, now})
-                if (one && wasReadFrom(contents, one->revision)) { look.mine = one->revision; break; }
-        } else if (!look.mine.known && was && (!job->shown || (now && was->revision == now->revision))) {
-            look.mine = was->revision;
-        }
-        // In a listing that isn't complete, a folder with very many files for example, only what is there says something.
-        const bool changed = was && now ? was->revision != now->revision : now ? known && known->complete : was && after->complete;
-        if (look.mine.known && !job->lost && now && isFile(now->revision, look.mine) && sameContents(now->revision, look.mine)) look.found = now;
-        else if (look.mine.known) look.answer = now ? Answer::Read : Answer::Lose;
-        else if (changed && now) look.answer = job->shown || job->over ? Answer::Read : Answer::Keep;
-        else if (changed && was) look.answer = Answer::Lose;
-        looks.push_back(look);
+        requests.push_back(job.key());
+        panes.push_back({compare_follow::PaneFile(*job), job->photo.sourceToken, job->shown, job->over});
     }
-    if (std::any_of(looks.begin(), looks.end(), [](const Look& look) { return look.mine.known && !look.found; }))
-        for (const auto& entry : after->entries)
-            for (auto& look : looks) if (!look.found && isFile(entry.revision, look.mine) && !entry.revision.identity().isEmpty()) look.found = &entry;
-    QSet<QString> taken;                         // names of files that have a pane
-    for (auto& look : looks) {
-        auto& job = m_jobs[look.generation];
-        if (look.found && look.answer != Answer::Keep) {
-            const auto name = fs_watch::key(look.found->path);
-            // The app may have renamed it since this listing was made. Then one of the next has the new name.
-            const bool older = name == fs_watch::key(job.readAs) && name != fs_watch::key(job.path) && job.older++ < kOlderListings;
-            look.answer = older ? Answer::Keep : job.shown && sameContents(look.found->revision, look.mine) ? Answer::Follow : Answer::Read;
-            if (older) { look.found = nullptr; continue; }
-        }
-        if (look.found) taken.insert(fs_watch::key(look.found->path));
-        else if (look.answer == Answer::Lose && !after->complete) look.answer = Answer::Keep;
-    }
+    // From what was heard last, so that nothing is answered twice while the viewer is too busy to take the report.
+    const auto known = m_seen && sameFile(m_seen->directory, after->directory) ? m_seen : before;
+    m_seen = after;
+    const auto answers = compare_follow::follow(panes, known.get(), *after);
+    // All names first, because the new name of one can be the old name of another.
     bool any = false;
-    for (const auto& look : looks) {
-        if (!look.found || (look.answer != Answer::Keep && look.answer != Answer::Follow)) continue;
-        auto& job = m_jobs[look.generation];
-        if (!job.shown) continue;
-        const auto& path = look.found->path;
-        // Also another spelling of the same name.
-        if (QFileInfo(path).fileName() != QFileInfo(job.path).fileName()) { rename(look.generation, path); any = true; }
-        // A new name changes the revision that names the contents, and nothing else. The detail of the photo has to match the new one.
-        if (fs_watch::key(job.readAs) != fs_watch::key(job.path) && isProven(job.photo.sourceToken))
-            if (const auto token = fs_watch::sourceToken(look.found->revision); !token.isEmpty()) job.photo.sourceToken = token + ':' + job.path;
-        job.readAs = job.path;
-        job.older = 0;
-        job.file = look.found->revision;
+    for (std::size_t i = 0; i < answers.size(); ++i) {
+        const auto& answer = answers[i];
+        if (answer.what == compare_follow::Answer::Read || answer.what == compare_follow::Answer::Lose) continue;
+        auto& job = m_jobs[requests[i]];
+        if (job.path != answer.path) { rename(requests[i], answer.path); any = true; }
+        static_cast<compare_follow::PaneFile&>(job) = answer;
+        job.photo.sourceToken = answer.contents;
     }
-    for (const auto& look : looks) {
-        if ((look.answer != Answer::Read && look.answer != Answer::Lose) || !isOpen() || !m_jobs.contains(look.generation)) continue;
-        const int pane = paneOf(look.generation);
-        if (look.found) ask(pane, look.found->path, look.found->revision);
-        else if (look.answer == Answer::Read && !taken.contains(fs_watch::key(look.now->path))) ask(pane, look.now->path, look.now->revision);
-        else lose(pane, look.mine);              // or its name belongs to the photo of another pane now
+    for (std::size_t i = 0; i < answers.size(); ++i) {
+        const auto& answer = answers[i];
+        if (!isOpen() || !m_jobs.contains(requests[i])) continue;
+        if (answer.what == compare_follow::Answer::Read) ask(paneOf(requests[i]), answer.path, answer.file, answer.readAgain);
+        else if (answer.what == compare_follow::Answer::Lose) lose(paneOf(requests[i]), answer.file);
     }
     if (any) emit changed();
 }
-void CompareController::ask(int pane, const QString& path, const fs_watch::Revision& file) {
+void CompareController::ask(int pane, const QString& path, const fs_watch::Revision& file, bool readAgain) {
     if (!m_session->setCandidate(pane, path)) return;
-    if (const auto job = m_jobs.find(m_newest); job != m_jobs.end() && job->pane == pane) job->file = file;
+    if (const auto job = m_jobs.find(m_newest); job != m_jobs.end() && job->pane == pane) { job->file = file; job->readAgain = readAgain; }
 }
 void CompareController::lose(int pane, const fs_watch::Revision& file) {
     for (auto job = m_jobs.cbegin(); job != m_jobs.cend(); ++job) if (job->lost && paneOf(job.key()) == pane) return;

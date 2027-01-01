@@ -5,10 +5,10 @@
 // CompareSession says what is in which pane. CompareSurface shows it. This class brings the pictures: from the photo that is
 // open, from the decode cache, or from a worker of its own that is fenced by the session's counter and never by the viewer's
 // generation.
+#include "compare_follow.hpp"
 #include "compare_surface.hpp"
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
-#include "fs_revision.hpp"
 #include "glancelot/compare_panes.hpp"
 #include <QDeadlineTimer>
 #include <QHash>
@@ -96,10 +96,8 @@ public:
     void openPhotoRenamed(const QString& to);               // the viewer follows its photo. The panes know it from folderChanged
     // `asked`: the person deleted them here, so they leave the comparison. Otherwise their panes say that they are gone.
     void removed(const std::function<bool(const QString&)>& gone, bool asked);
-    // What the watcher saw in the folder, as soon as it says so. A pane's name and its picture always belong to the same file: the
-    // pane follows that file to its new name, and where that isn't clear it reads again what its name means now, or says that the
-    // photo is gone. Hearing the same twice changes nothing.
-    void folderChanged(const QString& folder, const std::shared_ptr<const fs_watch::Snapshot>& before, const std::shared_ptr<const fs_watch::Snapshot>& after);
+    // What the watcher saw in the folder, as soon as it says so (compare_follow.hpp). Hearing the same twice changes nothing.
+    void folderChanged(const std::shared_ptr<const fs_watch::Snapshot>& before, const std::shared_ptr<const fs_watch::Snapshot>& after);
     // The open photo has no room among the reads that run. It goes first: the pane's photo is decoded again after it.
     void giveWay();
     bool decoding() const { return m_client.active() || m_stopping > 0; }
@@ -114,13 +112,8 @@ signals:
 
 private:
     // One request of the session, named by its generation, for as long as its photo is in a pane.
-    struct Job {
+    struct Job : compare_follow::PaneFile {
         int pane{};                              // where it was asked for; once it is shown, the surface knows
-        QString path;                            // as it is called now
-        QString readAs;                          // as it was called when its picture was read
-        fs_watch::Revision file;                 // which file that is, once the watcher's listing has shown it
-        int older{};                             // listings since the app renamed it that still had the old name
-        bool lost{};                             // that file is gone
         PhotoImage photo;                        // what was delivered last
         quint64 revision{1};
         bool shown{};                            // the first picture is there
@@ -141,7 +134,7 @@ private:
     void give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents);
     void failed(quint64 generation, detail::DecodeFailure failure, const QString& detail);
     void refuse(quint64 generation, PaneState state, const QString& message);
-    void ask(int pane, const QString& path, const fs_watch::Revision& file);   // reads the pane's photo anew
+    void ask(int pane, const QString& path, const fs_watch::Revision& file = {}, bool readAgain = false);   // reads the pane's photo anew
     void lose(int pane, const fs_watch::Revision& file = {});   // its file is gone
     void rename(quint64 generation, const QString& to);
     void laterDetail(Job& job);                  // there is no memory for it now
