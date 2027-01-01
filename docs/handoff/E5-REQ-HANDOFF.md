@@ -2,7 +2,7 @@
 
 Written for: the lead and the reviewer of batch 21. Implementer: a Claude Code (Opus) subagent. It did not review this packet.
 
-**It has run on Linux, as part of batch 21, and never on Windows.** In the joined run two of the 18 functions in `input_layout_ui` were red, both through the test itself; the fix is on `claude/e5-batch21-fix`. The packet is approved by reading (docs/verification/E5-REQ-REVIEW.md on `claude/review-e5-req`, at the code tip). What is still open is marked "PENDING" below.
+**It has run on Linux, as part of batch 21, and never on Windows.** In the joined run two of the 18 functions in `input_layout_ui` were red, both through the test itself. With the fix from `claude/e5-batch21-fix` all 18 are green. The packet is approved by reading (docs/verification/E5-REQ-REVIEW.md on `claude/review-e5-req`, at the code tip). What is still open is marked "PENDING" below.
 
 | | |
 | --- | --- |
@@ -93,9 +93,16 @@ Both are faults of the test. The app doesn't change.
 
 ### Run with the fix
 
-<!-- PENDING: results of b21-e0dbce14-fixes -->
-**PENDING.** The batch with the fix (`e0dbce14`) runs `input_layout_ui`, `favorites` and `input_ui` as `b21-e0dbce14-fixes`. It had printed nothing yet when this was written.
-<!-- /PENDING -->
+`b21-e0dbce14-fixes` (Linux, offscreen, the batch with the fix at `e0dbce14`): all 16 programs passed, and the run ended with `TT EXIT 0`. The ones of this packet:
+
+```text
+ 3/14 Test  #27: favorites ........................   Passed    0.28 sec
+ 6/14 Test  #86: path_writes ......................   Passed    0.08 sec
+13/14 Test #120: input_layout_ui ..................   Passed   25.26 sec
+1/2 Test #13: input_ui .........................   Passed   72.50 sec
+```
+
+The fix of the second function waits for the panel's focus and for its layout. The run shows that both together are enough, not which of them was missing.
 
 None of my own runs without faults got as far as building. They were taken out of the line when the code changed or when a joined run took their place.
 
