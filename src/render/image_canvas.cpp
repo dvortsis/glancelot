@@ -21,9 +21,48 @@ QShader shader(const char* path) {
     return file.open(QIODevice::ReadOnly) ? QShader::fromSerialized(file.readAll()) : QShader{};
 }
 constexpr qint64 defaultTextureBudget = 256LL * 1024 * 1024;
+// What image.frag does with the texels (options.z).
+enum class Sampling { Point, Area, Cubic, Reduce, Linear, Trilinear };
+constexpr int kAreaTexels = 7;        // the widest pixel that image.frag's area() covers, in texels of the level it reads
+constexpr int kReducedStep = 16;      // the first reduced level is padded to a multiple of this, so that four halvings are exact
+constexpr int kReducedLevels = 5;
+// VIEW-05-07: the sizes of the chain that is kept beside a texture, from half of it downwards.
+QSize reducedSize(QSize texels) {
+    const auto half=[](int edge){return ((edge+1)/2+kReducedStep-1)/kReducedStep*kReducedStep;};
+    return {half(texels.width()),half(texels.height())};
+}
+QSize levelSize(QSize first,int level) { return {std::max(1,first.width()>>level),std::max(1,first.height()>>level)}; }
+qint64 chainBytes(QSize first) {
+    qint64 bytes=0;
+    for (int level=0;;++level) {
+        const QSize size=levelSize(first,level);
+        bytes+=qint64(size.width())*size.height()*4;
+        if (size==QSize(1,1)) return bytes;
+    }
+}
+#ifdef GLANCELOT_CANVAS_TESTING
+int experimentFilter() { return ImageCanvas::testFilter; }
+double experimentRest() { return ImageCanvas::testRest; }
+double experimentBias() { return ImageCanvas::testBias; }
+#else
+constexpr int experimentFilter() { return 0; }
+constexpr double experimentRest() { return 2; }
+constexpr double experimentBias() { return 0; }
+#endif
 }
 
 class ImageRenderer final : public QQuickRhiItemRenderer {
+    struct Params { // the uniform block of both shaders
+        float matrix[16]{}, background[4]{0,0,0,1}, options[4]{}, grid[4]{1,1,1,1}, extent[4]{1,1,1,1}, sampling[4]{1,1,-1,0};
+        void place(const QMatrix4x4& value) { std::memcpy(matrix,value.constData(),sizeof(matrix)); }
+        // Reads a level of `size` texels of which the photo fills `filled`; `perPixel` of them make one physical pixel.
+        void read(QSize size,QSizeF filled,QSizeF perPixel,int level) {
+            grid[0]=float(size.width()); grid[1]=float(size.height()); grid[2]=1/grid[0]; grid[3]=1/grid[1];
+            extent[0]=float(filled.width()); extent[1]=float(filled.height());
+            sampling[0]=float(perPixel.width()); sampling[1]=float(perPixel.height()); sampling[2]=float(level);
+        }
+    };
+    static_assert(sizeof(Params)==144);
     std::unique_ptr<QRhiBuffer> vertices, uniforms;
     std::unique_ptr<QRhiTexture> texture;
     std::unique_ptr<QRhiTexture> colorTexture;
@@ -31,6 +70,19 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
     std::unique_ptr<QRhiSampler> sampler;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
     std::unique_ptr<QRhiGraphicsPipeline> pipeline;
+    // VIEW-05-07: the photo at half its size and smaller, for a view that shows less than half of its pixels. It is made on the
+    // graphics card from `texture`, when such a view first needs it, and is only ever extra: without room for it the photo is
+    // drawn from `texture` alone.
+    std::unique_ptr<QRhiTexture> reduced;
+    std::unique_ptr<QRhiTextureRenderTarget> reducedTarget;
+    std::unique_ptr<QRhiRenderPassDescriptor> reducedPass;
+    std::unique_ptr<QRhiShaderResourceBindings> reduceBindings;
+    std::unique_ptr<QRhiGraphicsPipeline> reducePipeline;
+    std::unique_ptr<QRhiBuffer> reduceUniforms;
+    std::unique_ptr<QRhiSampler> reducedSampler;
+    qint64 reducedBytes{};
+    bool reducedStale{}, reducedRefused{}; // `texture` has newer pixels; the graphics card said no
+    int reducedRetries{};
     QRhi* device{};
     // What is drawn. While a better tier of the same picture is there but the view has no use for its detail, the texture of
     // the lower one stays: nothing on screen changes when the full photo arrives, and nothing large is uploaded for it.
@@ -57,12 +109,107 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
         return photo.pixels.format()==QImage::Format_RGBA8888 && photo.sizeInBytes()<=textureBudget
             && photo.pixels.width()<=limit && photo.pixels.height()<=limit;
     }
+    void dropReduced() {
+        if (reduced) bindings.reset();
+        reduceBindings.reset(); reducedTarget.reset(); reduced.reset();
+        if (admission && reducedBytes) admission->release(reducedBytes);
+        reducedBytes=0; reducedRefused=false; reducedRetries=0;
+    }
+    bool refuseForTest() const {
+#ifdef GLANCELOT_CANVAS_TESTING
+        return ImageCanvas::testRefuseTextures;
+#else
+        return false;
+#endif
+    }
+    // Makes room for the smaller levels of `texture`. Its budget is the same one, and the photo itself always comes first.
+    bool ensureReduced() {
+        if (reduced) return true;
+        if (reducedRefused || !admission) return false;
+        const QSize size=reducedSize(texture->pixelSize());
+        const qint64 bytes=chainBytes(size);
+        if (reservedBytes+bytes>textureBudget) return false;
+        if (!admission->reserve(bytes,aggregateBudget)) { retryLater(reducedRetries); return false; }
+        reducedBytes=bytes;
+        reduced.reset(rhi()->newTexture(QRhiTexture::RGBA8,size,1,QRhiTexture::RenderTarget|QRhiTexture::MipMapped|QRhiTexture::UsedWithGenerateMips));
+        bool made=!refuseForTest() && reduced->create();
+        if (made) {
+            reducedTarget.reset(rhi()->newTextureRenderTarget(QRhiTextureRenderTargetDescription(QRhiColorAttachment(reduced.get()))));
+            if (!reducedPass) reducedPass.reset(reducedTarget->newCompatibleRenderPassDescriptor());
+            reducedTarget->setRenderPassDescriptor(reducedPass.get());
+            made=reducedTarget->create();
+        }
+        if (!made) { dropReduced(); reducedRefused=true; return false; }
+        bindings.reset(); reducedStale=true; reducedRetries=0;
+        return true;
+    }
+    std::unique_ptr<QRhiShaderResourceBindings> bind(QRhiBuffer* values,QRhiTexture* smaller) {
+        constexpr auto fragment=QRhiShaderResourceBinding::FragmentStage;
+        std::unique_ptr<QRhiShaderResourceBindings> made(rhi()->newShaderResourceBindings());
+        made->setBindings({
+            QRhiShaderResourceBinding::uniformBuffer(0,QRhiShaderResourceBinding::VertexStage|fragment,values),
+            QRhiShaderResourceBinding::sampledTexture(1,fragment,texture.get(),sampler.get()),
+            QRhiShaderResourceBinding::sampledTexture(2,fragment,colorTexture.get(),colorSampler.get()),
+            QRhiShaderResourceBinding::sampledTexture(3,fragment,smaller,reducedSampler.get())});
+        if (!made->create()) made.reset();
+        return made;
+    }
+    std::unique_ptr<QRhiGraphicsPipeline> newPipeline(QRhiShaderResourceBindings* resources,QRhiRenderPassDescriptor* pass,int samples) {
+        const auto vs=shader(":/shaders/src/render/image.vert.qsb");
+        const auto fs=shader(":/shaders/src/render/image.frag.qsb");
+        std::unique_ptr<QRhiGraphicsPipeline> made(rhi()->newGraphicsPipeline());
+        made->setTopology(QRhiGraphicsPipeline::TriangleStrip);
+        made->setShaderStages({{QRhiShaderStage::Vertex,vs},{QRhiShaderStage::Fragment,fs}});
+        QRhiVertexInputLayout layout;
+        layout.setBindings({{4*sizeof(float)}});
+        layout.setAttributes({{0,0,QRhiVertexInputAttribute::Float2,0},{0,1,QRhiVertexInputAttribute::Float2,2*sizeof(float)}});
+        made->setVertexInputLayout(layout);
+        made->setShaderResourceBindings(resources);
+        made->setSampleCount(samples);
+        made->setRenderPassDescriptor(pass);
+        if (!vs.isValid() || !fs.isValid() || !made->create()) made.reset();
+        return made;
+    }
+    // Everything the pass that fills the first reduced level needs, apart from its target.
+    bool prepareReduce() {
+        if (!reduceUniforms) {
+            reduceUniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic,QRhiBuffer::UniformBuffer,sizeof(Params)));
+            if (!reduceUniforms->create()) { reduceUniforms.reset(); return false; }
+        }
+        // The level that is written can't be read in the same pass, so the colour table stands in for it.
+        if (!reduceBindings) reduceBindings=bind(reduceUniforms.get(),colorTexture.get());
+        if (reduceBindings && !reducePipeline) reducePipeline=newPipeline(reduceBindings.get(),reducedPass.get(),1);
+        return reduceBindings && reducePipeline;
+    }
+    // Fills the smaller levels from `texture`. `updates` carries the photo's upload and is used up; the next one comes back.
+    QRhiResourceUpdateBatch* reduce(QRhiCommandBuffer* cb,QRhiResourceUpdateBatch* updates) {
+        Params values;
+        QMatrix4x4 whole; whole.scale(2,2); // the quad is one unit wide, the target two
+        values.place(whole);
+        values.read(texture->pixelSize(),texture->pixelSize(),{2,2},-1);
+        values.options[2]=float(Sampling::Reduce);
+        updates->updateDynamicBuffer(reduceUniforms.get(),0,sizeof(values),&values);
+        cb->beginPass(reducedTarget.get(),Qt::transparent,{1.0f,0},updates);
+        cb->setGraphicsPipeline(reducePipeline.get());
+        cb->setViewport({0,0,float(reduced->pixelSize().width()),float(reduced->pixelSize().height())});
+        cb->setShaderResources(reduceBindings.get());
+        const QRhiCommandBuffer::VertexInput input(vertices.get(),0);
+        cb->setVertexInput(0,1,&input);
+        cb->draw(4);
+        cb->endPass();
+        auto* next=rhi()->nextResourceUpdateBatch();
+        next->generateMips(reduced.get());
+        reducedStale=false;
+        return next;
+    }
     void releaseTexture() {
+        dropReduced();
         texture.reset();if(admission&&reservedBytes)admission->release(reservedBytes);reservedBytes=0;
     }
     // Puts a texture for the better tier in place of the one on screen. Without room for it, the one on screen stays.
     bool takeBetter() {
         if (!admission) return false;
+        dropReduced();                                          // this view shows every pixel there is: it needs no smaller level
         const qint64 bytes=better.sizeInBytes(), before=reservedBytes;
         const auto admit=[&](qint64 wanted,qint64 instead) {   // together they may be too much, one after the other not
             if (admission->reserve(wanted,aggregateBudget)) { admission->release(instead); return true; }
@@ -72,12 +219,7 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
         std::unique_ptr<QRhiTexture> next;
         if (admit(bytes,before)) {
             next.reset(rhi()->newTexture(QRhiTexture::RGBA8,better.pixels.size()));
-#ifdef GLANCELOT_CANVAS_TESTING
-            const bool refused=ImageCanvas::testRefuseTextures;
-#else
-            constexpr bool refused=false;
-#endif
-            if (!refused && next->create()) {
+            if (!refuseForTest() && next->create()) {
                 pipeline.reset(); bindings.reset(); texture=std::move(next); reservedBytes=bytes;
                 image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0;
                 return true;
@@ -87,10 +229,10 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
         if (!admission->reserve(before,aggregateBudget)) { reservedBytes=0; texture.reset(); }   // someone else was faster
         return false;
     }
-    void retryLater() {
+    void retryLater(int& tries) {
         const auto target=owner;
         const auto token=admission;
-        if(target&&token&&retryCount++<10&&token->beginRetry())QMetaObject::invokeMethod(target,[target,token]{
+        if(target&&token&&tries++<10&&token->beginRetry())QMetaObject::invokeMethod(target,[target,token]{
             if(!target){token->endRetry();return;}
             // One bounded retry per admission owner. A blocked migration reports a recoverable
             // error instead of scheduling a permanent 60 Hz polling loop.
@@ -106,7 +248,8 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
         }, Qt::QueuedConnection);
     }
     void reset() {
-        pipeline.reset(); bindings.reset(); releaseTexture(); sampler.reset(); colorTexture.reset(); colorSampler.reset(); colorUpload=true;
+        pipeline.reset(); bindings.reset(); releaseTexture(); reducePipeline.reset(); reducedPass.reset(); reduceUniforms.reset(); reducedSampler.reset();
+        sampler.reset(); colorTexture.reset(); colorSampler.reset(); colorUpload=true;
         uniforms.reset(); vertices.reset(); imageKey=0; vertexUpload=true; upload=true;
     }
 public:
@@ -126,11 +269,9 @@ protected:
         if (colorLut.cacheKey()!=item->m_outputColorLut.cacheKey()) {
             colorLut=item->m_outputColorLut; colorUpload=true;
             const QSize required=colorLut.isNull()?QSize(1,1):colorLut.size();
-            if (colorTexture && colorTexture->pixelSize()!=required) { bindings.reset(); colorTexture.reset(); }
+            if (colorTexture && colorTexture->pixelSize()!=required) { bindings.reset(); reduceBindings.reset(); colorTexture.reset(); }
         }
-        if (nearest != item->m_nearest) {
-            nearest=item->m_nearest; pipeline.reset(); bindings.reset(); sampler.reset();
-        }
+        nearest=item->m_nearest;
         viewport=item->size(); zoom=item->m_zoom; pan=item->m_pan;
         rotation=item->m_rotation; dpr=item->dpr(); background=item->m_background;
         checker=item->m_checkerboard; textureBudget=item->m_textureBudget;
@@ -147,7 +288,7 @@ protected:
         if (!better.isNull()) {
             // The view shows more pixels than the texture has, or the texture is gone: take the better tier, if it can be drawn.
             const bool wanted=!texture || zoom*source.width()>texture->pixelSize().width()+.5 || zoom*source.height()>texture->pixelSize().height()+.5;
-            if (texture && wanted && canDraw(better) && !takeBetter()) retryLater();
+            if (texture && wanted && canDraw(better) && !takeBetter()) retryLater(retryCount);
             if (!better.isNull() && !texture) { image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0; }
         }
         const bool keepsTexture=!better.isNull();
@@ -166,7 +307,7 @@ protected:
             if(!admission||!admission->reserve(image.sizeInBytes(),aggregateBudget)) {
                 drawable=false;
                 if(retryCount==10)fail(QStringLiteral("Waiting for the previous window to release image textures. Resize or recover the pane to retry."));
-                retryLater();
+                retryLater(retryCount);
             } else {
                 retryCount=0;reservedBytes=image.sizeInBytes();texture.reset(rhi()->newTexture(QRhiTexture::RGBA8,image.pixels.size()));
                 if (!texture->create()) { releaseTexture(); drawable=false; fail(QStringLiteral("GPU texture allocation failed.")); }
@@ -175,16 +316,19 @@ protected:
         }
         if (drawable && !vertices) {
             vertices.reset(rhi()->newBuffer(QRhiBuffer::Immutable,QRhiBuffer::VertexBuffer,16*sizeof(float)));
-            uniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic,QRhiBuffer::UniformBuffer,96));
+            uniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic,QRhiBuffer::UniformBuffer,sizeof(Params)));
             if (!vertices->create() || !uniforms->create()) {
                 vertices.reset(); uniforms.reset(); drawable=false; fail(QStringLiteral("GPU buffer allocation failed."));
             }
             vertexUpload=true;
         }
         if (drawable && !sampler) {
-            const auto filter=nearest?QRhiSampler::Nearest:QRhiSampler::Linear;
-            sampler.reset(rhi()->newSampler(filter,filter,QRhiSampler::None,QRhiSampler::ClampToEdge,QRhiSampler::ClampToEdge));
-            if (!sampler->create()) { sampler.reset(); drawable=false; fail(QStringLiteral("GPU sampler creation failed.")); }
+            // The shader reads whole texels and weighs them itself.
+            const bool own=experimentFilter()!=2;
+            const auto filter=own?QRhiSampler::Nearest:QRhiSampler::Linear;
+            sampler.reset(rhi()->newSampler(QRhiSampler::Nearest,QRhiSampler::Nearest,QRhiSampler::None,QRhiSampler::ClampToEdge,QRhiSampler::ClampToEdge));
+            reducedSampler.reset(rhi()->newSampler(filter,filter,filter,QRhiSampler::ClampToEdge,QRhiSampler::ClampToEdge));
+            if (!sampler->create() || !reducedSampler->create()) { sampler.reset(); reducedSampler.reset(); drawable=false; fail(QStringLiteral("GPU sampler creation failed.")); }
         }
         if (drawable && !colorTexture) {
             colorTexture.reset(rhi()->newTexture(QRhiTexture::RGBA8, colorLut.isNull() ? QSize(1,1) : colorLut.size()));
@@ -199,30 +343,22 @@ protected:
             QImage identity(1,1,QImage::Format_RGBA8888); identity.fill(Qt::white);
             updates->uploadTexture(colorTexture.get(), colorLut.isNull() ? identity : colorLut); colorUpload=false;
         }
+        // Texels of the texture for one physical pixel, from the texture itself: any tier can meet any size of view.
+        QSizeF perPixel;
+        int level=-1; // of `reduced`; -1 reads `texture`
+        if (drawable) {
+            perPixel={texture->pixelSize().width()/(source.width()*zoom),texture->pixelSize().height()/(source.height()*zoom)};
+            const qreal most=std::max(perPixel.width(),perPixel.height()),rest=experimentRest();
+            if (experimentFilter()==2 ? most>1 : experimentFilter()==0 && most>=rest)
+                if (ensureReduced() && (!reducedStale || prepareReduce())) level=std::clamp(int(std::floor(std::log2(most*2/rest)))-1,0,kReducedLevels-1);
+        }
         if (drawable && !bindings) {
-            bindings.reset(rhi()->newShaderResourceBindings());
-            bindings->setBindings({
-                QRhiShaderResourceBinding::uniformBuffer(0,QRhiShaderResourceBinding::VertexStage|QRhiShaderResourceBinding::FragmentStage,uniforms.get()),
-                QRhiShaderResourceBinding::sampledTexture(1,QRhiShaderResourceBinding::FragmentStage,texture.get(),sampler.get()),
-                QRhiShaderResourceBinding::sampledTexture(2,QRhiShaderResourceBinding::FragmentStage,colorTexture.get(),colorSampler.get())});
-            if (!bindings->create()) { bindings.reset(); drawable=false; fail(QStringLiteral("GPU resource binding failed.")); }
+            bindings=bind(uniforms.get(),reduced?reduced.get():colorTexture.get());
+            if (!bindings) { drawable=false; fail(QStringLiteral("GPU resource binding failed.")); }
         }
         if (drawable && !pipeline) {
-            auto vs=shader(":/shaders/src/render/image.vert.qsb");
-            auto fs=shader(":/shaders/src/render/image.frag.qsb");
-            pipeline.reset(rhi()->newGraphicsPipeline());
-            pipeline->setTopology(QRhiGraphicsPipeline::TriangleStrip);
-            pipeline->setShaderStages({{QRhiShaderStage::Vertex,vs},{QRhiShaderStage::Fragment,fs}});
-            QRhiVertexInputLayout layout;
-            layout.setBindings({{4*sizeof(float)}});
-            layout.setAttributes({{0,0,QRhiVertexInputAttribute::Float2,0},{0,1,QRhiVertexInputAttribute::Float2,2*sizeof(float)}});
-            pipeline->setVertexInputLayout(layout);
-            pipeline->setShaderResourceBindings(bindings.get());
-            pipeline->setSampleCount(renderTarget()->sampleCount());
-            pipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-            if (!vs.isValid() || !fs.isValid() || !pipeline->create()) {
-                pipeline.reset(); drawable=false; fail(QStringLiteral("GPU shader pipeline unavailable. Check the graphics driver and shader resources."));
-            }
+            pipeline=newPipeline(bindings.get(),renderTarget()->renderPassDescriptor(),renderTarget()->sampleCount());
+            if (!pipeline) { drawable=false; fail(QStringLiteral("GPU shader pipeline unavailable. Check the graphics driver and shader resources.")); }
         }
         if (drawable) {
             if (vertexUpload) {
@@ -233,7 +369,7 @@ protected:
                 glancelot::perf::ScopedSpan uploadTiming(glancelot::perf::Stage::Upload,std::uint64_t(image.cacheKey()));
                 uploadTiming.setBytes(std::uint64_t(image.sizeInBytes()));
                 updates->uploadTexture(texture.get(),image.pixels);
-                upload=false; imageKey=image.cacheKey();
+                upload=false; imageKey=image.cacheKey(); reducedStale=true;
             }
             // Project in actual target pixels: fractional OS scale must not turn a
             // nominal 1:1 image into a fractional-size texture quad.
@@ -242,7 +378,10 @@ protected:
             projection.ortho(0,float(target.width()),float(target.height()),0,-1,1);
             qreal cx=target.width()/2.0+pan.x()*dpr;
             qreal cy=target.height()/2.0+pan.y()*dpr;
-            if (std::abs(zoom-1.0)<1e-8) {
+            const bool all=texture->pixelSize()==source, actual=all && std::abs(zoom-1.0)<1e-8;
+            // Whole pixels are the photo's own. Those of a smaller decode would only look like them, so that one stays smooth.
+            const bool whole=nearest && all && zoom>1;
+            if (whole || std::abs(zoom-1.0)<1e-8) {
                 const qreal iw=rotation%180?source.height():source.width();
                 const qreal ih=rotation%180?source.width():source.height();
                 // Pixel-align odd-size images too; linear sampling at half-pixel
@@ -255,13 +394,28 @@ protected:
             model.rotate(float(rotation),0,0,1);
             model.scale(float(source.width()*zoom),float(source.height()*zoom));
             const auto matrix=rhi()->clipSpaceCorrMatrix()*projection*model;
-            float data[24]{};
-            std::memcpy(data,matrix.constData(),64);
-            data[16]=float(background.redF()); data[17]=float(background.greenF());
-            data[18]=float(background.blueF()); data[19]=1;
-            data[20]=checker?1.f:0.f;
-            data[21]=colorLut.isNull()?0.f:1.f;
-            updates->updateDynamicBuffer(uniforms.get(),0,sizeof(data),data);
+            Params values;
+            values.place(matrix);
+            values.background[0]=float(background.redF()); values.background[1]=float(background.greenF());
+            values.background[2]=float(background.blueF());
+            values.options[0]=checker?1.f:0.f;
+            values.options[1]=colorLut.isNull()?0.f:1.f;
+            auto how=actual || whole ? Sampling::Point : std::max(perPixel.width(),perPixel.height())<=1 ? Sampling::Cubic : Sampling::Area;
+            if (experimentFilter()==1) how=Sampling::Linear;
+            if (experimentFilter()==2 && level>=0) how=Sampling::Trilinear;
+            const QSizeF texels=texture->pixelSize();
+            if (how==Sampling::Trilinear) {
+                values.read(texture->pixelSize(),texels,perPixel,-1);
+                values.extent[2]=1.f/reduced->pixelSize().width(); values.extent[3]=1.f/reduced->pixelSize().height();
+                values.sampling[3]=float(experimentBias());
+            } else if (level>=0) {
+                const qreal part=1.0/(2<<level);
+                values.read(levelSize(reduced->pixelSize(),level),texels*part,perPixel*part,level);
+            } else values.read(texture->pixelSize(),texels,perPixel,-1);
+            if (how==Sampling::Area) for (int axis=0;axis<2;++axis) values.sampling[axis]=std::min(values.sampling[axis],float(kAreaTexels));
+            values.options[2]=float(how);
+            updates->updateDynamicBuffer(uniforms.get(),0,sizeof(values),&values);
+            if (level>=0 && reducedStale) updates=reduce(cb,updates);
             fail({});
         }
         cb->beginPass(renderTarget(),background,{1.0f,0},updates);

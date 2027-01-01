@@ -1,0 +1,17 @@
+# VIEW-05-07: how a photo looks when the canvas shows it smaller or larger than it is. Frames are drawn off screen and read back.
+# On Linux the program starts an X server of its own, because Qt's offscreen platform has no OpenGL without one.
+include_guard(GLOBAL)
+if(BUILD_TESTING)
+  qt_add_executable(view_quality_tests tests/view_quality_tests.cpp src/render/image_canvas.cpp src/render/image_canvas.hpp)
+  target_include_directories(view_quality_tests PRIVATE include src/render)
+  target_compile_definitions(view_quality_tests PRIVATE GLANCELOT_CANVAS_TESTING)
+  target_link_libraries(view_quality_tests PRIVATE glancelot_core glancelot_platform Qt6::Quick Qt6::GuiPrivate Qt6::QuickPrivate Qt6::Test)
+  if(UNIX AND NOT APPLE)
+    find_program(VIEW_QUALITY_XVFB Xvfb REQUIRED)
+    target_compile_definitions(view_quality_tests PRIVATE VIEW_QUALITY_XVFB="${VIEW_QUALITY_XVFB}")
+  endif()
+  qt_add_shaders(view_quality_tests "view_quality_shaders" PREFIX "/shaders" FILES src/render/image.vert src/render/image.frag)
+  add_test(NAME view_quality COMMAND view_quality_tests -o "${CMAKE_CURRENT_BINARY_DIR}/view-quality-results.txt,txt" -o -,txt)
+  set_tests_properties(view_quality PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 600)
+  glancelot_test_labels(view_quality LABELS process)
+endif()
