@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/file-safety-02`, PR [dvortsis/glancelot#155](https://github.com/dvortsis/glancelot/pull/155) (draft), against `lead/integrate-19`
 - **Exact base:** `a38fd11a52b24b78d94f6531a0075d61f3372e5c` (`lead/integrate-19`)
-- **Code tip:** `d1461ff1052673fc284ecaccec47575efd173f78`. Later commits change only this document unless they say otherwise
+- **Code tip:** `c58c4b175e8e972a2c623326c4e5d167af820865`. Later commits change only this document unless they say otherwise
 - **State:** neither compiled nor tested yet. Two Linux runs are queued, and the Windows runs are planned. See "Tests"
 
 ## What was open at the base
@@ -18,17 +18,21 @@ These come from reading the code. The tests that show them are in the queued run
 
 ## What a person sees
 
-- Copying a folder that holds a link to another folder copies everything else and lists the link: "It's a link to a folder, so it was left where it was." The link counts as one item that wasn't copied, and the folder itself as copied. A move already does this. What the link leads to isn't counted as work.
+- Copying a folder that holds a link to another folder copies everything else and lists the link: "It's a link to a folder, so it wasn't copied." The link counts as one item that wasn't copied, and the folder itself as copied. A move already does this. What the link leads to isn't counted as work.
 - A link that was picked itself is treated as before. A link behind it isn't followed.
 - Folders and files that OneDrive or another cloud service keeps are no links. They are copied as before.
-- A copy compares its source at the end. If the source changed, the item is listed as changed and the destination has no copy of it. With Overwrite, the old file in the destination stays.
-- A move from a drive without a change time, such as most memory cards, reads the original once more before it goes, and with Overwrite also before the old file in the destination is replaced. The status says "Checking ..." meanwhile. It can be paused and cancelled.
+- A copy compares its source at the end. If the source changed, the destination has no copy of it, and the list says "It changed while it was being copied, so it wasn't copied. Try again." With Overwrite, the old file in the destination stays.
+- A move from a memory card or another drive without a change time reads each file once on Windows. Until the original goes, other programs can read it but not write to it.
+- Where that can't be had, the original is read once more before it goes: on Linux, when another program had the file open for writing first, on network drives, and when the move rested for more than ten seconds, as in a pause. The status says "Checking ..." meanwhile. It can be paused and cancelled.
 
 ## How it works
 
 - `link_policy.hpp`: `tagLeadsElsewhere` and `leadsElsewhere`, moved from `file_operations.cpp`, decide for deletes, copies and moves what a link is. The mark of a cloud folder doesn't count.
 - `conditionAfterReading` asks the open handle for size, times and change time after the last read, before the copy is saved or named. If only the change time moved, or a program has the file open for writing, the contents are compared with the unfinished copy.
 - `removeIfUnchanged` can compare the contents too. On Windows it reads through the handle that removes the original and lets nobody write meanwhile.
+- `openHeld` (Windows) opens the source for reading and shares it for reading and deleting, not for writing. The copy reads through this handle, and it stays open until the original is removed. It isn't opened for deleting itself, because programs that don't share that, and that is most of them, then couldn't read the file. The handle that removes the original is opened while the first one is still open, and both must show the same file number, size and times.
+- The handle lives as long as the step for this file. Pausing, the journal's records, and a search for another free name all happen within it. A new attempt by the person begins with a new handle and reads the file again.
+- `Rest` notices when the source went unread for more than ten seconds, by a clock that goes on while the computer sleeps. A card could have left its reader meanwhile, so the contents are compared then.
 - `keepsChangeTime` knows the file systems that keep a change time. Any other counts as one that doesn't. On a network drive the file's own two times have to differ.
 
 ## Files changed
@@ -44,11 +48,14 @@ src/app/copy_safety.hpp
 src/core/file_operations.cpp
 src/core/link_policy.hpp
 tests/asset_group_tests.cpp
+tests/asset_group_ui_tests.cpp
 tests/file_safety_02_tests.cpp
 tests/operation_journal_service_tests.cpp
+translations/glancelot_en_XA.ts
+ui/TransferFlow.qml
 ```
 
-All of them are granted by the row or by the lead's brief (`copy_safety.hpp`, and in `copy_move_service.cpp` more than the classification). In `CMakeLists.txt` it is one include line, in the queue only this row's state, branch and pr. `ui/`, the journal's sources and the translations are untouched.
+All of them are granted by the row or by the lead's brief (`copy_safety.hpp`, and in `copy_move_service.cpp` more than the classification). In `CMakeLists.txt` it is one include line, in the queue only this row's state, branch and pr. In `ui/TransferFlow.qml` two sentences are new, which the lead granted; nothing else in the interface changed, so no design skill was used. The test language's two entries were written by hand in its pattern, because nothing is built on the PC.
 
 ## Tests
 
@@ -62,9 +69,13 @@ All of them are granted by the row or by the lead's brief (`copy_safety.hpp`, an
 | `aCopyComparesItsSourceAtTheEnd` | New copy, Overwrite and in a folder; changes that matter, and changes that don't (attributes, and outside Windows a new name, a removal, a replacement). An unchanged source is read once |
 | `aSourceThatIsOpenForWriting` | Copy and move, also with Overwrite, while another program has the source open |
 | `aCopyWhoseSourceCannotBeLookedAtAgain` | "Unreadable", not "Changed", and no copy |
-| `aMoveWithoutAChangeTime` | Four moments, each as a new copy and with Overwrite, and what the destination holds afterwards |
+| `aMoveWithoutAChangeTime` | Five moments, a pause among them, each as a new copy and with Overwrite. On Windows other programs can read the file and can't write to it, and it is read once. On Linux the change is found |
+| `aMoveWhoseNameIsTakenMeanwhile` | The source stays held while the copy looks for another name |
+| `aMoveWhoseSourceCannotBeHeld` | Another program had it open for writing first and closes it before the original would go: the contents are compared |
+| `aMoveAfterALongRestReadsAgain` | The ten seconds, made shorter by a test hook |
 | `aMoveWithAChangeTimeReadsOnce` | No second read where none is needed |
 | `theComparisonDoesNotEnd` | Unreadable and cancelled, copy and move |
+| `asset_group_ui`: `aCopySaysWhatItLeftOut` | The two new sentences, and the move's as before |
 | `operation_journal_service`: `aCopyWhoseSourceChangedIsRecordedSo` | The journal's outcome |
 | `asset_group`: `aLinkBackUpTheSourceIsNotFollowed`, `aDanglingLinkIsReported` | Changed expectations: the link is named, and the folder around it is no longer incomplete |
 
@@ -80,25 +91,28 @@ A drive without a change time is a test hook (`noChangeTimeHookForTesting`). No 
 
 - **The link's message has its own words for a copy** and the same code, `LinkKept`, so it counts and shows as in a move. The alternative was the move's sentence, which says "moved".
 - **If only the change time moved, the contents decide.** Setting an attribute or fetching a file from the cloud moves that time too. Refusing those copies would be wrong; ignoring the time would be unsafe. It costs a second read, in this case only.
-- **Without a change time, the contents are compared and the original goes.** Always keeping the original would make a move from a card useless.
+- **Without a change time, the source is held, or else the contents are compared, and the original goes.** Always keeping the original would make a move from a card useless, and reading everything twice would make it slow.
+- **Only FAT and exFAT on a drive of this computer are held.** Behind a server or another driver a file can change without Windows being asked.
+- **Linux keeps the second read.** A read lease only delays a program that opens the file for writing, until `lease-break-time` runs out. It needs the owner's rights, and the manual ([F_GETLEASE](https://man7.org/linux/man-pages/man2/F_GETLEASE.2const.html)) doesn't say which file systems support it.
 - **An unknown file system counts as one without a change time.** A second read is the cheaper mistake.
 - **With Overwrite, a move from such a drive compares twice:** before the old file is replaced, and before the original goes. That is a third read, for these moves only.
 - **A link to a file in a folder is still copied as the file it leads to**, in a copy and in a move, as before.
 
 ## Open questions for the lead
 
-1. `ui/TransferFlow.qml` isn't granted. For a copy, "so it was left where it was" and "It changed after you confirmed, so it was left in place" fit less well than for a move. Proposed for a copy: "It's a link to a folder, so it wasn't copied." and "It changed while it was being copied, so it wasn't copied. Try again."
+None.
 
 ## Not verified
 
 - Everything on Windows: junctions, other marks, shortcuts, and a source that is open in another program
 - A real FAT or exFAT card, a real OneDrive folder, and a network drive
 - How long the second read takes on a slow card
+- On a real card, that the original goes as soon as both handles are closed
 
 ## Part b at this base
 
 | Part | State |
 |---|---|
-| F-117, long and odd paths | Largely done by LONG-PATHS: `systemPath()` in `src/core/system_path.hpp`, used for reading, listing and copying, with tests. The commands that change a file refuse a path of 260 characters or more with a reason, so "a 300-character path goes to the trash" in the row's acceptance isn't met, and is a question for the lead |
+| F-117, long and odd paths | Largely done by LONG-PATHS: `systemPath()` in `src/core/system_path.hpp`, used for reading, listing and copying, with tests. The commands that change a file refuse a path of 260 characters or more with a reason, and go on doing so in 1.0 (lead's decision, January 1, 2027) |
 | F-125, delete planning | Open. The loop in `planDeletion` that looks for duplicates compares every item with every other and doesn't ask whether it was cancelled. The loops around it do |
 | F-127, settings import | Open. `importSettings` takes over every key of the file except `schema`. There is no allow-list |
