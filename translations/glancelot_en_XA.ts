@@ -3758,6 +3758,14 @@
         <translation>[Îts pàth îs tõõ lõñg tõ mõvé ît. Çõpý ît, õr shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again.</source>
+        <translation>[Îts pàth wõûld bé tõõ lõñg théré. Shõrtéñ îts ñàmé, õr çhõõsé à fõldér wîth à shõrtér pàth, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.</source>
+        <translation>[Thé pàth õf sõméthîñg îñ ît wõûld bé tõõ lõñg théré. Shõrtéñ à fõldér ñàmé îñ ît, õr çhõõsé à fõldér wîth à shõrtér pàth, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>It&apos;s a link to something that no longer exists, so it was skipped.</source>
         <translation>[Ît&apos;s à lîñk tõ sõméthîñg thàt ñõ lõñgér éxîsts, sõ ît wàs skîppéd.]</translation>
     </message>

@@ -209,6 +209,10 @@ inline bool reportsNoFileIndex(const QString& path) {
     return hook && hook(path);
 }
 
+// From this length on a path is no target for a copy or a move, because no command could delete, move or rename it there again
+// (tooLongForCommands). 0: the limit of the system, and only Windows has one. Tests set another.
+inline std::atomic<qsizetype> targetLimitForTesting{0};
+
 // Test-only: a hook that returns true for a path makes its volume look like one that keeps no change time, as FAT and exFAT.
 using NoChangeTimeHook = bool (*)(const QString& path);
 inline std::atomic<NoChangeTimeHook> noChangeTimeHookForTesting{nullptr};

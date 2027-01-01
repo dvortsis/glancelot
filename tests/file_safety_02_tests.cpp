@@ -136,6 +136,11 @@ constexpr bool kHeld = true;  // nobody can write to such a source while it is m
 #else
 constexpr bool kHeld = false; // it is compared with its copy instead
 #endif
+// Paths in the destination of `length` characters or more are too long, on every system, until this is gone.
+struct TargetLimit {
+    explicit TargetLimit(qsizetype length) { copy_safety::targetLimitForTesting = length; }
+    ~TargetLimit() { copy_safety::targetLimitForTesting = 0; }
+};
 constexpr int kNever = -1, kPaused = -2;
 struct Place {
     QTemporaryDir root;
@@ -258,6 +263,58 @@ private slots:
         QVERIFY(QFileInfo::exists(marked));
     }
 #endif
+
+    // ---- A path that no command could change again is no target. That is said before anything is written.
+    void aTargetPathThatWouldBeTooLong_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<bool>("folder");
+        QTest::addColumn<QString>("taken"); // when something takes the name: before, or while it runs
+        QTest::addColumn<QString>("longest"); // where the photo gets
+        for (const bool move : {false, true}) {
+            const char* mode = move ? "move" : "copy";
+            QTest::addRow("%s, a file", mode) << move << false << "" << "p.bin";
+            QTest::addRow("%s, a file with a number", mode) << move << false << "before" << "p (2).bin";
+            QTest::addRow("%s, a file whose name is taken late", mode) << move << false << "late" << "p (2).bin";
+            QTest::addRow("%s, something in a folder", mode) << move << true << "" << "Album/Sub/p.bin";
+            QTest::addRow("%s, in a folder with a number", mode) << move << true << "before" << "Album (2)/Sub/p.bin";
+            QTest::addRow("%s, in a folder whose name is taken late", mode) << move << true << "late" << "Album (2)/Sub/p.bin";
+        }
+    }
+    void aTargetPathThatWouldBeTooLong() {
+        QFETCH(bool, move);
+        QFETCH(bool, folder);
+        QFETCH(QString, taken);
+        QFETCH(QString, longest);
+        for (const bool fits : {false, true}) {
+            Place place;
+            const QString photo = place.from + (folder ? "/Album/Sub/p.bin" : "/p.bin"), name = folder ? "Album" : "p.bin", first = place.to + '/' + name;
+            QVERIFY(place.make(folder ? "Album/Sub/p.bin" : "p.bin"));
+            const auto take = [&] { return folder ? QDir().mkpath(first) : cstest::writeBytes(first, "theirs"); };
+            if (taken == "before") QVERIFY(take());
+            const TargetLimit limit((place.to + '/' + longest).size() + (fits ? 1 : 0));
+            bool late = taken == "late", renamed = false;
+            const Ran ran = transfer(place.from + '/' + name, place.to, move ? Mode::Move : Mode::Copy, [&](FaultPoint point, CopyMoveService&) {
+                renamed |= point == FaultPoint::BeforeRename;
+                if (late && point == (folder ? FaultPoint::BeforeCreateFolder : FaultPoint::BeforeOpen)) late = !take();
+                return false;
+            });
+            QVERIFY(!late);
+            if (fits) {
+                QCOMPARE(ran.failures, QStringList{});
+                QCOMPARE(contents(place.to + '/' + longest), kBytes);
+                QCOMPARE(QFileInfo::exists(photo), !move);
+            } else {
+                QCOMPARE(ran.failures, QStringList{name + (folder ? ": TargetInsideTooLong: the path of something in it would be too long there."
+                                                                  : ": TargetTooLong: its path would be too long there.")});
+                QCOMPARE(contents(photo), kBytes);
+                QCOMPARE(ran.copied, 0);
+                QCOMPARE(entriesIn(place.to), taken.isEmpty() ? QStringList{} : QStringList{name});
+                if (folder) QCOMPARE(entriesIn(first), QStringList{});
+                QCOMPARE(renamed, move && taken == "late"); // not even tried, because that would take all of a folder along
+            }
+            if (!folder && !taken.isEmpty()) QCOMPARE(contents(first), QByteArray("theirs"));
+        }
+    }
 
     // ---- A copy compares its source at the end
     void aCopyComparesItsSourceAtTheEnd_data() {

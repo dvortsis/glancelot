@@ -217,6 +217,7 @@ Item {
                   unsupportedPath: qsTr("A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again."),
                   copyOnly: qsTr("A name in its path ends in a dot or a space, so it can't be moved. Copy it instead."),
                   pathTooLong: qsTr("Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again."),
+                  targetTooLong: qsTr("Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again."),
                   anotherFile: qsTr("It's another file by now. Check it, then copy or cut it again."),
                   anotherFolder: qsTr("It's another folder by now. Check it, then copy or cut it again."),
                   changedSinceSeen: qsTr("It changed after you copied or cut it. Check it, then copy or cut it again."),
@@ -255,6 +256,8 @@ Item {
         if (error.startsWith("Changed: it changed while it was being copied")) return qsTr("It changed while it was being copied, so it wasn't copied. Try again.")
         if (error.startsWith("Changed")) return resultIsMove ? qsTr("It changed after you confirmed, so it was left in place.") : qsTr("It changed after you confirmed, so it wasn't copied.")
         if (error.startsWith("UnsupportedPath")) return rejectionText("unsupportedPath")
+        if (error.startsWith("TargetTooLong")) return rejectionText("targetTooLong")
+        if (error.startsWith("TargetInsideTooLong")) return qsTr("The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")

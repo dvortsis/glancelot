@@ -118,6 +118,17 @@ bool mayNotOpen(const QString& folder) {
 #endif
 }
 
+// Whether something with a path of that length could never be deleted, moved or renamed there.
+bool tooLongForTarget(qsizetype length) {
+    if (const qsizetype limit = copy_safety::targetLimitForTesting.load()) return length >= limit;
+#ifdef Q_OS_WIN
+    return length >= MAX_PATH; // as tooLongForCommands
+#else
+    return false;
+#endif
+}
+const QString kTargetTooLong = QStringLiteral("TargetTooLong: its path would be too long there.");
+
 const QString kCannotWrite = QStringLiteral("Cannot open destination file for writing.");
 const QString kNotSaved = QStringLiteral("Could not save the copy to disk. Source preserved.");
 const QString kFolderNotSaved = QStringLiteral("FolderNotSaved: not moved, because the folder could not be saved to disk. Source preserved."); // of what wasn't tried any more
@@ -1725,13 +1736,16 @@ bool alreadyEntered(const std::vector<copy_safety::FileIdentity>& entered, const
     });
 }
 
-void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCount, quint64& pathBytes, std::vector<copy_safety::FileIdentity>& entered, const std::atomic<bool>& cancelled) {
+// `inside`: how much longer `path` is than what was picked. `longest` becomes the most of that, of all that would go along.
+void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCount, quint64& pathBytes, qsizetype inside, qsizetype& longest, std::vector<copy_safety::FileIdentity>& entered, const std::atomic<bool>& cancelled) {
     QFileInfo info(path);
     if (cancelled.load() || (!info.exists() && !copy_safety::isShortcut(info)) || entered.size() > std::size_t(kMaxFolderDepth)) return;
 
     ++itemCount;
     pathBytes += mutation_journal::pathBytes(path);
-    if ((move || !entered.empty()) && copy_safety::isFolderLink(info)) return; // moved as a link or left where it is, never entered
+    if (!move && !entered.empty() && copy_safety::isFolderLink(info)) return; // left out
+    longest = (std::max)(longest, inside);
+    if (move && copy_safety::isFolderLink(info)) return; // moved as a link or left where it is, never entered
     if (!copy_safety::entersFolder(info)) {
         byteCount += copy_safety::sizeOf(info);
         return;
@@ -1740,7 +1754,8 @@ void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCo
     if (alreadyEntered(entered, id)) return;
     entered.push_back(id);
     std::error_code error; // a folder that can't be listed is reported when its turn comes
-    for (const QString& entry : copy_safety::listFolder(path, error).value_or(QStringList())) collectStats(entry, move, itemCount, byteCount, pathBytes, entered, cancelled);
+    for (const QString& entry : copy_safety::listFolder(path, error).value_or(QStringList()))
+        collectStats(entry, move, itemCount, byteCount, pathBytes, inside + 1 + QFileInfo(entry).fileName().size(), longest, entered, cancelled);
     entered.pop_back();
 }
 } // namespace
@@ -1928,9 +1943,15 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
                 continue;
             }
         }
+        const auto nameOf = [&](const Candidate& member) { return shared ? numberedName(partsOf(member), shared) : member.name; };
+        // Together, as above: a sidecar doesn't go without its photo.
+        if (std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return tooLongForTarget(clean(target.filePath(nameOf(member))).size()); })) {
+            for (const auto& member : asset) rejected.append(rejection(member.planned.member.path, QStringLiteral("targetTooLong")));
+            continue;
+        }
         const int assetIndex = nextAsset++;
         for (const auto& member : asset) {
-            const QString chosen = shared ? numberedName(partsOf(member), shared) : member.name;
+            const QString chosen = nameOf(member);
             const QString source = displayPath(member.planned.member.path);
             if (names.contains(member.name)) {
                 // A copy into the source's own folder collides only with itself (contract, November 12).
@@ -1944,7 +1965,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             (member.snapshot.kind == TargetKind::Folder ? folders : files) += 1;
             bytes += double(member.snapshot.bytes);
         }
-        for (const auto& member : asset) names.insert(shared ? numberedName(partsOf(member), shared) : member.name);
+        for (const auto& member : asset) names.insert(nameOf(member));
     }
     summary.insert(QStringLiteral("mode"), mode == CopyMoveService::TransferMode::Move ? QStringLiteral("move") : QStringLiteral("copy"));
     summary.insert(QStringLiteral("destination"), destinationDir);
@@ -2292,6 +2313,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         int totalItemsCount = 0;
         qint64 totalBytesCount = 0;
         quint64 sourcePathBytes = 0;
+        QHash<QString, qsizetype> longestInside; // for each item: how much longer than its own the longest path in it is
         for (const auto& item : items) {
             if (item.snapshot && name_guard::ambiguous({item.source})) {
                 ++totalItemsCount;
@@ -2300,7 +2322,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 continue;
             }
             std::vector<copy_safety::FileIdentity> entered;
-            collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, sourcePathBytes, entered, state->cancelled);
+            qsizetype& longest = longestInside[item.source];
+            collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, sourcePathBytes, 0, longest, entered, state->cancelled);
         }
 
         state->resetProgress(totalItemsCount, totalBytesCount);
@@ -2552,6 +2575,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (srcInfo.isSymLink() || srcInfo.isJunction()) return fail(linkIsBroken() ? brokenLink : unreadable);
                 return fail(copy_safety::presenceOf(src) == copy_safety::Presence::Gone ? QStringLiteral("Missing: it no longer exists.") : unreadable);
             }
+            // Said before anything is written: no command could delete, move or rename it there again. Nor what is in it, which the move of a
+            // whole folder in one step wouldn't look at. What an Overwrite replaces has such a path already.
+            const auto whyTooLong = [&]() -> QString {
+                if (collision == CollisionPolicy::Overwrite && targetPresence(destPath) == copy_safety::Presence::Present) return {};
+                if (tooLongForTarget(destPath.size())) return kTargetTooLong;
+                if (entered.empty() && tooLongForTarget(destPath.size() + longestInside.value(src))) return QStringLiteral("TargetInsideTooLong: the path of something in it would be too long there.");
+                return {};
+            };
             const QString destinationChanged = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
             const QString sourceChanged = mode == TransferMode::Move ? QStringLiteral("Changed: it changed while it was being moved, so it was left in place.")
                                                                      : QStringLiteral("Changed: it changed while it was being copied, so it was not copied.");
@@ -2574,6 +2605,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (resolved.isEmpty()) return skip(); // Policy was Skip
                 destPath = resolved;
             }
+            if (const QString why = whyTooLong(); !why.isEmpty()) return fail(why);
 
             state->updateStatus(targetName, QStringLiteral("%1 %2...").arg(mode == TransferMode::Move ? QStringLiteral("Moving") : QStringLiteral("Copying"), targetName));
             QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
@@ -2656,6 +2688,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     if (!failure.isEmpty()) return fail(failure);
                     if (next.isEmpty()) return skip();
                     destPath = next;
+                    if (const QString why = whyTooLong(); !why.isEmpty()) return fail(why); // the number made it longer
                 }
                 if (!folderReady) return fail(QStringLiteral("Could not create destination folder."));
                 // Takes our own folder back while it is empty: rmdir takes no other. One that was there before stays.
@@ -2814,7 +2847,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (!nameFailure.isEmpty()) return NextName::Failed;
                 if (next.isEmpty()) return NextName::Skip;
                 destPath = next;
-                return NextName::Found;
+                nameFailure = whyTooLong();
+                return nameFailure.isEmpty() ? NextName::Found : NextName::Failed;
             };
             if (!replaceTarget) {
                 for (int attempt = 0; attempt < 3; ++attempt) {

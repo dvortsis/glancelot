@@ -1543,7 +1543,28 @@ private slots:
         QCOMPARE(failuresOf(finished).size(), 1);
         QVERIFY(failuresOf(finished)[0].startsWith("a: DestinationChanged"));
     }
+    // A target that no command could change again is named before anything runs, and a sidecar doesn't go without its photo.
+    void aTargetPathThatWouldBeTooLongIsRefused() {
+        QTemporaryDir source, target;
+        const QString photo = touch(source, "photo.cr2"), other = touch(source, "b.jpg");
+        touch(source, "photo.cr2.xmp");
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
+        const qsizetype length = target.filePath("photo.cr2.xmp").size(); // only the sidecar gets that long
+        for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {
+            CopyMoveService service;
+            copy_safety::targetLimitForTesting = length + 1;
+            QCOMPARE(planOf(service, {photo, other}, target.path(), "asset", mode)["targets"].toList().size(), 3);
+            copy_safety::targetLimitForTesting = length;
+            const QVariantMap summary = planOf(service, {photo, other}, target.path(), "asset", mode);
+            QCOMPARE(namesIn(summary["targets"].toList()), QStringList{"b.jpg"});
+            QCOMPARE(namesIn(summary["rejected"].toList()), (QStringList{"photo.cr2", "photo.cr2.xmp"}));
+            QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), (QStringList{"targetTooLong", "targetTooLong"}));
+        }
+    }
+    // What the service does where it writes to such a path all the same.
     void longPathsMoveAndCountAsTaken() {
+        copy_safety::targetLimitForTesting = 100000;
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
         QTemporaryDir source, target;
         QString deep = target.path();
         while (deep.size() < 300) deep += "/" + QString(40, 'd');
