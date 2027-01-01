@@ -3,7 +3,8 @@
 - Reviewed: `git diff b1369aab7f99841a7269e2438cfa1ee4116346f4 70ac2c938881ad96e96c83cdd53618f3de028411`, PR 148, stacked on `claude/c1b`.
 - Scope: `operation_journal.cpp`, `operation_journal_internal.hpp`, `operation_journal_reconcile.cpp`, `operation_journal_tests.cpp`, the eight planned fault runs and the measurement patch. By reading only; nothing was built or run.
 - Verdict of the first round: **CHANGES REQUIRED**, for one point.
-- **Second round, head `a7fd309d64cefaebb12e2cb4e68cfa3c2e17e7c6`: CHANGES REQUIRED**, for one new test that does not compile. The code of the journal is fine. See "Second round" at the end.
+- Verdict of the second round, head `a7fd309d64cefaebb12e2cb4e68cfa3c2e17e7c6`: **CHANGES REQUIRED**, for one new test that did not compile.
+- **Third round, head `e92f6e928796a42dfbba5dba3144b5b603791aab`: APPROVED**, by reading. See "Third round" at the end.
 
 ## Blocking
 
@@ -95,3 +96,26 @@ Yes. On the base these rows are red only because the hook never fires, so that r
 - That it compiles apart from B2, on Linux and on Windows. No other compile error was found by reading.
 - All test results, all fault runs and the numbers before and after.
 - Windows: the sizes and times in a listing, and opening the record again.
+
+## Third round
+
+- Reviewed: `git diff a7fd309d64cefaebb12e2cb4e68cfa3c2e17e7c6 e92f6e928796a42dfbba5dba3144b5b603791aab`, and the fault runs that changed with it. By reading only; nothing was built or run.
+- Verdict: **APPROVED**. Nothing blocking is left. The merge with the newer C1B isn't part of this.
+
+**B2 is resolved.** The paths come from `rig.media()`, the 65 items are recorded and sealed in batches of at most 64, and the end of a batch is limited to the number of items. Read against the signatures in use, no compile error is left. The record gets a time 30 s ahead, in whole seconds, so the test and run f no longer depend on how fast the machine is.
+
+**A record that can't be opened for a moment** (`Log::append()`, e51d4d92). A failed open changes nothing, so the next try starts from the same state. While another window does something:
+
+- It can't prune or discard the record: both need the operation's lock, which the operation keeps after its end.
+- If the record is gone all the same, it is opened only when it exists. So no empty record is made, and each try answers `Unwritable`.
+- If its size is different, the log takes nothing more, and nothing is written or cut off.
+- Damage that keeps the size isn't noticed here, as it wasn't while the file stayed open. The checksums of the lines show it when the record is read, and it then counts as damaged.
+
+### Not blocking, in the fault runs
+
+- **Run b doesn't prove the last check of `aLateOutcomeIsRecorded`.** It takes away the whole call of `ended()`, so the log also stays open after the first failed write. On Linux the write then succeeds while the record is renamed, and the test is red there already, where it expects `Unwritable`. To reach the last check, the run has to keep the closing and leave out only the reading: `d->log.close();` in place of `d->ended();`.
+- **`aLateOutcomeIsRecorded` is now red on the base too**, for the same reason: the log is never closed there. The row is missing from the base's list.
+
+### Unverified
+
+- That it compiles, all test and fault runs, the measurements, and everything on Windows.
