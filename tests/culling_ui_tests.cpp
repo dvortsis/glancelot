@@ -1,127 +1,12 @@
 // C2A: rating and sorting through the shipped Main.qml (META-05): the keys on the canvas and in the grid, the culling bar, and what the
 // grid's tiles show. The real sidecar service, journal and decoder, on generated photos. One window for all cases.
-#include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
-#include "ui_test_support.hpp"
-#include "copy_safety.hpp"
-#include "culling_controller.hpp"
-#include "directory_scan.hpp"
-#include "fs_monitor.hpp"
-#include "metadata_keys.hpp"
-#include "mutation_journal.hpp"
-#include "sidecar_service.hpp"
-#include <QAccessible>
-#include <QDeadlineTimer>
-#include <QElapsedTimer>
-#include <QQmlProperty>
-#include <QSemaphore>
-#include <QSignalSpy>
-#include <private/qguiapplication_p.h>
-#include <qpa/qwindowsysteminterface.h>
-#include <map>
-#include <memory>
-#include <optional>
-#include <utility>
+#include "culling_ui_support.hpp"
 
-using namespace glancelot;
-using journal::OperationJournal;
-namespace {
-constexpr int kWait = 15000;
-const QSize kLarge(1180, 780), kSmall(540, 360), kPhoto(480, 320);
-
-QByteArray contentOf(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); }
-bool writeAll(const QString& path, const QByteArray& bytes) { QFile f(path); return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(); }
-QRectF place(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
-QQuickItem* within(QQuickItem* parent, const QString& name) {
-    for (auto* child : parent->childItems()) { if (child->objectName() == name) return child; if (auto* found = within(child, name)) return found; }
-    return nullptr;
-}
-QString spoken(QObject* item) { auto* face = QAccessible::queryAccessibleInterface(item); return face ? face->text(QAccessible::Name) : QString(); }
-// Photos whose bytes must be the same at the end.
-struct Photos : Media {
-    std::map<QString, QByteArray> bytes;
-    explicit Photos(int photos) : Media(photos, kPhoto) { for (int i = 0; i < photos; ++i) bytes[path(i)] = contentOf(path(i)); }
-    bool untouched() const { return std::all_of(bytes.begin(), bytes.end(), [](const auto& photo) { return contentOf(photo.first) == photo.second; }); }
-};
-}
-
-class CullingUiTests : public QObject {
+class CullingUiTests : public QObject, private CullingWindow {
     Q_OBJECT
-    QTemporaryDir profile;
-    std::shared_ptr<OperationJournal> journal;
-    std::unique_ptr<Harness> h;
-    CullingController* culling{};
-
-    QString journalDir() const { return profile.filePath("journal"); }
-    void installJournal() { mutation_journal::install(mutation_journal::adapt(journal, journalDir())); }
-    QString shownPath() const { return culling->shown().value("path").toString(); }
-    int shownStars() const { return culling->shown().value("rating", -100).toInt(); }
-    QVariant marks(const QString& path, const char* what) const { return culling->marksOf(path).value(what); }
-    bool isWritten(const QString& path) const { return !h->viewer.sidecarService()->pendingEdit(path).has_value(); }
-    // What the file says, past everything the window knows.
-    int inFile(const QString& path) const {
-        const auto said = h->viewer.sidecarService()->reader()({path}, {});
-        return said.size() == 1 && said.front().known ? int(said.front().rating().value_or(-100)) : -100;
-    }
-    bool openPhotos(const Media& media, int at = 0) {
-        h->viewer.open(media.path(at));
-        h->window->requestActivate();
-        if (!QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == h->window; }, kWait)) return false;
-        if (!QTest::qWaitFor([&] { return h->viewer.imageReady() && h->viewer.fileCount() == media.count && shownPath() == media.path(at); }, kWait)) return false;
-        focusCanvas(*h);
-        return QTest::qWaitFor([&] { return h->canvas()->hasActiveFocus() && !flag(*h, "gridScope"); }, kWait);
-    }
-    bool openGrid(const Media& media, int rows) {
-        if (!openPhotos(media)) return false;
-        h->viewer.trigger("grid");
-        auto* grid = h->window->findChild<QQuickItem*>("photoGridView");
-        return grid && QTest::qWaitFor([&] {
-            return flag(*h, "gridScope") && grid->hasActiveFocus() && grid->property("count").toInt() == rows && !h->fileGrid.loading() && !h->viewer.navigating()
-                && h->fileGrid.pathAt(h->fileGrid.cursorRow()) == media.path(0);
-        }, kWait);
-    }
-    QQuickItem* tile(const QString& path) const {
-        for (auto* cell : namedAll(h->window, "photoGridCell")) if (cell->isVisible() && cell->property("path").toString() == path) return cell;
-        return nullptr;
-    }
-    bool showsOnTile(const QString& path, const char* part) const { auto* cell = tile(path); auto* item = cell ? within(cell, part) : nullptr; return item && item->isVisible(); }
-    int tileStars(const QString& path) const { auto* cell = tile(path); auto* badge = cell ? within(cell, "gridRatingBadge") : nullptr; return badge && badge->isVisible() ? badge->property("rating").toInt() : 0; }
-    QQuickItem* part(const char* name) const { return named(h->window, QString::fromLatin1(name)); }
-    QString canvasNotice() const { return h->object("deleteFlow")->property("shownNotice").toString(); } // a short one, or one that stays
-    void clearNotices() const { // those that stay as well
-        auto* flow = h->object("deleteFlow");
-        flow->setProperty("noticeText", "");
-        for (int i = 0; i < 20 && !flow->property("keptNotice").toString().isEmpty(); ++i) QMetaObject::invokeMethod(flow, "closeNotice");
-    }
-    QString gridNotice() const { return h->object("photoGrid")->property("noticeText").toString(); }
-    // Before a test's folder goes: a write that fails afterwards would be the next test's notice.
-    bool allWritten(const Media& media) const { return QTest::qWaitFor([&] { for (int i = 0; i < media.count; ++i) if (!isWritten(media.path(i))) return false; return true; }, kWait); }
-    void click(const char* name) const { QTest::mouseClick(h->window, Qt::LeftButton, Qt::NoModifier, sceneCenter(part(name))); }
-    void press(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const { QTest::keyClick(h->window, Qt::Key(key), modifiers); }
-    // A key as the keyboard sends it, with its scan code and without the repeat mark. True: it ran a shortcut.
-    bool keyDown(int key, Qt::KeyboardModifiers modifiers, quint32 scanCode, const QString& text) const {
-        static ulong time = 1000;
-        return QWindowSystemInterface::handleShortcutEvent(h->window, ++time, key, modifiers, scanCode, 0, 0, text);
-    }
-    void keyUp(int key, quint32 scanCode) const { QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier, scanCode, 0, 0); QCoreApplication::sendEvent(h->window, &up); }
 private slots:
     void initTestCase() {
-        QVERIFY(profile.isValid());
-        qputenv("GLANCELOT_CONFIG_DIR", profile.filePath("config").toUtf8()); QVERIFY(QDir().mkpath(profile.filePath("config")));
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
-        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
-            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
-        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
-        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
-        QAccessible::setActive(true);
-        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
-        journal = OperationJournal::open(journalDir(), nullptr); QVERIFY(journal);
-        installJournal();
-        h = std::make_unique<Harness>(); QVERIFY(h->window);
-        culling = qobject_cast<CullingController*>(h->viewer.culling()); QVERIFY(culling);
-        h->viewer.setFilmstripVisible(false);
-        qGuiApp->setQuitOnLastWindowClosed(false);
-        h->window->resize(kLarge); h->window->show();
-        QVERIFY(QTest::qWaitForWindowExposed(h->window)); QVERIFY(activate(*h));
+        openWindow(); if (QTest::currentTestFailed()) return;
         for (const char* key : {"0", "1", "2", "3", "4", "5", "6", "9", "N", "P", "U", "X", "Ctrl+1"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
@@ -142,7 +27,7 @@ private slots:
         QMetaObject::invokeMethod(settings, "close");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
     }
-    void cleanupTestCase() { h.reset(); mutation_journal::install(nullptr); journal.reset(); setRatingOverlay({}); qunsetenv("GLANCELOT_CONFIG_DIR"); }
+    void cleanupTestCase() { closeWindow(); }
 
     void aKeyOnTheCanvasMarksThePhoto() {
         Photos media(3); QVERIFY(openPhotos(media));
@@ -652,35 +537,48 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tile(media.path(0)) && tileStars(media.path(0)) == -1, kWait);
         QVERIFY(!showsOnTile(media.path(0), "gridConflict")); QVERIFY(media.untouched());
     }
-    // Log-off and shutdown: the system is held up until the marks are saved, and nobody is asked, not even about a close meanwhile.
-    void theEndOfTheSessionWaitsWithoutAsking() {
-        Photos media(1); QVERIFY(openPhotos(media));
+    // Log-off and shutdown while marks are being written: the answer is no, at once and each time. The window takes keys and can be
+    // closed as before. With nothing to save, the session may end.
+    void theEndOfTheSessionIsPutOff() {
+        Photos media(2); QVERIFY(openPhotos(media));
+        QVERIFY(!systemIsToldNo());
         QSemaphore gate{0};
         const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
         const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
-        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
-            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
-            return false;
-        });
-        QSignalSpy patience(h->object("savingMarksPatience"), SIGNAL(triggered())); QVERIFY(patience.isValid());
+        holdWrites(gate);
         press(Qt::Key_3);
         QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait); QVERIFY(culling->saving());
-        bool held = false, asked = false, closed = false;
-        QTimer meanwhile;
-        meanwhile.setInterval(10);
-        connect(&meanwhile, &QTimer::timeout, this, [&] {
-            if (!held) { held = culling->sessionEnding() && culling->saving(); h->window->close(); closed = !h->window->isVisible(); return; }
-            if (patience.isEmpty()) return;            // the moment at which the window would ask
-            asked = h->object("savingMarks")->property("visible").toBool();
-            meanwhile.stop();
-            gate.release(1000);
-        });
-        meanwhile.start();
-        static_cast<QGuiApplicationPrivate*>(QObjectPrivate::get(qGuiApp))->commitData(); // what the platform calls
-        QVERIFY(held); QVERIFY(!closed); QCOMPARE(patience.size(), 1); QVERIFY(!asked);
-        QVERIFY(!culling->saving()); QVERIFY(!culling->sessionEnding());
+        QVERIFY(systemIsToldNo()); QVERIFY(systemIsToldNo());
+        QVERIFY(culling->saving()); QVERIFY(h->window->isVisible());
+#ifndef Q_OS_WIN
+        QVERIFY2(canvasNotice().startsWith("The session didn't end"), qPrintable(canvasNotice())); // Windows says it itself
+#endif
+        press(Qt::Key_4);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 4, kWait);
+        h->window->close();
+        QVERIFY(h->window->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarks")->property("opened").toBool(), kWait);
+        QVERIFY(systemIsToldNo());                     // also while the window asks
+        press(Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!h->object("savingMarks")->property("visible").toBool(), kWait);
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
+        QVERIFY(h->window->isVisible());               // it can't know whether the session still ends, so it stays
+        QVERIFY(!systemIsToldNo());
+        QCOMPARE(inFile(media.path(0)), 4); QVERIFY(media.untouched());
+    }
+    // A mark that is saved after all takes the notice about its loss away.
+    void theNoticeGoesWhenTheMarkIsSaved() {
+        Photos media(1); QVERIFY(openPhotos(media));
+        mutation_journal::install(nullptr);
+        const auto again = qScopeGuard([this] { installJournal(); });
+        press(Qt::Key_3);
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().startsWith("The mark for p1.png wasn't saved."), qPrintable(canvasNotice()), kWait);
+        installJournal();
+        press(Qt::Key_3);
+        QTRY_COMPARE_WITH_TIMEOUT(canvasNotice(), QString(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
         QCOMPARE(inFile(media.path(0)), 3); QVERIFY(media.untouched());
-        QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
     }
     // Closing waits for the marks, says so when it takes long, and keeps the window when one couldn't be saved.
     void closingWaitsForTheMarks_data() {
@@ -696,11 +594,7 @@ private slots:
         QSemaphore gate{0};
         const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); copy_safety::setFaultHookForTesting({}); });
         const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
-        // Holds the write's thread as a drive that doesn't answer does.
-        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
-            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
-            return false;
-        });
+        holdWrites(gate);
         if (fails) copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::Replace; });
         const auto dialogOpen = [&] { return h->object("savingMarks")->property("opened").toBool(); };
         press(Qt::Key_5);
@@ -727,10 +621,7 @@ private slots:
         QSemaphore gate{0};
         const auto calm = qScopeGuard([this] { journal::detail::setHookForTesting({}); culling->setStalledAfterForTesting(60000); });
         const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
-        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
-            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
-            return false;
-        });
+        holdWrites(gate);
         culling->setStalledAfterForTesting(1000);
         press(Qt::Key_5);
         QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait);
@@ -747,59 +638,13 @@ private slots:
         h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window));
         QTRY_VERIFY_WITH_TIMEOUT(!h->object("savingMarks")->property("visible").toBool(), kWait);
     }
-    // The system wanted to end the session, the drive doesn't answer, and the person told the system to stay. The app still waits for the
-    // marks, and the window can be closed all the same. "Before" is a close that came before the drive counted as gone.
-    void aDriveThatDoesntAnswerDoesntTrapTheWindow_data() { QTest::addColumn<bool>("before"); QTest::newRow("closed before") << true; QTest::newRow("closed after") << false; }
-    void aDriveThatDoesntAnswerDoesntTrapTheWindow() {
-        QFETCH(bool, before);
-        Photos media(1); QVERIFY(openPhotos(media));
-        QSemaphore gate{0};
-        const auto calm = qScopeGuard([this] { journal::detail::setHookForTesting({}); culling->setStalledAfterForTesting(60000); });
-        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
-        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
-            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
-            return false;
-        });
-        culling->setStalledAfterForTesting(before ? 3000 : 100);       // the window asks after a second
-        press(Qt::Key_3);
-        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait); QVERIFY(culling->saving());
-        bool tried = false, stayed = false, asked = false, left = false;
-        QDeadlineTimer limit(2 * kWait);
-        QTimer meanwhile;
-        connect(&meanwhile, &QTimer::timeout, this, [&] {
-            if (limit.hasExpired()) { meanwhile.stop(); gate.release(1000); return; }
-            if (!tried) {
-                if (!before && !culling->stalled()) return;
-                tried = culling->sessionEnding();
-                h->window->close();
-                stayed = h->window->isVisible();
-                return;
-            }
-            if (!h->object("savingMarks")->property("opened").toBool()) return;
-            asked = culling->stalled();
-            meanwhile.stop();
-            h->window->close();
-            left = !h->window->isVisible();
-            gate.release(1000);
-        });
-        meanwhile.start(10);
-        culling->finishForSessionEnd();
-        QVERIFY(tried); QVERIFY(stayed); QVERIFY(asked); QVERIFY(left);
-        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
-        QCOMPARE(inFile(media.path(0)), 3); QVERIFY(media.untouched());
-        h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window));
-        QTRY_VERIFY_WITH_TIMEOUT(!h->object("savingMarks")->property("visible").toBool(), kWait);
-    }
     // Only the main window waits: the marks are written while it is there.
     void closingTheReferenceWindowDoesntWait() {
         Photos media(1); QVERIFY(openPhotos(media));
         QSemaphore gate{0};
         const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
         const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
-        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
-            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
-            return false;
-        });
+        holdWrites(gate);
         press(Qt::Key_5);
         QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait);
         h->viewer.trigger("reference-pin");
@@ -820,10 +665,7 @@ private slots:
         QSemaphore gate{0};
         const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
         const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
-        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
-            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
-            return false;
-        });
+        holdWrites(gate);
         const auto text = [&] { return h->object("savingMarksText")->property("text").toString(); };
         press(Qt::Key_2);
         QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 2, kWait);
@@ -838,44 +680,6 @@ private slots:
         gate.release(1000);                            // the window is gone, and nothing opens or closes it again
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
         QCOMPARE(inFile(media.path(0)), 2); QCOMPARE(inFile(media.path(1)), 4); QVERIFY(media.untouched());
-    }
-    // How long the window stands still when 20,000 selected photos get a mark, with the grid and its tiles. Without a journal every mark
-    // is taken back, which goes the same way as a write that succeeds. What is measured is printed; the limit is for what grows with the
-    // square of the number.
-    void twentyThousandSelectedPhotos() {
-        constexpr int kMany = 20000, kLimitMs = 5000;
-        Photos media(1);
-        {   const QByteArray bytes = contentOf(media.path(0));
-            for (int i = 1; i < kMany; ++i) if (!writeAll(media.path(i), bytes)) QFAIL("can't create the photos");
-        }
-        h->viewer.open(media.path(0));
-        QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady() && h->viewer.fileCount() == kMany && shownPath() == media.path(0), 120000);
-        h->viewer.trigger("grid");
-        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == kMany, 120000);
-        mutation_journal::install(nullptr);
-        const auto again = qScopeGuard([this] { installJournal(); });
-        h->fileGrid.selectAll();
-        QCOMPARE(h->fileGrid.selectedCount(), kMany);
-        QElapsedTimer clock;
-        QVariant photos;
-        clock.start();
-        QVERIFY(QMetaObject::invokeMethod(h->object("photoGrid"), "photoTargets", Q_RETURN_ARG(QVariant, photos)));
-        const qint64 targets = clock.restart();
-        press(Qt::Key_3);
-        const qint64 key = clock.elapsed();
-        QVERIFY(culling->saving());
-        qint64 longest = 0;
-        QDeadlineTimer limit(120000);
-        while (culling->saving() && !limit.hasExpired()) {
-            clock.restart();
-            QCoreApplication::processEvents();         // doesn't wait, so all of the time is work
-            longest = std::max(longest, clock.elapsed());
-        }
-        qInfo("20,000 selected photos: finding them %lld ms, the key press %lld ms, the longest wait until the end %lld ms",
-              static_cast<long long>(targets), static_cast<long long>(key), static_cast<long long>(longest));
-        QVERIFY(!culling->saving());
-        QVERIFY2(canvasNotice().contains(QStringLiteral("%L1 other photos").arg(kMany - 1)), qPrintable(canvasNotice()));
-        QVERIFY(key < kLimitMs && longest < kLimitMs);
     }
     // The photo was replaced between its opening and the first look at the folder, and then the folder shows a changed sidecar and
     // nothing else. The sidecar is read, and the photo isn't forgotten.

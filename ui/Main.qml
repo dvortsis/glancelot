@@ -1361,6 +1361,7 @@ ApplicationWindow {
             onNoticeRequested: (text, kind, keep, group) => {
                 if (group) deleteFlow.joinNotice(text, kind, group); else if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind)
             }
+            onNoticeRestated: (group, say) => deleteFlow.restateNotice(group, say)
         }
         ChangedPhotoNotice {
             id: changedNotice

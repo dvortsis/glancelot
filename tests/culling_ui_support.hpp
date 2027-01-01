@@ -1,0 +1,158 @@
+#pragma once
+// C2A: the shipped Main.qml in one window, with the real sidecar service, journal and decoder, for the tests about culling.
+#include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
+#include "ui_test_support.hpp"
+#include "copy_safety.hpp"
+#include "culling_controller.hpp"
+#include "directory_scan.hpp"
+#include "fs_monitor.hpp"
+#include "metadata_keys.hpp"
+#include "mutation_journal.hpp"
+#include "sidecar_service.hpp"
+#include <QAbstractEventDispatcher>
+#include <QAccessible>
+#include <QDeadlineTimer>
+#include <QElapsedTimer>
+#include <QQmlProperty>
+#include <QSemaphore>
+#include <QSignalSpy>
+#include <private/qguiapplication_p.h>
+#include <private/qsessionmanager_p.h>
+#include <qpa/qplatformsessionmanager.h>
+#include <qpa/qwindowsysteminterface.h>
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <optional>
+#include <utility>
+
+using namespace glancelot;
+using journal::OperationJournal;
+namespace {
+constexpr int kWait = 15000;
+const QSize kLarge(1180, 780), kSmall(540, 360), kPhoto(480, 320);
+
+inline QByteArray contentOf(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); }
+inline bool writeAll(const QString& path, const QByteArray& bytes) { QFile f(path); return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(); }
+inline QRectF place(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
+inline QQuickItem* within(QQuickItem* parent, const QString& name) {
+    for (auto* child : parent->childItems()) { if (child->objectName() == name) return child; if (auto* found = within(child, name)) return found; }
+    return nullptr;
+}
+inline QString spoken(QObject* item) { auto* face = QAccessible::queryAccessibleInterface(item); return face ? face->text(QAccessible::Name) : QString(); }
+// Photos whose bytes must be the same at the end.
+struct Photos : Media {
+    std::map<QString, QByteArray> bytes;
+    explicit Photos(int photos) : Media(photos, kPhoto) { for (int i = 0; i < photos; ++i) bytes[path(i)] = contentOf(path(i)); }
+    bool untouched() const { return std::all_of(bytes.begin(), bytes.end(), [](const auto& photo) { return contentOf(photo.first) == photo.second; }); }
+};
+// Holds the write's thread before its first file, as a drive that doesn't answer does. One release lets one portion go on.
+inline void holdWrites(QSemaphore& gate) {
+    journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
+        if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
+        return false;
+    });
+}
+
+struct CullingWindow {
+    QTemporaryDir profile;
+    std::shared_ptr<OperationJournal> journal;
+    std::unique_ptr<Harness> h;
+    CullingController* culling{};
+
+    QString journalDir() const { return profile.filePath("journal"); }
+    void installJournal() { mutation_journal::install(mutation_journal::adapt(journal, journalDir())); }
+    QString shownPath() const { return culling->shown().value("path").toString(); }
+    int shownStars() const { return culling->shown().value("rating", -100).toInt(); }
+    QVariant marks(const QString& path, const char* what) const { return culling->marksOf(path).value(what); }
+    bool isWritten(const QString& path) const { return !h->viewer.sidecarService()->pendingEdit(path).has_value(); }
+    // What the file says, past everything the window knows.
+    int inFile(const QString& path) const {
+        const auto said = h->viewer.sidecarService()->reader()({path}, {});
+        return said.size() == 1 && said.front().known ? int(said.front().rating().value_or(-100)) : -100;
+    }
+    bool openPhotos(const Media& media, int at = 0) {
+        h->viewer.open(media.path(at));
+        h->window->requestActivate();
+        if (!QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == h->window; }, kWait)) return false;
+        if (!QTest::qWaitFor([&] { return h->viewer.imageReady() && h->viewer.fileCount() == media.count && shownPath() == media.path(at); }, kWait)) return false;
+        focusCanvas(*h);
+        return QTest::qWaitFor([&] { return h->canvas()->hasActiveFocus() && !flag(*h, "gridScope"); }, kWait);
+    }
+    bool openGrid(const Media& media, int rows) {
+        if (!openPhotos(media)) return false;
+        h->viewer.trigger("grid");
+        auto* grid = h->window->findChild<QQuickItem*>("photoGridView");
+        return grid && QTest::qWaitFor([&] {
+            return flag(*h, "gridScope") && grid->hasActiveFocus() && grid->property("count").toInt() == rows && !h->fileGrid.loading() && !h->viewer.navigating()
+                && h->fileGrid.pathAt(h->fileGrid.cursorRow()) == media.path(0);
+        }, kWait);
+    }
+    QQuickItem* tile(const QString& path) const {
+        for (auto* cell : namedAll(h->window, "photoGridCell")) if (cell->isVisible() && cell->property("path").toString() == path) return cell;
+        return nullptr;
+    }
+    bool showsOnTile(const QString& path, const char* part) const { auto* cell = tile(path); auto* item = cell ? within(cell, part) : nullptr; return item && item->isVisible(); }
+    int tileStars(const QString& path) const { auto* cell = tile(path); auto* badge = cell ? within(cell, "gridRatingBadge") : nullptr; return badge && badge->isVisible() ? badge->property("rating").toInt() : 0; }
+    QQuickItem* part(const char* name) const { return named(h->window, QString::fromLatin1(name)); }
+    QString canvasNotice() const { return h->object("deleteFlow")->property("shownNotice").toString(); } // a short one, or one that stays
+    void clearNotices() const { // those that stay as well
+        auto* flow = h->object("deleteFlow");
+        flow->setProperty("noticeText", "");
+        for (int i = 0; i < 20 && !flow->property("keptNotice").toString().isEmpty(); ++i) QMetaObject::invokeMethod(flow, "closeNotice");
+    }
+    QString gridNotice() const { return h->object("photoGrid")->property("noticeText").toString(); }
+    // Before a test's folder goes: a write that fails afterwards would be the next test's notice.
+    bool allWritten(const Media& media) const { return QTest::qWaitFor([&] { for (int i = 0; i < media.count; ++i) if (!isWritten(media.path(i))) return false; return true; }, kWait); }
+    void click(const char* name) const { QTest::mouseClick(h->window, Qt::LeftButton, Qt::NoModifier, sceneCenter(part(name))); }
+    void press(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const { QTest::keyClick(h->window, Qt::Key(key), modifiers); }
+    // A key as the keyboard sends it, with its scan code and without the repeat mark. True: it ran a shortcut.
+    bool keyDown(int key, Qt::KeyboardModifiers modifiers, quint32 scanCode, const QString& text) const {
+        static ulong time = 1000;
+        return QWindowSystemInterface::handleShortcutEvent(h->window, ++time, key, modifiers, scanCode, 0, 0, text);
+    }
+    void keyUp(int key, quint32 scanCode) const { QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier, scanCode, 0, 0); QCoreApplication::sendEvent(h->window, &up); }
+    // Asks as the system does at log-off, without one. True: the app answered that the session may not end.
+    static bool systemIsToldNo() {
+#ifdef Q_OS_WIN
+        MSG question{};
+        question.message = WM_QUERYENDSESSION;
+        question.lParam = LPARAM(ENDSESSION_LOGOFF);
+        qintptr answer = TRUE;
+        return QCoreApplication::eventDispatcher()->filterNativeEvent("windows_generic_MSG", &question, &answer) && answer == FALSE;
+#else
+        struct Manager final : QPlatformSessionManager {
+            Manager() : QPlatformSessionManager(QStringLiteral("id"), QStringLiteral("key")) {}
+            void cancel() override { cancelled = true; }
+            bool cancelled{};
+        } manager;
+        auto* app = static_cast<QGuiApplicationPrivate*>(QObjectPrivate::get(qGuiApp));
+        auto* session = static_cast<QSessionManagerPrivate*>(QObjectPrivate::get(app->session_manager));
+        auto* before = std::exchange(session->platformSessionManager, &manager);
+        app->commitData();
+        session->platformSessionManager = before;
+        return manager.cancelled;
+#endif
+    }
+    void openWindow() {
+        QVERIFY(profile.isValid());
+        qputenv("GLANCELOT_CONFIG_DIR", profile.filePath("config").toUtf8()); QVERIFY(QDir().mkpath(profile.filePath("config")));
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+        QAccessible::setActive(true);
+        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
+        journal = OperationJournal::open(journalDir(), nullptr); QVERIFY(journal);
+        installJournal();
+        h = std::make_unique<Harness>(); QVERIFY(h->window);
+        culling = qobject_cast<CullingController*>(h->viewer.culling()); QVERIFY(culling);
+        h->viewer.setFilmstripVisible(false);
+        qGuiApp->setQuitOnLastWindowClosed(false);
+        h->window->resize(kLarge); h->window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(h->window)); QVERIFY(activate(*h));
+    }
+    void closeWindow() { h.reset(); mutation_journal::install(nullptr); journal.reset(); setRatingOverlay({}); qunsetenv("GLANCELOT_CONFIG_DIR"); }
+};
+}

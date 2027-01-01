@@ -29,6 +29,7 @@ Item {
     readonly property bool saying: feedback.visible
     readonly property real noticeFloor: feedback.visible ? y + feedback.y : shown ? y : Infinity // where a notice has to end
     signal noticeRequested(string text, string kind, bool keep, var group) // `group`: undefined, or as in DeleteFlow.joinNotice()
+    signal noticeRestated(string group, var say) // as in DeleteFlow.restateNotice()
 
     width: Math.min(flow.oneRow, room) + 2 * Theme.gapSm
     height: flow.implicitHeight + 2 * Theme.gapXs
@@ -68,6 +69,7 @@ Item {
         function onTold(id, text, about) {
             bar.noticeRequested(text, about === "lost" ? "alert" : "warning", true, { id: "marks " + about, name: id, say: ids => bar.culling.toldSince(ids[0]) })
         }
+        function onLostChanged() { bar.noticeRestated("marks lost", ids => bar.culling.toldSince(ids[0])) }
     }
 
     component MarkButton: UiButton {

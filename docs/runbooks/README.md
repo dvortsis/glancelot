@@ -8,7 +8,7 @@ Start at the top. Each runbook puts its most valuable check first, so you can st
 
 | Runbook | Hardware you need | Time | Requirement it checks |
 | --- | --- | --- | --- |
-| [Explorer, clipboard and Recycle Bin](windows-integration.md) | Any Windows PC | 20 min; the first four checks take 10 | FS-01, META-09, SYS-06, SYS-01 |
+| [Explorer, clipboard and Recycle Bin](windows-integration.md) | Any Windows PC | 30 min; the first four checks take 10 | FS-01, META-09, SYS-06, SYS-01 |
 | [Exact pixels and display scaling](pixels-and-scaling.md) | Any Windows PC | 15 min | VIEW-04, UX-01 |
 | [Opening photos](decoding.md) | Any Windows PC | 10 min | PERF-04, META-04, SYS-02 |
 | [Second monitor](second-monitor.md) | Two monitors; different scaling and refresh rate are best | 15 min, plus 15 min optional | UX-10, VIEW-04, UX-01 |

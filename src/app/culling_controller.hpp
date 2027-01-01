@@ -35,7 +35,6 @@ class CullingController final : public QObject {
     Q_PROPERTY(int unsaved READ unsaved NOTIFY unsavedChanged)              // the photos of those marks
     // Nothing has been finished for a minute, not even a portion of a large selection: the drive is very slow, or gone.
     Q_PROPERTY(bool stalled READ stalled NOTIFY stalledChanged)
-    Q_PROPERTY(bool sessionEnding READ sessionEnding NOTIFY sessionEndingChanged) // finishForSessionEnd() is waiting
 public:
     // What it needs to know of the viewer.
     struct Viewer {
@@ -54,7 +53,7 @@ public:
     QVariantMap shown() const;
     bool advance() const; void setAdvance(bool on);
     bool progressKnown() const; bool counting() const; int reviewed() const; int total() const;
-    bool saving() const; int unsaved() const; bool stalled() const; bool sessionEnding() const;
+    bool saving() const; int unsaved() const; bool stalled() const;
 
     // "conflicting" (bool): the saved marks contradict each other. Those that do don't show.
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
@@ -87,12 +86,15 @@ public:
     // Asks the service's reader for the rating of every photo whose keys are read (metadata_keys.hpp). Where the sidecar can't be read at
     // that moment, as while another program saves it, it is asked for again, and ratingsStale() follows.
     void installOverlay();
-    // The system ends the session: returns when the marks are saved, however long that takes, or when the app quits. The window stays
-    // alive meanwhile, and nobody is asked anything. Windows shows what it waits for, with a button to go on anyway; elsewhere the session
-    // manager decides. It runs by itself on commitDataRequest().
-    Q_INVOKABLE void finishForSessionEnd();
+    // The system asks whether the session may end. True: no, marks are still being written. Windows then shows why, and the person waits,
+    // goes on anyway, or stays; the app can be used all the while. It never closes itself afterwards, because Windows doesn't tell
+    // reliably whether the person chose to stay. Each question is answered by itself, so a second one is like the first.
+    Q_INVOKABLE bool holdSessionEnd();
     void setStalledAfterForTesting(int ms);
-    void setPortionForTesting(int photos, int mostHeld = 100000); // before the first mark
+    // Portions of a large selection: the first one, the fewest and the most photos, and how long one should take. `mostHeld`: the photos
+    // that wait here; a single command is always taken.
+    struct Pace { int first{20}, least{10}, most{200}, ms{10000}, mostHeld{100000}; };
+    void setPaceForTesting(const Pace& pace); // before the first mark
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override; // of the application: which keys are down
 signals:
@@ -103,7 +105,6 @@ signals:
     void savingChanged();               // when it ends: after notice() of a failure
     void unsavedChanged();
     void stalledChanged();
-    void sessionEndingChanged();
     void ratingsStale();                // some rows of the grid need their rating read again
     // Something was marked: "3 stars", the first photo and how many there are.
     void marked(const QString& text, const QString& path, int count);
@@ -114,6 +115,8 @@ signals:
     // saved, with another program's or the earlier sidecar kept beside them. It stays until the user closes it, and a later one about the
     // same joins it: toldSince(the id of the first that still shows) is what stands there then.
     void told(int id, const QString& text, const QString& about);
+    // Some marks that told() called "lost" have been made up for by later ones: toldSince() says what is left, or nothing.
+    void lostChanged();
 private:
     struct Private;
     std::unique_ptr<Private> d;

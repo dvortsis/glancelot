@@ -7,7 +7,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
 | To see only this part | `git diff a9751920 HEAD` |
-| State | The code is complete. The first review (`docs/verification/C2A-REVIEW.md` on `claude/review-c2a`) read `710584af` and asked for three changes; they and its smaller points are in `9b571464`, see "After the first review". After that the lead asked for two more, see "Waiting without a limit, and portions". `0a27fa2a`, the code that the review read, is built and its 16 programs pass on Linux; the changes after the review are queued, see "Runs". Never built on Windows |
+| State | The code is complete. Two reviews have read it: `C2A-REVIEW.md` at `710584af` and `C2A-REVIEW-R2.md` at `903546d4` (both in `docs/verification/`, on `claude/review-c2a` and `claude/review-c2a-r2`). What the second one asked for is in "After the second review". `0a27fa2a`, which the first review read with its later merges, is built and its 16 programs pass on Linux; the changes after that are queued, see "Runs". Never built on Windows |
 
 ## After the first review
 
@@ -26,23 +26,50 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | 20,000 photos | `mark()`, `finished()` and `pendingChanged()` made the key of each path up to five times and the stem once more. Now once each, and the stem comes from the folder's list, which a worker makes. Two tests measure it, see "Large selections" |
 | `ui/SettingsDialog.qml` | is in the table of files outside the grant |
 
-## Waiting without a limit, and portions
+## After the second review
 
-Asked for by the lead after `d2f5c964`: a wait with a fixed end isn't fair to a drive that is slow and healthy.
+`git diff 903546d4 HEAD` has all of it.
 
-**Sign-out and shutdown.** `finishForSessionEnd()` waits as long as marks are open. Windows shows the reason and its own button to go on anyway. Nothing in the code speaks against it, but one thing had to change: the person can also tell Windows to stay. The app then still waits, with a window that can be used, and closing that window did nothing, because nothing is asked while a session ends. When nothing has been finished for a minute, the window asks now too, and a second close ends the app and the wait.
+| Point | What changed |
+| --- | --- |
+| Blocking: the window is dead after a cancelled sign-out | No nested loop any more, see "Sign-out and shutdown" |
+| 1. A slow, healthy drive counts as gone | Portions follow the speed: 20 photos first, then what fits into about ten seconds by the last one, between 10 and 200, at most twice as many as before. So up to three seconds a photo, something ends within a minute |
+| 2. What ends the rest of a command | The helper that doesn't answer, a journal that can't record, and now a folder that can't be listed. When nothing of a portion could be read, a worker looks whether the folder can be listed (`probe()`), and only if not, the rest is taken back. Until then nothing more goes to the service. Such a portion doesn't count as progress |
+| 3. The app renames, moves or deletes a photo while a mark for it waits | The controller isn't told, so the mark ends as "The photo isn't there any more". C2B takes it, with its file actions |
+| 4. RAW and JPEG in two portions | Photos that share a stem stand together in a command, and a portion never ends between them. One exception stays: a pick on a pair of which one has a rejection inside the photo is two writes, because that one also gets zero stars |
+| 5. The journal | Corrected under "What it costs" |
+| 6. The restart report | After each portion it reads the journal again (`app/main.cpp`, on a worker, and requests that come together are joined). To be measured together with PR 148 |
+| 7. A measurement of portions that succeed | `culling_large_ui`, a program of its own: 600 of 20,000 photos are written while the grid shows them, and all 20,000 without a journal. `culling_ui` has its old size back |
+| 8. "Wasn't saved" stays after the photo was saved | Each lost mark is kept with what it set (stars, flag or label). A later mark of the same kind that is saved takes it off the notice, and the last one closes the notice |
 
-**Large selections.** `SidecarService` tells only that a whole write has finished, and its interface is frozen. So the controller gives it portions of 200 photos, and each one that ends counts as progress. The first marks are safe early.
+## Sign-out and shutdown
 
-- At most three portions are with the service, so that it never waits for the next one; the others wait in the controller (`held`). They aren't handed over all at once because the service can't take a write back and joins only with its last one.
-- All photos show the mark at once, and the count in the dialog has all of them. Nothing overtakes what waits, so the last mark on a photo wins, also for a RAW file and its JPEG in different portions.
-- The same selection again, as when 4 follows 3, changes the portions that still wait. Only the up to three that have gone already are written twice.
-- When the helper program doesn't answer for a whole portion, or nothing can be recorded, the rest of that command is taken back with it. Otherwise each portion would wait for the same answer, half a minute each. That is what the service did within one write.
+`holdSessionEnd()` answers one question: may the session end? While marks are open the answer is no, at once. Nothing waits inside the answer, and nothing is remembered, so a second sign-out is treated like the first.
+
+**On Windows** the controller answers `WM_QUERYENDSESSION` itself, in a native event filter, before Qt sees it. Going through `commitDataRequest()` and `cancel()` isn't enough (Qt 6.8.3, `qwindowscontext.cpp` and `qwindowssessionmanager.cpp`): Qt blocks mouse and keys from the question until `WM_ENDSESSION` comes, and until then it answers every further question by itself with the last answer. With the filter, Qt never begins that. The reason "Saving your marks…" is set with the answer and taken back when the last mark is saved.
+
+What Microsoft documents, and what follows:
+
+- After a no from a program with a visible window, Windows shows its full screen with the reason. The person waits, goes on anyway, or cancels.
+- "Anyway", like a forced shutdown, comes as a question with `ENDSESSION_CRITICAL`, whose answer doesn't count. The filter leaves it to Qt: yes, then `aboutToQuit`, and the service writes for up to five seconds more.
+- **Not documented:** whether Windows goes on by itself once the reason is gone, and whether or when a program hears that the person cancelled. So the app can't tell, and it **doesn't close itself** when the last mark is saved. At worst the person signs out once more. The user's runbook asks what Windows does (`docs/runbooks/windows-integration.md`, check 9).
+
+**On Linux** (X11) the same answer goes through `QSessionManager::cancel()`, and a short notice says why the session didn't end, because no one else does. Qt's X11 plugin blocks input from the question until the session manager reports the cancelled shutdown; that is between the two and can't be changed here. Under Wayland Qt asks nothing.
+
+**What can't be reached:** whoever goes on anyway, a forced shutdown and a power cut lose the marks that aren't written yet. No sidecar is left half-written, and the journal settles the write that was running at the next start. Windows' screen also appears when only one or two marks are open at that moment.
+
+## Portions
+
+`SidecarService` tells only that a whole write has finished, and its interface is frozen. So the controller gives it a large selection in portions. The first marks are safe early, and each portion that ends counts as progress.
+
+- About three portions are with the service, so that it never waits for the next one; the others wait in the controller (`held`). They aren't handed over all at once because the service can't take a write back and joins only with its last one.
+- All photos show the mark at once, and the count in the dialog has all of them. Nothing overtakes what waits, so the last mark on a photo wins.
+- The same selection again, as when 4 follows 3, changes what still waits. Only what has gone already is written twice.
 - Failures of several portions are one notice: the first after 250 ms, and while more is being written it changes at most every two seconds. "Another program saved…" goes the same way.
 - A selection that finds no room (100,000 photos wait already) is refused as a whole, with the notice.
-- "The drive is very slow or isn't answering" shows when nothing has finished for 60 s, for a single photo too. A helper that gave up doesn't count as progress.
+- "The drive is very slow or isn't answering" shows when nothing has finished for 60 s, for a single photo too.
 
-**What it costs.** Each portion is an operation of its own in the journal, which keeps the last 200. A mark for 20,000 photos takes 100 of them, where it took one before, and one for more than 40,000 pushes out all older ones, its own first ones included. Interrupted operations and those that hold a file are never removed, so nothing that recovery needs is lost; it is history for 1.1. Each portion also lists the folder once. Neither has been measured.
+**What it costs.** Each portion is an operation of its own in the journal. That keeps the last 1,000 writes of sidecars and counts them apart, so marks push out neither copies, moves and deletions nor anything that was interrupted. A mark for 20,000 photos takes 100 of them on a fast drive, where it took one before, and up to 2,000 on a very slow one; then its own first ones go. That is history for 1.1, not recovery. Each portion also lists the folder once. Neither has been measured.
 
 ## Where a mark gets its photo (for C3)
 
@@ -55,7 +82,7 @@ There is one place for each view, and each asks at the moment of the key press:
 
 ## Large selections
 
-Measured by `twentyThousandPhotosAreMarkedQuickly` in `culling_controller` (the controller and the service alone) and `twentyThousandSelectedPhotos` in `culling_ui` (a key press in the grid). Both print their times and fail only at several seconds. **No result yet**, see "Runs". Over about 100 ms on the GUI thread, the walk has to be split or moved.
+Measured by `twentyThousandPhotosAreMarkedQuickly` in `culling_controller` (the controller and the service alone) and by `culling_large_ui` (a key press in the grid, see point 7 above). Both print their times and fail only at several seconds. **No result yet**, see "Runs". Over about 100 ms on the GUI thread, the walk has to be split or moved.
 
 ## The merges of C1B and main
 
@@ -131,9 +158,9 @@ Please look at `keyEvent()`, `isLeftover()` and `eventFilter()` in `src/app/cull
 | The reference window or a window with a pane closes | It doesn't wait: the main window is still there and the writes go on |
 | A write fails | The window stays, with the notice about the photos. The next close goes through |
 | The drive doesn't answer | Nothing has finished for 60 s, not even a portion of a large selection: the dialog says "The drive is very slow or isn't answering", and a second close goes through, as it does while files are being moved. It never closes by itself then, because that would lose marks without a word |
-| Sign-out, restart or shutdown | Nothing is asked. The app holds the system up until the marks are saved, and tells Windows why ("Saving your marks…", `ShutdownBlockReasonCreate`). Windows shows its own screen after about five seconds and lets the user go on anyway. Then the app is ended: marks that weren't written are lost, no sidecar is left half-written, and the journal settles the write that was running at the next start. There is no limit: only the person ends the wait. If they tell Windows to stay and the drive doesn't answer, the window can still be closed, see the row above. A forced shutdown or a power cut doesn't wait. On Linux, the session manager decides how long it waits |
+| Sign-out, restart or shutdown | The answer is no while marks are open, and Windows shows why. The window works as before, and closing it is as in the rows above. See "Sign-out and shutdown" |
 
-The behaviour of Windows in the last row comes from its documentation and was never seen running.
+The behaviour of Windows in the last row comes from its documentation and Qt's source, and was never seen running.
 
 ## Outside the grant
 
@@ -152,7 +179,9 @@ The behaviour of Windows in the last row comes from its documentation and was ne
 | `tests/shortcuts_help_tests.cpp`, `tests/perf_enum_ui_tests.cpp` | the sheet has 14 more rows; a test typed 2 on a photo to search for a name |
 | `tests/meta_roles_tests.cpp` | two tests count header reads, and the controller reads the one of the photo that is shown |
 | `docs/F040-PLAN.md` | names the old key |
-| `ui/DeleteFlow.qml` | the notice ends above the culling bar instead of covering it |
+| `ui/DeleteFlow.qml` | the notice ends above the culling bar instead of covering it; `restateNotice()` changes or closes a joined notice when a part of it no longer holds (second review, point 8) |
+| `docs/runbooks/windows-integration.md`, `README.md` there | the sign-out as a check for the user (asked for by the lead) |
+| `tests/culling_large_ui_tests.cpp`, `tests/culling_ui_support.hpp` | the measurements apart from `culling_ui`, and what both programs need |
 
 ## Fail-before changes
 
@@ -203,8 +232,11 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | --- | --- |
 | `aMarkShowsAtOnceAndIsWritten` | four stars show only once they are written |
 | `aSavedMarkStaysWhenTheDriveReportsAnError` | the service's note isn't shown |
-| `aDriveThatDoesntAnswerIsNoticed` | the end of the session stops waiting when the drive doesn't answer |
-| `aDriveThatDoesntAnswerDoesntTrapTheWindow`, "closed before" | the window doesn't ask when the drive stops answering after the close |
+| `aDriveThatDoesntAnswerIsNoticed` | the session may end when the drive doesn't answer |
+| `portionsFollowTheSpeed`, both rows | the size never changes |
+| `aPairIsNeverSplit` | a portion ends anywhere |
+| `onlyAFolderThatIsGoneEndsTheRest`, both rows | the rest is taken back when the folder can be listed, instead of when it can't |
+| `aLaterMarkMakesUpForALostOne`, `theNoticeGoesWhenTheMarkIsSaved` | a saved mark changes nothing about the lost ones |
 | `theFirstPortionsAreSafeEarly`, `aHelperThatGivesUpIsNoSign` | a portion that ends is no sign of progress |
 | `aLaterMarkWinsOverPortions` | the same selection again is written as a whole again |
 | `portionsThatCannotBeWrittenAreTakenBackTogether` | the other portions are tried |
@@ -216,7 +248,7 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `aWordAboutTheDriveStays` | the note shows as a short one |
 | `aRejectionShowsWithTwoSidecars` | a doubt about the stars hides the rejection too |
 | `theReferenceWindowHasTheNewKey` | the main window gets the keys |
-| `theEndOfTheSessionWaitsWithoutAsking` | nothing listens to `commitDataRequest` |
+| `theEndOfTheSessionIsPutOff` | nothing answers `commitDataRequest` |
 | `closingWaitsForTheMarks`, "it stays open after a failure" | the window closes after a failure too |
 | `closingWaitsForTheMarks`, "Quit, and it closes by itself" | the command ends the app itself |
 | `aDriveThatDoesntAnswerLetsTheWindowClose` | a second close waits as well |
@@ -231,6 +263,8 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `aSelectionThatFindsNoRoomIsRefusedAsAWhole` | there is always room |
 | `theConflictSignWorksWithTheKeyboard` | the text shows under the pointer only |
 | `aChangedPhotoIsNoticedBesideASidecar`, "the photo too" | the changed photo isn't looked at |
+
+`culling_large_ui` has no such change: it measures, and its limits are far off on purpose.
 
 ## Runs
 
@@ -247,9 +281,9 @@ All on Linux, offscreen, with the software renderer, on the commit named. Up to 
 | 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
 | 841c011d | patches A and B | see "Fail-before changes" |
 | 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches. The branch builds by itself | 16 of 16 pass |
-| the head with the portions | the same 16 programs | queued, no result yet |
-| the head with the portions | the joined patch, label `mut-joined` | queued, no result yet |
-| the head with the portions | the pictures, label `shots`. It ends red by design | queued, no result yet |
+| the head | the same 16 programs and `culling_large_ui` | queued, no result yet |
+| the head | the joined patch, label `mut-joined` | queued, no result yet |
+| the head | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
 Missing: the full offscreen suite, and everything on Windows.
 
@@ -273,7 +307,7 @@ Missing: the full offscreen suite, and everything on Windows.
 
 ## Unverified
 
-- Windows: nothing has been built there. It has to show that the code compiles with MSVC, `ShutdownBlockReasonCreate` and how long Windows really waits at log-off, the plain press after Ctrl or Shift goes up first, sidecars beside photos with long paths, the file watcher with sidecars, and the budgets of `folder_grid` and the file watching tests.
+- Windows: nothing has been built there. It has to show that the code compiles with MSVC, the answer at log-off and what Windows does with it, the plain press after Ctrl or Shift goes up first, sidecars beside photos with long paths, the file watcher with sidecars, and the budgets of `folder_grid` and the file watching tests.
 - The end of a session under a Linux desktop. The test calls what Qt's platform plugin calls.
 - The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours.
 - The look with real GPU rendering. The pictures come from the software renderer, with a stand-in for the photo.
@@ -293,7 +327,7 @@ A mark needs no listing of the folder at all: what the service wrote itself can'
 
 ## Next steps
 
-1. Read the three runs of the head with the portions: take over the times for 20,000 photos, fill in the output of the joined patch, and look at the pictures.
+1. Read the three runs of the head: take over the times for 20,000 photos and the real time of `culling_ui`, fill in the output of the joined patch, and look at the pictures.
 2. Lead: the full offscreen suite, and the first Windows build with the plan that the lead has: the programs above, two faults that only Windows shows (the watcher, and paths that differ in case), and real key presses and the question at log-off on the machine's desktop.
 3. Mark the pull request ready, fresh review.
 

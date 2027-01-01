@@ -360,7 +360,7 @@ private slots:
         QStringList others;
         for (int i = 0; i < 4; ++i) others << rig.photo(QString("p%1.jpg").arg(i));
         rig.start();
-        rig.culling->setPortionForTesting(1, 3);
+        rig.culling->setPaceForTesting({1, 1, 1, 10000, 3});
         rig.open(a);
         QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(a).value("rejected").toBool(), kWait);
         const auto release = qScopeGuard([&] { gate.release(1000); });
@@ -418,35 +418,28 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
         QCOMPARE(rig.rating(photo), 4); QCOMPARE(rig.notices.size(), 1);
     }
-    // A drive that has gone holds up neither the closing window nor the end of the session for good.
+    // A drive that has gone is noticed. Until the marks are saved, each question whether the session may end gets a no, and nothing waits
+    // in the answer.
     void aDriveThatDoesntAnswerIsNoticed() {
         QSemaphore gate{0};                                              // outlives the writes
         Rig rig;
         const QString photo = rig.photo("a.jpg");
         rig.install(); rig.start(); rig.open(photo);
         rig.culling->setStalledAfterForTesting(50);
+        QVERIFY(!rig.culling->holdSessionEnd());                         // nothing to save
         const auto release = qScopeGuard([&] { gate.release(1000); });   // before the rig goes, and the hook with it
-        journal::detail::setHookForTesting([&gate](Point point, const QString&) {
-            if (point == Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
-            return false;
-        });
+        holdWrites(gate);
         QSignalSpy stalled(rig.culling.get(), &CullingController::stalledChanged);
         QVERIFY(rig.culling->markShown("rate-3"));
         QVERIFY(rig.culling->saving() && !rig.culling->stalled());
-        // The end of the session waits all the same. Only the person, or the system for them, gives the marks up.
-        bool waited = false;
-        QTimer meanwhile;
-        QObject::connect(&meanwhile, &QTimer::timeout, &meanwhile, [&] {
-            if (!rig.culling->stalled()) return;
-            meanwhile.stop();
-            waited = rig.culling->sessionEnding() && rig.culling->saving();
-            gate.release(1000);                                          // the drive is back
-        });
-        meanwhile.start(10);
-        rig.culling->finishForSessionEnd();
-        QVERIFY(waited);
-        QVERIFY(!rig.culling->saving() && !rig.culling->sessionEnding());
+        QVERIFY(rig.culling->holdSessionEnd()); QVERIFY(rig.culling->holdSessionEnd());
+        QVERIFY(rig.culling->saving() && !rig.culling->stalled());       // it came back at once
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->stalled(), kWait);
+        QVERIFY(rig.culling->holdSessionEnd());                          // only the person gives the marks up
+        gate.release(1000);                                              // the drive is back
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
         QVERIFY(!rig.culling->stalled()); QCOMPARE(stalled.size(), 2);
+        QVERIFY(!rig.culling->holdSessionEnd());
         QCOMPARE(rig.written(photo), std::optional<std::int8_t>(3));
     }
     // Only what was read or written shows that the drive works, not that the helper program gave up once more.
@@ -480,7 +473,7 @@ private slots:
         for (int i = 0; i < 12; ++i) photos << rig.photo(QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
         rig.install(); rig.start(); rig.open(photos[0]);
         rig.culling->setStalledAfterForTesting(300);
-        rig.culling->setPortionForTesting(2);
+        rig.culling->setPaceForTesting({2, 2, 2});
         const auto release = qScopeGuard([&] { gate.release(1000); });
         holdWrites(gate);
         QSignalSpy finished(rig.service.get(), &SidecarService::finished);
@@ -508,7 +501,7 @@ private slots:
         QStringList photos;
         for (int i = 0; i < 12; ++i) photos << rig.photo(QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
         rig.install(); rig.start(); rig.open(photos[0]);
-        rig.culling->setPortionForTesting(2);
+        rig.culling->setPaceForTesting({2, 2, 2});
         const auto release = qScopeGuard([&] { gate.release(1000); });
         holdWrites(gate);
         QSignalSpy finished(rig.service.get(), &SidecarService::finished);
@@ -535,7 +528,7 @@ private slots:
         QStringList photos;
         for (int i = 0; i < 12; ++i) photos << rig.photo(QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
         rig.start(); rig.open(photos[0]);
-        rig.culling->setPortionForTesting(2);
+        rig.culling->setPaceForTesting({2, 2, 2});
         QSignalSpy finished(rig.service.get(), &SidecarService::finished);
         QCOMPARE(rig.culling->mark("rate-3", photos), 1);
         QCOMPARE(rig.rating(photos[11]), 3);
@@ -546,6 +539,100 @@ private slots:
         const QString all = rig.culling->toldSince(rig.ids[0]);
         QVERIFY2(all.startsWith("The marks for p00.jpg and 11 other photos weren't saved.") && all.count("can't record this change") == 1, qPrintable(all));
         QCOMPARE(rig.culling->unsaved(), 0); QCOMPARE(rig.culling->reviewed(), 0);
+    }
+    // A portion should take about as long as the last one should have: large ones on a fast drive, small ones on a slow one.
+    void portionsFollowTheSpeed_data() {
+        QTest::addColumn<int>("first"); QTest::addColumn<int>("ms"); QTest::addColumn<int>("photos"); QTest::addColumn<QList<int>>("sizes");
+        QTest::newRow("a fast drive") << 2 << 100000000 << 30 << QList<int>{2, 2, 2, 4, 4, 8, 8};
+        QTest::newRow("a slow drive") << 4 << 0 << 14 << QList<int>{4, 4, 4, 1, 1};
+    }
+    void portionsFollowTheSpeed() {
+        QFETCH(int, first); QFETCH(int, ms); QFETCH(int, photos); QFETCH(QList<int>, sizes);
+        Rig rig;
+        QStringList all;
+        for (int i = 0; i < photos; ++i) all << rig.photo(QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
+        rig.install(); rig.start(); rig.open(all[0]);
+        rig.culling->setPaceForTesting({first, 1, 8, ms});
+        QList<int> were;
+        connect(rig.service.get(), &SidecarService::finished, rig.culling.get(), [&were](const sidecar::WriteResult& result) { were << int(result.photos.size()); });
+        QCOMPARE(rig.culling->mark("rate-3", all), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QCOMPARE(were, sizes);
+        for (const QString& photo : std::as_const(all)) QCOMPARE(rig.written(photo), std::optional<std::int8_t>(3));
+    }
+    // A selection that is sorted by type has all JPEG files before the first RAW file. The two of one photo are written together.
+    void aPairIsNeverSplit() {
+        Rig rig;
+        QStringList photos;
+        for (const char* name : {"a.jpg", "b.jpg", "c.jpg"}) photos << rig.photo(name);
+        for (const char* name : {"a.CR2", "b.CR2"}) photos << rig.photo(name, "not really a photo");
+        rig.install(); rig.start(); rig.open(photos[0]);
+        rig.culling->setPaceForTesting({1, 1, 1});
+        QStringList were;
+        connect(rig.service.get(), &SidecarService::finished, rig.culling.get(), [&were](const sidecar::WriteResult& result) {
+            QStringList names;
+            for (const auto& one : result.photos) names << QFileInfo(one.photo).fileName();
+            were << names.join(QLatin1Char('+'));
+        });
+        QCOMPARE(rig.culling->mark("rate-3", photos), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QCOMPARE(were, QStringList({"a.jpg+a.CR2", "b.jpg+b.CR2", "c.jpg"}));
+        for (const QString& photo : std::as_const(photos)) QCOMPARE(rig.rating(photo), 3);
+        QVERIFY(rig.photosAreUntouched());
+    }
+    // The folder is gone: the rest isn't tried portion by portion. A sidecar that can't be read is no reason to give the others up.
+    void onlyAFolderThatIsGoneEndsTheRest_data() { QTest::addColumn<bool>("gone"); QTest::newRow("the folder is gone") << true; QTest::newRow("some sidecars can't be read") << false; }
+    void onlyAFolderThatIsGoneEndsTheRest() {
+        QFETCH(bool, gone);
+        Rig rig;
+        QStringList photos;
+        for (int i = 0; i < 12; ++i) photos << rig.photo(QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
+        rig.install(); rig.start(); rig.open(photos[0]);
+        rig.culling->setPaceForTesting({2, 2, 2});
+        if (gone) {
+            QVERIFY(rig.temp.isValid() && rig.media().startsWith(rig.temp.path() + '/'));
+            QTRY_VERIFY_WITH_TIMEOUT(QDir(rig.media()).removeRecursively(), kWait); // a reader may still have it open
+        } else for (int i = 0; i < 8; ++i) {
+            const QString sidecar = rig.file(QString("p%1.xmp").arg(i, 2, 10, QLatin1Char('0')));
+            QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));
+            QVERIFY(QFile::setPermissions(sidecar, QFile::Permissions{}));
+            if (QFile file(sidecar); file.open(QIODevice::ReadOnly)) QSKIP("this account or system can read every file");
+        }
+        QSignalSpy finished(rig.service.get(), &SidecarService::finished);
+        QCOMPARE(rig.culling->mark("rate-3", photos), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QCOMPARE(finished.size(), gone ? 3 : 6);
+        QCOMPARE(rig.culling->unsaved(), 0);
+        QVERIFY(!rig.ids.isEmpty());
+        const QString all = rig.culling->toldSince(rig.ids[0]);
+        QVERIFY2(all.startsWith(QString("The marks for p00.jpg and %1 other photos weren't saved.").arg(gone ? 11 : 7)) && all.count("can't be read") == 1, qPrintable(all));
+        QVERIFY(rig.rating(photos[0]) != 3);
+        if (!gone) for (int i = 8; i < 12; ++i) QCOMPARE(rig.written(photos[i]), std::optional<std::int8_t>(3));
+    }
+    // What is saved later is no longer lost, and the notice stops saying so. Another kind of mark doesn't make up for it.
+    void aLaterMarkMakesUpForALostOne() {
+        Rig rig;                                                         // without a journal
+        const QString a = rig.photo("a.jpg"), b = rig.photo("b.jpg");
+        rig.start(); rig.open(a);
+        const auto marked = [&](const char* command, const QStringList& photos) {
+            return rig.culling->mark(command, photos) == 1 && QTest::qWaitFor([&] { return !rig.culling->saving(); }, kWait);
+        };
+        QVERIFY(marked("rate-3", {a, b}));
+        QCOMPARE(rig.notices.size(), 1);
+        const int id = rig.ids[0];
+        QVERIFY(rig.culling->toldSince(id).startsWith("The marks for a.jpg and 1 other photo weren't saved."));
+        rig.install();                                                   // the journal works again
+        QSignalSpy news(rig.culling.get(), &CullingController::lostChanged);
+        QVERIFY(marked("flag-pick", {a, b}));
+        QCOMPARE(news.size(), 0);
+        QVERIFY(rig.culling->toldSince(id).startsWith("The marks for a.jpg and 1 other photo weren't saved."));
+        QVERIFY(marked("rate-4", {a}));
+        QCOMPARE(news.size(), 1);
+        QVERIFY2(rig.culling->toldSince(id).startsWith("The mark for b.jpg wasn't saved."), qPrintable(rig.culling->toldSince(id)));
+        QVERIFY(marked("rate-5", {b}));
+        QCOMPARE(news.size(), 2);
+        QCOMPARE(rig.culling->toldSince(id), QString());
+        QCOMPARE(rig.notices.size(), 1);
     }
     // How long the window stands still. The photos are made up, so only this thread's own work counts, and no write takes long. The
     // limits are only there to notice something that grows with the square of the number; what is measured is printed.

@@ -4981,6 +4981,10 @@
         <source>Too many changes are waiting to be saved. Try again in a moment.</source>
         <translation>[Tõõ màñý çhàñgés àré wàîtîñg tõ bé sàvéd. Trý àgàîñ îñ à mõméñt.]</translation>
     </message>
+    <message>
+        <source>The session didn&apos;t end, because your marks are still being saved. End it again in a moment.</source>
+        <translation>[Thé séssîõñ dîdñ&apos;t éñd, béçàûsé ýõûr màrks àré stîll béîñg sàvéd. Éñd ît àgàîñ îñ à mõméñt.]</translation>
+    </message>
 </context>
 <context>
     <name>SavingMarks</name>

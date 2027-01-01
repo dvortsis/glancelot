@@ -215,6 +215,10 @@ Item {
         keptNotices = at < 0 ? keptNotices.concat([one]) : keptNotices.map((n, i) => i === at ? one : n)
         noticeLabel.Accessible.announce(text)
     }
+    // What a joined one says has changed without a new one. With nothing left to say, it goes.
+    function restateNotice(group, say) {
+        keptNotices = keptNotices.map(n => n.group === group ? Object.assign({}, n, { text: say(n.names, false), spoken: say(n.names, true) }) : n).filter(n => n.text.length > 0)
+    }
     // One that leads somewhere. `offer`: { id, text, kind, button, spokenButton, chosen(), closed() }. closed() is only for the person's own
     // closing. There is one of each id.
     function offerNotice(offer) {

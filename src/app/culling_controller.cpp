@@ -6,22 +6,25 @@
 #include "metadata_keys.hpp"
 #include "mutation_journal.hpp"
 #include "settings_retry.hpp"
+#include <QAbstractNativeEventFilter>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QElapsedTimer>
-#include <QEventLoop>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QSessionManager>
 #include <QSet>
 #include <QThreadPool>
 #include <QWindow>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <deque>
 #include <iterator>
 #include <mutex>
+#include <numeric>
 #include <stop_token>
 #include <utility>
 #ifdef Q_OS_WIN
@@ -45,12 +48,8 @@ constexpr int kFailureAgainMs = 2000;             // and while more of a large s
 constexpr int kLookingMs = 600;                   // how long a search goes on before it says so
 constexpr int kAskAgainMs = 500, kAskAgainMostMs = 30000; // for a sidecar that can't be read now; the wait doubles
 constexpr int kAsks = 8;                          // about a minute and a half. A save takes no longer
-// The service says nothing about a write until all its photos are done. So a large selection goes to it in portions: the first marks are
-// safe early, and each portion that ends is a sign that the drive works.
-constexpr int kPortion = 200;
 constexpr int kAhead = 3;                         // portions that the service has at once, so that it never waits for the next one
-constexpr int kMostHeld = 100000;                 // photos that wait here. A single command is always taken
-constexpr int kStalledMs = 60000;                 // without such a sign. The service gives up on its worker long before
+constexpr int kStalledMs = 60000;                 // without a finished portion. The service gives up on its worker long before
 constexpr std::size_t kReasons = 3;               // different reasons that one notice gives
 constexpr int kKeptNames = 5;                     // files that one notice names
 constexpr quint64 kNoScanCode = quint64(1) << 32;
@@ -105,51 +104,64 @@ QString describe(const QString& command, const xmp::Edit& edit) {
 }
 // ---- what the user is told about single photos ---------------------------------------------------------------------------
 enum class About { Lost, KeptOver, KeptUnchecked };  // the mark was taken back; or it is saved, and another program's sidecar is kept
-struct Reason { QString name, text; };               // the first photo it happened to
+int fieldsOf(const xmp::Edit& edit) { return (edit.stars ? 1 : 0) | (edit.flag ? 2 : 0) | (edit.label ? 4 : 0); } // what it sets, as bits
+struct One {
+    QString key, path;
+    int reason{-1};                                  // in Told::reasons, if it is there
+    quint64 mark{};                                  // which command it was,
+    int fields{};                                    // and what of it is lost. A later mark that is saved makes up for it
+};
 struct Told {
     About about{};
     int id{};
-    QString first{};                                 // the name of the first photo
-    QStringList keys{};
-    std::vector<Reason> reasons{};
+    std::vector<One> photos{};
+    QStringList reasons{};
     QStringList kept{};                              // the names of the files that are kept
 };
-// One text about all of these, which are about the same.
+// One text about all of these, which are about the same. Empty when nothing is left of them.
 QString say(const std::vector<Told>& parts) {
-    Told all;
+    About about{};
+    QString first;
     QSet<QString> photos, kept;
-    for (const Told& one : parts) {
-        all.about = one.about;
-        if (all.first.isEmpty()) all.first = one.first;
-        for (const QString& key : one.keys) photos.insert(key);
-        for (const Reason& reason : one.reasons)
-            if (all.reasons.size() < kReasons && std::none_of(all.reasons.begin(), all.reasons.end(), [&reason](const Reason& known) { return known.text == reason.text; }))
-                all.reasons.push_back(reason);
-        for (const QString& name : one.kept) {
+    std::vector<std::pair<QString, QString>> reasons;  // the first photo that it happened to, and the text
+    QStringList files;
+    for (const Told& part : parts) {
+        about = part.about;
+        std::array<bool, kReasons> given{};
+        for (const One& one : part.photos) {
+            if (photos.isEmpty()) first = nameOf(one.path);
+            photos.insert(one.key);
+            if (one.reason < 0 || std::exchange(given[std::size_t(one.reason)], true)) continue;
+            const QString& text = part.reasons[one.reason];
+            if (reasons.size() < kReasons && std::none_of(reasons.begin(), reasons.end(), [&text](const auto& known) { return known.second == text; }))
+                reasons.emplace_back(nameOf(one.path), text);
+        }
+        for (const QString& name : part.kept) {
             if (kept.contains(name)) continue;
             kept.insert(name);
-            if (all.kept.size() < kKeptNames) all.kept << name;
+            if (files.size() < kKeptNames) files << name;
         }
     }
+    if (photos.isEmpty()) return {};
     const int others = int(photos.size()) - 1;
     const QString number = QStringLiteral("%L1").arg(others);
-    if (all.about == About::Lost) {
-        QString text = others <= 0 ? QCoreApplication::translate("Culling", "The mark for %1 wasn't saved.").arg(all.first)
-                     : others == 1 ? QCoreApplication::translate("Culling", "The marks for %1 and 1 other photo weren't saved.").arg(all.first)
-                                   : QCoreApplication::translate("Culling", "The marks for %1 and %2 other photos weren't saved.").arg(all.first, number);
-        if (all.reasons.size() == 1) return text + QLatin1Char(' ') + all.reasons.front().text;
-        for (const Reason& reason : all.reasons) text += QLatin1Char('\n') + QCoreApplication::translate("Culling", "%1: %2").arg(reason.name, reason.text);
+    if (about == About::Lost) {
+        QString text = others <= 0 ? QCoreApplication::translate("Culling", "The mark for %1 wasn't saved.").arg(first)
+                     : others == 1 ? QCoreApplication::translate("Culling", "The marks for %1 and 1 other photo weren't saved.").arg(first)
+                                   : QCoreApplication::translate("Culling", "The marks for %1 and %2 other photos weren't saved.").arg(first, number);
+        if (reasons.size() == 1) return text + QLatin1Char(' ') + reasons.front().second;
+        for (const auto& [name, reason] : reasons) text += QLatin1Char('\n') + QCoreApplication::translate("Culling", "%1: %2").arg(name, reason);
         return text;
     }
-    QString names = all.kept.join(QStringLiteral(", "));
-    if (const qsizetype more = kept.size() - all.kept.size(); more > 0) names += QLatin1Char(' ') + QCoreApplication::translate("Culling", "and %L1 more").arg(more);
-    if (all.about == About::KeptOver)
-        return others <= 0 ? QCoreApplication::translate("Culling", "Another program saved the sidecar file of %1 at the same moment. Your mark is saved. The other version is kept beside it as %2.").arg(all.first, names)
-             : others == 1 ? QCoreApplication::translate("Culling", "Another program saved the sidecar files of %1 and 1 other photo at the same moment. Your marks are saved. The other versions are kept beside them: %2.").arg(all.first, names)
-                           : QCoreApplication::translate("Culling", "Another program saved the sidecar files of %1 and %2 other photos at the same moment. Your marks are saved. The other versions are kept beside them: %3.").arg(all.first, number, names);
-    return others <= 0 ? QCoreApplication::translate("Culling", "Your mark for %1 is saved. The earlier sidecar file is kept beside it as %2, because Glancelot couldn't check it for changes of another program.").arg(all.first, names)
-         : others == 1 ? QCoreApplication::translate("Culling", "Your marks for %1 and 1 other photo are saved. Glancelot couldn't check the earlier sidecar files for changes of another program, so they are kept beside the new ones: %2.").arg(all.first, names)
-                       : QCoreApplication::translate("Culling", "Your marks for %1 and %2 other photos are saved. Glancelot couldn't check the earlier sidecar files for changes of another program, so they are kept beside the new ones: %3.").arg(all.first, number, names);
+    QString names = files.join(QStringLiteral(", "));
+    if (const qsizetype more = kept.size() - files.size(); more > 0) names += QLatin1Char(' ') + QCoreApplication::translate("Culling", "and %L1 more").arg(more);
+    if (about == About::KeptOver)
+        return others <= 0 ? QCoreApplication::translate("Culling", "Another program saved the sidecar file of %1 at the same moment. Your mark is saved. The other version is kept beside it as %2.").arg(first, names)
+             : others == 1 ? QCoreApplication::translate("Culling", "Another program saved the sidecar files of %1 and 1 other photo at the same moment. Your marks are saved. The other versions are kept beside them: %2.").arg(first, names)
+                           : QCoreApplication::translate("Culling", "Another program saved the sidecar files of %1 and %2 other photos at the same moment. Your marks are saved. The other versions are kept beside them: %3.").arg(first, number, names);
+    return others <= 0 ? QCoreApplication::translate("Culling", "Your mark for %1 is saved. The earlier sidecar file is kept beside it as %2, because Glancelot couldn't check it for changes of another program.").arg(first, names)
+         : others == 1 ? QCoreApplication::translate("Culling", "Your marks for %1 and 1 other photo are saved. Glancelot couldn't check the earlier sidecar files for changes of another program, so they are kept beside the new ones: %2.").arg(first, names)
+                       : QCoreApplication::translate("Culling", "Your marks for %1 and %2 other photos are saved. Glancelot couldn't check the earlier sidecar files for changes of another program, so they are kept beside the new ones: %3.").arg(first, number, names);
 }
 // ---- what is shared with the workers. They can outlive the controller, if a drive hangs ---------------------------------
 struct Link {
@@ -226,8 +238,15 @@ struct CullingController::Private {
     };
     struct Read { quint64 at{}; bool changedOnDisk{}; };
     struct Search { QString fromPath, from, current; int at{}; };
-    struct Sent { quint64 command{}; QStringList photos{}; };                    // the service has it
-    struct Held { quint64 id{}, command{}; int part{}; QStringList photos{}; xmp::Edit edit{}; }; // it follows when there is room
+    struct Sent { quint64 command{}, mark{}; int fields{}, weight{}; QStringList photos{}; }; // the service has it
+    // What is left of a command: its photos after the first `at`. It follows, portion by portion.
+    struct Held {
+        quint64 id{}, command{}, mark{};
+        qsizetype from{}, at{};                 // `from`: the place of its first photo in the command
+        QStringList photos{};
+        std::vector<int> groups{};              // one number for the photos beside each other that can share a sidecar
+        xmp::Edit edit{};
+    };
     struct Unread { QString path; int asked{}; QDeadlineTimer due{}; };
 
     CullingController* q;
@@ -252,8 +271,15 @@ struct CullingController::Private {
     std::deque<Held> held;                      // oldest first. Nothing goes to the service past these, so the order of the marks stays
     QHash<QString, std::vector<std::pair<quint64, xmp::Edit>>> heldEdits; // the same by photo, oldest first
     QStringList lastPaths;                      // the photos of the last command in `held`
-    quint64 lastHeld{}, lastCommand{};
+    quint64 lastHeld{}, lastCommand{}, lastMark{}; // a second key for the same selection is another mark and the same command
     qsizetype heldPhotos{};
+    bool probing{};                             // whether the folder can be listed is being found out, and nothing goes to the service
+    // How many photos a portion has. The service says nothing about a write until all its photos are done. So a large selection goes to
+    // it in portions: the first marks are safe early, and each portion that ends is a sign that the drive works. How large they are
+    // follows the speed of the last one, so that the sign comes in good time from a slow drive too.
+    Pace pace;
+    int portion{pace.first};
+    QElapsedTimer writing;                      // since the service began with the oldest portion that it has
     bool handing{};                             // what the service says about a change is no news: the mark shows already
     QHash<QString, Unread> unread;              // by key: a sidecar is there and couldn't be read. The photo shows without it for now
     quint64 asking{};                           // the read that asks for some of them again
@@ -262,6 +288,7 @@ struct CullingController::Private {
     Told failure, over{About::KeptOver}, unchecked{About::KeptUnchecked}; // what isn't told yet
     QElapsedTimer toldAt;                       // the last time
     Code lastCode{};                            // of the last one, for its reason
+    int lastReason{-1};
     QString lastWhy, lastHelp;
     std::vector<Told> told;                     // what a notice may still show
     int lastTold{};
@@ -270,8 +297,26 @@ struct CullingController::Private {
     QVariantMap shownMarks;
     QSet<quint64> keysDown;                     // by scan code, or by key code with kNoScanCode
     bool leftover{};                            // the key of the last press was down already
-    bool advanceOn{}, saving{}, stalled{}, sessionEnding{}, queueClosed{};
-    int stalledMs{kStalledMs}, portion{kPortion}, mostHeld{kMostHeld};
+    bool advanceOn{}, saving{}, stalled{}, queueClosed{};
+    int stalledMs{kStalledMs};
+#ifdef Q_OS_WIN
+    HWND reasonWindow{};                        // it has the reason why Windows should wait
+    // Windows asks whether the session may end. Qt's way, commitDataRequest(), switches the mouse and the keys off from the question until
+    // Windows says how it went on, and answers a second question by itself. Here, each question gets its own answer at once, and the app
+    // stays as it is.
+    struct SessionQuestion final : QAbstractNativeEventFilter {
+        explicit SessionQuestion(CullingController* owner) : q(owner) {}
+        bool nativeEventFilter(const QByteArray& type, void* message, qintptr* answer) override {
+            if (type != "windows_generic_MSG") return false;
+            const auto* msg = static_cast<const MSG*>(message);
+            // A forced end isn't a question: Windows goes on whatever the answer is, and ends a program that takes its time.
+            if (msg->message != WM_QUERYENDSESSION || (msg->lParam & ENDSESSION_CRITICAL) || !q->holdSessionEnd()) return false;
+            if (answer) *answer = FALSE;
+            return true;
+        }
+        CullingController* const q;
+    } question{q};
+#endif
 
     Private(CullingController* owner, SidecarService& writes, Viewer hooks) : q(owner), service(writes), viewer(std::move(hooks)) {
         link->receiver = owner;
@@ -602,74 +647,154 @@ struct CullingController::Private {
     }
 
     // ---- writing
-    void hold(const QStringList& paths, const xmp::Edit& edit) {
-        // Another key for the same selection changes the portions that are still here, as the service does with a single photo's.
-        const bool again = !held.empty() && paths == lastPaths;
-        if (!again) {
+    void hold(const QStringList& paths, const std::vector<int>& groups, const xmp::Edit& edit) {
+        // Another key for the same selection changes what is still here, as the service does with a single photo's. Only what has gone
+        // already follows once more.
+        std::vector<std::pair<qsizetype, qsizetype>> here;
+        if (!held.empty() && paths == lastPaths) {
+            for (Held& one : held) {
+                if (one.command != lastCommand) continue;
+                one.edit = sidecar::combined(one.edit, edit);
+                one.mark = lastMark;
+                for (qsizetype i = one.at; i < one.photos.size(); ++i) heldEdits[one.photos[i]].back().second = one.edit; // no later command has one
+                here.emplace_back(one.from + one.at, one.from + one.photos.size());
+            }
+            std::sort(here.begin(), here.end());
+        } else {
             ++lastCommand;
             lastPaths = paths;
         }
-        for (int part = 0; qsizetype(part) * portion < paths.size(); ++part) {
-            const auto known = !again ? held.end()
-                : std::find_if(held.begin(), held.end(), [&](const Held& one) { return one.command == lastCommand && one.part == part; });
-            if (known != held.end()) {
-                known->edit = sidecar::combined(known->edit, edit);
-                for (const QString& path : std::as_const(known->photos)) heldEdits[path].back().second = known->edit; // no later command has one
-                continue;
+        here.emplace_back(paths.size(), paths.size());
+        qsizetype next = 0;
+        for (const auto& [begin, end] : here) {
+            if (next < begin) {
+                held.push_back({++lastHeld, lastCommand, lastMark, next, 0, paths.mid(next, begin - next), {groups.begin() + next, groups.begin() + begin}, edit});
+                for (const QString& path : std::as_const(held.back().photos)) heldEdits[path].emplace_back(lastHeld, edit);
+                heldPhotos += begin - next;
             }
-            held.push_back({++lastHeld, lastCommand, part, paths.mid(qsizetype(part) * portion, portion), edit});
-            for (const QString& path : std::as_const(held.back().photos)) heldEdits[path].emplace_back(lastHeld, edit);
-            heldPhotos += held.back().photos.size();
+            next = end;
         }
     }
-    void letGo(const Held& one) {
-        for (const QString& path : one.photos) {
-            const auto edits = heldEdits.find(path);
-            if (edits == heldEdits.end()) continue;
-            std::erase_if(*edits, [&one](const auto& edit) { return edit.first == one.id; });
-            if (edits->empty()) heldEdits.erase(edits);
+    // Photos that can share a sidecar stand together, so that one write has them: a rejection keeps the stars that only one of them has
+    // inside. They don't in a selection that is sorted by type.
+    void holdTogether(QStringList paths, const xmp::Edit& edit) {
+        if (paths.isEmpty()) return;
+        std::vector<int> groups(std::size_t(paths.size()));
+        QHash<QString, int> known;
+        known.reserve(paths.size());
+        for (qsizetype i = 0; i < paths.size() && paths.size() > 1; ++i) {
+            const int row = listing ? listing->rows.value(keyFor(paths[i]), -1) : -1;
+            const QString stem = row < 0 ? stemKeyOf(paths[i]) : listing->stemOf[std::size_t(row)];
+            const auto same = known.constFind(stem);
+            groups[std::size_t(i)] = same == known.constEnd() ? int(known.size()) : *same;
+            if (same == known.constEnd()) known.insert(stem, groups[std::size_t(i)]);
         }
-        heldPhotos -= one.photos.size();
+        if (paths.size() > 1 && known.size() < paths.size()) {
+            std::vector<qsizetype> order(groups.size());
+            std::iota(order.begin(), order.end(), qsizetype(0));
+            std::stable_sort(order.begin(), order.end(), [&groups](qsizetype a, qsizetype b) { return groups[std::size_t(a)] < groups[std::size_t(b)]; });
+            QStringList sorted;
+            sorted.reserve(paths.size());
+            for (const qsizetype i : order) sorted << paths[i];
+            paths = std::move(sorted);
+            std::sort(groups.begin(), groups.end());
+        }
+        hold(paths, groups, edit);
+    }
+    void letGo(quint64 id, const QString& path) {
+        const auto edits = heldEdits.find(path);
+        if (edits == heldEdits.end()) return;
+        std::erase_if(*edits, [id](const auto& edit) { return edit.first == id; });
+        if (edits->empty()) heldEdits.erase(edits);
     }
     // These marks won't be written, so the photos show what they had.
     void takeBack(const Held& one, Code code, const QString& why, const QString& help) {
-        letGo(one);
-        for (const QString& path : one.photos) {
+        const int fields = fieldsOf(one.edit);
+        for (qsizetype i = one.at; i < one.photos.size(); ++i) {
+            const QString& path = one.photos[i];
             const QString key = keyFor(path);
-            fail(key, path, code, why, help);
+            letGo(one.id, path);
+            fail({key, path, -1, one.mark, fields}, code, why, help);
             recount(key, entry(key, path));
         }
+        heldPhotos -= one.photos.size() - one.at;
+    }
+    void giveUp(quint64 command, Code code, const QString& why, const QString& help) {
+        std::vector<Held> rest;
+        const auto from = std::stable_partition(held.begin(), held.end(), [command](const Held& one) { return one.command != command; });
+        std::move(from, held.end(), std::back_inserter(rest));
+        held.erase(from, held.end());
+        for (const Held& one : rest) takeBack(one, code, why, help);
     }
     // Gives the service as much as it should have. Each write that ends calls it again.
     void handOver() {
-        if (queueClosed) return;
+        if (queueClosed || probing) return;
         qsizetype open = 0;
-        for (const auto& write : std::as_const(sent)) open += write.photos.size();
+        for (const auto& write : std::as_const(sent)) open += write.weight;
         const bool before = std::exchange(handing, true);
-        while (!held.empty() && (open == 0 || open + held.front().photos.size() <= qsizetype(kAhead) * portion)) {
-            const quint64 id = service.write(held.front().photos, held.front().edit);
+        while (!held.empty()) {
+            Held& next = held.front();
+            qsizetype end = std::min(next.at + portion, next.photos.size());
+            const int weight = int(end - next.at);
+            if (open > 0 && open + weight > qsizetype(kAhead) * portion) break;
+            while (end < next.photos.size() && next.groups[std::size_t(end)] == next.groups[std::size_t(end - 1)]) ++end; // a RAW file and its JPEG
+            const QStringList photos = next.photos.mid(next.at, end - next.at);
+            const quint64 id = service.write(photos, next.edit);
             if (id == 0 && open > 0) break;     // there is room when one of them has ended
-            const Held one = std::move(held.front());
-            held.pop_front();
             if (id == 0) {
-                takeBack(one, Code::Cancelled, {}, QCoreApplication::translate("Culling", "Too many changes are waiting to be saved. Try again in a moment."));
+                const Held one = std::move(next);
+                held.pop_front();
+                takeBack(one, Code::Cancelled, {}, tooMany());
                 continue;
             }
-            letGo(one);
-            sent[id] = {one.command, one.photos};
-            open += one.photos.size();
+            for (const QString& path : photos) letGo(next.id, path);
+            if (open == 0) writing.start();
+            open += weight;
+            heldPhotos -= photos.size();
+            sent[id] = {next.command, next.mark, sent.value(id).fields | fieldsOf(next.edit), weight, photos};
+            next.at = end;
+            if (end == next.photos.size()) held.pop_front();
         }
         handing = before;
     }
+    static QString tooMany() { return QCoreApplication::translate("Culling", "Too many changes are waiting to be saved. Try again in a moment."); }
+    // A portion of these photos took so long.
+    void learn(qsizetype count, qint64 ms) {
+        if (count < pace.least) return;         // a few photos say little: most of it is the wait for the next key
+        const qint64 fits = qint64(pace.ms) * count / std::max<qint64>(ms, 1);
+        portion = int(std::clamp<qint64>(fits, pace.least, std::min(pace.most, portion * 2)));
+    }
+    // Nothing of a portion could be read. If its folder can't be listed, as when the drive is gone, the rest of the command would only
+    // wait for the same. Single sidecars that can't be read are no reason to give up, and the service doesn't tell the two apart.
+    void probe(quint64 command, const QString& photo, const QString& why) {
+        probing = true;
+        photoPool->start([this, link = link, folder = QFileInfo(photo).path(), command, why] {
+            std::error_code error;
+            const fs::directory_iterator first(directory_scan::nativePath(folder), error);
+            post(link, [this, command, why, listed = !error] {
+                probing = false;
+                if (!listed) giveUp(command, Code::Unreadable, why, {});
+                handOver();
+                announce();
+                written(listed);
+            });
+        }, 1);
+    }
+    // After every change of what is being written. `sign`: the drive works.
+    void written(bool sign) {
+        emit q->unsavedChanged();
+        watchWrites(sign);
+        if (sent.isEmpty() && untold()) failureTimer.start(kFailureMs);
+        followSaving();
+    }
     void finished(const sidecar::WriteResult& result) {
-        const quint64 command = sent.take(result.id).command;
+        const Sent done = sent.take(result.id);
+        const qint64 took = writing.isValid() ? writing.restart() : 0;
         const quint64 now = ++link->clock;
         QStringList again;
-        QSet<QString> written;
-        bool landed = false;
+        QSet<QString> saved;
         const auto keep = [this](Told& about, const QString& key, const sidecar::PhotoResult& one) {
-            if (about.keys.isEmpty()) about.first = nameOf(one.photo);
-            about.keys << key;
+            about.photos.push_back({key, one.photo});
             about.kept << nameOf(one.detail);
             tellSoon();
         };
@@ -678,7 +803,6 @@ struct CullingController::Private {
             Photo& photo = entry(key, one.photo);
             photo.settled = now;
             if (sidecar::landed(one.code) && one.marks) {
-                landed = true;
                 photo.marks = *one.marks;
                 photo.hasStars = one.hasStars;
                 photo.hasFlag = one.hasFlag;
@@ -687,58 +811,65 @@ struct CullingController::Private {
                 photo.flagInDoubt = one.flagInDoubt;
                 photo.labelInDoubt = one.labelInDoubt;
                 photo.looked = true;
-                written.insert(key);
+                saved.insert(key);
                 unread.remove(key);
                 if (one.code == Code::WrittenOverEdit) keep(over, key, one);
                 if (one.code == Code::WrittenNotChecked) keep(unchecked, key, one);
             } else {
                 if (one.code != Code::Missing && one.code != Code::BadPath && one.code != Code::Cancelled) again << photo.path;
-                if (one.code != Code::Cancelled && !sidecar::landed(one.code)) fail(key, one.photo, one.code, result.why, one.help);
+                if (one.code != Code::Cancelled && !sidecar::landed(one.code)) fail({key, one.photo, -1, done.mark, done.fields}, one.code, result.why, one.help);
             }
             recount(key, photo);
         }
-        // Nothing of this portion could be tried, because the helper program doesn't answer or nothing can be recorded. The rest of the
-        // command would only wait for the same, each portion as long as this one.
-        const auto& last = result.photos;
-        const bool hopeless = !last.empty() && (last.front().code == Code::WorkerFailed || last.front().code == Code::Unrecorded)
-            && std::all_of(last.begin(), last.end(), [&last](const sidecar::PhotoResult& one) { return one.code == last.front().code; });
-        if (hopeless && command != 0) {
-            std::vector<Held> rest;
-            const auto from = std::stable_partition(held.begin(), held.end(), [command](const Held& one) { return one.command != command; });
-            std::move(from, held.end(), std::back_inserter(rest));
-            held.erase(from, held.end());
-            for (const Held& one : rest) takeBack(one, last.front().code, result.why, last.front().help);
+        if (!saved.isEmpty()) {
+            learn(result.photos.size(), took);
+            makeUpFor(saved, done);
         }
+        // All photos of it failed for the same reason, and the service wouldn't have tried the rest of the command either, if it had it all.
+        const auto& last = result.photos;
+        const auto allAre = [&last](Code code) { return !last.empty() && std::all_of(last.begin(), last.end(), [code](const sidecar::PhotoResult& one) { return one.code == code && one.help.isEmpty(); }); };
+        const bool noHelper = allAre(Code::WorkerFailed), unreadable = allAre(Code::Unreadable);
+        if (noHelper || allAre(Code::Unrecorded)) giveUp(done.command, last.front().code, result.why, {});
+        else if (unreadable && !probing && std::any_of(held.begin(), held.end(), [&done](const Held& one) { return one.command == done.command; }))
+            probe(done.command, last.front().photo, result.why);
         handOver();
         // The marks are saved, and the drive isn't well. The service says it once for each folder, so it stays until it has been read.
         if (!result.note.isEmpty()) emit q->notice(result.note, true, true);
         // A RAW file and its JPEG usually share a sidecar. What it says for the other one depends on that one's own files, so it is asked.
         if (listing) {
             QSet<QString> stems;
-            for (const QString& key : std::as_const(written)) {
+            for (const QString& key : std::as_const(saved)) {
                 const int known = listing->rows.value(key, -1);
                 const QString stem = known < 0 ? stemKeyOf(key) : listing->stemOf[std::size_t(known)];
                 if (stems.contains(stem)) continue;
                 stems.insert(stem);
                 for (const int row : listing->stems.value(stem)) {
                     const QString& other = listing->keys[std::size_t(row)];
-                    if (written.contains(other)) continue;
+                    if (saved.contains(other)) continue;
                     MetadataKeyCache::instance().invalidate(other);
                     again << entry(listing->paths[std::size_t(row)]).path;
                 }
             }
         }
         readAgain(again);
-        if (landed) emit q->ratingsStale();
-        emit q->unsavedChanged();
-        watchWrites(!hopeless || last.front().code != Code::WorkerFailed); // a helper that doesn't answer is no sign of a drive that works
-        if (sent.isEmpty() && untold()) failureTimer.start(kFailureMs);
-        followSaving();
+        if (!saved.isEmpty()) emit q->ratingsStale();
+        written(!noHelper && !unreadable);      // neither is a sign of a drive that works
         // pendingChanged() follows at once and tells the views.
+    }
+    // What is saved now makes up for an older mark of the same kind that was lost. Nobody has to do anything about that one any more.
+    void makeUpFor(const QSet<QString>& saved, const Sent& by) {
+        const auto from = [&](Told& part) {
+            for (One& one : part.photos) if (one.mark < by.mark && saved.contains(one.key)) one.fields &= ~by.fields;
+            return std::erase_if(part.photos, [](const One& one) { return one.fields == 0; }) > 0;
+        };
+        from(failure);
+        bool news = false;
+        for (Told& part : told) if (part.about == About::Lost) news = from(part) || news;
+        if (news) emit q->lostChanged();
     }
     // A write began, or one finished: `progress`.
     void watchWrites(bool progress) {
-        const bool open = service.writesPending();
+        const bool open = service.writesPending() || !held.empty();
         if (open && !progress && (stalled || stallTimer.isActive())) return;
         stallTimer.stop();
         if (open) stallTimer.start(stalledMs);
@@ -749,16 +880,19 @@ struct CullingController::Private {
         const bool now = !queueClosed && (service.writesPending() || !held.empty() || untold());
         if (now == saving) return;
         saving = now;
+#ifdef Q_OS_WIN
+        if (!saving) if (const HWND window = std::exchange(reasonWindow, nullptr)) ShutdownBlockReasonDestroy(window);
+#endif
         emit q->savingChanged();
     }
-    bool untold() const { return !failure.keys.isEmpty() || !over.keys.isEmpty() || !unchecked.keys.isEmpty(); }
+    bool untold() const { return !failure.photos.empty() || !over.photos.empty() || !unchecked.photos.empty(); }
     void tellSoon() {
         if (failureTimer.isActive()) return;
         const bool more = !sent.isEmpty() && toldAt.isValid() && toldAt.elapsed() < kFailureAgainMs;
         failureTimer.start(more ? kFailureAgainMs : kFailureMs);
     }
     void tell(Told part) {
-        if (part.keys.isEmpty()) return;
+        if (part.photos.empty()) return;
         part.id = ++lastTold;
         const QString text = say({part});
         const int id = part.id;
@@ -766,16 +900,20 @@ struct CullingController::Private {
         told.push_back(std::move(part));
         emit q->told(id, text, about);
     }
-    void fail(const QString& key, const QString& path, Code code, const QString& why, const QString& help) {
-        const bool first = failure.keys.isEmpty();
-        if (first) failure.first = nameOf(path);
-        failure.keys << key;
-        if (first || ((code != lastCode || why != lastWhy || help != lastHelp) && failure.reasons.size() < kReasons)) {
-            failure.reasons.push_back({nameOf(path), remedy(code, why, help)}); // say() drops one that is there twice
+    void fail(One one, Code code, const QString& why, const QString& help) {
+        if (failure.photos.empty() || code != lastCode || why != lastWhy || help != lastHelp) { // thousands usually have the same
+            const QString text = remedy(code, why, help);
+            lastReason = int(failure.reasons.indexOf(text));
+            if (lastReason < 0 && failure.reasons.size() < qsizetype(kReasons)) {
+                lastReason = int(failure.reasons.size());
+                failure.reasons << text;
+            }
             lastCode = code;
             lastWhy = why;
             lastHelp = help;
         }
+        one.reason = lastReason;
+        failure.photos.push_back(std::move(one));
         tellSoon();
     }
     static QString remedy(Code code, const QString& why, const QString& help) {
@@ -864,9 +1002,11 @@ CullingController::CullingController(SidecarService& service, Viewer viewer, QOb
         app->installEventFilter(this);
         connect(app, &QGuiApplication::focusWindowChanged, this, [this] { d->keysDown.clear(); }); // the release goes to another window, or nowhere
     }
-#ifndef QT_NO_SESSIONMANAGER
+#ifdef Q_OS_WIN
+    if (auto* app = QCoreApplication::instance()) app->installNativeEventFilter(&d->question);
+#elif !defined(QT_NO_SESSIONMANAGER)
     if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
-        connect(app, &QGuiApplication::commitDataRequest, this, [this] { finishForSessionEnd(); });
+        connect(app, &QGuiApplication::commitDataRequest, this, [this](QSessionManager& manager) { if (holdSessionEnd()) manager.cancel(); });
 #endif
     loadSettings();
 }
@@ -880,35 +1020,26 @@ bool CullingController::counting() const { return d->engaged && !d->insideDone; 
 bool CullingController::saving() const { return d->saving; }
 bool CullingController::stalled() const { return d->stalled; }
 void CullingController::setStalledAfterForTesting(int ms) { d->stalledMs = ms; }
-void CullingController::setPortionForTesting(int photos, int mostHeld) { d->portion = photos; d->mostHeld = mostHeld; }
-bool CullingController::sessionEnding() const { return d->sessionEnding; }
+void CullingController::setPaceForTesting(const Pace& pace) { d->pace = pace; d->portion = pace.first; }
 int CullingController::unsaved() const {
     QSet<QString> photos;                       // that the service has, and nothing waits for them here
     for (const auto& write : std::as_const(d->sent)) for (const QString& path : write.photos) if (!d->heldEdits.contains(path)) photos.insert(path);
     return int(photos.size() + d->heldEdits.size());
 }
-void CullingController::finishForSessionEnd() {
-    if (!d->saving || d->sessionEnding) return;
-    d->sessionEnding = true;
-    emit sessionEndingChanged();
+bool CullingController::holdSessionEnd() {
+    if (!d->saving) return false;
 #ifdef Q_OS_WIN
-    // Without a reason, Windows ends a program that hasn't answered after five seconds. With one, it shows the reason and lets the user
-    // choose whether to wait.
-    HWND window = nullptr;
-    for (const QWindow* top : QGuiApplication::topLevelWindows())
-        if (!window && top->isVisible() && !top->transientParent()) window = reinterpret_cast<HWND>(top->winId());
-    const QString reason = QCoreApplication::translate("Culling", "Saving your marks…");
-    if (window) ShutdownBlockReasonCreate(window, reinterpret_cast<const wchar_t*>(reason.utf16()));
+    // Windows shows the reason, and lets the person choose: wait, go on anyway, or stay. It goes as soon as everything is saved.
+    for (const QWindow* top : QGuiApplication::topLevelWindows()) {
+        if (d->reasonWindow || !top->isVisible() || top->transientParent()) continue;
+        const HWND window = reinterpret_cast<HWND>(top->winId());
+        const QString reason = QCoreApplication::translate("Culling", "Saving your marks…");
+        if (ShutdownBlockReasonCreate(window, reinterpret_cast<const wchar_t*>(reason.utf16()))) d->reasonWindow = window;
+    }
+#else
+    emit notice(QCoreApplication::translate("Culling", "The session didn't end, because your marks are still being saved. End it again in a moment."), false); // no one else says it
 #endif
-    // However long it takes: only the person, or the system for them, decides that the marks aren't worth the wait.
-    QEventLoop loop;                            // the writes report to this thread. Closing the window ends it too, through quit()
-    connect(this, &CullingController::savingChanged, &loop, [this, &loop] { if (!d->saving) loop.quit(); });
-    loop.exec();
-#ifdef Q_OS_WIN
-    if (window) ShutdownBlockReasonDestroy(window);
-#endif
-    d->sessionEnding = false;
-    emit sessionEndingChanged();
+    return true;
 }
 int CullingController::reviewed() const { return d->reviewed; }
 int CullingController::total() const { return d->listing ? int(d->listing->keys.size()) : 0; }
@@ -990,10 +1121,10 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
         return 0;
     }
     d->engage();
+    ++d->lastMark;
     // All of it or nothing, so that the selection doesn't get the mark in some places only.
-    if (d->heldPhotos > 0 && d->heldPhotos + photos.size() > d->mostHeld) {
-        const QString tooMany = QCoreApplication::translate("Culling", "Too many changes are waiting to be saved. Try again in a moment.");
-        for (const QString& path : photos) d->fail(keyFor(path), path, Code::Cancelled, {}, tooMany);
+    if (d->heldPhotos > 0 && d->heldPhotos + photos.size() > d->pace.mostHeld) {
+        for (const QString& path : photos) d->fail({keyFor(path), path, -1, d->lastMark, fieldsOf(*edit)}, Code::Cancelled, {}, Private::tooMany());
         d->followSaving();
         return 0;
     }
@@ -1017,17 +1148,17 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
     }
     // Known before the write ends, the rating inside keeps showing while the grid reads its row again.
     if (inside.size() <= kFewPhotos) d->lookInside(std::move(inside));
-    if (!plain.isEmpty()) d->hold(plain, *edit);
+    d->holdTogether(std::move(plain), *edit);
     xmp::Edit withStars = *edit;
     if (!withStars.stars) withStars.stars = 0;
-    if (!overruled.isEmpty()) d->hold(overruled, withStars);
+    d->holdTogether(std::move(overruled), withStars);
     d->handOver();
     for (const QString& key : keys) d->recount(key, *d->photos.find(key));
     d->announce();
     emit unsavedChanged();
     d->watchWrites(false);
     d->followSaving();
-    if (!d->service.writesPending()) return 0;  // it takes no more, because the app is closing
+    if (d->queueClosed || (!d->service.writesPending() && d->held.empty())) return 0; // it takes no more, because the app is closing
     const bool adds = edit->label ? !edit->label->isEmpty() : edit->stars ? *edit->stars > 0 : *edit->flag != xmp::Flag::None;
     emit marked(describe(command, *edit), photos.front(), int(photos.size()));
     return adds && d->advanceOn ? 2 : 1;
