@@ -1,6 +1,6 @@
 # C2A review
 
-**Verdict: CHANGES REQUIRED** (two blocking points, both small)
+**Verdict: CHANGES REQUIRED** (three blocking points)
 
 | | |
 |---|---|
@@ -30,9 +30,17 @@ Fix: in `scopeAllows`, the marks and `next-unreviewed` need `focusRegion !== "tr
 
 Fix: `QFileInfo(path).fileName()`. The product code isn't affected, because `viewer.open()` and `rowOf()` normalize the path. `culling_ui_tests` isn't affected either.
 
+### 3. Of several marks that couldn't be saved, only the last is named
+
+`reportFailures()` in `src/app/culling_controller.cpp` collects failures for a quarter of a second and then sends a notice without `keep`. `ui/CullingBar.qml:67` and `ui/Main.qml:1359` pass it to `showNotice`, which replaces the text on screen and goes by itself after some seconds.
+
+Scenario: keyboard advance is on, and the drive stops taking writes. Ten photos are marked about a second apart. Each failure replaces the notice before it, and at the end the person can read "The mark for j.jpg wasn't saved." and nothing about the other nine. The marks are taken back, so N finds a photo that had none before. A photo that went from 3 stars to 5 is back at 3 and looks reviewed.
+
+Fix: a notice about failed writes stays until it is closed, and later failures join it with a count. `keepNotice` and `joinNotice` in `ui/DeleteFlow.qml` are there for this. Add a test with two failures further apart than the quarter of a second, after which both are still accounted for.
+
 ## Not blocking
 
-1. **Notices about lost marks replace each other.** Failures are collected for a quarter of a second, and then the notice replaces the one on screen and goes by itself (`showNotice`). If a drive goes away and writes fail one at a time, each notice names one photo and only the last stays readable, so more marks are lost than the person sees. The same is true of "Another program saved the sidecar file of …" (`culling_controller.cpp:550-555`), which comes once for each photo and names a kept file. Recommended: let these stay, and join them into one with a count.
+1. **"Another program saved the sidecar file of …"** and its neighbour (`culling_controller.cpp:550-555`) come once for each photo, and each replaces the last. They name a kept file, so after a selection only one of those names can be read. These marks are saved. The fix for blocking point 3 could take them along.
 2. **The advice for contradicting marks shows only on hover** (`ui/CullingBar.qml:192-205`). A screen reader gets it, but someone who uses only the keyboard sees just the sign. The same goes for the name of a label from another program.
 3. **Digits in the grid on a French keyboard.** There a digit needs Shift. `marksKey` (`ui/PhotoGrid.qml:418`) sees "Shift+1", so the digit starts a name search instead of rating. The canvas works. PR 147 fixes the cause.
 4. **The wait for a large selection** is 20 s and 0.5 s for each photo: about 42 minutes for 5,000 photos before the dialog says that the drive isn't answering. "Close anyway" works from the first second, so nobody is stuck.
