@@ -91,3 +91,30 @@ No error found for GCC or MSVC in the changed lines: the comparison of `std::opt
 - Everything that needs a build or a run, above all the Windows code of both parts, and the fail-before evidence, which is queued.
 - Explorer, the file managers, coming to the front, Wayland.
 - The look of the settings section, its keyboard route and a screen reader.
+
+## Confirmation of the fixes
+
+| Part | Head | Reviewed diff | Verdict |
+|---|---|---|---|
+| 1 (PR 164) | `aa493f103a4fff236ddc843336a663cfe38a12d6` (code `de6cdd929a30b4884f4b35a8e1680e6c06c0f1ed`) | from `216b4db0e5aceeddd06ccfd1179b505ae8c1c901` | **APPROVED** |
+| 2 (PR 165) | `052ffa40896ed83756d028d67eb905c8eb97daeb` (code `b246ed4e297a31bb75c1963220ceea21e9cb4100`) | from `d628d5ef6a57bb249a8654d71da3506aef876a49` | **APPROVED**; lands after part 1 |
+
+Same reviewer, again by reading only. Nothing has been compiled or run yet, so both verdicts depend on the queued runs being green. They replace the verdicts at the top of this document.
+
+- **B7: fixed.** The one-byte write now happens under the mutex, so `take()` finds the files as soon as the sender has heard "taken". The interface can wait for that mutex for 50 ms at most.
+- **N16: fixed.** A step of the slideshow sends `photoOpened` while `slideshowStepFrom` is set, because the controller only applies it later, never inside `next()`. See N24 for the second half of the condition.
+- **N17, N19: fixed.** `open()` names the path that lost before it overwrites it, once, and not if the same path comes again. The root of a drive is named by its path.
+- **N18: fixed.** See N25 for what follows from it.
+- **N21: fixed** for empty, unreadable and dead-link files, in `state()`, `add()` and `remove()`. A failed `add()` still cleans up after itself.
+- **N22: fixed.** The note for somebody else's entry is measured in all four layouts.
+- **N23: fixed, and the limit holds.** One `until` of 300 ms covers the whole round. It is checked after each window, and each window gets at most 300 ms of its own, so a round ends after about 600 ms at the latest, however many windows there are. The exception is as before: one window that says "starting" and then hangs can take its 10 s, and the round ends after it. The new test fails without the change.
+- **N14, N15** stand in the handoff as steps of the join with PR 159, as agreed.
+- **The merge** of part 1 into part 2: the one conflict is the two `#include` lines, and both are kept. Nothing else was resolved by hand.
+
+No compile error found in the changed lines. `guard` passes for part 1 against `main`. Part 2 is over the limit against `main` only as long as part 1 hasn't landed.
+
+Not blocking:
+
+- **N24. `slideshowLanding` isn't needed in `slideshowSteps()`, and hides a move.** It is set only after the step's `photoOpened` has been sent. While it is set (until the new photo shows), a photo that the person clicks in the filmstrip counts as the slideshow's, and a late answer about a folder replaces it. `slideshowStepFrom` alone is enough.
+- **N25. Notices now pile up.** Each different count stays until the person closes it, so someone who often opens search results gets one after another. `joinNotice`, or replacing the previous count, would keep it to one.
+- **N26.** The dead link of N21 has no test row; the empty and the unreadable file have one.
