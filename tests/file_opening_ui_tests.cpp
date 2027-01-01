@@ -234,6 +234,18 @@ private slots:
         QVERIFY(sender.answered(1));
         QVERIFY(showing(h, there.path(0)));
     }
+    void aWindowThatIsGoingTakesNothing() {
+        Harness h; QVERIFY(h.window); QVERIFY(activate(h));
+        const Media there(1);
+        InstanceRouter router(options());
+        router.listen(false);
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        h.window->hide(); // closed, and the app hasn't ended yet
+        Sender sender(options(), {there.path(0)});
+        QVERIFY(sender.answered(0)); // it opens a window of its own
+        QVERIFY(h.viewer.filePath().isEmpty());
+    }
 
     void theSwitchIsKept() {
         Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
