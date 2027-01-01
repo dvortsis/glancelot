@@ -1,6 +1,6 @@
 # Batch 22: review of how it was joined
 
-**CHANGES REQUIRED.** One blocking point (B1). Both compile logs were still empty when this was written, so nothing here rests on a build.
+**CHANGES REQUIRED.** One blocking point (B1). It is fixed; see "Second round" at the end, which asks for one small change (B2). Both compile logs were still empty when this was written, so nothing here rests on a build.
 
 - Pull request 176, `lead/integrate-22`, head `8370a04f12148e0d602ddd618f8633dc2834e44f`, on `lead/integrate-21` at `e0dbce147fdd8ee2635432a0e01859a943945cd3`.
 - Packets: PR 134 (C2A, `43f4656e`), PR 162 (SHOWN-FILE-IDENTITY, `82a87760`), PR 164 and 165 (B8A, `aa493f10` and `052ffa40`), PR 170 (FILE-SAFETY-02 part b, `6f425736`). Each has its own review. This one covers the join and the four own commits.
@@ -103,3 +103,47 @@ It says "whether hidden items show", because nothing happens to the files, and "
 - How a sidecar that changes between the plan and the move of its photo is reported, beyond the general "It changed after you confirmed".
 - Input methods, the title bar and the real keyboard on Windows.
 - How the proposed text wraps in the dialog with large text.
+
+## Second round: the fixes
+
+**CHANGES REQUIRED, one small point (B2).** Everything else is right. Read only, like the first round: `8370a04f..d306158d` (PR 177, B1) and `8370a04f..89cf848d` (N1 and the text). Both are in `lead/integrate-22` at `eb61f1ec`, joined without a conflict. The logs for `d306158d` were still empty.
+
+### B1 is fixed
+
+`requestedByName()` is asked in all four places, in both scopes, and before the older record of the grid is compared, so the order of selecting and marking doesn't matter. A photo, a folder, a link, a pipe, `b.xmp.jpg` and `b.xmp.bak` are compared as before. For a deletion, the file that is there when the plan is made is what `planDeletion()` expects. If it is exchanged in between, it is refused, and trying again helps. The tests check first that the record is the older one, so they can't pass for another reason.
+
+### B2. A sidecar stays with a photo that is refused, also if it was selected itself
+
+The author's first open point. Decision: **it stays, and is named with its photo.** As it is now, it goes (`aSidecarThatWasSelectedItself`).
+
+**What the person sees now.** They select everything and move or delete it. One photo was saved by another program meanwhile, so it stays. Its `.xmp` goes to the other folder or the Recycle Bin, and nothing says so. The photo has lost its stars, and with a RAW file also its edits. With Ctrl+A nobody asked for the sidecar on its own; they meant the photo with all that belongs to it. If only the photo was selected, the same question says "Its edits stay with it". Staying costs nothing: after a second look both go together. Before this fix, a sidecar that a mark had just written was refused and stayed too, so this is where the fix parts the two.
+
+**Smallest fix**, for a deletion and a move. A copy still takes everything.
+- `src/app/file_operation_service.cpp`, `buildPlan()`: each file that is named as a sidecar gets into the set `sidecars`, in both scopes, not only a companion: `if (assets::detail::namedAsSidecar(included[i])) sidecars.insert(included[i]);`. What is expected of it stays as it is.
+- `src/app/copy_move_service.cpp`, `leaveSidecars`: `item.planned.member.role == Role::Sidecar` in place of `goesByName(item.planned)`.
+- In both, only if it is a file (`TargetKind::File`), not a folder with such a name.
+- `goesByName()` stays as it is. The comments in `asset_group_internal.hpp` and the test say the opposite now and change with it.
+
+`LeftInPlace` does the rest. The sidecar is named below its photo with the text that is there. One that was selected without its photo still goes, and so does one whose photo is gone, because only a photo that the same command refuses holds it back.
+
+**Tests.** `aSidecarThatWasSelectedItself` the other way round for a deletion and a move, with the scopes "file" and "asset": nothing planned, `sidecars` is `b.xmp`. For a copy it goes. And two that go: the sidecar selected alone, and the sidecar of a photo that no longer exists.
+
+This takes back a part of the first round: B1 said there that a selected sidecar must not get into the set `sidecars`. That followed the decision in the handoff of SHOWN-FILE-IDENTITY ("A sidecar that was selected itself goes, because it was asked for"), which changes with this as well.
+
+### The mark of a sync program isn't a link
+
+The author's second open point. Right. Such a file holds its contents itself, the mark goes when the sidecar is written and comes back later, and `matchSeen()` already sees it this way. A real link is still compared, and so is a file whose mark can't be read. On Windows a file that was a link when it was listed and is a plain sidecar now goes by its name, which differs from Linux but does no harm.
+
+### N1 is fixed
+
+`take()` also refuses while `closesAfterSaving` is true, which is from the click on close until the marks are saved or the person keeps the window open. The keys go on working. The test holds the writes back, asks as another process does before the dialog shows, and asks again after the person stays.
+
+### The text of "Reset browsing?"
+
+It names all that is reset now, and the translation file fits. A note only: "how photos open" could be read as the entry in the file manager on the same page, which isn't reset. "whether photos open in a new window" says it exactly.
+
+### Unverified
+
+That any of it compiles or passes, above all the Windows part of `requestedByName()` and `asset_group.cpp`, which now includes `windows.h`. By eye I found nothing there. The change for B2 was thought through in the code, not tried.
+
+A correction to B1 above: F5 and a new selection help only if the old selection is cleared first.
