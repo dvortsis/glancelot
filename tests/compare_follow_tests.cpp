@@ -28,22 +28,24 @@ QString text(const Made& file) {
 }
 QString pathOf(const QString& name) { return "/f/" + name; }
 QString nameOf(const QString& path) { return path.section('/', -1); }
-// "fat" keeps no time of change, and a "share" doesn't number its files. "nobirth" is a Linux drive that keeps no creation times, and
-// "changing" one that gives other numbers at each look. Of the others, "ntfs" and "linux" let the worker prove what it read.
+// "fat" is FAT on Windows: it keeps no time of change. On Linux ("vfat") that is the time of the contents, and here all files there
+// have the same creation time too, as the photos of a burst can. A "share" doesn't number its files. "nobirth" is a Linux drive that
+// keeps no creation times, and "changing" one that gives other numbers at each look. "ntfs" and "linux" are the usual ones.
 fs_watch::Revision revisionOf(const Made& file, const QString& system) {
     fs_watch::Revision revision;
     revision.known = revision.regular = true;
     revision.volume = 1;
     revision.object = system == "share" ? 0 : file.number;
-    revision.born = system == "nobirth" ? 0 : 10 + file.born;
+    revision.born = system == "nobirth" ? 0 : system == "vfat" ? 10 : 10 + file.born;
     revision.size = file.size;
     revision.modified = 1000 + file.version;
-    if (system != "fat") revision.changed = quint64(file.name.at(0).unicode()) * 1000000000 + quint64(system == "changing" ? file.born : file.number) * 1000 + file.version;
+    if (system == "vfat") revision.changed = revision.modified;
+    else if (system != "fat") revision.changed = quint64(file.name.at(0).unicode()) * 1000000000 + quint64(system == "changing" ? file.born : file.number) * 1000 + file.version;
     revision.links = file.linked ? 2 : 1;
     return revision;
 }
 // Whether a file there gets the creation time of the one whose name it takes.
-bool bornTravels(const QString& system) { return system != "linux" && system != "nobirth" && system != "changing"; }
+bool bornTravels(const QString& system) { return system != "linux" && system != "nobirth" && system != "changing" && system != "vfat"; }
 // "..." at the end: the listing was cut off. "none": there is no listing yet.
 std::optional<fs_watch::Snapshot> listing(const QString& text, const QString& system) {
     if (text == "none") return {};
@@ -430,6 +432,11 @@ private slots:
         row("other numbers, and another photo in its place", "changing", "a:1 b:2", {"a:1 b:2", "a:5~1 b:6~3", "a:7~1 b:8~3"}, {"a b*", "a b"});
         row("other numbers, and two change places", "changing", "a:1 b:2", {"a:1 b:2", "a:5~2 b:6~1", "a:7~2 b:8~1"}, {"a* b*", "a b"});
         row("one other number", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2", "a:1 b:5~2"}, {"a b", "a b*"});
+        row("all numbers are other ones", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2", "a:5~1 b:6~2"}, {"a b", "a* b*"});
+        // Only their numbers tell these apart.
+        row("two that are alike change places", "vfat", "a:1 b:2", {"a:1 b:2", "a:2 b:1", "a:2 b:1"}, {"a>b b>a", "b a"});
+        row("the numbers of two that are alike move up", "vfat", "a:1 b:2", {"a:1 b:2", "b:1 c:2", "b:1 c:2"}, {"a>b b>c", "b c"});
+        row("one takes the place of another that is alike", "vfat", "a:1 b:2", {"a:1 b:2", "b:1", "b:1"}, {"a>b b!", "b b!"});
     }
     void panesAndFiles() {
         QFETCH(QString, system);
