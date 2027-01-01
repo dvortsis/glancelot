@@ -26,7 +26,7 @@
 
 There was no conflict and no edit by hand. What was followed through the joined code:
 
-- `releaseBackup()` finds the seal by its recorded place, so the grant line that 148 writes before the intents doesn't disturb it. It gives up its claim, and with it the open record, before it deletes. It now lists the folder for the other copies, through the function that 148 left unchanged.
+- `releaseBackup()` finds the seal by its recorded place, so the grant line that 148 writes before the intents doesn't disturb it. It gives up its claim, and with it the open record, before it deletes. It now lists the folder for the other copies, through `preimages()`. 148 moved the inside of that function into `listFolder()`. It gives the same copies and still says when it couldn't see them all, and then the record stays.
 - `releaseKeepsARecordWithAnotherCopy` came with the merge. With a history of zero, 148's `withRoom()` takes the record as surplus after the next operation began, and `mayRemove()` accepts it, because the second item has an outcome.
 - Tests that damage a record by its line number (`restart_report_tests.cpp`, `operation_journal_service_tests.cpp`) do it only to operations that aren't sidecar writes, where the intent is still the second line. Tests that count appends (`sidecar_write_tests.cpp`) still count right, because header and grant are one append.
 - `ratingsLeaveTheRestOfTheHistory` gives the same numbers with 148: the write that begins has its place in the count, and one byte too few removes exactly one rating.
