@@ -3,7 +3,7 @@
 - **Branch:** `claude/d2-capability`, PR [#158](https://github.com/dvortsis/glancelot/pull/158). The tip is the head of the PR.
 - **Base:** `a38fd11a52b24b78d94f6531a0075d61f3372e5c`, the head of `lead/integrate-19`. Nothing else is stacked in between.
 - **Contract:** `docs/contracts/CAPABILITY.md` and `include/glancelot/capability_model.hpp`. The header is unchanged. In the document the lead granted two sentences: where the sources are listed, and what the status says.
-- **Code tip:** `1f1cd6a01a5d5155658fed7b34ea9dab33809021`; the commits after it change only this document. Its runs are queued on the Linux machine. The code before it ran once, inside E4's run at `c50240e1`: `capability` passed, and `capability_ui` was red in two tests (see "Red tests").
+- **Code tip:** `031fc762ea2668dd4a0f261f9594646ddbaae821`; the commits after it change only this document. Its runs are queued on the Linux machine. Last results, at `1f1cd6a0`: everything that was asked for compiled, and `capability_ui` had 24 passed and 1 failed (see "Red tests").
 
 ## What a person sees
 
@@ -12,6 +12,8 @@
 - **The reference window:** if the display system can't show a second window, the command says so and pins nothing. If the window hasn't appeared after two seconds, the pin is given up and a notice says so.
 - **"RAW preview"** stands in the photo's status as long as a RAW file is on screen, with or without a colour profile and from the cache too. A later message, such as "Copied path to clipboard.", comes after it and doesn't take its place. It fades with the other bars. In the Both view the bar says it, unless the cursor is on a folder or on another file. The grid, Settings and the notices don't say it.
 - **Otherwise the status** says nothing when a photo shows as expected. The words "Embedded profile converted to sRGB", "Untagged source assumed sRGB" and "Cached", each with "display profile not yet managed", are gone. Only for a photo in CMYK without a usable profile does it say "CMYK without a colour profile; colours may differ."
+- **TGA** is "Partly": "Only uncompressed colour files of version 2."
+- **In the grid**, a key or a click just after the folder has been listed isn't undone any more. Before, the cursor could jump back to the open photo.
 - **The EXIF line "Color Space"** in the inspector says "Not calibrated" for the value 65535, and "Adobe RGB" only when the interoperability index says so.
 
 ## How it works
@@ -42,6 +44,10 @@
 | The search of the page finds plain text only | The settings search also accepts letters in order, which finds something in these sentences for almost any word. |
 | "Bits per colour: unknown" shows for every photo | The contract asks for it ("Hand-offs", Metadata HUD) until META-01-FULL or D6 reads it. |
 | WBMP is "Partly": "Folders don't list these files." | The decoder opens it, and folders leave it out. |
+| TGA is "Partly", and the summary doesn't name it | The decoder refuses compressed, grey and older files. A plain "Yes" would be wrong for many of them. |
+| "colour", not "color" | The app's texts on `main` have both: "colour" in Settings, "color" in the settings of monitors. All of this packet's texts say "colour", and the line stands beside "PNG with 16 bits per colour". |
+| Home and End do nothing on the page | On a line that is higher than the page they would have to mean its beginning and its end as well, which is more than a few lines of code. Up, Down and Tab reach everything. |
+| Any key but a modifier alone ends the placement of the grid's cursor, also after the listing | That was the rule while the listing ran. It now holds until the placement has run. |
 | The protocol version of the decoder stays | The mode is new, and no old message changed. An older decoder answers with an error, which gives "unknown". |
 | The worker tells of CMYK in the `color` field that it already sends, with a text that both sides share (`kPlainInk`) | No new field and no new protocol version. It sees the format before the conversion, so it costs nothing. |
 | "RAW preview" is put before the message in `ui/Main.qml`, from `imageReady` and `imageTier` | It is about the photo on screen. As a part of `ViewerController::status()` the grid and the notices said it too; as a message of its own it would be gone after the first sort or copy. |
@@ -58,20 +64,23 @@
 Checked with `git merge-tree` against the branches on January 1, 2027. No conflict with PR 153 (E1B), 155, 149, 144, 143 and 156 (C3). PR 149 and 24 also change `src/app/metadata_parser.cpp`, in other places. The others meet in lines that both sides add:
 
 - PR 131 (C1B) and those stacked on it, 134, 148 and 154: `src/worker/main.cpp`. C1B conflicts with the base there too, without this change.
-- PR 134 (C2A) and 157 (C3-VIEW): `translations/glancelot_en_XA.ts`, and `visible` of `statusToast` in `ui/Main.qml`. There, take their version and replace `viewer.status.length > 0` in it by `(viewer.status.length > 0 || app.rawPreviewShown)`.
-- PR 147 (E5-REQ): `src/app/viewer_context.hpp` and the translations. PR 150: `src/app/viewer_context.hpp`.
+- PR 134 (C2A) and 157 (C3-VIEW): `translations/glancelot_en_XA.ts`, and `visible` of `statusToast` in `ui/Main.qml`. There, take their version and keep `!stepsAside && (...)`, and replace `viewer.status.length > 0` in it by `(viewer.status.length > 0 || app.rawPreviewShown)`.
+- PR 147 (E5-REQ) and PR 171 (batch 21, which holds it): `src/app/viewer_context.hpp`, where both sides stay, and the translations. PR 150: `src/app/viewer_context.hpp`.
+- **Batch 21 and `revealItem`, without a conflict in Git:** `tellBinding` in its `ui/SettingsDialog.qml` passes the whole row of a command to `revealItem`. Here `revealItem` shows the beginning of an item that is higher than the page, so the message at the row's end could stay out of sight. After the join it has to pass the message itself, and the answer buttons reveal themselves when they get the focus. Check it at 540x360 and 200 percent.
+- PR 163 (D3): the include lines in `CMakeLists.txt`, the translations and `ui/Main.qml`.
 - PR 141: the include lines in `CMakeLists.txt`.
-- PR 12, 24, 27 and 140 conflict too, but they already do with the base. PR 24 and 27 add to the same lists in `cmake/ViewerSources.cmake` and `CMakeLists.txt`.
+- PR 12, 24, 27 and 140 conflict too, but they already do with the base. PR 12 also changes `ui/PhotoGrid.qml` and `tests/perf_enum_ui_tests.cpp`. PR 24 and 27 add to the same lists in `cmake/ViewerSources.cmake` and `CMakeLists.txt`.
 
 ## Grant check
 
-`git diff --name-only a38fd11a..HEAD` names 35 files and this document. Outside the row and the brief:
+`git diff --name-only a38fd11a..HEAD` names 37 files and this document. Outside the row and the brief:
 
 - New files of this packet that the row doesn't name: `src/app/capability_probes.*`, `src/app/capability_service.*`, `src/app/window_placement.hpp`, `src/worker/capabilities.hpp`, `ui/CapabilityPage.qml`. The brief asks for the worker mode in a file of its own.
 - `src/app/display_manager.cpp`, `src/app/monitor_customization.cpp`: one line each, for the one rule in `src/app/window_placement.hpp` that the contract asks for.
 - `ui/Main.qml`: the `reference-pin` handler, the `referenceWindow` block (both named in the contract), one property and one line at `MetadataHud`. Granted for the review: `rawPreviewShown`, `withRawPreview` and their use in `statusToast` and `gridSummary`, which also got its `objectName`.
 - `ui/SettingsDialog.qml`: the entry in the list of sections, the page, one line in the search, `revealItem` for an item that is higher than the page, and `scrollThrough` for the arrow keys on one.
 - Granted by the lead on January 1, 2027: the default of `bitDepth` in `include/glancelot/metadata_model.hpp`, the two sentences in `docs/contracts/CAPABILITY.md`, the lines in `docs/SUPPORTED-CAPABILITIES.md`, EXIF's colour space in `src/app/metadata_parser.cpp`.
+- Granted by the lead for the review: the condition in `settleByUser` in `ui/PhotoGrid.qml`. Its test is in `tests/perf_enum_ui_tests.cpp`, beside those of the same function.
 - For the review: the function `instance()` in `src/app/io_scheduler.cpp`.
 - For CMYK: one text in `src/worker/decode_protocol.hpp`, an optional output in `src/worker/picture_reader.hpp`, one assertion in `tests/format_fixture_tests.cpp`.
 - `tests/cache_tests.cpp` and `tests/late_baseline_tests.cpp`: one assertion each, which expected the old words.
@@ -121,6 +130,8 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 | O, P | the grid says it too; the Both view says it while the cursor is on a folder | the same |
 | S, T | a line that is higher than the page shows its end; the arrow keys leave it before its end was seen | `theKeyboardReachesEveryLine` |
 | U | a line that was left stays a tab stop | the same |
+| W | the heading and the summary stay out of sight at the first line | the same |
+| V | a key counts only while the listing runs (the line as it was) | `aKeyAfterTheListingDecidesThePlacement` in `perf_enum_ui` |
 | Q, R | the notice of a refused shortcut says it; the bar of the Both view doesn't | the same |
 | I | the question to the drive waits for a free place without end | `thumbnailsDoNotKeepTheDriveWaiting` |
 | J | the search for colour profiles has no end | `theSearchForProfilesEnds` |
@@ -134,21 +145,24 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Build of every program below | `d2-1f1cd6a0-compile.log` | queued first |
-| `capability_ui` alone | `d2-1f1cd6a0-ui.log` | queued first |
-| Both new programs and 30 existing tests | `d2-1f1cd6a0.log` | queued |
-| Pictures of the page and the inspector | `d2-1f1cd6a0-shots.log` | queued |
-| The faults above, and the rows that must pass | `d2-1f1cd6a0-faults.log` | queued |
+| `capability`, `capability_ui`, `folder_grid`, `perf_enum_ui`, the `b1_followup` tests, `tab_file_name_ui` | `d2-031fc762-ui.log` | queued first |
+| Both new programs and the existing tests around them, now with the other tests of the grid | `d2-031fc762.log` | queued |
+| The faults above, and the rows that must pass | `d2-031fc762-faults.log` | queued |
+| Pictures of the page and the inspector | `d2-031fc762-shots.log` | queued |
+| Build of the programs at `1f1cd6a0` | `d2-1f1cd6a0-compile.log` | built in 667 s |
+| `capability_ui` at `1f1cd6a0` | `d2-1f1cd6a0-ui.log` | 24 passed, 1 failed |
+| The failed test, printing the grid's state | `d2-1f1cd6a0-diag.log` | showed the cause below |
 
 ## Red tests
 
-Both were red at `c50240e1` (log `e4-c50240e1.log`) and come from this packet, not from E4. The causes are read from the code and the log; the runs at the new tip confirm them or not.
+Both were red at `c50240e1` (log `e4-c50240e1.log`) and come from this packet, not from E4. `theKeyboardReachesEveryLine` is green since `1f1cd6a0`, and its warnings are gone. `aRawPhotoSaysThatItIsAPreview` was red there once more at the same step, so the cause that stood here first was wrong: the listing had ended. A run that printed the state showed the true one.
 
 | Test | Cause | What to do differently |
 | --- | --- | --- |
 | `theKeyboardReachesEveryLine` | A fault of the app. At 200 percent in the smallest window, "Colours matched to the monitor" is higher than the page. `revealItem` scrolled to its end, so its beginning was hidden. The page now shows the beginning, and the arrow keys scroll through such a line before they go on. | When something is scrolled into view, decide what happens if it is higher than the view, and test that with the longest text, the largest size and the smallest window. |
 | the same, warnings in the log | A fault of the app. A line was made the current one before it had the focus. Qt doesn't let an item stop being a tab stop while it has the focus, so every line that was left stayed one. | Move the focus first, and let the focus set what is current. Read the warnings of a new UI test, also when it passes. |
-| `aRawPhotoSaysThatItIsAPreview` | A fault of the test. It pressed Home in the Both view before the grid had its listing and its cursor on the photo, so the key moved nothing that stayed. This is the known cause `acted-before-the-grid-settled`. | Wait until the listing has ended, the cursor is on the photo and the grid has the keyboard, after each change of view. |
+| `aRawPhotoSaysThatItIsAPreview` | A fault of the app, and of the test's wait. Going from the grid to the Both view hides the grid for a moment, empties it and lists the folder again. When the listing ends, the grid queues the placement of its cursor on the open photo. Home came before that ran: the cursor went to the folder, and then the placement put it back on the photo. `settleByUser` gave the placement up only while the listing ran. It now does so until the placement has run. | A red test at the same step after a fix means that the cause was wrong, so print the state before the next guess. |
+| the same, for who changes the grid | What waits for the end of a listing runs a moment after it. A check of `loading` leaves that moment open. | Ask whether the waiting step is still to come, not whether the listing runs. Test with a key in between. |
 
 ## Failure and cancellation cases covered
 
@@ -156,7 +170,7 @@ A decoder that hangs, is missing, ends with an error, says nonsense, says too mu
 
 ## Review
 
-`docs/verification/D2-REVIEW.md` on `claude/review-d2` read `ffee9629`. B-1, B-2, D-1, N-1 and N-3 to N-7 are done. N-2 stays as the contract says: the folder is looked at again only when it changes. The second round, at `d2f61589`, found B-3 (two tests expected an answer from the cache after `open()`, which never uses it) and B-4 ("RAW preview" in the grid and in notices). Both are done in `55c80995`.
+`docs/verification/D2-REVIEW.md` on `claude/review-d2` read `ffee9629`. B-1, B-2, D-1, N-1 and N-3 to N-7 are done. N-2 stays as the contract says: the folder is looked at again only when it changes. The second round, at `d2f61589`, found B-3 (two tests expected an answer from the cache after `open()`, which never uses it) and B-4 ("RAW preview" in the grid and in notices). Both are done in `55c80995`. The fourth round (`D2-REVIEW-R4.md`, `d24d049e` on `claude/review-d2-r4`) asked for the fix in the grid (B-1), TGA (B-2), the heading at the first line (N-1) and two more checks in the keyboard test (N-4). All are done in `031fc762`. Its notes N-2 (Home and End), N-3 and N-5 are left as they are.
 
 ## Limits
 
@@ -165,6 +179,7 @@ A decoder that hangs, is missing, ends with an error, says nonsense, says too mu
 - A photo in red, green and blue with a broken profile counts as one without a profile: Qt gives the same answer for both. So nothing is said about it.
 - A JPEG photo that says Adobe RGB only in its EXIF data, without a profile, is still shown as sRGB, as before this packet, and looks a little dull. The inspector shows both facts.
 - `IoScheduler` holds its lock while it asks a drive what kind it is. The look at a folder calls it only after the drive has answered, but a drive that goes away just then can make others wait. Callers before this packet have the same risk. The lead passes it on to E1B.
+- When a folder that couldn't be read comes back, the grid returns to the place where the user was. A key in the moment before that is kept, but the view can still scroll to the old place. This was so before this packet.
 
 ## Unverified
 
