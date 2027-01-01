@@ -1865,7 +1865,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     if (!refused.empty() && std::any_of(expansion.included.begin(), expansion.included.end(), [&](const assets::Planned& p) { return p.companion && refused.contains(p.requestedBy); })) {
         std::set<QString> others;
         for (const auto& path : refused) others.insert(displayPath(path));
-        const auto plain = [](fs::path path) { // as the expansion has it, or the same file would be refused for ever
+        const auto plain = [](fs::path path) { // as the expansion has it
             path = path.lexically_normal();
             if (!path.has_filename() && path.has_relative_path()) path = path.parent_path();
             return displayPath(path);
@@ -1874,6 +1874,10 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         for (const auto& path : requested) {
             if (stopped()) return plan;
             if (!others.contains(plain(path))) rest.push_back(path);
+        }
+        if (rest.size() == requested.size()) { // a spelling that plain() doesn't know: by the expansion's own, or this would never end
+            rest.clear();
+            for (const auto& item : expansion.included) if (!item.companion && !refused.contains(item.member.path)) rest.push_back(item.member.path);
         }
         plan = buildTransferPlan(rest, destination, mode, scope, seen, cancel);
         if (plan.cancelled) return plan;

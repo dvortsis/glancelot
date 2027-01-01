@@ -148,7 +148,7 @@ private slots:
         const SeenFile photo{{1, 10}, 100, 200, 300, 400, false, false, true};
         const auto with = [photo](const std::function<void(SeenFile&)>& change) { SeenFile other = photo; change(other); return other; };
         constexpr int L = 1, P = 2, U = 4; // what the numbers are worth: lasting, places, unsure
-        const auto row = [&](const char* name, const SeenFile& then, const SeenFile& now, SeenMatch expected, int numbers = L | P | U, int travels = -1) {
+        const auto row = [&](const char* name, const SeenFile& then, const SeenFile& now, SeenMatch expected, int numbers = 7, int travels = -1) {
             for (const auto& [bit, worth, text] : {std::tuple{L, Numbers::Lasting, ""}, std::tuple{P, Numbers::Places, ", places"}, std::tuple{U, Numbers::Unsure, ", numbers made up"}}) for (const bool t : {true, false}) {
                 if (!(numbers & bit) || (travels >= 0 && travels != int(t))) continue;
                 QTest::addRow("%s%s%s", name, text, t ? ", creation time travels" : "") << then << now << worth << t << int(expected);
@@ -671,8 +671,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(showing(viewer, a), kWait);
         connect(&viewer, &ViewerController::stateChanged, &viewer, [&] { if (!told) before = before && at(viewer.seenFiles(), a) == read; });
         connect(&viewer, &ViewerController::viewCommand, &viewer, [&](const QString& id) { told += id == "reload-failed"; });
-        std::error_code error; // at once, or the folder could be looked at while there is no a.png
-        QTRY_VERIFY_WITH_TIMEOUT((std::filesystem::rename(assets::detail::nativePath(root.filePath("broken.png")), assets::detail::nativePath(a), error), !error), kWait);
+        // At once, or the folder could be looked at while there is no a.png. Not in a QTRY_VERIFY, which does it once more.
+        const auto replaced = [&] { std::error_code error; std::filesystem::rename(assets::detail::nativePath(root.filePath("broken.png")), assets::detail::nativePath(a), error); return !error; };
+        QVERIFY(QTest::qWaitFor(replaced, kWait));
         QVERIFY(at(viewer.seenFiles(), a) == read);
         QTRY_VERIFY_WITH_TIMEOUT(told > 0, kWait);
         QVERIFY(before);
@@ -716,7 +717,7 @@ private slots:
         viewer.open(a);
         QTRY_VERIFY_WITH_TIMEOUT(showing(viewer, a) && viewer.fileCount() == 2, kWait);
         QVERIFY(QFile::remove(b));
-        QTRY_VERIFY_WITH_TIMEOUT(QFile::rename(a, b), kWait); // the name is free once nobody reads that photo any more
+        QVERIFY(QTest::qWaitFor([&] { return QFile::rename(a, b); }, kWait)); // the name is free once nobody reads that photo any more
         QTRY_VERIFY_WITH_TIMEOUT(showing(viewer, b), kWait);
         QCOMPARE(viewer.image().pixelColor(0, 0), QColor(Qt::red));
     }
