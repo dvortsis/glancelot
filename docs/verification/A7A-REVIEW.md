@@ -13,14 +13,15 @@
 
 I followed delete, move, rename, copy and rating for each kind of file, from this window and from another one. I found no way to lose a photo that the person didn't delete. One item can fail: it says so, its original stays, and the rest go on.
 
+- **Delete in the app** only ever moves to the Recycle Bin or Trash. Right before, it checks that the file is the confirmed one with the same size and time. So a copy that has grown since is refused as changed, and one that has its final name by then is reported as missing. What gets through is a copy that stands still: paused, or finished and about to get its name.
 - **`.~gl`, a copy being written, Windows.** The copy holds the file open and lets others rename or delete it.
   - Renamed, moved on the same drive or put in the Recycle Bin: the finished copy gets its name through the open file, so it comes back to where it belongs. The other action is then undone in effect.
-  - Deleted for good: the copy can't get its name, and the item ends with "cannot write". A move removes the original only after it has seen the whole copy under its final name.
+  - Deleted for good, which only another program can do: the copy can't get its name, and the item ends with "cannot write". A move removes the original only after it has seen the whole copy under its final name.
   - Moved to another drive: the original of that second move can't be removed while the first copy has it open for writing, so it stays.
 - **`.~gl`, Linux.** The finished copy gets its name by path. If the file was renamed, moved or deleted, that fails, and the original stays. A renamed file keeps the name that the person gave it.
-- **`.~gl`, kept as the only copy.** The read-only mark goes along with a rename or a move, and a copy to another drive gets it too. Where the mark couldn't be set, the sweep still leaves the file alone as long as the journal has its record, because it compares the file name, not the folder.
+- **`.~gl`, kept as the only copy.** The read-only mark goes along with a rename or a move, and a copy to another drive gets it too. So the sweep of old temporary files leaves it alone there as well.
 - **`.~gb` and `.tmp_rename_`.** Both exist for a moment between two renames, unless something went wrong. Nothing sweeps them. If one is put in the trash in that moment, the operation can't put it back and its message names a file that is in the trash by then.
-- **Rating:** none of these names ends like a photo, so they can't be opened, rated or stepped to.
+- **Rating:** no file with one of these names counts as a photo, so it can't be rated or stepped to. `.tmp_rename_` can also be a folder. It opens like any other, and what is in it are the person's own photos. Only a rename that was interrupted leaves it under that name.
 
 ### The notes of the first round
 
