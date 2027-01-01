@@ -4,8 +4,8 @@
 
 | Part | Branch | PR | Base | Code tip |
 |---|---|---|---|---|
-| 1. One window for files from outside | `claude/b8a-single-instance` | 164 | `lead/integrate-19` at `a38fd11a52b24b78d94f6531a0075d61f3372e5c` | `9ab2ff5d170d25da29fe95848d1abaa95664f1ce` |
-| 2. The entry in the file manager | `claude/b8a-associations` | 165 | part 1 at `9ab2ff5d` (merged in) | `ddd976b589a566f2b0474097b6b19fbedabcf81b` |
+| 1. One window for files from outside | `claude/b8a-single-instance` | 164 | `lead/integrate-19` at `a38fd11a52b24b78d94f6531a0075d61f3372e5c` | `7c2ba42b100a4fa17f25554e47c9f6cc823a632d` |
+| 2. The entry in the file manager | `claude/b8a-associations` | 165 | part 1 at `7c2ba42b` (merged in) | `5e561ab775607f69a1cd3f6813aad230e989ebc0` |
 
 The review looked at `4ab3efdf` and `0451b928`. Only documents come after these tips. The runs use the tip of part 2, which holds both parts. Part 1 on its own has not been queued.
 
@@ -89,7 +89,7 @@ The "other user" is a stand-in: a test switch makes each end take the other for 
 
 Pending. Nothing was built or run on the PC.
 
-- Linux, queued on `ddd976b5`: the main run, one build with 36 faults, each of which must turn its test red, and controls that must pass (that is the fail-before evidence), and the pictures of the settings section.
+- Linux, queued on `5e561ab7`: the main run, one build with 36 faults, each of which must turn its test red, and controls that must pass (that is the fail-before evidence), and the pictures of the settings section.
 - Windows, planned: the same tests, and 35 faults (39 in all; seven belong to one system). The pipe, the access list and the registry compile nowhere else. None of them needs the desktop.
 - `aHundredFilesAtOnce` writes the number of windows and the time into its log. With much patience it must be one window; with the app's own times it only must lose no file.
 - `realWindows` uses the app's own 10 s for a window that is starting. On a machine where a start takes longer than that, it would rightly open a second window and the test would fail.
