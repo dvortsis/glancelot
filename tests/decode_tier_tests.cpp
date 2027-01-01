@@ -793,7 +793,7 @@ private slots:
 
     // 16 of the 256 MiB stay for small jobs, whatever the size of the photo.
     void theLargestPhotoLeavesRoomForSmallJobs() {
-        const auto session=run(large({{"width",8192},{"height",8192}}),DecodeTier::Fit,1024,true);
+        const auto session=run(Bench::large({{"width",8192},{"height",8192}}),DecodeTier::Fit,1024,true);
         QVERIFY(!session.failure);
         QCOMPARE(session.asked,QList<qint64>{256*kMiB});
         QCOMPARE(session.leased,qint64(240*kMiB));QCOMPARE(session.admitted,session.leased);
