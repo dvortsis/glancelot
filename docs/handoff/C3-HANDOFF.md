@@ -1,18 +1,20 @@
 # C3 handoff
 
-- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `bd9e802e32fe09088f07ebc1f00863feef53ab9f`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, on top of that exact commit: the view, the commands, the keys. Its code tip is `724b95df640cea1f88adaffbb6acb39dec952048`; only this document follows it. This document covers both.
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `b91b53a60b207a3a133d9dfd4095071500da90d9`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `da7abe238fca17d0d80382f235761ff646578d8a`; only this document follows it. This document covers both.
 - Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
+- Reviews: `docs/verification/C3-REVIEW.md` (part 1, at `bd9e802e`) and `docs/verification/C3-VIEW-REVIEW.md` (part 2, at `baa539ad`), both CHANGES REQUIRED, and all blocking points are fixed. Diffs for the second look: `bd9e802e..b91b53a6`, and `baa539ad..da7abe23` (it has part 1's fixes merged in). See "After the reviews".
 - **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
 - The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
 
 ## What a person sees
 
-- Select two to four photos in the grid and press Alt+C, or take "Compare the selected photos" from the menu. In the filmstrip, Ctrl+click or Ctrl+Space chooses photos; the first one brings the open photo along. Alt+Shift+C compares what is selected with the open photo.
+- Select two to four photos in the grid and press Alt+C, or take "Compare the selected photos" from the menu. In the filmstrip, Ctrl+click or Ctrl+Space chooses photos; the first one brings the open photo along, and the strip stays in sight while photos in it are chosen. Alt+Shift+C compares what is selected with the open photo.
 - The photos stand side by side: two beside each other (one above the other in a tall window), three and four in two rows. Each has its name above it, its zoom, and "Scaled" while it has fewer pixels than the file. A frame and a mark show which one is selected.
 - A bar above them: previous and next photo of the folder for the selected place, Fit, 100%, Move together, Close. Status bar, filmstrip and info panel are away meanwhile, and the top bar stays.
 - Left, Right, Tab, Shift+Tab or a click select a photo. The wheel zooms, dragging moves. All move together until L or the button ends that. W swaps the photo with the next one, Page Up and Page Down put another photo of the folder in its place, Enter or a double click opens it on its own.
 - Delete, Backspace or the cross take a photo out. The file stays. The last photo can't be taken out that way: a notice says so, and a held Delete never reaches the grid, where it deletes.
-- Esc ends it. The view from before comes back: the grid with its selection, or the photo with its zoom.
+- Esc ends it, and a held Esc ends nothing more. The view from before comes back: the grid with its selection, or the photo with its zoom.
+- The open photo, dropped on the comparison, goes into the selected place. Any other photo that is dropped opens and ends the comparison.
 - With too few or too many selected, a notice says what to select.
 - A photo that can't be shown says why in its own pane and what helps, with a button. The others stay.
 
@@ -32,6 +34,7 @@
 | `compare-*` | The comparison |
 | `compare`, `compare-with-current` | Nothing, with a notice: these photos are being compared already |
 | `filmstrip`, `arrange-panes`, selection and view of the grid (`select-all`, `grid-*`, `view-details`, `filter` ...), `toggle-metadata`, `slideshow*`, `zoom-lock`, `navigator`, `reference-pin`, `monitor-enable`, `presentation-toggle`, `-mirror`, `-pin`, `-compare`, detaching, docking and freezing of grid, preview and info | Nothing, with a notice: close the comparison first |
+| `rate-*`, `flag-*`, `label-*`, `next-unreviewed` (C2A, not in the registry yet) | Nothing, with a notice, until the join |
 | `animation-*` | Nothing. Their keys are quiet |
 | Views, folders, tabs, `open` | As always. They end the comparison as soon as another view, photo, folder or tab is there |
 | `new-folder`, `paste`, `refresh`, `sort`, `delete-current-folder`, settings, palette, help, tree, `focus-mode`, full screen, other displays | As always. They concern the folder, the window or another display |
@@ -40,14 +43,16 @@ There is no "open with" command in the registry.
 
 ## Joining C2A (PR 134)
 
-The file that the person means is `viewer.compare.activePath`: empty while the selected pane shows no photo. In C++ it is `compare.activePath()`.
+Until the join, the star, flag and label commands stand in `notNow`: they do nothing and say so. `starsWaitUntilTheyMeanTheSelectedPhoto` fails for each of them that is in `onFile` while `viewer.culling.shown` isn't the selected photo. So these steps belong in one commit:
 
-1. `ViewerController::Private::culling`: with `compare.isOpen()`, `shown` and `current` return `compare.activePath()`, and `settled` returns false. So a key marks the selected photo, and keyboard advance never moves the viewer, which would end the comparison.
-2. `CompareController::changed` also calls `culling.follow()`, so `viewer.culling.shown` is the selected photo's.
-3. `ui/Main.qml`: `cullingBar.allowed` gets `&& !app.comparing`. The place for the marks is the caption of each pane (`ui/CompareView.qml`, beside `compareTier`) with `viewer.culling.marksOf(pane.row.path)`.
-4. `ui/CompareFlow.qml` has the commands in its lists already: marks with the file commands, `next-unreviewed` with those that don't work.
-5. `tests/shortcuts_help_tests.cpp` counts 65 rows with both (40, 11 here, 14 there).
-6. One test more: 1 to 5 and 0 rate the selected photo, and the others keep their stars.
+1. `src/app/viewer_controller.cpp`, the `culling{...}` member: with `compare.isOpen()`, `shown` returns `compare.activePath()`. It is empty while the selected pane shows no photo, and then nothing is marked. `current` stays the viewer's own.
+2. `CompareController::changed` is connected to `CullingController::follow`, so that `viewer.culling.shown` goes with the selection.
+3. `ui/CullingBar.qml`, `mark()`: `culling.markShown(id, !host.comparing)`, and no `stopSlideshow()` meanwhile. Otherwise "go on after a mark" calls `viewer.next()` when the selected photo is the open one, and that ends the comparison. `settled` doesn't help: `markShown` never asks it.
+4. `hasPhoto` there asks `host.previewState`, which is about the open photo. While photos are compared only `marks.path` counts.
+5. The marks show in the caption of each pane (`ui/CompareView.qml`, beside `compareTier`) with `viewer.culling.marksOf(pane.row.path)`, read again with `culling.revision`. The bar and its "what the key did" are behind the comparison, so without this a key has no visible effect. `cullingBar.allowed` gets `&& !app.comparing`.
+6. `ui/CompareFlow.qml`: the commands move from `notNow` to `onFile`. `next-unreviewed` stays, because it opens another photo.
+7. `scopeAllows` and `resolveKey` in `ui/Main.qml`: the lines for `compare` stay before C2A's. `actual` moves from 1 to Ctrl+1 there; the buttons here show the live key.
+8. Tests: 1 to 5 and 0 rate the selected photo, and the others keep their stars. The same with "go on after a mark" switched **on** and the open photo selected: the comparison stays. `tests/shortcuts_help_tests.cpp` counts 65 rows (40, 11 here, 14 there).
 
 ## Where it meets other branches (`git merge-tree`, part 2)
 
@@ -55,35 +60,55 @@ The file that the person means is `viewer.compare.activePath`: empty while the s
 |---|---|
 | `claude/c2a` | `CMakeLists.txt` (include lines), `src/app/viewer_controller.cpp` (two accessors side by side), `ui/Main.qml` (one condition each in `hideHud` and `statusToast`), `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`. `src/worker/main.cpp` conflicts without C3 too |
 | `claude/view-05-07` | `CMakeLists.txt` (include lines). Its `exact-pixels` is in the lists already and works for the panes |
-| `claude/e5-req`, `claude/a7a` | none |
+| `claude/e5-req` (PR 147), `claude/a7a` (PR 144) | none |
+
+After PR 147, try holding Z in a pane once: it uses the same `beginHold`. After PR 144, switch the hidden files on and off in the settings during a comparison: the folder is listed again, and that must neither end the comparison nor change a pane.
 
 ## Tests
 
-Part 1, `compare_panes` (tests/compare_panes_tests.cpp): 32 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 23 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
+Part 1, `compare_panes` (tests/compare_panes_tests.cpp): 47 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 34 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
 
 | Run | Result |
 |---|---|
-| Linux, part 1, `c3-bd9e802e` | queued |
-| Linux, part 2, `c3v-65689c79` | queued. That commit isn't the code tip: the command list, `CMakeLists.txt`, `CompareFlow.qml`, one button in the settings and some tests changed after it. It finds compile errors early |
-| Linux, part 2 at the code tip, with `folder_grid` too | to be queued after that one |
-| Linux, faults and pictures in one build | prepared; it starts when part 2 is green |
+| Linux, part 1, `c3-b91b53a6` | queued |
+| Linux, part 2 at its head, with `folder_grid` and `fs_watch` too, `c3v-<head>` | queued |
+| Linux, faults and pictures in one build | prepared; queued behind the two |
 | Windows | prepared for the lead: plan of two steps |
 
-Fail-before: both programs are new and don't compile on the base. The faults run takes out one rule at a time, 17 in the C++ of part 1, one in `activePath` and 20 in the QML, each against the test that guards it.
+The two runs of the first round (`c3-bd9e802e`, `c3v-65689c79`) were taken out of the line before they began.
+
+Fail-before: both programs are new and don't compile on the base. The faults run takes out one rule at a time, in the C++ and in the QML, each against the test that guards it. It includes the rules that the reviews brought.
 
 ## Failures and cancellation covered
 
 - A late picture for a photo that was replaced, swapped or removed; a removed photo whose decode runs.
 - No memory for the last pane; other reads that hold the memory; a photo beyond a pane's share, and beyond the decoder's limit; a damaged, missing or changing file; a worker that hangs or is missing.
-- A file that is renamed, moved, deleted here or gone by itself while it is compared; another photo, folder or tab; the window closing in the middle.
+- A file that is renamed, moved, deleted here or by another program, or gone and back again while it is compared; a new name during a swap; two windows with the same photos; another photo, folder or tab; the window closing in the middle.
+
+## After the reviews
+
+Part 1, more than mechanical:
+
+- `folderChanged`: the viewer's watcher also tells the comparison what it saw. A photo that vanished says so in its pane, one that another program renamed keeps its pane, one that is back is read again.
+- `giveWay`: the open photo is never kept waiting by a pane's decode. Reading ahead stops while panes decode, and goes on afterwards.
+- A worker that can't be ended blocks at most its own pane, after 5 s.
+- More detail that was refused for lack of memory is asked for again when there may be some.
+
+Part 2, more than mechanical:
+
+- The keys of a comparison work in the info panel's own window, and Alt+C there brings the keyboard to the photos.
+- Opening a photo from a pane, by dialog or by dropping it: what is open already isn't read again, and `showCanvas` ends a comparison.
+- Esc doesn't repeat any more while it is held, in no view. So it also takes one step at a time out of full screen or an arrangement.
+- A pane is an item of a list for screen readers, because only such an item can be "selected" on Windows.
+- A shortcut of two keys for "remove this photo" leaves Delete and Backspace as they are (one condition in `Main.qml` and in `DetachedPaneHost.qml`).
 
 ## Grant check
 
-`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/SettingsDialog.qml` (one button goes through `invoke`), `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. For the lead to confirm: `CMakeLists.txt`'s list of QML files, `ui/SettingsDialog.qml` and `tests/shortcuts_help_tests.cpp`.
+`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/SettingsDialog.qml` (one button goes through `invoke`), `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. The lead has confirmed `CMakeLists.txt`'s list of QML files, `ui/SettingsDialog.qml` and `tests/shortcuts_help_tests.cpp`. New, for the lead to confirm: `ui/DetachedPaneHost.qml`, two conditions in two lines, because the info panel's window has its own copy of the keys.
 
 ## Decisions taken
 
-0. **For the lead to confirm:** `next` and `previous` put another photo of the folder in the selected place and don't end the comparison, although the brief says that each step ends it. The contract's `replaceActive` is made for that, and it is how people look for the best of many. Any step of the viewer itself, to another photo, folder or tab, does end it.
+0. Confirmed by the lead: `next` and `previous` put another photo of the folder in the selected place and don't end the comparison, although the brief says that each step ends it. The contract's `replaceActive` is made for that, and it is how people look for the best of many. Any step of the viewer itself, to another photo, folder or tab, does end it.
 1. The digits stay free for the stars (lead). Left and Right are `next` and `previous` only on the canvas, which isn't there meanwhile, so they collide with nothing. They follow the places on the screen, also right to left, and go round.
 2. The wheel always zooms. Going through the folder with it, as the setting can say, would throw a photo out of the comparison.
 3. Buttons inside a pane are no stops of Tab, because each has a key. So Tab goes from photo to photo.
@@ -94,10 +119,16 @@ Fail-before: both programs are new and don't compile on the base. The faults run
 8. A deleted file leaves the comparison. One that vanishes by itself stays as a pane that says so.
 9. The canvas behind stays visible without a photo, because only a canvas that is drawn frees its texture. The view is loaded for a comparison and unloaded after it.
 10. Not while the grid or the preview has its own window; a notice says what to do. Alternative: compare in the detached preview. That needs the keys and the commands of that window, and is for later.
-11. No animation of the panes: two photos are compared best when nothing moves by itself.
+11. The open photo that is dropped goes into the selected place; if it is in the comparison already, its place is selected. Alternative: every dropped photo goes there. But dropping means "open" everywhere else.
+12. No animation of the panes: two photos are compared best when nothing moves by itself.
 
 ## Limits
 
+- In a folder with more than 20,000 entries the watcher's list isn't complete. There a pane notices only at the next read that its photo is gone or renamed.
+- Photos of the comparison that were moved out of the open folder aren't watched.
+- When another program saves a compared photo, its pane keeps the old picture until somebody zooms in or tries again. The same holds for the pane of the open photo.
+- A program that saves by moving the old file away first can be seen halfway. The pane then follows the file that was moved, as the viewer does.
+- A pane waits up to 15 s for memory that other reads hold before it says so.
 - An info panel in its own window goes on showing the open photo, not the selected one.
 - D1B's text for photos beyond the decoder's limit ("67 megapixels") has to change if that limit does.
 - What the panes look like on a graphics card, how smooth linked zoom is, and the video memory that is freed: unverified, for the user's runbook.
