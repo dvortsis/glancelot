@@ -269,12 +269,15 @@ private slots:
     }
     // In any size the marks leave the name its room and stay inside the pane's caption.
     void theMarksFitThePanes_data() {
-        QTest::addColumn<QSize>("size"); QTest::addColumn<double>("text"); QTest::addColumn<bool>("rtl");
-        for (const bool rtl : {false, true}) for (const double text : {1.0, 2.0}) for (const QSize size : {kLarge, kSmall})
-            QTest::newRow(qPrintable(QString("%1 wide, text %2%3").arg(size.width()).arg(text).arg(rtl ? ", right to left" : ""))) << size << text << rtl;
+        QTest::addColumn<QSize>("size"); QTest::addColumn<double>("text"); QTest::addColumn<bool>("rtl"); QTest::addColumn<bool>("narrow");
+        for (const bool rtl : {false, true}) for (const double text : {1.0, 2.0}) {
+            const QString rest = QString("text %1%2").arg(text).arg(rtl ? ", right to left" : "");
+            for (const QSize size : {kLarge, kSmall}) QTest::newRow(qPrintable(QString("%1 wide, %2").arg(size.width()).arg(rest))) << size << text << rtl << false;
+            QTest::newRow(qPrintable("narrow, " + rest)) << kLarge << text << rtl << true; // as beside open panels
+        }
     }
     void theMarksFitThePanes() {
-        QFETCH(QSize, size); QFETCH(double, text); QFETCH(bool, rtl);
+        QFETCH(QSize, size); QFETCH(double, text); QFETCH(bool, rtl); QFETCH(bool, narrow);
         const auto back = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
         QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
         Photos media(4); QVERIFY(openPhotos(media));
@@ -297,15 +300,17 @@ private slots:
             }
             return {};
         };
-        QString last; if (!QTest::qWaitFor([&] { last = problem(); return last.isEmpty(); }, kWait)) QFAIL(qPrintable(last));
-        QVERIFY2(spoken(pane(3)).endsWith("Rated 5 of 5, Picked, Yellow label"), qPrintable(spoken(pane(3))));
-        // Panes that are narrower than the smallest window makes them, as beside open panels.
-        for (const int narrow : {200, 180, 160, 140, 120}) {
-            part("compareView")->setWidth(2 * narrow + 4);
-            const auto fits = [&] { last = place(pane(0)).width() > narrow + 1 ? QString("the pane is too wide") : problem(); return last.isEmpty(); };
-            if (!QTest::qWaitFor(fits, kWait)) QFAIL(qPrintable(QString("%1 wide: %2").arg(narrow).arg(last)));
-            if (narrow == 120) QVERIFY(!showsInPane(0, "compareMarks"));
+        QString last; if (!narrow && !QTest::qWaitFor([&] { last = problem(); return last.isEmpty(); }, kWait)) QFAIL(qPrintable(last));
+        if (narrow) QTRY_VERIFY_WITH_TIMEOUT(within(pane(3), "compareRating") && within(pane(3), "compareRating")->property("rating").toInt() == 5, kWait); // the marks are read
+        for (const int width : {200, 180, 160, 140, 120}) {
+            if (!narrow) break;
+            part("compareView")->setWidth(2 * width + 4);
+            const auto fits = [&] { last = place(pane(0)).width() > width + 1 ? QString("the pane is too wide") : problem(); return last.isEmpty(); };
+            if (!QTest::qWaitFor(fits, kWait)) QFAIL(qPrintable(QString("%1 wide: %2").arg(width).arg(last)));
+            if (width == 120) QVERIFY(!showsInPane(0, "compareMarks"));
         }
+        QTRY_VERIFY_WITH_TIMEOUT(spoken(pane(3)).endsWith("Yellow label"), kWait);
+        QVERIFY2(spoken(pane(3)).endsWith("Rated 5 of 5, Picked, Yellow label"), qPrintable(spoken(pane(3))));
         QVERIFY(allWritten(media));
     }
     void theBarWorksWithThePointer() {
