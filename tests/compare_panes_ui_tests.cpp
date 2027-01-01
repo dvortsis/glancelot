@@ -262,8 +262,11 @@ private slots:
         press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(showStrip());
         QVERIFY(strip->property("marked").toList().isEmpty());
         // A strip that is switched off holds nothing open.
-        click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); h->viewer.setFilmstripVisible(false); WAIT_FOR(!strip->isVisible());
-        QVERIFY(!strip->property("keepOpen").toBool());
+        click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); QCOMPARE(strip->property("marked").toList().size(), 2);
+        QTest::mouseMove(h->window, photo); WAIT_FOR(!strip->property("hovered").toBool()); QVERIFY(strip->property("keepOpen").toBool());
+        h->viewer.setFilmstripVisible(false); WAIT_FOR(!strip->isVisible() && !strip->property("keepOpen").toBool());
+        // Nor does a choice that was taken back.
+        QVERIFY(showStrip()); click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); QVERIFY(strip->property("marked").toList().isEmpty());
     }
     void aHeldEscapeEndsOnlyTheComparison() {
         QVERIFY(startWith({1, 2}));
@@ -351,7 +354,7 @@ private slots:
     void nothingIsSavedByIt() {
         QVERIFY(openPhotos(6)); QVERIFY(openGrid({1, 2, 3}));
         const auto savedView = [] { PaneLayout saved; saved.setSlot(1); return saved.property("contentMode").toString(); };
-        WAIT_FOR(savedView() == "grid"); // the last thing that showing the folder saves
+        WAIT_FOR(savedView() == "grid"); // all that showing the folder saves: this viewer has no window slot, so it keeps no position
         const QStringList before = everythingIn(config.path()), files = everythingIn(media->dir.path());
         run("compare"); WAIT_FOR(comparing() && allReady());
         press(Qt::Key_L); press(Qt::Key_W); press(Qt::Key_Right); press(Qt::Key_PageDown); WAIT_FOR(allReady()); press(Qt::Key_Delete); WAIT_FOR(photos() == 2);
@@ -502,6 +505,7 @@ private slots:
         QCOMPARE(marked, 1);
     }
     void aScreenReaderHearsTheSelectionAndTheAnswers() {
+        QAccessible::setActive(true); const auto quiet = qScopeGuard([] { QAccessible::setActive(false); });
         QVERIFY(startWith({1, 2}));
         const auto selected = [&](int index) { auto* face = QAccessible::queryAccessibleInterface(pane(index)); return face && face->role() == QAccessible::ListItem && face->state().selectable && face->state().selected; };
         WAIT_FOR(selected(0) && !selected(1));

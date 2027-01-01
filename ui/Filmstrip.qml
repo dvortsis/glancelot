@@ -20,7 +20,7 @@ Rectangle {
         const next = marked.length ? marked.slice() : viewer.filePath.length && viewer.filePath !== path ? [viewer.filePath] : []
         const at = next.indexOf(path)
         if (at >= 0) next.splice(at, 1); else next.push(path)
-        marked = next
+        marked = at >= 0 && next.length === 1 && next[0] === viewer.filePath ? [] : next // the open photo came along, and goes along
     }
     Connections { // another folder, or other photos in it
         target: filmstrip
