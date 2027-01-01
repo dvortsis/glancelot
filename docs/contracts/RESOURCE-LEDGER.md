@@ -109,6 +109,19 @@ Three steps, each a separately gated commit inside E1:
 - **Parity (M0):** the existing `cache`, `io_scheduler`, `reference_pin` and presentation budget tests pass unchanged, and the shadow totals equal the legacy counters.
 - **Measured peaks (M2):** working-set high-water mark next to the ledger high-water mark in the soak (F4). Codec-internal allocations are not visible to accounting, and the handoff says so.
 
+## What 1.0 does
+
+Packet E1B builds M2 up to this point (lead's decision, January 1, 2027). Where this section and the text above differ, this section says what the app does.
+
+- **The limit.** `LimitProbe` (`src/app/resource_limit_probe.*`) samples the system on a thread of its own, every 2 seconds while the ledger is in use and every 10 seconds otherwise. It adds what the ledger already holds to 40 % of the free memory. That memory isn't free any more, but it is the app's own, and without it the app's own photos would lower its limit. What the ledger doesn't hold isn't added (see the next point). There is no extra sample before a large reservation.
+- **An opened photo is never refused by the ledger.** `DecodeClient::memoryAllowance` stays and decides, as before. 40 % of the free memory as a hard limit would refuse photos that open today on a busy PC. The limit holds back thumbnails, reading of tags and lookahead. One thumbnail or file of tags at a time always goes on. An opened photo that the ledger would refuse goes on without a reservation, and so can its picture on screen. Until it is gone, the ledger shows less than the app holds, and that photo does lower the limit. Its refusal starts no reclaimer. The cached photos go at the next sample that raises the pressure, 2 to 10 seconds later, or at once if `memoryAllowance` needs their room.
+- **A container's or Windows job's limit** also decides whether an opened photo gets its full detail, because the system ends a program that goes over it. It can leave the photo at a smaller step, and never refuses it. The cached photos go first. Lookahead and a thumbnail that is decoded alone start only if they have room beside what the ledger holds. Only pictures are compared with that limit, less the safety reserve of 64 MiB: what else the process uses isn't subtracted. So a photo that only just has room can still get the app ended.
+- **`IoScheduler` keeps its 256 MiB for all reads together,** with no separate ceiling for transfers, because an opened photo and large thumbnails give way to each other there. Each job also holds one reservation: Transfer for an opened photo and lookahead, WorkerScratch for thumbnails and tags. What the decoder process uses besides isn't counted.
+- **Thumbnails** hold one fixed reservation of 64 MiB, the size of their cache, from the start. One for each thumbnail could use up `kMaxLiveReservations`. Cached photos under 256 KiB aren't counted, for the same reason.
+- **Textures** stay outside the total on every graphics adapter.
+- **Reclaimers:** the decoded-photo cache (all of it, and nothing new is kept until the pressure is over), and the photo before the current one while the output is open. There are none for Background and Quality.
+- **Not connected:** nothing calls `notifyExternalPressure` or `shutdown()`, and there is no user cap until E3.
+
 ## Not covered
 
 - No cross-process coordinator, shared memory segment or IPC in this contract.

@@ -8,11 +8,16 @@
 #include "decode_cache.hpp"
 #include "resource_ledger_clock.hpp"
 #include "resource_ledger_setup.hpp"
+#include "resource_limit_probe.hpp"
 
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
+#include <cstddef>
 #include <limits>
 #include <memory>
+#include <new>
 #include <numeric>
 #include <vector>
 
@@ -48,6 +53,13 @@ struct BudgetScope {
 };
 // Runs what the ledger queued to itself (signals, reclaim passes, timer arming), and nothing else.
 void flush(ResourceLedger& ledger) { QCoreApplication::sendPostedEvents(&ledger); }
+// The ledgers that were signalled since the last call.
+QList<Ledger> woken(ResourceLedger& ledger, QSignalSpy& spy) {
+    flush(ledger);
+    QList<Ledger> result;
+    for (const auto& call : std::exchange(static_cast<QList<QList<QVariant>>&>(spy), {})) result << call.at(0).value<Ledger>();
+    return result;
+}
 // Time moves and timers fire only when the test says so.
 struct ManualClock : CooldownClock {
     std::chrono::steady_clock::time_point time{std::chrono::hours(1)};
@@ -739,8 +751,8 @@ private slots:
         const auto refusal = [&](Ledger which, qint64 bytes) { return ledger.tryReserve(req(owner, which, bytes)).refusal(); };
         QCOMPARE(refusal(Ledger::RetainedCache, 128 * MiB), Refusal::None);
         QCOMPARE(refusal(Ledger::RetainedCache, 128 * MiB + 1), Refusal::LedgerCeiling);
-        QCOMPARE(refusal(Ledger::Thumbnails, 64 * MiB), Refusal::None);
-        QCOMPARE(refusal(Ledger::Thumbnails, 64 * MiB + 1), Refusal::LedgerCeiling);
+        QCOMPARE(charged(ledger, Ledger::Thumbnails), ThumbnailService::kCacheBytes);   // E1B: as if full, from the start
+        QCOMPARE(refusal(Ledger::Thumbnails, 1), Refusal::LedgerCeiling);
         const auto aggregate = ledger.snapshot().aggregate;
         auto texture = ledger.tryReserve(req(owner, Ledger::GpuTextures, 10));
         QVERIFY(texture);
@@ -818,6 +830,307 @@ private slots:
             QCOMPARE(after.ledgers[i].charged, baseline.ledgers[i].charged);
             QCOMPARE(after.ledgers[i].live, baseline.ledgers[i].live);
         }
+    }
+
+    // ---- E1B: who waits is woken (R1), reclaimers (R2, R3), receivers (R4), and what was right but untested (R5) ----
+    void aChargeThatMovesWakesWhoWaitedForTheCeiling() {
+        ResourceLedger ledger;
+        const auto owner = ledger.registerOwner("owner");
+        ledger.setLedgerCeiling(Ledger::RetainedCache, 300);
+        QSignalSpy spy(&ledger, &ResourceLedger::capacityAvailable);
+        auto cached = ledger.tryReserve(req(owner, Ledger::RetainedCache, 300, Priority::Background, 3));
+        QCOMPARE(ledger.tryReserve(req(owner, Ledger::RetainedCache, 100)).refusal(), Refusal::LedgerCeiling);
+        QCOMPARE(woken(ledger, spy), QList<Ledger>{});
+        auto current = ledger.tryReserve(req(owner, Ledger::CpuPixels, 300, Priority::Foreground, 3));   // pays for it now
+        QCOMPARE(charged(ledger, Ledger::RetainedCache), 0);
+        QCOMPARE(woken(ledger, spy), QList<Ledger>{Ledger::RetainedCache});
+        QVERIFY(ledger.tryReserve(req(owner, Ledger::RetainedCache, 100)));
+    }
+    void aFreedReservationWakesEveryLedger() {
+        ResourceLedger ledger;
+        const auto owner = ledger.registerOwner("owner");
+        std::vector<Reservation> all;
+        for (int i = 0; i < kMaxLiveReservations; ++i) all.push_back(ledger.tryReserve(req(owner, Ledger::Transfer, 0)));
+        QVERIFY(all.back());
+        QSignalSpy spy(&ledger, &ResourceLedger::capacityAvailable);
+        QCOMPARE(ledger.tryReserve(req(owner, Ledger::Thumbnails, 1)).refusal(), Refusal::TooManyReservations);
+        all.back().release();
+        QCOMPARE(woken(ledger, spy), (QList<Ledger>{Ledger::Transfer, Ledger::Thumbnails}));
+    }
+    void whatPressureHeldBackIsWoken() {
+        using namespace std::chrono_literals;
+        ClockScope scope;
+        ResourceLedger ledger;
+        ledger.setLimitSources(userCap(1000));
+        ledger.setForegroundHeadroom(0);
+        const auto owner = ledger.registerOwner("owner");
+        auto large = ledger.tryReserve(req(owner, Ledger::Transfer, 850, Priority::Foreground));
+        const auto ahead = [&] { return ledger.tryReserve(req(owner, Ledger::RetainedCache, 10, Priority::Speculative)).refusal(); };
+        QSignalSpy spy(&ledger, &ResourceLedger::capacityAvailable);
+        large.release();
+        QCOMPARE(ahead(), Refusal::PressureShed);   // there is room, but the level holds for its cooldown
+        QCOMPARE(woken(ledger, spy), QList<Ledger>{Ledger::Transfer});
+        scope.clock->fireAfter(2000ms);
+        QCOMPARE(ledger.snapshot().pressure, Pressure::Normal);
+        QCOMPARE(woken(ledger, spy), QList<Ledger>{Ledger::RetainedCache});
+        QCOMPARE(ahead(), Refusal::None);
+    }
+    void aRaisedLimitWakes_data() {
+        QTest::addColumn<int>("which");
+        QTest::newRow("ceiling") << 0; QTest::newRow("quota") << 1; QTest::newRow("limit") << 2;
+    }
+    void aRaisedLimitWakes() {
+        QFETCH(int, which);
+        ResourceLedger ledger;
+        ledger.setForegroundHeadroom(0);
+        const auto owner = ledger.registerOwner("owner");
+        const auto set = [&](qint64 bytes) {
+            if (which == 0) ledger.setLedgerCeiling(Ledger::Transfer, bytes);
+            if (which == 1) ledger.setOwnerQuota(owner, Ledger::Transfer, bytes);
+            if (which == 2) ledger.setLimitSources(userCap(bytes));
+        };
+        set(100);
+        QVERIFY(!ledger.tryReserve(req(owner, Ledger::Transfer, 200)));
+        QSignalSpy spy(&ledger, &ResourceLedger::capacityAvailable);
+        set(50);
+        QCOMPARE(woken(ledger, spy), QList<Ledger>{});
+        set(300);
+        QVERIFY(woken(ledger, spy).contains(Ledger::Transfer));
+        QVERIFY(ledger.tryReserve(req(owner, Ledger::Transfer, 200)));
+    }
+    void aChangeInsideAReclaimerIsCountedAfterIt() {
+        auto& ledger = ResourceLedger::instance();
+        const auto owner = ledger.registerOwner("reclaims");
+        const auto baseline = charged(ledger, Ledger::CpuPixels);
+        const auto restore = qScopeGuard([&] { ledger.setLedgerCeiling(Ledger::Transfer, kUnknown); ledger.unregisterOwner(owner); });
+        glancelot::DisplayManager dm;
+        const auto shown = frame(64, 64, 0xff112233);
+        int calls = 0;
+        ledger.addReclaimer(ResourceLedger::ReclaimTier::Speculative, owner, [&](qint64) {
+            if (calls++ == 0) dm.updateImage("p1", shown, 1);
+            return qint64(0);
+        });
+        auto over = ledger.tryReserve(req(owner, Ledger::Transfer, 20));
+        ledger.setLedgerCeiling(Ledger::Transfer, 10);
+        QTRY_VERIFY_WITH_TIMEOUT(calls > 0, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(charged(ledger, Ledger::CpuPixels) - baseline, shown.sizeInBytes(), 10000);
+    }
+    void aReclaimerNeedsALivingOwner() {
+        ResourceLedger ledger;
+        const auto retired = ledger.registerOwner("retired");
+        const auto held = ledger.tryReserve(req(retired, Ledger::Transfer, 10));
+        ledger.unregisterOwner(retired);
+        for (const auto owner : {OwnerId{}, OwnerId{77}, retired}) {
+            const auto captured = std::make_shared<int>();
+            QCOMPARE(ledger.addReclaimer(ResourceLedger::ReclaimTier::Hidden, owner, [captured](qint64) { return qint64(0); }), quint64(0));
+            QCOMPARE(captured.use_count(), 1L);   // nothing keeps it
+        }
+    }
+    void aReceiverMayDestroyTheLedger() {
+        // Another ledger takes the place in memory of the one that is gone, so a signal that still goes out is heard.
+        alignas(ResourceLedger) std::byte place[sizeof(ResourceLedger)];
+        auto* first = new (place) ResourceLedger;
+        ResourceLedger* second = nullptr;
+        int heard = 0, late = 0;
+        connect(first, &ResourceLedger::capacityAvailable, this, [&] {
+            if (heard++ > 0) return;
+            first->~ResourceLedger();
+            second = new (place) ResourceLedger;
+            connect(second, &ResourceLedger::capacityAvailable, this, [&] { ++late; });
+        });
+        const auto owner = first->registerOwner("owner");
+        first->tryReserve(req(owner, Ledger::WorkerScratch, 1)).release();
+        first->tryReserve(req(owner, Ledger::Transfer, 1)).release();
+        flush(*first);
+        QVERIFY(second);
+        QCOMPARE(heard, 1);
+        QCOMPARE(late, 0);
+        second->~ResourceLedger();
+    }
+    void anExternalSignalIsTheFloorForPressure() {
+        ResourceLedger ledger;
+        ledger.setLimitSources(userCap(1000));
+        ledger.setForegroundHeadroom(0);
+        Thresholds t; t.cooldownMs = 0;
+        ledger.setThresholds(t);
+        const auto owner = ledger.registerOwner("owner");
+        ledger.notifyExternalPressure(Pressure::Elevated);
+        auto large = ledger.tryReserve(req(owner, Ledger::Transfer, 960, Priority::Foreground));
+        QCOMPARE(ledger.snapshot().pressure, Pressure::Critical);
+        large.release();
+        QCOMPARE(ledger.snapshot().pressure, Pressure::Elevated);
+        ledger.notifyExternalPressure(Pressure::Normal);
+        QCOMPARE(ledger.snapshot().pressure, Pressure::Normal);
+    }
+    void oneCooldownTimerIsArmed() {
+        ClockScope scope;
+        ResourceLedger ledger;
+        ledger.setLimitSources(userCap(1000));
+        ledger.setForegroundHeadroom(0);
+        const auto owner = ledger.registerOwner("owner");
+        ledger.tryReserve(req(owner, Ledger::Transfer, 850, Priority::Foreground)).release();
+        for (int i = 0; i < 3; ++i) ledger.tryReserve(req(owner, Ledger::Transfer, 10, Priority::Foreground)).release();
+        flush(ledger);
+        QCOMPARE(scope.clock->armed.size(), std::size_t(1));
+    }
+    void aFrameThatTheLedgerRefusesStillCounts() {
+        auto& ledger = ResourceLedger::instance();
+        const auto baseline = charged(ledger, Ledger::CpuPixels);
+        const auto shown = frame(64, 64, 0xff010203);
+        BudgetScope budget(shown.sizeInBytes() - 1);
+        glancelot::DisplayManager dm;
+        dm.updateImage("p1", shown, 1);
+        QCOMPARE(charged(ledger, Ledger::CpuPixels), baseline);
+        QCOMPARE(dm.retainedImageBytes(), shown.sizeInBytes());
+    }
+    void memoryPressureDropsThePhotoBefore() {
+        auto& ledger = ResourceLedger::instance();
+        OutputFactoryScope factory;
+        glancelot::DisplayManager dm;
+        QVERIFY(dm.openPresentation());
+        const auto p1 = frame(64, 64, 0xff010203), p2 = frame(64, 64, 0xff040506);
+        dm.updateImage("p1", p1, 1);
+        dm.updateImage("p2", p2, 2);
+        QCOMPARE(dm.retainedImageBytes(), 2 * p1.sizeInBytes());
+        const auto restore = qScopeGuard([&] { ledger.setLedgerCeiling(Ledger::CpuPixels, kUnknown); });
+        ledger.setLedgerCeiling(Ledger::CpuPixels, charged(ledger, Ledger::CpuPixels) - 1);
+        QTRY_COMPARE_WITH_TIMEOUT(dm.retainedImageBytes(), p2.sizeInBytes(), 10000);   // the photo on screen stays
+    }
+
+    // ---- E1B: what C3 builds on ----
+    void fourComparePanesFitBesideFullCaches_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::newRow("24 MP at the Fit step") << QSize(4096, 2731);   // a window of up to 4096 pixels
+        QTest::newRow("24 MP, whole") << QSize(6000, 4000);
+    }
+    void fourComparePanesFitBesideFullCaches() {
+        QFETCH(QSize, size);
+        ResourceLedger ledger;   // the limit without any known source
+        const auto app = ledger.registerOwner("app");
+        const qint64 bytes = qint64(size.width()) * size.height() * 4;
+        QVERIFY(bytes <= 64 * MiB || size.width() > 4096);   // a pane's share of the textures in 4-up: a Fit is never TooLarge
+        const auto shown = ledger.tryReserve(req(app, Ledger::CpuPixels, 256 * MiB, Priority::Foreground, 1));
+        const auto cache = ledger.tryReserve(req(app, Ledger::RetainedCache, 128 * MiB, Priority::Foreground));
+        const auto thumbnails = ledger.tryReserve(req(app, Ledger::Thumbnails, 64 * MiB, Priority::Foreground));
+        QVERIFY(shown && cache && thumbnails);
+        const auto before = ledger.snapshot().aggregate;
+        std::array<OwnerId, 4> owners;
+        std::vector<Reservation> panes;
+        for (int i = 0; i < 4; ++i) {
+            owners[i] = ledger.registerOwner(QString("compare:%1").arg(i));
+            ledger.setOwnerQuota(owners[i], Ledger::CpuPixels, 256 * MiB);
+            const auto transfer = ledger.tryReserve(req(app, Ledger::Transfer, bytes, Priority::Foreground));
+            QCOMPARE(transfer.refusal(), Refusal::None);
+            panes.push_back(ledger.tryReserve(req(owners[i], Ledger::CpuPixels, bytes, Priority::Foreground, quint64(10 + i))));
+            QCOMPARE(panes.back().refusal(), Refusal::None);
+        }
+        QCOMPARE(ledger.snapshot().aggregate, before + 4 * bytes);
+        panes[0].release();
+        panes[0] = ledger.tryReserve(req(owners[0], Ledger::CpuPixels, 256 * MiB, Priority::Foreground, 1));   // the photo on screen
+        QCOMPARE(panes[0].refusal(), Refusal::None);
+        QCOMPARE(ledger.snapshot().aggregate, before + 3 * bytes);   // charged once
+        panes.clear();
+        QCOMPARE(ledger.snapshot().aggregate, before);
+    }
+
+    // ---- E1B: the limit of the machine, from files and figures that the test writes ----
+    void theProbeReadsCgroups_data() {
+        QTest::addColumn<QString>("self"); QTest::addColumn<QStringList>("files"); QTest::addColumn<qint64>("limit");
+        const auto row = [](const char* name, const QString& self, const QStringList& files, qint64 limit) { QTest::newRow(name) << self << files << limit; };
+        row("no files", {}, {}, kUnknown);
+        row("v2, the smallest is in the middle", "0::/a/b\n", {"a/b/memory.max=1073741824", "a/memory.max=536870912", "memory.max=2147483648"}, 512 * MiB);
+        row("v2, max", "0::/a/b\n", {"a/b/memory.max=max", "a/memory.max=max"}, kUnknown);
+        row("v2, a level can't be read", "0::/a/b\n", {"a/b/memory.max=max", "memory.max=268435456"}, 256 * MiB);
+        row("v2, the path of the host", "0::/docker/0123\n", {"memory.max=268435456"}, 256 * MiB);
+        row("v1", "9:cpu,cpuacct:/x\n5:hugetlb,memory:/y\n", {"memory/y/memory.limit_in_bytes=268435456", "memory/x/memory.limit_in_bytes=134217728"}, 256 * MiB);
+        row("v1, the path of the host", "5:memory:/docker/0123\n", {"memory/memory.limit_in_bytes=268435456"}, 256 * MiB);
+        row("v1, no limit", "5:memory:/y\n", {"memory/y/memory.limit_in_bytes=9223372036854771712"}, kUnknown);
+        row("v1 and v2", "5:memory:/y\n0::/a\n", {"memory/y/memory.limit_in_bytes=536870912", "a/memory.max=268435456"}, 256 * MiB);
+        row("no number", "0::/a\n", {"a/memory.max=abc"}, kUnknown);
+        row("more than 64 bits", "0::/a\n", {"a/memory.max=99999999999999999999999"}, kUnknown);
+        row("negative", "0::/a\n", {"a/memory.max=-1"}, kUnknown);
+        row("less than the app needs to start", "0::/a\n", {"a/memory.max=4096"}, kUnknown);
+        row("nonsense for a path", "0\n::\n:::::\n0::/../outside\n", {"../outside/memory.max=134217728"}, kUnknown);
+    }
+    void theProbeReadsCgroups() {
+        QFETCH(QString, self); QFETCH(QStringList, files); QFETCH(qint64, limit);
+        QTemporaryDir root;
+        const auto write = [&](const QString& file, const QString& text) {
+            const auto path = QDir::cleanPath(root.filePath(file));
+            QFile out(path);
+            return path.startsWith(root.path() + '/') && QDir().mkpath(QFileInfo(path).path()) && out.open(QIODevice::WriteOnly) && out.write(text.toUtf8()) == text.size();
+        };
+        QVERIFY(write("proc/self/cgroup", self));
+        for (const auto& file : files) QVERIFY2(write("cgroup/" + file.section('=', 0, 0), file.section('=', 1) + '\n'), qPrintable(file));
+        const auto sources = probeSystemLimits({root.filePath("proc"), root.filePath("cgroup")});
+        QCOMPARE(sources.cgroupLimitBytes, limit);
+        QCOMPARE(sources.osHeadroomBytes, kUnknown);
+        if (limit < 0) QCOMPARE(effectiveLimit(sources), kDefaultFallbackBytes - kDefaultSafetyReserveBytes);
+    }
+    void theProbeReadsFreeMemory_data() {
+        QTest::addColumn<QByteArray>("meminfo"); QTest::addColumn<qint64>("headroom");
+        QTest::newRow("as the system writes it") << QByteArray("MemTotal:       16384000 kB\nMemFree:  10 kB\nMemAvailable:    1024000 kB\n") << qint64(1024000) * 1024 * 2 / 5;
+        QTest::newRow("an old system") << QByteArray("MemTotal: 16384000 kB\nMemFree: 1024000 kB\n") << kUnknown;
+        QTest::newRow("more than there is") << QByteArray("MemTotal: 1000 kB\nMemAvailable: 1001 kB\n") << kUnknown;
+        QTest::newRow("none left") << QByteArray("MemTotal: 1000 kB\nMemAvailable: 0 kB\n") << qint64(0);
+        QTest::newRow("no number") << QByteArray("MemTotal: 1000 kB\nMemAvailable: lots\n") << kUnknown;
+        QTest::newRow("huge") << QByteArray("MemTotal: 18446744073709551615 kB\nMemAvailable: 18446744073709551615 kB\n") << kUnknown;
+        QTest::newRow("empty") << QByteArray() << kUnknown;
+    }
+    void theProbeReadsFreeMemory() {
+        QFETCH(QByteArray, meminfo); QFETCH(qint64, headroom);
+        QTemporaryDir root;
+        QFile out(root.filePath("meminfo"));
+        QVERIFY(out.open(QIODevice::WriteOnly) && out.write(meminfo) == meminfo.size());
+        out.close();
+        QCOMPARE(probeSystemLimits({root.path(), root.filePath("none")}).osHeadroomBytes, headroom);
+    }
+    void theSmallerLimitOfAWindowsJobCounts() {
+        constexpr quint32 process = 0x100, job = 0x200;
+        const auto mib = [](quint64 n) { return n << 20; };
+        QCOMPARE(jobLimitBytes(0, mib(100), mib(200)), kUnknown);
+        QCOMPARE(jobLimitBytes(process, mib(300), mib(200)), 300 * MiB);
+        QCOMPARE(jobLimitBytes(job, mib(300), mib(200)), 200 * MiB);
+        QCOMPARE(jobLimitBytes(process | job, mib(300), mib(200)), 200 * MiB);
+        QCOMPARE(jobLimitBytes(process, ~quint64(0), 0), kUnknown);
+    }
+    void theProbeSetsTheLimit() {
+        const auto restore = qScopeGuard([] { containerBytes = kUnknown; });
+        ResourceLedger ledger;
+        const auto owner = ledger.registerOwner("owner");
+        const auto held = ledger.tryReserve(req(owner, Ledger::CpuPixels, 300 * MiB, Priority::Foreground));
+        QThread* const mine = QThread::currentThread();
+        std::atomic_bool elsewhere{};
+        std::atomic<qint64> container{kUnknown};
+        LimitProbe probe(ledger, [&] {
+            elsewhere = QThread::currentThread() != mine;
+            LimitSources sources;
+            sources.osHeadroomBytes = 200 * MiB; sources.cgroupLimitBytes = container;
+            return sources;
+        });
+        // What the ledger holds is added: it isn't free any more, but it is the app's own.
+        QTRY_COMPARE_WITH_TIMEOUT(ledger.snapshot().effectiveLimit, (200 + 300 - 64) * MiB, 10000);
+        QVERIFY(elsewhere);
+        QCOMPARE(containerBytes.load(), kUnknown);
+        QTRY_COMPARE_WITH_TIMEOUT(probe.nextMs(), LimitProbe::kActiveMs, 10000);
+        container = 256 * MiB;
+        probe.sample();
+        QTRY_COMPARE_WITH_TIMEOUT(ledger.snapshot().effectiveLimit, (256 - 64) * MiB, 10000);
+        QCOMPARE(containerBytes.load(), (256 - 64) * MiB);
+        QVERIFY(held);   // a limit that shrinks takes nothing away
+        QTRY_COMPARE_WITH_TIMEOUT(probe.nextMs(), LimitProbe::kIdleMs, 10000);   // nobody used the ledger
+    }
+
+    // Last: without the fix it hangs.
+    void theLedgerDestroysItsReclaimersOutsideTheLock() {
+        auto ledger = std::make_unique<ResourceLedger>();
+        const auto owner = ledger->registerOwner("owner");
+        auto held = std::make_shared<Reservation>(ledger->tryReserve(req(owner, Ledger::Transfer, 10)));
+        const std::weak_ptr<Reservation> watched = held;
+        ledger->addReclaimer(ResourceLedger::ReclaimTier::Hidden, owner, [held = std::move(held)](qint64) { return qint64(0); });
+        QVERIFY(!watched.expired());
+        ledger.reset();
+        QVERIFY(watched.expired());
     }
 };
 

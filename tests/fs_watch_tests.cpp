@@ -300,6 +300,28 @@ private slots:
         QVERIFY(!gate->finished.load());gate->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(gate->finished.load(),3000);
     }
+    // F-123: the search for the next folder hangs, as on a slow drive, and steps go on.
+    void aStepNeverWaitsForLookahead() {
+        Fixture fixture;QVERIFY(fixture.media.isValid()&&fixture.configure());
+        for(const char* folder:{"1","2"})QVERIFY(QDir(fixture.media.path()).mkdir(folder));
+        QVERIFY(png(fixture.path("1/a.png"),Qt::red)&&png(fixture.path("1/b.png"),Qt::green)&&png(fixture.path("2/c.png"),Qt::blue));
+        struct Gate {std::atomic_bool entered{},release{};};
+        auto gate=std::make_shared<Gate>();
+        fixture.hooks.discover=[gate](int,std::stop_token) -> std::optional<std::filesystem::path> {
+            gate->entered.store(true);
+            while(!gate->release.load())QThread::msleep(2); // sleep-ok: a gate the test opens
+            return std::nullopt;
+        };
+        HookScope scope(fixture.hooks);ViewerController viewer;
+        const auto unblock=qScopeGuard([gate]{gate->release.store(true);});
+        viewer.setBoundaryMode("continue");viewer.open(fixture.path("1/a.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(),10000);
+        for(const char* next:{"1/b.png","2/c.png"}) {
+            viewer.next();
+            QTRY_VERIFY2_WITH_TIMEOUT(viewer.filePath()==fixture.path(next)&&viewer.imageReady()&&!viewer.navigating(),next,10000);
+        }
+        QVERIFY(!gate->release.load());
+    }
     void metadataAdapterKeepsLatestSelectionAndClosesSafely() {
         Fixture fixture;QVERIFY(fixture.prepare());
         struct Gate {std::atomic_bool release{},finished{};std::atomic_int calls{};};

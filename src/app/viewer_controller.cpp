@@ -232,13 +232,16 @@ struct ViewerController::Private {
     std::optional<fs_watch::ControllerTestHooks> testHooks=fs_watch::controllerTestHooks?
         std::optional{*fs_watch::controllerTestHooks}:std::nullopt;
 #endif
-    glancelot::detail::DecodeCache cache;
+    glancelot::detail::DecodeCache cache{[this]{notifyCacheChanged();}};
     bool cacheNotificationPending{},ioNotificationPending{};
     QString storageProfile{"auto"};
     struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}, orderComplete{}; };
     // `stepIn`: the folder that the job only steps in, so it takes the order that shows there without waiting (SortKeyScope).
     struct NavigationJob { quint64 token{}, sequence{}; bool scan{}; std::function<NavigationResult()> work; QString emptyMessage; QString stepIn{}; };
+    // F-123: the search for the next folder ahead has navigationPool to itself, and what the person asked for has stepPool. So a
+    // step never waits for a search that hangs on a slow drive.
     QThreadPool* navigationPool=new QThreadPool;
+    QThreadPool* stepPool=new QThreadPool;
     // F002 path completion: one bounded folder listing at a time; a newer request cancels the older one.
     std::stop_source completionStop;
     quint64 completionGeneration{};
@@ -441,6 +444,7 @@ struct ViewerController::Private {
     explicit Private(ViewerController* owner):q(owner) {
         trace("controller:construct");
         navigationPool->setMaxThreadCount(1);
+        stepPool->setMaxThreadCount(1);
         sortKeyPool->setMaxThreadCount(3); // one may hang on a dead share, one lists the folder again
         for (const auto& command: registry) bindings[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
         confirmedBindings=bindings;
@@ -659,8 +663,9 @@ struct ViewerController::Private {
 #endif
         // A blocked filesystem call cannot honor cancellation. Jobs own only by-value
         // captures, so a stalled thread can be abandoned rather than freezing window close.
-        const QDeadlineTimer deadline(1000); // for both, as both may hang on the same drive
+        const QDeadlineTimer deadline(1000); // for all, as they may hang on the same drive
         if(navigationPool->waitForDone(deadline))delete navigationPool;
+        if(stepPool->waitForDone(deadline))delete stepPool;
         if(sortKeyPool->waitForDone(deadline))delete sortKeyPool;
         // CLOSE-CLEAN-SLOW: the slot is given back right after this, and a save that still runs is refused then. The next
         // start would take this close for a crash and find the position before the last. The window is gone by now.
@@ -911,20 +916,26 @@ struct ViewerController::Private {
     bool aheadFits(const glancelot::detail::DecodeClient::Need& need,quint64 allowance) const {
         return need.total()+quint64(image.sizeInBytes())+quint64(cache.bytes())<=allowance;
     }
-    bool mayReadAhead(const QString& stamp) const {
+    bool mayReadAhead(const QString& file,const QString& stamp) {
         if(stamp.isEmpty()||stamp!=refusedAhead.stamp)return true;
-        const auto& need=refusedAhead.need;
-        return need&&aheadFits(*need,glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch,need->held));
+        const auto need=refusedAhead.need;
+        // The scheduler is asked as well, and the place given back: it also knows the ledger's limit and a container's.
+        if(!need||!aheadFits(*need,glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch,need->held))||
+           !glancelot::detail::admitIoJob(JobPriority::Prefetch,glancelot::detail::bookedBytes(need->bytes,need->held),file))return false;
+        refusedAhead={};
+        return true;
     }
     void startPrefetch(const QString& file, const QString& stamp, quint64 token) {
         if (loading || refinementPending || decoding() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
-        if (!IoScheduler::instance().isPrefetchPermitted(file) || !mayReadAhead(stamp)) return;
+        if (!IoScheduler::instance().isPrefetchPermitted(file) || !mayReadAhead(file,stamp)) return;
         const auto key = wholeKey(file);
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Prefetch};
         request.tier=key.tier;
         glancelot::detail::DecodeClient::Handlers handlers;
         // Every failure, timeout, crash or exit simply drops the prefetch.
-        handlers.failed=[this,stamp](glancelot::detail::DecodeFailure failure,const QString& detail) {
+        const auto asked=std::make_shared<glancelot::detail::DecodeClient::Need>();
+        handlers.failed=[this,stamp,asked](glancelot::detail::DecodeFailure failure,const QString& detail) {
+            if(failure==glancelot::detail::DecodeFailure::Admission)refusedAhead={stamp,*asked};
             // Refused before it announced a size. What goes wrong later can be a matter of memory.
             if(failure==glancelot::detail::DecodeFailure::WorkerError&&prefetchClient.need().bytes==0&&!passes(detail))refusedAhead={stamp,std::nullopt};
             cancelLookahead();
@@ -932,7 +943,8 @@ struct ViewerController::Private {
         handlers.timedOut=[this]{cancelLookahead();};
         handlers.processError=[this](QProcess::ProcessError){cancelLookahead();};
         handlers.exited=[this](int,QProcess::ExitStatus){cancelLookahead();};
-        handlers.fits=[this,stamp](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+        handlers.fits=[this,stamp,asked](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+            *asked=need;
             if(aheadFits(need,allowance))return true;
             refusedAhead={stamp,need};
             return false;
@@ -1792,12 +1804,14 @@ struct ViewerController::Private {
             else if (imageReady && navigationReady) { scheduleLookahead(); }
         };
         // Include decoder source/converted buffers, what the codec keeps, shared transfer and parent copy.
-        handlers.fits=[this](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+        handlers.fits=[this,refine](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
             probedBytes=glancelot::detail::bookedBytes(need.bytes,need.held);
-            allowance=glancelot::detail::DecodeLadder::instance().allowance(allowance);
+            const auto& ladder=glancelot::detail::DecodeLadder::instance();
+            const quint64 most=ladder.allowance(allowance,!refine);
+            allowance=ladder.allowance(allowance); // the cached photos go first, also where only a container is short
             const quint64 needed=need.total()+quint64(image.sizeInBytes());
-            if(heldClient.active()&&needed+heldClient.need().total()>allowance)return false; // failed() makes room
-            if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>allowance) return false; }
+            if(heldClient.active()&&needed+heldClient.need().total()>most)return false; // failed() makes room
+            if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>most) return false; }
             return true;
         };
         handlers.revision=[this,token,key,file](const QString& sourceToken) {
@@ -1922,7 +1936,11 @@ struct ViewerController::Private {
             checkOrder();
             navigationSettling=false; emit q->stateChanged(); // the step has settled (R3-B1): the UI may now read a boundary from an unchanged filePath
         });
-        future->setFuture(QtConcurrent::run(navigationPool,[work=std::move(job.work),stepIn=job.stepIn,sequence]() mutable { glancelot::perf::detail::GenerationContext context(sequence); const glancelot::SortKeyScope scope(stepIn); return work(); }));
+        std::function<void()> hold;
+#ifdef GLANCELOT_FS_WATCH_TESTING
+        if(testHooks)hold=testHooks->beforeNavigation;
+#endif
+        future->setFuture(QtConcurrent::run(stepPool,[work=std::move(job.work),stepIn=job.stepIn,sequence,hold=std::move(hold)]() mutable { if(hold)hold(); glancelot::perf::detail::GenerationContext context(sequence); const glancelot::SortKeyScope scope(stepIn); return work(); }));
     }
     // Applies a new file order on the navigation worker (never the GUI thread); the current image stays current.
     // The navigator the UI shows can be older than a job that is still in flight, so a re-sort is only ever built

@@ -1849,7 +1849,9 @@ tasks:
     title: RESOURCE-LEDGER part b (IoScheduler budgets, OS and cgroup limits)
     requirements: [PERF-04, PERF-05]
     owner: lead
-    state: planned
+    state: implementing
+    branch: "claude/e1b"
+    pr: 153
     depends: [E1]
     wave: 3
     outcome: "Second of the two E1 PRs: IoScheduler budgets behind the ledger; effective limit = min(user cap, OS headroom, cgroup limit); closes the CACHE-01 and IO-01 follow-ups. Rider, proposed and not yet decided by the lead (audit F-123): lookahead discovery on its own single-thread pool."

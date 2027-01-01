@@ -1,4 +1,5 @@
 #include "glancelot/io_scheduler.hpp"
+#include "resource_limit_probe.hpp"
 #include <QDir>
 #include <QMutex>
 #include <QMap>
@@ -6,6 +7,8 @@
 #include <algorithm>
 #include <atomic>
 #include <limits>
+#include <memory>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -32,7 +35,16 @@ quint64 allocateIoJobId() {
 
 class IoSchedulerImpl : public IoScheduler {
 public:
-    IoSchedulerImpl() = default;
+    // E1B: each job's bytes also count in the process ledger, whose limit follows the free memory and the container. The ledger
+    // holds back thumbnails, tags and lookahead, never a photo that the person opens.
+    IoSchedulerImpl() : ledger_(resource::ResourceLedger::instance()), owner_(ledger_.registerOwner(QStringLiteral("io"))) {
+        connect(&ledger_, &resource::ResourceLedger::capacityAvailable, this, [this] {
+            QMutexLocker locker(&mutex_);
+            if (!std::exchange(ledgerRefused_, false)) return;   // a refusal is noted under this lock, so none is missed
+            locker.unlock();
+            notifyAdmissionAvailable();
+        }, Qt::DirectConnection);
+    }
 
     StorageDeviceType detectStorageType(const QString& path) const override {
         QMutexLocker locker(&mutex_);
@@ -106,8 +118,10 @@ public:
                 emit admissionThrottled(jobId, priority);
                 return false;
             }
+            ActiveJob job{priority, estimatedBytes, path, {}};
+            if (!chargeLocked(job)) return false;   // the ledger shuts down
             admittedBytes_ += estimatedBytes;
-            activeJobs_.insert(jobId, {priority, estimatedBytes, path});
+            activeJobs_.insert(jobId, std::move(job));
             activeForeground_++;
             return true;
         }
@@ -127,14 +141,15 @@ public:
             return false;
         }
 
-        if (memoryLimit_ > 0 && admittedBytes_ + estimatedBytes > memoryLimit_) {
+        ActiveJob job{priority, estimatedBytes, path, {}};
+        if ((memoryLimit_ > 0 && admittedBytes_ + estimatedBytes > memoryLimit_) || !chargeLocked(job)) {
             locker.unlock();
             emit admissionThrottled(jobId, priority);
             return false;
         }
 
         admittedBytes_ += estimatedBytes;
-        activeJobs_.insert(jobId, {priority, estimatedBytes, path});
+        activeJobs_.insert(jobId, std::move(job));
         return true;
     }
 
@@ -185,6 +200,7 @@ public:
         activeJobs_.clear();
         admittedBytes_ = 0;
         activeForeground_ = 0;
+        ledgerRefused_ = false;
         memoryLimit_ = 256LL * 1024 * 1024;
     }
 
@@ -203,7 +219,32 @@ private:
         JobPriority priority;
         qint64 bytes;
         QString path;
+        std::shared_ptr<resource::Reservation> held;   // empty: admitted beyond the ledger's limit, or without bytes
     };
+
+    // False: the job has to wait. The lock order is this scheduler, then the ledger, which never calls back under its lock.
+    bool chargeLocked(ActiveJob& job) {
+        if (job.bytes == 0) return true;
+        const bool ahead = job.priority == JobPriority::Prefetch, opened = job.priority == JobPriority::Foreground;
+        if (ahead) {   // a container ends a program that takes more than it has, and a decode takes several times its picture
+            const qint64 container = resource::containerBytes;
+            if (container >= 0 && job.bytes > (container - ledger_.snapshot().aggregate) / kBuffersPerDecode) return false;
+        }
+        const auto urgency = opened ? resource::Priority::Foreground : ahead ? resource::Priority::Speculative
+            : job.priority == JobPriority::Thumbnail ? resource::Priority::Visible : resource::Priority::Background;
+        auto held = ledger_.tryReserve({opened || ahead ? resource::Ledger::Transfer : resource::Ledger::WorkerScratch,
+                                        urgency, owner_, job.bytes, 0, 0, "io-job"});
+        if (held) {
+            job.held = std::make_shared<resource::Reservation>(std::move(held));
+            return true;
+        }
+        if (held.refusal() == resource::Refusal::ShuttingDown) return false;
+        // InvalidRequest: the ledger can't count it. And one thumbnail or file of tags at a time always goes on: what fills the
+        // memory may never be released.
+        if (opened || held.refusal() == resource::Refusal::InvalidRequest || (!ahead && admittedBytes_ == 0)) return true;
+        ledgerRefused_ = true;
+        return false;
+    }
 
     StorageDeviceType detectStorageTypeLocked(const QString& path) const {
         if (path.isEmpty()) return StorageDeviceType::Unknown;
@@ -282,6 +323,10 @@ private:
         if(notificationQueued_.exchange(true,std::memory_order_relaxed))return;
         QMetaObject::invokeMethod(this,[this]{notificationQueued_.store(false,std::memory_order_relaxed);emit admissionAvailable();},Qt::QueuedConnection);
     }
+    static constexpr qint64 kBuffersPerDecode = 4;   // DecodeClient::kBuffersPerDecode
+    resource::ResourceLedger& ledger_;
+    const resource::OwnerId owner_;
+    bool ledgerRefused_{};   // since the last admissionAvailable that the ledger caused
     std::atomic_bool notificationQueued_{};
     mutable QMutex mutex_;
     StorageProfile profile_{StorageProfile::Auto};

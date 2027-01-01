@@ -6,6 +6,7 @@
 #include <QList>
 #include <QMetaObject>
 #include <QMutex>
+#include <QPointer>
 #include <QThread>
 #include <QTimer>
 #include <algorithm>
@@ -129,7 +130,10 @@ struct Core : std::enable_shared_from_this<Core> {
     bool reclaimQueued{};
     quint64 revision{};
     quint8 capacityPending{};                  // one bit per ledger, coalesced
-    quint8 aggregateRefused{};                 // one bit per ledger refused with AggregateLimit since its last wake
+    // Who waits for what: one bit per ledger that was refused since its last wake.
+    quint8 aggregateRefused{};                 // AggregateLimit or PressureShed
+    quint8 ceilingRefused{};                   // LedgerCeiling
+    quint8 countRefused{};                     // TooManyReservations
     std::map<quint64, ReclaimerEntry> reclaimers;
     quint64 nextReclaimer{1};
 
@@ -153,12 +157,13 @@ struct Core : std::enable_shared_from_this<Core> {
         const auto aggregate = aggregateLocked();
         highWater = std::max(highWater, aggregate);
         for (auto& data : ledgers) data.highWater = std::max(data.highWater, data.charged);
-        if (std::exchange(lastAggregate, aggregate) > aggregate) wakeAggregateWaitersLocked();
+        if (std::exchange(lastAggregate, aggregate) > aggregate) wakeLocked(aggregateRefused);
     }
-    // The aggregate limit is shared, so room freed in one ledger is capacity for every ledger it refused.
-    void wakeAggregateWaitersLocked() {
-        const auto refused = std::exchange(aggregateRefused, quint8(0));
-        for (int i = 0; i < kLedgerCount; ++i) if (refused & (1u << i)) queueCapacityLocked(ledgerOf(i));
+    // The aggregate limit and the number of reservations are shared, so room freed in one ledger is capacity for every
+    // ledger that was refused for them.
+    void wakeLocked(quint8& refused) {
+        const auto woken = std::exchange(refused, quint8(0));
+        for (int i = 0; i < kLedgerCount; ++i) if (woken & (1u << i)) queueCapacityLocked(ledgerOf(i));
     }
     static Ledger ledgerOf(int i) { return Ledger(quint8(i)); }
 
@@ -185,7 +190,13 @@ struct Core : std::enable_shared_from_this<Core> {
     void moveCharge(Buffer& buffer, ReservationState* to) {
         if (buffer.charger == to) return;
         if (buffer.charger) {
-            ledgers[index(buffer.charger->ledger)].charged -= buffer.bytes;
+            const auto from = buffer.charger->ledger;
+            const auto bit = quint8(1u << index(from));
+            ledgers[index(from)].charged -= buffer.bytes;
+            if (ceilingRefused & bit) {   // room under its ceiling, though nothing was released
+                ceilingRefused = quint8(ceilingRefused & ~bit);
+                queueCapacityLocked(from);
+            }
             buffer.charger->charged = 0;
         }
         buffer.charger = to;
@@ -236,7 +247,8 @@ struct Core : std::enable_shared_from_this<Core> {
             QMutexLocker locker(&core->mutex);
             const auto pending = std::exchange(core->capacityPending, quint8(0));
             locker.unlock();
-            for (int i = 0; i < kLedgerCount; ++i)
+            const QPointer<ResourceLedger> alive(ledgerObject);   // a receiver may destroy the ledger
+            for (int i = 0; i < kLedgerCount && alive; ++i)
                 if (pending & (1u << i)) emit ledgerObject->capacityAvailable(ledgerOf(i));
         });
     }
@@ -293,6 +305,7 @@ struct Core : std::enable_shared_from_this<Core> {
         }
         level = fallTo;
         ++revision;
+        wakeLocked(aggregateRefused);   // what was shed for pressure may have room now
         postLocked([level = fallTo](ResourceLedger* ledgerObject) { emit ledgerObject->pressureChanged(level); });
     }
 
@@ -312,6 +325,7 @@ struct Core : std::enable_shared_from_this<Core> {
         state->charged = 0;
         noteChangeLocked();
         queueCapacityLocked(state->ledger);
+        wakeLocked(countRefused);
         evaluatePressureLocked();
     }
 };
@@ -517,7 +531,7 @@ void ResourceLedger::setForegroundHeadroom(qint64 bytes) {
     const auto previous = core.headroom;
     core.headroomCap = bytes < 0 ? kUnknown : bytes;
     core.recomputeHeadroom();
-    if (core.headroom < previous) core.wakeAggregateWaitersLocked();
+    if (core.headroom < previous) core.wakeLocked(core.aggregateRefused);
     ++core.revision;
 }
 void ResourceLedger::setLimitSources(const LimitSources& sources) {
@@ -576,7 +590,12 @@ Reservation ResourceLedger::tryReserve(const Request& request) {
     if (addOverflows(data.charged, request.bytes) || addOverflows(ownerIt->bytes[index(request.ledger)], request.bytes)
         || addOverflows(core->aggregateLocked(), request.bytes))
         return refuse(Refusal::InvalidRequest);
-    if (core->live >= kMaxLiveReservations) { ++data.refusals; return refuse(Refusal::TooManyReservations); }
+    const auto bit = quint8(1u << index(request.ledger));
+    if (core->live >= kMaxLiveReservations) {
+        ++data.refusals;
+        core->countRefused = quint8(core->countRefused | bit);
+        return refuse(Refusal::TooManyReservations);
+    }
     if (core->shutdown) { ++data.refusals; return refuse(Refusal::ShuttingDown); }
     // 2. Share hit.
     auto& map = core->buffers[request.ledger == Ledger::GpuTextures ? 1 : 0];
@@ -606,7 +625,8 @@ Reservation ResourceLedger::tryReserve(const Request& request) {
         if (core->enforcement == Enforcement::Enforce) {
             ++data.refusals;
             ++core->revision;
-            if (wouldRefuse == Refusal::AggregateLimit) core->aggregateRefused |= quint8(1u << index(request.ledger));
+            if (wouldRefuse == Refusal::LedgerCeiling) core->ceilingRefused = quint8(core->ceilingRefused | bit);
+            else if (wouldRefuse != Refusal::OwnerQuota) core->aggregateRefused = quint8(core->aggregateRefused | bit);
             return refuse(wouldRefuse);
         }
         ++data.wouldRefuse;   // Shadow: admit, count what would have been refused
@@ -668,6 +688,8 @@ quint64 ResourceLedger::addReclaimer(ReclaimTier tier, OwnerId owner, Reclaimer 
     auto shared = std::make_shared<const Reclaimer>(std::move(reclaimer));
     auto& core = *d->core;
     QMutexLocker locker(&core.mutex);
+    const auto it = core.owners.constFind(owner.value);
+    if (it == core.owners.cend() || it->retired) return 0;   // nobody would ever remove it
     const auto token = core.nextReclaimer++;
     core.reclaimers.emplace(token, Core::ReclaimerEntry{tier, owner.value, std::move(shared)});
     return token;
