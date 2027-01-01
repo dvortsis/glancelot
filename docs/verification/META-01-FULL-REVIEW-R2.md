@@ -90,3 +90,66 @@ Wanted: after the blocks, `record.unseen = true` if there are no raw tags and th
 - The Metadata Working Group's order for IPTC and XMP.
 - Files of real cameras. The places of the blocks were compared with what is publicly known of the formats, not with files.
 - The look of the list, a screen reader, and Windows.
+
+## Confirmation
+
+| Part | Head | Verdict |
+|---|---|---|
+| 1, PR 160 | `7003ffbe279c4e346c3db04fbba2a624bf7dc426` | **APPROVED** |
+| 2, PR 161 | `8301d4e6421632040fa7a0d48649fee749374c64` | **APPROVED** |
+
+Both blocking findings and all seven notes are fixed. I found no new blocking problem.
+
+- **Reviewed:** part 1, `git diff 61a37838 7003ffbe`; part 2, `git diff aa7b3e72 8301d4e6`, with the merge `858ba089` compared with both parents. Line numbers are those of `8301d4e6`.
+- **How:** by reading. Nothing was built or run. `generate.py --check` passes. `pr_guard.py` has no error for part 1, and for part 2 only the known one about the queue row of RAW-DATES.
+
+**B-1 is fixed.** `readPhotoshop` gets its block from `takeBlock`, which counts all of it first. The new 0x8649 row has a control with a tag that isn't a block: by my count about 880,000 bytes, which is under the limit. So the row fails if only the entries count.
+
+**B-2 is fixed.** If no raw tag was found and the file goes on behind the read, `unseen` is set (`:1103`). That covers all four formats. Both RAF cases have a row, and the rows check the note too.
+
+### The five points
+
+**1. Counted blocks.** I found no way left to look at a block without counting it.
+
+- The readers of EXIF, IPTC, Photoshop resources, XMP and colour profiles take a `CountedBlock` and stay within its size. Its constructor is private, and only `takeBlock` uses it. A PNG text is counted before its keyword is looked for.
+- The IPTC inside Photoshop resources, and the XMP inside a PNG text, are counted again when they are read again. The XML reader goes over its text a fixed number of times.
+- Each value in a directory is counted up to 8,192 bytes, whatever its type. That is the most that the code reads of one.
+- Two things are limited in another way: the steps from one header to the next, which pass over one read at most, and the second part of a TIFF file, which isn't counted as a block although every value and block in it is.
+- The class can't stop someone from using a pointer from `TiffReader::at` directly. No code does that beyond the 8,192 bytes. So "a block that isn't counted doesn't compile" in the handoff is true for these readers, not for every possible line.
+
+The budget of 1,048,576 bytes is not too tight for ordinary photos. Worked out from sizes that I assumed, not from files:
+
+| Photo | Counted |
+|---|---|
+| JPEG from a phone: EXIF of 64 KiB with a maker's note of 40 KiB, XMP of 64 KiB, a small profile | about 142,000 |
+| JPEG from Lightroom: EXIF of 30 KiB, a full XMP segment with history, 40 KiB of Photoshop resources that are nearly all IPTC, a profile of 3 KiB | about 191,000 |
+| TIFF with a profile of 1 MiB, XMP of 200 KiB and IPTC of 30 KiB | about 531,000 |
+| The most for a TIFF whose blocks don't lie over each other | about 820,000 |
+
+A profile of 1 MiB fits into neither read of 256 KiB. So it isn't read, it costs 12 bytes, and it takes nothing from the other blocks. Its name isn't shown, as before. In a JPEG, PNG, WebP or CR3 file each byte of a block counts at most about twice, so one read stays near half of the budget. Extended XMP in a JPEG isn't read and isn't counted; the list says that there is more.
+
+**2. Marks of direction.** The pairing is right. What begins a part goes on a stack, an end counts only for the last one that is open, and all others become a visible mark. So each line of the result has complete pairs, one inside the other. That also holds after the cut at 4,096 characters and after the 64th line break, and `displayLine` may join the lines. The cost is linear. The expected texts of the new rows agree with the code, followed by hand.
+
+**3. `parseCameraRaw`.**
+
+- *CR3.* The XMP box is looked for at the top level and by its full id. A box that goes on behind the read is "has more", and no box so far is "may have more".
+- *RW2.* If the JPEG has Exif, only the XMP is taken from the main directory; otherwise the whole directory is read, XMP included. Many entries for the same packet count each time, so they end at the budget.
+- *Notes.* They follow from what was really read. The rows agree with the code.
+- *The merge.* The conflict was in `parseTiffPayload` and the steps beside it. Both sides are there: the counted block, and the name of the directory with the mark of its own.
+- *The date of PR 149 still wins.* It and its offset are set after all blocks, XMP included, also when that reader chose none. Nothing after that changes them. Orientation is reset at the same place.
+
+**4. `shared_file_read.hpp`.** The mode has a default, which is the old value, and no other caller gives one. On Windows the mode goes to `QFile::open` with the descriptor; the sharing flags of `CreateFileW` are untouched. The three lines are justified in the handoff.
+
+**5. Filling bytes.** Each step goes forward by one byte, and the loop ends with the bytes that were read. So it is bounded by one read and can't stand still. The date reader of PR 149 does the same.
+
+**Compile errors:** none found for GCC or MSVC, in the code or in the tests.
+
+### Not blocking
+
+1. `display_text.hpp:12-16` drops the usual hidden characters, but not all: U+115F, U+3164, U+FFA0 and U+E0100 to U+E01EF stay, and so does any number of tag letters behind a black flag. The comment at `:23` says that characters that can't be seen are dropped. Either name these as exceptions or drop them before the function is used for other names. Photos show no harm from it, because the text is only displayed.
+
+### Still unverified
+
+- Everything that needs a compiler or a run, as above. The test of the PNG headers runs on Linux only, so how little is read on Windows is not measured.
+- Files of real cameras, above all the place of XMP in CR3 and RW2.
+- The Metadata Working Group's order. The handoff now says so itself.
