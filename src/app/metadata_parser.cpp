@@ -319,7 +319,9 @@ void readIptc(const uchar* data, qint64 size, MetadataRecord& record, ParseWork&
 // Photoshop's list of resources. One is the IPTC block; another is the checksum that the block had when the XMP was written. In a TIFF
 // file the IPTC block also has a tag of its own (`blockToo` is false there).
 void readPhotoshop(const uchar* data, qint64 size, MetadataRecord& record, ParseWork& work, bool blockToo) {
-    for (qint64 at = 0; size - at >= 12 && std::memcmp(data + at, "8BIM", 4) == 0;) {
+    const auto starts = [&](qint64 at) { return size - at >= 12 && std::memcmp(data + at, "8BIM", 4) == 0; };
+    qint64 at = 0;
+    while (starts(at)) {
         if (!spend(record, work, 12)) return;
         const qint64 start = at + 6 + ((data[at + 6] + 2) & ~1) + 4; // behind the name, which has an even length, and the size
         if (start > size) { record.damaged = true; return; }
@@ -328,8 +330,10 @@ void readPhotoshop(const uchar* data, qint64 size, MetadataRecord& record, Parse
         const int number = readU16BE(data + at + 4);
         if (number == 0x0404 && blockToo) readIptc(data + start, len, record, work);
         else if (number == 0x0425 && len == 16) work.iptcDigest = QByteArray(reinterpret_cast<const char*>(data + start), 16);
-        at = start + len + (len & 1);
+        at = start + len;
+        if ((len & 1) && !starts(at)) ++at; // some programs leave the filling byte out
     }
+    if (at < size && std::any_of(data + at, data + size, [](uchar c) { return c != 0; })) record.leftOut = true; // resources of another kind
 }
 
 // XMP: every property with its path, as in "xmpMM:History[2]/stEvt:action". The caller has checked the text against the limits.

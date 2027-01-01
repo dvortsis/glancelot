@@ -206,8 +206,8 @@ private slots:
     // The directory behind the main one is about the small picture. Programs that turn a photo often leave the old direction there.
     void theSmallPictureChangesNothing() {
         QTemporaryDir dir; QVERIFY(dir.isValid()); const QString path = dir.filePath("photo.jpg");
-        const QList<Entry> small{text(0x0110, "Small"), number(0x0112, 6), text(0x0131, "Small"), text(0x0132, "2020:01:01 00:00:00"), {0x02BC, 1, quint32(rdf("<dc:title>Small</dc:title>").size()), rdf("<dc:title>Small</dc:title>")}};
-        QVERIFY(write(path, jpeg(exifSegment(withSmallPicture({text(0x0110, "C1"), number(0x0112, 1)}, small)))));
+        const QList<Entry> thumbnail{text(0x0110, "Small"), number(0x0112, 6), text(0x0131, "Small"), text(0x0132, "2020:01:01 00:00:00"), {0x02BC, 1, quint32(rdf("<dc:title>Small</dc:title>").size()), rdf("<dc:title>Small</dc:title>")}};
+        QVERIFY(write(path, jpeg(exifSegment(withSmallPicture({text(0x0110, "C1"), number(0x0112, 1)}, thumbnail)))));
         glancelot::detail::PictureFacts facts; facts.size = {320, 200};
         Details details(glancelot::detail::readMetadata(path, facts, 1));
         QCOMPARE(details.value("Camera"), QString("C1")); QCOMPARE(details.value("Size"), QString::fromUtf8("320 × 200 (0.1 MP)"));
@@ -323,7 +323,7 @@ private slots:
             std::stop_source passed; passed.request_stop(); MetadataRecord record;
             glancelot::detail::parseMetadataHeader(file, record, {}, passed.get_token()); QVERIFY2(record.rawTags.isEmpty(), name);
         }
-        const auto small = parsed(orf(withSmallPicture({text(0x0110, "C1")}, {text(0x0110, "Small")}))); QCOMPARE(small.cameraModel, QString("C1"));
+        const auto first = parsed(orf(withSmallPicture({text(0x0110, "C1")}, {text(0x0110, "Small")}))); QCOMPARE(first.cameraModel, QString("C1"));
         const auto often = parsed(orf(namedOften(0x02BC, QByteArray(300, ' ') + rdf("<my:b>" + QByteArray(60000, 'x') + "</my:b>"), 300, 1)));
         QVERIFY(often.leftOut); QVERIFY(often.rawTagCounts[2] >= 1 && often.rawTagCounts[2] <= glancelot::detail::kMaxMetadataWork / 60000 + 1);
     }
@@ -335,7 +335,7 @@ private slots:
         const QByteArray exif = pngChunk("eXIf", tiff({text(0x0110, "C1")}));
         const auto lines = [&](const QByteArray& bytes) { const QString path = dir.filePath("photo.png"); return write(path, bytes) ? Details(glancelot::detail::readMetadata(path, {}, 1)).lines() : QStringList(); };
         const QStringList without = lines(pngBehind({400 * 1024}, {})); QVERIFY(without.contains(none)); QVERIFY(!without.contains(unseen));
-        const QStringList many = lines(pngBehind(QList<int>(glancelot::detail::kMaxPngChunks + 10, 1024), exif)); QVERIFY(many.contains(unseen)); QVERIFY(!many.contains(none));
+        const QStringList many = lines(pngBehind(QList<int>(glancelot::detail::kMaxPngChunks + 10, 64), exif)); QVERIFY(many.contains(unseen)); QVERIFY(!many.contains(none));
         const QStringList packed = lines(pngBehind({10}, pngChunk("zTXt", QByteArray("Title\0\0packed", 13)))); QVERIFY(packed.contains("!This photo has more details than are read here.")); QVERIFY(!packed.contains(none));
         // The beginning alone.
         const QByteArray whole = pngBehind({40000}, exif);
@@ -388,6 +388,9 @@ private slots:
         const QByteArray all = resource(0x0404, fields), name("Photoshop 3.0\0", 14);
         const auto record = parsed(jpeg(segment(0xED, name + all.first(60000)) + segment(0xED, name + all.sliced(60000))));
         QVERIFY(!record.damaged); QVERIFY(!record.leftOut); QCOMPARE(record.iptcDescription, QString(caption)); QCOMPARE(record.rawTagCounts[1], 5002); QCOMPARE(record.iptcTitle, QString("Title"));
+        // Behind a resource of one byte that isn't filled up to two.
+        const auto next = parsed(jpeg(segment(0xED, name + resource(0x0409, "x").chopped(1) + resource(0x0404, dataset(2, 90, "City")))));
+        QCOMPARE(next.city, QString("City")); QVERIFY(!next.leftOut); QVERIFY(!next.damaged);
     }
 
     void whatIsDamagedAndWhatIsLeftOut_data() {
@@ -404,6 +407,7 @@ private slots:
         row("an IPTC field that is too long", jpeg(exifSegment(tiff(model)) + iptcSegment(dataset(2, 5, "x") + QByteArray("\x1C\x02\x19\x40\x00k", 6))), true, false);
         row("an IPTC length that is too long", jpeg(exifSegment(tiff(model)) + iptcSegment(dataset(2, 5, "x") + QByteArray("\x1C\x02\x78\x80\x04\xff\xff\xff\xffk", 10))), true, false);
         row("an IPTC length of nine bytes", jpeg(exifSegment(tiff(model)) + iptcSegment(dataset(2, 5, "x") + QByteArray("\x1C\x02\x78\x80\x09\0\0\0\0\0\0\0\0\1k", 15))), true, false);
+        row("Photoshop resources of another kind", jpeg(exifSegment(tiff(model)) + segment(0xED, QByteArray("Photoshop 3.0\0", 14) + resource(0x0409, "xy") + "MeSa\x04\x04 and so on")), false, true);
         row("the rest of the XMP in other segments", jpeg(exifSegment(tiff(model)) + segment(0xE1, QByteArray("http://ns.adobe.com/xmp/extension/\0", 35) + "abc")), false, true);
         const QByteArray whole = QByteArray("\xFF\xD8") + exifSegment(tiff(model)) + segment(0xED, QByteArray(30000, 'x'));
         row("longer than the read", whole.first(20000), false, true, 50000);

@@ -182,7 +182,7 @@ def seeds():
         "tiff-xmp-often.bin": one_block_often(0x02BC, b" " * 40 + rdf(), 1),
         "tiff-iptc-often.bin": one_block_often(0x83BB, iptc * 10, 0),
         "jpeg-iptc-long-value.bin": jpeg((0xED, b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0" + struct.pack(">I", 20) + b"\x1c\x01\x5a\0\x03\x1b%G"
-                                          + b"\x1c\x02\x78\x80\x04" + struct.pack(">I", 3)), (0xED, b"Photoshop 3.0\0" + b"abc\0"
+                                          + b"\x1c\x02\x78\x80\x04" + struct.pack(">I", 3)), (0xED, b"Photoshop 3.0\0" + b"abc"
                                           + b"8BIM\x04\x25\0\0" + struct.pack(">I", 16) + b"\x01" * 16)),
         "webp.bin": webp(webp_chunk(b"EXIF", b"Exif\0\0" + little) + webp_chunk(b"XMP ", xmp())),
     } | raw_headers(little, big)

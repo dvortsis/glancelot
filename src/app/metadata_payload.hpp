@@ -32,7 +32,8 @@ inline constexpr int kMaxRawTags = 512;
 // largest sound file has half of it. The entries of IPTC, Photoshop and PNG text count with kMaxTiffEntries.
 inline constexpr qint64 kMaxMetadataWork = 1024 * 1024;
 inline constexpr int kMaxWebpChunks = 64;
-inline constexpr int kMaxPngChunks = 512; // headers that are read on the way to what lies behind the picture
+// Headers that are read on the way to what lies behind the picture. Most programs split it into chunks of 8 KiB, so this is 32 MiB.
+inline constexpr int kMaxPngChunks = 4096;
 inline constexpr qint64 kMetadataReadBytes = 256 * 1024;
 // What is known of the file beside its leading bytes.
 struct FileRest {
