@@ -26,7 +26,7 @@ Every `GAP-…` on this page is filled in after the gate.
 | `0c6b0473` (fixes of PRs 143 and 154) | Targeted, Linux | 51 of 52. Red: `restart_report_ui`, one row with large text |
 | `0c6b0473` | Targeted, Windows, 7 programs | 6 of 7. The same row |
 | `0cb74c7a` (the fix for it) | Targeted, Linux and Windows | `restart_report_ui` green on both, and with it `kept_files_clear_ui` on Linux and `restart_report` on Windows |
-| `1a5af462` (with `main`, documents only) | Hosted, [run 53177755735](https://github.com/dvortsis/glancelot/actions/runs/53177755735) | `linux-viewer` red: `diagnostics`, `theDecoderStaysSmall`. `viewer`: GAP-HOSTED-VIEWER-1 |
+| `1a5af462` (with `main`, documents only) | Hosted, [run 53177755735](https://github.com/dvortsis/glancelot/actions/runs/53177755735) | `viewer` (128 of 129 tests) and `linux-viewer` red, both in `diagnostics`: `theDecoderStaysSmall` |
 | `93df14d0` (the decoder is small again) | Targeted, Linux | 9 of 9 |
 
 Targeted runs are started by hand on the gate machines, so there is no run to link to. The causes of red runs are in `docs/RED-RUNS.yaml`.

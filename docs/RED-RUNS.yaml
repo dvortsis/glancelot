@@ -577,7 +577,8 @@ causes:
     fixed_in: "fdc8f1d6"
 
   - id: helper-file-brings-its-neighbours
-    match: "DiagnosticsTests::theDecoderStaysSmall: .*GLANCELOT_PERF_TRACE"
+    # GitHub's Windows job names the test without the line that failed.
+    match: "DiagnosticsTests::theDecoderStaysSmall:( .*GLANCELOT_PERF_TRACE|$)"
     example: "test DiagnosticsTests::theDecoderStaysSmall: '!bytes.contains(\"GLANCELOT_PERF_TRACE\")' returned FALSE. ()"
     cause: "The decoder needed two small functions, and their files brought the copy service, the journal and the performance trace with them. The program grew from 0.67 to 2.26 MB, and each start took about 3 ms longer."
     lesson: "Before the decoder links another file, look at what that file links. Every joined list with a change under src/worker, or with a new include there, runs `diagnostics`."
