@@ -12,7 +12,7 @@
 
 ## 1. Resolved by hand
 
-- `CMakeLists.txt`: the list of QML files has `ui/RatingBadge.qml` and `ui/RestartReport.qml`. No `include(cmake/...)` is there twice. Of each side's lines, only the two that the other side extended are missing, and their files are all in the extended lines.
+- `CMakeLists.txt`: the list of QML files has `ui/RatingBadge.qml` and `ui/RestartReport.qml`. No `include(cmake/...)` is there twice. Three lines of one side or the other are not there word for word, because the other side extended them; every file they name is in the extended lines.
 - `src/app/command_registry.cpp`: `kept-files`, then `about`, each once. No line of either side is missing.
 - `docs/WORK-QUEUE.yaml`: still valid, with the same 219 tasks as `main`. Only the row COPY-DURABLE differs from `main`: it has the base's text, and no key twice.
 
@@ -39,7 +39,7 @@ The long form is made only for the call itself. `readTarget()` returns the path 
 
 - **One journal.** Copy, move, rename, delete and the sidecar writes use the same rules. `main` lets a *copy* come from a folder whose name ends in a dot or a space; the journal accepts that source for a copy only (`operation_journal_format.cpp:180-181`). `photoPath()` refuses such a photo for ratings before anything is recorded. The two agree.
 - **"The file first, then its folder"** changes only what a copy notes about its source. The sidecar write compares size, time and identity against the sealed snapshot and doesn't use that order.
-- **Ratings.** The badge shows the grid's `RatingRole`, which comes from `MetadataKeyCache` and the overlay. There is no second way to read a rating. `invalidate()` and the grid use the same key (`directory_scan::keyFor`). `main` also made the sort reader finish an order that was read already. That doesn't touch the stamp: the sort reader stores only what is inside the photo, and the overlay is asked afterwards.
+- **Ratings.** The badge shows the grid's `RatingRole`, which comes from `MetadataKeyCache` and the overlay. There is no second way to read a rating. `invalidate()` and the grid use the same key (`directory_scan::keyFor`). `main` also made the sort reader finish an order that was read already. That doesn't touch the stamp: what the sort reader reads from a photo is stored without an overlay's rating, so the overlay is still asked; what it stores again from the cache carries the stamp.
 - **The worker.** `--sidecar-server` and `main`'s new file stamp are both there and independent.
 
 ## 4. The handoff
