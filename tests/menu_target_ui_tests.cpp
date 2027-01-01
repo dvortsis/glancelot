@@ -5,6 +5,7 @@
 #include "glancelot/seen_files.hpp"
 #include "selection_export_service.hpp" // registers the QML type of the export dialog
 #include "ui_test_support.hpp"
+#include <QMimeData>
 #include <QMutex>
 #include <QSignalSpy>
 #include <qpa/qwindowsysteminterface.h>
