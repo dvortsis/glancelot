@@ -331,14 +331,21 @@ Item {
         list.currentIndex = index
         if (focus) list.untouched = false
         list.toReveal = index
+        list.buttonToReveal = null
         reveal()
         if (focus) focusCurrent()
     }
     // Brings the current row into sight, with the headings above it when there is room. Its height is only final after the layout, so
-    // this runs again then, unless the person has scrolled meanwhile.
+    // this runs again then, and when the list gets another height, unless the person has scrolled meanwhile. A button that has the focus
+    // comes before the beginning of its row.
     function reveal() {
-        const index = list.toReveal
-        if (index < 0 || index !== list.currentIndex) return
+        const index = list.toReveal, button = list.buttonToReveal
+        if (index < 0) return
+        if (button) {
+            if (button.activeFocus) showButton(index, button)
+            return
+        }
+        if (index !== list.currentIndex) return
         list.forceLayout()
         let first = index
         while (first > 0 && !reachable(entries[first - 1])) --first
@@ -346,10 +353,16 @@ Item {
         if (first < index) list.positionViewAtIndex(first, ListView.Contain) // by index: after a long jump there is no item for it yet
         list.positionViewAtIndex(index, ListView.Contain)
     }
-    function revealButton(button) {
-        const top = button.mapToItem(list.contentItem, 0, 0).y
-        list.toReveal = -1
+    function revealButton(index, button) {
         list.untouched = false
+        list.toReveal = index
+        list.buttonToReveal = button
+        reveal()
+    }
+    function showButton(index, button) {
+        list.forceLayout()
+        list.positionViewAtIndex(index, ListView.Visible) // by index first: the place of a row far outside of the list is only an estimate
+        const top = button.mapToItem(list.contentItem, 0, 0).y
         if (top < list.contentY) list.contentY = top
         else if (top + button.height > list.contentY + list.height) list.contentY = top + button.height - list.height
     }
@@ -606,6 +619,8 @@ Item {
                     focus: true
                     currentIndex: -1
                     property int toReveal: -1
+                    property Item buttonToReveal: null // of that entry
+                    onHeightChanged: if (activeFocus) Qt.callLater(flow.reveal) // a result below the list takes some of it
                     property bool untouched: true // since the window opened
                     property bool begun: false // the window has given the first focus; what had it while it opened wasn't chosen by anybody
                     onMovementStarted: { toReveal = -1; untouched = false }
@@ -620,6 +635,7 @@ Item {
                         x: closeButton.mirrored ? -width - Theme.gapXs : listArea.width + Theme.gapXs
                         height: listArea.height
                         policy: list.contentHeight > list.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded // there is more to read
+                        onPressedChanged: if (pressed) list.toReveal = -1
                     }
                     Keys.onPressed: event => {
                         const page = Math.max(1, Math.floor(list.height / list.closedHeight) - 1)
@@ -640,9 +656,9 @@ Item {
                         objectName: "restartEntry"
                         width: ListView.view ? ListView.view.width : 0
                         height: isRow && !open ? list.closedHeight : content.implicitHeight + (padded ? 2 * Theme.gapSm : isHeading ? Theme.gapMd + Theme.gapXs : Theme.gapSm)
-                        onHeightChanged: if (open) Qt.callLater(flow.reveal)
+                        onHeightChanged: if (open || allButton.activeFocus) Qt.callLater(flow.reveal)
                         activeFocusOnTab: (ListView.isCurrentItem || activeFocus) && !isHeading // Qt doesn't take it from what has the focus, also not later
-                        onActiveFocusChanged: if (activeFocus && list.begun) { list.untouched = false; list.toReveal = index; flow.reveal() }
+                        onActiveFocusChanged: if (activeFocus && list.begun) { list.untouched = false; list.toReveal = index; list.buttonToReveal = null; flow.reveal() }
                         Accessible.role: isHeading ? Accessible.Heading : Accessible.ListItem
                         Accessible.name: isRow ? flow.rowSpeech(modelData.row) : [title, text].filter(part => part.length > 0).join(". ")
                         readonly property string title: isGroup ? flow.groupTitle(modelData) : modelData.title || ""
@@ -726,7 +742,7 @@ Item {
                                     text: qsTr("Move all to %1").arg(flow.trashName)
                                     activeFocusOnTab: entry.ListView.isCurrentItem || activeFocus
                                     ignoreKeyRepeat: true
-                                    onActiveFocusChanged: if (activeFocus) flow.revealButton(allButton)
+                                    onActiveFocusChanged: if (activeFocus) flow.revealButton(entry.index, allButton)
                                     Accessible.name: flow.fill(qsTr("%1: %2"), [text, entry.title])
                                     Layout.maximumWidth: implicitWidth
                                     Layout.fillWidth: true
@@ -751,7 +767,7 @@ Item {
                                             width: Math.min(implicitWidth, parent ? parent.width : implicitWidth)
                                             ignoreKeyRepeat: true
                                             enabled: flow.pending === 0
-                                            onActiveFocusChanged: if (activeFocus) flow.revealButton(button)
+                                            onActiveFocusChanged: if (activeFocus) flow.revealButton(entry.index, button)
                                             Accessible.name: flow.fill(qsTr("%1: %2"), [modelData.text, flow.nameOf(entry.modelData.row)])
                                             onClicked: flow.run(modelData.id, entry.modelData.row)
                                             PressGuard { frame: dialog }
