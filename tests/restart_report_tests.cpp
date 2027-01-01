@@ -261,7 +261,11 @@ private slots:
     // A stand-in takes the place of the system, so no file manager opens.
     void aFileIsShownAndTheAnswerComesLater() {
         const auto gate = std::make_shared<QSemaphore>(0);
-        PlatformIntegration::setRevealer([gate](const QString& path) { return gate->tryAcquire(1, 60000) && !path.endsWith("bad.jpg"); });
+        const auto begun = std::make_shared<QSemaphore>(0);
+        PlatformIntegration::setRevealer([gate, begun](const QString& path) {
+            if (path.endsWith("late.jpg")) begun->release();
+            return gate->tryAcquire(1, 60000) && !path.endsWith("bad.jpg");
+        });
         const auto back = qScopeGuard([&] { gate->release(100); PlatformIntegration::setRevealer({}); });
         RestartReport service;
         QSignalSpy shown(&service, &RestartReport::shown);
@@ -275,12 +279,16 @@ private slots:
         QVERIFY(answers("/photos/good.jpg", true));
         QVERIFY(answers("/photos/bad.jpg", false));
         QVERIFY(answers("", false));                                        // refused at once, and the answer still comes later
+        // The service goes away while the system is at work. An answer that still used it would end the program here: the next one comes after it.
         auto gone = std::make_unique<RestartReport>();
-        QVERIFY(gone->showInFolder("/photos/bad.jpg") > 0);
+        int heard = 0;
+        connect(gone.get(), &RestartReport::shown, this, [&heard] { ++heard; });
+        QVERIFY(gone->showInFolder("/photos/late.jpg") > 0);
+        QVERIFY(begun->tryAcquire(1, 10000));
         gone.reset();
         gate->release();
-        QVERIFY(answers("/photos/good.jpg", true));                         // and nobody heard the one before
-        QCOMPARE(int(shown.size()), 4);
+        QVERIFY(answers("/photos/good.jpg", true));
+        QCOMPARE(heard, 0);
     }
     void nothingIsAskedOnTheCallingThread() {
         Rig rig;

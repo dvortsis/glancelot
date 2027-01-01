@@ -356,7 +356,7 @@ Item {
     // It can come long after: the row may be gone by then, so the sentence names the file.
     function shown(opened) {
         showing = 0
-        if (!opened) say(fill(qsTr("“%1”: %2"), [showingName, qsTr("Could not open file manager.")]), true)
+        if (!opened) say(fill(qsTr("“%1” couldn't be shown. It may be gone, or its folder can't be opened."), [showingName]), true)
     }
     function say(text, bad) { statusText = text; statusBad = bad; statusCaption.Accessible.announce(text) }
     function ended(result) {

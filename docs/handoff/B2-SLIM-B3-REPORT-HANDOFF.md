@@ -8,7 +8,7 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | Exact base | `ac400e00`, the tip of PR 128, merged in, and `main` at `f4e12ffd` (with batch 18) |
 | To see only this part | `git diff ac400e00 cfeda6a6`, then `git show --remerge-diff 809d44b8` (the merge of `main`) and `git diff 809d44b8 HEAD` |
 | Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading. `B2-RESULT-DIALOGS-REVIEW.md`, CHANGES REQUIRED for one small point, at `272af9aa`: see "After the review of the results". Confirmed at `b60f529f`, with one more point to change. APPROVED at `777e6343` by reading |
-| New since the last review | `git diff 777e6343 cfeda6a6`: see "After the first run with `main`". Then the merge of batch 18, `809d44b8`, and "Show in folder", `git diff 809d44b8 HEAD`: see the section after this table |
+| New since the last review | `git diff 777e6343 cfeda6a6`: see "After the first run with `main`". Then the merge of batch 18, `809d44b8`, and "Show in folder", `git diff 809d44b8 ba627948`: see the section after this table. `B2-SLIM-B3-REPORT-SHOW-REVIEW.md`: APPROVED at `ba627948` by reading, with five notes. Since then, `git diff ba627948 HEAD`: N1, N4 and N5 |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
@@ -20,12 +20,14 @@ Since batch 18, a yes from `ViewerController::revealInFileManager()` means only 
 
 | Case | What happens | Test |
 | --- | --- | --- |
-| The system can't show the file | The window says it itself, in the words of the viewer and with the name of the file, and a screen reader hears it. The viewer's status stays as it was | `aFileThatCannotBeShownIsNamed` |
+| The system can't show the file | The window says it itself: "“…” couldn't be shown. It may be gone, or its folder can't be opened." A screen reader hears it. The viewer's status stays as it was | `aFileThatCannotBeShownIsNamed` |
 | The answer comes late, and the row is gone meanwhile | The same sentence. The name is the one from the moment of the request | The same, second row |
 | The window was closed, or closed and opened again | Nothing is said, here or in a notice | `aLateAnswerFromTheFileManagerIsNoNews`: "closed", "reopened" |
 | The person asked again, or did something else with a file | Only the newest is news, so a late failure doesn't take the place of a newer result | The same: "repeated", "acted" |
 | While the answer is out | Nothing waits for it: the other buttons stay on, and the service isn't `busy` | Both, and `aFileIsShownAndTheAnswerComesLater` in `restart_report` |
 | The request is refused at once, or the service goes away | The answer still comes after the call has returned; or nobody hears it | `aFileIsShownAndTheAnswerComesLater` |
+
+After the review: the sentence is the one from before batch 18 again (N1), and the step with a service that goes away waits until the system is at work (N4). If the code were wrong there, the program would most likely crash; no fault was run for it. N2, a line while a drive doesn't answer, and N3, a failure that waits behind another line, go to `B3-FOLLOWUPS`.
 
 `RestartReport::showInFolder(path)` asks `PlatformIntegration::revealInFileManager()` and answers with `shown(id, opened)`. The viewer's controller isn't changed.
 
@@ -131,7 +133,7 @@ The last two are in `ui/TransferFlow.qml` and `ui/DeleteFlow.qml`, which belong 
 | S5. The explanation in a small window | The list starts at the top, and scrolls to a row once the person moves | `itFitsASmallWindowWithLargeText` |
 | S6. Missing evidence | The result at `e3b17a44` is below. The changes on purpose still wait for a machine | |
 | N1. An open menu | A full journal, the only case that still opens the window, waits for it | `aFullJournalWaitsForAnOpenMenu` |
-| N2. "Show in folder" fails | The window says so and names the file | `aFileThatCannotBeShownIsNamed` |
+| N2. "Show in folder" fails | The sentence allows for a file that is gone | `aFileThatCannotBeShownIsNamed` |
 | N4. Names with a dot | On Linux the sentence for an unfinished copy says that the file manager may hide it | read only |
 | N5. No row can make room | The sentence no longer promises it | `aFullJournalOpensItOnce` |
 | N7. Speech | What an action did is announced as well | `whatAnActionSays` |
@@ -216,7 +218,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 21. **A later result joins a list that nobody has closed yet,** and then there is no short notice about what went well, because the title of the list counts it. Alternative: a third list after the second.
 
-22. **A late "couldn't open" gives way to whatever the person did since.** The sentence is the one that the viewer uses everywhere (PR 137), with the file's name before it, because the row may be gone by then. It no longer says that the file may be gone.
+22. **A late "couldn't open" gives way to whatever the person did since.** The sentence is this window's own, as before, and not one of the viewer's: it names the file, because the row may be gone by then, and it allows for a file that is gone.
 
 ## Grant check
 

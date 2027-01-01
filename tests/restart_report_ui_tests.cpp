@@ -684,7 +684,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(currentName(), QString("a.xmp"), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(buttons(), QStringList{"save"}, kWait);
     }
-    // The viewer isn't asked, because its message would stand behind this window. The words are the same, with the name of the file.
+    // The viewer isn't asked, because its message would stand behind this window.
     void aFileThatCannotBeShownIsNamed_data() {
         QTest::addColumn<bool>("gone");
         QTest::newRow("the row is still there") << false;
@@ -706,7 +706,7 @@ private slots:
         }
         const Announcements listening;
         emit fake->shown(fake->last, false);
-        const QString says = "“.held-a.jpg”: Could not open file manager.";
+        const QString says = "“.held-a.jpg” couldn't be shown. It may be gone, or its folder can't be opened.";
         QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), says, kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(heard.contains(says), qPrintable(heard.join('|')), kWait);
         QCOMPARE(h->viewer.status(), before);
@@ -740,10 +740,10 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(text("restartStatusText"), said);
         QCOMPARE(text("deleteNotice"), notice);
-        QVERIFY2(heard.filter("file manager").isEmpty(), qPrintable(heard.join('|')));
+        QVERIFY2(heard.filter("couldn't be shown").isEmpty(), qPrintable(heard.join('|')));
         if (then == "repeated") {                       // the newest one's answer is
             emit fake->shown(fake->last, false);
-            QTRY_VERIFY2_WITH_TIMEOUT(text("restartStatusText").contains("Could not open file manager."), qPrintable(text("restartStatusText")), kWait);
+            QTRY_VERIFY2_WITH_TIMEOUT(text("restartStatusText").contains("couldn't be shown"), qPrintable(text("restartStatusText")), kWait);
         }
     }
     void theActionNamesTheRow() {
