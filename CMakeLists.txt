@@ -373,6 +373,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/DiagnosticsTests.cmake) # DIAG
   include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
+  include(cmake/MetadataInspectorTests.cmake) # META-01-FULL; also adds src/app/metadata_inspector_model.cpp to glancelot_platform
   include(cmake/DockerStartTests.cmake) # DOCKER-START
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
   include(cmake/MetaRolesTests.cmake) # A2; also adds src/app/metadata_keys.cpp to glancelot_platform

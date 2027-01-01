@@ -11,7 +11,7 @@ python tests/fuzz/corpus/generate.py --check
 
 ## Files
 
-`seeds/` holds five small valid files: a TIFF in each byte order, a JPEG with Exif, XMP, IPTC and ICC segments, a PNG with text and Exif chunks, and a WebP with Exif and XMP chunks.
+`seeds/` holds thirteen small valid files: a TIFF in each byte order, a JPEG with Exif, XMP, IPTC and ICC segments, a PNG with text and Exif chunks, and a WebP with Exif and XMP chunks. The other eight are for the list of all details (META-01-FULL): a TIFF with every block and value type, a TIFF with its directory behind the picture, a JPEG with Photoshop resources, a PNG with XMP and a profile, a WebP with its details behind the picture, two TIFFs whose entries name one block again and again, and a JPEG with an IPTC value that has a long length and goes on in the next segment.
 
 `regressions/` holds one input for each defect fixed by SAFETY-01, taken from `tests/metadata_safety_tests.cpp`:
 
