@@ -1645,6 +1645,42 @@
         <source>RAW preview</source>
         <translation>[RÀW prévîéw]</translation>
     </message>
+    <message>
+        <source>This copy of Glancelot can&apos;t open %1 photos, because the part that reads them is missing. Install Glancelot again, or open another photo.</source>
+        <translation>[Thîs çõpý õf Glàñçélõt çàñ&apos;t õpéñ %1 phõtõs, béçàûsé thé pàrt thàt réàds thém îs mîssîñg. Îñstàll Glàñçélõt àgàîñ, õr õpéñ àñõthér phõtõ.]</translation>
+    </message>
+    <message>
+        <source>Opening %1…</source>
+        <translation>[Õpéñîñg %1…]</translation>
+    </message>
+    <message>
+        <source>There are no photos in this folder.</source>
+        <translation>[Théré àré ñõ phõtõs îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>Glancelot is still waiting for its drive to answer.</source>
+        <translation>[Glàñçélõt îs stîll wàîtîñg fõr îts drîvé tõ àñswér.]</translation>
+    </message>
+    <message>
+        <source>Trying again…</source>
+        <translation>[Trýîñg àgàîñ…]</translation>
+    </message>
+    <message>
+        <source>Show this folder in the grid</source>
+        <translation>[Shõw thîs fõldér îñ thé grîd]</translation>
+    </message>
+    <message>
+        <source>Glancelot isn&apos;t allowed to read this folder, or it is a link. Check its permissions, then retry.</source>
+        <translation>[Glàñçélõt îsñ&apos;t àllõwéd tõ réàd thîs fõldér, õr ît îs à lîñk. Çhéçk îts pérmîssîõñs, théñ rétrý.]</translation>
+    </message>
+    <message>
+        <source>Opening %1… Press Esc to cancel.</source>
+        <translation>[Õpéñîñg %1… Préss Ésç tõ çàñçél.]</translation>
+    </message>
+    <message>
+        <source>There are only hidden photos in this folder. You can show them in Settings, under Browsing.</source>
+        <translation>[Théré àré õñlý hîddéñ phõtõs îñ thîs fõldér. Ýõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -3711,6 +3747,30 @@
     <message>
         <source>CMYK without a colour profile; colours may differ.</source>
         <translation>[ÇMÝK wîthõût à çõlõûr prõfîlé; çõlõûrs màý dîffér.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t reach the folder of this photo. Check that its drive or network share is connected, then try again.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réàçh thé fõldér õf thîs phõtõ. Çhéçk thàt îts drîvé õr ñétwõrk shàré îs çõññéçtéd, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t reach this folder. Check that its drive or network share is connected, then try again.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réàçh thîs fõldér. Çhéçk thàt îts drîvé õr ñétwõrk shàré îs çõññéçtéd, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Glancelot isn&apos;t allowed to read %1. Check its permissions, then try again.</source>
+        <translation>[Glàñçélõt îsñ&apos;t àllõwéd tõ réàd %1. Çhéçk îts pérmîssîõñs, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t reach %1. Check that its drive or network share is connected, then try again.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réàçh %1. Çhéçk thàt îts drîvé õr ñétwõrk shàré îs çõññéçtéd, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>That folder</source>
+        <translation>[Thàt fõldér]</translation>
+    </message>
+    <message>
+        <source>%1 cannot be read. Check that it still exists and that you may open it.</source>
+        <translation>[%1 çàññõt bé réàd. Çhéçk thàt ît stîll éxîsts àñd thàt ýõû màý õpéñ ît.]</translation>
     </message>
     <message>
         <source>That key only adds an accent to the next letter. Press another key.</source>
@@ -5954,6 +6014,57 @@
     <message>
         <source>Open folder</source>
         <translation>[Õpéñ fõldér]</translation>
+    </message>
+</context>
+<context>
+    <name>RecoveryState</name>
+    <message>
+        <source>Trying again…</source>
+        <translation>[Trýîñg àgàîñ…]</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Open this photo again</source>
+        <translation>[Õpéñ thîs phõtõ àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Previous photo</source>
+        <translation>[Prévîõûs phõtõ]</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>[Skîp]</translation>
+    </message>
+    <message>
+        <source>Go to the previous photo</source>
+        <translation>[Gõ tõ thé prévîõûs phõtõ]</translation>
+    </message>
+    <message>
+        <source>Go to the next photo</source>
+        <translation>[Gõ tõ thé ñéxt phõtõ]</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>[Õpéñ fõldér]</translation>
+    </message>
+    <message>
+        <source>Show this folder in the grid</source>
+        <translation>[Shõw thîs fõldér îñ thé grîd]</translation>
+    </message>
+    <message>
+        <source>Open a photo</source>
+        <translation>[Õpéñ à phõtõ]</translation>
+    </message>
+    <message>
+        <source>This folder can&apos;t be reached. Check that its drive or network share is connected.</source>
+        <translation>[Thîs fõldér çàñ&apos;t bé réàçhéd. Çhéçk thàt îts drîvé õr ñétwõrk shàré îs çõññéçtéd.]</translation>
+    </message>
+    <message>
+        <source>Look for the folder again</source>
+        <translation>[Lõõk fõr thé fõldér àgàîñ]</translation>
     </message>
 </context>
 </TS>

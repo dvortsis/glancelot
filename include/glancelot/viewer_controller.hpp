@@ -73,6 +73,7 @@ class ViewerController : public QObject {
     Q_PROPERTY(QString currentStorageType READ currentStorageType NOTIFY currentStorageTypeChanged)
     Q_PROPERTY(int activeIoJobs READ activeIoJobs NOTIFY ioStatsChanged)
     Q_PROPERTY(qint64 admittedIoBytes READ admittedIoBytes NOTIFY ioStatsChanged)
+    Q_PROPERTY(QObject* recovery READ recovery CONSTANT) // E4: what helps when something can't be opened (src/app/recovery_ux.hpp)
     Q_PROPERTY(MetadataModel* metadataModel READ metadataModel CONSTANT)
     Q_PROPERTY(QVariantMap photoFormats READ photoFormats CONSTANT) // patterns: "*.jpg", "*.JPG" and so on; names: for a sentence
     Q_PROPERTY(bool metadataVisible READ isMetadataVisible WRITE setMetadataVisible NOTIFY metadataVisibleChanged)
@@ -215,6 +216,7 @@ public:
     // Metadata Inspector (META-HUD-01 / META-01 / UX-04)
     MetadataModel* metadataModel() const;
     QVariantMap photoFormats() const;
+    QObject* recovery() const;
     bool isMetadataVisible() const;
     void setMetadataVisible(bool visible);
     Q_INVOKABLE void toggleMetadata();

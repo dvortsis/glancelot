@@ -714,6 +714,7 @@ Rectangle {
                         clip: true
                         onTextEdited: fileGrid.setFilter(text, fileGrid.filterPersistent)
                         Keys.onEscapePressed: {
+                            if (panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
                             fileGrid.clearFilter()
                             panel.filterExpanded = false
                             panel.focusGrid()
@@ -953,6 +954,7 @@ Rectangle {
                 event.accepted = true
                 return
             }
+            if (event.key === Qt.Key_Escape && !panel.chordPending && panel.host.stopWaiting()) { event.accepted = true; return }
             if (event.key === Qt.Key_Escape && fileGrid.hasFilter) {
                 fileGrid.clearFilter()
                 panel.filterExpanded = false

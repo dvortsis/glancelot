@@ -366,6 +366,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
   include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/CapabilityTests.cmake) # D2
+  include(cmake/RecoveryUxTests.cmake) # E4
   include(cmake/ReaderLimitsTests.cmake) # READER-LIMITS
   include(cmake/LongPathsTests.cmake) # LONG-PATHS
   include(cmake/SafetyTests.cmake) # SAFETY-01
