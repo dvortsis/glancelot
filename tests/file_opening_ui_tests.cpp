@@ -500,6 +500,17 @@ private slots:
         QVERIFY(click(h, "updateFileManagerEntry"));
         QTRY_COMPARE_WITH_TIMEOUT(associations.state(), QString("on"), kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(cutOff(h).isEmpty(), qPrintable(cutOff(h).join('\n')), kWait);
+#ifndef Q_OS_WIN
+        // And with the note about a file that somebody else has made.
+        QTRY_VERIFY_WITH_TIMEOUT(!associations.busy(), kWait);
+        QFile theirs(scratch.place().base + "/applications/io.github.dvortsis.glancelot.desktop");
+        QVERIFY(theirs.open(QIODevice::WriteOnly | QIODevice::Truncate) && theirs.write("[Desktop Entry]\nName=Mine\n") > 0);
+        theirs.close();
+        associations.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(associations.state() == "foreign" && shown(h, "fileManagerEntryNote"), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(cutOff(h).isEmpty(), qPrintable(cutOff(h).join('\n')), kWait);
+        shot(h, "foreign-" + QString::fromLatin1(QTest::currentDataTag()));
+#endif
         QVERIFY(reveal(h, "openInNewWindow"));
         auto* row = item(h, "openInNewWindow");
         QTRY_VERIFY_WITH_TIMEOUT(row->mapToItem(scroller(row), QPointF(row->width(), 0)).x() <= scroller(row)->width() + 0.5, kWait);

@@ -215,6 +215,10 @@ QString entry(const Place& place) {
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.read(64 * 1024)) : QString();
 }
 bool isOurs(const QString& entry) { return entry.contains(QLatin1String("\nX-Glancelot-Types=")); }
+bool isForeign(const Place& place, const QString& entry) { // also one that is empty or can't be read, or a link to nowhere
+    const QFileInfo file(entryPath(place));
+    return !isOurs(entry) && (file.exists() || file.isSymLink());
+}
 bool save(const QString& path, const QByteArray& bytes) {
     if (!QDir().mkpath(QFileInfo(path).path())) return false;
     QSaveFile file(path);
@@ -252,15 +256,15 @@ QString ownProgram() {
 
 State state(const Place& place, const QString& program) {
     const QString now = entry(place);
-    if (!isOurs(now)) return now.isEmpty() ? State::Off : State::Foreign;
+    if (isForeign(place, now)) return State::Foreign;
+    if (now.isEmpty()) return State::Off;
     if (now.contains('\n' + execLine(program)) && now.contains('\n' + typesLine())) return State::On;
     const QString other = now.section(QStringLiteral("\nTryExec="), 1, 1).section('\n', 0, 0).replace(QLatin1String("\\\\"), QLatin1String("\\"));
     return !other.isEmpty() && other != program && QFileInfo::exists(other) ? State::OtherCopy : State::Outdated;
 }
 
 bool add(const Place& place, const QString& program) {
-    const QString now = entry(place);
-    if (!now.isEmpty() && !isOurs(now)) return false; // somebody's own file
+    if (isForeign(place, entry(place))) return false; // somebody's own file
     if (place.base.isEmpty() || program.contains('\n') || program.contains('\r')) return false;
     QFile icon(QStringLiteral(":/brand/icons/app/dark/glancelot-256.png"));
     const QString text = "[Desktop Entry]\nType=Application\nName=Glancelot\nComment=Photo viewer\n" + tryLine(program) + execLine(program)
@@ -273,8 +277,7 @@ bool add(const Place& place, const QString& program) {
 
 bool remove(const Place& place) {
     if (place.base.isEmpty()) return false;
-    const QString now = entry(place);
-    if (!now.isEmpty() && !isOurs(now)) return true; // somebody's own file, and so the icon that it may use
+    if (isForeign(place, entry(place))) return true; // somebody's own file, and so the icon that it may use
     const bool ok = drop(entryPath(place)) && drop(iconPath(place));
     if (place.tell) place.tell();
     dropEmpty(place, QFileInfo(iconPath(place)).path());

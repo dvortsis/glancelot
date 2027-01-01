@@ -151,13 +151,23 @@ private slots:
         QCOMPARE(scratch.contents(), before); // no icon either
         QCOMPARE(state(place, program("glancelot")), State::Off);
     }
+    void somebodysOwnEntryStays_data() {
+        QTest::addColumn<QByteArray>("text");
+        QTest::addColumn<bool>("readable");
+        QTest::newRow("another entry") << QByteArray("[Desktop Entry]\nName=Mine\n") << true;
+        QTest::newRow("an empty file") << QByteArray() << true;
+        QTest::newRow("a file that can't be read") << QByteArray("[Desktop Entry]\nName=Mine\n") << false;
+    }
     void somebodysOwnEntryStays() {
+        QFETCH(QByteArray, text);
+        QFETCH(bool, readable);
         const AssociationScratch scratch;
         const auto place = scratch.place();
         QVERIFY(QDir(place.base).mkdir("applications"));
         QFile file(place.base + "/applications/io.github.dvortsis.glancelot.desktop");
-        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("[Desktop Entry]\nName=Mine\n") > 0);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
         file.close();
+        if (!readable) QVERIFY(file.setPermissions(QFileDevice::WriteOwner)); // the administrator reads it nevertheless, and it stays too
         const QString icons = place.base + "/icons/hicolor/256x256/apps";
         QVERIFY(QDir().mkpath(icons));
         QFile icon(icons + "/io.github.dvortsis.glancelot.png"); // theirs too
