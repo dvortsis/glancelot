@@ -299,7 +299,8 @@ private slots:
             return line && rows->data(rows->index(line->property("index").toInt()), Role::IdRole).toString() == "0x829A Exif" ? y - line->y() : qreal(-1000);
         };
         QVERIFY2(std::abs(above() - 7) < 1.5, qPrintable(QString::number(above())));
-        app.h->viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(app.showing("b.jpg"), kWait); QVERIFY(app.detailsOf("b.jpg")); QCOMPARE(labels(rows, "note").size(), 1);
+        app.h->viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(app.showing("b.jpg"), kWait); QVERIFY(app.detailsOf("b.jpg"));
+        QCOMPARE(labels(rows, "note").size(), 1);
         app.h->viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(app.showing("c.jpg"), kWait); QVERIFY(app.detailsOf("c.jpg"));
         QTRY_VERIFY2_WITH_TIMEOUT(std::abs(above() - 7) < 1.5, qPrintable(QString::number(above())), kWait);
     }
