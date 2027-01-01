@@ -133,7 +133,7 @@ struct ThumbnailService::Private {
         if (deliverable(job)) {
             if (error.isEmpty()) {
                 cache.insert(key(job.path, job.edge), new QImage(image), int(std::min<qint64>(image.sizeInBytes(), kCacheBytes)));
-                if (worker.seen.known) emit q->pictureRead(job.path, job.epoch, worker.seen);
+                emit q->pictureRead(job.path, job.epoch, worker.seen);
                 emit q->ready(job.id, image);
             } else emit q->failed(job.id, error);
         }

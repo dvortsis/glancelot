@@ -40,7 +40,8 @@ public:
 signals:
     void ready(quint64 id, const QImage& image);
     void failed(quint64 id, const QString& message);
-    // Before ready(), when a picture was made and not taken from the cache: which file it was read from. Never a newer one than that.
+    // Before ready(), when a picture was made and not taken from the cache: which file it was read from, or an unknown one. Never a
+    // newer one than that.
     void pictureRead(const QString& path, quint64 epoch, const glancelot::SeenFile& file);
 private:
     struct Private;

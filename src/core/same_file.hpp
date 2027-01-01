@@ -5,14 +5,17 @@
 //  * Volume and number (NTFS and ReFS: file index, elsewhere: inode). NTFS never gives a number out again. Linux does, at once.
 //    FAT and exFAT have none: there it is the place of the entry in its folder, and such a volume reports no change time. Some
 //    drives make the numbers up and change them while nothing happens to the file (FUSE, FAT under Linux, network shares).
-//  * Creation time. Shares can make it up as well. On Windows a file that takes a name given up in the last 15 seconds gets the creation time of the file that had
-//    the name, also when it is renamed to it. So it never proves anything there without the number. Elsewhere it belongs to the file.
+//  * Creation time. Shares can make it up as well. On Windows a file that takes a name given up in the last 15 seconds gets the
+//    creation time of the file that had the name, also when it is renamed to it. So it never proves anything there without the number.
+//    Elsewhere it belongs to the file.
 //  * Change time. Every write and every rename moves it, except on FAT under Linux, which gives the modified time for it. 0: the volume
 //    has none.
 //  * Size and modified time. A hint, no proof.
 //
 // So: the number decides where it is worth something, and an edited photo is then still the same photo. Where it is worth nothing,
-// another creation time still means another file on FAT. Else size and modified time decide, and edited can't be told from replaced. Without anything to compare, the command goes on as before.
+// another creation time still means another file on FAT. Else size and modified time decide, and edited can't be told from replaced.
+// A folder's listing gives nothing but these two, so they decide for a row that shows no picture. Without anything to compare, the
+// command goes on as before.
 #include "glancelot/file_operations.hpp"
 #include "link_policy.hpp"
 #include "system_path.hpp"
@@ -79,12 +82,16 @@ enum class SeenMatch {
     Other,   // proven to be another file
     Changed, // size or modified time differ where only they can tell: edited, or another file
 };
-inline bool sameContents(const SeenFile& a, const SeenFile& b) { return a.modified == b.modified && (a.link || a.bytes == b.bytes); }
+// A link whose own time nobody has read (modified 0) has nothing to compare.
+inline bool sameContents(const SeenFile& a, const SeenFile& b) { return a.link ? a.modified == 0 || a.modified == b.modified : a.modified == b.modified && a.bytes == b.bytes; }
+// The same number and creation time prove the same file only where the numbers last. Elsewhere the contents have to be the same as well.
+template <class Lasting> bool numberProves(bool alike, Lasting&& lasting) { return alike || lasting(); }
 // `numbers` is asked only when it matters, and returns Numbers. `bornTravels` is for tests of the other system's rule. `onlyMarked`:
 // one of the two counts as a link, but it holds its contents itself.
 template <class Ask> SeenMatch matchSeen(const SeenFile& then, const SeenFile& now, Ask&& numbers, bool bornTravels = kBornTravels, bool onlyMarked = false) {
     if (!then.known || !now.known) return SeenMatch::Same;
     if (then.link != now.link) { // a sync program marks its files, and the mark can come and go while nothing happens to the file
+        if (onlyMarked && then.folder == now.folder && then.identity.file == 0) return then.folder || then.modified == now.modified ? SeenMatch::Same : SeenMatch::Changed;
         return onlyMarked && then.folder == now.folder && then.identity.file != 0 && then.identity == now.identity && then.born != 0
             && then.born == now.born && numbers() == Numbers::Lasting ? SeenMatch::Same : SeenMatch::Other;
     }
@@ -102,7 +109,7 @@ template <class Ask> SeenMatch matchSeen(const SeenFile& then, const SeenFile& n
         } else if (otherBorn) {
             // Elsewhere than on Windows the number was given to a new file. A share can make the creation time up, though.
             if (!bornTravels && numbers() != Numbers::Unsure) return SeenMatch::Other;
-        } else if (then.born != 0 && now.born != 0) {
+        } else if (then.born != 0 && now.born != 0 && numberProves(contents, [&] { return numbers() == Numbers::Lasting; })) {
             return SeenMatch::Same;
         }
     } else if (!timed && otherBorn) {

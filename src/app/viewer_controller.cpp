@@ -1076,6 +1076,8 @@ struct ViewerController::Private {
     }
     void reportReloadFailure() {
         reloadTold=true;
+        // From now on a command means the file that the message is about, not the one of the earlier picture.
+        shownSeen=observedFile?fs_watch::seenFile(*observedFile):glancelot::SeenFile{};
         status=QCoreApplication::translate("Status","This photo changed on disk, and the new version can't be shown. %1").arg(reloadFailure);
         emit q->viewCommand(QStringLiteral("reload-failed")); emit q->stateChanged();
     }
@@ -2189,9 +2191,7 @@ QString ViewerController::directoryError() const{return d->directoryError;}
 bool ViewerController::directoryPending() const{return d->directoryPending;}
 void ViewerController::copyDirectory() const{QGuiApplication::clipboard()->setText(directory());}
 QVariant ViewerController::seenFiles(const QVariant& others) const {
-    // Once the person has been told that the new version can't be shown, the earlier picture stands for no file any more.
-    const bool outdated=d->reloadTold&&!d->loading&&!d->imageReady;
-    const auto seen=d->showsCurrentPath()&&!outdated?d->shownSeen:glancelot::SeenFile{};
+    const auto seen=d->showsCurrentPath()?d->shownSeen:glancelot::SeenFile{};
     const auto other=glancelot::SeenFiles::from(others);
     if(!seen.known&&!others.isValid()&&!d->folderLook)return {};
     return QVariant::fromValue(glancelot::SeenFiles([shown=fs_watch::key(d->path),seen,other,folder=d->folderLook](const QString& path) {

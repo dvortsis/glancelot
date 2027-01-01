@@ -56,6 +56,10 @@ std::filesystem::path nativePath(const QString& path);
 struct AssetName { QString stem, suffix; };
 AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar);
 
+// A sidecar belongs to its photo by name: if that is the photo that was seen, the sidecar goes along, also when another program has
+// written it since. Every other companion has something to show, so it has to be the file that was seen itself.
+inline bool goesByName(const Planned& planned) { return planned.companion && planned.member.role == Role::Sidecar; }
+
 // The summary keys every scoped plan shares: companions [{path, name, role, requestedBy, included, exclusion}] (included
 // ones first, at most kMaxExcludedListed), companionsNotListed, companionsIncomplete. `exclusion` is empty on an included
 // companion. An empty scope name leaves the scope key out.

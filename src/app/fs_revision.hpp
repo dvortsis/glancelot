@@ -93,11 +93,10 @@ inline bool numbersLast(const QString& directory) {
 }
 // Whether two looks, each at its own name, saw one item that was renamed in between. Hard links, reparse points and unknown
 // identities are ambiguous. Where the creation time goes to the next file with a name (same_file.hpp), another one doesn't make it
-// another item. But some shares give out a number again, so that counts only if `lasting()` says that the numbers last. It is asked
-// only then.
+// another item. But that, and another size or modified time, counts only if `lasting()` says that the numbers last. It is asked only then.
 template<class Lasting> bool renamedItem(const Revision& before,const Revision& after,Lasting&& lasting,bool bornTravels=glancelot::detail::kBornTravels) {
     if(before.identity().isEmpty()||after.identity().isEmpty()||before.directory!=after.directory)return false;
-    return follow::isFile(before,after,false)||(bornTravels&&follow::isFile(before,after,true)&&lasting());
+    return follow::isFile(before,after,bornTravels)&&glancelot::detail::numberProves(before.born==after.born&&follow::sameContents(before,after),lasting);
 }
 // `path` goes to the system as it is: the caller knows that no name in it needs the other form, or that it has it already.
 inline Revision probeAsGiven(const std::filesystem::path& path) {

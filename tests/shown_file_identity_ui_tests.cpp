@@ -20,7 +20,9 @@ struct FakeTrash final : TrashBackend {
 bool photo(const QString& path, int hue) {
     QImage image(320, 200, QImage::Format_RGB32);
     image.fill(QColor::fromHsv(hue, 120, 180));
-    return image.save(path, "JPG");
+    if (!image.save(path, "JPG")) return false;
+    QFile file(path); // a modified time of its own: two of them can be equally long, and made within one tick of the clock
+    return file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addSecs(-3600 - 60 * hue), QFileDevice::FileModificationTime);
 }
 struct Album {
     QTemporaryDir root;
@@ -118,6 +120,8 @@ private slots:
         QVERIFY(album.make());
         QVERIFY(show(album, grid));
         const QStringList none, one{"b.jpg"};
+        // The photo on screen has the record of its picture. This grid has no thumbnails, so there size and time decide.
+        const QString reason = grid ? "changedSinceSeen" : "anotherFile";
         const bool marks = command == "cut-selection" || command == "copy-selection";
         if (marks) h().viewer.trigger(command); // what was shown then counts, however much later it is pasted
         if (another) QVERIFY(album.anotherTakesTheName());
@@ -127,8 +131,8 @@ private slots:
             if (another) {
                 QVERIFY(inPhase(flow, "confirm"));
                 QCOMPARE(names(summaryOf(flow)["targets"]), none);
-                QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), QString("anotherFile"));
-                QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "transferRejected")).contains("It's another file by now."), kWait);
+                QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), reason);
+                QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "transferRejected")).contains(grid ? "It changed after you copied or cut it." : "It's another file by now."), kWait);
                 QVERIFY(QMetaObject::invokeMethod(h().object("transferConfirmation"), "close"));
                 QCOMPARE(entries(album.to), none);
             } else {
@@ -140,8 +144,8 @@ private slots:
             h().viewer.trigger(command);
             QVERIFY(inPhase(flow, "confirm"));
             QCOMPARE(names(summaryOf(flow)["targets"]), another ? none : one);
-            QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), another ? QString("anotherFile") : QString());
-            if (another) QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "deleteRejected")).contains("It's another file by now, so it stays in place."), kWait);
+            QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), another ? reason : QString());
+            if (another) QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "deleteRejected")).contains(grid ? "It changed after it was shown here, so it stays in place." : "It's another file by now, so it stays in place."), kWait);
             QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
         } else if (command == "rename") {
             QObject* flow = h().object("renameFlow");
@@ -150,7 +154,7 @@ private slots:
             named(h().window, "renameField")->setProperty("text", "new.jpg");
             QVERIFY(QMetaObject::invokeMethod(flow, "executeRename", Q_ARG(QVariant, true)));
             if (another) {
-                QTRY_VERIFY_WITH_TIMEOUT(flow->property("renameFailure").toString().startsWith("It's another file by now"), kWait);
+                QTRY_VERIFY_WITH_TIMEOUT(flow->property("renameFailure").toString().startsWith(grid ? "It changed after" : "It's another file by now"), kWait);
                 QVERIFY(QMetaObject::invokeMethod(h().object("renameDialog"), "close"));
                 QVERIFY(QFileInfo::exists(album.file("b.jpg")) && !QFileInfo::exists(album.file("new.jpg")));
             } else {
@@ -190,6 +194,28 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!h().fileOperations.busy() && !flag(h(), "modalOpen"), kWait);
         QVERIFY(other.open(QIODevice::ReadOnly));
         QCOMPARE(other.readAll(), bytes);
+    }
+    // A selected tile keeps its selection when another file takes the name. It means that file once the tile has shown its picture.
+    void aSelectedTileAndItsNewPicture() {
+        Album album;
+        QVERIFY(album.make());
+        QVERIFY(show(album, true));
+        QVERIFY(album.anotherTakesTheName());
+        h().fileGrid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!h().fileGrid.loading() && h().fileGrid.ticksBehind() != 0, kWait);
+        QObject* flow = h().object("deleteFlow");
+        const auto ask = [&] { h().viewer.trigger("delete-selection"); return inPhase(flow, "confirm"); };
+        QVERIFY(ask());
+        QCOMPARE(names(summaryOf(flow)["rejected"]), QStringList{"b.jpg"});
+        QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
+        h().model.invalidate();
+        h().fileGrid.pictureRead(album.file("b.jpg"), h().fileGrid.epoch(), {}); // as the thumbnail service does before the picture comes
+        QTRY_COMPARE_WITH_TIMEOUT(h().fileGrid.ticksBehind(), 0, kWait);
+        QVERIFY(ask());
+        QCOMPARE(names(summaryOf(flow)["targets"]), QStringList{"b.jpg"});
+        QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
     }
     // Both view: the preview still shows the earlier file, though the folder has been listed again. Delete in either pane means the one
     // in the preview. The other tiles go by the grid.

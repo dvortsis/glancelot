@@ -1059,6 +1059,11 @@ Rectangle {
             required property var rating // -1 to 5; undefined until it is known, and for a photo without one
             readonly property bool selected: isSelected
             readonly property bool image: kind === "image"
+            property bool pictureShown: false // set like the next one
+            // A selected row that stood for an earlier file means what its tile shows once that is on screen.
+            readonly property int ticksShown: fileGrid.ticksBehind && isSelected && (pictureShown || !image || panel.details)
+                && y + height > grid.contentY && y < grid.contentY + grid.height ? fileGrid.ticksBehind : 0
+            onTicksShownChanged: if (ticksShown) fileGrid.tileShown(path, pictureShown)
             property bool previewFailed: false // set by the tile's image (it lives in the tile component, absent in details mode)
             readonly property string extension: panel.fileExtension(name)
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
@@ -1115,8 +1120,8 @@ Rectangle {
                         sourceSize.height: panel.thumbEdge
                         fillMode: Image.PreserveAspectFit
                         visible: status === Image.Ready
-                        onStatusChanged: cell.previewFailed = cell.image && status === Image.Error
-                        Component.onDestruction: cell.previewFailed = false
+                        onStatusChanged: { cell.previewFailed = cell.image && status === Image.Error; cell.pictureShown = cell.image && status === Image.Ready }
+                        Component.onDestruction: { cell.previewFailed = false; cell.pictureShown = false }
                     }
                     Label {
                         textFormat: Text.PlainText

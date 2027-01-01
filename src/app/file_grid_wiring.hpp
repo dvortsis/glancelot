@@ -44,8 +44,11 @@ inline void lockThumbnailEpoch(FilmstripModel& filmstrip, DirectoryEntryModel& g
     });
     while (grid.epoch() < filmstrip.epoch()) grid.invalidate();
 }
-// What a tile's picture was read from, for the commands that act on the tile.
-inline void followPictures(ThumbnailService& thumbnails, DirectoryEntryModel& grid) {
+// All of the grid's thumbnails: their epoch, which file each one was read from, and new ones when the listing disagrees.
+inline void followThumbnails(ThumbnailService& thumbnails, FilmstripModel& filmstrip, DirectoryEntryModel& grid) {
+    lockThumbnailEpoch(filmstrip, grid);
+    QObject::connect(&filmstrip, &FilmstripModel::epochChanged, &thumbnails, [&thumbnails, &filmstrip] { thumbnails.setEpoch(filmstrip.epoch()); });
     QObject::connect(&thumbnails, &ThumbnailService::pictureRead, &grid, &DirectoryEntryModel::pictureRead);
+    QObject::connect(&grid, &DirectoryEntryModel::picturesBehind, &filmstrip, &FilmstripModel::invalidate);
 }
 }

@@ -250,7 +250,11 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const
         else for (const auto& item : expansion.included) included.push_back(item.member.path);
         std::vector<SeenFile> expected;
         expected.reserve(included.size());
-        for (const auto& path : included) expected.push_back(seen.find(displayPath(path)));
+        for (std::size_t i = 0; i < included.size(); ++i) {
+            if (cancel.stop_requested()) { result.plan.cancelled = true; return result; }
+            const bool byName = scope != assets::Scope::FileOnly && assets::detail::goesByName(expansion.included[i]);
+            expected.push_back(byName ? SeenFile{} : seen.find(displayPath(included[i])));
+        }
         result.plan = planDeletion(included, cancel, 100000, expected);
         if (result.plan.cancelled) return result;
         const auto before = refused.size();

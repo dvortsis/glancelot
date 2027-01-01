@@ -5,7 +5,7 @@ if(BUILD_TESTING)
     ${GLANCELOT_VIEWER_SOURCES} ${GLANCELOT_JOURNAL_SOURCES}
     src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp
     src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp
-    src/app/thumbnail_service.cpp include/glancelot/thumbnail_service.hpp
+    src/app/thumbnail_service.cpp include/glancelot/thumbnail_service.hpp src/app/filmstrip_model.cpp include/glancelot/filmstrip_model.hpp
     src/app/selection_export_service.cpp src/app/selection_export_service.hpp)
   target_include_directories(shown_file_identity_tests PRIVATE include src/app tests)
   target_compile_definitions(shown_file_identity_tests PRIVATE GLANCELOT_FS_WATCH_TESTING GLANCELOT_PERF_ENUM_TESTING)

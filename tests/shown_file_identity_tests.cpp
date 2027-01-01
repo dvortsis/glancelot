@@ -20,6 +20,7 @@
 #include "copy_safety_test_support.hpp"
 #include "directory_scan.hpp"
 #include "file_grid_wiring.hpp"
+#include "glancelot/filmstrip_model.hpp"
 #include "fs_monitor.hpp"
 #include "fs_revision.hpp"
 #include "fs_source_token.hpp"
@@ -116,10 +117,13 @@ struct HookScope {
     explicit HookScope(const fs_watch::ControllerTestHooks& hooks) { fs_watch::controllerTestHooks = &hooks; }
     ~HookScope() { fs_watch::controllerTestHooks = previous; }
 };
+// Each colour with a modified time of its own: two flat pictures can be equally long, and made within one tick of the clock.
 bool picture(const QString& path, Qt::GlobalColor colour) {
     QImage image(64, 48, QImage::Format_RGB32);
     image.fill(colour);
-    return image.save(path, "PNG");
+    if (!image.save(path, "PNG")) return false;
+    QFile file(path);
+    return file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addSecs(-3600 * (1 + int(colour))), QFileDevice::FileModificationTime);
 }
 SeenFile at(const QVariant& seen, const QString& path) { return SeenFiles::from(seen).find(path); }
 constexpr detail::NumbersHook kLasting = [](const std::filesystem::path&) { return Numbers::Lasting; };
@@ -156,7 +160,8 @@ private slots:
         };
         const auto edited = with([](SeenFile& f) { f.changed = 201; f.modified = 301; f.bytes = 401; });
         row("untouched", photo, photo, SeenMatch::Same);
-        row("edited", photo, edited, SeenMatch::Same);
+        row("edited", photo, edited, SeenMatch::Same, L);
+        row("edited", photo, edited, SeenMatch::Changed, P | U); // the same number and creation time prove nothing there
         row("renamed and back", photo, with([](SeenFile& f) { f.changed = 201; }), SeenMatch::Same);
         const auto number = with([](SeenFile& f) { f.identity.file = 11; f.changed = 201; });
         row("another number, equal contents", photo, number, SeenMatch::Other, L);
@@ -191,6 +196,16 @@ private slots:
         row("a folder with other contents", folder, with([](SeenFile& f) { f.folder = true; f.bytes = 0; f.changed = 201; f.modified = 301; }), SeenMatch::Same);
         row("another folder", folder, with([](SeenFile& f) { f.folder = true; f.bytes = 0; f.identity.file = 11; f.changed = 201; }), SeenMatch::Other, L);
         row("nothing known then", SeenFile{}, photo, SeenMatch::Same);
+        // What a folder's listing says
+        const auto listed = [&](const SeenFile& file) { SeenFile only = file; only.identity = {}; only.born = only.changed = 0; return only; };
+        row("listed, untouched", listed(photo), photo, SeenMatch::Same);
+        row("listed, edited", listed(photo), edited, SeenMatch::Changed);
+        row("listed, another one alike in size and time", listed(photo), both, SeenMatch::Same);
+        row("listed, a folder now", listed(photo), folder, SeenMatch::Other);
+        row("listed, a folder with other contents", listed(folder), with([](SeenFile& f) { f.folder = true; f.bytes = 0; f.modified = 301; }), SeenMatch::Same);
+        const auto link = with([](SeenFile& f) { f.link = true; });
+        row("listed, a link", with([](SeenFile& f) { f = {}; f.link = f.known = true; }), link, SeenMatch::Same);
+        row("listed, a link that is a photo now", listed(link), photo, SeenMatch::Other);
     }
     void whatCountsAsTheSameFile() {
         QFETCH(SeenFile, then);
@@ -218,6 +233,14 @@ private slots:
         QVERIFY(match(true, Numbers::Lasting, [](SeenFile& f) { f.identity.file = 11; }) == SeenMatch::Other);
         QVERIFY(match(true, Numbers::Lasting, [](SeenFile& f) { f.born = 101; }) == SeenMatch::Other);
         QVERIFY(match(true, Numbers::Lasting, [](SeenFile& f) { f.folder = true; }) == SeenMatch::Other);
+        SeenFile listed = photo, marked = photo; // a listing has no number: size and time decide
+        listed.identity = {}; listed.born = listed.changed = 0;
+        marked.link = true;
+        const auto lasting = [] { return Numbers::Lasting; };
+        QVERIFY(detail::matchSeen(listed, marked, lasting, true, true) == SeenMatch::Same);
+        QVERIFY(detail::matchSeen(listed, marked, lasting, true, false) == SeenMatch::Other);
+        marked.modified = 301;
+        QVERIFY(detail::matchSeen(listed, marked, lasting, true, true) == SeenMatch::Changed);
     }
     void aMarkOnWindows_data() {
         QTest::addColumn<uint>("tag");
@@ -398,6 +421,71 @@ private slots:
         QCOMPARE(said(summary).refused, (QMap<QString, QString>{{"b.jpg", "anotherFile"}}));
         QCOMPARE(int(summary["rejected"].toList().size()), 1); // named once
     }
+    // A sidecar goes with its photo by name, whatever another program has written into it. The other photo of a pair has to be the
+    // one that was seen itself.
+    void companionsOfAProvenFile_data() {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<QString>("companion");
+        QTest::addColumn<bool>("replaced"); // saved by writing a new file and giving it the name
+        QTest::addColumn<bool>("listed");   // size and time are all that was seen of it
+        QTest::addColumn<QString>("reason");
+        for (const char* command : {"delete", "copy"}) for (const bool replaced : {false, true}) for (const bool listed : {false, true}) {
+            const char* how = replaced ? "saved by replacing" : "edited";
+            const char* seen = listed ? "from the listing" : "from its picture";
+            QTest::addRow("%s, a sidecar, %s, %s", command, how, seen) << command << "b.xmp" << replaced << listed << "";
+            QTest::addRow("%s, a photo, %s, %s", command, how, seen) << command << "b.cr2" << replaced << listed << (listed ? "changedSinceSeen" : replaced ? "anotherFile" : "");
+        }
+    }
+    void companionsOfAProvenFile() {
+        QFETCH(QString, command);
+        QFETCH(QString, companion);
+        QFETCH(bool, replaced);
+        QFETCH(bool, listed);
+        QFETCH(QString, reason);
+        Place place;
+        QVERIFY(place.make({"b.jpg", companion}));
+        const QString b = place.file("b.jpg"), other = place.file(companion);
+        if (!replaced && companion == "b.cr2" && nowAt(other).born == 0) reason = "changedSinceSeen"; // without a creation time a number proves nothing
+        const SeenFile photo = nowAt(b);
+        SeenFile file = nowAt(other);
+        if (listed) { file.identity = {}; file.born = file.changed = 0; }
+        const QVariant seen = QVariant::fromValue(SeenFiles([=](const QString& path) { return QDir::cleanPath(path) == b ? photo : QDir::cleanPath(path) == other ? file : SeenFile{}; }));
+        if (replaced) QVERIFY(writeBytes(place.away + "/new", "written by another program") && QFile::rename(other, place.away + "/old") && QFile::rename(place.away + "/new", other));
+        else { QFile out(other); QVERIFY(out.open(QIODevice::Append) && out.write(" and an edit") > 0); }
+        QVariantMap summary;
+        if (command == "delete") {
+            FileOperationService service(std::make_unique<FakeTrash>(place.bin));
+            summary = awaitMap(&service, &FileOperationService::planReady, [&] { return service.planScoped({b}, "grid", "asset", seen); });
+        } else {
+            CopyMoveService service;
+            summary = awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return service.planTransfer({b}, place.to, Mode::Copy, "asset", seen); });
+        }
+        QStringList planned{"b.jpg"};
+        if (reason.isEmpty()) planned << companion;
+        planned.sort();
+        QCOMPARE(said(summary).planned, planned);
+        QCOMPARE(said(summary).refused.value(companion), reason);
+    }
+    // A newer question ends the one that is still being prepared, also while it asks what was seen.
+    void aPlanThatIsStopped() {
+        Place place;
+        QVERIFY(place.make());
+        std::atomic<int> asked{0};
+        std::atomic<bool> go{false};
+        {
+            FileOperationService service(std::make_unique<FakeTrash>(place.bin));
+            const auto end = qScopeGuard([&] { go = true; }); // before the service, which waits for its workers
+            const QVariant seen = QVariant::fromValue(SeenFiles([&](const QString&) {
+                ++asked;
+                while (!go) std::this_thread::yield();
+                return SeenFile{};
+            }));
+            QVERIFY(service.planScoped({place.file("a.jpg"), place.file("b.jpg"), place.file("c.jpg")}, "grid", "file", seen) != 0);
+            QTRY_COMPARE_WITH_TIMEOUT(asked.load(), 1, kWait);
+            QVERIFY(service.planScoped({place.file("a.jpg")}, "grid", "file") != 0);
+        }
+        QCOMPARE(asked.load(), 1);
+    }
 
     // ---- The last look, right before the file is moved
     void theLastLook_data() {
@@ -468,65 +556,99 @@ private slots:
     }
 
     // ---- Where it comes from
-    void theListingSaysWhichFilesItFound() {
+    // Without a picture: kind, size and modified time, in the units of what they are compared with. No file is opened for it.
+    void theListingSaysWhatItFound() {
         Place place;
         QVERIFY(place.make() && QDir().mkdir(place.file("folder")));
-        // While it is held, the folder changes during each listing, so that one can't be used to follow names.
-        auto changing = std::make_shared<std::atomic<bool>>(false);
-        auto changes = std::make_shared<std::atomic<int>>(0);
-        directory_scan::testSeam.beforeProbes = [changing, changes, folder = place.from](std::stop_token) {
-            if (*changing) writeBytes(folder + QString("/late%1.txt").arg(++*changes), "late");
-        };
-        const auto clear = qScopeGuard([] { directory_scan::testSeam = {}; });
+        QStringList names{"a.jpg", "b.jpg", "c.jpg", "folder"};
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::link(place.away + "/other.jpg", place.file("link.jpg")));
+        names << "link.jpg";
+#endif
         DirectoryEntryModel grid;
-        QVERIFY(!grid.seenFiles().isValid());
         grid.setDirectory(place.from);
         grid.setActive(true);
-        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == 4, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == int(names.size()), kWait);
         const QVariant before = grid.seenFiles();
-        for (const auto* name : {"a.jpg", "b.jpg", "c.jpg", "folder"}) {
-            const SeenFile found = at(before, place.file(name));
-            QVERIFY2(found.known && found == nowAt(place.file(name)), name); // in the same units as what it is compared with
+        const auto match = [](const SeenFile& then, const SeenFile& now) { return detail::matchSeen(then, now, [] { return Numbers::Lasting; }); };
+        for (const auto& name : names) {
+            const SeenFile found = at(before, place.file(name)), now = nowAt(place.file(name));
+            QVERIFY2(found.known && found.identity.file == 0 && match(found, now) == SeenMatch::Same, qPrintable(name));
+            if (!found.folder && !found.link) QVERIFY2(found.modified == now.modified && found.bytes == now.bytes, qPrintable(name));
         }
         QVERIFY(!at(before, place.file("none.jpg")).known);
 #ifdef Q_OS_LINUX
         QVERIFY(!at(before, place.file("A.JPG")).known);
 #endif
-        const SeenFile old = nowAt(place.file("b.jpg"));
+        const QString b = place.file("b.jpg");
         QVERIFY(place.happen("another photo"));
-        QVERIFY(at(grid.seenFiles(), place.file("b.jpg")) == old); // what is drawn, until the folder is listed again
+        QVERIFY(match(at(grid.seenFiles(), b), nowAt(b)) == SeenMatch::Changed);
         grid.refresh();
-        QTRY_VERIFY_WITH_TIMEOUT(at(grid.seenFiles(), place.file("b.jpg")) == nowAt(place.file("b.jpg")), kWait);
-        QVERIFY(at(before, place.file("b.jpg")) == old); // a question that is open keeps its own
-        // A listing that can't be used to follow names still says which files its rows are.
-        *changing = true;
-        QVERIFY(QFile::rename(place.file("b.jpg"), place.away + "/second.jpg") && QFile::rename(place.away + "/b.jpg", place.file("b.jpg")));
-        grid.refresh();
-        QTRY_VERIFY_WITH_TIMEOUT(at(grid.seenFiles(), place.file("b.jpg")) == nowAt(place.file("b.jpg")), kWait);
-        QVERIFY(changes->load() > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(match(at(grid.seenFiles(), b), nowAt(b)) == SeenMatch::Same, kWait);
+        QVERIFY(match(at(before, b), nowAt(b)) == SeenMatch::Changed); // a question that is open keeps its own
+        QVERIFY(QFile::remove(b) && QDir().mkdir(b));
+        QVERIFY(match(at(grid.seenFiles(), b), nowAt(b)) == SeenMatch::Other);
         grid.setDirectory(place.to);
         QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == 0, kWait);
-        QVERIFY(!grid.seenFiles().isValid());
+        QVERIFY(!at(grid.seenFiles(), b).known);
     }
-    // The record of a tile belongs to its picture: a later listing within the same epoch doesn't renew the one without the other.
-    void aTileStandsForTheFileOfItsPicture_data() {
-        QTest::addColumn<QString>("then");
-        for (const char* then : {"listed again", "another order", "hidden", "hidden and shown"}) QTest::newRow(then) << then;
+    void everyRowOfALargeFolder() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        constexpr int kRows = 100000;
+        directory_scan::Request request;
+        request.directory = root.path();
+        request.limit = kRows;
+        int edited = -1;
+        request.enumerator = [&](const std::filesystem::path& folder, bool, std::stop_token, std::size_t, const directory_scan::Sink& sink) {
+            for (int i = 0; i < kRows; ++i) sink({folder / ("n" + std::to_string(i) + ".jpg"), EntryKind::Image, false, false, {1000, std::uintmax_t(i == edited ? 0 : i + 1), true}});
+            return directory_scan::Outcome{};
+        };
+        const auto first = directory_scan::scan(request, nullptr, {});
+        QVERIFY(first.facts && !first.identities.complete && first.changed.empty()); // too many to follow names
+        const auto key = [&](int i) { return directory_scan::keyFor(root.path() + QString("/n%1.jpg").arg(i)); };
+        for (const int i : {0, 50000, kRows - 1}) QCOMPARE(first.facts->find(key(i)).bytes, std::uintmax_t(i + 1));
+        request.shown = first.facts;
+        edited = 70000;
+        const auto second = directory_scan::scan(request, nullptr, {});
+        QCOMPARE(int(second.changed.size()), 1);
+        QCOMPARE(second.changed[0].first, key(edited));
+        QCOMPARE(second.changed[0].second.bytes, std::uintmax_t(edited + 1)); // what was shown
     }
+    // More files than are listed, so the rows on screen stay as they are. So does what they stand for.
+    void moreFilesThanAreListed() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        std::atomic<int> looks{0};
+        const auto restore = qScopeGuard([] { directory_scan::testSeam = {}; });
+        directory_scan::testSeam.enumerator = [&](const std::filesystem::path& folder, bool, std::stop_token, std::size_t, const directory_scan::Sink& sink) {
+            sink({folder / "b.jpg", EntryKind::Image, false, false, {1000, std::uintmax_t(++looks), true}});
+            directory_scan::Outcome cut;
+            cut.truncated = true;
+            return cut;
+        };
+        DirectoryEntryModel grid;
+        grid.setDirectory(root.path());
+        grid.setActive(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == 1, kWait);
+        grid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && looks == 2, kWait);
+        QCOMPARE(at(grid.seenFiles(), root.path() + "/b.jpg").bytes, std::uintmax_t(1));
+    }
+    // The record of a tile belongs to its picture. Through the shipped wiring, with the real decoder.
     void aTileStandsForTheFileOfItsPicture() {
-        QFETCH(QString, then);
         Place place;
         QVERIFY(place.make({"a.jpg", "c.jpg"}) && picture(place.file("b.png"), Qt::red) && picture(place.away + "/other.png", Qt::blue));
-        const QString b = place.file("b.png"), c = place.file("c.jpg");
+        const QString b = place.file("b.png");
         QString decoder = QCoreApplication::applicationDirPath() + "/glancelot-decoder";
 #ifdef Q_OS_WIN
         decoder += ".exe";
 #endif
         ThumbnailService thumbnails(decoder);
         const auto stop = qScopeGuard([&] { thumbnails.shutdown(); });
+        FilmstripModel filmstrip;
         DirectoryEntryModel grid;
-        file_grid_wiring::followPictures(thumbnails, grid);
-        thumbnails.setEpoch(grid.epoch());
+        file_grid_wiring::followThumbnails(thumbnails, filmstrip, grid);
         grid.setDirectory(place.from);
         grid.setActive(true);
         const auto listed = [&] { return !grid.loading() && grid.count() == 3; };
@@ -536,94 +658,149 @@ private slots:
         QStringList order;
         connect(&thumbnails, &ThumbnailService::pictureRead, &grid, [&](const QString& path) { order << "read " + QFileInfo(path).fileName(); });
         connect(&thumbnails, &ThumbnailService::ready, &grid, [&] { order << "ready"; });
-        QVERIFY(thumbnails.request(b, 64, grid.epoch()) != 0);
+        const auto epoch = grid.epoch();
+        QVERIFY(thumbnails.request(b, 64, epoch) != 0);
         QTRY_COMPARE_WITH_TIMEOUT(order, (QStringList{"read b.png", "ready"}), kWait);
         const SeenFile shown = nowAt(b);
         QVERIFY(shown.known && at(grid.seenFiles(), b) == shown);
-        QVERIFY(QFile::rename(b, place.away + "/second.png") && QFile::rename(place.away + "/first.png", b) && writeBytes(c + ".new", "new") && QFile::remove(c) && QFile::rename(c + ".new", c));
-        const SeenFile later = nowAt(b), other = nowAt(c);
-        QVERIFY(!(later == shown));
-        if (then == "listed again") grid.refresh();
-        if (then == "another order") grid.setSort("name", true);
-        if (then.startsWith("hidden")) grid.setActive(false);
-        if (then == "hidden and shown") grid.setActive(true);
-        if (then != "hidden") {
-            QTRY_VERIFY_WITH_TIMEOUT(listed(), kWait);
-            QVERIFY(at(grid.seenFiles(), c) == other); // it has no picture, so the new listing speaks for it
-        }
+        // Another order, and the listing finds the same file as the picture: nothing is asked for again.
+        grid.setSort("name", true);
+        QTRY_VERIFY_WITH_TIMEOUT(listed(), kWait);
+        QCOMPARE(grid.epoch(), epoch);
         QVERIFY(at(grid.seenFiles(), b) == shown);
-        // Another size of it, made now, doesn't change what the tile stands for, and neither does one of an earlier epoch.
-        QVERIFY(thumbnails.request(b, 32, grid.epoch()) != 0);
-        QTRY_COMPARE_WITH_TIMEOUT(int(order.size()), 4, kWait);
+        QVERIFY(QFile::rename(b, place.away + "/second.png") && QFile::rename(place.away + "/first.png", b));
         QVERIFY(at(grid.seenFiles(), b) == shown);
-        grid.invalidate(); // now the tiles ask for new pictures, and have none until then
-        grid.pictureRead(b, grid.epoch() - 1, shown);
-        if (then == "hidden") QVERIFY(!grid.seenFiles().isValid());
-        else QVERIFY(at(grid.seenFiles(), b) == later);
+        // Nobody has reported that, but the listing finds another file than the one on the tile: a new picture.
+        grid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(listed(), kWait);
+        QCOMPARE(grid.epoch(), epoch + 1);
+        QVERIFY(detail::sameContents(at(grid.seenFiles(), b), nowAt(b)));
+        grid.pictureRead(b, epoch, shown); // too late
+        QVERIFY(detail::sameContents(at(grid.seenFiles(), b), nowAt(b)));
+        QVERIFY(thumbnails.request(b, 64, grid.epoch()) != 0);
+        QTRY_VERIFY_WITH_TIMEOUT(at(grid.seenFiles(), b) == nowAt(b), kWait);
     }
-    void everyRowHasARecord_data() {
-        QTest::addColumn<QString>("what");
-        for (const char* what : {"one is gone", "too many to follow names"}) QTest::newRow(what) << what;
-    }
-    void everyRowHasARecord() {
-        QFETCH(QString, what);
+    void twoSizesOfOnePicture() {
         Place place;
         QVERIFY(place.make());
-        directory_scan::Request request;
-        request.directory = place.from;
-        request.limit = 100000;
-        const bool many = what != "one is gone";
-        if (many) request.enumerator = [&](const std::filesystem::path& folder, bool, std::stop_token, std::size_t, const directory_scan::Sink& sink) {
-            for (const char* name : {"a.jpg", "b.jpg", "c.jpg"}) sink({folder / name, EntryKind::Image, false, false, {}});
-            for (int i = 0; i < 99997; ++i) sink({folder / ("none" + std::to_string(i)), EntryKind::File, false, false, {}});
-            return directory_scan::Outcome{};
-        };
-        else request.beforeProbes = [&](std::stop_token) { QFile::remove(place.file("a.jpg")); };
-        const auto listing = directory_scan::scan(request, nullptr, {});
-        QCOMPARE(int(listing.rows.size()), many ? 100000 : 3);
-        QVERIFY(!listing.identities.complete && listing.record);
-        if (many) { // the rest is looked at while the rows are on screen
-            QVERIFY(!listing.record->complete());
-            std::stop_source stopped;
-            stopped.request_stop();
-            listing.record->fill(stopped.get_token());
-            QVERIFY(!listing.record->complete());
-            listing.record->fill({});
-        }
-        QVERIFY(listing.record->complete());
-        const SeenFile was = nowAt(place.file("b.jpg"));
-        QVERIFY(was.known && place.happen("another photo"));
-        QVERIFY(listing.record->find(place.file("b.jpg")) == was);
-        QVERIFY(listing.record->find(place.file("a.jpg")).known == many);
+        const QString b = place.file("b.jpg");
+        DirectoryEntryModel grid;
+        const SeenFile first = nowAt(b);
+        SeenFile edited = first;
+        edited.modified += 1; edited.changed += 1;
+        grid.pictureRead(b, grid.epoch(), first);
+        grid.pictureRead(b, grid.epoch(), edited);
+        QVERIFY(at(grid.seenFiles(), b) == first);
+        QVERIFY(place.happen("another photo"));
+        const SeenFile other = nowAt(b);
+        grid.pictureRead(b, grid.epoch(), other); // the tile can show either
+        for (const auto& file : {first, other}) QVERIFY(detail::matchSeen(at(grid.seenFiles(), b), file, [] { return Numbers::Lasting; }) == SeenMatch::Other);
+        grid.invalidate();
+        grid.pictureRead(b, grid.epoch(), other);
+        QVERIFY(at(grid.seenFiles(), b) == other);
     }
-    // The rows are there, and the listing still looks at its files: a command that comes now looks at its own.
-    void aCommandWhileTheListingLooks() {
+    // A selected row stays selected when another file takes its name. It means the file that was selected, until its tile has shown the other.
+    void aTickMeansTheFileThatWasTicked_data() {
+        QTest::addColumn<bool>("byPicture");
+        QTest::addColumn<bool>("hidden");
+        for (const bool byPicture : {false, true}) for (const bool hidden : {false, true})
+            QTest::addRow("%s, %s", byPicture ? "with a picture" : "without one", hidden ? "hidden and shown" : "listed again") << byPicture << hidden;
+    }
+    void aTickMeansTheFileThatWasTicked() {
+        QFETCH(bool, byPicture);
+        QFETCH(bool, hidden);
         Place place;
         QVERIFY(place.make());
-        struct Held { std::atomic<bool> go{false}, there{false}; };
-        const auto held = std::make_shared<Held>();
-        directory_scan::testSeam.beforeProbes = [held](std::stop_token stop) {
-            held->there = true;
-            while (!held->go && !stop.stop_requested()) std::this_thread::yield();
-        };
-        const auto clear = qScopeGuard([&] { held->go = true; directory_scan::testSeam = {}; });
+        const QString b = place.file("b.jpg");
         DirectoryEntryModel grid;
         grid.setDirectory(place.from);
         grid.setActive(true);
-        QTRY_VERIFY_WITH_TIMEOUT(held->there && grid.count() == 3 && !grid.arriving(), kWait);
-        QVERIFY(grid.loading());
-        const QString b = place.file("b.jpg");
-        grid.select(grid.rowOf(b));
-        const QVariant seen = grid.seenFiles();
-        const SeenFile was = nowAt(b);
-        QVERIFY(was.known && at(seen, b) == was);
-        QVERIFY(!at(seen, place.file("none.jpg")).known);
+        const auto listed = [&] { return !grid.loading() && grid.count() == 3; };
+        QTRY_VERIFY_WITH_TIMEOUT(listed(), kWait);
+        if (byPicture) grid.pictureRead(b, grid.epoch(), nowAt(b));
+        grid.selectAll();
         QVERIFY(place.happen("another photo"));
-        QVERIFY(at(seen, b) == was && at(grid.seenFiles(), b) == was);
-        held->go = true;
-        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading(), kWait);
-        QVERIFY(at(grid.seenFiles(), b) == was); // the first look stays
-        QVERIFY(at(grid.seenFiles(), place.file("c.jpg")) == nowAt(place.file("c.jpg")));
+        if (byPicture) grid.invalidate();
+        if (hidden) { grid.setActive(false); grid.setActive(true); } else grid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(listed(), kWait);
+        QCOMPARE(grid.selectedCount(), 3);
+        QVERIFY(grid.ticksBehind() != 0);
+        FileOperationService service(std::make_unique<FakeTrash>(place.bin));
+        const auto plan = [&] { return said(awaitMap(&service, &FileOperationService::planReady, [&] { return service.planScoped(grid.selectedPaths(), "grid", "file", grid.seenFiles()); })); };
+        const QStringList all{"a.jpg", "b.jpg", "c.jpg"}, others{"a.jpg", "c.jpg"};
+        const Said first = plan();
+        QCOMPARE(first.planned, others);
+        QCOMPARE(first.refused, (QMap<QString, QString>{{"b.jpg", byPicture ? "anotherFile" : "changedSinceSeen"}}));
+        grid.tileShown(b, true); // still with the earlier picture
+        QCOMPARE(plan().planned, others);
+        grid.pictureRead(b, grid.epoch(), nowAt(b)); // the new one is there, and not on screen yet
+        QCOMPARE(plan().planned, others);
+        grid.tileShown(b, true);
+        QCOMPARE(grid.ticksBehind(), 0);
+        QCOMPARE(plan().planned, all);
+    }
+    void tickedAgain_data() {
+        QTest::addColumn<QString>("how");
+        for (const char* how : {"alone", "off and on", "all of them", "a range"}) QTest::newRow(how) << how;
+    }
+    void tickedAgain() {
+        QFETCH(QString, how);
+        Place place;
+        QVERIFY(place.make());
+        const QString b = place.file("b.jpg");
+        DirectoryEntryModel grid;
+        grid.setDirectory(place.from);
+        grid.setActive(true);
+        const auto listed = [&] { return !grid.loading() && grid.count() == 3; };
+        QTRY_VERIFY_WITH_TIMEOUT(listed(), kWait);
+        const int row = grid.rowOf(b);
+        grid.select(row);
+        QVERIFY(place.happen("another photo"));
+        grid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(listed(), kWait);
+        QVERIFY(!detail::sameContents(at(grid.seenFiles(), b), nowAt(b)));
+        if (how == "alone") grid.select(row);
+        if (how == "off and on") { grid.select(row, DirectoryEntryModel::Toggle); grid.select(row, DirectoryEntryModel::Toggle); }
+        if (how == "all of them") { grid.clearSelection(); grid.selectAll(); }
+        if (how == "a range") grid.select(row + 1, DirectoryEntryModel::Range);
+        QVERIFY(grid.selectedPaths().contains(b));
+        QVERIFY(detail::sameContents(at(grid.seenFiles(), b), nowAt(b)));
+        QCOMPARE(grid.ticksBehind(), 0);
+    }
+    // And it isn't taken over by a file of the folder that wasn't ticked and has the name now.
+    void aTickStaysWithItsName() {
+        Place place;
+        QVERIFY(place.make() && writeBytes(place.file("c.jpg"), "a photo of another length"));
+        const QString b = place.file("b.jpg");
+        DirectoryEntryModel grid;
+        grid.setDirectory(place.from);
+        grid.setActive(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == 3, kWait);
+        grid.select(grid.rowOf(b));
+        QVERIFY(QFile::rename(b, place.away + "/b.jpg") && QFile::rename(place.file("c.jpg"), b));
+        grid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == 2, kWait);
+        QCOMPARE(grid.selectedPaths(), QStringList{b});
+        QVERIFY(grid.ticksBehind() != 0);
+        QVERIFY(detail::sameContents(at(grid.seenFiles(), b), nowAt(place.away + "/b.jpg")));
+    }
+    void aTickGoesAlongWithItsFile() {
+        Place place;
+        QVERIFY(place.make());
+        const QString b = place.file("b.jpg"), d = place.file("d.jpg");
+        if (nowAt(b).born == 0) QSKIP("This drive keeps no creation time, so no name is followed.");
+        DirectoryEntryModel grid;
+        grid.setDirectory(place.from);
+        grid.setActive(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == 3, kWait);
+        grid.select(grid.rowOf(b));
+        grid.pictureRead(b, grid.epoch(), nowAt(b));
+        grid.invalidate(); // something has happened in the folder
+        QVERIFY(QFile::rename(b, d) && QFile::rename(place.away + "/other.jpg", b));
+        grid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.loading() && grid.count() == 4, kWait);
+        QCOMPARE(grid.selectedPaths(), QStringList{d});
+        QVERIFY(at(grid.seenFiles(), d).identity == nowAt(d).identity);
     }
     void theViewerSaysWhichFileItRead() {
         QTemporaryDir root;
@@ -659,13 +836,26 @@ private slots:
     }
     // The photo on screen is replaced by something that can't be shown. Until the person is told, its picture counts; from then on the
     // file that is there, or a second try would be refused as well.
+    void theNewVersionCantBeShown_data() {
+        QTest::addColumn<bool>("tooLarge"); // the folder has more files than one look takes in, and this one isn't among them
+        QTest::newRow("in a small folder") << false;
+        QTest::newRow("in a large folder") << true;
+    }
     void theNewVersionCantBeShown() {
+        QFETCH(bool, tooLarge);
         QTemporaryDir root;
         const QString photos = root.filePath("photos"), a = photos + "/a.png";
         QVERIFY(root.isValid() && QDir().mkpath(photos) && picture(a, Qt::red) && writeBytes(root.filePath("broken.png"), "no picture"));
         const SeenFile read = nowAt(a);
         int told = 0;
         bool before = true;
+        fs_watch::ControllerTestHooks hooks;
+        if (tooLarge) hooks.options.read = [photos, a](const QString& path, std::stop_token stop) {
+            auto found = fs_watch::snapshot(path, stop);
+            if (path == photos) { found.complete = false; found.entries.remove(fs_watch::key(a)); }
+            return found;
+        };
+        HookScope scope(hooks);
         ViewerController viewer;
         viewer.open(a);
         QTRY_VERIFY_WITH_TIMEOUT(showing(viewer, a), kWait);
@@ -693,8 +883,11 @@ private slots:
         const auto moved = [&](bool bornTravels) { return fs_watch::renames(before, after, bornTravels).value("a"); };
         revision.changed = 7;
         after.entries["b"] = {"b", revision};
-        QCOMPARE(moved(true), QString("b"));
-        QCOMPARE(moved(false), QString("b"));
+        for (const auto worth : {kUnsure, kPlaces, kLasting}) {
+            detail::numbersForTesting = worth;
+            QCOMPARE(moved(true), QString("b"));
+            QCOMPARE(moved(false), QString("b"));
+        }
         after.entries["b"].revision.born = 8; // it took a name that was just given up, or its number was given to a new file
         QCOMPARE(moved(true), QString("b"));
         QCOMPARE(moved(false), QString());
@@ -703,7 +896,17 @@ private slots:
             QCOMPARE(moved(true), QString());
         }
         detail::numbersForTesting = kLasting;
-        after.entries["b"].revision.size = 9;
+        after.entries["b"].revision.born = before.entries["a"].revision.born;
+        QCOMPARE(moved(false), QString("b"));
+        after.entries["b"].revision.size = 9; // renamed and edited: only a number that lasts proves it
+        QCOMPARE(moved(false), QString("b"));
+        for (const auto unsure : {kUnsure, kPlaces}) { // also FAT under Windows, where the number is a place in the folder
+            detail::numbersForTesting = unsure;
+            QCOMPARE(moved(true), QString());
+            QCOMPARE(moved(false), QString());
+        }
+        detail::numbersForTesting = kLasting;
+        after.entries["b"].revision.born = before.entries["a"].revision.born + 1;
         QCOMPARE(moved(true), QString());
         after.entries["b"].revision.size = 6;
         after.entries["b"].revision.volume = 9;

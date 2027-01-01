@@ -12,8 +12,7 @@
 namespace glancelot {
 class SeenFiles {
 public:
-    // Called on any worker, at any time later: it may only use what it owns. It may look at a file that nobody has looked at yet, so it
-    // is never called on the UI thread. An unknown SeenFile for a path it doesn't cover.
+    // Called on any thread, at any time later: it may only use what it owns. An unknown SeenFile for a path it doesn't cover.
     using Find = std::function<SeenFile(const QString& path)>;
     SeenFiles() = default;
     explicit SeenFiles(Find find) : find_(std::make_shared<const Find>(std::move(find))) {}
