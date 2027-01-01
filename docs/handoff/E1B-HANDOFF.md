@@ -30,7 +30,7 @@
 - **`IoScheduler`.** Each job with bytes holds a ledger reservation until it ends. A refused job is noted under the scheduler's lock, in the same step as the refusal, so a wake-up can't fall between the two. The lock order is scheduler, then ledger, never the reverse. The ledger emits outside its lock.
 - **The probe** (`src/app/resource_limit_probe.*`) reads `/proc/meminfo` and cgroup v1 and v2, or `GlobalMemoryStatusEx` and the job object on Windows. It runs on a thread of its own, every 2 s while the ledger is in use and every 10 s otherwise. A missing or nonsensical file counts as no limit. Only `app/main.cpp` starts it, so no test sees the memory of its machine.
 - **CACHE-01 and IO-01.** The decoded-photo cache counts in the ledger and is dropped under pressure: `theLedgerCountsWhatIsKept`, `memoryPressureDropsWhatIsKept`, `aFullCacheLeavesRoomForThePhoto`.
-- **F-123.** Steps and listings have `stepPool`. Lookahead keeps `navigationPool`, because D1B rewrites that line. Both share the one second that closing waits at most. Test: `aStepNeverWaitsForLookahead`, within the folder and into the next one.
+- **F-123.** Steps and listings have `stepPool`. Lookahead keeps `navigationPool`, because D1B rewrites that line. Both share the one second that closing waits at most. Test: `aStepNeverWaitsForLookahead`, within the folder and into the next one. Steps and the search now run at the same time, on copies of one `Navigator`. Read: what the copies share is constant (`FolderOrder`), atomic (its serial) or has a lock (the installed reader, `FolderPass`), and the grid and `sortKeyPool` already list beside the steps.
 
 ## What the contract asks for and 1.0 leaves out
 
@@ -42,7 +42,7 @@ The lead agreed to each. They are also in the contract's new section "What 1.0 d
 4. Textures stay outside the total.
 5. Nothing calls `notifyExternalPressure` or `shutdown()`, and there is no user cap until E3.
 6. There are no reclaimers for Background and Quality, and no extra sample before a large reservation.
-7. An addition: the probe adds what the ledger holds to 40 % of the free memory.
+7. An addition: the probe adds what the ledger holds to 40 % of the free memory. That includes the 64 MiB of the thumbnails while their cache is still empty, so early in a session the limit can be up to 64 MiB too high, as much as the safety reserve.
 
 ## For C3
 
@@ -72,8 +72,10 @@ They now hold the steps' own thread, through the new hook `beforeNavigation`. Ea
 
 Both runs are in the Linux machine's line, at the code tip:
 
-- **Main run:** `glancelot` and 18 test programs; tests `resource_ledger`, `io_scheduler`, `cache`, `fs_watch`, `late_baseline`, `step_without_listing`, `failed_open_ui`, `decode_client`, `decode_tier`, `reference_pin`, `monitor_output`, `thumbnails`, `meta_roles`, `metadata`, `animation`, `viewer_acceptance`, `image_canvas`. Output: **pending**.
-- **Fault run:** 39 entries, `e1b_fault_1` to `e1b_fault_39`. Each runs the tests it is about with one fix or guard taken away, and must fail. Fault 24 puts the scheduler back to the base. Output: **pending**.
+- **Main run:** `glancelot` and 17 test programs; tests `resource_ledger`, `io_scheduler`, `cache`, `fs_watch`, `late_baseline`, `step_without_listing`, `failed_open_ui`, `decode_client`, `decode_tier`, `reference_pin`, `monitor_output`, `thumbnails`, `meta_roles`, `metadata`, `animation`, `viewer_acceptance`, `image_canvas`. Log: `e1b-735d65d4.log`. Output: **pending**.
+- **Fault run:** 39 entries, `e1b_fault_1` to `e1b_fault_39`. Each runs the tests it is about with one fix or guard taken away, and must fail. Log: `e1b-735d65d4-faults.log`. Output: **pending**.
+
+A red entry alone proves little. For each fault the function and the line that failed have to be written down here. Fault 24 puts the scheduler back to the base, and all six of its functions must fail. Both functions of fault 25 must fail. Only fault 13 may end by its time limit. A test stops at its first failed check, so checks behind that one that no fault reaches have to be named.
 
 Changed on purpose: `processLedgerEnforcesTodaysCeilings` now expects the 64 MiB of the thumbnails to be taken from the start.
 
@@ -101,4 +103,6 @@ None.
 
 - Everything until the runs are back, and all of Windows, above all `GlobalMemoryStatusEx` and the job object's limit. Tests cover only the choice between the job's two limits.
 - The probe in a real container with a memory limit.
+- `shutdownLetsRunningWorkEnd` has jobs under way, but no decoder process. That a retired process releases its job once is tested in `fs_watch` (`retiredWorkerReleasesAdmissionExactlyOnce`), without looking at the ledger.
+- D1B and this branch joined: they merge as text, but nobody has built the result.
 - Memory in use compared with what the ledger counts (F4's long run).
