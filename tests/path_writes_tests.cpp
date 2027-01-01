@@ -70,6 +70,7 @@ const Reasoned kReasoned[] = {
     {"src/app/settings_restore.cpp", "", 1, kOwnFolder},
     {"src/app/viewer_controller.cpp", "file.open(QIODevice::Append)", 1, "a trace file that a developer names in the environment"},
     {"src/app/instance_router_line.cpp", "", 10, "a name it has made itself, in its own folder among the settings or in the user's runtime folder"},
+    {"src/app/shell_associations.cpp", "", 6, "not on Windows; the app's own two files in the user's data folder"},
     {"src/app/window_slot.cpp", "", 4, kOwnFolder},
 };
 

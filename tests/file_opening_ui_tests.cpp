@@ -2,17 +2,21 @@
 // Main.qml. Handing over between processes is in single_instance_tests.cpp; here the other process is a thread.
 // With GLANCELOT_FILE_OPENING_SHOTS set, pictures go to the log as text.
 #include "ui_test_support.hpp"
+#include "association_scratch.hpp"
+#include "file_associations.hpp"
 #include "file_opening.hpp"
 #include "glancelot/settings_file.hpp"
 #include "instance_router.hpp"
 #include "open_requests.hpp"
 #include <QBuffer>
+#include <QQmlProperty>
 #include <QJSValue>
 #include <QSemaphore>
 #include <atomic>
 #include <cstdio>
 #include <thread>
 
+using glancelot::FileAssociations;
 using glancelot::FileOpening;
 using glancelot::InstanceRouter;
 using glancelot::OpenRequests;
@@ -58,11 +62,32 @@ bool click(Harness& h, const QString& name) {
     return true;
 }
 // Settings > Browsing with `opening` behind the rows, as app/main.cpp gives it to the window.
-bool openSettings(Harness& h, FileOpening& opening) {
+bool openSettings(Harness& h, FileOpening& opening, FileAssociations* associations = nullptr) {
     QMetaObject::invokeMethod(h.object("settingsDialog"), "openSection", Q_ARG(QVariant, QString("browsing")), Q_ARG(QVariant, false));
     if (!QTest::qWaitFor([&] { return h.object("settingsDialog")->property("opened").toBool() && item(h, "fileOpeningSettings"); }, kWait)) return false;
     item(h, "fileOpeningSettings")->setProperty("opening", QVariant::fromValue<QObject*>(&opening));
+    if (associations) { item(h, "fileOpeningSettings")->setProperty("associations", QVariant::fromValue<QObject*>(associations)); associations->refresh(); }
     return QTest::qWaitFor([&] { return shown(h, "openInNewWindow") && item(h, "openInNewWindow")->width() > 100; }, kWait);
+}
+// Texts of the section that can't be read to their end: cut with an ellipsis, larger than their place, or past the edge.
+QStringList cutOff(Harness& h) {
+    QStringList problems;
+    auto* page = item(h, "fileOpeningSettings");
+    const qreal room = scroller(page)->width();
+    QList<QQuickItem*> pending{page};
+    while (!pending.isEmpty()) {
+        auto* at = pending.takeFirst();
+        if (!at->isVisible()) continue;
+        pending << at->childItems();
+        const QString text = at->property("text").toString();
+        if (!at->inherits("QQuickText") || text.isEmpty()) continue;
+        if (at->property("truncated").toBool()) problems << "cut: " + text;
+        if (at->property("contentWidth").toReal() > at->width() + 1) problems << "wider than its place: " + text;
+        if (at->property("contentHeight").toReal() > at->height() + 1) problems << "higher than its place: " + text;
+        const QRectF box = at->mapRectToItem(scroller(page), QRectF(0, 0, at->width(), at->height()));
+        if (box.left() < -0.5 || box.right() > room + 0.5) problems << "past the edge: " + text;
+    }
+    return problems;
 }
 void shot(Harness& h, const QString& name) {
     if (qEnvironmentVariableIsEmpty("GLANCELOT_FILE_OPENING_SHOTS")) return;
@@ -338,6 +363,96 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(checked(h) && !shown(h, "openInNewWindowNotSaved"), kWait);
         QVERIFY(FileOpening::newWindowWanted());
     }
+    void theEntryFollowsItsSwitch() {
+        namespace entry = glancelot::shell_associations;
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        const QString program = QDir::toNativeSeparators(config->filePath("glancelot"));
+        FileAssociations associations(scratch.place(), program);
+        QVERIFY(openSettings(h, opening, &associations));
+        const auto on = [&] { return item(h, "offerInFileManager")->property("checked").toBool(); };
+        const auto known = [&] { return item(h, "offerInFileManager")->isEnabled(); };
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "offerInFileManager") && known(), kWait);
+        QVERIFY(!on() && scratch.contents().size() <= 1); // looking changes nothing
+        QVERIFY(!shown(h, "chooseDefaultApps") && !shown(h, "updateFileManagerEntry"));
+        QVERIFY(click(h, "offerInFileManager"));
+        QTRY_COMPARE_WITH_TIMEOUT(associations.state(), QString("on"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(on() && known(), kWait);
+        QCOMPARE(entry::state(scratch.place(), program), entry::State::On);
+        QVERIFY(!shown(h, "fileManagerEntryFailed"));
+        QCOMPARE(shown(h, "chooseDefaultApps"), QSysInfo::productType() == "windows");
+        shot(h, "entry-on");
+        // The page of Windows is only opened, and only by a click.
+        QList<QUrl> pages;
+        FileAssociations::opener() = [&](const QUrl& page) { pages << page; return true; };
+        const auto restores = qScopeGuard([] { FileAssociations::opener() = nullptr; });
+        if (shown(h, "chooseDefaultApps")) {
+            QVERIFY(click(h, "chooseDefaultApps"));
+            QTRY_COMPARE_WITH_TIMEOUT(pages.size(), 1, kWait);
+            QVERIFY(pages.first().toString().startsWith("ms-settings:defaultapps"));
+        }
+        QVERIFY(click(h, "offerInFileManager"));
+        QTRY_COMPARE_WITH_TIMEOUT(associations.state(), QString("off"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!on(), kWait);
+        QVERIFY(scratch.contents().size() <= 1); // on Windows the key that the test has made itself
+    }
+    void anEntryOfAnotherPlaceIsBroughtUpToDate() {
+        namespace entry = glancelot::shell_associations;
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        const QString program = QDir::toNativeSeparators(config->filePath("glancelot"));
+        QVERIFY(entry::add(scratch.place(), QDir::toNativeSeparators(config->filePath("moved/glancelot"))));
+        FileAssociations associations(scratch.place(), program);
+        QVERIFY(openSettings(h, opening, &associations));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "updateFileManagerEntry") && shown(h, "fileManagerEntryNote"), kWait);
+        QCOMPARE(associations.state(), QString("outdated"));
+        shot(h, "entry-outdated");
+        QVERIFY(click(h, "updateFileManagerEntry"));
+        QTRY_COMPARE_WITH_TIMEOUT(associations.state(), QString("on"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "updateFileManagerEntry") && !shown(h, "fileManagerEntryNote"), kWait);
+        QCOMPARE(entry::state(scratch.place(), program), entry::State::On);
+    }
+#ifndef Q_OS_WIN
+    void somebodysOwnEntryIsLeftAlone() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        const AssociationScratch scratch;
+        QVERIFY(scratch.valid() && QDir(scratch.place().base).mkdir("applications"));
+        QFile theirs(scratch.place().base + "/applications/io.github.dvortsis.glancelot.desktop");
+        QVERIFY(theirs.open(QIODevice::WriteOnly) && theirs.write("[Desktop Entry]\nName=Mine\n") > 0);
+        theirs.close();
+        FileAssociations associations(scratch.place(), config->filePath("glancelot"));
+        QVERIFY(openSettings(h, opening, &associations));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "fileManagerEntryNote"), kWait);
+        QVERIFY(!item(h, "offerInFileManager")->isEnabled() && !item(h, "offerInFileManager")->property("checked").toBool());
+        QVERIFY(!shown(h, "updateFileManagerEntry")); // there is nothing to try
+    }
+#endif
+    void aFailedEntrySaysSo() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
+        auto place = scratch.place();
+#ifdef Q_OS_WIN
+        place.base += '\\' + QString(300, 'x'); // a name that Windows doesn't allow
+#else
+        QFile file(config->filePath("data")); // a file where the folder should be
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        place.base = file.fileName();
+#endif
+        FileAssociations associations(place, QDir::toNativeSeparators(config->filePath("glancelot")));
+        QVERIFY(openSettings(h, opening, &associations));
+        QTRY_VERIFY_WITH_TIMEOUT(item(h, "offerInFileManager")->isEnabled(), kWait);
+        QVERIFY(click(h, "offerInFileManager"));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "fileManagerEntryFailed"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!item(h, "offerInFileManager")->property("checked").toBool(), kWait);
+    }
     void theSearchFindsIt() {
         Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
         FileOpening opening(h.viewer);
@@ -353,17 +468,49 @@ private slots:
     void itFitsEveryWindow_data() {
         QTest::addColumn<int>("width");
         QTest::addColumn<QString>("mode");
-        QTest::newRow("wide-dark") << 1280 << "dark";
-        QTest::newRow("narrow-light") << 560 << "light";
+        QTest::addColumn<qreal>("scale");
+        QTest::addColumn<bool>("mirrored");
+        QTest::newRow("wide-dark") << 1280 << "dark" << 1.0 << false;
+        QTest::newRow("narrow-light") << 560 << "light" << 1.0 << false;
+        QTest::newRow("narrow-largest-dark") << 560 << "dark" << 1.5 << false;
+        QTest::newRow("narrow-largest-right-to-left") << 560 << "light" << 1.5 << true;
     }
     void itFitsEveryWindow() {
         QFETCH(int, width);
         QFETCH(QString, mode);
+        QFETCH(qreal, scale);
+        QFETCH(bool, mirrored);
+        namespace entry = glancelot::shell_associations;
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
         Harness h; QVERIFY(h.window);
         h.theme.setMode(mode);
+        h.viewer.setTextScale(scale);
         h.window->resize(width, 800); QVERIFY(activate(h));
         FileOpening opening(h.viewer);
-        QVERIFY(openSettings(h, opening));
+        // With the note and the button of an entry that is out of date, and then with the button of one that isn't.
+        const QString program = QDir::toNativeSeparators(config->filePath("glancelot"));
+        QVERIFY(entry::add(scratch.place(), QDir::toNativeSeparators(config->filePath("moved/glancelot"))));
+        FileAssociations associations(scratch.place(), program);
+        QVERIFY(openSettings(h, opening, &associations));
+        if (mirrored) for (const char* name : {"LayoutMirroring.enabled", "LayoutMirroring.childrenInherit"})
+            QVERIFY(QQmlProperty::write(item(h, "fileOpeningSettings"), name, true, qmlContext(item(h, "fileOpeningSettings"))));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "updateFileManagerEntry") && shown(h, "fileManagerEntryNote"), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(cutOff(h).isEmpty(), qPrintable(cutOff(h).join('\n')), kWait);
+        QVERIFY(click(h, "updateFileManagerEntry"));
+        QTRY_COMPARE_WITH_TIMEOUT(associations.state(), QString("on"), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(cutOff(h).isEmpty(), qPrintable(cutOff(h).join('\n')), kWait);
+#ifndef Q_OS_WIN
+        // And with the note about a file that somebody else has made.
+        QTRY_VERIFY_WITH_TIMEOUT(!associations.busy(), kWait);
+        QFile theirs(scratch.place().base + "/applications/io.github.dvortsis.glancelot.desktop");
+        QVERIFY(theirs.open(QIODevice::WriteOnly | QIODevice::Truncate) && theirs.write("[Desktop Entry]\nName=Mine\n") > 0);
+        theirs.close();
+        associations.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(associations.state() == "foreign" && shown(h, "fileManagerEntryNote"), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(cutOff(h).isEmpty(), qPrintable(cutOff(h).join('\n')), kWait);
+        shot(h, "foreign-" + QString::fromLatin1(QTest::currentDataTag()));
+#endif
         QVERIFY(reveal(h, "openInNewWindow"));
         auto* row = item(h, "openInNewWindow");
         QTRY_VERIFY_WITH_TIMEOUT(row->mapToItem(scroller(row), QPointF(row->width(), 0)).x() <= scroller(row)->width() + 0.5, kWait);
