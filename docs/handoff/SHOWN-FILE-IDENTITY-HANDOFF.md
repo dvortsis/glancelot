@@ -172,6 +172,8 @@ ui/TransferFlow.qml
 | `shown_file_identity_ui`: `aSelectedTileAndItsNewPicture` | Through the shipped grid: left out until the tile has shown the new picture, also while only its name is in view, and in the list view until the row is selected again |
 | `shown_file_identity_ui`: `itHasToBeSelectedAgain` | The text for such a row: delete, move and rename |
 
+**Red in its first run (batch 22).** `thePreviewBesideTheGrid`, "another tile": the test selected c.jpg in the model alone, so the grid still waited for the opened photo, and delete got no target. That is the rule from `c66eeb4a` and right: every click and key in the app says that the person chose. The test now chooses through the grid's own `select()`. Lesson: choose a tile as a click does it, not through the model.
+
 **Runs.** Output follows when they have ended. Code tip: `49051e2ce1a4220beeb88c748e8c3c386fce1083`.
 
 - Linux, targeted, on the code tip: queued
