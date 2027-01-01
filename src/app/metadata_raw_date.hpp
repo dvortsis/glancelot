@@ -163,15 +163,18 @@ inline RawDate rafDate(const Block& file) {
     return jpegDate(file, file.number(84, 4, false), file.number(88, 4, false));
 }
 // TIFF with a number of its own. The Exif block of the camera's JPEG is said to be the fuller one, for example with the fraction of
-// a second, so it comes first. The file's own Exif directory counts if that gives no date.
+// a second, so it comes first. The file's own Exif directory counts if that gives no date, or only the blanks or zeros of a clock
+// that was never set.
 inline RawDate rw2Date(const Block& file) {
     RawDate date;
     if (!reach(file, 0, 8, date)) return date;
     const Links links = mainDirectory(file, file.u32(4), date);
     if (date.damaged) return date;
     const RawDate inJpeg = jpegDate(file, links.jpeg, links.jpegSize);
-    if (!inJpeg.text.isEmpty()) return inJpeg;
+    const auto set = [](const QByteArray& text) { return std::any_of(text.begin(), text.end(), [](char c) { return c >= '1' && c <= '9'; }); };
+    if (set(inJpeg.text)) return inJpeg;
     RawDate own = exifDirectory(file, links.exif);
+    if (!inJpeg.text.isEmpty() && !set(own.text)) return inJpeg;
     if (own.text.isEmpty()) own.damaged = own.damaged || inJpeg.damaged;
     return own;
 }

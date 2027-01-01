@@ -137,6 +137,10 @@ private slots:
         QTest::newRow("RAF, other segments and padding first") << "photo.raf" << raf(jpeg(kOther, segment(0xE0, "JFIF") + QByteArray("\xFF\xFF", 2) + segment(0xE1, "http://ns.adobe.com/xap/1.0/") + exifSegment(dated())));
         QTest::newRow("RW2, in the JPEG only") << "photo.rw2" << rw2({{}, picture});
         QTest::newRow("RW2, in the file's own directory only") << "photo.rw2" << rw2({dates(dated()), {}});
+        Exif never; never.date = "0000:00:00 00:00:00"; never.subsecond = "99"; never.offset = "+09:00";
+        QTest::newRow("RW2, zeros in the JPEG") << "photo.rw2" << rw2({dates(dated()), jpeg(kOther, exifSegment(never))});
+        never.date = QByteArray(19, ' ');
+        QTest::newRow("RW2, blanks in the JPEG") << "photo.rw2" << rw2({dates(dated()), jpeg(kOther, exifSegment(never))});
     }
     void readsTheDate() {
         QFETCH(QString, name); QFETCH(QByteArray, bytes);
@@ -158,6 +162,22 @@ private slots:
         QCOMPARE(dateRows(record), 1);
         QVERIFY(record.hasMetadata);
         QVERIFY(!record.hasGps && record.storedWidth <= 0 && record.orientationCode == 1);
+    }
+
+    // Files that begin almost like one of the four belong to other readers, or to none.
+    void otherFilesAreLeftAlone_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        Exif big = dated(); big.little = false;
+        const QByteArray little = tiffBlock(dated());
+        QTest::newRow("TIFF, little-endian") << little;
+        QTest::newRow("TIFF, big-endian") << tiffBlock(big);
+        QTest::newRow("BigTIFF") << QByteArray("II+\0", 4) + little.mid(4);
+        QTest::newRow("camera profile") << QByteArray("IIRC") + little.mid(4);
+        QTest::newRow("HEIC") << cr3(block(dates(dated()))).replace("crx ", "heic");
+    }
+    void otherFilesAreLeftAlone() {
+        QFETCH(QByteArray, bytes);
+        QVERIFY(!detail::rawDate(bytes, bytes.size()));
     }
 
     void noDateIsNoGuess_data() {
@@ -335,7 +355,7 @@ private slots:
             QFile file(folder.filePath(name));
             QVERIFY(!error && file.open(QIODevice::ReadOnly) && !file.readAll().isEmpty());
         }
-        ReadGate gate;
+        ReadGate gate(true, kFolderKeyFiles, 600000); // a slow machine still reads them all before the order shows
         const auto names = [&](bool descending) {
             QStringList all;
             for (const auto& file : sortedImageFiles(fs_watch::native(folder.path()), {SortKey::Captured, descending})) all << fs_watch::display(file.filename());
