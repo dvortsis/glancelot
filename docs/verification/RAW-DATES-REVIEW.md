@@ -61,3 +61,13 @@ If one of the "fairly sure" points is wrong, the photo has no date in the order,
 
 - Nothing was compiled or run: not the new test, not the 42 faults of the handoff, not the fuzz target, on neither system.
 - No real camera file was read.
+
+## Confirmation of the fix: `22fac22f`
+
+**Verdict on `22fac22ff84de72d0e756c8de47f779554067234`: APPROVED.** Same reviewer. Only `git diff 57b2d65f544a3b475a46889dc3340caafd30ab96 22fac22ff84de72d0e756c8de47f779554067234` was read: the reader, its test and the handoff. Again nothing was compiled or run, apart from the Python model.
+
+- **Note 1, done.** `otherFilesAreLeftAlone` expects nothing for TIFF in both byte orders, BigTIFF, a camera profile and HEIC.
+- **Note 4, done. This changes behaviour.** In an RW2, a date in the JPEG without a digit from 1 to 9 no longer hides a date in the file's own directory that has one. Date, fraction and offset still come from one block. If neither has a real date, the result is the JPEG's text, as before. An impossible date with digits still hides the other one, which the lead accepts. The two new rows fail without the fix. The model, with the fix built in, gave the expected result for both and for six other pairs, and the earlier 55 rows and the random damage are unchanged.
+- **Note 5, done.** The folder test gives the first order 600 s in place of 4 s.
+
+Notes 2 (the fuzz run) and 3 (the real files) stay open, as does all under "Not verified".
