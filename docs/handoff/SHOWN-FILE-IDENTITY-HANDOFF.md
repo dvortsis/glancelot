@@ -192,7 +192,7 @@ ui/TransferFlow.qml
 - **A new picture is asked for when a listing disagrees,** for all tiles at once, because there is one epoch. It happens only where nobody has reported the change.
 - **A picture from the thumbnail cache has no answer.** The cache is emptied with each epoch, so the first picture of the epoch has given the record already.
 - **The companions of a refused photo stay.** They belong to the photo that was meant.
-- **Sidecars that stay** (the lead's decision). It goes by the names in the folder: `b.xmp` may belong to every photo called `b`, `b.cr2.xmp` to `b.cr2`. It counts for every photo that the plan rejects for any reason, except one that is gone or named twice. A sidecar that was selected itself goes, because it was asked for. The list of companions says "Not included" for each that stays.
+- **Sidecars that stay** (the lead's decision). It goes by the names in the folder: `b.xmp` may belong to every photo called `b`, `b.cr2.xmp` to `b.cr2`. It counts for every photo that the plan rejects for any reason, except one that is gone or named twice. Since batch 22 that holds for a sidecar that was selected itself too (`BATCH22-SIDECAR-MARK-HANDOFF.md`): who selects everything means the photo with all that belongs to it. One that is selected alone goes, and so does one whose photo is gone. The list of companions says "Not included" for each that stays.
 - **For the photo on screen, export goes by its picture,** also when the grid has it selected.
 - **The protocol version is 4.** Any other open branch that changes the decoder's answers has to take the next free one.
 - **An export leaves out another photo** as the other commands do, although it writes only its name.

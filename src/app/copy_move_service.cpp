@@ -1887,12 +1887,16 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         assetsInOrder[slot->second].push_back({planned, *snapshot, name, sameFolder, name});
     }
 
-    // A move takes no sidecar away from a photo that stays. A copy parts nothing, so it takes them all. Whether any stays now.
+    // A move takes no sidecar away from a photo that stays, also none that was asked for itself. A copy parts nothing, so it takes them
+    // all. Whether any stays now.
     const auto leaveSidecars = [&] {
         std::size_t stay = 0;
         if (mode != CopyMoveService::TransferMode::Move) return false;
         for (auto& asset : assetsInOrder)
-            stay += std::erase_if(asset, [&](const Candidate& item) { return !cancel.stop_requested() && goesByName(item.planned) && left.sidecar(item.planned.member.path); });
+            stay += std::erase_if(asset, [&](const Candidate& item) {
+                return !cancel.stop_requested() && item.snapshot.kind == TargetKind::File && item.planned.member.role == assets::Role::Sidecar
+                    && left.sidecar(item.planned.member.path);
+            });
         return stay > 0;
     };
     // The companions of a refused file stay with it: they belong to the photo that was meant. The rest is planned anew, because a
