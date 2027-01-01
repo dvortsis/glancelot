@@ -278,7 +278,6 @@ struct CullingController::Private {
         QSet<QString> files{};                  // sidecars that a write has just changed, with that write's mark and what it makes up for
         quint64 mark{};
         int makesUp{};
-        QStringList saved{};                    // photos whose other half this is about
     };
     struct Search { QString fromPath, from, current; int at{}; };
     struct Sent { quint64 command{}, mark{}; Kinds kinds{}; int weight{}; QStringList photos{}; }; // the service has it
@@ -291,12 +290,12 @@ struct CullingController::Private {
         xmp::Edit edit{};
         Kinds kinds{};
     };
-    // An edit that a photo waits for. It is in `held`, or the service has it (`sent`), or it is saved and the other half of the pair waits
-    // until its own sidecars have been read (`read`).
+    // An edit that a photo waits for. It is in `held`, or the service has it (`sent`), or it is saved: then it counts on for the other
+    // half of the pair, until that one's sidecars have been read after it.
     struct Wait {
-        quint64 order{}, held{}, sent{}, read{};
+        quint64 order{}, held{}, sent{}, savedAt{}; // `savedAt`: the clock
         xmp::Edit edit{};
-        bool saved() const { return held == 0 && sent == 0; }
+        bool saved() const { return savedAt != 0; }
     };
     struct Unread { QString path; int asked{}; QDeadlineTimer due{}; };
 
@@ -454,13 +453,14 @@ struct CullingController::Private {
         addTheirs(lastOrder + 1);
         return all;
     }
-    // A rejection of the other half keeps the stars which that one shows, and its end brings them back for both.
-    std::optional<int> starsKeptByOther(const Photo& photo) const {
+    // Rejected only inside the photo. That still shows under a pick, unless the sidecar says something about the stars.
+    static bool rejectedInside(const Photo& photo) { return !photo.hasStars && photo.marks.flag != xmp::Flag::Reject && photo.inside && *photo.inside < 0; }
+    // The stars that go along with a pick or U then. Nobody asked for them, and the sidecar has one number for both halves, so it is the
+    // one that either of them shows, or keeps behind a rejection.
+    int starsToKeep(const Photo& photo) const {
+        const auto of = [this](const Photo& one) { const xmp::Marks marks = effective(one); return std::max(marks.stars, marks.starsBeforeReject); };
         const Photo* other = otherHalf(photo);
-        const std::vector<Wait> theirs = other ? waits.value(other->path) : std::vector<Wait>();
-        if (std::none_of(theirs.begin(), theirs.end(), [](const Wait& one) { return one.edit.flag == xmp::Flag::Reject; })) return std::nullopt;
-        const xmp::Marks marks = effective(*other);
-        return std::max(marks.stars, marks.starsBeforeReject);
+        return other ? std::max(of(photo), of(*other)) : of(photo);
     }
     // What the user sees: the sidecar, else the rating inside the photo, with what isn't written yet on top.
     xmp::Marks effective(const Photo& photo) const {
@@ -532,6 +532,8 @@ struct CullingController::Private {
         photo.starsInDoubt = said.starsInDoubt;
         photo.flagInDoubt = said.flagInDoubt;
         photo.labelInDoubt = said.labelInDoubt;
+        // From now on these marks have what was saved for the other half before they were read.
+        if (const auto other = photos.constFind(photo.half); other != photos.constEnd()) drop(other->path, [at](const Wait& one) { return one.saved() && one.savedAt <= at; });
         if (said.rating()) photo.inside.reset(); // the keys that were read may have had the sidecar's rating, through the overlay
         recount(keyFor(said.photo), photo);
         return news;
@@ -588,10 +590,6 @@ struct CullingController::Private {
         reads.erase(read);
         bool stale = false;
         for (const auto& said : marks) stale = takeRow(said, asked.at, asked.changedOnDisk) || stale;
-        for (const QString& path : asked.saved) { // from now on the marks of the other half say it
-            drop(path, [id](const Wait& one) { return one.saved() && one.read == id; });
-            recount(keyFor(path), entry(path));
-        }
         if (!asked.files.isEmpty()) {           // who has the same sidecars as the photos of that write has its marks as well
             QSet<QString> same;
             for (const auto& said : marks)
@@ -650,6 +648,10 @@ struct CullingController::Private {
         folderPool->start([this, link = link, folder = folder, read = service.reader(), current] { readFolder(this, link, *folder, folder, read, current); });
     }
     void leaveFolder() {
+        for (auto edits = waits.begin(); edits != waits.end();) { // all is read again when it is opened again
+            std::erase_if(*edits, [](const Wait& one) { return one.saved(); });
+            edits = edits->empty() ? waits.erase(edits) : std::next(edits);
+        }
         photos.removeIf([this](QHash<QString, Photo>::iterator photo) { return photo.key() != shownKey && !waits.contains(photo->path); });
         for (Photo& photo : photos) photo.counted = false;
         if (folder) folder->stop.request_stop();
@@ -830,9 +832,9 @@ struct CullingController::Private {
         if (edits->empty()) waits.erase(edits);
     }
     // A write of the service has ended, and these photos were in it.
-    void settle(quint64 id, const Photo& photo, bool saved) {
+    void settle(quint64 id, const Photo& photo, bool saved, quint64 now) {
         if (!saved) return drop(photo.path, [id](const Wait& one) { return one.sent == id; });
-        if (const auto edits = waits.find(photo.path); edits != waits.end()) for (Wait& one : *edits) if (one.sent == id) one.sent = 0;
+        if (const auto edits = waits.find(photo.path); edits != waits.end()) for (Wait& one : *edits) if (one.sent == id) { one.sent = 0; one.savedAt = now; }
         // What was saved for the other half before is in the sidecar that this write has made, so in this photo's marks.
         if (const Photo* other = otherHalf(photo)) drop(other->path, [](const Wait& one) { return one.saved(); });
     }
@@ -934,7 +936,7 @@ struct CullingController::Private {
             Photo& photo = entry(key, one.photo);
             photo.settled = now;
             const bool landed = sidecar::landed(one.code) && one.marks;
-            settle(result.id, photo, landed);
+            settle(result.id, photo, landed, now);
             if (landed) {
                 photo.marks = *one.marks;
                 knowSidecars(photo, one.sidecars);
@@ -989,13 +991,9 @@ struct CullingController::Private {
         const quint64 reading = readAgain(again);
         const auto read = reads.find(reading);
         if (read != reads.end() && anyLost()) { read->files = files; read->mark = done.mark; read->makesUp = done.kinds.makesUp; }
-        // Until the other half has been read, its marks are older than the sidecar.
-        for (const QString& key : std::as_const(saved)) {
+        for (const QString& key : std::as_const(saved)) { // what is saved counts on only for another half that is being read
             const Photo& photo = *photos.constFind(key);
-            const bool needed = read != reads.end() && !photo.half.isEmpty() && !saved.contains(photo.half);
-            if (!needed) { drop(photo.path, [](const Wait& one) { return one.saved() && one.read == 0; }); continue; }
-            if (const auto edits = waits.find(photo.path); edits != waits.end()) for (Wait& one : *edits) if (one.saved() && one.read == 0) one.read = reading;
-            read->saved << photo.path;
+            if (read == reads.end() || photo.half.isEmpty() || saved.contains(photo.half)) drop(photo.path, [](const Wait& one) { return one.saved(); });
         }
         if (!saved.isEmpty()) emit q->ratingsStale();
         written(!noHelper && !unreadable);      // neither is a sign of a drive that works
@@ -1315,12 +1313,13 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
     std::vector<std::pair<QString, QString>> inside;
     for (const QString& key : keys) {
         const Private::Photo& photo = photoOf(key);
-        // A rejection that is only inside the photo would still show under a pick, unless the sidecar says something about the stars.
-        const bool overrules = edit->flag && *edit->flag != xmp::Flag::Reject && !photo.hasStars && photo.marks.flag != xmp::Flag::Reject && photo.inside && *photo.inside < 0;
+        // The sidecar is for both halves of a pair, so it doesn't matter which of them is rejected inside.
+        const Private::Photo* other = d->otherHalf(photo);
+        const bool overrules = edit->flag && *edit->flag != xmp::Flag::Reject && (Private::rejectedInside(photo) || (other && Private::rejectedInside(*other)));
         if (overrules) {                        // stars that are still being saved go with this mark too, in case they fail on their own
             const auto waiting = d->pendingEdit(photo);
             const bool asked = waiting && waiting->stars;
-            overruled[{asked ? *waiting->stars : d->starsKeptByOther(photo).value_or(0), asked}] << photo.path;
+            overruled[{asked ? *waiting->stars : d->starsToKeep(photo), asked}] << photo.path;
         } else plain << photo.path;
         if (!photo.insideKnown && inside.size() <= kFewPhotos) inside.emplace_back(key, photo.path);
     }

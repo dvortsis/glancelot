@@ -745,6 +745,9 @@ private slots:
         row("3 on the JPEG, 5 on the RAW, P on the JPEG", raw, rejectedInside(), {"jpg rate-3", "raw rate-5", "jpg flag-pick"}, 5, true, "");
         row("3 on the RAW, U on the JPEG", raw, rejectedInside(), {"raw rate-3", "jpg flag-none"}, 3, false, "");
         row("X on a RAW with 4 inside, P on the JPEG", tiffBlock(four), rejectedInside(), {"raw flag-reject", "jpg flag-pick"}, 4, true, "");
+        row("P on the RAW, the JPEG is rejected inside", raw, rejectedInside(), {"raw flag-pick"}, 0, true, "");
+        row("P on a RAW with 4 inside, the JPEG is rejected inside", tiffBlock(four), rejectedInside(), {"raw flag-pick"}, 4, true, "");
+        row("P on the JPEG, and the RAW has 4 inside", tiffBlock(four), rejectedInside(), {"jpg flag-pick"}, 4, true, "");
         row("P on the RAW, X on the JPEG", raw, plain, {"raw flag-pick", "jpg flag-reject"}, -1, false, "");
         row("X on the JPEG, 2 on the RAW", raw, plain, {"jpg flag-reject", "raw rate-2"}, 2, false, "");
         row("red on the JPEG, green on the RAW, blue on the JPEG", raw, plain, {"jpg label-red", "raw label-green", "jpg label-blue"}, 0, false, "blue");
@@ -791,18 +794,30 @@ private slots:
             QVERIFY(file.known); QCOMPARE(file.sidecars, QStringList{files.front().sidecars.value(0)});
             QCOMPARE(file.marks.flag, rating < 0 ? xmp::Flag::Reject : picked ? xmp::Flag::Pick : xmp::Flag::None);
             QCOMPARE(int(file.marks.stars), std::max(rating, 0));
+            if (jpgFile == rejectedInside()) QVERIFY(file.hasStars);     // else the grid would still show the rejection inside
             QCOMPARE(file.marks.label == xmp::Label::None, label.isEmpty());
         }
         QVERIFY(rig.photosAreUntouched());
     }
-    // P on the JPEG at the very moment when the 3 of its RAW file is saved, and the JPEG hasn't been read again.
+    // P on the JPEG at the very moment when the 3 of its RAW file is saved, and the JPEG hasn't been read again, or couldn't be.
+    void aPickRightAfterTheOtherHalfIsSaved_data() { QTest::addColumn<bool>("unreadable"); QTest::newRow("not read yet") << false; QTest::newRow("it couldn't be read") << true; }
     void aPickRightAfterTheOtherHalfIsSaved() {
+        QFETCH(bool, unreadable);
         Rig rig;
         const QString raw = rig.photo("IMG.CR2", "not really a photo"), jpg = rig.photo("IMG.jpg", rejectedInside());
         rig.install(); rig.start(); rig.open(jpg);
         QTRY_VERIFY_WITH_TIMEOUT(rig.culling->total() == 2 && rig.culling->marksOf(jpg).value("rejected").toBool(), kWait);
         int done = 0;
-        QObject::connect(rig.service.get(), &SidecarService::finished, rig.culling.get(), [&] { if (++done == 1) QCOMPARE(rig.culling->mark("flag-pick", {jpg}), 1); });
+        QObject::connect(rig.service.get(), &SidecarService::finished, rig.culling.get(), [&] { // after the controller, which has just asked
+            if (++done != 1) return;
+            if (unreadable) {                                            // as if the answer came from the service
+                const quint64 next = rig.service->read({jpg});
+                QVERIFY(next > 1);
+                emit rig.service->marksRead(next - 1, {sidecar::PhotoMarks{jpg}});
+            }
+            QCOMPARE(rig.rating(jpg), 3);
+            QCOMPARE(rig.culling->mark("flag-pick", {jpg}), 1);
+        });
         QCOMPARE(rig.culling->mark("rate-3", {raw}), 1);
         QTRY_VERIFY_WITH_TIMEOUT(done == 2 && !rig.culling->saving(), kWait);
         for (const QString& photo : {raw, jpg}) {

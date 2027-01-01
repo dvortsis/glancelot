@@ -33,8 +33,9 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 **A RAW file and its JPEG.** Both have `IMG.xmp`, so what waits for one half will be in the other's sidecar too. `pendingEdit(photo)` in `src/app/culling_controller.cpp` is now the one place that says what a photo waits for: the edits of both halves, in the order of the keys. Everything asks it: what shows, the progress, the next photo without a mark, whether a label is removed, and the stars that go along with a pick or U.
 
 - **Stars** had the hole that the review names: 3 on the RAW file and P on the JPEG ended with 0, and 3 on the JPEG, 5 on the RAW file and P on the JPEG with 3. A rejection of the other half that still waits had it too, because it keeps that half's stars.
+- **A rejection inside one half** counts for both now. P on the RAW file wrote a pick without stars, and the grid still showed the rejection of the JPEG. The pick or U brings stars then, whichever half it is pressed on: those that wait, else those that either half shows or keeps behind a rejection, else 0. So it no longer hides stars inside the RAW file with a 0 either
 - **Flags and labels** were written in the right order before, so the last key won in the file. But the other half showed its old mark until it was read again, so a label key there could add a label that was there already, or remove one that the person had just replaced. Now both halves show each key at once.
-- An edit that is saved counts on for the other half until that one's sidecars have been read.
+- An edit that is saved counts on for the other half until that one's sidecars have been read after it. An answer that says nothing, as while another program saves the file, doesn't end that.
 - Who belongs together is the grouping's decision (`groupListing()`), as in the service: one RAW file and one picture. With two RAW files, or a JPEG and a PNG, each has a sidecar of its own and nothing is shared. The same goes for a photo that has only a sidecar of its own.
 
 | Point | What changed |
@@ -58,7 +59,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | 1. A slow, healthy drive counts as gone | Portions follow the speed: 20 photos first, then what fits into about ten seconds by the last one, between 10 and 200, at most twice as many as before. So up to three seconds a photo, something ends within a minute |
 | 2. What ends the rest of a command | The helper that doesn't answer, a journal that can't record, and now a folder that can't be listed. When nothing of a portion could be read, a worker looks whether the folder can be listed (`probe()`), and only if not, the rest is taken back. Until then nothing more goes to the service. Such a portion doesn't count as progress |
 | 3. The app renames, moves or deletes a photo while a mark for it waits | The controller isn't told, so the mark ends as "The photo isn't there any more". C2B takes it, with its file actions |
-| 4. RAW and JPEG in two portions | Photos that share a stem stand together in a command, and a portion never ends between them. One exception stays: a pick or U on a pair of which one has a rejection inside the photo is two writes, because that one gets stars with it, or a 0 |
+| 4. RAW and JPEG in two portions | Photos that share a stem stand together in a command, and a portion never ends between them. This holds for a pick on a pair of which one is rejected inside too: both get the same stars |
 | 5. The journal | Corrected under "What it costs" |
 | 6. The restart report | After each portion it reads the journal again (`app/main.cpp`, on a worker, and requests that come together are joined). To be measured together with PR 148 |
 | 7. A measurement of portions that succeed | `culling_large_ui`, a program of its own: 300 of 19,500 photos are written while the grid shows them, and all are taken back without a journal. `culling_ui` has its old size back |
