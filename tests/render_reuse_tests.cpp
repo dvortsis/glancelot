@@ -571,7 +571,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait);
         QCOMPARE(messages(), 0);
         QVERIFY(shown.drawn()); QVERIFY(!shown.canvas->photoLeftOut());
-        QVERIFY(shown.lose()); QTRY_COMPARE_WITH_TIMEOUT(card.tries(), 1, kWait); // a later loss starts from the beginning
+        GraphicsCard::testFirstWait = kNever / 1000; // no second try while the test looks
+        QVERIFY(shown.lose()); QCOMPARE(card.tries(), 1); // a later loss starts from the beginning
         QVERIFY(shown.comeBack());
     }
     void aPhotoThatStopsTheCardIsLeftAlone() {
