@@ -7,7 +7,7 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | Branch | `claude/kept-files-clear`, PR 154, stacked on `claude/c1b` (PR 131) |
 | Exact base | `a975192021264ee4a99c8c4a6308ca20db447ac2`, the tip of PR 131 |
 | To see only this part | `git diff a9751920 HEAD` |
-| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in, and its confirmation at `db77cc32`. Then `lead/integrate-20` at `0fe98563` was merged in. New since then: `git diff 0fe98563 HEAD`, see "After the first run". `KEPT-FILES-CLEAR-REVIEW-B20.md` on `claude/review-kept-b20`: APPROVED at `301be072` by reading. New since then: `git diff 301be072 HEAD`, see "After the third review" |
+| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in, and its confirmation at `db77cc32`. Then `lead/integrate-20` at `0fe98563` was merged in. New since then: `git diff 0fe98563 HEAD`, see "After the first run". `KEPT-FILES-CLEAR-REVIEW-B20.md` on `claude/review-kept-b20`: APPROVED at `301be072` by reading. New since then: `git diff 301be072 888d20a7`, see "After the third review", and `git diff 888d20a7 HEAD`, see "After the first run on Windows", which needs a fresh reviewer |
 | State | The first Linux run was the one of batch 20, at `0fe98563`: `kept_files_clear` passed, `kept_files_clear_ui` failed in two tests. Both are fixed on top. The faults and the pictures haven't run |
 
 ## What a person sees
@@ -68,6 +68,21 @@ Lessons: when a type changes, look for each place that builds it, also from a `{
 
 **The other tests with the sweep.** `operation_journal_service_tests`: the others that expect something to go, or to stay because of a record, install a journal already, also in their child processes. `almostADay`, `aLeftoverIsADayOld`, `aNameThatEndsInADotIsLeftAlone`, two tests of `operation_journal_tests` and two places in `copy_move_tests` call `removeStaleTemporaries()` themselves, which is unchanged. `long_paths_journal_tests` only waits for the sweep and has no leftovers. No other test program runs it with leftovers.
 
+### After the first run on Windows
+
+`0fe98563`, `kept_files_clear`: 41 of 42 passed. `manyOfThem(one change)` failed: 500 files of one change weren't done after 120 seconds. On Linux the same row took 27.2 seconds. 250 changes of one file each took 2.7 seconds on Windows and 1.8 on Linux.
+
+- **Cause:** for each file, `trashBackup` read the whole record again and listed all kept copies in the journal's folder. So the work grew with the square of the number of files in one change. What is written was always one short entry for each file.
+- **Now:** what was read stays for the next file (`KnownRecord`, in the journal's private header). It is used only when the record, looked at with the operation's lock held, is the same file with the same size, time and last line, and when the kept copy of this file is as it was listed. Otherwise everything is read again. The entries of the file itself are read from the disk each time, with their checksums. The checks of the file and its sidecar are the same as before.
+- It belongs to one round of one "Move all", on that worker's thread. The round's end, Cancel, an error of the record or its lock, and an entry that can't be written end it. A file that the trash refuses doesn't (lead's answer).
+- The single button, **Put back** and everything else read all of the record as before. The record's format, the locks, the order of the steps and the public header are unchanged. `withRoom()`, `setState()` and `reconcile()` are not touched.
+- `theWorkGrowsWithTheFiles` counts the bytes that the process reads and writes, as the system counts them, and the copies that are listed: twice as many files may take 2.1 times as much. It logs the times.
+- `aRecordThatIsAnotherIsReadAgain` changes one thing between two files in each row.
+
+Lesson: a test with many items counts the work for two sizes. A time limit only shows that it is too slow on one machine.
+
+At `888d20a7`, before this: `filesAreMovedThroughTheWindow` and others look up the button of a row among the items on the screen, because `findChild` doesn't find what a list makes for its rows.
+
 ## What goes together
 
 Each file is looked at when its turn comes, right before its move. It goes only if all of this holds:
@@ -89,7 +104,7 @@ Everything else in the window has no `folder` in its row, so the window never of
 - **`ui/RestartReport.qml`**: the folder's entry, the button, the question, the progress and the texts.
 - **The sweep needs the journal**: `src/app/mutation_journal.{hpp,cpp}`, and a comment in `copy_move_service.cpp`.
 - `cmake/KeptFilesClearTests.cmake` with one include line in `CMakeLists.txt`, and the catalog.
-- `operation_journal.*` is unchanged.
+- **The journal's engine, for reading only**: `src/app/operation_journal.cpp`, `operation_journal_internal.hpp` and `operation_journal_reconcile.cpp`, with `ManyOfARecord` in `mutation_journal.{hpp,cpp}` as the service's way to it, and the sentence about it in `docs/contracts/OPERATION-JOURNAL.md`.
 
 ### For the reviewer: changed existing tests
 
@@ -105,6 +120,9 @@ Everything else in the window has no `folder` in its row, so the window never of
 | "Readable" means: read to its end, ends with a tag, no zero bytes | XMP is read by the decoder process only. Asking it for each file would be slow and would need C1B's service in this window |
 | The earlier version must equal the recorded content (lead's answer) | The state "occupied" alone doesn't say which version it is |
 | With an error of the drive, the button is off and says why (lead's answer) | Better than to find out after the question |
+| What is known of a record belongs to the thread that moves the files | A parameter of `trashBackup` would change the public header. A memory in the journal itself would also serve other callers, and would live longer than the round |
+| A record on a drive without file numbers is read whole for each file | Without them nothing shows that it is the same file. The journal is in the user's profile, where there are some |
+| A change in the middle of a record that keeps its file, size, time and last line isn't noticed between two files of a round | Only another program could make one. The entries of the file whose turn it is are checked in any case, and the next round reads everything |
 | The record of a change is read once for all its files, not once for each file | With 500 files in one change the whole record would be read 500 times. What can change meanwhile is checked for each file: the record's item, both files, the recorded copy and the folder. `whatChangesMeanwhileStays` covers it |
 | A file is named by its mark, and the question keeps the marks that it counted | What is moved is exactly what was counted |
 | Cancel ends after the file that it is at | A move into the trash can't be taken back in the middle |
@@ -133,15 +151,17 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 | The program ends right after a file went | `theProgramEndsInTheMiddle` |
 | The window is closed or opened again during the run | `itGoesOnWithoutTheWindow` |
 | 500 files in one change, and 250 changes | `manyOfThem`, which prints the times |
+| 500 and 1,000 files: all go, or the trash refuses all but one. 200 and 400: every second one stays | `theWorkGrowsWithTheFiles` |
+| Between two files of a change: another window adds to the record; the record is replaced, damaged in its last line, or written to; the next file's copy is gone; the record is in use; an entry can't be written | `aRecordThatIsAnotherIsReadAgain` |
 | 540 x 360, text at 200 %, longer texts, large targets | `itFitsASmallWindowWithLargeText` |
 
 ## Grant check
 
-`git diff --name-only a9751920..HEAD`, without what came in with batch 20: `CMakeLists.txt` (the include line), `cmake/KeptFilesClearTests.cmake`, `src/app/copy_move_service.cpp` (a comment at the sweep's call), `src/app/mutation_journal.{cpp,hpp}`, `src/app/restart_report.{cpp,hpp}`, `tests/copy_move_tests.cpp`, `tests/kept_files_clear_tests.cpp`, `tests/kept_files_clear_ui_tests.cpp`, `tests/operation_journal_service_tests.cpp`, `tests/restart_report_ui_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/RestartReport.qml` and this file. All are granted.
+`git diff --name-only a9751920..HEAD`, without what came in with batch 20: `CMakeLists.txt` (the include line), `cmake/KeptFilesClearTests.cmake`, `src/app/copy_move_service.cpp` (a comment at the sweep's call), `src/app/mutation_journal.{cpp,hpp}`, `src/app/restart_report.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_internal.hpp`, `src/app/operation_journal_reconcile.cpp`, `docs/contracts/OPERATION-JOURNAL.md`, `tests/copy_move_tests.cpp`, `tests/kept_files_clear_tests.cpp`, `tests/kept_files_clear_ui_tests.cpp`, `tests/operation_journal_service_tests.cpp`, `tests/restart_report_ui_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/RestartReport.qml` and this file. All are granted, the three files of the journal and the sentence in the contract by the lead on January 1, 2027.
 
 ## Fail-before evidence
 
-**Not run yet.** One patch is ready with 51 faults, each behind its own name: 27 in the service and the sweep (K01 to K27), 24 in the window (U01 to U24). Each `mut_` entry has to fail, and the three `ok_` entries, the same tests without a fault, have to pass.
+**Not run yet.** One patch is ready with 62 faults, each behind its own name: 38 in the service, the journal and the sweep (K01 to K38), 24 in the window (U01 to U24). Each `mut_` entry has to fail, and the three `ok_` entries, the same tests without a fault, have to pass.
 
 | Fault | Test that should fail |
 | --- | --- |
@@ -159,6 +179,10 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 | K20, K27: the second turn, and its checks | `whatIsInUseGetsASecondTurn` |
 | K26: the end of the wait | `theWaitForTheSecondTurnCanBeEnded` |
 | K21, K22, K24, K25: the end without a trash, one file that goes, the last file, no others | `withoutATrashItEndsSoon` |
+| K28, K29, K30, K31: the record's size, file, last line or time isn't compared | `aRecordThatIsAnotherIsReadAgain` |
+| K32, K33, K35, K38: the next file's copy, a lock that is taken, another service, a drive without file numbers | `aRecordThatIsAnotherIsReadAgain` |
+| K34, K36: nothing is kept for the next file, or not for the look before the move | `theWorkGrowsWithTheFiles` |
+| K37: a file that the trash refuses ends it | `aRecordThatIsAnotherIsReadAgain`, `theWorkGrowsWithTheFiles` |
 | U01, U14: the button or the reason after an error of the drive | `aFolderWithAnErrorOfItsDriveIsOff` |
 | U02, U06, U10: what the question counted, its first focus, the focus while the list changes | `theQuestionNamesWhatItIsAbout` |
 | U03: the reasons | `whatStayedSaysWhy` |
@@ -177,9 +201,15 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 
 `0fe98563`, Linux, the run of batch 20: `kept_files_clear` passed; `kept_files_clear_ui` 19 passed, two failed, see "After the first run". The run at the fix is queued.
 
+`0fe98563`, Windows: `kept_files_clear` 41 passed, one failed, see "After the first run on Windows".
+
+`2215da8c`: queued on Linux, with `kept_files_clear`, `kept_files_clear_ui`, `restart_report`, `restart_report_ui`, `operation_journal` and `operation_journal_service`. This code has not been compiled yet.
+
 ## Unverified
 
-- The fixes after the first run, the faults and the pictures, until their runs are through. Windows too: a plan with a normal run, the two window programs and fourteen faults is ready for the Windows machine.
+- The time for 500 files of one change on Windows. The aim is under 5 seconds.
+- No fault and no row shows by itself that an entry that failed ends what is known: the record has another time then as well, so it is read again in any case.
+- The fixes after the first run, the faults and the pictures, until their runs are through. Windows too: a plan with a normal run, the two window programs and twenty faults is ready for the Windows machine.
 - The real Recycle Bin and the real trash with this button: all tests use a stand-in. It is the path of the single button.
 - A real drive that reports errors, and a real screen reader.
 - With text at 200 %, in the smallest window and with longer texts, a result of several lines leaves the list less than one row, as any long result in this window does. No test covers it.
