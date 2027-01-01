@@ -132,6 +132,7 @@ struct ViewerController::Private {
     QString directoryError,monitorError;
     bool directoryPending{};
     bool loading{}, imageReady{}, filmstrip{true}, tree{}, treePin{};
+    bool hiddenItems{}; // UX-17
     qreal textScale{1.0};
     bool reducedMotion{false};
     bool highContrast{false}, largeTargets{false};
@@ -754,6 +755,7 @@ struct ViewerController::Private {
         else tree=false;
         if (object.value("treePinned").isBool()) treePin=object.value("treePinned").toBool();
         else treePin=false;
+        listHiddenItems(object.value("hiddenItems").toBool(false));
         if (object.value("textScale").isDouble()) {
             const double s = object.value("textScale").toDouble();
             if (s >= 0.75 && s <= 2.0) textScale = s;
@@ -783,6 +785,7 @@ struct ViewerController::Private {
             else if(name=="filmstrip")values[name]=filmstrip;
             else if(name=="tree")values[name]=tree;
             else if(name=="treePinned")values[name]=treePin;
+            else if(name=="hiddenItems")values[name]=hiddenItems;
             else if(name=="textScale")values[name]=textScale;
             else if(name=="reducedMotion")values[name]=reducedMotion;
             else if(name=="highContrast")values[name]=highContrast;
@@ -1142,6 +1145,8 @@ struct ViewerController::Private {
         if(value.scope!=monitor->generation())checkOrder(); // else after reconcileObservation()
     }
     void doubtOrder() { orderNow=true;orderDoubt=folderKey(nav.snapshot().directory);checkOrder(); }
+    // UX-17. The folder is listed again at once, in the background.
+    void listHiddenItems(bool listed) { hiddenItems=listed;glancelot::setHiddenItemsListed(listed);if(nav.order()&&nav.orderStale())doubtOrder(); }
     // The next listing doesn't wait for the pause. Only one that is due already begins now.
     void hurryOrder() { orderNow=true;if(orderDue.isActive())refreshOrder(); }
     void settleOrder() {
@@ -2548,6 +2553,8 @@ bool ViewerController::treeVisible() const{return d->tree;}
 bool ViewerController::treePinned() const{return d->treePin;}
 void ViewerController::setTreeVisible(bool value){if(d->tree==value)return;d->tree=value;if(!d->save({"tree"}))d->status=QCoreApplication::translate("Status","Folder tree setting changed; settings could not be saved.");emit stateChanged();if(value)emit treeShown();}
 void ViewerController::setTreePinned(bool value){if(d->treePin==value)return;d->treePin=value;if(!d->save({"treePinned"}))d->status=QCoreApplication::translate("Status","Folder tree pin changed; settings could not be saved.");emit stateChanged();}
+bool ViewerController::hiddenItemsShown() const{return d->hiddenItems;}
+void ViewerController::setHiddenItemsShown(bool value){if(d->hiddenItems==value)return;d->listHiddenItems(value);if(!d->save({"hiddenItems"}))d->status=QCoreApplication::translate("Status","Hidden items setting changed; settings could not be saved.");emit stateChanged();}
 void ViewerController::cancelDirectoryNavigation() {
     d->explicitPositionIntent=true;d->restorePending=false;
     if(d->directoryPending) {

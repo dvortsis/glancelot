@@ -54,7 +54,7 @@ QString revision() {
     const auto append=[&](const QByteArray& field){for(int shift=0;shift<64;shift+=8)bytes.append(char((quint64(field.size())>>shift)&255));bytes.append(field);};
     append(QJsonDocument(commands).toJson(QJsonDocument::Compact));append(themeCatalog());
     append(QJsonDocument(layout_detail::defaults()).toJson(QJsonDocument::Compact));
-    append(QByteArrayLiteral("known-fields-v5-monitor-canonical-freeze"));
+    append(QByteArrayLiteral("known-fields-v6-hidden-items"));
     return "policy1:"+QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
 }
 Result merge(const QJsonObject& current,const QJsonObject& source,Selection selection,Options options) {
@@ -136,7 +136,7 @@ Result merge(const QJsonObject& current,const QJsonObject& source,Selection sele
             add({"wheelModifiers",QLatin1String(modifier)},[](const QJsonValue& v){return choice(v,{"navigate","zoom","pan","pan-horizontal"});});
     }
     if(enabled(GlobalSection::Browsing)) {
-        for(const auto* key:{"filmstrip","tree","treePinned"})add({QLatin1String(key)},boolean);
+        for(const auto* key:{"filmstrip","tree","treePinned","hiddenItems"})add({QLatin1String(key)},boolean);
         add({"sort","key"},[](const QJsonValue& v){return choice(v,{"name","modified","size","shuffle","captured","dimensions"});});
         add({"sort","descending"},boolean);add({"sort","seed"},[](const QJsonValue& v){return number(v,0,9007199254740991.0,true);});
     }

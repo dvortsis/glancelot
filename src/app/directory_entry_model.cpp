@@ -4,6 +4,7 @@
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filter_state.hpp"
 #include "glancelot/io_scheduler.hpp"
+#include "../core/hidden_items.hpp"
 #include "directory_scan.hpp"
 #include "metadata_keys.hpp"
 #include "thumbnail_id.hpp"
@@ -415,7 +416,15 @@ struct DirectoryEntryModel::Private {
             } else { finished = std::move(listing); drain(); }
             pump();
         });
-        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, enumerator, beforeProbes};
+        // Glancelot's own working files begin with a dot, so only a listing with hidden items has any to leave out.
+        auto source = enumerator;
+        if (includeHidden) source = [from = enumerator](const std::filesystem::path& folder, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+            const directory_scan::Sink others = [&sink](glancelot::DirectoryEntry&& entry) {
+                return glancelot::detail::isOwnWorkingName(glancelot::detail::nameOf(entry.path)) || sink(std::move(entry));
+            };
+            return from ? from(folder, hidden, cancel, limit, others) : directory_scan::enumerate(folder, hidden, cancel, limit, others);
+        };
+        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, std::move(source), beforeProbes};
         watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token] {
             glancelot::perf::detail::GenerationContext context(token);
             return directory_scan::scan(scan, queue, cancel);
@@ -752,6 +761,18 @@ struct DirectoryEntryModel::Private {
         emit q->countChanged();
         if (old->raw.size() > 1000) QThreadPool::globalInstance()->start([old = std::move(old)]() mutable { old.reset(); });
     }
+    // Hidden items are about to go. Nothing that doesn't show stays selected, also in a folder whose listing was cut off.
+    void deselectHidden() {
+        QSet<QString> gone;
+        for (const auto& row : rawListing.rows)
+            if (row.hidden && (selected.contains(row.key) || row.key == cursorKey || row.key == anchorKey)) gone.insert(row.key);
+        if (gone.isEmpty()) return;
+        selected.subtract(gone);
+        if (gone.contains(cursorKey)) cursorKey.clear();
+        if (gone.contains(anchorKey)) anchorKey.clear();
+        changedRows(gone, {SelectedRole, CursorRole});
+        emit q->selectionChanged();
+    }
     void changedRows(const QSet<QString>& keys, const QList<int>& roles) {
         int first = -1, last = -1, n = 0;
         QList<int> found;
@@ -875,6 +896,8 @@ bool DirectoryEntryModel::metadataPartial() const { return d->passState == PassS
 void DirectoryEntryModel::setIncludeHidden(bool include) {
     if (include == d->includeHidden) return;
     d->includeHidden = include;
+    if (!include) d->deselectHidden();
+    if (d->truncated) d->release(); // a refresh keeps the rows of a listing that was cut off
     d->request();
 }
 

@@ -45,6 +45,11 @@ using SortKeyReader = std::function<bool(const std::vector<std::filesystem::path
 // listDirectory reads it, so no construction site can miss it. Empty: Captured/Dimensions treat every key as missing, which gives
 // natural-name order, deterministic and identical across traversal, filmstrip and grid. Thread-safe to read.
 void setDefaultSortKeyReader(SortKeyReader reader);
+// UX-17 (A7A). Whether listings include hidden items: names that begin with a dot, and the hidden attribute on Windows. Process-wide
+// and off at first; the app sets it from the setting. Each listing below asks once, when it begins. A folder that is named itself is
+// listed whether it is hidden or not. Glancelot's own working files are never listed. Any thread.
+void setHiddenItemsListed(bool listed);
+bool hiddenItemsListed();
 // The file order itself (exposed so ordering properties, e.g. unreadable metadata last, are testable).
 bool fileSortBefore(const SortSpec& sort, const std::filesystem::path& a, const FileMeta& metaA,
                     const std::filesystem::path& b, const FileMeta& metaB);
@@ -82,6 +87,8 @@ struct FolderOrder {
     bool failed{};                // the folder couldn't be read, or not to its end: another listing is due
     bool recent{};                // the folder had changed just before the listing, so one more change may leave `stamp` as it is
     bool amended{};               // changed since by what a step found: another listing is due
+    bool hiddenListed{};          // what hiddenItemsListed() said when it was listed
+    std::filesystem::path guest;  // the one hidden photo in `files` all the same, because it is the current one; it goes when it is left
 };
 // How many ms to wait before a folder is listed again, after a listing that took `took` ms and `failures` failed ones in a row.
 // A listing that succeeded is followed by a rest as long as itself, up to a minute. So listing a large folder that is being filled
@@ -122,8 +129,8 @@ public:
     bool adopt(const std::shared_ptr<const FolderOrder>& order);
     const std::shared_ptr<const FolderOrder>& order() const { return order_; }
     // Another listing is due: the last stepKnown() or openKnown() saw that the folder has changed since it was listed, or the
-    // listing broke off.
-    bool orderStale() const { return stale_ || (order_ && (order_->amended || order_->failed)); }
+    // listing broke off, or hidden items have been switched on or off since.
+    bool orderStale() const { return stale_ || (order_ && (order_->amended || order_->failed || order_->hiddenListed != hiddenItemsListed())); }
     // The folder's new time of change, if that is what it saw; 0 if that is the one of the order.
     std::uint64_t stampSeen() const { return stampSeen_; }
     // Explicit folder jump: lands on the natural first/last image of the target folder (NAV-02).
@@ -135,6 +142,7 @@ private:
     void take(std::shared_ptr<const FolderOrder> order, int row);
     int place(const std::filesystem::path& file, const FileMeta& meta) const;
     bool takeWith(const std::shared_ptr<const FolderOrder>& order, const std::filesystem::path& file, bool wasOpened = false);
+    std::shared_ptr<const FolderOrder> withGuest(const std::shared_ptr<const FolderOrder>& order, const std::filesystem::path& file) const;
     void amend(std::vector<int> gone, const std::optional<std::pair<std::filesystem::path, FileMeta>>& added = {});
     NavigationSnapshot state_;     // its files are those of order_
     SortSpec sort_;
