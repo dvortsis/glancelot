@@ -108,8 +108,9 @@ Rectangle {
         viewer.navigateDirectory(address.text)
     }
     function currentSelectedFolder() {
-        // The row menu opens on the cursor row and holds focus while a command from it runs.
-        if (!(list.activeFocus || rowMenu.visible) || list.currentIndex < 0 || !folderTree) return ""
+        // The row menu opens on the cursor row and holds focus while a command from it runs. In a window of its own the list keeps
+        // `focus` while another window is active, but not `activeFocus`; whether the tree is meant is the caller's question.
+        if (!((list.focus && list.visible) || rowMenu.visible) || list.currentIndex < 0 || !folderTree) return ""
         const info = folderTree.rowInfo(list.currentIndex)
         return (info && info.depth > 0 && info.path) ? info.path : ""
     }

@@ -560,7 +560,8 @@ ApplicationWindow {
     // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
     function focusBack() {
         const item = treeFocusItem
-        if (focusRegion !== "tree" || !treePanel.visible || !item) { focusContent(); return }
+        if (!treeHadKeys || !treePanel.visible || !item) { focusContent(); return }
+        focusRegion = "tree" // right already before the other window is active
         focusDetachedPane("tree") // brings its own window to the front, if it has one
         item.forceActiveFocus(Qt.PopupFocusReason)
     }
@@ -580,6 +581,7 @@ ApplicationWindow {
     // tree still counts as the tree's.
     property string focusRegion: "canvas"
     property var treeFocusItem: null // what in the tree had the keys last
+    property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
     readonly property var scopeRank: ({ tree: 0, grid: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
     function commandBlockedReason(id) {
@@ -930,6 +932,7 @@ ApplicationWindow {
     }
     onActiveChanged: if (!active) { canvas.endLoupe(); chordCancel(); stopSlideshow() }
     onModalOpenChanged: {
+        if (modalOpen) treeHadKeys = focusRegion === "tree"
         if(modalOpen){canvas.endLoupe();chordCancel();stopSlideshow();if(!treePanel.modal)app.requestActivate()} // the alias dialog is in the window of its tree
         else if(pendingPaneFocus.length){const pane=pendingPaneFocus;pendingPaneFocus="";Qt.callLater(() => app.focusDetachedPane(pane))}
     }
@@ -2263,7 +2266,7 @@ ApplicationWindow {
         onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
         z: 25
-        onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
+        onFlowClosed: Qt.callLater(() => { if (!app.modalOpen) app.focusContent() }) // the results of a paste may open now
     }
     RenameFlow { // RENAME-01 (F018) in-browser rename and new folder dialogs
         id: renameFlow

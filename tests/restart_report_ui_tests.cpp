@@ -758,7 +758,7 @@ private slots:
         QTest::newRow("no trash") << "restart-trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}} << "so it stays where it is. Its drive may not have one.";
         for (const auto& [reason, says] : std::initializer_list<std::pair<const char*, const char*>>{{"pathTooLong", "stays where it is, because its path is too long"},
                  {"pathInsideTooLong", "because a path in it is too long"}, {"link", "because its folder can't be read, or is reached through a link"},
-                 {"unsupportedPath", "ends in a dot or a space"}, {"notChecked", "because its path couldn't be checked"}})
+                 {"unsupportedPath", "ends in a dot or a space"}, {"notChecked", "because not all of it could be checked. If it's a folder, make sure you can open every folder in it"}})
             QTest::addRow("no trash, %s", reason) << "restart-trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}, {"reason", QString(reason)}} << says;
         QTest::newRow("name taken meanwhile") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "conflict"}} << "couldn't be put back";
         QTest::newRow("in use") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "busy"}} << "in use";

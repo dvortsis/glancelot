@@ -322,8 +322,8 @@
 <context>
     <name>DeleteFlow</name>
     <message>
-        <source>Nothing was moved to the %1 yet.</source>
-        <translation>[Nõthîñg wàs mõvéd tõ thé %1 ýét.]</translation>
+        <source>The last move to the %1 hasn&apos;t started yet.</source>
+        <translation>[Thé làst mõvé tõ thé %1 hàsñ&apos;t stàrtéd ýét.]</translation>
     </message>
     <message>
         <source>Move this item to the %1?</source>
@@ -4398,8 +4398,8 @@
         <translation>[“%1” stàýs whéré ît îs, béçàûsé à ñàmé îñ îts pàth éñds îñ à dõt õr à spàçé.]</translation>
     </message>
     <message>
-        <source>“%1” stays where it is, because its path couldn&apos;t be checked. Make sure you can open it, then try again.</source>
-        <translation>[“%1” stàýs whéré ît îs, béçàûsé îts pàth çõûldñ&apos;t bé çhéçkéd. Màké sûré ýõû çàñ õpéñ ît, théñ trý àgàîñ.]</translation>
+        <source>“%1” stays where it is, because not all of it could be checked. If it&apos;s a folder, make sure you can open every folder in it, then try again.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé ñõt àll õf ît çõûld bé çhéçkéd. Îf ît&apos;s à fõldér, màké sûré ýõû çàñ õpéñ évérý fõldér îñ ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>“%1” couldn&apos;t be moved to the %2, so it stays where it is. Its drive may not have one.</source>

@@ -162,6 +162,13 @@ class OperationJournalUiTests : public QObject {
         invoke(deletes(), "request", paths, QString("command"), QString());
         QTRY_COMPARE_WITH_TIMEOUT(deletes()->property("phase").toString(), QString("confirm"), kWait);
     }
+    void trashEnds(const QList<std::pair<QString, QString>>& items) { // a batch with these results; nothing on the disk is touched
+        QVariantList results;
+        for (const auto& [name, outcome] : items) results << QVariantMap{{"path", file(name)}, {"outcome", outcome}, {"message", outcome == "failed" ? "It is in use." : ""}};
+        constexpr quint64 id = 1'000'000;
+        QVERIFY(deletes()->setProperty("executionId", double(id)));
+        emit h->fileOperations.finished(id, results);
+    }
     bool idle() const {
         return renames()->property("renameRunning").toDouble() == 0 && renames()->property("folderRunning").toDouble() == 0
             && !service().active() && !h->fileOperations.busy() && fake->probing.inside == 0;
@@ -815,7 +822,7 @@ private slots:
         h->window->close();                             // nobody has read it yet, so the question says it
         QVERIFY(h->window->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking") && focused("closeKeepRunning"), kWait);
-        QVERIFY2(text("closeWhileWorkingText").contains(trash ? "Nothing was moved to the " : "What you pasted last wasn't moved yet."), qPrintable(text("closeWhileWorkingText")));
+        QVERIFY2(text("closeWhileWorkingText").contains(trash ? "The last move to the " : "What you pasted last wasn't moved yet."), qPrintable(text("closeWhileWorkingText")));
         enter();
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking"), kWait);
         QCoreApplication::processEvents();
@@ -931,8 +938,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!h->fileOperations.busy(), kWait);
         QCoreApplication::processEvents();
         QVERIFY(isOpen("closeWhileWorking") && !isOpen("deleteConfirmation"));
-        QVERIFY2(text("closeWhileWorkingText").contains("Nothing was moved to the"), qPrintable(text("closeWhileWorkingText")));
-        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("Nothing was moved to the").isEmpty(), kWait); // the question was read before it said that
+        QVERIFY2(text("closeWhileWorkingText").contains("The last move to the"), qPrintable(text("closeWhileWorkingText")));
+        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("The last move to the").isEmpty(), kWait); // the question was read before it said that
         fake->refuse({}, false);
         fake->probing.open();
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(file("b.jpg")) && !isOpen("closeWhileWorking"), kWait);
@@ -995,11 +1002,8 @@ private slots:
         });
         QVERIFY(transfers()->setProperty("failures", QVariantList{QVariantMap{{"name", "a.jpg"}, {"path", file("a.jpg")}, {"destination", work + "/to/a.jpg"},
             {"error", "The drive is full."}, {"warning", false}, {"incomplete", false}}}) && transfers()->setProperty("batchTotal", 1));
-        QVERIFY(trash->setProperty("failures", QVariantList{QVariantMap{{"path", file("b.jpg")}, {"outcome", "failed"}, {"message", "It is in use."}}}));
         const auto end = [&](const QString& dialog) { // as its batch ends
-            if (dialog == "transferResults") { invoke(transfers(), "openResults"); return; }
-            QVERIFY(trash->setProperty("resultsWait", true));
-            invoke(trash, "showWaiting");
+            if (dialog == "transferResults") invoke(transfers(), "openResults"); else trashEnds({{"b.jpg", "failed"}});
         };
         end(first);
         QTRY_VERIFY_WITH_TIMEOUT(isOpen(one.constData()), kWait);
@@ -1020,6 +1024,60 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(focused((two + "Close").constData()), kWait);
         invoke(object(two.constData()), "close");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+    }
+    // What ends while a list waits, or is open, joins it.
+    void aLaterResultJoinsTheListBeforeIt() {
+        QObject* trash = object("deleteFlow");
+        const auto back = qScopeGuard([&] {
+            for (QObject* flow : {transfers(), trash}) { flow->setProperty("resultsWait", false); flow->setProperty("failures", QVariantList()); }
+            transfers()->setProperty("batchTotal", 0);
+        });
+        const auto names = [&] {
+            QStringList all;
+            for (const QVariant& entry : trash->property("failures").toList()) all << QFileInfo(entry.toMap().value("path").toString()).fileName();
+            return all;
+        };
+        QVERIFY(transfers()->setProperty("failures", QVariantList{QVariantMap{{"name", "a.jpg"}, {"path", file("a.jpg")}, {"destination", work + "/to/a.jpg"},
+            {"error", "The drive is full."}, {"warning", false}, {"incomplete", false}}}) && transfers()->setProperty("batchTotal", 1));
+        invoke(transfers(), "openResults");
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("transferResults"), kWait);
+        trashEnds({{"b.jpg", "failed"}});
+        trashEnds({{"c.jpg", "trashed"}});
+        QCoreApplication::processEvents();
+        QVERIFY(isOpen("transferResults") && !isOpen("deleteResults"));
+        QCOMPARE(names(), QStringList{"b.jpg"});
+        invoke(object("transferResults"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("deleteResults"), kWait);
+        QVERIFY2(object("deleteResults")->property("title").toString().startsWith("Moved 1 of 2 items"), qPrintable(object("deleteResults")->property("title").toString()));
+        trashEnds({{"d.jpg", "failed"}, {"e.jpg", "trashed"}});
+        QVERIFY(isOpen("deleteResults"));
+        QCOMPARE(names(), (QStringList{"b.jpg", "d.jpg"}));
+        QVERIFY2(object("deleteResults")->property("title").toString().startsWith("Moved 2 of 4 items"), qPrintable(object("deleteResults")->property("title").toString()));
+        invoke(object("deleteResults"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+        trashEnds({{"f.jpg", "failed"}});               // the list was read, so this is a new one
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("deleteResults"), kWait);
+        QCOMPARE(names(), QStringList{"f.jpg"});
+        invoke(object("deleteResults"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+    }
+    // The question about a move comes back while the results of a paste are in front of it. They keep the keyboard until they are closed.
+    void theResultsInFrontKeepTheKeyboard() {
+        const auto back = qScopeGuard([&] { transfers()->setProperty("resultsWait", false); transfers()->setProperty("failures", QVariantList()); transfers()->setProperty("batchTotal", 0); });
+        askToTrash({make("a.jpg")});
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("deleteConfirmation") && focused("deleteCancel"), kWait);
+        QVERIFY(transfers()->setProperty("failures", QVariantList{QVariantMap{{"name", "b.jpg"}, {"path", file("b.jpg")}, {"destination", work + "/to/b.jpg"},
+            {"error", "The drive is full."}, {"warning", false}, {"incomplete", false}}}) && transfers()->setProperty("batchTotal", 1));
+        invoke(transfers(), "openResults");
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("transferResults") && focused("transferResultsClose"), kWait);
+        invoke(deletes(), "offerAgain", deletes()->property("planId"), deletes()->property("summary"));
+        QCoreApplication::processEvents();
+        QVERIFY(isOpen("transferResults") && focused("transferResultsClose"));
+        invoke(object("transferResults"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("transferResults") && isOpen("deleteConfirmation") && focused("deleteCancel"), kWait);
+        press("deleteCancel");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+        QVERIFY(QFile::exists(file("a.jpg")));
     }
     void stopAndCloseAsksNothingMore() {
         fake->refuse("folder", false);

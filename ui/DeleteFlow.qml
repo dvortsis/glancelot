@@ -32,13 +32,13 @@ Item {
     property bool held: false           // it was asked for and didn't start, so the notice says that nothing was moved
     property bool questionOpen: false   // the question about closing the window (TransferFlow), which no dialog covers
     property bool offerWaits: false     // for that question, or for another dialog
-    property bool focusWaits: false     // for that question: the open dialog gets the focus after it
+    property bool focusWaits: false     // for that question or those results: the open dialog gets the focus after them
     property bool resultsWait: false
     property bool otherResults: false   // the results of a paste are open (TransferFlow): one list after the other
     readonly property bool resultsOpen: resultsDialog.visible
     readonly property string resultsTitle: resultsDialog.title
     // What nobody has read yet, for that question.
-    readonly property string waitingText: offerWaits ? qsTr("Nothing was moved to the %1 yet.").arg(trashName) + " " + unrecordedText : ""
+    readonly property string waitingText: offerWaits ? qsTr("The last move to the %1 hasn't started yet.").arg(trashName) + " " + unrecordedText : ""
     onQuestionOpenChanged: if (!questionOpen) Qt.callLater(showWaiting)
     property int movedCount: 0
     property var failures: []
@@ -179,7 +179,7 @@ Item {
         planId = id
         phase = stopped ? "" : "confirm"
         if (stopped) { discardPlan(); confirmDialog.close() }
-        else if (confirmDialog.visible) { if (questionOpen) focusWaits = true; else confirmDialog.focusWithRing(secondary) }
+        else if (confirmDialog.visible) { if (questionOpen || otherResults) focusWaits = true; else confirmDialog.focusWithRing(secondary) }
         else { offerWaits = true; Qt.callLater(showWaiting) } // after the question whether to stop has gone
     }
     function dropOffer() { if (offerWaits) discardPlan() } // the window closes, and nothing was agreed to
@@ -295,8 +295,9 @@ Item {
         function onFinished(id, results) {
             if (id !== flow.executionId) return
             flow.executionId = 0
-            let moved = 0
-            const failed = []
+            const unread = flow.resultsWait || resultsDialog.visible // a list that nobody has closed yet: this one joins it
+            let moved = unread ? flow.movedCount : 0
+            const failed = unread ? flow.failures.slice() : []
             for (const r of results) { if (r.outcome === "trashed") ++moved; else failed.push(r) }
             flow.movedCount = moved
             flow.failures = failed
