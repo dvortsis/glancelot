@@ -2636,6 +2636,8 @@ private slots:
         const QByteArray theirs = sidecarWith("xmp:Rating=\"-1\" xmp:CreatorTool=\"Other\"");
         QTest::newRow("X") << four << plain << none << "raw" << QStringList{"jpg X"} << -1 << false;
         QTest::newRow("X on both") << four << plain << none << "raw" << QStringList{"both X"} << -1 << false;
+        QTest::newRow("X, and X on that photo") << four << plain << none << "raw" << QStringList{"jpg X", "raw X"} << -1 << false;
+        QTest::newRow("another program's rejection, X on that photo") << none << plain << theirs << "jpg" << QStringList{"jpg X"} << -1 << false;
         QTest::newRow("X, and U when it can be read") << four << plain << none << "raw" << QStringList{"jpg X", "open", "jpg U"} << 4 << false;
         QTest::newRow("X, and X again when it can be read, and U") << four << plain << none << "raw" << QStringList{"jpg X", "open", "jpg X", "jpg U"} << 4 << false;
         QTest::newRow("X, and U when it can be read and has none") << raw << plain << none << "raw" << QStringList{"jpg X", "open", "jpg U"} << 0 << false;
@@ -2668,9 +2670,9 @@ private slots:
         for (const QString& key : std::as_const(keys)) {
             if (key == "open") { use.reset(); continue; }
             last = key.endsWith('X') ? xmp::Flag::Reject : key.endsWith('P') ? xmp::Flag::Pick : xmp::Flag::None;
-            const QStringList photos = key.startsWith("both") ? QStringList{raw, jpg} : QStringList{jpg};
+            const QStringList photos = key.startsWith("both") ? QStringList{raw, jpg} : QStringList{key.startsWith("raw") ? raw : jpg};
             const WriteResult result = client.write(photos, flag(last));
-            QCOMPARE(result.written, int(photos.size()));
+            QCOMPARE(result.failed, 0);
             QCOMPARE(result.photos.at(0).starsUnread, told && key == keys.last());
             for (const PhotoMarks& half : result.halves) QCOMPARE(half.rating(), client.read(half.photo).rating());
         }

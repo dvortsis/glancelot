@@ -47,5 +47,7 @@ if(BUILD_TESTING)
       ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
     glancelot_test_labels(${culling_ui} LABELS ui process)
   endforeach()
-  set_tests_properties(culling_large_ui PROPERTIES TIMEOUT 1000) # its waits for slow drives together; it ends as soon as all is written
+  # Its waits for slow drives together, for Qt Test (a function) and for CTest. It ends as soon as all is written.
+  set_tests_properties(culling_large_ui PROPERTIES TIMEOUT 1000
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QTEST_FUNCTION_TIMEOUT=900000")
 endif()

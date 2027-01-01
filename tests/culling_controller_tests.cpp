@@ -354,11 +354,22 @@ private slots:
         QVERIFY2(rig.culling->toldSince(rig.ids[0]).endsWith(": kept-a.xmp, kept-b.xmp, kept-c.xmp."), qPrintable(rig.culling->toldSince(rig.ids[0])));
         const QString unchecked = rig.notices[1].contains("old-b.xmp") ? rig.notices[1] : rig.notices[2];
         QVERIFY2(unchecked.startsWith("Your mark for b.jpg is saved.") && unchecked.contains("as old-b.xmp,"), qPrintable(unchecked));
-        // A rejection inside a file ended with a 0, and another file couldn't be read.
-        rig.notices.clear(); rig.ids.clear();
-        auto unread = kept(a, sidecar::Code::Written, {});
+    }
+    // A rejection inside a file ended with a 0, and another file couldn't be read.
+    void starsThatCouldntBeReadAreTold() {
+        Rig rig;
+        const QString a = rig.photo("a.jpg"), b = rig.photo("b.jpg"), c = rig.photo("c.jpg");
+        rig.install(); rig.start(); rig.open(a);
+        const auto says = [&](std::vector<sidecar::PhotoResult> photos) {
+            sidecar::WriteResult result;
+            result.id = 1000000;
+            result.photos = std::move(photos);
+            emit rig.service->finished(result);
+        };
+        sidecar::PhotoResult unread{a, sidecar::Code::Written}, read{b, sidecar::Code::Written};
+        unread.marks = read.marks = xmp::Marks{};
         unread.starsUnread = true;
-        says({unread, kept(b, sidecar::Code::Written, {})});
+        says({unread, read});
         QTRY_COMPARE_WITH_TIMEOUT(rig.notices.size(), 1, kWait);
         QVERIFY2(rig.notices[0].startsWith("Your mark for a.jpg is saved without stars,"), qPrintable(rig.notices[0]));
         unread.photo = c;

@@ -771,7 +771,7 @@ private:
             }
             if (rejects && there.stars == 0) {
                 if (there.sidecarUnknown) return none(there.workerFailed ? session_.failure() : Code::Unreadable, QStringLiteral("another sidecar"));
-                if (there.photoUnknown && !there.photoKnown) // of a pair that was passed, one is enough
+                if (there.photoUnknown && !there.photoKnown && !unknown) // one photo is enough, and so is a rejection that is there already
                     return none(Code::Unreadable, QStringLiteral("photo"), QCoreApplication::translate("Sidecar", "Glancelot can't read this photo now, so it can't tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again."));
             }
             // What can't be read never counts as 0 stars. A rejection says then that they aren't known, and its end takes the rating out.

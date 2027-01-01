@@ -55,7 +55,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 
 | Lines | 8fe25ffa | now |
 | --- | --- | --- |
-| `culling_controller.cpp` | 1406 | 1362 |
+| `culling_controller.cpp` | 1406 | 1366 |
 | `sidecar_service.cpp` | 1215 | 1287 |
 | `sidecar_service.hpp` | 147 | 156 |
 | `sidecar_protocol.hpp` | 112 | 116 |
@@ -71,7 +71,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 - **U or P after that**, also on another program's -1: both halves are looked at again. Stars that are found are written, and 0 if everything could be read and there are none. If something still can't be read, `xmp:Rating` is taken out of the sidecar, with the other marks of the rejection. So no program finds a rejection any more, every other field stays, and what is inside the files shows again.
 - **Only if a half that could be read is rejected inside**, a number is needed to end that, and it is 0. `PhotoResult::starsUnread` says so, and the person gets one line that stays until it is closed: "Your mark for … is saved without stars, because Glancelot can't read all of its files now. If it had stars, set them again." Several photos join in one notice.
 - Why -1 and not simply no kept number: `RatingBeforeReject` also says that the rejection is ours. Without it, our rejection would look like another program's, and C1B's promise would break that it is over as soon as another program rates the photo (`xmpDM:pick="-1"` alone rejects). Our engine has read any value outside 0 to 5 as "ours, 0 stars" from the start, so an older build reads the new value as 0. No release has it.
-- X on a RAW file and its JPEG together is saved if one of them can be read; it was refused before if either couldn't. Nothing that can be read is refused on account of the other. If none of the photos that were passed can be read, X is refused as before, with the same text. That is C1B's decision 18, which now holds only for that case.
+- X on a RAW file and its JPEG together is saved if one of them can be read; it was refused before if either couldn't. Nothing that can be read is refused on account of the other. If none of the photos that were passed can be read, X is refused as before, with the same text, unless the sidecar rejects the photo already. That is C1B's decision 18, which now holds only for that case.
 - After a rating was taken out, the controller no longer trusts what it knew about the inside of that photo: it looks again at the one that is open, and the grid's rows read theirs (`know()`, `lookAtShown()`).
 - Stars that the other half has in a sidecar of its own stay there.
 - A 3 that fails on its own is told as lost, and a pick after it doesn't carry it. The pick says what was pressed.
@@ -314,7 +314,7 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `starsThatNobodyAskedFor`, both rows with another program's rejection | its -1 counts like one without stars |
 | `whatCantBeReadIsNoZero`, `starsThatNobodyCouldTell`, `aRejectionWithoutKnownStars` | "not known" is written as 0, or the end of the rejection writes 0 instead of taking the rating out (two changes in the engine); the service takes everything for readable; X on a pair is refused when one file can't be read |
 | `whatIsInsideShowsAgain` | what was known before stays after the rating was taken out |
-| `whatIsToldNamesReasonsAndFiles`, the part about stars that couldn't be read | the notice isn't told |
+| `starsThatCouldntBeReadAreTold` | the notice isn't told |
 | `aPickWaitsForTheStarsThatAreBeingSaved` | a pick doesn't wait for the other sidecar, and with the change above it then brings a 0 |
 | `theOtherHalfComesWithTheResult`, `theLastKeyWinsForAPair`, `photosWithOneSidecarShareTheMark` | the other half's marks in the result aren't used |
 | `aLabelIsOnlyTakenFromWhoHasIt` | two photos count as a pair before their sidecars are known |

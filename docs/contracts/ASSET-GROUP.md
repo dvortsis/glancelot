@@ -95,7 +95,7 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 
 - What the sidecar says counts first, also a 0, and the stars that it keeps behind a rejection (`RatingBeforeReject`). A rejection of another program, or one of ours that says "not known", doesn't say which stars it hides, so the photos are looked at then.
 - Else a rejection keeps the stars that the photo shows from its own `IMG.CR2.xmp`, or the ones inside either photo, and 0 if there are none.
-- **What can't be read is never written as 0.** If one of the two can't be read and no stars are found, the rejection is saved with `RatingBeforeReject="-1"`, "not known". If no photo that was passed can be read, it is refused, as before.
+- **What can't be read is never written as 0.** If one of the two can't be read and no stars are found, the rejection is saved with `RatingBeforeReject="-1"`, "not known". If no photo that was passed can be read, it is refused, as before, unless the sidecar rejects the photo already.
 - A pick, or no flag, writes the stars that are found. If all could be read and there are none, it writes 0 where it ends a rejection, in the sidecar or inside one of the files. If something can't be read, it ends a rejection of the sidecar by removing `xmp:Rating`, and what is inside the files counts again.
 - One case needs a number all the same: a file that could be read is rejected inside. Then a 0 is written, and `PhotoResult::starsUnread` says so, for a notice.
 - Stars that the other photo has in a sidecar of its own stay there and don't come into the shared one.

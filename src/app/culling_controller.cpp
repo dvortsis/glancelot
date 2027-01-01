@@ -338,6 +338,7 @@ struct CullingController::Private {
     int lastTold{};
     QString leaving;                            // the photo that keyboard advance has already left, while its picture still shows
     QString shownKey;
+    bool insideAgain{};                         // the shown photo's sidecar says nothing about its rating any more
     QVariantMap shownMarks;
     QSet<quint64> keysDown;                     // by scan code, or by key code with kNoScanCode
     bool leftover{};                            // the key of the last press was down already
@@ -501,7 +502,10 @@ struct CullingController::Private {
         photo.flagInDoubt = said.flagInDoubt;
         photo.labelInDoubt = said.labelInDoubt;
         if (decided() || doubtful) photo.inside.reset();
-        if (!decided() && doubtful) photo.insideKnown = false; // it counts again, see lookAtShown(). The grid's rows read it themselves
+        if (!decided() && doubtful) {           // it counts again. The grid's rows read it themselves
+            photo.insideKnown = false;
+            insideAgain = insideAgain || keyFor(photo.path) == shownKey;
+        }
         const QStringList& files = said.sidecars;
         const QString name = nameOf(photo.path) + QStringLiteral(".xmp");
         photo.filesKnown = true;
@@ -592,7 +596,7 @@ struct CullingController::Private {
         reads.erase(read);
         bool stale = false;
         for (const auto& said : marks) stale = takeRow(said, asked.at, asked.changedOnDisk) || stale;
-        lookAtShown();
+        if (std::exchange(insideAgain, false)) lookAtShown();
         if (id == asking) { asking = 0; planAsking(); }
         if (stale) emit q->ratingsStale();
         announce();
@@ -966,7 +970,7 @@ struct CullingController::Private {
         // The marks are saved, and the drive isn't well. The service says it once for each folder, so it stays until it has been read.
         if (!result.note.isEmpty()) emit q->notice(result.note, true, true);
         readAgain(again);
-        lookAtShown();
+        if (std::exchange(insideAgain, false)) lookAtShown();
         if (!saved.isEmpty() || !result.halves.empty()) emit q->ratingsStale();
         written(!noHelper && !unreadable);      // neither is a sign of a drive that works
         // pendingChanged() follows at once and tells the views.
