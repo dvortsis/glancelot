@@ -1,0 +1,67 @@
+# Batch 20: review of the join
+
+**Verdict: APPROVED.** Nothing blocking. Four notes, none of which has to be settled before the gate.
+
+| | |
+|---|---|
+| Head | `8d127dc3a4b9c9dab2b976e6b89823c780078125` (`lead/integrate-20`) |
+| Base | `a38fd11a52b24b78d94f6531a0075d61f3372e5c` (batch 19, `lead/integrate-19`) |
+| How | By reading. Nothing was built or run for this review. The reviewer wrote none of the packets. |
+
+| PR | Packet head | Merge | Packet review |
+|---|---|---|---|
+| 131 | `a9751920` | `01e7ec9c` | approved at this head |
+| 148 | `82f95f95` | `2871f95b` | approved at `e92f6e92`; the merge `c8a570d4` after it is reviewed here, and the last commit changes only the handoff |
+| 154 | `db77cc32` | `6b9ce555` | approved at this head |
+| 142 | `7ab75024` | `ce627251` | approved at this head |
+| 143 | `3d4eeefe` | `0876db38` | approved at this head |
+| 150 | `a6e158a4` | `699c35ac` | approved at this head |
+| 151 | `635a33ae` | `8d127dc3` | approved at this head |
+
+## 1. The merges
+
+`git show --remerge-diff` of all seven shows two places resolved by hand, and both keep both sides: the includes of `src/worker/main.cpp` and two test includes in `CMakeLists.txt`. Every added and removed line of the batch was compared with the packets' own diffs by a script. No line is in the batch and in no packet. Three lines of 131 and 154 are missing because 148 itself rewrote them.
+
+## 2. `c8a570d4`, the newer 131 inside 148
+
+There was no conflict and no edit by hand. What was followed through the joined code:
+
+- `releaseBackup()` finds the seal by its recorded place, so the grant line that 148 writes before the intents doesn't disturb it. It gives up its claim, and with it the open record, before it deletes. It now lists the folder for the other copies, through the function that 148 left unchanged.
+- `releaseKeepsARecordWithAnotherCopy` came with the merge. With a history of zero, 148's `withRoom()` takes the record as surplus after the next operation began, and `mayRemove()` accepts it, because the second item has an outcome.
+- Tests that damage a record by its line number (`restart_report_tests.cpp`, `operation_journal_service_tests.cpp`) do it only to operations that aren't sidecar writes, where the intent is still the second line. Tests that count appends (`sidecar_write_tests.cpp`) still count right, because header and grant are one append.
+- `ratingsLeaveTheRestOfTheHistory` gives the same numbers with 148: the write that begins has its place in the count, and one byte too few removes exactly one rating.
+
+## 3. What merges cleanly and could still be wrong
+
+- **One worker, two duties.** `--sidecar-server` is a start mode of its own, and the picture modes refuse an argument that begins with `--`. It ends at the end of its input or at a request that makes no sense. The viewer's side has a deadline for each kind of request, a limit on message sizes and on failures in a row. The image reader's memory limits are set in the picture modes only. Only the decoder links the XMP engine, also without tests.
+- **The journal.** A sidecar write goes: header and grant, intent, new content written and synced, seal, replace, outcome, end, and only then the release of an earlier copy. A crash between any two of them leaves a record that the next start can decide, or one copy too many. Moving a kept copy to the trash while a chain of writes still counts on it makes the next write keep its own copy, so nothing is lost. A record that another window uses gets its second turn, or stays in the list. When the journal is full, the window for kept files still works, because moving needs no new record.
+- **Closing.** See note 1. Nobody waits for somebody who waits for them. Today no command starts a sidecar write or read, so the queue is empty and adds nothing to the time.
+- **Dialogs.** The guard of 142 works only in a dialog that sets `working`, and that is the export dialog. `noteNewButtons()`, which 154 uses, is unchanged in meaning. 143 changes only what a button draws.
+- **Settings.** `backdrop` is in the policy, and import refuses a value that isn't valid. "Reset viewing" and "reset all" remove it. After an import or a reset the file counts, not a choice that still waits.
+
+## 4. The named lines, read again
+
+`moveAllToTrash()` with both turns, `operation_journal.cpp`, `operation_journal_format.cpp`, `releaseBackup()`, `UiDialog.qml` and `UiButton.qml`: nothing blocking. Note 2 comes from here.
+
+## 5. Tests and build files
+
+- Each test, program, resource and CMake include is registered once. Result files and settings folders differ, also between `tabs_recovery` and `tabs_recovery_slow`, which use the same program.
+- The list in `path_writes_tests.cpp` was checked with a copy of its scanner in Python: all 51 entries have the exact number of places, and no place is without an entry. The same script agrees with the base (48 entries).
+- Each program that shows `Main.qml` gets `canvasBackdrop`, through `installViewerContext()` or by itself. `SidecarService` is in `glancelot_platform`, which every program with the viewer controller links.
+- All strings of the QML files are in the catalog `glancelot_en_XA.ts`. The queue file has no key and no row twice.
+- No fixed sleep without its reason, and no deadline under 10 seconds. The two waits of 500 ms assert that nothing happens, and say so.
+- Nothing was found that GCC or MSVC should refuse. Each header that brings in `windows.h` for the worker defines `NOMINMAX` first.
+
+## Notes, not blocking
+
+1. **For the packet that brings the first command for ratings.** On closing, `SidecarService::finishQueue()` runs before the window's position is saved, because it is connected first. With a drive that hangs it can wait about 9 seconds (2 for reads, up to 7 for writes). Then come the position, and up to 10 seconds for the recovery session. At a sign-out the system may not wait that long. It would be better to save the position first. How long each system really waits is not verified.
+2. **Wording in a rare case (154).** `trashOne()` reports "not moved to the trash" also when the operation's record can't be opened for writing, because the file is still there. When that happens to the first files of a folder, the others get "The trash didn't take the first files", although the trash was never asked. Nothing is moved or lost. The text could name the record instead.
+3. **Pull request text.** It is true and understandable. It could add that the merge inside 148 is covered by this review, since the review of JOURNAL-SPEED ends before it.
+4. `docs/handoff/JOURNAL-SPEED-HANDOFF.md` ends with an empty line too many.
+
+## Not verified
+
+- The joined head has not been compiled or run, on Linux or on Windows.
+- Everything that only Windows does: sizes and times in a folder listing against the index, closing a record before it is read again, and the worker's binary input and output.
+- The fault runs and the measurements of 148, which its handoff lists as still to come.
+- The looks of 143, 150 and 154 on a real screen.
