@@ -1479,6 +1479,10 @@
         <source>Slideshow stopped: the last %1 photos could not be opened.</source>
         <translation>[Slîdéshõw stõppéd: thé làst %1 phõtõs çõûld ñõt bé õpéñéd.]</translation>
     </message>
+    <message>
+        <source>The graphics card stopped each time it showed the photo on the other screen, so that screen leaves it out. To try again, open the photo here.</source>
+        <translation>[Thé gràphîçs çàrd stõppéd éàçh tîmé ît shõwéd thé phõtõ õñ thé õthér sçrééñ, sõ thàt sçrééñ léàvés ît õût. Tõ trý àgàîñ, õpéñ thé phõtõ héré.]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -3758,8 +3762,23 @@
         <translation>[Trý àgàîñ]</translation>
     </message>
     <message>
-        <source>The graphics card stopped several times while this photo was shown. Choose a photo to go on.</source>
-        <translation>[Thé gràphîçs çàrd stõppéd sévéràl tîmés whîlé thîs phõtõ wàs shõwñ. Çhõõsé à phõtõ tõ gõ õñ.]</translation>
+        <source>Glancelot can&apos;t show anything without it. Restart the computer, or install the newest driver of the graphics card, and then open Glancelot again.</source>
+        <translation>[Glàñçélõt çàñ&apos;t shõw àñýthîñg wîthõût ît. Réstàrt thé çõmpûtér, õr îñstàll thé ñéwést drîvér õf thé gràphîçs çàrd, àñd théñ õpéñ Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Close Glancelot</source>
+        <translation>[Çlõsé Glàñçélõt]</translation>
+    </message>
+</context>
+<context>
+    <name>LeftOutPhoto</name>
+    <message>
+        <source>This photo was left out, because the graphics card stopped each time it was shown.</source>
+        <translation>[Thîs phõtõ wàs léft õût, béçàûsé thé gràphîçs çàrd stõppéd éàçh tîmé ît wàs shõwñ.]</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
     </message>
 </context>
 </TS>

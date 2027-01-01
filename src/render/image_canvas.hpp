@@ -9,6 +9,7 @@
 #include <QVariantMap>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QSet>
 
 // All viewport distances are logical pixels; zoom is physical pixels per source pixel.
 class ImageCanvas : public QQuickRhiItem {
@@ -23,6 +24,8 @@ class ImageCanvas : public QQuickRhiItem {
     Q_PROPERTY(bool checkerboard READ checkerboard WRITE setCheckerboard NOTIFY appearanceChanged)
     Q_PROPERTY(bool nearest READ nearest WRITE setNearest NOTIFY appearanceChanged)
     Q_PROPERTY(QString rendererError READ rendererError NOTIFY rendererErrorChanged)
+    // D3: the graphics card stopped each time it drew this photo, so it isn't drawn until tryPhotoAgain() (graphics_watch.hpp).
+    Q_PROPERTY(bool photoLeftOut READ photoLeftOut NOTIFY photoLeftOutChanged)
     // Opt-in for canvases in windows that are hidden while unused (the F040 reference window). Qt keeps a hidden
     // window's scene graph by default, so the renderer would keep its pixel copy, texture and texture-admission
     // reservation. When true, the canvas makes its window's scene graph non-persistent and releases the window's
@@ -34,6 +37,7 @@ public:
     // D3: what every canvas of the program has made and drawn.
     struct TestCounts { std::atomic<int> pipelines, textures, uploads, draws; }; // zero from the start
     static inline TestCounts testCounts;
+    QString testGraphicsName() const { return m_graphicsName; }
 #endif
     explicit ImageCanvas(QQuickItem* parent = nullptr);
     ~ImageCanvas() override;
@@ -53,6 +57,10 @@ public:
     bool nearest() const { return m_nearest; }
     void setNearest(bool value);
     QString rendererError() const { return m_rendererError; }
+    bool photoLeftOut() const { return m_photoLeftOut; }
+    Q_INVOKABLE void tryPhotoAgain();
+    // An output for others to look at: it shows no message, and the other canvases say what happened to its photo.
+    void setSilent(bool silent) { m_silent=silent; }
     bool releaseWhenHidden() const { return m_releaseWhenHidden; }
     void setReleaseWhenHidden(bool value);
     // Per-canvas GPU texture admission limit (default 256 MiB). Owners of several canvases lower it
@@ -99,6 +107,8 @@ signals:
     void loupeChanged();
     void zoomLockChanged();
     void releaseWhenHiddenChanged();
+    void photoLeftOutChanged();
+    void silentPhotoLeftOut(); // a silent canvas left out a photo that no other one shows
 protected:
     QQuickRhiItemRenderer* createRenderer() override;
     void geometryChange(const QRectF&, const QRectF&) override;
@@ -116,6 +126,12 @@ private:
     qreal dpr() const;
     void refreshFit();
     void askForDetail();
+    // D3: what graphics_watch.hpp knows the photo by. The frames of an animation have no name and keep that of their photo.
+    QString m_graphicsName;
+    static inline QSet<ImageCanvas*> s_canvases;
+    int m_drawnIn{}; // the generation of renderers (GraphicsWatch) that has had the photo; 0: none
+    bool m_photoLeftOut{}, m_silent{};
+    void followGraphics();
     QSize sourceSize() const { return m_photo.size(); } // all geometry is in these pixels
     glancelot::PhotoImage m_photo;
     // D3: the smaller pixels that are on screen while m_photo is too large for the graphics card. Only then: without them the

@@ -1073,6 +1073,7 @@ ApplicationWindow {
             nearest: viewer.exactPixels
             focus: !app.gridMode
             visible: app.paneAvailable("preview")
+            onSilentPhotoLeftOut: deleteFlow.showNotice(qsTr("The graphics card stopped each time it showed the photo on the other screen, so that screen leaves it out. To try again, open the photo here."), "alert")
             // Keyboard route into the auto-hiding filmstrip: Tab wakes the HUD and focuses the current photo's cell.
             // Shift+Tab: keyboard route into the folder tree (shows it when hidden).
             Keys.onBacktabPressed: event => {
@@ -1113,6 +1114,7 @@ ApplicationWindow {
                 }
             }
             Keys.onTabPressed: event => {
+                if (leftOutPhoto.focusButton(Qt.TabFocusReason)) { event.accepted = true; return }
                 if (app.combinedMode) {
                     if (!changedNotice.focusText(Qt.TabFocusReason)) app.focusAfterPreview()
                     event.accepted = true; return
@@ -1126,6 +1128,7 @@ ApplicationWindow {
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
         }
+        LeftOutPhoto { id: leftOutPhoto; view: canvas; z: 21 }
         AnimationBar {
             id: animationBar
             anchors.horizontalCenter: canvas.horizontalCenter
@@ -2465,9 +2468,13 @@ ApplicationWindow {
     }
     // F040 reference window: the pinned photo in its own window, with its own view (fit, wheel zoom, drag pan). It never
     // follows the main window's navigation; closing it, Escape or "Close the reference window" unpins.
+    Instantiator { id: referenceMaker
     Window {
         id: referenceWindow
         objectName: "referenceWindow"
+        transientParent: app
+        // D3: Qt never draws in a window again whose first try found no graphics card, so another one takes its place.
+        function graphicsAnew() { referenceMaker.active = false; Qt.callLater(() => { referenceMaker.active = true }) }
         width: 720; height: 520; minimumWidth: 320; minimumHeight: 240
         visible: viewer.referenceName.length > 0
         title: qsTr("Reference — %1").arg(viewer.referenceName)
@@ -2537,6 +2544,8 @@ ApplicationWindow {
             onDoubleClicked: referenceCanvas.fit("shrink")
             onWheel: wheel => { referenceCanvas.zoomAt(Math.pow(1.0015, wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y * 3 : wheel.angleDelta.y), wheel.x, wheel.y); wheel.accepted = true }
         }
+        LeftOutPhoto { view: referenceCanvas; z: 2 }
+    }
     }
     FileDialog {
         id: openDialog

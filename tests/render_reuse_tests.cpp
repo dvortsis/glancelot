@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 #include "fs_monitor.hpp"
@@ -29,6 +30,8 @@
 
 using glancelot::DecodeTier;
 using glancelot::PhotoImage;
+using glancelot::render::GraphicsCard;
+using glancelot::render::GraphicsMessage;
 using glancelot::render::GraphicsWatch;
 namespace resource = glancelot::resource;
 
@@ -143,16 +146,17 @@ const QSize kTable(1089, 33); // the colours of a monitor
 QImage table(QColor everywhere) { QImage atlas(kTable, QImage::Format_RGBA8888); atlas.fill(everywhere); return atlas; }
 const QString kTooLarge = QStringLiteral("Image exceeds");
 
-// Counts the decoder processes that were started for the photo on screen.
+// Counts the decoder processes that were started for each file.
 struct Decodes {
     fs_watch::ControllerTestHooks hooks;
     const fs_watch::ControllerTestHooks* before{fs_watch::controllerTestHooks};
-    int count{};
+    std::map<QString, int> started;
     Decodes() {
-        hooks.workerStarted = [this](QProcess*, const QString& purpose, const QString&) { if (purpose == "decode") ++count; };
+        hooks.workerStarted = [this](QProcess*, const QString& purpose, const QString& file) { if (purpose != "revision") ++started[QFileInfo(file).fileName()]; };
         fs_watch::controllerTestHooks = &hooks;
     }
     ~Decodes() { fs_watch::controllerTestHooks = before; }
+    int of(const QString& file) const { const auto found = started.find(QFileInfo(file).fileName()); return found == started.end() ? 0 : found->second; }
 };
 // The middle of a canvas in a real window, away from everything that lies over it.
 QImage middle(QQuickWindow& window, ImageCanvas& canvas) {
@@ -160,22 +164,49 @@ QImage middle(QQuickWindow& window, ImageCanvas& canvas) {
     const auto at = canvas.mapToScene(QPointF(canvas.width() / 2, canvas.height() / 2)).toPoint();
     return frame.copy(at.x() - 60, at.y() - 40, 120, 80);
 }
-// A window that shows a photo on a real screen, with a fast watch.
+constexpr int kNever = 3600 * 1000;
+PhotoImage named(int seed) {
+    PhotoImage photo{picture(kView, seed), kView, quint64(seed), 1, DecodeTier::Full};
+    photo.sourceToken = QStringLiteral("photo-%1").arg(seed);
+    return photo;
+}
+// A window that shows a photo on a real screen, with a fast watch. The losses are played: the news is sent as the scene graph sends
+// it, while the card itself goes on. So the test decides when a try succeeds, and nothing is believed before it says so.
 struct Shown {
     QQuickWindow window;
     ImageCanvas* canvas{new ImageCanvas(window.contentItem())};
-    Shown() {
-        GraphicsWatch::testLost = true; GraphicsWatch::testFirstWait = 20;
-        window.setGeometry(0, 0, kView.width(), kView.height()); canvas->setSize(QSizeF(kView));
-        canvas->setPhoto(PhotoImage{picture(kView, 1), kView, 1, 1, DecodeTier::Full});
+    explicit Shown(int seed = 1) {
+        GraphicsCard::testLost = true; GraphicsCard::testFirstWait = 20; GraphicsCard::testHolds = kNever;
+        window.setGeometry((seed - 1) * (kView.width() + 20), 0, kView.width(), kView.height()); canvas->setSize(QSizeF(kView));
+        canvas->setPhoto(named(seed));
         window.show();
     }
     GraphicsWatch* watch() const { return GraphicsWatch::of(&window); }
     bool drawn() const { return QTest::qWaitFor([&] { return canvas->admittedTextureBytes() > 0; }, kWait); }
-    // The news of a loss, as the scene graph sends it. The card itself goes on, so nothing ends the tries but the test.
     void loseWithoutReturn() { emit window.sceneGraphInvalidated(); }
-    void comeBack() { emit window.sceneGraphInitialized(); }
+    bool lose() { loseWithoutReturn(); return QTest::qWaitFor([&] { return watch()->lost(); }, kWait); }
+    // The device is there again. A new renderer asks for its photo with its first frame.
+    bool comeBack(bool draws = true) {
+        emit window.sceneGraphInitialized();
+        if (!QTest::qWaitFor([&] { return !watch()->lost(); }, kWait)) return false;
+        if (!draws) return true;
+        const Since since; canvas->update();
+        return QTest::qWaitFor([&] { return since.draws() > 0; }, kWait);
+    }
+    // From now on the card is believed as soon as it has shown a frame.
+    void hold() { GraphicsCard::testHolds = 20; emit window.sceneGraphInitialized(); }
 };
+// Stops the clock as soon as the photos that are drawn change, so that a test can look at each step of a trial.
+struct Steps {
+    std::function<void()> before{GraphicsCard::changed};
+    Steps() { GraphicsCard::changed = [this] { GraphicsCard::testHolds = kNever; before(); }; }
+    ~Steps() { GraphicsCard::changed = before; }
+};
+bool activated(QWindow& window) { window.requestActivate(); return QTest::qWaitFor([&] { return window.isActive(); }, kWait); } // its items get keys
+int messages() {
+    const auto all = QGuiApplication::topLevelWindows();
+    return int(std::count_if(all.begin(), all.end(), [](const QWindow* window) { return window->objectName() == "graphicsMessage" && window->isVisible(); }));
+}
 }
 
 class RenderReuseTests : public QObject {
@@ -190,7 +221,7 @@ private slots:
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
     }
-    void cleanup() { GraphicsWatch::testLost = false; GraphicsWatch::testFirstWait = 0; }
+    void cleanup() { GraphicsCard::testForget(); }
 
     void sameSizeStepsMakeNothing_data() {
         QTest::addColumn<QSize>("size"); QTest::addColumn<int>("frames");
@@ -252,6 +283,19 @@ private slots:
         stage.canvas->setTextureBudget(3 * bytes); // room for one more, until the limit is lowered
         stage.canvas->setImage(picture(wide, 1)); stage.draw(); QCOMPARE(stage.canvas->admittedTextureBytes(), 3 * bytes);
         stage.canvas->setTextureBudget(bytes); stage.draw(); QCOMPARE(stage.canvas->admittedTextureBytes(), 2 * bytes);
+    }
+    // There is room for two and a half textures: the kept one would be the third, and goes before the new photo is refused.
+    void theKeptTextureGoesForTheNextPhoto() {
+        const QSize wide(600, 400), upright(400, 600); const qint64 bytes = 600 * 400 * 4;
+        const auto next = picture(upright, 2); const auto expected = fresh(next);
+        Stage stage; QVERIFY(stage.ready);
+        ImageCanvas beside(stage.window->contentItem()); beside.setSize(QSizeF(100, 100)); beside.setX(kView.width()); beside.shareTextureAdmissionWith(stage.canvas);
+        for (auto* canvas : {stage.canvas, &beside}) { canvas->setAggregateTextureBudget(bytes * 5 / 2); canvas->setTextureBudget(3 * bytes); }
+        stage.canvas->setImage(picture(wide, 1)); beside.setImage(picture(wide, 3)); stage.draw();
+        QCOMPARE(stage.canvas->admittedTextureBytes(), 2 * bytes);
+        stage.canvas->setImage(next);
+        QCOMPARE(farthest(stage.draw(), expected), 0); // with its first frame
+        QCOMPARE(stage.canvas->admittedTextureBytes(), 2 * bytes); QCOMPARE(stage.canvas->rendererError(), QString());
     }
     void movingTheViewMakesNothing() {
         Stage stage; QVERIFY(stage.ready);
@@ -373,6 +417,16 @@ private slots:
         QVERIFY(stage.loseDevice()); stage.canvas->setImage({}); stage.draw();
         QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(0)); QCOMPARE(stage.canvas->rendererError(), QString());
     }
+    // The whole photo is too large for the card, and it arrives after the card was lost and before anything was drawn again.
+    void aTooLargePhotoArrivesDuringALoss() {
+        const QSize size = kView * 4; const auto half = picture(size / 2, 1);
+        Stage stage; QVERIFY(stage.ready); stage.canvas->setTextureBudget(half.sizeInBytes() * 2);
+        stage.canvas->setPhoto(PhotoImage{half, size, 7, 1, DecodeTier::Fit}); const auto before = stage.settle();
+        QVERIFY(stage.loseDevice());
+        stage.canvas->setPhoto(PhotoImage{picture(size, 1), size, 7, 1, DecodeTier::Full});
+        QCOMPARE(farthest(stage.settle(), before), 0); QCOMPARE(stage.canvas->rendererError(), QString());
+        QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(half.sizeInBytes()));
+    }
     void twoPhotosSideBySideComeBack() {
         Stage stage; QVERIFY(stage.ready);
         stage.canvas->setSize(QSizeF(150, 200));
@@ -390,6 +444,11 @@ private slots:
             stage.canvas->setImage(picture(kView, seed)); stage.draw();
             QVERIFY2(stage.canvas->rendererError().startsWith(kTooLarge), qPrintable(stage.canvas->rendererError()));
         }
+        {
+            QSignalSpy changes(stage.canvas, &ImageCanvas::rendererErrorChanged); // the frames of an animation don't make it flicker
+            for (int seed = 4; seed < 9; ++seed) { stage.canvas->setImage(picture(kView, seed)); stage.draw(); }
+            QCOMPARE(changes.count(), 0); QVERIFY(stage.canvas->rendererError().startsWith(kTooLarge));
+        }
         QVERIFY(stage.loseDevice());
         stage.canvas->setTextureBudget(1 << 20); stage.draw(); // the new renderer never had the message, and takes it back
         QCOMPARE(stage.canvas->rendererError(), QString()); QVERIFY(stage.canvas->admittedTextureBytes() > 0);
@@ -397,82 +456,193 @@ private slots:
 
     void aCardThatStaysAwayIsSaidOnce() {
         Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch(); QVERIFY(watch);
-        QTRY_VERIFY_WITH_TIMEOUT(!watch->lost(), kWait);
-        shown.loseWithoutReturn();
-        QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait);
-        QCOMPARE(watch->tries(), GraphicsWatch::kTries); QVERIFY(!watch->trying()); // no more tries by itself
-        QPointer<glancelot::render::GraphicsMessage> message = watch->message();
+        auto& card = GraphicsCard::card();
+        QVERIFY(shown.lose());
+        QTRY_VERIFY_WITH_TIMEOUT(card.message(), kWait);
+        QCOMPARE(card.tries(), GraphicsCard::kTries); QVERIFY(!card.trying()); // no more tries by itself
+        QPointer<GraphicsMessage> message = card.message();
         QTRY_VERIFY_WITH_TIMEOUT(message && message->isExposed(), kWait);
-        QVERIFY(QRect(QPoint(), message->size()).contains(message->button().toRect())); QVERIFY(message->text().contains("photos are safe"));
+        QVERIFY(QRect(QPoint(), message->size()).contains(message->button().toRect())); QVERIFY(message->words().text.contains("photos are safe"));
         QTest::keyClick(message.data(), Qt::Key_Return);                          // Try again
         QTRY_VERIFY_WITH_TIMEOUT(!message, kWait); QVERIFY(watch->lost());
-        QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait);
-        message = watch->message();
+        QTRY_VERIFY_WITH_TIMEOUT(card.message(), kWait);
+        message = card.message();
         QTRY_VERIFY_WITH_TIMEOUT(message && message->isExposed(), kWait);
         QTest::mouseClick(message.data(), Qt::LeftButton, Qt::NoModifier, message->button().center().toPoint());
         QTRY_VERIFY_WITH_TIMEOUT(!message, kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait);
-        message = watch->message();
+        QTRY_VERIFY_WITH_TIMEOUT(card.message(), kWait);
+        message = card.message();
         QTest::keyClick(message.data(), Qt::Key_Escape);                          // closes, and starts nothing
-        QTRY_VERIFY_WITH_TIMEOUT(!message, kWait); QVERIFY(!watch->trying()); QVERIFY(watch->lost());
-        shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->lost(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!message, kWait); QVERIFY(!card.trying()); QVERIFY(watch->lost());
+        QTest::keyClick(&shown.window, Qt::Key_Right);                            // whoever goes on is told again how
+        QTRY_VERIFY_WITH_TIMEOUT(card.message(), kWait);
+        QVERIFY(shown.comeBack()); QTRY_COMPARE_WITH_TIMEOUT(messages(), 0, kWait);
+    }
+    // While nothing can be seen a key does nothing, and nothing asks for frames but the tries.
+    void nothingHappensUnseen() {
+        struct Keys : QQuickItem { int pressed{}; void keyPressEvent(QKeyEvent*) override { ++pressed; } };
+        Shown shown; QVERIFY(shown.drawn());
+        Keys keys; keys.setParentItem(shown.window.contentItem()); QVERIFY(activated(shown.window)); keys.forceActiveFocus();
+        QTest::keyClick(&shown.window, Qt::Key_Delete); QCOMPARE(keys.pressed, 1);
+        GraphicsCard::testFirstWait = kNever / 1000; // the tries take longer than the test
+        int frames = 0; connect(&shown.window, &QQuickWindow::afterAnimating, &keys, [&] { ++frames; }); // the first step of each
+        const auto ask = [&] { QEvent request(QEvent::UpdateRequest); QCoreApplication::sendEvent(&shown.window, &request); };
+        ask(); QVERIFY(frames > 0);
+        QVERIFY(shown.lose());
+        ask(); const int tried = frames; ask(); ask(); QCOMPARE(frames, tried); // the first may be the try; Qt would ask on and on
+        QTest::keyClick(&shown.window, Qt::Key_Delete); QCOMPARE(keys.pressed, 1);
+        QVERIFY(shown.comeBack());
+        QTest::keyClick(&shown.window, Qt::Key_Delete); QCOMPARE(keys.pressed, 2);
     }
     void theMessageGoesWhenTheCardIsBack() {
-        Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
-        shown.loseWithoutReturn(); QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait);
-        shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->message(), kWait);
-        QVERIFY(!watch->lost()); QVERIFY(!watch->trying());
+        Shown shown; QVERIFY(shown.drawn());
+        QVERIFY(shown.lose()); QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message(), kWait);
+        QVERIFY(shown.comeBack()); QTRY_VERIFY_WITH_TIMEOUT(!GraphicsCard::message(), kWait);
+        QVERIFY(!GraphicsCard::card().trying());
+    }
+    void aScreenReaderFindsTheMessage() {
+        Shown shown; QVERIFY(shown.drawn());
+        QVERIFY(shown.lose()); QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message(), kWait);
+        QPointer<GraphicsMessage> message = GraphicsCard::message(); const auto words = message->words();
+        auto* dialog = message->accessibleRoot(); QVERIFY(dialog && dialog->isValid());
+        QCOMPARE(dialog->role(), QAccessible::Dialog); QCOMPARE(dialog->text(QAccessible::Name), words.title); QCOMPARE(dialog->childCount(), 2);
+        auto* text = dialog->child(0); QCOMPARE(text->role(), QAccessible::StaticText); QCOMPARE(text->text(QAccessible::Name), words.text);
+        auto* button = dialog->child(1); QCOMPARE(button->role(), QAccessible::Button); QCOMPARE(button->text(QAccessible::Name), words.action);
+        QCOMPARE(button->parent(), dialog); QCOMPARE(dialog->indexOfChild(button), 1);
+        QVERIFY(dialog->rect().contains(button->rect())); QCOMPARE(dialog->childAt(button->rect().center().x(), button->rect().center().y()), button);
+        GraphicsCard::testFirstWait = 1000; // long enough to see that it tries
+        QVERIFY(button->actionInterface()); button->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+        QTRY_VERIFY_WITH_TIMEOUT(!message, kWait); QVERIFY(GraphicsCard::card().trying());
+        QVERIFY(shown.comeBack());
     }
     void twoWindowsShareOneMessage() {
-        Shown one, two; two.window.setX(kView.width() + 20); QVERIFY(one.drawn()); QVERIFY(two.drawn());
-        const auto messages = [] {
-            const auto all = QGuiApplication::topLevelWindows();
-            return int(std::count_if(all.begin(), all.end(), [](const QWindow* window) { return window->objectName() == "graphicsMessage"; }));
-        };
-        const auto stopped = [&] { return GraphicsWatch::message() && !one.watch()->trying() && !two.watch()->trying(); };
+        Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn());
         one.loseWithoutReturn(); two.loseWithoutReturn();
-        QTRY_VERIFY_WITH_TIMEOUT(stopped(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message() && one.watch()->lost() && two.watch()->lost(), kWait);
         QCOMPARE(messages(), 1);
-        GraphicsWatch::testFirstWait = 200; // long enough to see that both try
-        QPointer<glancelot::render::GraphicsMessage> message = GraphicsWatch::message();
+        two.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!two.window.isExposed(), kWait);
+        two.window.show(); QTRY_VERIFY_WITH_TIMEOUT(two.window.isExposed(), kWait);
+        QCOMPARE(messages(), 1); // it would have a reason to say it again
+        QPointer<GraphicsMessage> message = GraphicsCard::message();
         QTest::keyClick(message.data(), Qt::Key_Return);
         QTRY_VERIFY_WITH_TIMEOUT(!message, kWait);
-        QVERIFY(one.watch()->trying()); QVERIFY(two.watch()->trying());
-        QTRY_VERIFY_WITH_TIMEOUT(stopped(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message(), kWait);
         QCOMPARE(messages(), 1);
-        one.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!one.watch()->lost(), kWait);
+        QVERIFY(one.comeBack());
         QCOMPARE(messages(), 1); // the other window still waits
-        two.comeBack(); QTRY_COMPARE_WITH_TIMEOUT(messages(), 0, kWait);
+        QVERIFY(two.comeBack()); QTRY_COMPARE_WITH_TIMEOUT(messages(), 0, kWait);
     }
     void aHiddenWindowWaits() {
-        Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
+        Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card();
         shown.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!shown.window.isExposed(), kWait);
-        shown.loseWithoutReturn(); QTRY_VERIFY_WITH_TIMEOUT(watch->lost(), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(!watch->trying(), kWait);
-        QCOMPARE(watch->tries(), 0); QVERIFY(!watch->message());
-        shown.window.show(); QTRY_VERIFY_WITH_TIMEOUT(watch->message(), kWait); // only now it matters
-        shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->message(), kWait);
+        QVERIFY(shown.lose());
+        QVERIFY(!card.trying()); QCOMPARE(card.tries(), 0); QVERIFY(!card.message());
+        shown.window.show(); QTRY_VERIFY_WITH_TIMEOUT(card.message(), kWait); // only now it matters
+        QVERIFY(shown.comeBack()); QTRY_VERIFY_WITH_TIMEOUT(!card.message(), kWait);
     }
     void aClosedWindowIsNoLoss() {
         Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
-        GraphicsWatch::testLost = false;
+        GraphicsCard::testLost = false;
         shown.loseWithoutReturn(); QCoreApplication::processEvents(); // the scene graph ended, the card is fine
-        QVERIFY(!watch->lost()); QVERIFY(!watch->trying());
+        QVERIFY(!watch->lost()); QVERIFY(!GraphicsCard::card().incident());
+        emit shown.window.sceneGraphInitialized();
+    }
+    // A driver that is being replaced: a device is made and lost again, over and over. That is one incident: its tries are used up
+    // and the message comes. And it isn't the photo's fault.
+    void aCardThatComesAndGoes_data() {
+        QTest::addColumn<bool>("draws");
+        QTest::newRow("lost before the photo is drawn") << false;
+        QTest::newRow("lost after it") << true;
+    }
+    void aCardThatComesAndGoes() {
+        QFETCH(bool, draws);
+        Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card();
+        for (int losses = 1; ; ++losses) {
+            QVERIFY(losses <= GraphicsCard::kTries + 1);
+            const int before = card.tries();
+            QVERIFY(shown.lose());
+            if (messages() == 0) QTRY_VERIFY_WITH_TIMEOUT(card.tries() > before || messages() > 0, kWait); // every loss costs a try
+            if (messages() > 0) break;
+            QVERIFY(shown.comeBack(draws)); QVERIFY(card.incident());
+        }
+        QCOMPARE(card.tries(), GraphicsCard::kTries); QVERIFY(!card.trying());
+        GraphicsCard::testHolds = 20;
+        QVERIFY(shown.comeBack());
+        QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait);
+        QCOMPARE(messages(), 0);
+        QVERIFY(shown.drawn()); QVERIFY(!shown.canvas->photoLeftOut());
+        QVERIFY(shown.lose()); QTRY_COMPARE_WITH_TIMEOUT(card.tries(), 1, kWait); // a later loss starts from the beginning
+        QVERIFY(shown.comeBack());
     }
     void aPhotoThatStopsTheCardIsLeftAlone() {
-        Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
-        for (int loss = 1; loss <= GraphicsWatch::kLosses; ++loss) {
-            QVERIFY(!GraphicsWatch::paused(&shown.window));
-            shown.loseWithoutReturn(); QTRY_VERIFY_WITH_TIMEOUT(watch->lost(), kWait);
-            shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->lost(), kWait);
+        Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card(); auto* canvas = shown.canvas; const Steps steps;
+        const auto nothing = [&] { return canvas->admittedTextureBytes() == 0; };
+        QVERIFY(shown.lose()); QVERIFY(shown.comeBack()); QVERIFY(shown.drawn());     // the first loss blames nobody
+        QVERIFY(shown.lose()); QVERIFY(shown.comeBack());
+        QTRY_VERIFY_WITH_TIMEOUT(nothing(), kWait); QVERIFY(!canvas->photoLeftOut()); // the second: the window comes back without it
+        shown.hold(); QVERIFY(shown.drawn());                                         // the card holds: the photo is tried
+        QVERIFY(shown.lose()); QVERIFY(canvas->photoLeftOut());
+        QVERIFY(shown.comeBack()); shown.hold();
+        QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(nothing(), kWait); QCOMPARE(canvas->rendererError(), QString());
+        canvas->setPhoto(named(2)); QVERIFY(!canvas->photoLeftOut()); QVERIFY(shown.drawn()); // another photo goes on
+        canvas->setPhoto(named(1)); QVERIFY(canvas->photoLeftOut()); QTRY_VERIFY_WITH_TIMEOUT(nothing(), kWait);
+        canvas->setImage(picture(kView, 3)); QVERIFY(canvas->photoLeftOut());         // a frame of its animation
+        canvas->setPhoto(named(1));
+        canvas->tryPhotoAgain(); QVERIFY(!canvas->photoLeftOut()); QVERIFY(shown.drawn());
+        QVERIFY(shown.lose()); QVERIFY(canvas->photoLeftOut()); QVERIFY(shown.comeBack()); // asked for: one loss is enough
+        canvas->tryPhotoAgain(); QVERIFY(shown.drawn()); shown.hold();
+        QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait); QVERIFY(!canvas->photoLeftOut()); QVERIFY(shown.drawn());
+    }
+    void anInnocentPhotoComesBack() {
+        Shown shown; QVERIFY(shown.drawn());
+        QVERIFY(shown.lose()); QVERIFY(shown.comeBack()); QVERIFY(shown.lose());
+        {
+            const Steps steps;
+            QVERIFY(shown.comeBack()); QTRY_COMPARE_WITH_TIMEOUT(shown.canvas->admittedTextureBytes(), qint64(0), kWait);
         }
-        QVERIFY(GraphicsWatch::paused(&shown.window));
-        shown.canvas->update();
-        QTRY_VERIFY_WITH_TIMEOUT(shown.canvas->rendererError().contains("stopped several times"), kWait);
-        QCOMPARE(shown.canvas->admittedTextureBytes(), qint64(0));
-        shown.canvas->setPhoto(PhotoImage{picture(kView, 2), kView, 2, 2, DecodeTier::Full}); // another photo goes on
-        QTRY_VERIFY_WITH_TIMEOUT(shown.canvas->admittedTextureBytes() > 0, kWait);
-        QTRY_COMPARE_WITH_TIMEOUT(shown.canvas->rendererError(), QString(), kWait);
+        shown.hold();
+        QTRY_VERIFY_WITH_TIMEOUT(!GraphicsCard::card().incident(), kWait);
+        QVERIFY(shown.drawn()); QVERIFY(!shown.canvas->photoLeftOut());
+    }
+    // Two windows that lose the card together have lost it once, and only the photo that stops it is left out.
+    void onlyOneOfTwoPhotosIsLeftOut() {
+        Shown good(1), bad(2); QVERIFY(good.drawn()); QVERIFY(bad.drawn()); auto& card = GraphicsCard::card(); const Steps steps;
+        const auto loseBoth = [&] { good.loseWithoutReturn(); bad.loseWithoutReturn(); return QTest::qWaitFor([&] { return good.watch()->lost() && bad.watch()->lost(); }, kWait); };
+        const auto bothBack = [&] { return good.comeBack() && bad.comeBack(); };
+        const auto bytes = [](const Shown& one) { return one.canvas->admittedTextureBytes(); };
+        QVERIFY(loseBoth()); QVERIFY(bothBack()); QVERIFY(good.drawn()); QVERIFY(bad.drawn());
+        QVERIFY(loseBoth()); QVERIFY(bothBack());
+        QTRY_VERIFY_WITH_TIMEOUT(bytes(good) == 0 && bytes(bad) == 0, kWait);
+        for (int trial = 0; trial < 2 && !bad.canvas->photoLeftOut(); ++trial) {
+            const qint64 before = bytes(good) + bytes(bad);
+            good.hold();
+            QTRY_VERIFY_WITH_TIMEOUT(bytes(good) + bytes(bad) > before, kWait);       // one photo more
+            if (bytes(bad) == 0) continue;                                            // the good one is tried first, and holds
+            QVERIFY(loseBoth()); QVERIFY(bothBack());
+        }
+        QVERIFY(bad.canvas->photoLeftOut());
+        for (int trial = 0; trial < 3 && card.incident(); ++trial) { good.hold(); QTRY_VERIFY_WITH_TIMEOUT(!card.incident() || GraphicsCard::testHolds == kNever, kWait); }
+        QVERIFY(!card.incident()); QVERIFY(good.drawn()); QVERIFY(!good.canvas->photoLeftOut());
+        QTRY_COMPARE_WITH_TIMEOUT(bytes(bad), qint64(0), kWait);
+    }
+    // Qt ends the program when a window gets no device and nobody listens. Every window is watched before it is shown.
+    void aWindowWithoutADevice() {
+        QVERIFY(Shown().drawn()); // a window of the program has worked
+        QQuickWindow plain; plain.setGeometry(0, 0, 200, 100); plain.create(); // like a panel: without a canvas
+        auto* watch = GraphicsWatch::of(&plain); QVERIFY(watch);
+        plain.show(); QTRY_VERIFY_WITH_TIMEOUT(plain.isExposed() && plain.isSceneGraphInitialized(), kWait);
+        emit plain.sceneGraphError(QQuickWindow::ContextNotAvailable, "played");
+        QTRY_VERIFY_WITH_TIMEOUT(watch->failure() && watch->failure()->isExposed(), kWait);
+        QCOMPARE(watch->failure()->words().action, QString("Close the window"));
+        QTest::keyClick(watch->failure(), Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!plain.isVisible(), kWait); QTRY_VERIFY_WITH_TIMEOUT(!watch->failure(), kWait);
+
+        GraphicsCard::testNeverWorked = true; // the very first window of the program
+        plain.show(); emit plain.sceneGraphError(QQuickWindow::ContextNotAvailable, "played");
+        QTRY_VERIFY_WITH_TIMEOUT(watch->failure(), kWait);
+        QCOMPARE(watch->failure()->words().action, QString("Close Glancelot"));
+        emit plain.sceneGraphInitialized(); QTRY_VERIFY_WITH_TIMEOUT(!watch->failure(), kWait);
     }
 
     // The shipped window and the real decoder: a still photo draws nothing, steps of one size reuse everything, and a card that
@@ -480,11 +650,11 @@ private slots:
     void theShippedWindow() {
         QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
         const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
-        Decodes decodes; const Media media(4, QSize(1500, 1000));
+        Decodes decodes; const Media media(5, QSize(1500, 1000)); const QString unseen = media.path(4);
         Harness h; QVERIFY(h.window); h.window->resize(900, 600);
         QVERIFY(openFolder(h, media)); focusCanvas(h);
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && h.canvas()->admittedTextureBytes() > 0, kWait);
-        for (int index = 1; index < media.count; ++index) {
+        for (int index = 1; index < 4; ++index) {
             const Since since;
             QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QVariant("next"))));
             QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(h.viewer.filePath()).fileName() == QFileInfo(media.path(index)).fileName() && h.viewer.imageReady() && h.viewer.imageFinal() && since.uploads() > 0, kWait);
@@ -501,10 +671,74 @@ private slots:
 
         h.canvas()->zoomTo(2); h.canvas()->panBy(30, 20);
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && !h.canvas()->photo().isScaled(), kWait); // every pixel is there
-        const int decoded = decodes.count; QVERIFY(decoded > 0);
+        const QString photo = h.viewer.filePath(); const int decoded = decodes.of(photo); QVERIFY(decoded > 0);
         comesBackAfterAHiddenLoss(*h.window, *h.canvas());
         if (QTest::currentTestFailed()) return;
-        QCOMPARE(decodes.count, decoded);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal(), kWait); // a new decode would have to end first
+        QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QVariant("next"))));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(h.viewer.filePath()).fileName() == QFileInfo(unseen).fileName() && h.viewer.imageFinal(), kWait);
+        QCOMPARE(decodes.of(photo), decoded); QVERIFY(decodes.of(unseen) > 0); // it still counts
+    }
+    // A photo is pinned while no device can be made: the reference window gets another window for each try, and the one that
+    // works shows the photo.
+    void aReferenceWindowWithoutADevice() {
+        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        const Media media(1, QSize(600, 400)); Harness h; QVERIFY(h.window);
+        h.theme.setMode("light");
+        QVERIFY(openFolder(h, media)); QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->admittedTextureBytes() > 0, kWait);
+        GraphicsCard::testFirstWait = 20; GraphicsCard::testHolds = kNever;
+        const auto reference = [&] { return h.window->findChild<QQuickWindow*>("referenceWindow"); };
+        const auto shows = [&] { auto* canvas = h.window->findChild<ImageCanvas*>("referenceCanvas"); return canvas && canvas->admittedTextureBytes() > 0; };
+        QVERIFY(reference());
+        h.viewer.trigger("reference-pin");
+        int failed = 0;
+        while (!GraphicsCard::message()) {
+            QTRY_VERIFY_WITH_TIMEOUT(shows(), kWait);
+            const QPointer<QQuickWindow> window = reference(); QVERIFY(GraphicsWatch::of(window));
+            emit window->sceneGraphError(QQuickWindow::ContextNotAvailable, "played"); ++failed;
+            QVERIFY(failed <= GraphicsCard::kTries + 1);
+            QTRY_VERIFY_WITH_TIMEOUT(!window || GraphicsCard::message(), kWait);
+        }
+        QCOMPARE(failed, GraphicsCard::kTries + 1); QCOMPARE(messages(), 1);
+        QPointer<GraphicsMessage> message = GraphicsCard::message(); const QPointer<QQuickWindow> last = reference();
+        QCOMPARE(message->colours().color(QPalette::Window), h.theme.colors().value("surface").value<QColor>()); // the app's theme
+        GraphicsCard::testHolds = 20;
+        QTest::keyClick(message.data(), Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!last && reference() && reference()->isVisible() && shows(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!GraphicsCard::card().incident(), kWait);
+        QCOMPARE(messages(), 0);
+        QVERIFY(reference()->transientParent() == h.window);
+    }
+    // Where a left-out photo would be stand the reason and the way back. An output for others stays quiet, and the main window says it.
+    void theWayBackFromALeftOutPhoto() {
+        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        const Media media(2, QSize(600, 400)); Harness h; QVERIFY(h.window);
+        QVERIFY(openFolder(h, media)); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && h.canvas()->admittedTextureBytes() > 0, kWait);
+        h.viewer.trigger("reference-pin");
+        auto* canvas = h.window->findChild<ImageCanvas*>("referenceCanvas"); QVERIFY(canvas);
+        QTRY_VERIFY_WITH_TIMEOUT(canvas->admittedTextureBytes() > 0, kWait);
+        for (auto* shown : {h.canvas(), canvas}) {
+            auto* window = shown->window(); auto* notice = ::named(window, "leftOutPhoto"); auto* button = ::named(window, "leftOutPhotoButton");
+            QVERIFY(notice && button && !notice->isVisible());
+            GraphicsCard::testLeaveOut(shown->testGraphicsName());
+            QVERIFY(notice->isVisible()); QTRY_COMPARE_WITH_TIMEOUT(shown->admittedTextureBytes(), qint64(0), kWait);
+            QVERIFY(activated(*window)); shown->forceActiveFocus();
+            QTest::keyClick(window, Qt::Key_Tab); QVERIFY(button->hasActiveFocus()); // it is the next stop of the keyboard
+            QTest::keyClick(window, Qt::Key_Return);
+            QVERIFY(!notice->isVisible()); QTRY_VERIFY_WITH_TIMEOUT(shown->admittedTextureBytes() > 0, kWait);
+        }
+        glancelot::PresentationWindow output; QSignalSpy told(h.canvas(), &ImageCanvas::silentPhotoLeftOut);
+        auto* flow = h.object("deleteFlow"); QVERIFY(flow); flow->setProperty("noticeText", "");
+        PhotoImage same = h.canvas()->photo(); output.setPrimaryPhoto(same); output.show();
+        QTRY_VERIFY_WITH_TIMEOUT(output.primaryCanvas()->admittedTextureBytes() > 0, kWait);
+        QCOMPARE(output.primaryCanvas()->testGraphicsName(), h.canvas()->testGraphicsName());
+        GraphicsCard::testLeaveOut(h.canvas()->testGraphicsName()); QCOMPARE(told.count(), 0); // the canvas says it
+        h.canvas()->tryPhotoAgain();
+        output.setPrimaryPhoto(::named(7)); GraphicsCard::testLeaveOut("photo-7");
+        QCOMPARE(told.count(), 1); QVERIFY(flow->property("noticeText").toString().contains("on the other screen"));
+        QTRY_COMPARE_WITH_TIMEOUT(output.primaryCanvas()->admittedTextureBytes(), qint64(0), kWait);
     }
     void thePresentationWindow() {
         glancelot::PresentationWindow window; window.setGeometry(0, 0, 500, 300);
@@ -527,18 +761,18 @@ private:
         }, Qt::DirectConnection);
         window.update(); QTRY_VERIFY_WITH_TIMEOUT(once->load(), kWait); disconnect(proof);
         window.setPersistentGraphics(false); window.setPersistentSceneGraph(false);
-        GraphicsWatch::testLost = true;
+        GraphicsCard::testLost = true;
         window.hide(); window.releaseResources();
         QTRY_VERIFY_WITH_TIMEOUT(gone->load(), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(canvas.admittedTextureBytes(), qint64(0), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(GraphicsWatch::of(&window)->lost(), kWait);
-        GraphicsWatch::testLost = false;
+        GraphicsCard::testLost = false;
         window.show();
         QTRY_COMPARE_WITH_TIMEOUT(charged(resource::Ledger::GpuTextures), textures, kWait);
         QTRY_COMPARE_WITH_TIMEOUT(farthest(middle(window, canvas), before), 0, kWait);
         QCOMPARE(canvas.viewState(), view); QCOMPARE(canvas.rendererError(), QString());
         QTRY_VERIFY_WITH_TIMEOUT(!GraphicsWatch::of(&window)->lost(), kWait);
-        QVERIFY(!GraphicsWatch::of(&window)->message());
+        QVERIFY(!GraphicsCard::message());
     }
 };
 

@@ -112,7 +112,7 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
     QPointer<ImageCanvas> owner;
     QString error;
     bool errorTold{};                    // the canvas knows `error`; a new renderer or photo says it again, also that there is none
-    bool paused{};                       // the graphics card failed again and again (GraphicsWatch)
+    bool away{};                         // the photo may have stopped the graphics card (GraphicsCard): nothing of it is used
     bool canDraw(const glancelot::PhotoImage& photo) const {
         const int limit=rhi()->resourceLimit(QRhi::TextureSizeMax);
         return photo.pixels.format()==QImage::Format_RGBA8888 && photo.sizeInBytes()<=textureBudget
@@ -310,7 +310,9 @@ protected:
         if(admission && admission!=item->m_gpuAdmission)releaseTexture();
         admission=item->m_gpuAdmission;aggregateBudget=item->m_aggregateTextureBudget;
         owner=item;
-        textureBudget=item->m_textureBudget; paused=glancelot::render::GraphicsWatch::paused(item->window());
+        textureBudget=item->m_textureBudget;
+        item->m_drawnIn=glancelot::render::GraphicsWatch::generation(item->window());
+        away=!item->m_photo.isNull() && !glancelot::render::GraphicsCard::card().draws(item->m_graphicsName);
         if (reservedBytes+reducedBytes+spareBytes>textureBudget) dropSpare();
         const auto& next=item->m_photo;
         if (next.cacheKey()!=(better.isNull()?image:better).cacheKey()) {
@@ -340,20 +342,17 @@ protected:
         // CPU command submission only: GPU completion/display presentation need platform qualification.
         glancelot::perf::ScopedSpan submission(glancelot::perf::Stage::Present,std::uint64_t(image.cacheKey()));
         QRhiResourceUpdateBatch* updates=rhi()->nextResourceUpdateBatch();
-        if (!better.isNull()) {
+        if (!better.isNull() && !away) {
             // The view shows more pixels than the texture has, or the texture is gone: take the better tier, if it can be drawn.
             const bool wanted=!texture || zoom*source.width()>texture->pixelSize().width()+.5 || zoom*source.height()>texture->pixelSize().height()+.5;
             if (texture && wanted && canDraw(better) && !takeBetter()) retryLater(retryCount);
             if (!better.isNull() && !texture && image.isNull()) { image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0; }
         }
         const bool keepsTexture=!better.isNull() && image.isNull();
-        bool drawable=keepsTexture || !image.isNull();
+        bool drawable=!away && (keepsTexture || !image.isNull());
+        if (away) fail({});
         if (drawable && !keepsTexture && !canDraw(image)) {
             fail(QStringLiteral("Image exceeds this canvas's GPU limits or has an unsupported pixel format."));
-            drawable=false;
-        }
-        if (drawable && paused) {
-            fail(QCoreApplication::translate("GraphicsWatch","The graphics card stopped several times while this photo was shown. Choose a photo to go on."));
             drawable=false;
         }
         if (!drawable) {
@@ -498,6 +497,7 @@ protected:
 };
 
 ImageCanvas::~ImageCanvas() {
+    s_canvases.remove(this);
     unwatchHold();
     // A canvas destroyed before its window (for example inside a Loader) gives the window back its persistent scene graph.
     if (m_visibilityWindow) m_visibilityWindow->setPersistentSceneGraph(true);
@@ -514,6 +514,8 @@ ImageCanvas::ImageCanvas(QQuickItem* parent):QQuickRhiItem(parent) {
     });
     connect(this,&QQuickRhiItem::effectiveColorBufferSizeChanged,this,[this] { refreshFit(); });
     connect(this,&ImageCanvas::viewChanged,this,&ImageCanvas::askForDetail);
+    s_canvases.insert(this);
+    glancelot::render::GraphicsCard::changed=[] { for (auto* canvas : QSet<ImageCanvas*>(s_canvases)) canvas->followGraphics(); };
     glancelot::render::GraphicsWatch::follow(window()); // a canvas that is made inside a window was told before it could listen
 }
 void ImageCanvas::setReleaseWhenHidden(bool value) {
@@ -558,6 +560,17 @@ void ImageCanvas::keepDrawable(const glancelot::PhotoImage& photo) {
     bytes.commit(photo.sizeInBytes(),key);
     m_drawableBytes=std::move(bytes); m_drawable=photo; m_drawable.moreDetail=nullptr;
 }
+void ImageCanvas::followGraphics() {
+    const bool out=!m_photo.isNull() && glancelot::render::GraphicsCard::card().leftOut(m_graphicsName);
+    update();
+    if (out==m_photoLeftOut) return;
+    m_photoLeftOut=out; emit photoLeftOutChanged();
+    if (!out || !m_silent) return;
+    const QSet<ImageCanvas*> all=s_canvases;
+    for (const auto* canvas : all) if (!canvas->m_silent && canvas->isVisible() && canvas->m_graphicsName==m_graphicsName) return; // it says so itself
+    for (auto* canvas : all) if (!canvas->m_silent) emit canvas->silentPhotoLeftOut();
+}
+void ImageCanvas::tryPhotoAgain() { glancelot::render::GraphicsCard::card().tryPhoto(m_graphicsName); }
 void ImageCanvas::askForDetail() {
     const auto ask=m_photo.moreDetail; // a copy: the answer may be another photo
     if (ask && m_zoom*sourceSize().width()>m_photo.pixels.width()+.5) ask();
@@ -565,6 +578,8 @@ void ImageCanvas::askForDetail() {
 void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
     if (value.cacheKey()==m_photo.cacheKey()) return;
     if (value.samePhoto(m_photo)) {
+        // The card was lost and the next renderer has not been here yet. If this one is too large, it draws the smaller pixels again.
+        if (m_drawable.isNull() && m_drawnIn && m_drawnIn!=glancelot::render::GraphicsWatch::generation(window()) && value.refines(m_photo)) keepDrawable(m_photo);
         m_photo=value; reportRendererError({});
         emit imageChanged(); update();
         return;
@@ -573,9 +588,13 @@ void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
     const bool keepZoom=m_zoomLock && !m_photo.isNull() && !value.isNull() && m_fitMode.isEmpty() && !m_loupe;
     const qreal lockedZoom=m_zoom;
     keepDrawable({});
-    if (value.identity!=0) glancelot::render::GraphicsWatch::goOn(window()); // the frames of an animation have none
+    if (!value.sourceToken.isEmpty()) m_graphicsName=value.sourceToken;
+    else if (value.identity!=0) m_graphicsName=QStringLiteral("photo %1").arg(value.identity);
+    else if (m_graphicsName.isEmpty()) m_graphicsName=QStringLiteral("canvas %1").arg(quintptr(this));
     endLoupe(); m_photo=value; m_rotation=0; m_pan={}; m_fitMode="shrink";
-    reportRendererError({}); refreshFit();
+    // The next frame of an animation that can't be shown: the same message would come back at once.
+    if (value.isNull() || value.identity!=0) reportRendererError({});
+    followGraphics(); refreshFit();
     if (keepZoom) { m_zoom=lockedZoom; m_fitMode.clear(); emit viewChanged(); }
     emit imageChanged(); update();
 }
