@@ -126,6 +126,7 @@ public:
     void close() { file_.close(); }                     // until the next append. Only while the operation's lock is held
     qint64 size() const { return size_; }
 private:
+    bool openFile();
     QFile file_;
     qint64 size_{};
     bool broken_{true};

@@ -368,16 +368,17 @@ bool Log::create(const QString& path) {
     broken_ = !file_.open(QIODevice::ReadWrite | QIODevice::NewOnly | QIODevice::Unbuffered, QFile::ReadOwner | QFile::WriteOwner);
     return !broken_;
 }
+bool Log::openFile() { return file_.open(QIODevice::ReadWrite | QIODevice::ExistingOnly | QIODevice::Unbuffered); }
 bool Log::open(const QString& path, qint64 goodBytes) {
     file_.setFileName(path);
-    broken_ = !file_.open(QIODevice::ReadWrite | QIODevice::ExistingOnly | QIODevice::Unbuffered)
+    broken_ = !openFile()
         || (file_.size() > goodBytes && !(file_.resize(goodBytes) && syncFile(file_)));
     size_ = goodBytes;
     return !broken_;
 }
 Status Log::append(const QByteArray& lines, bool sync) {
     if (broken_) return {Code::Unwritable, QStringLiteral("the operation's record can't be written any more")};
-    if (!file_.isOpen() && (!file_.open(QIODevice::ReadWrite | QIODevice::ExistingOnly | QIODevice::Unbuffered) || file_.size() != size_)) {
+    if (!file_.isOpen() && (!openFile() || file_.size() != size_)) {
         broken_ = true;
         return {Code::Unwritable, QStringLiteral("the operation's record can't be opened again")};
     }
