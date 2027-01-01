@@ -45,6 +45,8 @@ class ViewerController : public QObject {
     Q_PROPERTY(QString boundaryMode READ boundaryMode WRITE setBoundaryMode NOTIFY stateChanged)
     Q_PROPERTY(QString wheelMode READ wheelMode WRITE setWheelMode NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap wheelModifiers READ wheelModifiers NOTIFY stateChanged)
+    // VIEW-07: enlarged photos show each pixel as a sharp square instead of a smooth picture. Persists as "nearest".
+    Q_PROPERTY(bool exactPixels READ exactPixels WRITE setExactPixels NOTIFY stateChanged)
     Q_PROPERTY(bool filmstripVisible READ filmstripVisible WRITE setFilmstripVisible NOTIFY stateChanged)
     Q_PROPERTY(bool canRaiseRoot READ canRaiseRoot NOTIFY stateChanged)
     Q_PROPERTY(bool treeVisible READ treeVisible WRITE setTreeVisible NOTIFY stateChanged)
@@ -103,6 +105,7 @@ public:
     QString imageTier() const; bool imageFinal() const; QVariantMap imageColour() const;
     QVariantList commands() const;
     QString boundaryMode() const; QString wheelMode() const;
+    bool exactPixels() const; void setExactPixels(bool on);
     Q_INVOKABLE void open(const QString& file);
     Q_INVOKABLE void next(); Q_INVOKABLE void previous();
     Q_INVOKABLE void nextFolder(); Q_INVOKABLE void previousFolder();
