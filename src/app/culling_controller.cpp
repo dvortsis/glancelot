@@ -12,6 +12,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QSet>
 #include <QThreadPool>
 #include <QWindow>
@@ -42,6 +43,7 @@ constexpr int kAskAgainMs = 500, kAskAgainMostMs = 30000; // for a sidecar that 
 constexpr int kAsks = 8;                          // about a minute and a half. A save takes no longer
 constexpr int kStalledMs = 20000;                 // longer than the service waits for its worker, so what ends by itself isn't called stalled
 constexpr int kStalledPhotoMs = 500;              // one write for a large selection says nothing until all its photos are done
+constexpr quint64 kNoScanCode = quint64(1) << 32;
 const QString kAdvanceKey = QStringLiteral("cullingAdvance");
 
 QString nameOf(const QString& path) { return QFileInfo(path).fileName(); } // text only
@@ -197,6 +199,8 @@ struct CullingController::Private {
     QString leaving;                            // the photo that keyboard advance has already left, while its picture still shows
     QString shownKey;
     QVariantMap shownMarks;
+    QSet<quint64> keysDown;                     // by scan code, or by key code with kNoScanCode
+    bool leftover{};                            // the key of the last press was down already
     bool advanceOn{}, saving{}, stalled{}, sessionEnding{}, queueClosed{};
     int stalledMs{kStalledMs};
 
@@ -223,6 +227,19 @@ struct CullingController::Private {
         for (QThreadPool* pool : {folderPool, photoPool}) if (pool->waitForDone(1000)) delete pool;
     }
 
+    // ---- the keys that are down
+    void keyEvent(const QKeyEvent& event) {
+        if (event.isAutoRepeat()) return;
+        const quint64 key = event.nativeScanCode() ? event.nativeScanCode() : kNoScanCode | quint32(event.key());
+        if (event.type() == QEvent::KeyRelease) {
+            // Without a scan code, a key that went down as "!" comes up as "1". Better to forget all of them than to leave one stuck.
+            if (!keysDown.remove(key) && (key & kNoScanCode)) keysDown.removeIf([](quint64 one) { return (one & kNoScanCode) != 0; });
+            return;
+        }
+        // Each press asks for shortcuts first, and comes as a KeyPress only when there is none.
+        if (event.type() == QEvent::ShortcutOverride) leftover = keysDown.contains(key);
+        keysDown.insert(key);
+    }
     // ---- one photo
     Photo& entry(const QString& path) {
         const QString key = keyFor(path);
@@ -672,6 +689,10 @@ CullingController::CullingController(SidecarService& service, Viewer viewer, QOb
     connect(&service, &SidecarService::writesPendingChanged, this, [this] { d->followSaving(); });
     // After the service, which has made its last writes then. Nothing is left to wait for.
     if (auto* app = QCoreApplication::instance()) connect(app, &QCoreApplication::aboutToQuit, this, [this] { d->queueClosed = true; d->followSaving(); });
+    if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        app->installEventFilter(this);
+        connect(app, &QGuiApplication::focusWindowChanged, this, [this] { d->keysDown.clear(); }); // the release goes to another window, or nowhere
+    }
 #ifndef QT_NO_SESSIONMANAGER
     if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
         connect(app, &QGuiApplication::commitDataRequest, this, [this] { finishForSessionEnd(); });
@@ -772,6 +793,13 @@ QVariantMap CullingController::marksOf(const QString& path) const {
     return result;
 }
 bool CullingController::isMark(const QString& command) const { return editFor(command).has_value(); }
+bool CullingController::isLeftover(const QString& command) const { return d->leftover && (isMark(command) || command == QLatin1String("next-unreviewed")); }
+bool CullingController::eventFilter(QObject* watched, QEvent* event) {
+    const auto type = event->type();
+    // At the window, and not once more at each item that the window gives it to.
+    if ((type == QEvent::ShortcutOverride || type == QEvent::KeyPress || type == QEvent::KeyRelease) && watched->isWindowType()) d->keyEvent(*static_cast<const QKeyEvent*>(event));
+    return QObject::eventFilter(watched, event);
+}
 
 int CullingController::mark(const QString& command, const QStringList& photos) {
     auto edit = editFor(command);

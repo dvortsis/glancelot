@@ -63,6 +63,9 @@ public:
     Q_INVOKABLE QVariantMap marksOf(const QString& path) const;
     // The commands of the block "C2A" in the registry, except next-unreviewed.
     Q_INVOKABLE bool isMark(const QString& command) const;
+    // Whether the key press that is being handled mustn't run this command: the same physical key was down already. When Ctrl or Shift goes
+    // up before the key it was held with, Windows repeats that key alone, and Qt calls it a new press. Without this, Ctrl+1 could give a star.
+    Q_INVOKABLE bool isLeftover(const QString& command) const;
     // Marks these photos. A label that all of them have is taken away. 0: nothing was marked. 1: they are marked. 2: they are, and keyboard
     // advance goes on from here: it is on, and the mark added something.
     Q_INVOKABLE int mark(const QString& command, const QStringList& photos);
@@ -86,6 +89,8 @@ public:
     // runs by itself on commitDataRequest().
     Q_INVOKABLE void finishForSessionEnd();
     void setStalledAfterForTesting(int ms);
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override; // of the application: which keys are down
 signals:
     void marksChanged();
     void shownChanged();

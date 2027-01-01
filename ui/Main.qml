@@ -702,6 +702,7 @@ ApplicationWindow {
     // A key reached its command. Holds start here and end when the key is released (see ImageCanvas::beginHold).
     function pressKey(id) {
         chordCancel()
+        if (viewer.culling.isLeftover(id)) return // C2A: the rest of a key that was held with Ctrl or Shift rates nothing
         const info = commandInfo[id]
         if (info && info.hold) startHold(info); else invoke(id)
     }

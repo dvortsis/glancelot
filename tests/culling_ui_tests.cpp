@@ -12,6 +12,7 @@
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <private/qguiapplication_p.h>
+#include <qpa/qwindowsysteminterface.h>
 #include <map>
 #include <memory>
 #include <optional>
@@ -86,6 +87,12 @@ class CullingUiTests : public QObject {
     bool allWritten(const Media& media) const { return QTest::qWaitFor([&] { for (int i = 0; i < media.count; ++i) if (!isWritten(media.path(i))) return false; return true; }, kWait); }
     void click(const char* name) const { QTest::mouseClick(h->window, Qt::LeftButton, Qt::NoModifier, sceneCenter(part(name))); }
     void press(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const { QTest::keyClick(h->window, Qt::Key(key), modifiers); }
+    // A key as the keyboard sends it, with its scan code and without the repeat mark. True: it ran a shortcut.
+    bool keyDown(int key, Qt::KeyboardModifiers modifiers, quint32 scanCode, const QString& text) const {
+        static ulong time = 1000;
+        return QWindowSystemInterface::handleShortcutEvent(h->window, ++time, key, modifiers, scanCode, 0, 0, text);
+    }
+    void keyUp(int key, quint32 scanCode) const { QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier, scanCode, 0, 0); QCoreApplication::sendEvent(h->window, &up); }
 private slots:
     void initTestCase() {
         QVERIFY(profile.isValid());
@@ -468,6 +475,47 @@ private slots:
         QCOMPARE(marked.size(), 0); QCOMPARE(shownStars(), 3); QVERIFY(!culling->shown().value("picked").toBool());
         QMetaObject::invokeMethod(h->object("settingsDialog"), "close");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+        QVERIFY(allWritten(media));
+    }
+    // Ctrl+1, and Ctrl goes up first: Windows repeats the key as a plain 1, and Qt calls that a new press. It marks nothing until the key
+    // has been up once.
+    void aHeldKeyMarksNothingWithoutItsModifier_data() {
+        QTest::addColumn<int>("held"); QTest::addColumn<Qt::KeyboardModifiers>("modifier"); QTest::addColumn<int>("plain"); QTest::addColumn<int>("scanCode");
+        QTest::newRow("a digit after Ctrl") << int(Qt::Key_1) << Qt::KeyboardModifiers(Qt::ControlModifier) << int(Qt::Key_1) << 0x02;
+        QTest::newRow("a digit after Shift") << int(Qt::Key_Exclam) << Qt::KeyboardModifiers(Qt::ShiftModifier) << int(Qt::Key_1) << 0x02;
+        QTest::newRow("the pick after Ctrl") << int(Qt::Key_P) << Qt::KeyboardModifiers(Qt::ControlModifier) << int(Qt::Key_P) << 0x19;
+        QTest::newRow("a label after Shift") << int(Qt::Key_Asterisk) << Qt::KeyboardModifiers(Qt::ShiftModifier) << int(Qt::Key_8) << 0x09;
+        QTest::newRow("without a scan code") << int(Qt::Key_P) << Qt::KeyboardModifiers(Qt::ControlModifier) << int(Qt::Key_P) << 0;
+    }
+    void aHeldKeyMarksNothingWithoutItsModifier() {
+        QFETCH(int, held); QFETCH(Qt::KeyboardModifiers, modifier); QFETCH(int, plain); QFETCH(int, scanCode);
+        Photos media(3); QVERIFY(openPhotos(media));
+        culling->setAdvance(true);
+        const auto up = qScopeGuard([&] { keyUp(plain, quint32(scanCode)); });
+        const QString text = QChar(plain);
+        QSignalSpy marked(culling, &CullingController::marked);
+        keyDown(held, modifier, quint32(scanCode), QString());
+        QVERIFY(keyDown(plain, Qt::NoModifier, quint32(scanCode), text)); // it reached the shortcut, which did nothing
+        QCOMPARE(marked.size(), 0); QCOMPARE(h->viewer.filePath(), media.path(0));
+        keyUp(plain, quint32(scanCode));
+        QVERIFY(keyDown(plain, Qt::NoModifier, quint32(scanCode), text));
+        QCOMPARE(marked.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(h->viewer.filePath(), media.path(1), kWait);
+        QVERIFY(allWritten(media));
+    }
+    // The release went to another window, or nowhere. The key works again.
+    void aKeyDoesntStayDownWhenTheWindowChanges() {
+        Photos media(1); QVERIFY(openPhotos(media));
+        QSignalSpy marked(culling, &CullingController::marked);
+        QVERIFY(keyDown(Qt::Key_2, Qt::NoModifier, 0x03, "2")); QCOMPARE(marked.size(), 1);
+        QVERIFY(keyDown(Qt::Key_2, Qt::NoModifier, 0x03, "2")); QCOMPARE(marked.size(), 1);
+        {   QWindow other; other.resize(100, 100); other.show(); other.requestActivate();
+            QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == &other, kWait);
+        }
+        h->window->requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h->window && shortcutReady(*h, "firstKeys", QStringLiteral("2")), kWait);
+        QVERIFY(keyDown(Qt::Key_2, Qt::NoModifier, 0x03, "2")); QCOMPARE(marked.size(), 2);
+        keyUp(Qt::Key_2, 0x03);
         QVERIFY(allWritten(media));
     }
     // A photo with two sidecars, of which only one has stars. They stay different behind a rejection, and that is no reason to hide it.
