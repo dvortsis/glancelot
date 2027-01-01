@@ -130,3 +130,32 @@ The 13 files are in the grant, or are named in the handoff with a reason. `main`
 1. `decode_tier` on Linux, on the head with `main` in it. It has to be all green. Recommended with it: the fault of N2.
 2. The first compile and full run on Windows, with the handoff's list and N4.
 3. The merge of `main` (batch 18) isn't part of this review.
+
+## Confirmation of the fixes
+
+**Verdict: APPROVED, by reading only,** for head `6fbfd34c9aa6ee3f411997cec5419bc6063c55d0`. Scope: `git diff e4336dfc 6fbfd34c`, 4 files. Line numbers below are those of this head. Same reviewer, and nothing was built or run.
+
+| Point | State |
+| --- | --- |
+| N1 | Closed. `src/app/viewer_controller.cpp:1510`, `:1518-1520`. While full detail waits, a photo counts as being opened, so no large thumbnail starts, also if a stopped process is slow to end |
+| N2 | Closed by fault 115, once it has run. It has to switch off both waits, or the test passes |
+| N3 | Closed. The sentence agrees with the code |
+| N4 | Closed. All the points are in the list, with a measurement for N5 |
+| N5 | Stays as it is for 1.0, as the lead decided. The cost is measured on Windows |
+
+**The place of full detail:**
+
+- **Lost too early?** No. `resume` keeps it while there is no room, and holds it in a local variable until the decoder has a lease of its own. Any other decode of the same photo drops it and takes its own lease in the same call.
+- **Kept for ever?** Not beyond the photo. It goes when full detail starts, when it is no longer wanted, and with `cancel()`, so also when the photo is left or the window is closed.
+- **Held twice?** No. Each decode drops the old place before it can be refused and take a new one. The local one ends with the call.
+- **A first picture that waits by then** keeps its place: `resume` ends its own connection and returns. A late answer for an earlier photo returns before it touches anything.
+- **No deadlock:** the place books nothing, and nothing that full detail waits for needs it to go.
+
+**The test and its faults.** `fullDetailStartsNoDecoderUntilThereIsRoom` counts three jobs for photos while full detail waits, still three after small jobs have ended, and one at the end. Without the place (114) the count is two at the first check. If it goes when something small ends (116), the count is two at the second check at the latest. Both can fail.
+
+**Two small notes, none of them blocks:**
+
+- This place has no time limit, and the contract says so. It also holds back the reading of tags in the background. So if a stopped process never ends, for example on a dead network drive, tags of the folder aren't read until the user moves on. Nothing has to change for 1.0.
+- The handoff says that a test with one such start takes about 0.03 seconds on Linux. I found no output for that number.
+
+**Before the merge:** `decode_tier` all green on Linux with `main` in it, faults 114 to 116 with their messages in the table, and the first run on Windows.
