@@ -1,6 +1,8 @@
 # FILE-SAFETY-02 review, part a, second round: PR 155
 
-**Verdict: CHANGES REQUIRED.** The one blocking point is in the tests. Blocking point B-1 and the notes N-1 to N-4 of the first round are done, and the code of this round has no blocking finding.
+**Verdict after the fix: APPROVED** for `7bf51f3e1c87f1949477334fb7d0fccbc740f58a`, see "The fix" at the end. Everything above that section is about `1156ee6f`.
+
+**Verdict on `1156ee6f`: CHANGES REQUIRED.** The one blocking point is in the tests. Blocking point B-1 and the notes N-1 to N-4 of the first round are done, and the code of this round has no blocking finding.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet and didn't write the first review.
 - **Reviewed:** `git diff 630fff04b80473fd2fc4e10d0019f17a106ae06c 1156ee6f2cf7174b14f91ec7858013578b54e19a` on `claude/file-safety-02`. The code is that of `0896e3fce6c68f1529de861a0b876dd633ef90c8`; the later commit changes only the handoff.
@@ -66,3 +68,28 @@ Needed:
 - Anything compiled or run.
 - `namesItsDisk` in action. The tests' hook goes around it, so only the separate run with real FAT32 and exFAT volumes uses it. That run's move with Overwrite goes between two volumes, so B-2 doesn't touch it. I recommend it before the merge.
 - A card reader, a drive of a cloud service, and an account without administrator rights.
+
+## The fix
+
+**APPROVED.** Same reviewer, by reading only: `git diff 1156ee6f2cf7174b14f91ec7858013578b54e19a 7bf51f3e1c87f1949477334fb7d0fccbc740f58a`. The code is that of `27fae8e208efcb8ab54fd8353ab0e06b9cdebb5d`. B-2, N-5 and N-6 are done.
+
+| Question | Result |
+| --- | --- |
+| Do the rows with Overwrite reach the copy? | Yes, on both systems. `Replace` fails as long as no part was copied, so the one-step move is refused, and the later one, with the finished copy, goes through. An ordinary copy with Overwrite asks `Replace` only after copying, so nothing changes for it |
+| And the comparison? | On Linux, every row with Overwrite that needs one. On Windows, `aMoveWithoutAChangeTime` holds the source instead and expects no second read; the other rows compare |
+| Does `copied > 1` prove it? | Yes. It counts parts that were written to the copy, and the one-step move writes none. Each row uses the same file of 200 KB, which is four parts; the small "older" file is only the one to be replaced. "never, overwrite" has the check too |
+| The files after each row | Right by reading, for all 11 rows. The old file stays, except in "never" and "delete", and on Windows wherever the source was held: there the new file takes its place |
+| The kept copy | Its rename works now, and the test expects `p (2).bin` by name, with the whole contents |
+| Other tests that expect the old sentence | None of them gets as far as the comparison |
+| Fault M8, M8b | Right: both switch off the same line, and each test fails only because of it |
+| Fault T3 | Right: the sentence for `ChangedCopyLeft` has a test of its own, which falls back to the move's sentence |
+| The other faults that B-2 named | The functions they run no longer fail without a fault, so their results count again |
+
+**"The copy was removed"** is true in every way that a person can reach. In a copy, the sentence comes only after the unfinished copy is gone. If it can't be removed, `CopyLeft` is said, and if the original can't be found, the copy is kept and that is said.
+
+Not blocking:
+
+- **N-7.** With Overwrite, `temporary->discard()` isn't asked whether it worked, so the sentence could be wrong there when another program holds the copy. The interface doesn't offer Overwrite. It matters only once it does.
+- **N-8.** No fault covers the new sentence "It couldn't be compared with its copy". The result against the base shows that its row can fail.
+
+Still not compiled or run, and the rest of "Not verified" stays as it is.
