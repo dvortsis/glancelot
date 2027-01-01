@@ -378,6 +378,28 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_Right); QTRY_VERIFY_WITH_TIMEOUT(shows("a.dng") && state().isEmpty(), kWait);
         QVERIFY2(bar().startsWith("RAW preview · "), qPrintable(bar()));
     }
+    // C3: "this photo" is none of those that are compared, or one of several. A pane says itself that it shows a RAW file's preview.
+    void comparedPhotosSayWhatTheyShow() {
+        QTemporaryDir media; QVERIFY(media.isValid()); const auto path = [&](const QString& name) { return media.filePath(name); };
+        { QFile file(path("a.dng")); QVERIFY(file.open(QIODevice::WriteOnly)); const QByteArray bytes = rawFile(); QCOMPARE(file.write(bytes), bytes.size()); }
+        for (const char* name : {"b.png", "c.png"}) { QImage image(600, 400, QImage::Format_RGB32); image.fill(Qt::darkGreen); QVERIFY(image.save(path(name))); }
+        App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
+        h.viewer.open(path("c.png")); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.fileCount() == 3, kWait);
+        const auto colours = [&] { return h.service->item("colour.source").value("value").toString(); };
+        QCOMPARE(colours(), QString("sRGB"));
+        QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({path("a.dng"), path("b.png")})));
+        const auto pane = [&](int index) { return item(h, QString("comparePane-%1").arg(index)); };
+        const auto tier = [&](int index) -> QString {
+            for (auto* at : visibleItems(pane(index))) if (at->objectName() == "compareTier") return at->property("text").toString();
+            return {};
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "comparing") && tier(0) == "RAW preview", kWait);
+        auto* access = QAccessible::queryAccessibleInterface(pane(0)); QVERIFY(access);
+        QVERIFY2(access->text(QAccessible::Description).contains("preview inside the file"), qPrintable(access->text(QAccessible::Description)));
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.compare()->property("candidates").toList().value(1).toMap()["state"].toString() == "ready", kWait); QCOMPARE(tier(1), QString());
+        QCOMPARE(colours(), QString());
+        QMetaObject::invokeMethod(h.viewer.compare(), "end"); QTRY_COMPARE_WITH_TIMEOUT(colours(), QString("sRGB"), kWait);
+    }
     void theColoursAreThoseOfTheFirstPage() {
         Media media(1, QSize(64, 48)); const QString path = QFileInfo(media.path(0)).dir().filePath("pages.tif");
         { QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); const QByteArray bytes = twoPages(); QCOMPARE(file.write(bytes), bytes.size()); }

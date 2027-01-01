@@ -10,6 +10,7 @@ Rectangle {
     property var model: null
     property var capabilities: null // D2: null in a program without the model
     property bool showAll: false    // META-01-FULL: all details instead of the overview; stays from photo to photo
+    property string about: ""        // C3: the photo that these details are of, while the window shows others side by side
     signal closeRequested()
 
     component Fact: Text {
@@ -107,6 +108,11 @@ Rectangle {
                 tip: qsTr("Close metadata inspector (I)")
                 onClicked: root.closeRequested()
             }
+        }
+
+        Fact {
+            objectName: "metadataAbout"
+            text: root.about.length ? qsTr("Details of %1, which was open before you compared photos.").replace("%1", () => root.about) : ""
         }
 
         // META-01-FULL: the overview, or all details with the raw tags
@@ -230,7 +236,7 @@ Rectangle {
             readonly property var source: root.capabilities && root.capabilities.colourSummary.length ? root.capabilities.item("colour.source") : ({})
             // The decoder tells only of the first page of a document.
             readonly property bool pages: viewer.animationController.frameCount > 1 && !viewer.animationController.isAnimated
-            visible: !root.showAll && root.capabilities !== null && viewer.imageTier.length > 0 // there is a photo
+            visible: !root.showAll && root.capabilities !== null && viewer.imageTier.length > 0 && root.about.length === 0 // there is a photo, and it is shown
             spacing: Theme.gapXxs
             Layout.fillWidth: true
             Layout.fillHeight: false // the room belongs to the list

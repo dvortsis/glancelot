@@ -165,6 +165,25 @@ private slots:
         QVERIFY(!(h.window->windowStates() & Qt::WindowMinimized));
         QCOMPARE(h.viewer.tabs().size(), tabs); // in the current tab
     }
+    // C3: the photo is shown, and not behind the others. Also the one that is open already.
+    void aHandedPhotoEndsAComparison_data() { QTest::addColumn<bool>("open"); QTest::newRow("another one") << false; QTest::newRow("the open one") << true; }
+    void aHandedPhotoEndsAComparison() {
+        QFETCH(bool, open);
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        const Media here(3, QSize(600, 400)), there(2, QSize(600, 400));
+        QVERIFY(openFolder(h, here));
+        InstanceRouter router(options());
+        router.listen(false);
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({here.path(1), here.path(2)})));
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "comparing") && !h.viewer.compare()->property("activePath").toString().isEmpty(), kWait);
+        const QString asked = open ? h.viewer.filePath() : there.path(1);
+        Sender sender(options(), {asked});
+        QVERIFY(sender.answered(1));
+        QVERIFY(showing(h, asked));
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing") && !h.viewer.compare()->property("open").toBool() && h.canvas()->isVisible(), kWait);
+    }
     void whatCameDuringTheStartOpens() {
         Harness h; QVERIFY(h.window); QVERIFY(activate(h));
         const Media there(2);

@@ -162,6 +162,9 @@ Item {
         else if (row.state === "ready" || (row.state === "tooLarge" && row.opens !== false)) openAlone(pane)
     }
     function focusPane() { if (view) view.focusPane() }
+    // E4: a folder that was asked for meanwhile and can't be reached. The place where the window says so otherwise is behind the photos.
+    readonly property string folderError: viewer.directoryError
+    onFolderErrorChanged: if (host.comparing && folderError.length) say(folderError)
 
     Loader { // the textures go with it
         id: loader

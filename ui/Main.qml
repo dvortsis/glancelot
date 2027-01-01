@@ -1437,7 +1437,7 @@ ApplicationWindow {
             availableWidth: area.width - 2 * Theme.gapMd
             availableHeight: area.height - 2 * y0
             text: app.plainStatus(app.changedStatus)
-            visible: app.changedShown
+            visible: app.changedShown && !app.comparing
             ownTabOrder: app.combinedMode
             onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
         }
@@ -1446,8 +1446,8 @@ ApplicationWindow {
             readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
             anchors.fill: parent
             z: 2
-            failed: app.openFailed && previewStatePanel.visible && previewStatePanel.failedState
-            lost: viewer.recovery.folderLost && viewer.imageWidth > 0 && canvas.visible && app.previewState === "" && !app.changedShown
+            failed: app.openFailed && !app.comparing && previewStatePanel.visible && previewStatePanel.failedState
+            lost: viewer.recovery.folderLost && viewer.imageWidth > 0 && canvas.visible && !app.comparing && app.previewState === "" && !app.changedShown
             folderLost: viewer.recovery.folderLost
             busy: viewer.loading
             retryHelps: viewer.recovery.retryHelps
@@ -2471,6 +2471,7 @@ ApplicationWindow {
         visible: width > 0 && height > 0
         model: viewer.metadataModel
         capabilities: app.capabilityModel
+        about: app.comparing ? viewer.fileName : ""
         onCloseRequested: app.closeInspector()
     }
     DeleteFlow { // DELETE-01 confirmation, progress, notice and results

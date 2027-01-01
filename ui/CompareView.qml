@@ -201,7 +201,7 @@ Rectangle {
                             HoverHandler { id: tierHover }
                             ToolTip.visible: tierHover.hovered
                             ToolTip.delay: 600
-                            ToolTip.text: qsTr("Shown with fewer pixels than the photo has. Zoom in for more.")
+                            ToolTip.text: pane.raw ? qsTr("Shows the preview inside the file. The RAW data can have more detail.") : qsTr("Shown with fewer pixels than the photo has. Zoom in for more.")
                         }
                         Label {
                             textFormat: Text.PlainText

@@ -520,6 +520,30 @@ private slots:
         QVERIFY(h.history.navigateBack()); QVERIFY(opened(h, b.path("p3.png"))); STANDS("b", "p3.png", "a", 1, "c", 1);
         QVERIFY(h.history.navigateForward()); QVERIFY(opened(h, c.path("p1.png"))); STANDS("c", "p1.png", "b", 2, "-", 0);
     }
+    // C3: a comparison is no move of its own, and a folder that is waited for changes no pane before it is there.
+    void aComparisonWaitsForNothing_data() { QTest::addColumn<QString>("end"); for (const char* end : {"arrives", "fails", "cancelled"}) QTest::newRow(end) << end; }
+    void aComparisonWaitsForNothing() {
+        QFETCH(QString, end); App& h = *app; Folder a("a"), b("share/b"); QVERIFY(a.good("p2.png")); QVERIFY(start(a)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        const auto panes = [&] { QStringList all; for (const auto& one : h.viewer.compare()->property("candidates").toList()) if (const auto pane = one.toMap(); pane["state"] != "empty") all << pane["name"].toString() + ' ' + pane["state"].toString(); return all; };
+        const QStringList both{"p1.png ready", "p2.png ready"};
+        Hold hold(b.root); h.viewer.navigateDirectory(b.root); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+        QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({a.path("p1.png"), a.path("p2.png")})));
+        QTRY_COMPARE_WITH_TIMEOUT(panes(), both, kWait); QVERIFY(flag(h, "comparing"));
+        QVERIFY(h.viewer.directoryPending()); // it is still waited for, and the window says so and how to stop that
+        QTRY_VERIFY2_WITH_TIMEOUT(shown(h, "statusToast") && textOf(h, "statusText") == "Opening b… Press Esc to cancel.", qPrintable(textOf(h, "statusText")), kWait);
+        if (end == "arrives") { // then that folder is what the person wanted to see
+            hold.release(); QVERIFY(opened(h, b.path("p1.png"))); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing"), kWait); return;
+        }
+        if (end == "fails") {
+            h.object("deleteFlow")->setProperty("noticeText", ""); QVERIFY(QDir(b.dir.path()).rename("share", "share-away")); hold.release();
+            QTRY_VERIFY2_WITH_TIMEOUT(h.object("deleteFlow")->property("noticeText").toString().contains("can't reach b"), qPrintable(h.viewer.status()), kWait);
+        } else {
+            QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.directoryPending(), kWait); QVERIFY(answersTooLate(hold));
+        }
+        QVERIFY(flag(h, "comparing")); QCOMPARE(panes(), both); QVERIFY(!shown(h, "statusToast"));
+        QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing"), kWait);
+        QVERIFY(h.viewer.isCurrentImage(a.path("p1.png")) && h.viewer.imageReady());
+    }
     void twoQuickPressesOfBackGoTwoSteps() {
         App& h = *app; Folder a("a"), b("b"), c("c"); QVERIFY(start(a, "p3.png")); h.history.clear(); h.history.recordVisit(a.root, a.path("p3.png"));
         QVERIFY(start(b, "p3.png")); QVERIFY(start(c)); STANDS("c", "p1.png", "b", 2, "-", 0);

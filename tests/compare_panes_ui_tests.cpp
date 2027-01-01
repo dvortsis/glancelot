@@ -459,14 +459,14 @@ private slots:
     void theMarksMeanTheSelectedPhoto() {
         QVERIFY(startWith({1, 2}));
         press(Qt::Key_Right); WAIT_FOR(activeName() == "p3.png");
+        auto* culling = h->viewer.property("culling").value<QObject*>(); QVERIFY(culling);
+        QTRY_COMPARE_WITH_TIMEOUT(QDir::cleanPath(culling->property("shown").toMap()["path"].toString()), QDir::cleanPath(media->path(2)), kWait);
         for (const char* id : {"rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5", "flag-pick", "flag-reject", "flag-none", "label-red", "label-yellow", "label-green", "label-blue"}) {
             QVERIFY2(ask(flow(), "useOf", QString(id)).toString() == "file", id);
             QCOMPARE(ask(flow(), "blockedReason", QString(id)).toString(), QString());
         }
         QVERIFY(comparing()); QCOMPARE(viewerFile(), QString("p1.png"));
     }
-    void keysInTheInfoPanelsWindowMeanTheComparison() {
-        QVERIFY(openPhotos(6)); QVERIFY(openGrid({1, 2, 3, 4}));
     // A command compares the file that has the name when it runs with the one that the pane shows.
     void fileCommandsKnowWhichFileIsShown() {
         QVERIFY(openPhotos(3)); const Media other(2, QSize(600, 400)); // no one watches this folder
@@ -498,12 +498,16 @@ private slots:
         QTest::keyPress(h->window, Qt::Key_Shift); QTest::keyRelease(h->window, Qt::Key_Shift); QVERIFY(qAbs(picture(1)->zoom() - 1) < 0.001); // another key
         QTest::keyRelease(h->window, Qt::Key_Z); WAIT_FOR(qAbs(picture(1)->zoom() - 2) < 0.001);
     }
+    void keysInTheInfoPanelsWindowMeanTheComparison() {
+        QVERIFY(openPhotos(6)); QVERIFY(openGrid({1, 2, 3, 4}));
         QVERIFY(h->monitor.detachPane("metadata", h->viewer.displayManager()->displays().first().id));
         WAIT_FOR(infoWindow() && infoWindow()->isExposed());
         auto* info = infoWindow(); info->requestActivate(); WAIT_FOR(info->isActive() && h->window->property("keysHost").toString() == "metadata");
         QTest::keyClick(info, Qt::Key_C, Qt::AltModifier);
         WAIT_FOR(comparing() && allReady());
         WAIT_FOR(QGuiApplication::focusWindow() == h->window && pane(active())->hasActiveFocus()); // the keyboard came along. isActive() is true either way
+        // Its details are the open photo's, which isn't one of these, so it says whose they are.
+        auto* about = named(info, "metadataAbout"); QVERIFY(about); WAIT_FOR(about->isVisible()); QVERIFY2(about->property("text").toString().contains("p1.png"), qPrintable(about->property("text").toString()));
         const QStringList before = everythingIn(media->dir.path());
         info->requestActivate(); WAIT_FOR(info->isActive() && h->window->property("keysHost").toString() == "metadata");
         QTest::keyClick(info, Qt::Key_Right); QCOMPARE(active(), 1); QCOMPARE(photos(), 4);
@@ -517,7 +521,7 @@ private slots:
         clearNotice(); WAIT_FOR(QGuiApplication::focusWindow() == info); info->close();
         WAIT_FOR(h->window->property("splitMessage").toString().contains("Close the comparison first"));
         QVERIFY(info->isVisible() && comparing()); QVERIFY(notice().isEmpty());
-        WAIT_FOR(info->isActive()); QTest::keyClick(info, Qt::Key_Escape); WAIT_FOR(closed());
+        WAIT_FOR(info->isActive()); QTest::keyClick(info, Qt::Key_Escape); WAIT_FOR(closed()); WAIT_FOR(!about->isVisible());
     }
     void anotherShortcutForTakingOutLeavesDeleteAsItIs() {
         const auto reset = qScopeGuard([&] { h->viewer.resetBindings(); });
