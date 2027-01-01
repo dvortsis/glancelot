@@ -171,6 +171,10 @@ class RestartReportUiTests : public QObject {
         QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now, at, global, Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress);
         QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now + 40, at, global, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease);
     }
+    bool inTree() const { // has the folder tree the keyboard?
+        for (QQuickItem* at = h->window->activeFocusItem(); at; at = at->parentItem()) if (at->objectName() == "folderTree") return true;
+        return false;
+    }
     void openByCommand() {
         h->viewer.trigger("kept-files");
         QTRY_VERIFY_WITH_TIMEOUT(opened() && focused("restartClose"), kWait);
@@ -1024,6 +1028,8 @@ private slots:
         h->viewer.setProperty("largeTargets", large);
         h->viewer.setTreeVisible(!information);
         h->viewer.setProperty("metadataVisible", information);
+        // The tree takes the keyboard in the next turn of the event loop. That must not come between the press and the release of a key below.
+        if (!information) QTRY_VERIFY_WITH_TIMEOUT(inTree(), kWait);
         const auto area = [&] { // the part of the window that is free
             const QVariant data = h->window->property("workspace");
             const QVariantMap clear = (data.canConvert<QJSValue>() ? data.value<QJSValue>().toVariant() : data).toMap()["_clear"].toMap();
@@ -1068,10 +1074,6 @@ private slots:
         h->viewer.setTreeVisible(true);
         QCoreApplication::processEvents();              // the tree takes the keyboard when it appears
         QMetaObject::invokeMethod(object("folderTree"), "focusList");
-        const auto inTree = [&] {
-            for (QQuickItem* at = h->window->activeFocusItem(); at; at = at->parentItem()) if (at->objectName() == "folderTree") return true;
-            return false;
-        };
         QTRY_VERIFY_WITH_TIMEOUT(inTree(), kWait);
         if (!tree) focusCanvas(*h);
         QCOMPARE(inTree(), tree);
