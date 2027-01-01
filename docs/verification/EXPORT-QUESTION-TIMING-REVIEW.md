@@ -1,6 +1,44 @@
 # EXPORT-QUESTION-TIMING review: PR 142
 
-**Verdict: CHANGES REQUIRED** at `4e9964bce01cb1cccbb98f235bcbd53268269932`. One blocking finding: a late Escape still closes the result unseen.
+**Verdict: APPROVED** at `7ab75024b90366d97219cfc24af07616bfc49746` (round 2), from reading. Nothing has been compiled or run yet, so the targeted runs and the fail-before output are still needed.
+
+## Round 2: the fix
+
+- **Reviewed:** `git diff df45e2058bf4dfc51fb04d705016739454369d2c 7ab75024b90366d97219cfc24af07616bfc49746`, and the merge of `main` before it. Only the include lines in `CMakeLists.txt` were joined by hand, and all are kept.
+- **How:** by reading, together with the Qt 6.8.3 source for how a dialog closes at Escape and how each system marks a repeated key. I built and ran nothing.
+
+| Round 1 | Now |
+| --- | --- |
+| **B-1** a late Escape closes the result unseen | Fixed. The dialog's frame passes Escape to the guard before the dialog would close, whatever has the focus. This holds after an end, a failure and a cancel. At the question, Escape still keeps the file at once |
+| Repeats of a held Escape | Fixed, also when the first repeat comes after the moment |
+| **N-1** no handoff | Added. The actual output is still to follow |
+| **N-2** conflict with `main` | Solved |
+
+**Can anyone get stuck in a dialog? No.**
+
+- The guard ignores a new press only during the first moment. After that, it ignores only what the system marks as a repeat. Any new press clears its memory, and so does closing the dialog. It never waits for a release.
+- Only the export dialog has an `escapeAction`, on `main` and on the open branches I checked. So the change reaches no other dialog today.
+- Once the export has ended, the close button in the title row works with the mouse at any time, and the other buttons do after the first moment.
+
+**What if the release was never seen,** because the window was switched while Escape was down?
+
+- **Windows:** Qt forgets the keys that are down when the app becomes inactive. The next press is a new one and works.
+- **Linux with X11:** Qt keeps its repeat mark until it sees a release. So the next Escape can count as a repeat and be ignored **once**. Its release clears the mark, and the one after it works.
+
+**Tests:** the new rows press Escape on the button or field that has the focus and on a control without a guard of its own. The held Escape is tested for the cancel, with an early and a late first repeat, and for the answer to the question. The keys now go through the same path as a keyboard's, shortcuts included. Each row can fail for the reason it names.
+
+**For the batch's fresh reviewer.** These lines of `ui/UiDialog.qml` are more than mechanical:
+
+- 87-91: when the memory of a stale key is set and cleared
+- 98-102: the Escape shortcut sets it before it calls `escapeAction`
+- 199: the frame passes every key that reaches it to the guard
+- 207-217: the guard itself
+
+**Note, not blocking:** R2-1. The single lost Escape on X11, above. Enter and Space on the buttons have had the same limit since `DIALOG-FRAME`.
+
+## Round 1
+
+**Verdict of round 1: CHANGES REQUIRED** at `4e9964bce01cb1cccbb98f235bcbd53268269932`. One blocking finding: a late Escape still closes the result unseen.
 
 - **Reviewed:** `git diff d3abeefe07cc42a3851c252973946f5dd9123d32 4e9964bce01cb1cccbb98f235bcbd53268269932`, 8 files.
 - **How:** by reading. I built and ran nothing. The packet's own test runs are still waiting, so there is no output to check.
