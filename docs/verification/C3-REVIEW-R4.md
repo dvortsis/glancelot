@@ -186,7 +186,7 @@ What changes in the test: "fat: renamed" becomes `a b>c*`, "fat: the worker find
 
 On FAT, a pane can say "gone" for a moment after the app has renamed its photo, if that happens before two listings have shown it: older listings don't have the new name. The next one brings it back.
 
-**4. `anyStory`.** It checks the promise itself. The stories keep their own account of which file has which name, and compare it with the picture after each listing. They ask `follow()` for nothing but its answers. With the old `follow()` they fail on every drive, in 30 to 148 of 200 stories. With the old `fileRead` only one story fails (FAT, seed 45), but the table has rows for that. `carryOut` is a copy of what the controller does, so the controller itself isn't checked here.
+**4. `anyStory`.** It checks the promise itself. The stories keep their own account of which file has which name, and compare it with the picture after each listing. They ask `follow()` for nothing but its answers. With the old `follow()` they fail on every drive, in 30 to 186 of 200 stories. With the old `fileRead` only one story fails (FAT, seed 45), but the table has rows for that. `carryOut` is a copy of what the controller does, so the controller itself isn't checked here.
 
 What it leaves out isn't all unnoticeable, as the comment says (`compare_follow_tests.cpp:89`):
 
