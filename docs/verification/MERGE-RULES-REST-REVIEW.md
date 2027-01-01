@@ -2,10 +2,11 @@
 
 | | |
 | --- | --- |
-| Verdict | **CHANGES REQUIRED** (one blocking finding) |
+| Verdict | **APPROVED** for `d9f3e341856c7b7c32a0af0eeab0d338c09e7002` (second round, at the end) |
+| First round | CHANGES REQUIRED for `63c000fc` (one blocking finding) |
 | Pull request | 146, `lead/merge-rules` |
-| Reviewed head | `63c000fc24bbca46ebe10ee2f2047b250f4b350d` |
-| Diff | `git diff d3abeefe..63c000fc` |
+| First head | `63c000fc24bbca46ebe10ee2f2047b250f4b350d` |
+| First diff | `git diff d3abeefe..63c000fc` |
 | Reviewer | Fresh session that never worked on this packet |
 
 The new rule itself is right, and it is stricter than the old one for every path in the repository. The blocking finding is about how the merge script asks for it: no answer counts as "only documents".
@@ -79,3 +80,29 @@ Each change taken back in my own worktree:
 
 - A Docker build with the new `.dockerignore`. This head needs the full gate with Docker.
 - `lead-merge.ps1` against a real pull request.
+
+## Second round: APPROVED
+
+Head `d9f3e341856c7b7c32a0af0eeab0d338c09e7002`. I read the fixes, `git diff 63c000fc 4a791330`, and what came after them. Nothing is open.
+
+| Point | Result |
+| --- | --- |
+| 1, empty answer | Closed. `Select-Code` stops unless the exit code is 0 and the first line is `judged=` with the right number. The wrapper of the first round is refused now. The new self-test fails without the check of the number, and without the check of the exit code |
+| 2, GitHub doesn't answer | Closed. Exit code 2 |
+| 3, own task | Closed. The ID of the queue row that names the branch counts, also when no commit has it |
+| 4, several IDs in one line | Closed. Every ID counts. All `Task:` lines in the history are still read |
+| 5, `AGENTS.md` | Closed. The two changed sentences are true |
+| The finding sent to the lead | Closed |
+| The two merges of `main` | They change none of this packet's scripts, tests, `.dockerignore` or `AGENTS.md`. The conflict under `slot_holds` is resolved correctly: the lines of `main` stay, without this packet's own hold |
+
+The old rule (`d3abeefe`) and the new one, compared on all 8,319 paths that were ever in Git, for five statuses: nothing became looser in the guard, the merge script or the Docker scope. Stricter are only `LICENSE`, `THIRD_PARTY_NOTICES.md`, `docs/RELEASING.md` and `tools/platform/LINUX-PACKAGE.md`.
+
+```text
+$ python scripts/ci/test_pr_guard.py      Ran 68 tests in 26.418s   OK
+$ python scripts/ci/test_gate_scope.py    Ran 15 tests in 4.170s    OK
+$ python scripts/ci/pr_guard.py --base origin/main --head-ref lead/merge-rules    code=True, 0 error(s)
+```
+
+I took back six parts of the fixes, one at a time. A self-test failed each time.
+
+Still not verified: a Docker build with the new `.dockerignore`, and `lead-merge.ps1` against a real pull request. The batch needs the full gate with Docker.
