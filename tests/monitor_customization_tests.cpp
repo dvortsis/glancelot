@@ -404,13 +404,17 @@ private slots:
         QVERIFY(shared.reserve(200,256));QVERIFY(!shared.reserve(100,256));QCOMPARE(shared.bytes(),std::int64_t(200));
         shared.release(200);QVERIFY(shared.reserve(100,256));shared.release(100);QCOMPARE(shared.bytes(),std::int64_t(0));
     }
-    void nestedUnknownFieldsSurviveEditsAndPortableImport() {
+    void nestedUnknownFieldsSurviveEditsAndAnImport() {
         QVERIFY(glancelot::updateSettings([](QJsonObject& root){root["monitorCustomization"]=QJsonObject{{"version",1},{"slots",QJsonObject{{"1",QJsonObject{{"future",99},{"output",QJsonObject{{"future-output",17}}}}}}}};}).ok());
         Harness h;QVERIFY(h.customization.setOutputOptions({{"guides",true}}));QTRY_VERIFY(h.customization.outputOptions().value("guides").toBool());
         QVERIFY(h.customization.setOutputOptions({{"imageInfo",true}}));
         QJsonObject root;QVERIFY(glancelot::readSettings(root).ok());const auto slot=root["monitorCustomization"].toObject()["slots"].toObject()["1"].toObject();QCOMPARE(slot.value("future").toInt(),99);QCOMPARE(slot.value("output").toObject().value("future-output").toInt(),17);
-        const auto path=config->filePath("portable.json");QVERIFY(glancelot::exportSettings(path));QVERIFY(glancelot::resetSection("all"));QVERIFY(glancelot::importSettings(path));
-        h.customization.reloadPreferences();QVERIFY(h.customization.outputOptions().value("guides").toBool());
+        // The file holds everything, as an export of an earlier version did. What belongs to the displays here stays as it is.
+        const auto path=config->filePath("portable.json");QVERIFY(QFile::copy(glancelot::settingsFilePath(),path));
+        QVERIFY(h.customization.setOutputOptions({{"guides",false}}));QTRY_VERIFY(!h.customization.outputOptions().value("guides").toBool());
+        QVERIFY(glancelot::readSettings(root).ok());const auto before=root.value("monitorCustomization");QVERIFY(glancelot::importSettings(path));
+        QVERIFY(glancelot::readSettings(root).ok());QCOMPARE(root.value("monitorCustomization"),before);
+        h.customization.reloadPreferences();QVERIFY(!h.customization.outputOptions().value("guides").toBool());
     }
     void safeLayoutRestoreOwnsMonitorFieldsAndPreservesOtherSlots() {
         Harness h;QVERIFY(h.customization.setOutputOptions({{"guides",true}}));QJsonObject source;QVERIFY(glancelot::readSettings(source).ok());

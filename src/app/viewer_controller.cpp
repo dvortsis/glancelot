@@ -48,6 +48,7 @@
 #include <QKeySequence>
 #include <QProcess>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QStandardPaths>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -2891,7 +2892,11 @@ bool ViewerController::importSettings(const QString& sourceFilePath) {
     d->status = leftOut == 0 ? QCoreApplication::translate("Status", "Settings imported.")
         : leftOut == 1 ? QCoreApplication::translate("Status", "Settings imported. One entry in the file isn't a preference, so it was left out.")
                        : QCoreApplication::translate("Status", "Settings imported. %1 entries in the file aren't preferences, so they were left out.").arg(leftOut);
-    emit configurationReloaded();
+    d->status += QLatin1Char(' ') + QCoreApplication::translate("Status", "Favorites and open tabs stay as they are on this computer.");
+    {
+        const QScopedValueRollback announced(glancelot::settings_detail::importAnnounced, true);
+        emit configurationReloaded();
+    }
     emit stateChanged();
     emit bindingsChanged();
     return true;

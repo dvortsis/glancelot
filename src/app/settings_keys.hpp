@@ -14,10 +14,11 @@ inline constexpr Key kKeys[] = {
     {"appearance", true}, {"textScale", true}, {"reducedMotion", true}, {"highContrast", true}, {"largeTargets", true},
     {"boundary", true}, {"wheel", true}, {"wheelModifiers", true}, {"nearest", true}, {"backdrop", true},
     {"filmstrip", true}, {"tree", true}, {"treePinned", true}, {"sort", true}, {"storageProfile", true},
-    {"bindings", true}, {"layouts", true}, {"layoutPresets", true}, {"monitorCustomization", true},
+    {"bindings", true}, {"layouts", true}, {"layoutPresets", true},
     {"windows", false},   // the folder, photo and tabs of each window
     {"recovery", false},  // which window saved them last
     {"favorites", false}, // folders of this computer
+    {"monitorCustomization", false}, // names the displays of this computer
 };
 inline const Key* find(const QString& name) {
     const auto key = std::find_if(std::begin(kKeys), std::end(kKeys), [&](const Key& known) { return name == QLatin1String(known.name); });
@@ -38,5 +39,8 @@ inline int keepPreferences(QJsonObject& root) {
 namespace settings_detail {
 // glancelot::importSettings(), and how many entries of the file were left out.
 bool importSettings(const QString& sourceFilePath, QString* error, int& leftOut);
+// Set while ViewerController::configurationReloaded tells of an import. The panes of an open window stay as they are then: an imported
+// layout counts for the next window.
+inline thread_local bool importAnnounced{};
 }
 }

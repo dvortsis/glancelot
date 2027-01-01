@@ -349,7 +349,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(isOpen(object("settingsDialog")), kWait);
         QVERIFY(object("importSettings") && object("importSettings")->setProperty("selectedFile", QUrl::fromLocalFile(file)));
         QVERIFY(QMetaObject::invokeMethod(object("importSettings"), "accepted")); // as if the file had been chosen
-        const QString said = "Settings imported. 2 entries in the file aren't preferences, so they were left out.";
+        const QString said = "Settings imported. 2 entries in the file aren't preferences, so they were left out. Favorites and open tabs stay as they are on this computer.";
         QCOMPARE(object("settingsDialog")->property("settingsFeedback").toString(), said);
         const auto shown = [&] {
             for (auto* item : within(frameOf(object("settingsDialog")))) if (item->isVisible() && item->property("text").toString() == said) return true;

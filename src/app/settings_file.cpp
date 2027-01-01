@@ -1,5 +1,6 @@
 #include "glancelot/settings_file.hpp"
 #include "file_lock.hpp"
+#include "layout_preset_names.hpp"
 #include "name_guard.hpp"
 #include "settings_keys.hpp"
 #include "settings_transaction.hpp"
@@ -401,15 +402,6 @@ bool exportSettings(const QString& targetFilePath, QString* error) {
 }
 
 namespace {
-QJsonObject mergeMonitorPreferences(QJsonObject current,const QJsonObject& patch) {
-    for(auto it=patch.begin();it!=patch.end();++it) {
-        if(it.value().isObject())current[it.key()]=mergeMonitorPreferences(current.value(it.key()).toObject(),it.value().toObject());
-        else if(it.key()=="presets"&&it.value().isArray()) {
-            QJsonArray rows;const auto previous=current.value(it.key()).toArray();
-            for(const auto& value:it.value().toArray()){auto row=value.toObject();for(const auto& old:previous)if(old.toObject().value("id")==row.value("id")){row=mergeMonitorPreferences(old.toObject(),row);break;}rows.append(row);}current[it.key()]=rows;
-        }else current[it.key()]=it.value();
-    }return current;
-}
 void resetMonitorPreferences(QJsonObject& root,bool all) {
     auto feature=root.value("monitorCustomization").toObject();
     if(feature.value("version")!=QJsonValue(1))return;
@@ -459,28 +451,26 @@ bool settings_detail::importSettings(const QString& sourceFilePath, QString* err
         return false;
     }
     leftOut = settings_keys::keepPreferences(imported); // files of earlier versions hold everything
-    if(imported.contains("monitorCustomization")&&(!imported.value("monitorCustomization").isObject()
-        ||!monitor_state::feature(imported.value("monitorCustomization").toObject()))) {
-        if(error)*error="Imported monitor preferences are invalid or newer than supported.";return false;
+    const auto presets = imported.value("layoutPresets");
+    if (!presets.isUndefined() && (!presets.isObject() || presets.toObject().size() > layout_detail::kMostImportedPresets)) {
+        if (error) *error = QCoreApplication::translate("Status", "The layout presets in the file can't be used, so nothing was imported.");
+        return false;
     }
 
-    bool monitorRejected=false;
+    bool unreadable = false;
     const auto status = updateSettings([&](QJsonObject& root) {
-        QJsonObject mergedMonitor;
-        if(imported.contains("monitorCustomization")) {
-            const auto old=root.value("monitorCustomization");
-            if(!old.isUndefined()&&(!old.isObject()||old.toObject().value("version")!=QJsonValue(1))){monitorRejected=true;return;}
-            mergedMonitor=mergeMonitorPreferences(old.toObject(),imported.value("monitorCustomization").toObject());
-            if(!monitor_state::feature(mergedMonitor)){monitorRejected=true;return;}
-        }
-        for (auto it = imported.begin(); it != imported.end(); ++it) {
+        const auto here = root.value("layoutPresets");
+        unreadable = !presets.isUndefined() && !here.isUndefined() && !here.isObject();
+        if (unreadable) return; // kept, as when a preset is saved
+        for (auto it = imported.constBegin(); it != imported.constEnd(); ++it) {
             if (it.key() == QStringLiteral("schema")) continue;
-            root[it.key()] = it.key()=="monitorCustomization"?QJsonValue(mergedMonitor):it.value();
+            root[it.key()] = it.key() == QLatin1String("layoutPresets") ? QJsonValue(layout_detail::mergePresets(root, presets.toObject())) : it.value();
         }
     });
-
-    if(monitorRejected){if(error)*error="Monitor preferences could not be merged without losing newer data or exceeding their limits.";return false;}
-
+    if (unreadable) {
+        if (error) *error = QCoreApplication::translate("Status", "The layout presets on this computer can't be read, so nothing was imported.");
+        return false;
+    }
     if (!status.ok()) {
         if (error) *error = QStringLiteral("Could not save imported settings.");
         return false;

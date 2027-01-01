@@ -3253,6 +3253,18 @@
         <translation>[Séttîñgs împõrtéd. %1 éñtrîés îñ thé fîlé àréñ&apos;t préféréñçés, sõ théý wéré léft õût.]</translation>
     </message>
     <message>
+        <source>Favorites and open tabs stay as they are on this computer.</source>
+        <translation>[Fàvõrîtés àñd õpéñ tàbs stàý às théý àré õñ thîs çõmpûtér.]</translation>
+    </message>
+    <message>
+        <source>The layout presets in the file can&apos;t be used, so nothing was imported.</source>
+        <translation>[Thé làýõût préséts îñ thé fîlé çàñ&apos;t bé ûséd, sõ ñõthîñg wàs împõrtéd.]</translation>
+    </message>
+    <message>
+        <source>The layout presets on this computer can&apos;t be read, so nothing was imported.</source>
+        <translation>[Thé làýõût préséts õñ thîs çõmpûtér çàñ&apos;t bé réàd, sõ ñõthîñg wàs împõrtéd.]</translation>
+    </message>
+    <message>
         <source>Copied %1 paths to clipboard.</source>
         <translation>[Çõpîéd %1 pàths tõ çlîpbõàrd.]</translation>
     </message>
