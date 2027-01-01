@@ -7,7 +7,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
 | To see only this part | `git diff a9751920 HEAD` |
-| State | The code is complete. The first review (`docs/verification/C2A-REVIEW.md` on `claude/review-c2a`) read `710584af` and asked for three changes; they and its smaller points are in `9b571464`, see "After the first review". 841c011d is built and tested on Linux; for what came after it see "Runs". Never built on Windows |
+| State | The code is complete. The first review (`docs/verification/C2A-REVIEW.md` on `claude/review-c2a`) read `710584af` and asked for three changes; they and its smaller points are in `9b571464`, see "After the first review". `0a27fa2a`, the code that the review read, is built and its 16 programs pass on Linux; the changes after the review are queued, see "Runs". Never built on Windows |
 
 ## After the first review
 
@@ -224,9 +224,10 @@ All on Linux, offscreen, with the software renderer, on the commit named. Up to 
 | e3e3f977 | the new programs and the three red neighbours, with their fixes | `culling_controller`, `culling_ui`, `shortcuts_help`, `translation_coverage_ui`, `rating_badge_ui`, `perf_enum_ui` pass |
 | 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
 | 841c011d | patches A and B | see "Fail-before changes" |
-| 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches | queued, no result yet |
-| 0a27fa2a | the joined patch, label `mut-joined` | queued, no result yet |
-| 0a27fa2a | the pictures, label `shots`. It ends red by design | queued, no result yet |
+| 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches. The branch builds by itself | 16 of 16 pass |
+| the head after the first review | the same 16 programs | queued, no result yet |
+| the head after the first review | the joined patch, label `mut-joined` | queued, no result yet |
+| the head after the first review | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
 Missing: the full offscreen suite, and everything on Windows.
 
@@ -270,7 +271,7 @@ A mark needs no listing of the folder at all: what the service wrote itself can'
 
 ## Next steps
 
-1. Read the three runs at `0a27fa2a`: fill in the output of the joined patch, and look at the pictures.
+1. Read the three runs of the head after the first review: take over the times for 20,000 photos, fill in the output of the joined patch, and look at the pictures.
 2. Lead: the full offscreen suite, and the first Windows build with the plan that the lead has: the programs above, two faults that only Windows shows (the watcher, and paths that differ in case), and real key presses and the question at log-off on the machine's desktop.
 3. Mark the pull request ready, fresh review.
 
