@@ -226,6 +226,25 @@ private slots:
         QVERIFY(EqualSid(&static_cast<ACCESS_ALLOWED_ACE*>(entry)->SidStart, reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid));
 #endif
     }
+    void aStrangersWindowHearsNothing() { // not even what would have been opened
+        const Place place;
+        Listener stranger; // it answers like a window, and looks at nobody
+        QVERIFY(stranger.open(place.folder()));
+        testStranger = true;
+        QByteArray heard("nothing yet");
+        std::thread serves([&] {
+            Line line;
+            if (stranger.wait(line) != Listener::Event::Connected) return;
+            const QDeadlineTimer until(kWait);
+            line.write("s", until);
+            heard = line.read(1, until);
+        });
+        InstanceRouter sender(place.options());
+        const bool taken = sender.handOver({place.photo("a.png")}, false);
+        serves.join();
+        QVERIFY(!taken);
+        QCOMPARE(heard, QByteArray());
+    }
 #ifdef Q_OS_LINUX
     void aFolderThatOthersCanEnterIsNotUsed() {
         const Place place;
