@@ -133,6 +133,7 @@ struct ViewerController::Private {
     QString directoryError,monitorError;
     bool directoryPending{};
     bool loading{}, imageReady{}, filmstrip{true}, tree{}, treePin{};
+    bool hiddenItems{}; // UX-17
     qreal textScale{1.0};
     bool reducedMotion{false};
     bool highContrast{false}, largeTargets{false};
@@ -794,6 +795,7 @@ struct ViewerController::Private {
         else tree=false;
         if (object.value("treePinned").isBool()) treePin=object.value("treePinned").toBool();
         else treePin=false;
+        listHiddenItems(object.value("hiddenItems").toBool(false));
         if (object.value("textScale").isDouble()) {
             const double s = object.value("textScale").toDouble();
             if (s >= 0.75 && s <= 2.0) textScale = s;
@@ -823,6 +825,7 @@ struct ViewerController::Private {
             else if(name=="filmstrip")values[name]=filmstrip;
             else if(name=="tree")values[name]=tree;
             else if(name=="treePinned")values[name]=treePin;
+            else if(name=="hiddenItems")values[name]=hiddenItems;
             else if(name=="textScale")values[name]=textScale;
             else if(name=="reducedMotion")values[name]=reducedMotion;
             else if(name=="highContrast")values[name]=highContrast;
@@ -1212,6 +1215,12 @@ struct ViewerController::Private {
         if(value.scope!=monitor->generation())checkOrder(); // else after reconcileObservation()
     }
     void doubtOrder() { orderNow=true;orderDoubt=folderKey(nav.snapshot().directory);checkOrder(); }
+    // UX-17. The folder is listed again at once, in the background. A listing that is on its way began before the switch, so it isn't
+    // taken, and another one follows.
+    void listHiddenItems(bool listed) {
+        hiddenItems=listed;glancelot::setHiddenItemsListed(listed);
+        if(nav.order()&&(nav.orderStale()||orderBusy||freshOrder))doubtOrder();
+    }
     // The next listing doesn't wait for the pause. Only one that is due already begins now.
     void hurryOrder() { orderNow=true;if(orderDue.isActive())refreshOrder(); }
     void settleOrder() {
@@ -1273,7 +1282,7 @@ struct ViewerController::Private {
             if(!failed&&testHooks&&testHooks->orderRestMs>0)pause=testHooks->orderRestMs;
 #endif
             orderPause.setRemainingTime(pause);
-            if(!failed) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
+            if(!failed&&order->hiddenListed==hiddenItems) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
             if(orderAgain||failed)refreshOrder(); // after the pause
             takeFreshOrder();
         });
@@ -1923,6 +1932,9 @@ struct ViewerController::Private {
         sortFeedback=prefix+(sortSavePending?" for this session; saving settings is pending.":sortSaved?".":" for this session; settings could not be saved.");
         status=sortFeedback;
     }
+    static QString noPhotos(const Navigator& folder) {
+        return folder.order()&&folder.order()->leftOut?QCoreApplication::translate("Status","No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing."):QStringLiteral("No supported images in this folder.");
+    }
     static QString sortLabel(glancelot::SortKey key) {
         return key==glancelot::SortKey::Captured?QCoreApplication::translate("Status","date taken"):key==glancelot::SortKey::Modified?QCoreApplication::translate("Status","date modified"):key==glancelot::SortKey::Dimensions?QCoreApplication::translate("Status","dimensions"):sortKeyName(key);
     }
@@ -2136,8 +2148,8 @@ void ViewerController::restoreWindow(){
         if(image.empty()&&!folder.empty()) {
             Navigator target;target.setCancellation(cancellation);
             if(target.openDirectory(folder,ec)) {
-                const auto current=target.snapshot().current;
-                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+                const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
             }
         }
         // The saved image is only trusted inside a listable, link-free folder, like every other open.
@@ -2643,6 +2655,8 @@ bool ViewerController::treeVisible() const{return d->tree;}
 bool ViewerController::treePinned() const{return d->treePin;}
 void ViewerController::setTreeVisible(bool value){if(d->tree==value)return;d->tree=value;if(!d->save({"tree"}))d->status=QCoreApplication::translate("Status","Folder tree setting changed; settings could not be saved.");emit stateChanged();if(value)emit treeShown();}
 void ViewerController::setTreePinned(bool value){if(d->treePin==value)return;d->treePin=value;if(!d->save({"treePinned"}))d->status=QCoreApplication::translate("Status","Folder tree pin changed; settings could not be saved.");emit stateChanged();}
+bool ViewerController::hiddenItemsShown() const{return d->hiddenItems;}
+void ViewerController::setHiddenItemsShown(bool value){if(d->hiddenItems==value)return;d->listHiddenItems(value);if(!d->save({"hiddenItems"}))d->status=QCoreApplication::translate("Status","Hidden items setting changed; settings could not be saved.");emit stateChanged();}
 void ViewerController::cancelDirectoryNavigation() {
     d->explicitPositionIntent=true;d->restorePending=false;
     if(d->directoryPending) {
@@ -2676,8 +2690,8 @@ void ViewerController::navigateDirectory(const QString& value) {
         // Keep an explicitly widened traversal scope for visits inside it. Visits
         // outside it still start a bounded scope at the requested directory.
         if (!copy.snapshot().root.empty()) target.setRoot(copy.snapshot().root);
-        const auto current=target.snapshot().current;
-        return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+        const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+        return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
     },"No supported images in this folder."});
 }
 // F002: folders of the typed scope that start with the last typed segment. The listing runs off the UI thread, is
@@ -2738,6 +2752,7 @@ void ViewerController::openFolder(const QString& value){
         if(!found.image) {
             if(!found.accessible) result.message="That folder cannot be read (missing or no access).";
             else if(found.exhausted) result.message="No supported images found in the first 500 folders searched. Open a more specific folder.";
+            else if(found.hidden) result.message=QCoreApplication::translate("Status","No supported images in that folder or its subfolders. Hidden files and folders were left out; you can show them in Settings, under Browsing.");
         }
         return result;
     },"No supported images in that folder or its subfolders."});
@@ -2803,8 +2818,8 @@ void ViewerController::reconcileRemovedPaths(const QStringList& paths) {
             Navigator target; target.setCancellation(cancellation); target.setSort(sort); std::error_code error;
             if(target.openDirectory(candidate,error)) {
                 if(!copy.snapshot().root.empty())target.setRoot(copy.snapshot().root);
-                const auto current=target.snapshot().current;
-                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+                const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
             }
             const auto parent=candidate.parent_path();
             if(parent==candidate)break;

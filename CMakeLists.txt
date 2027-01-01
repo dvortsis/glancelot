@@ -389,6 +389,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
   include(cmake/BackdropKeepTests.cmake) # BACKGROUND-PRESET-KEEP
+  include(cmake/HiddenItemsTests.cmake) # A7A
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
   include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
   include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6

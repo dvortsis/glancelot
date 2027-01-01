@@ -15,10 +15,11 @@ inline QString directoryKey(const QString& path) {
     return key;
 }
 // The grid follows the controller's folder (compared by key, so stepping between photos never relists), its sort
-// and seed, and the opened photo. An on-disk change refreshes the listing in place.
+// and seed, its switch for hidden items, and the opened photo. An on-disk change refreshes the listing in place.
 inline void followViewer(ViewerController& viewer, DirectoryEntryModel& grid) {
     const auto sync = [&viewer, &grid] {
         grid.setSort(viewer.sortKey(), viewer.sortDescending(), viewer.sortSeed());
+        grid.setIncludeHidden(viewer.hiddenItemsShown());
         if (directoryKey(viewer.directory()) != directoryKey(grid.directory())) grid.setDirectory(viewer.directory());
         grid.setCurrentImage(viewer.filePath());
     };

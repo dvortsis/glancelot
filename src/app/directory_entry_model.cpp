@@ -4,6 +4,7 @@
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filter_state.hpp"
 #include "glancelot/io_scheduler.hpp"
+#include "../core/hidden_items.hpp"
 #include "directory_scan.hpp"
 #include "metadata_keys.hpp"
 #include "thumbnail_id.hpp"
@@ -87,6 +88,9 @@ struct DirectoryEntryModel::Private {
     std::optional<Listing> finished;   // the finished scan, waiting for the batches queued before it
     bool arriving{};                   // a first listing whose definitive order is not published yet
     bool provisional{};                // rows are in arrival order, and `index` holds segment positions
+    bool hiddenOnly{};
+    bool finishedHiddenOnly{};         // what `finished` says about it
+    bool rowsWithHidden{};             // which kind of listing the rows came from
     bool refreshAfterArrival{};        // a change arrived mid-listing: finish it, then refresh, rather than start over
     int provisionalFolders{};
     directory_scan::Tuning tuning;
@@ -392,8 +396,9 @@ struct DirectoryEntryModel::Private {
         stop.request_stop(); ++generation; wanted = false;
         arrivals.reset(); finished.reset(); refreshAfterArrival = false;
         drainTimer.stop();
-        setArriving(false);
+        setArriving(false); setHiddenOnly(false);
     }
+    void setHiddenOnly(bool value) { if (std::exchange(hiddenOnly, value) != value) emit q->hiddenOnlyChanged(); }
     void refresh() {
         if (arrivals) refreshAfterArrival = true; else request();
     }
@@ -402,8 +407,10 @@ struct DirectoryEntryModel::Private {
         wanted = false;
         ++inFlight;
         const quint64 token = generation;
+        struct Look { std::filesystem::path folder; bool onlyHidden{}; };
+        const auto look = std::make_shared<Look>(); // the worker's until it has finished
         auto* watcher = new QFutureWatcher<Listing>(q);
-        QObject::connect(watcher, &QFutureWatcher<Listing>::finished, q, [this, watcher, token] {
+        QObject::connect(watcher, &QFutureWatcher<Listing>::finished, q, [this, watcher, token, look] {
             // Single consumer, reached only after finished: move the rows out
             // instead of deep-copying a 100k-row vector on the GUI thread and
             // leaving a second copy for deferred watcher destruction.
@@ -412,13 +419,25 @@ struct DirectoryEntryModel::Private {
             if (token != generation || !active || listing.cancelled) {
                 glancelot::perf::ScopedSpan publication(glancelot::perf::Stage::Publish, token);
                 publication.setFlags(token != generation || !active ? glancelot::perf::Stale : glancelot::perf::Cancelled);
-            } else { finished = std::move(listing); drain(); }
+            } else { finished = std::move(listing); finishedHiddenOnly = look->onlyHidden; drain(); }
             pump();
         });
-        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, enumerator, beforeProbes};
-        watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token] {
+        // Every listing leaves out the file that an export is writing.
+        directory_scan::Enumerator source = [from = enumerator, look](const std::filesystem::path& folder, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+            const directory_scan::Sink others = [&sink](glancelot::DirectoryEntry&& entry) {
+                return (entry.kind != glancelot::EntryKind::Folder && glancelot::detail::isExportInProgress(glancelot::detail::nameOf(entry.path))) || sink(std::move(entry));
+            };
+            look->folder = folder; // the real one, where the way to it has a link
+            return from ? from(folder, hidden, cancel, limit, others) : directory_scan::enumerate(folder, hidden, cancel, limit, others);
+        };
+        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, std::move(source), beforeProbes};
+        watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token, look] {
             glancelot::perf::detail::GenerationContext context(token);
-            return directory_scan::scan(scan, queue, cancel);
+            auto listing = directory_scan::scan(scan, queue, cancel);
+            // Only a folder that seems empty is looked at once more, as far as its first hidden item.
+            if (!scan.includeHidden && listing.accessible && !listing.cancelled && listing.rowCount == 0)
+                scan.enumerator(std::filesystem::path(look->folder), true, cancel, scan.limit, [&](glancelot::DirectoryEntry&& entry) { look->onlyHidden = entry.hidden; return false; });
+            return listing;
         }));
     }
     // Queued rows first, under the budget; the finished scan publishes once nothing queued before it is left.
@@ -535,10 +554,12 @@ struct DirectoryEntryModel::Private {
         const int oldCount = int(rows.size());
         // Filtering is a projection: identity matching/pruning uses the full
         // physical listing, never just the visible rows.
-        if (!truncated || provisional || (filtering() ? rawListing.rows.empty() : rows.empty())) {
+        // Rows of the other kind, with or without hidden items, don't stay either.
+        if (!truncated || provisional || rowsWithHidden != includeHidden || (filtering() ? rawListing.rows.empty() : rows.empty())) {
 #ifdef GLANCELOT_FS_WATCH_TESTING
             publicationStats.applied=true;publicationStats.filtered=filtering();
 #endif
+            rowsWithHidden = includeHidden;
             if (!filtering()) {
                 merge(std::move(listing));
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -609,6 +630,7 @@ struct DirectoryEntryModel::Private {
         }
         setArriving(false);
         setSortState(false, partial);
+        setHiddenOnly(finishedHiddenOnly);
         setLoading(false);
         if (wasAccessible != accessible || wasTruncated != truncated) emit q->directoryChanged();
         emit q->selectionChanged();
@@ -752,6 +774,18 @@ struct DirectoryEntryModel::Private {
         emit q->countChanged();
         if (old->raw.size() > 1000) QThreadPool::globalInstance()->start([old = std::move(old)]() mutable { old.reset(); });
     }
+    // Hidden items are about to go. Nothing that doesn't show stays selected, also in a folder whose listing was cut off.
+    void deselectHidden() {
+        QSet<QString> gone;
+        for (const auto& row : rawListing.rows)
+            if (row.hidden && (selected.contains(row.key) || row.key == cursorKey || row.key == anchorKey)) gone.insert(row.key);
+        if (gone.isEmpty()) return;
+        selected.subtract(gone);
+        if (gone.contains(cursorKey)) cursorKey.clear();
+        if (gone.contains(anchorKey)) anchorKey.clear();
+        changedRows(gone, {SelectedRole, CursorRole});
+        emit q->selectionChanged();
+    }
     void changedRows(const QSet<QString>& keys, const QList<int>& roles) {
         int first = -1, last = -1, n = 0;
         QList<int> found;
@@ -810,6 +844,7 @@ bool DirectoryEntryModel::loading() const { return d->loading; }
 bool DirectoryEntryModel::accessible() const { return d->accessible; }
 bool DirectoryEntryModel::truncated() const { return d->truncated; }
 bool DirectoryEntryModel::arriving() const { return d->arriving; }
+bool DirectoryEntryModel::hiddenOnly() const { return d->hiddenOnly; }
 bool DirectoryEntryModel::sortPending() const { return d->sortPending; }
 bool DirectoryEntryModel::sortPartial() const { return d->sortPartial; }
 
@@ -875,6 +910,7 @@ bool DirectoryEntryModel::metadataPartial() const { return d->passState == PassS
 void DirectoryEntryModel::setIncludeHidden(bool include) {
     if (include == d->includeHidden) return;
     d->includeHidden = include;
+    if (!include) d->deselectHidden();
     d->request();
 }
 

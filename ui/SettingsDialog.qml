@@ -134,6 +134,7 @@ UiDialog {
                 || rowMatches("At the end of a folder", "What Next and Previous do")
                 || rowMatches("Show filmstrip", "Thumbnails of the current folder")
                 || rowMatches("Pin folder tree open", "Keeps the folder panel visible")
+                || rowMatches("Show hidden files and folders", "Includes items whose name begins with a dot marked as hidden")
         }
         if (secId === "controls") {
             for (const c of viewer.commands) {
@@ -756,6 +757,16 @@ UiDialog {
                     modified: viewer.treePinned
                     checked: viewer.treePinned
                     onToggled: viewer.treePinned = checked
+                }
+                UiSwitch {
+                    objectName: "hiddenItems"
+                    Layout.fillWidth: true
+                    text: qsTr("Show hidden files and folders")
+                    description: qsTr("Includes items whose name begins with a dot and, on Windows, items marked as hidden.")
+                    visible: dialog.rowMatches(text, description)
+                    modified: viewer.hiddenItemsShown
+                    checked: viewer.hiddenItemsShown
+                    onToggled: viewer.hiddenItemsShown = checked
                 }
                 SectionLabel { text: qsTr("This window"); visible: dialog.rowMatches("This window", "Window position memory") }
                 Note {

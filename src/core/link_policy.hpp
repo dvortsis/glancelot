@@ -21,8 +21,8 @@ inline bool contentIsRemote(DWORD attributes) {
 #endif
 // True for symlinks and, on Windows, every reparse point (junctions, volume mounts, cloud placeholders).
 // An unreadable entry is treated as a link, so automatic traversal never follows what it cannot classify.
-// `remote`, when given, is set if the content isn't on this computer (Windows).
-inline bool isLink(const std::filesystem::path& p, [[maybe_unused]] bool* remote = nullptr) {
+// `remote`, when given, is set if the content isn't on this computer (Windows), and `hidden` if it has the hidden attribute there.
+inline bool isLink(const std::filesystem::path& p, [[maybe_unused]] bool* remote = nullptr, [[maybe_unused]] bool* hidden = nullptr) {
     std::error_code ec;
     std::filesystem::path made;
     const auto& exact = systemPath(p, made);
@@ -32,6 +32,7 @@ inline bool isLink(const std::filesystem::path& p, [[maybe_unused]] bool* remote
     const auto attributes = GetFileAttributesW(exact.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return true;
     if (remote) *remote = contentIsRemote(attributes);
+    if (hidden) *hidden = (attributes & FILE_ATTRIBUTE_HIDDEN) != 0;
 #endif
     return false;
 }

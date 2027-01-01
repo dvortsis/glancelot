@@ -1,6 +1,7 @@
 #include <optional>
 #include "glancelot/perf_trace.hpp"
 #include "glancelot/navigation.hpp"
+#include "hidden_items.hpp"
 #include "link_policy.hpp"
 #include "photo_extensions.hpp"
 #include "sort_keys.hpp"
@@ -76,12 +77,15 @@ fs::path absolutePath(const fs::path& p, std::error_code& ec) {
     return fs::absolute(p, ec).lexically_normal();
 }
 // Junctions and other reparse points are also excluded, including volume mounts (src/core/link_policy.hpp).
-bool link(const fs::path& p, bool* remote = nullptr) { return detail::isLink(p, remote); }
+bool link(const fs::path& p, bool* remote = nullptr, bool* hidden = nullptr) { return detail::isLink(p, remote, hidden); }
 using detail::safePath;
 struct ScanCancelled {};
 using MetaMap = std::unordered_map<fs::path::string_type, FileMeta>;
+std::atomic_bool listsHidden{false};
+// The hidden items of one listing: whether it has them, and the one photo that it has in any case.
+struct Hidden { bool listed{}; const fs::path* keep{}; fs::path kept; bool leftOut{}; }; // leftOut: it left out a photo or folder
 std::vector<fs::path> entries(const fs::path& directory, bool directories, std::stop_token cancel,
-                              std::size_t limit = static_cast<std::size_t>(-1), bool* truncated = nullptr, MetaMap* meta = nullptr, bool includeMountedFolders = false, bool* failed = nullptr) {
+                              std::size_t limit = static_cast<std::size_t>(-1), bool* truncated = nullptr, MetaMap* meta = nullptr, bool includeMountedFolders = false, bool* failed = nullptr, Hidden* hiddenItems = nullptr) {
     std::optional<perf::ScopedSpan> enumeration(std::in_place,perf::Stage::Enumerate);
     std::vector<fs::path> result;
     if (cancel.stop_requested() || !safePath(directory, cancel)) {
@@ -90,11 +94,22 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
         return result;
     }
     std::error_code ec;
+    const bool withHidden = hiddenItems ? hiddenItems->listed : hiddenItemsListed();
+    const auto isKept = [&](const fs::path& path) { return hiddenItems && hiddenItems->keep && sameComponent(path.filename(), hiddenItems->keep->filename()); };
     const bool otherForm = detail::needsOtherForm(directory);
     // Whoever asks for `failed` wants to tell a folder that can't be read from an empty one.
     fs::directory_iterator it(detail::systemPath(directory), failed ? fs::directory_options::none : fs::directory_options::skip_permission_denied, ec), end;
     while (!ec && it != end) {
         if (cancel.stop_requested()) { enumeration->setFlags(perf::Cancelled); return {}; }
+        // By the name alone first: what is left out isn't looked at.
+        const auto name = detail::nameOf(it->path());
+        const bool dot = !withHidden && detail::isDotName(name);
+        bool left = dot && isKept(it->path()); // a hidden photo that stays in the list
+        if (dot && !left) {
+            std::error_code unknown;
+            if (hiddenItems && !hiddenItems->leftOut) hiddenItems->leftOut = directories ? fs::is_directory(it->symlink_status(unknown)) : isSupportedImage(it->path());
+            it.increment(ec); continue;
+        }
         const auto path = otherForm ? directory / it->path().filename() : it->path(); // never the form the system was given
         const auto status = it->symlink_status(ec);
         bool sameVolume = true;
@@ -105,11 +120,16 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
                 && ::stat(path.c_str(), &childDevice) == 0 && parentDevice.st_dev == childDevice.st_dev;
         }
 #endif
-        bool remote = false;
-        if (!ec && sameVolume && !link(path, &remote) && (directories ? fs::is_directory(status) :
-            (fs::is_regular_file(status) && isSupportedImage(path)))) {
+        bool remote = false, attribute = false;
+        const bool usable = !ec && sameVolume && !link(path, &remote, &attribute);
+        if (attribute && !withHidden && !left) left = isKept(path);
+        const bool wanted = usable && (directories ? fs::is_directory(status) : (fs::is_regular_file(status) && isSupportedImage(path)));
+        if (wanted && attribute && !withHidden && !left) {
+            if (hiddenItems) hiddenItems->leftOut = true;
+        } else if (wanted) {
             if (result.size() >= limit) { if (truncated) *truncated = true; break; }
             result.push_back(path);
+            if (left) hiddenItems->kept = path;
             if (meta && !directories) {
                 // Directory iteration usually carries these already (Windows), so this is not a second pass of stats.
                 std::error_code sizeError, timeError;
@@ -250,6 +270,8 @@ InstalledReader& installedReader() {
     return *installed;
 }
 }
+void setHiddenItemsListed(bool listed) { listsHidden = listed; }
+bool hiddenItemsListed() { return listsHidden; }
 void setDefaultSortKeyReader(SortKeyReader reader) {
     auto next = reader ? std::make_shared<const SortKeyReader>(std::move(reader)) : nullptr;
     const std::scoped_lock lock(installedReader().mutex);
@@ -261,12 +283,12 @@ bool detail::readSortKeys(const std::vector<fs::path>& files, std::vector<FileMe
     return !reader || files.empty() || (*reader)(files, meta, cancel);
 }
 namespace {
-std::vector<fs::path> sortedFiles(const fs::path& directory, const SortSpec& sort, std::stop_token cancel, std::vector<FileMeta>* meta, bool* partial, bool* failed) {
+std::vector<fs::path> sortedFiles(const fs::path& directory, const SortSpec& sort, std::stop_token cancel, std::vector<FileMeta>* meta, bool* partial, bool* failed, Hidden* hiddenItems = nullptr) {
     if (partial) *partial = false;
     MetaMap map;
     const bool readKeys = detail::needsSortKeys(sort.key);
     const bool needMeta = sort.key == SortKey::Modified || sort.key == SortKey::Size || readKeys;
-    auto files = entries(directory, false, cancel, static_cast<std::size_t>(-1), nullptr, needMeta ? &map : nullptr, false, failed);
+    auto files = entries(directory, false, cancel, static_cast<std::size_t>(-1), nullptr, needMeta ? &map : nullptr, false, failed, hiddenItems);
     if (cancel.stop_requested()) return {};
     const auto lookup = [&](const fs::path& path) { const auto found = map.find(path.native()); return found == map.end() ? FileMeta{} : found->second; };
     std::vector<FileMeta> keys; // parallel to files, for the keys a reader supplies
@@ -337,15 +359,24 @@ bool isRecent(std::uint64_t stamp) {
     return (now > stamp ? now - stamp : stamp - now) < 3 * second;
 }
 }
-std::shared_ptr<const FolderOrder> listFolder(const fs::path& directory, const SortSpec& sort, std::stop_token cancel) {
+namespace {
+// `keep`: the photo that is in the order also when it is hidden, because it is the current one.
+std::shared_ptr<const FolderOrder> listFolderWith(const fs::path& directory, const SortSpec& sort, std::stop_token cancel, const fs::path* keep) {
     auto order = std::make_shared<FolderOrder>();
     order->directory = directory; order->sort = sort;
     order->serial = nextSerial(); order->stamp = folderStamp(directory); // both before the first file is read
     order->recent = isRecent(order->stamp);
-    order->files = sortedFiles(directory, sort, cancel, &order->meta, &order->partial, &order->failed);
+    Hidden hidden{hiddenItemsListed(), keep && !keep->empty() ? keep : nullptr, {}, false};
+    order->hiddenListed = hidden.listed;
+    order->files = sortedFiles(directory, sort, cancel, &order->meta, &order->partial, &order->failed, &hidden);
     if (cancel.stop_requested()) return nullptr;
     order->meta.resize(order->files.size());
+    order->guest = std::move(hidden.kept); order->leftOut = hidden.leftOut;
     return order;
+}
+}
+std::shared_ptr<const FolderOrder> listFolder(const fs::path& directory, const SortSpec& sort, std::stop_token cancel) {
+    return listFolderWith(directory, sort, cancel, nullptr);
 }
 std::int64_t relistPause(int failures, std::int64_t took) {
     constexpr std::int64_t afterSuccess = 60000, afterFailure = 10000;
@@ -355,9 +386,10 @@ std::int64_t relistPause(int failures, std::int64_t took) {
 namespace {
 // One file as a listing would see it, by the same rules as entries().
 enum class Seen { There, Gone, Unknown };
-struct Look { Seen seen{Seen::Unknown}; FileMeta meta; };
+struct Look { Seen seen{Seen::Unknown}; FileMeta meta; bool hidden{}; };
 Look lookAt(const fs::path& file) {
     Look look;
+    look.hidden = detail::isDotName(detail::nameOf(file));
 #ifdef _WIN32
     // The folder's own entry for the file, which is what a listing reads.
     WIN32_FIND_DATAW data{};
@@ -372,6 +404,7 @@ Look lookAt(const fs::path& file) {
     look.meta = {std::int64_t((std::uint64_t(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime),
                  (std::uintmax_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow, true};
     look.meta.remote = detail::contentIsRemote(data.dwFileAttributes);
+    look.hidden = look.hidden || (data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN);
 #else
     struct stat info {};
     if (::lstat(file.c_str(), &info) != 0) {
@@ -408,6 +441,11 @@ int indexOfRenamed(const std::vector<fs::path>& files, const fs::path& file) {
 #endif
     return row;
 }
+// A file's header isn't read here, so the keys that are known still place it.
+void keepKeys(FileMeta& now, const FileMeta& known) {
+    now.captured = known.captured; now.capturedKnown = known.capturedKnown;
+    now.pixelWidth = known.pixelWidth; now.pixelHeight = known.pixelHeight; now.dimensionsKnown = known.dimensionsKnown;
+}
 constexpr std::size_t kManyGone = 32; // from here on one listing costs less than asking for each file
 }
 FolderListing childFolders(const fs::path& directory, std::stop_token cancel, std::size_t limit, bool includeMountedFolders) {
@@ -430,16 +468,18 @@ SubtreeImage firstImageInSubtree(const fs::path& directory, std::stop_token canc
     std::vector<fs::path> pending{directory};
     std::size_t visited = 0;
     bool budgetPruned=false;
+    Hidden hidden{hiddenItemsListed(), nullptr, {}, false};
     while (!pending.empty()) {
         if (cancel.stop_requested()) return SubtreeImage{};
         if (visited++ >= maxFolders) { result.exhausted = true; return result; }
         const auto current = pending.back();
         pending.pop_back();
-        const auto files = imageFiles(current, cancel);
+        const auto files = entries(current, false, cancel, static_cast<std::size_t>(-1), nullptr, nullptr, false, nullptr, &hidden);
         if (cancel.stop_requested()) return SubtreeImage{};
         if (!files.empty()) { result.image = files.front(); return result; }
-        const auto children = entries(current, true, cancel, 20000);
+        const auto children = entries(current, true, cancel, 20000, nullptr, nullptr, false, nullptr, &hidden);
         if (cancel.stop_requested()) return SubtreeImage{};
+        result.hidden = hidden.leftOut;
         // Only the remaining DFS prefix can ever be visited under this budget. Keep
         // pending storage bounded too, even in a deeply nested high-fanout tree.
         const auto room=maxFolders-visited;
@@ -497,7 +537,7 @@ bool Navigator::open(const fs::path& file, std::error_code& error) {
     std::ifstream readable(detail::systemPath(path), std::ios::binary);
     if (cancelled()) return false;
     if (!readable) { error = std::make_error_code(std::errc::permission_denied); return false; }
-    auto order = listFolder(path.parent_path(), sort_, cancel_);
+    auto order = listFolderWith(path.parent_path(), sort_, cancel_, &path); // a hidden photo that is asked for is shown
     if (cancelled() || !order) return false;
     const auto& files = order->files.list();
     const auto selected = std::find_if(files.begin(), files.end(), [&](const fs::path& candidate) {
@@ -594,7 +634,9 @@ std::optional<fs::path> Navigator::stepKnown(int direction, const Accept& accept
             const auto& file = files[std::size_t(at)];
             if (accept && !accept(file)) continue;
             const auto look = lookAt(file);
-            if (look.seen == Seen::Gone) {
+            // One that was hidden since the folder was listed is passed like one that has gone. The current photo isn't.
+            const bool hidden = look.seen == Seen::There && look.hidden && at != here && !hiddenItemsListed();
+            if (look.seen == Seen::Gone || hidden) {
                 gone.push_back(at);
                 if (!listed && !(order->failed && endTried_) && (gone.size() >= kManyGone || (gone.size() == 1 && folderStamp(state_.directory) == 0))) { list(); again = true; break; }
                 continue;
@@ -639,8 +681,12 @@ bool Navigator::openKnown(const fs::path& file) {
         if (detail::needsSortKeys(sort_.key)) return false; // its header would have to be read first
         std::vector<int> gone;
         if (state_.row >= 0 && lookAt(state_.current).seen == Seen::Gone) gone.push_back(state_.row); // it was renamed
-        amend(gone, std::pair(path, look.meta));
+        if (look.hidden && !order_->hiddenListed) {
+            if (!gone.empty()) amend(gone);
+            order_ = withGuest(order_, path);
+        } else amend(gone, std::pair(path, look.meta));
         row = indexOf(order_->files.list(), path);
+        if (row < 0) return false; // it has just gone
     } else if (movedInOrder(sort_.key, order_->meta[std::size_t(row)], look.meta)) {
         const auto listed = files[std::size_t(row)]; // amend() replaces the list
         amend({row}, std::pair(listed, look.meta));
@@ -658,19 +704,39 @@ void Navigator::dropMissingCurrent() {
 bool Navigator::adopt(const std::shared_ptr<const FolderOrder>& order) {
     if (!order || !order_ || order->failed || order->serial <= order_->serial || order->sort != sort_ || order->directory.native() != state_.directory.native()) return false;
     auto next = order;
-    if (order->files == order_->files && !order->files.same(order_->files)) {
-        auto kept = std::make_shared<FolderOrder>(*order); // whoever shows the list sees that nothing has changed
+    const auto find = [&] {
+        const auto& files = next->files.list();
+        const bool stays = state_.row >= 0 && std::size_t(state_.row) < files.size() && files[std::size_t(state_.row)].native() == state_.current.native();
+        return stays ? state_.row : indexOfRenamed(files, state_.current);
+    };
+    int row = find();
+    if (row < 0 && !state_.current.empty()) {
+        next = withGuest(order, state_.current);
+        if (next != order) row = find();
+    }
+    if (next->files == order_->files && !next->files.same(order_->files)) {
+        auto kept = std::make_shared<FolderOrder>(*next); // whoever shows the list sees that nothing has changed
         kept->files = order_->files;
         next = std::move(kept);
     }
-    const auto& files = next->files.list();
-    const bool stays = state_.row >= 0 && std::size_t(state_.row) < files.size() && files[std::size_t(state_.row)].native() == state_.current.native();
-    const int row = stays ? state_.row : indexOfRenamed(files, state_.current);
     take(std::move(next), row);
     return true;
 }
 // Shows `order` with the file at `row` as the current one. -1: `current` isn't in it, and keeps the key it had.
+// A hidden photo leaves the order with the step that leaves it.
 void Navigator::take(std::shared_ptr<const FolderOrder> order, int row) {
+    if (!order->guest.empty() && (row < 0 || order->files.list()[std::size_t(row)].native() != order->guest.native())) {
+        const int at = indexOf(order->files.list(), order->guest);
+        auto next = std::make_shared<FolderOrder>(*order);
+        next->guest.clear();
+        if (at >= 0) {
+            auto files = order->files.list();
+            files.erase(files.begin() + at); next->meta.erase(next->meta.begin() + at);
+            next->files = std::move(files);
+            if (row > at) --row;
+        }
+        order = std::move(next);
+    }
     order_ = std::move(order);
     if (!order_->failed || state_.directory.native() != order_->directory.native()) endTried_ = false;
     state_.directory = order_->directory;
@@ -688,18 +754,37 @@ int Navigator::place(const fs::path& file, const FileMeta& meta) const {
     });
     return int(at - files.begin());
 }
+// `order` with the hidden photo `file` at its place, if it was listed without hidden items and the photo is there; else `order`.
+std::shared_ptr<const FolderOrder> Navigator::withGuest(const std::shared_ptr<const FolderOrder>& order, const fs::path& file) const {
+    if (order->hiddenListed || file.parent_path().native() != order->directory.native()) return order;
+    auto look = lookAt(file);
+    if (look.seen != Seen::There || !look.hidden) return order;
+    if (file.native() == state_.current.native()) keepKeys(look.meta, anchor_);
+    auto next = std::make_shared<FolderOrder>(*order);
+    auto files = order->files.list();
+    if (const int before = order->guest.empty() ? -1 : indexOf(files, order->guest); before >= 0) { // one at a time
+        files.erase(files.begin() + before); next->meta.erase(next->meta.begin() + before);
+    }
+    const auto at = std::partition_point(files.begin(), files.end(), [&](const fs::path& other) {
+        return sortBefore(order->sort, other, next->meta[std::size_t(&other - files.data())], file, look.meta);
+    }) - files.begin();
+    files.insert(files.begin() + at, file); next->meta.insert(next->meta.begin() + at, look.meta);
+    next->files = std::move(files); next->guest = file;
+    return next;
+}
 // Corrects the order by what a look at single files has shown, until the next listing.
 void Navigator::amend(std::vector<int> gone, const std::optional<std::pair<fs::path, FileMeta>>& added) {
     auto next = std::make_shared<FolderOrder>();
     next->directory = order_->directory; next->sort = order_->sort; next->stamp = order_->stamp;
     next->partial = order_->partial; next->failed = order_->failed; next->recent = order_->recent; next->amended = true; next->serial = nextSerial();
+    next->hiddenListed = order_->hiddenListed; next->guest = order_->guest;
     std::sort(gone.begin(), gone.end());
     const auto& files = order_->files.list();
     std::vector<fs::path> kept;
     kept.reserve(files.size() + 1); next->meta.reserve(files.size() + 1);
     auto skip = gone.begin();
     for (std::size_t i = 0; i < files.size(); ++i) {
-        if (skip != gone.end() && std::size_t(*skip) == i) { ++skip; continue; }
+        if (skip != gone.end() && std::size_t(*skip) == i) { ++skip; if (files[i].native() == next->guest.native() && !(added && added->first.native() == files[i].native())) next->guest.clear(); continue; }
         kept.push_back(files[i]); next->meta.push_back(order_->meta[i]);
     }
     if (added) {
@@ -717,10 +802,7 @@ void Navigator::amend(std::vector<int> gone, const std::optional<std::pair<fs::p
 bool Navigator::takeWith(const std::shared_ptr<const FolderOrder>& order, const fs::path& file, bool wasOpened) {
     auto look = lookAt(file);
     if (look.seen == Seen::Gone || (look.seen == Seen::Unknown && !wasOpened)) return false;
-    if (file.native() == state_.current.native()) { // its header isn't read here, so the keys that are known still place it
-        look.meta.captured = anchor_.captured; look.meta.capturedKnown = anchor_.capturedKnown;
-        look.meta.pixelWidth = anchor_.pixelWidth; look.meta.pixelHeight = anchor_.pixelHeight; look.meta.dimensionsKnown = anchor_.dimensionsKnown;
-    }
+    if (file.native() == state_.current.native()) keepKeys(look.meta, anchor_);
     const auto added = file; // it may be state_.current
     take(order, -1);
     amend({}, std::pair(added, look.meta));
@@ -749,7 +831,7 @@ std::optional<fs::path> Navigator::enterFolder(int direction, bool sortedLanding
 }
 void Navigator::refresh() {
     if (state_.directory.empty() || cancel_.stop_requested()) return;
-    auto order = listFolder(state_.directory, sort_, cancel_);
+    auto order = listFolderWith(state_.directory, sort_, cancel_, &state_.current);
     if (cancel_.stop_requested() || !order) return;
     // Of two listings that broke off, the one that got further stays.
     if (order->failed && order_ && order_->failed && order_->sort == sort_ && order_->files.size() >= order->files.size()) return;

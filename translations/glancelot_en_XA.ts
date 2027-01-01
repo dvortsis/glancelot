@@ -2120,6 +2120,14 @@
         <translation>[Vîéwîñg]</translation>
     </message>
     <message>
+        <source>Nothing to show</source>
+        <translation>[Ñõthîñg tõ shõw]</translation>
+    </message>
+    <message>
+        <source>It has only hidden files and folders, which you can show in Settings, under Browsing.</source>
+        <translation>[Ît hàs õñly hîddéñ fîlés àñd fõldérs, whîçh yõû çàñ shõw îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
+    </message>
+    <message>
         <source>Try again</source>
         <translation>[Trý àgàîñ]</translation>
     </message>
@@ -2546,6 +2554,14 @@
     <message>
         <source>Keeps the folder panel visible and makes room for the photo in wider windows.</source>
         <translation>[Kééps thé fõldér pàñél vîsîblé àñd màkés rõõm fõr thé phõtõ îñ wîdér wîñdõws.]</translation>
+    </message>
+    <message>
+        <source>Show hidden files and folders</source>
+        <translation>[Shõw hîddéñ fîlés àñd fõldérs]</translation>
+    </message>
+    <message>
+        <source>Includes items whose name begins with a dot and, on Windows, items marked as hidden.</source>
+        <translation>[Îñçlûdés îtéms whõsé ñàmé bégîñs wîth à dõt àñd, õñ Wîñdõws, îtéms màrkéd às hîddéñ.]</translation>
     </message>
     <message>
         <source>This window</source>
@@ -3264,8 +3280,20 @@
         <translation>[Fõldér tréé pîñ çhàñgéd; séttîñgs çõûld ñõt bé sàvéd.]</translation>
     </message>
     <message>
+        <source>Hidden items setting changed; settings could not be saved.</source>
+        <translation>[Hîddéñ îtéms séttîñg çhàñgéd; séttîñgs çõûld ñõt bé sàvéd.]</translation>
+    </message>
+    <message>
         <source>Opening folder %1…</source>
         <translation>[Õpéñîñg fõldér %1…]</translation>
+    </message>
+    <message>
+        <source>No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing.</source>
+        <translation>[Ñõ sûppõrtéd îmàgés îñ thîs fõldér. Hîddéñ phõtõs wéré léft õût; yõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
+    </message>
+    <message>
+        <source>No supported images in that folder or its subfolders. Hidden files and folders were left out; you can show them in Settings, under Browsing.</source>
+        <translation>[Ñõ sûppõrtéd îmàgés îñ thàt fõldér õr îts sûbfõldérs. Hîddéñ fîlés àñd fõldérs wéré léft õût; yõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
     </message>
     <message>
         <source>Filmstrip setting changed; settings could not be saved.</source>
