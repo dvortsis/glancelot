@@ -55,7 +55,11 @@ bool isItem(PCIDLIST_ABSOLUTE list, const std::filesystem::path& item) {
 
 // A folder can carry the class of something else, in its name or in its desktop.ini, and Explorer then shows that instead.
 bool hasClass(const std::filesystem::path& folder, DWORD attributes) {
-    if (folder.filename().native().find(L".{") != std::wstring::npos) return true;
+    const std::wstring name = folder.filename().native();
+    if (const auto dot = name.rfind(L".{"); dot != std::wstring::npos) {
+        CLSID id{};
+        if (const auto text = name.substr(dot + 1, 38); text.size() == 38 && SUCCEEDED(CLSIDFromString(text.c_str(), &id))) return true;
+    }
     if (!(attributes & (FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY))) return false; // Windows doesn't read the file then
     const std::filesystem::path settings = detail::systemPath(folder / L"desktop.ini");
     for (const wchar_t* key : {L"CLSID", L"CLSID2", L"UICLSID"}) {
@@ -96,8 +100,6 @@ bool reveal(const QString& path) {
         info.nShow = SW_SHOWNORMAL;
         return ShellExecuteExW(&info) != FALSE;
     }
-    const std::filesystem::path above = item.parent_path(); // its window has to show the item
-    if (hasClass(above, GetFileAttributesW(detail::systemPath(above).c_str()))) return false;
     const IdList parent(ILCloneFull(list.get()));
     if (!parent || !ILRemoveLastID(parent.get())) return false;
     PCUITEMID_CHILD child = ILFindLastID(list.get()); // a place in `list`, not a copy

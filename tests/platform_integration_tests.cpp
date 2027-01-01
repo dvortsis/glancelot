@@ -140,7 +140,7 @@ private slots:
     void unusualNames_data() {
         QTest::addColumn<QString>("name");
         for(const char* name:{"a, b,,c","two  spaces","100% %20 %TEMP%","take #1","you & me","-select","--trip=1,2","\u5199\u771f \u00e9t\u00e9",
-                              "trip.lnk","trip.exe","trip.zip"})QTest::newRow(name)<<QString::fromUtf8(name);
+                              "Trip.{2019}","trip.lnk","trip.exe","trip.zip"})QTest::newRow(name)<<QString::fromUtf8(name);
     }
     void unusualNames() {
         QFETCH(QString,name);
@@ -179,27 +179,49 @@ private slots:
     }
     // A folder above the item can stand for something else. The item itself is shown, or nothing.
     void onlyTheItemThatWasAskedFor_data() {
-        QTest::addColumn<bool>("byFile");QTest::addColumn<bool>("folder");
-        QTest::newRow("folder, class in the name above")<<false<<true;QTest::newRow("file, class in the name above")<<false<<false;
-        QTest::newRow("folder, class in a file above")<<true<<true;QTest::newRow("file, class in a file above")<<true<<false;
+        QTest::addColumn<QByteArray>("key");QTest::addColumn<bool>("folder");
+        for(const char* key:{"","CLSID","UICLSID"})for(const bool folder:{true,false}) {
+            const QByteArray label=QByteArray(folder?"folder below ":"file below ")+(*key?key:"a class in the name");
+            QTest::newRow(label.constData())<<QByteArray(key)<<folder;
+        }
     }
     void onlyTheItemThatWasAskedFor() {
-        QFETCH(bool,byFile);QFETCH(bool,folder);
+        QFETCH(QByteArray,key);QFETCH(bool,folder);
         const QString id="{59031a47-3f72-44a7-89c5-5595fe6b30ee}";
         QTemporaryDir root(sandbox.filePath("above-XXXXXX"));QVERIFY(root.isValid());
-        const QString above=root.filePath(byFile?QString("photos"):"photos."+id),item=above+(folder?"/Downloads":"/a.png");
+        const QString above=root.filePath(key.isEmpty()?QString("photos."+id):QString("photos")),item=above+(folder?"/Downloads":"/a.png");
         QVERIFY(QDir().mkdir(above));
-        if(byFile)QVERIFY(giveClass(above,id));
+        if(!key.isEmpty())QVERIFY(giveClass(above,id,key));
         QVERIFY(folder?QDir().mkdir(item):makeFile(item));
         const auto answer=reveal(item);const auto& capture=platform_fixture::state();
         const QString seen=capture.execute.calls?capture.execute.folder:capture.shell.children.value(0);
-        if(!folder) { // the window of its folder would show something else
-            QCOMPARE(answer,notShown);QCOMPARE(capture.execute.calls+capture.shell.calls,0);QVERIFY(capture.launches.isEmpty());
-            return;
-        }
         if(answer==notShown){verifyRefused(item);return;}
         QCOMPARE(answer,shown);QCOMPARE(capture.execute.calls+capture.shell.calls,1);
         QVERIFY2(sameItem(seen,item),qPrintable(seen));
+        if(!folder)QCOMPARE(capture.execute.calls,0); // a file is never opened
+        verifyOnlyTheShell();
+    }
+    // Another way to write the same path names the same item.
+    void otherSpellings_data() {
+        QTest::addColumn<bool>("shortName");QTest::addColumn<bool>("file");
+        QTest::newRow("folder, other case")<<false<<false;QTest::newRow("file, other case")<<false<<true;
+        QTest::newRow("folder, short name")<<true<<false;QTest::newRow("file, short name")<<true<<true;
+    }
+    void otherSpellings() {
+        QFETCH(bool,shortName);QFETCH(bool,file);
+        QTemporaryDir root(sandbox.filePath("spelling-XXXXXX"));QVERIFY(root.isValid());
+        const QString folder=root.filePath("Long Folder Name"),item=file?folder+"/Long Photo Name.png":folder;
+        QVERIFY(QDir().mkdir(folder)&&makeFile(folder+"/Long Photo Name.png"));
+        QString spelled=item.toUpper();
+        if(shortName) {
+            spelled=pathtest::shortName(item);
+            if(spelled.isEmpty())QSKIP("This drive makes no short names.");
+        }
+        QVERIFY(spelled!=item);
+        QCOMPARE(reveal(spelled),shown);
+        const auto& capture=platform_fixture::state();const QString seen=file?capture.shell.children.value(0):capture.execute.folder;
+        QCOMPARE(capture.execute.calls,file?0:1);QCOMPARE(capture.shell.calls,file?1:0);
+        QVERIFY2(platform_fixture::samePath(seen,item),qPrintable(seen));
         verifyOnlyTheShell();
     }
     // The folder's path is short enough for the shell, and the path of the file in it isn't.

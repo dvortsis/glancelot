@@ -7,7 +7,7 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Branch / PR | `claude/open-in-file-manager`, PR 137 (draft) |
 | Base | `f58efe452957bd4f4b99822809d0f51bf7fff3ab` (batch 17). `main` at `5bcb9bdf` is merged in |
 | Diff | `git diff origin/main...claude/open-in-file-manager` |
-| Reviewed | `7a988531`, CHANGES REQUIRED (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW.md` on `claude/review-open-in-file-manager`); `8828eea1`, APPROVED by reading (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW-R2.md` on `claude/review-open-in-file-manager-r2`) |
+| Reviewed | `7a988531`, CHANGES REQUIRED (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW.md` on `claude/review-open-in-file-manager`); `8828eea1`, APPROVED by reading (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW-R2.md` on `claude/review-open-in-file-manager-r2`); `85000189`, CHANGES REQUIRED (last section of the same document) |
 | Code tip | the runs on it are still to come, see "Tests" |
 
 ## What the person notices
@@ -47,11 +47,12 @@ One request runs and the newest one waits; the one it replaces is cancelled. A r
 
 | Note | Change | Test (Windows) |
 | --- | --- | --- |
-| R-1: upper and lower case | The path is compared exactly; anything else is left to `equivalent()`, which asks the drive | |
+| R-1: upper and lower case | The path is compared exactly; anything else is left to `equivalent()`, which asks the drive | `otherSpellings` |
 | R-2: `desktop.ini` close to the length limit | Read in the form without a limit | `aClassCloseToTheLimit` |
 | R-3: a very long path accepts both answers | The printing run shows which one comes | |
 | R-4: a file that has gone, at a very long path | Not changed: the answer is only yes or no, so the message names the length, which is true as well | |
-| From the lead | `UICLSID` counts as a class too. An item whose folder above would show something else is refused, because that window couldn't show it | `nothingIsFollowedOrStarted`, `onlyTheItemThatWasAskedFor` |
+| From the lead | `UICLSID` counts as a class too, for the folder that is opened | `nothingIsFollowedOrStarted` |
+| F-1 and F-2, on `85000189` | The folder above a selected file is no longer looked at: the shell's item is the file that was asked for, and a photo isn't refused because of its folder. A name counts as a class only if a whole class ID follows, so a folder `Trip.{2019}` opens | `unusualNames`, `onlyTheItemThatWasAskedFor` |
 
 ## Decisions taken
 
