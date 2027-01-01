@@ -2,6 +2,7 @@
 // Every file here is built byte by byte from public descriptions of the formats. No camera wrote one of them.
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/metadata_parser.hpp"
+#include "glancelot/navigation.hpp"
 #include "fs_revision.hpp"
 #include "meta_roles_test_support.hpp"
 #include "metadata_raw_date.hpp"
@@ -75,7 +76,7 @@ QByteArray raf(const QByteArray& picture, std::optional<quint32> at = {}, std::o
 }
 
 // ---- ORF: TIFF with another signature
-QByteArray orf(const char* signature, QByteArray tiff) { return tiff.replace(0, 4, signature, 4) + kSensor; }
+QByteArray orf(const char* signature, const QByteArray& tiff) { return QByteArray(signature, 4) + tiff.mid(4) + kSensor; }
 
 // ---- RW2: a little-endian directory at 0x18 with numbers of its own, the camera's JPEG (0x002E) and an Exif directory
 struct Rw2 {
