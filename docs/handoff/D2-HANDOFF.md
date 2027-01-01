@@ -16,7 +16,7 @@
 
 - `CapabilityModel` (`src/app/capability_model.cpp`) holds the facts. It drops an answer that is older or for another folder or screen, and it tells the page only what has changed.
 - `CapabilityService` (`src/app/capability_service.*`) is the model with everything that fills it, one builder for each section.
-- `glancelot-decoder --capabilities` (`src/worker/capabilities.hpp`) asks the rule that every photo goes through (`formatsByFirstBytes`) with the first bytes of each kind of file, and then whether there is a reader for the result. There is no second list, and it opens no file. The app asks once: one second after the first photo, or three seconds after the start. After five seconds it kills the process and says "unknown" with the reason.
+- `glancelot-decoder --capabilities` (`src/worker/capabilities.hpp`) asks the rule that every photo goes through (`formatsByFirstBytes`) with the first bytes of each kind of file, and then whether there is a reader for the result. There is no second list, and it opens no file. The worker opens every format with a `QImageReader`, and the project's own TIFF reader is a Qt plugin named `tiff`, so `QImageReader::supportedImageFormats()` is what it can use. That the formats then really open is what `format_fixtures` tests with the same worker. The app asks once: one second after the first photo, or three seconds after the start. After five seconds it kills the process and says "unknown" with the reason.
 - The folder's drive is looked at on a thread of its own. One question at a time, two seconds, and a newer folder takes the place of the one that waits. A drive that hangs isn't asked again until it has answered.
 - Screens' colour profiles are read on a thread too, with the one permit that the presentation window also uses.
 
@@ -32,12 +32,13 @@
 
 | Decision | Why, and what else was possible |
 | --- | --- |
-| The sources are in a list of their own, `GLANCELOT_CAPABILITY_SOURCES` | The contract says "in the viewer sources", but about 30 test programs compile that list, and most of them have neither Qt Quick's private parts nor `src/render`. |
+| **Differs from the contract, see question 4:** the sources are in a list of their own, `GLANCELOT_CAPABILITY_SOURCES` | The contract says "in the viewer sources", but about 30 test programs compile that list, and most of them have neither Qt Quick's private parts nor `src/render`. |
 | `capabilities` in `ViewerContext` is a pointer, null by default | The tests that load `Main.qml` keep working without starting a decoder. The page then says "Not checked yet." |
 | `display.referenceWindow` checks `visibility === Window.Hidden`, as the contract says | A covered or minimised window counts as shown. |
 | A fact takes the place of the badge | "Refresh rate: 60 Hz" says more than "Yes" and a second line. |
 | The badge has no colour of its own | Words carry the state. "No" isn't an error here. |
 | The search of the page finds plain text only | The settings search also accepts letters in order, which finds something in these sentences for almost any word. |
+| "Bits per colour: unknown" shows for every photo | The contract asks for it ("Hand-offs", Metadata HUD) until META-01-FULL or D6 reads it. |
 | WBMP is "Partly": "Folders don't list these files." | The decoder opens it, and folders leave it out. |
 | The protocol version of the decoder stays | The mode is new, and no old message changed. An older decoder answers with an error, which gives "unknown". |
 | Each (section, scope) is rebuilt as a whole | As the contract says. The model compares, so nothing is drawn again for the same facts. |
@@ -56,6 +57,7 @@ Checked with `git merge-tree` against the branches on January 1, 2027. No confli
 
 `git diff --name-only a38fd11a..HEAD` names 27 files and this document. Outside the row and the brief:
 
+- New files of this packet that the row doesn't name: `src/app/capability_probes.*`, `src/app/capability_service.*`, `src/app/window_placement.hpp`, `src/worker/capabilities.hpp`, `ui/CapabilityPage.qml`. The brief asks for the worker mode in a file of its own.
 - `src/app/display_manager.cpp`, `src/app/monitor_customization.cpp`: one line each, for the one rule in `src/app/window_placement.hpp` that the contract asks for.
 - `ui/Main.qml`: the `reference-pin` handler, the `referenceWindow` block (both named in the contract), one property and one line at `MetadataHud`.
 - `ui/SettingsDialog.qml`: the entry in the list of sections, the page, and one line in the search.
@@ -110,6 +112,11 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 
 A decoder that hangs, is missing, ends with an error, says nonsense, says too much, or has another version. A drive that doesn't answer, answers late, or is gone. A folder changed while its question is open. A list that is too long. A reference window that the system refuses or doesn't show.
 
+## Known gaps, for the next change of the code
+
+- A drive that answers after the two seconds, such as a disk that was asleep, stays "didn't answer in time" until another folder is opened. A late answer should lead to one new question, once for each folder, so that a slow drive isn't asked for ever.
+- The faults build has no row that must pass. Without one, a row that the patch itself breaks looks like a fault that was found. Until then, compare with the same rows of the main run.
+
 ## Unverified
 
 - Everything until the runs are through. The Windows lines (`lookAtSource`, colour profiles, the graphics names) haven't been compiled at all.
@@ -124,3 +131,7 @@ A decoder that hangs, is missing, ends with an error, says nonsense, says too mu
 1. The status bar still shows the decoder's own words, such as "Embedded profile converted to sRGB". The contract asks for that. The inspector says it now, and it is no news to a person. Should it go?
 2. EXIF's colour space 65535 means "not calibrated". `src/app/metadata_parser.cpp` calls it "Adobe RGB". That is outside this packet; META-01-FULL or D6 could take it.
 3. `MetadataRecord::bitDepth` still starts at 8 in `include/glancelot/metadata_model.hpp`. The parser sets 0, so nothing shows it. The header wasn't granted.
+4. The contract puts the model "in the viewer sources". Here it has its own list (see "Decisions taken"). Is that all right?
+5. A CMYK photo without a profile is also described as "It has no colour profile, so sRGB is assumed". The decoder's answer doesn't tell the two apart.
+6. `IoScheduler` holds its lock while it asks a drive what kind it is. The look at a folder calls it only after the drive has answered, but a drive that goes away just then can still make others wait for the lock. Callers before this packet have the same risk. E1B owns that file.
+7. `docs/SUPPORTED-CAPABILITIES.md` wasn't changed. Should it name the page?
