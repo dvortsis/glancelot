@@ -253,7 +253,7 @@ private slots:
         item("settingsButton")->forceActiveFocus(Qt::TabFocusReason); // a focused item shows the focus ring instead
         h->fileGrid.select(h->fileGrid.rowOf(photo(2)));
         if (kind == "type chip") h->fileGrid.setKindFilter("image");
-        if (kind == "favourite") h->favorites.setCurrentDirectory(files.path()); // nothing in the app does this yet
+        if (kind == "favourite") h->favorites.setCurrentDirectory(files.path()); // as app/main.cpp does
         if (kind == "palette card") {
             QVERIFY(QMetaObject::invokeMethod(h->object("settingsDialog"), "openSection", Q_ARG(QVariant, QStringLiteral("appearance")), Q_ARG(QVariant, false)));
             QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool(), kWait);
