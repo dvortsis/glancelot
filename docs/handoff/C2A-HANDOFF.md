@@ -5,16 +5,24 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | | |
 | --- | --- |
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
-| Exact base | `claude/c1b` at `fb6ebf7e3b3aa32637d22f8617987eb93c18dbb9`, merged as `1f99bb32`; it has `main` at `5bcb9bdf` in it. Before that `9c1f896e`, and `claude/rating-badge` at `f1e1e656` and `be484383`, which `main` has now too |
-| To see only this part | `git diff fb6ebf7e HEAD` |
-| State | Built and tested on Linux, see "Runs". Never built on Windows. Not reviewed yet |
+| Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
+| To see only this part | `git diff a9751920 HEAD` |
+| State | The code is complete. 841c011d is built and tested on Linux. **What came after it, closing with a drive that doesn't answer, held keys and the merge of C1B, has never been built**: its three runs at `fd9e2125` are queued, see "Runs". Never built on Windows. Not reviewed yet |
 
-## The merge of C1B and main
+## The merges of C1B and main
 
-Two places were resolved by hand, both by keeping both sides:
+Resolved by hand in the first one (`1f99bb32`), both by keeping both sides:
 
 - `src/app/command_registry.cpp`: the C2A block stays before the About command.
 - `src/app/viewer_controller.cpp`, `reconcileObservation()`: `main` now notes here that the folder's order is in doubt. A change that is only about sidecars returns before that, because photos neither come nor go with it. The other order would list the folder for every mark that the watcher reports.
+
+And in the second one (`fd9e2125`):
+
+- `ui/Main.qml`, the `DeleteFlow` instance: this branch's `noticeBottom` and C1B's `onFlowClosed` are both there.
+- `ui/DeleteFlow.qml`: the `noticeBottom` property stays beside C1B's `noticeFloor`. Width, height and position of the notice are C1B's. The lowest place for it (`lowest`) is now the higher one of C1B's and the top of the culling bar, so it is above the bar and above a running transfer.
+- `tests/shortcuts_help_tests.cpp`: 54 rows, 53 here and `kept-files` from C1B.
+
+Changed in the same commit without a conflict, because C1B's service changed: `Code::Unconfirmed` has landed, so this side's text for it is gone, and `WriteResult::note` shows as a notice that stays until it is closed (`keepNotice()`). The status note above the bar also gives way to a notice that stays.
 
 `app/main.cpp` has nothing of this branch. Its one line for the sidecars, `QObject::connect(viewer.sidecarService(), &glancelot::SidecarService::finished, &restartReport, [&]{restartReport.refresh();});` with the include of `sidecar_service.hpp`, comes from C1B. Whoever merges B2's branches keeps it.
 
@@ -24,7 +32,7 @@ Two places were resolved by hand, both by keeping both sides:
 - **`src/app/command_registry.cpp`**: the C2A block, and actual size on Ctrl+1.
 - **`src/app/viewer_controller.{hpp,cpp}`**: the member, the forwarder, the connections, and one branch in the folder watcher (see "Outside the grant").
 - **`ui/CullingBar.qml`** (new): the bar on the canvas and what the keys do there. **`ui/PhotoGrid.qml`**: the keys in the grid, the pick and label on the tile, stars and marks in the details view, progress in the header. **`ui/MarkGlyph.qml`, `ui/LabelMark.qml`, `ui/MarkChips.qml`** (new): the drawn marks.
-- **`ui/SavingMarks.qml`** (new): closing the window waits while marks are being written (`viewer.culling.saving`). It closes by itself when they are saved, says for how many photos in a dialog after half a second, and stays open when one couldn't be saved, with the notice about it.
+- **`ui/SavingMarks.qml`** (new): closing the window waits while marks are being written (`viewer.culling.saving`). It closes by itself when they are saved, says for how many photos in a dialog after a second, and stays open when one couldn't be saved, with the notice about it. See "Closing while marks are being written".
 - Settings, Browsing: "Next photo after a mark". The shortcut sheet has a category "Rating & Sorting".
 - Runbooks and `docs/F040-PLAN.md` name Ctrl+1. The pseudo-locale has the new strings; they were added by hand and run through `pseudolocalize.py`, because `lupdate` isn't available on the PC.
 
@@ -68,12 +76,29 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 - The reference window takes no marks: it has no place to show them, and the photo in the main window is another one.
 - The wait at closing offers "Keep Glancelot open", with the focus on it, and "Close anyway", and says how many photos' marks aren't saved yet. It says "may be lost", because the app still writes for up to five seconds after the window has gone.
 - Every way out goes through the window's own closing: its button, Alt+F4, and Quit with Ctrl+Q, which used to end the app from `ViewerController::trigger`. Closing the last tab leaves the window open, as before, so it is no way out.
-- When the system ends the session (`QGuiApplication::commitDataRequest`), nothing is asked. The app holds the system up until the marks are saved, with no limit of its own, and tells Windows why (`ShutdownBlockReasonCreate`), which then shows "Saving your marks…" and lets the user choose.
 - A sidecar that is there but can't be read, as while another program saves it, is asked for again after half a second, then at doubling distances for about a minute and a half. When it answers, the grid reads that row again. At most 2048 at once: more is a drive that has gone.
 - Failures of quick marks are collected for a quarter of a second into one notice.
 - A saved binding of actual size to 1 is dropped once, if the file doesn't know `rate-1` yet: "Restore defaults" of older versions saved every default. Any other key that a user has set wins over the new commands.
-
 - With the keyboard on a button, Space and Enter press that button, also when one of them is a command's key. Before, Space at a photo went to "Play or pause animation" and never reached the button. X, P, U, N and the digits still mark then: a button does nothing with them, and a person who has just tabbed to the top bar still looks at the photo. A button that was only clicked doesn't count, so a click in the bar takes no key from the photo. Behind a dialog, no key marks.
+- A key that is still down marks nothing until it has been up. With Ctrl+1, or "!" as Shift+1, the finger on the 1 often leaves last. Windows then repeats the key as a plain 1, and Qt's Windows plugin reports that as a new press without the repeat mark, which would have given the photo a star, or with advance the next one. Ctrl+X before X is the same. The controller follows which physical keys are down, by scan code, or by key code where there is none, and `pressKey()` in `ui/Main.qml` asks it (`isLeftover()`) before a mark or "next unreviewed". Each change of the window with the keyboard forgets what is down, so that no key gets stuck. Other commands are as they were. PR 147 has the same idea for a key that holds the view, in `ImageCanvas::eventFilter()`. The two don't meet, so that one is left alone.
+
+## For the reviewer: a mark that nobody meant
+
+Please look at `keyEvent()`, `isLeftover()` and `eventFilter()` in `src/app/culling_controller.cpp` and at their one caller, `pressKey()` in `ui/Main.qml`. Every key that marks goes through it: on the canvas, in the grid, and from a window with a pane. The pointer and the menus don't. A mark by mistake is silent and goes into the sidecar. The tests are `aHeldKeyMarksNothingWithoutItsModifier` (a digit after Ctrl, a digit after Shift, the pick, a label, and a key without a scan code) and `aKeyDoesntStayDownWhenTheWindowChanges`. They send the press as Qt's Windows plugin does by its source. That Windows really sends it so wasn't seen on this branch.
+
+## Closing while marks are being written
+
+`viewer.culling.saving` is true while `SidecarService::writesPending` is, and until a failure has been told. One write takes about 79 ms, more with many kept copies, so a user who marks quickly and then closes has some waiting.
+
+| Case | What happens |
+| --- | --- |
+| The main window closes (its button, Alt+F4, Quit) | It stays as it is for a second. Then a dialog, built like the one for files that are being moved, gives the number of photos left, and counts down. "Keep Glancelot open" has the focus. "Close anyway" says that the marks may be lost: the service still writes for five seconds and drops the rest. When all is saved, the window closes by itself |
+| The reference window or a window with a pane closes | It doesn't wait: the main window is still there and the writes go on |
+| A write fails | The window stays, with the notice that names the photo. The next close goes through |
+| The drive doesn't answer | No write has finished for 20 s, and half a second more for each photo of the largest one: the dialog says "The drive isn't answering", and a second close goes through, as it does while files are being moved. It never closes by itself then, because that would lose marks without a word |
+| Sign-out, restart or shutdown | Nothing is asked. The app holds the system up until the marks are saved, and tells Windows why ("Saving your marks…", `ShutdownBlockReasonCreate`). Windows shows its own screen after about five seconds and lets the user go on anyway. Then the app is ended: marks that weren't written are lost, no sidecar is left half-written, and the journal settles the write that was running at the next start. When the drive doesn't answer, the app stops holding it up after the same 20 s. A forced shutdown or a power cut doesn't wait. On Linux, the session manager decides how long it waits |
+
+The behaviour of Windows in the last row comes from its documentation and was never seen running.
 
 ## Outside the grant
 
@@ -93,55 +118,70 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 | `docs/F040-PLAN.md` | names the old key |
 | `ui/DeleteFlow.qml` | the notice ends above the culling bar instead of covering it |
 
-## Fail-before changes, to be run
+## Fail-before changes
 
-Each line is one change. Patch A, on `culling_controller` and the closing tests of `culling_ui`:
+Each line is one change to the code of 841c011d, and what the test then said on Linux. Lines are those of the test file there. Patches A and B ran there. What is still open runs as one patch at `fd9e2125`, in the last table.
 
-| Test | Change that must make it fail |
-| --- | --- |
-| `quickKeysMarkThePhotoThatWasShown` | a second key steps again |
-| `whatAdvances` | clearing keys advance |
-| `theSettingIsKept` | the setting isn't saved |
-| `aLabelTogglesForAll` | the label goes when only one photo has it |
-| `aFailedMarkIsTakenBack` | a failure isn't reported (in the first run only: every row waits for its deadline then) |
-| `manyFailuresAreOneNotice` | only the last failure is counted |
-| `photosWithOneSidecarShareTheMark` | the other photo isn't asked for |
-| `aSidecarChangedOutsideIsReadAgain` | it isn't read |
-| `theNextUnreviewed` | a label counts as reviewed |
-| `movingOnEndsTheSearch` | the search goes on |
-| `progress` | it is shown before culling begins |
-| `aPickEndsARejectionInsideThePhoto` | zero stars aren't written with the pick |
-| `aLabelLeavesTheStarsInsideThePhoto` | a label counts as stars |
-| `contradictingSidecarsRejectNothing` | a doubt about the flag isn't looked at |
-| `theDefaultKeysDontCollide` | actual size stays on 1 |
-| `aSavedOldDefaultGivesTheKeyBack` | no migration |
-| `aSidecarThatIsBeingSavedIsAskedForAgain` | the overlay doesn't report what it couldn't read |
-| `theEndOfTheSessionWaitsWithoutAsking` | nothing listens to `commitDataRequest` |
-| `closingWaitsForTheMarks` (Quit) | the command ends the app itself |
-| `closeAnywaySaysHowManyPhotos` | the count is always 1 |
+Patch A, `culling_controller`: 17 rows fail, 11 pass.
+
+| Test | Change | Output |
+| --- | --- | --- |
+| `quickKeysMarkThePhotoThatWasShown` | a second key steps again | 164: steps 3, expected 2 |
+| `whatAdvances` | clearing keys advance | 185: steps 1, expected 0 |
+| `theSettingIsKept` | the setting isn't saved | 199: the saved setting is FALSE |
+| `aLabelTogglesForAll` | the label goes when only one photo has it | 214: label "", expected "green" |
+| `aFailedMarkIsTakenBack` | a failure isn't reported | failed with an earlier version of this patch at ebc61dd9; left out since, because every other row then waits for its deadline |
+| `manyFailuresAreOneNotice` | only the last failure is counted | 284: the notice names only a.jpg |
+| `photosWithOneSidecarShareTheMark` | the other photo isn't asked for | 333: rating 4, expected 2 |
+| `aSidecarChangedOutsideIsReadAgain` | it isn't read | 350: rating 0, expected 4 |
+| `theNextUnreviewed` | a label counts as reviewed | 398: one photo found, expected two |
+| `movingOnEndsTheSearch` | the search goes on | 432: a photo is found |
+| `progress` | it is shown before culling begins | 444: progress is known |
+| `aPickEndsARejectionInsideThePhoto` | zero stars aren't written with the pick | 471: no stars written, expected 0 |
+| `aLabelLeavesTheStarsInsideThePhoto` | a label counts as stars | 315: rating 0, expected 4 |
+| `contradictingSidecarsRejectNothing` | a doubt about the flag isn't looked at | 297: shown as rejected |
+| `theDefaultKeysDontCollide` | actual size stays on 1 | 478: the default keys aren't usable together |
+| `aSavedOldDefaultGivesTheKeyBack` | no migration | 493 and 492: `rate-1` has "", expected "1"; the bindings aren't valid |
+| `aSidecarThatIsBeingSavedIsAskedForAgain` | the overlay doesn't report what it couldn't read | 373: 0 stale sidecars, expected 1 |
 
 Patch B, on `culling_ui`:
 
-| Test | Change that must make it fail |
+| Test | Change | Output |
+| --- | --- | --- |
+| `twentyQuickKeys` | the mark goes to the photo that is loading | without looking, 165: a mark is on the wrong photo |
+| `theGridShowsAMarkWithoutANewListing` | the watcher goes on after the sidecars | 185: 4 changes of rows, expected 0 |
+| `theGridMarksItsSelection` | only the first photo is marked | 194: no pick on the second tile |
+| `advanceInTheGridMovesTheCursor` | the cursor stays | 217: row 0, expected 1 |
+| `typingANameStaysTyping` | the search text and the kind of file are ignored | 236: typed "", expected "h2" |
+| `theNextUnreviewed` | the photo that was found isn't opened | 270: p1.png is shown, expected p3.png |
+| `theBarWorksWithThePointer` | a click on the set star sets it again | 295: 3 stars, expected 0 |
+| `theBarHidesWithTheOtherControls` | no feedback without the bar | 328: no feedback is visible |
+| `theBarFits` | targets of 20 px | 357, all rows: a target is too small |
+| `aMarkThatCantBeRecordedIsTakenBack` | the notice isn't shown | 373: the notice doesn't name p1.png |
+| `theSettingIsInBrowsing` | the switch does nothing | 408: keyboard advance is still off |
+| `theListShowsTheMarksInTheRow` | the row keeps its padding | 392: the badge sticks out of the row |
+
+The joined patch at `fd9e2125`, on `culling_controller`, `culling_ui` and `rating_badge_ui`. **Its output isn't there yet**, so none of these rows is shown to fail before the run is through:
+
+| Test | Change |
 | --- | --- |
-| `twentyQuickKeys` | the mark goes to the photo that is loading |
-| `theGridShowsAMarkWithoutANewListing` | the watcher goes on after the sidecars |
-| `theGridMarksItsSelection` | only the first photo is marked |
-| `advanceInTheGridMovesTheCursor` | the cursor stays |
-| `typingANameStaysTyping` | the search text and the kind of file are ignored |
-| `theNextUnreviewed` | the photo that was found isn't opened |
-| `theBarWorksWithThePointer` | a click on the set star sets it again |
-| `theBarHidesWithTheOtherControls` | no feedback without the bar |
-| `theBarFits` | targets of 20 px |
-| `aMarkThatCantBeRecordedIsTakenBack` | the notice isn't shown |
-| `theSettingIsInBrowsing` | the switch does nothing |
+| `aMarkShowsAtOnceAndIsWritten` | four stars show only once they are written |
+| `aSavedMarkStaysWhenTheDriveReportsAnError` | the service's note isn't shown |
+| `aDriveThatDoesntAnswerIsNoticed` | the end of the session waits on after the drive stopped answering |
+| `aKeyOnTheCanvasMarksThePhoto` | the bar ignores U |
 | `aButtonKeepsItsKeys` | the shortcut takes the key |
+| `aHeldKeyMarksNothingWithoutItsModifier`, all five rows | a key that is down already counts as a new press |
+| `aKeyDoesntStayDownWhenTheWindowChanges` | what is down isn't forgotten |
+| `aWordAboutTheDriveStays` | the note shows as a short one |
 | `aRejectionShowsWithTwoSidecars` | a doubt about the stars hides the rejection too |
 | `theReferenceWindowHasTheNewKey` | the main window gets the keys |
-| `closingWaitsForTheMarks` | the window doesn't ask |
-| `theListShowsTheMarksInTheRow` | the row keeps its padding |
-
-Patch C, on both: `aKeyOnTheCanvasMarksThePhoto` when the bar ignores the keys, `aMarkShowsAtOnceAndIsWritten` when a mark shows only once it is written, and the details list in `rating_badge_ui` when it has no badge. Other tests fail with them.
+| `theEndOfTheSessionWaitsWithoutAsking` | nothing listens to `commitDataRequest` |
+| `closingWaitsForTheMarks`, "it stays open after a failure" | the window closes after a failure too |
+| `closingWaitsForTheMarks`, "Quit, and it closes by itself" | the command ends the app itself |
+| `aDriveThatDoesntAnswerLetsTheWindowClose` | a second close waits as well |
+| `closingTheReferenceWindowDoesntWait` | that window waits too |
+| `closeAnywaySaysHowManyPhotos` | the count is always 1 |
+| the details list in `rating_badge_ui` | it has no badge |
 
 ## Runs
 
@@ -153,9 +193,15 @@ All on Linux, offscreen, with the software renderer, on the commit named, with t
 | 0b9f9b50 | the same, with an earlier version of C1B's changes | all pass but `theReferenceWindowHasTheNewKey` |
 | 4860a81c | neighbours: file watching, recovery, folder tree, `sidecar_write`, `window_slots`, `late_baseline`, `meta_roles_ui` and the budget test `fs_watch_budget` | pass; red: `rating_badge_ui` (2 tests), `meta_roles` (2 tests) |
 | 083b9af0 | the new programs and the user interface neighbours | `culling_controller`, `culling_ui`, `command_routing`, `translation_coverage_ui`, `monitor_output`, `layout_presets_ui`, `command_handlers_ui`, `reference_pin`, `b1_followup_ui`, `open_filter_ui`, `command_list_ui`, `dialog_frame_ui`, `failed_open_ui`, `folder_grid`, `input_ui`, `meta_roles` pass; red: one test each in `shortcuts_help`, `perf_enum_ui`, `rating_badge_ui` |
-| ebc61dd9 | patch A | `whatAdvances`, `theSettingIsKept`, `aLabelTogglesForAll` and `aFailedMarkIsTakenBack` fail as wanted. `quickKeysMarkThePhotoThatWasShown` stayed green and was strengthened after that. Then the program ran into its time limit, so the rest of the patch says nothing yet |
+| ebc61dd9 | patch A | `whatAdvances`, `theSettingIsKept`, `aLabelTogglesForAll` and `aFailedMarkIsTakenBack` fail as wanted. `quickKeysMarkThePhotoThatWasShown` stayed green and was strengthened after that |
+| e3e3f977 | the new programs and the three red neighbours, with their fixes | `culling_controller`, `culling_ui`, `shortcuts_help`, `translation_coverage_ui`, `rating_badge_ui`, `perf_enum_ui` pass |
+| 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
+| 841c011d | patches A and B | see "Fail-before changes" |
+| fd9e2125 | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches | queued, no result yet |
+| fd9e2125 | the joined patch, label `mut-joined` | queued, no result yet |
+| fd9e2125 | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
-Missing, because work was paused on December 30, 2026 before they had their turn: the three red neighbours at the current head with their fixes, the new note in the shortcut sheet with its test, patch A again (with short deadlines), patch B, patch C, the branch together with C1B's current version, and the full offscreen suite.
+Missing: the full offscreen suite, and everything on Windows.
 
 ## Red tests on the way, with their lesson
 
@@ -167,6 +213,7 @@ Missing, because work was paused on December 30, 2026 before they had their turn
 - `aTileShowsOnlyItsOwnPhotosRating` in `rating_badge_ui`: its photos exist only in the cache, and the controller's overlay made each rating wait for a question about a sidecar. The test takes the overlay away after creating the window. This also corrects what this handoff said before: only two of its tests set their own overlay.
 - `theStatusSaysWhenTheOrderIsWhole` and `theWholeOrderKeepsALaterStatus` in `meta_roles`: the test lets two headers through its gate, and the controller took the first one for the photo that is shown. The order now needs one read less, and the test waits for the controller's read first.
 - `quickKeysMarkThePhotoThatWasShown` stayed green without the check that it was meant for, because the stand-in for the viewer always stepped at once. It now also steps late, as the real one does.
+- Patch B in one run: `theSettingIsInBrowsing` failed as wanted and left Settings open. Every later test then failed, or passed, because of that: a dialog takes the keys. The tests close Settings after a failure now (`cleanup()`), and the changes for the later tests are in the joined patch. A change that makes a test fail has to be looked at line by line: the right test can fail for the wrong reason.
 
 ## What C1B says, and what shows
 
@@ -176,7 +223,7 @@ Missing, because work was paused on December 30, 2026 before they had their turn
 
 ## Unverified
 
-- Windows: nothing has been built there. That includes `ShutdownBlockReasonCreate`, and how long Windows really waits at log-off.
+- Windows: nothing has been built there. It has to show that the code compiles with MSVC, `ShutdownBlockReasonCreate` and how long Windows really waits at log-off, the plain press after Ctrl or Shift goes up first, sidecars beside photos with long paths, the file watcher with sidecars, and the budgets of `folder_grid` and the file watching tests.
 - The end of a session under a Linux desktop. The test calls what Qt's platform plugin calls.
 - The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours.
 - The look with real GPU rendering. The pictures come from the software renderer, with a stand-in for the photo.
@@ -192,8 +239,9 @@ Missing, because work was paused on December 30, 2026 before they had their turn
 
 ## Next steps
 
-1. Lead: the CMake lines above, then the full offscreen suite and the first Windows build.
-2. Mark the pull request ready, fresh review.
+1. Read the three runs at `fd9e2125`: fill in the output of the joined patch, and look at the pictures.
+2. Lead: the CMake lines above, then the full offscreen suite and the first Windows build.
+3. Mark the pull request ready, fresh review.
 
 ## Open questions for the lead
 
