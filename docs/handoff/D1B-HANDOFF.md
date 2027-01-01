@@ -2,11 +2,11 @@
 
 **The code is complete, but the present code has not been compiled or run anywhere yet.** The last commit that ran is `7f5e1d6a`, on Linux. Since then came tests, `main`, and the fixes for the second review. Queued on Linux, all three not started:
 
-1. The full list at `82d0c35e`.
-2. The deliberate faults at `82d0c35e`: 139 rows, each of which must fail.
-3. The tests of photos and thumbnails from `82d0c35e` on the code before the second review, `9eb4c86a`, where those for the shared memory and for large thumbnails must fail.
+1. The full list at `c142f7a5`.
+2. The deliberate faults at `c142f7a5`: 139 rows, each of which must fail.
+3. The tests of photos and thumbnails from `82d0c35e` (the same as now) on the code before the second review, `9eb4c86a`, where those for the shared memory and for large thumbnails must fail.
 
-Commits after `82d0c35e` change documents only. The third review approved `bf57a400` by reading. The next one covers only `git diff bf57a400..HEAD`, the changes below. Then comes Windows, where nothing has been compiled yet ("What Windows has to show").
+Commits after `c142f7a5` change documents only. The third review approved `bf57a400` by reading. The next one covers only `git diff bf57a400..HEAD`, the changes below. Then comes Windows, where nothing has been compiled yet ("What Windows has to show").
 
 **Changes since `bf57a400`:**
 
@@ -14,9 +14,9 @@ Commits after `82d0c35e` change documents only. The third review approved `bf57a
 | --- | --- | --- |
 | A photo over 240 MiB was refused while a small job ran | `bookedBytes` is `min(bytes + held, limit - 16 MiB)`, or `bytes + held` if the limit is 16 MiB or less. Every refused photo waits up to 5 seconds now, so `besideSmallJobs` is gone | `theLargestPhotoOpensBesideAThumbnail` (was `theLargestPhotoWaitsForAThumbnail`), `theLargestPhotoLeavesRoomForSmallJobs`, and the second row of `aSmallDecoderThatHangsHoldsNothingUp` |
 | F1: a large thumbnail could take the room of a photo that waits | The photo keeps a place of 0 bytes (`waitingPlace`) until its decoder has one, or until it is left | `aPhotoWaitsForALargeJob`, with the new row "another photo"; `aLargePhotoThatEndsLate`, with a process that is slow to end |
-| F2: a wake-up for full detail outlived its photo | `cancel()` disconnects `detailWake` | None fails without it: the call checks the generation itself |
+| F2: a wake-up for full detail outlived its photo | `cancel()` disconnects `detailWake`. A call that is already on its way still arrives, so it checks the generation before it touches the connection, which can be the next photo's | None covers this order of events |
 | F3: full detail of a pinned photo goes before further large thumbnails | **Left as it is**, see "Decisions taken" | |
-| T1: room for the start of a process | 6 seconds instead of 3 for the two rows that wait, and 10 instead of 5 on the slow drive | `decoderFails`, `longDocumentOnASlowDrive` |
+| T1: room for the start of a process | 6 seconds instead of 3 for the two rows that wait | `decoderFails` |
 | Limits for thumbnails | The memory check of reading ahead comes before a large thumbnail. Without room, that one fails without a message, and it is made when it is asked for again | `largeThumbnailNeedsFreeMemory` |
 | The same, for other formats | A PNG, TIFF or WebP with more than 128 MiB of pixels (33.5 megapixels) is a large one too | `aThumbnailSaysIfTheCodecKeepsALot`, rows with 25 and 36 megapixels |
 
@@ -44,7 +44,7 @@ Commits after `82d0c35e` change documents only. The third review approved `bf57a
 
 After that came `ad40ecf4`, which corrects three tests, and `db111871`, which takes in the two fixes of ANIMATION-STREAM for files that become shorter. Both fixes were already in the reader of the decoder process; their two tests are new here.
 
-The fixes for the first review follow: `6d3882b0` takes in the size checks of ANIMATION-STREAM (`c081427a`), `ed50b347` holds the rest, and `6d7c7429` adds test rows. `7f5e1d6a` and `058539bc` change tests only. Then `40207f60` takes in the last tests of ANIMATION-STREAM, and `9eb4c86a` takes in `main`. The fixes for the second review are `848591ca` (animations), `901ea5bb` (photos and thumbnails), `7a4fc9a2` (contract), `c49ab8a4` (tests) and `1e192da3` (the pause of a large thumbnail). The changes after the third one are `6bc74a95` (photos), `ce3fe5de` (thumbnails), `7aa0e967` (tests) and `82d0c35e` (contract).
+The fixes for the first review follow: `6d3882b0` takes in the size checks of ANIMATION-STREAM (`c081427a`), `ed50b347` holds the rest, and `6d7c7429` adds test rows. `7f5e1d6a` and `058539bc` change tests only. Then `40207f60` takes in the last tests of ANIMATION-STREAM, and `9eb4c86a` takes in `main`. The fixes for the second review are `848591ca` (animations), `901ea5bb` (photos and thumbnails), `7a4fc9a2` (contract), `c49ab8a4` (tests) and `1e192da3` (the pause of a large thumbnail). The changes after the third one are `6bc74a95` (photos), `ce3fe5de` (thumbnails), `7aa0e967` (tests), `82d0c35e` (contract), `51d90b80` (tests) and `c142f7a5` (F2).
 
 - **Branch:** `claude/d1b`
 - **PR:** [dvortsis/glancelot#130](https://github.com/dvortsis/glancelot/pull/130), draft
@@ -227,7 +227,7 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 
 **Each change is tried alone, on Linux,** against one test function and one data row. One build has all the changes, and an environment variable switches on one of them.
 
-**What is real so far:** a message in the table comes from the run at `7f5e1d6a`, before `main` and the second review. That test function and row failed with it. All rows run again at `82d0c35e`. "Not run yet" means just that: 52 of 139 rows are new or aim at another row now. With no change switched on, the eight test programs of the earlier run passed.
+**What is real so far:** a message in the table comes from the run at `7f5e1d6a`, before `main` and the second review. That test function and row failed with it. All rows run again at `c142f7a5`. "Not run yet" means just that: 52 of 139 rows are new or aim at another row now. With no change switched on, the eight test programs of the earlier run passed.
 
 In that run, three of the 90 passed:
 
@@ -483,7 +483,7 @@ Totals: 168 passed, 1 failed, 0 skipped, 0 blacklisted, 2643ms
 
 **Run 5: `7f5e1d6a`.** `format` passed.
 
-**Runs at `058539bc`, `9eb4c86a`, `c49ab8a4` and `1e192da3`** never started. They were outdated by newer code.
+**Runs at `058539bc`, `9eb4c86a`, `c49ab8a4`, `1e192da3` and `82d0c35e`** never started. They were outdated by newer code.
 
 No program here can skip all of its tests: each `QSKIP` is in a single test function.
 
