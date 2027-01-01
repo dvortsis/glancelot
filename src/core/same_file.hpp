@@ -5,14 +5,16 @@
 //  * Volume and number (NTFS and ReFS: file index, elsewhere: inode). NTFS never gives a number out again. Linux does, at once.
 //    FAT and exFAT have none: there it is the place of the entry in its folder, and such a volume reports no change time. Some
 //    drives make the numbers up and change them while nothing happens to the file (FUSE, FAT under Linux, network shares).
-//  * Creation time. On Windows a file that takes a name given up in the last 15 seconds gets the creation time of the file that had
+//  * Creation time. Shares can make it up as well. On Windows a file that takes a name given up in the last 15 seconds gets the creation time of the file that had
 //    the name, also when it is renamed to it. So it never proves anything there without the number. Elsewhere it belongs to the file.
-//  * Change time. Every write and every rename moves it. 0: the volume has none.
+//  * Change time. Every write and every rename moves it, except on FAT under Linux, which gives the modified time for it. 0: the volume
+//    has none.
 //  * Size and modified time. A hint, no proof.
 //
 // So: the number decides where it is worth something, and an edited photo is then still the same photo. Where it is worth nothing,
-// size and modified time decide, and edited can't be told from replaced. Without anything to compare, the command goes on as before.
+// another creation time still means another file on FAT. Else size and modified time decide, and edited can't be told from replaced. Without anything to compare, the command goes on as before.
 #include "glancelot/file_operations.hpp"
+#include "link_policy.hpp"
 #include "system_path.hpp"
 #include <atomic>
 #include <filesystem>
@@ -26,7 +28,9 @@
 #endif
 
 namespace glancelot::detail {
-enum class Numbers { Lasting, Unsure }; // Unsure: a file can have another number the next time
+// Places: made up as well, but the creation time belongs to the file (FAT under Linux). Unsure: a file can have another number the next
+// time, and another creation time too.
+enum class Numbers { Lasting, Places, Unsure };
 // Test-only: what a volume's numbers are worth, by path.
 using NumbersHook = Numbers (*)(const std::filesystem::path& path);
 inline std::atomic<NumbersHook> numbersForTesting{nullptr};
@@ -47,6 +51,7 @@ inline Numbers numbersOf(const std::filesystem::path& path) {
     switch (std::uint32_t(volume.f_type)) {
     case 0x4D44:     // FAT
     case 0x2011BAB0: // exFAT
+        return Numbers::Places;
     case 0x65735546: // FUSE
     case 0x517B: case 0xFF534D42: case 0xFE534D42: // SMB
     case 0x01021997: // 9p
@@ -75,28 +80,43 @@ enum class SeenMatch {
     Changed, // size or modified time differ where only they can tell: edited, or another file
 };
 inline bool sameContents(const SeenFile& a, const SeenFile& b) { return a.modified == b.modified && (a.link || a.bytes == b.bytes); }
-// `numbers` is asked only when it matters, and returns Numbers. `bornTravels` is for tests of the other system's rule.
-template <class Ask> SeenMatch matchSeen(const SeenFile& then, const SeenFile& now, Ask&& numbers, bool bornTravels = kBornTravels) {
+// `numbers` is asked only when it matters, and returns Numbers. `bornTravels` is for tests of the other system's rule. `onlyMarked`:
+// one of the two counts as a link, but it holds its contents itself.
+template <class Ask> SeenMatch matchSeen(const SeenFile& then, const SeenFile& now, Ask&& numbers, bool bornTravels = kBornTravels, bool onlyMarked = false) {
     if (!then.known || !now.known) return SeenMatch::Same;
-    if (then.link != now.link || (!then.link && then.folder != now.folder)) return SeenMatch::Other;
+    if (then.link != now.link) { // a sync program marks its files, and the mark can come and go while nothing happens to the file
+        return onlyMarked && then.folder == now.folder && then.identity.file != 0 && then.identity == now.identity && then.born != 0
+            && then.born == now.born && numbers() == Numbers::Lasting ? SeenMatch::Same : SeenMatch::Other;
+    }
+    if (!then.link && then.folder != now.folder) return SeenMatch::Other;
     const bool contents = sameContents(then, now), timed = then.changed != 0 && now.changed != 0;
+    const bool otherBorn = then.born != 0 && now.born != 0 && then.born != now.born;
     if (timed && then.identity.file != 0 && now.identity.file != 0) {
         // A drive that was plugged in again can have another volume number under Linux. Nothing has happened to the file then.
         const bool moved = then.identity.file == now.identity.file && then.born == now.born && then.changed == now.changed && contents;
         if (then.identity != now.identity) {
-            if (!moved && numbers() == Numbers::Lasting) return SeenMatch::Other;
-        } else if (then.born != 0 && now.born != 0) {
-            if (then.born == now.born) return SeenMatch::Same;
+            if (!moved) {
+                const Numbers worth = numbers();
+                if (worth == Numbers::Lasting || (worth == Numbers::Places && otherBorn && !bornTravels)) return SeenMatch::Other;
+            }
+        } else if (otherBorn) {
             // Elsewhere than on Windows the number was given to a new file. A share can make the creation time up, though.
-            if (!bornTravels && numbers() == Numbers::Lasting) return SeenMatch::Other;
+            if (!bornTravels && numbers() != Numbers::Unsure) return SeenMatch::Other;
+        } else if (then.born != 0 && now.born != 0) {
+            return SeenMatch::Same;
         }
-    } else if (!timed && then.born != 0 && now.born != 0 && then.born != now.born) {
+    } else if (!timed && otherBorn) {
         return SeenMatch::Other; // FAT: nothing but a new file has another creation time
     }
     if (then.folder && !then.link) return SeenMatch::Same; // its times follow what is in it, so they say nothing
     return contents ? SeenMatch::Same : SeenMatch::Changed;
 }
 inline SeenMatch matchSeen(const SeenFile& then, const MutationTarget& now) {
-    return matchSeen(then, seenOf(now), [&] { return numbersOf(now.path); });
+#ifdef _WIN32
+    const bool onlyMarked = then.link != now.link && !(now.link && leadsElsewhere(now.path));
+#else
+    constexpr bool onlyMarked = false;
+#endif
+    return matchSeen(then, seenOf(now), [&] { return numbersOf(now.path); }, kBornTravels, onlyMarked);
 }
 }

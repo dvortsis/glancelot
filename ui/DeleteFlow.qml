@@ -96,7 +96,7 @@ Item {
                   pathTooLong: "Its path is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
                   pathInsideTooLong: "The path of “" + inside + "” in it is too long for the " + trashName + ". Shorten a folder name in that path, then try again.",
                   notChecked: "Not everything in it could be checked, so it can't be moved. Make sure you can open every folder in it, then try again.",
-                  anotherFile: qsTr("It's another photo by now, so it stays in place. Check it, then try again."),
+                  anotherFile: qsTr("It's another file by now, so it stays in place. Check it, then try again."),
                   anotherFolder: qsTr("It's another folder by now, so it stays in place. Check it, then try again."),
                   changedSinceSeen: qsTr("It changed after it was shown here, so it stays in place. Check it, then try again."),
                   special: "It's a device or system file." })[reason] || "It can't be moved."
@@ -263,7 +263,7 @@ Item {
             else if (id === "delete-current-file") {
                 const item = flow.host.previewItem // what the preview shows, whichever pane has the keys
                 if (item.length > 0) {
-                    flow.requestSeen([item], "command", viewer.directory, viewer.seenFiles())
+                    flow.requestSeen([item], "command", viewer.directory, flow.host.previewSeen())
                 } else {
                     flow.showNotice(qsTranslate("Main", "No photo is currently open to move to the %1.").arg(flow.trashName))
                 }

@@ -398,8 +398,8 @@
         <translation>[Çlõsé thîs méssàgé]</translation>
     </message>
     <message>
-        <source>It&apos;s another photo by now, so it stays in place. Check it, then try again.</source>
-        <translation>[Ît&apos;s àñõthér phõtõ bý ñõw, sõ ît stàýs îñ plàçé. Çhéçk ît, théñ trý àgàîñ.]</translation>
+        <source>It&apos;s another file by now, so it stays in place. Check it, then try again.</source>
+        <translation>[Ît&apos;s àñõthér fîlé bý ñõw, sõ ît stàýs îñ plàçé. Çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It&apos;s another folder by now, so it stays in place. Check it, then try again.</source>
@@ -2227,8 +2227,8 @@
         <translation>[Ît&apos;s àñõthér fõldér bý ñõw, sõ ît wàsñ&apos;t réñàméd. Çàñçél, çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
-        <source>It&apos;s another photo by now, so it wasn&apos;t renamed. Cancel, check it, then try again.</source>
-        <translation>[Ît&apos;s àñõthér phõtõ bý ñõw, sõ ît wàsñ&apos;t réñàméd. Çàñçél, çhéçk ît, théñ trý àgàîñ.]</translation>
+        <source>It&apos;s another file by now, so it wasn&apos;t renamed. Cancel, check it, then try again.</source>
+        <translation>[Ît&apos;s àñõthér fîlé bý ñõw, sõ ît wàsñ&apos;t réñàméd. Çàñçél, çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>
@@ -3978,8 +3978,8 @@
         <translation>[Kéép Glàñçélõt õpéñ]</translation>
     </message>
     <message>
-        <source>It&apos;s another photo by now. Check it, then copy or cut it again.</source>
-        <translation>[Ît&apos;s àñõthér phõtõ bý ñõw. Çhéçk ît, théñ çõpý õr çût ît àgàîñ.]</translation>
+        <source>It&apos;s another file by now. Check it, then copy or cut it again.</source>
+        <translation>[Ît&apos;s àñõthér fîlé bý ñõw. Çhéçk ît, théñ çõpý õr çût ît àgàîñ.]</translation>
     </message>
     <message>
         <source>It&apos;s another folder by now. Check it, then copy or cut it again.</source>

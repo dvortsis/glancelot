@@ -16,7 +16,9 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
+#include <map>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <system_error>
 #ifdef Q_OS_WIN
@@ -253,15 +255,24 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const
         if (result.plan.cancelled) return result;
         const auto before = refused.size();
         if (std::any_of(expansion.included.begin(), expansion.included.end(), [](const auto& item) { return item.companion; })) {
-            for (const auto& rejected : result.plan.rejected) {
-                if (rejected.reason != PlanRejection::AnotherFile && rejected.reason != PlanRejection::ChangedSinceSeen) continue;
-                const QString path = displayPath(rejected.path);
-                if (std::erase_if(requested, [&](const fs::path& p) { return displayPath(p.lexically_normal()) == path; })) refused.push_back(rejected);
+            std::map<QString, const RejectedTarget*> others; // by path, those that aren't the ones that were seen
+            for (const auto& rejected : result.plan.rejected)
+                if (rejected.reason == PlanRejection::AnotherFile || rejected.reason == PlanRejection::ChangedSinceSeen) others.emplace(displayPath(rejected.path), &rejected);
+            std::vector<fs::path> rest;
+            for (const auto& path : requested) {
+                if (cancel.stop_requested()) { result.plan.cancelled = true; return result; }
+                const auto other = others.empty() ? others.end() : others.find(displayPath(path.lexically_normal()));
+                if (other == others.end()) { rest.push_back(path); continue; }
+                if (other->second) refused.push_back(*other->second);
+                other->second = nullptr; // named once, however often it was asked for
             }
+            requested = std::move(rest);
         }
         if (refused.size() > before) continue;
         // One that is a companion of what is left is in this plan's list already.
-        std::erase_if(refused, [&](const RejectedTarget& r) { return std::any_of(result.plan.rejected.begin(), result.plan.rejected.end(), [&](const RejectedTarget& again) { return again.path == r.path; }); });
+        std::set<fs::path> named;
+        for (const auto& rejected : result.plan.rejected) named.insert(rejected.path);
+        std::erase_if(refused, [&](const RejectedTarget& r) { return named.contains(r.path); });
         result.plan.rejected.insert(result.plan.rejected.begin(), refused.begin(), refused.end());
         return result;
     }

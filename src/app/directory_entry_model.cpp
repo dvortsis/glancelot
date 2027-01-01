@@ -74,7 +74,8 @@ struct DirectoryEntryModel::Private {
     QSet<QString> previousSelection;
     QString previousAnchor,previousCursor;
     fs_watch::Snapshot identities;
-    QHash<QString, fs_watch::Entry> shown; // of the last listing, complete or not: `identities` can be of an earlier one
+    std::shared_ptr<directory_scan::RowRecord> record; // which files the last listing found; of a listing on its way until then
+    QHash<QString, glancelot::SeenFile> pictures; // and which ones the thumbnails of this epoch show (pictureRead())
     QString anchorKey, cursorKey;
     glancelot::SortSpec sort;
     bool includeHidden{}, active{}, loading{}, accessible{true}, truncated{}, wanted{};
@@ -99,6 +100,7 @@ struct DirectoryEntryModel::Private {
 #endif
     // Heap-allocated so a listing wedged in the OS (dead network share) can be abandoned at teardown.
     QThreadPool* pool = new QThreadPool;
+    QThreadPool* recordPool = new QThreadPool; // abandoned like the other
 
     // META-ROLES. The values stay in MetadataKeyCache, by path key and revision, where data() finds them without I/O: a row
     // that moves keeps its own, and a row that changed has none. The model knows what is on its way.
@@ -115,6 +117,7 @@ struct DirectoryEntryModel::Private {
 
     explicit Private(DirectoryEntryModel* owner) : q(owner) {
         pool->setMaxThreadCount(kMaxConcurrentListings);
+        recordPool->setMaxThreadCount(3); // one fills a large folder's record, one what a command asks for, and room for one that hangs
         glancelot::IoScheduler::instance(); // made here, so that it belongs to the GUI thread and not to a listing's
 #ifdef GLANCELOT_PERF_ENUM_TESTING
         tuning = directory_scan::testSeam.tuning; enumerator = directory_scan::testSeam.enumerator; beforeProbes = directory_scan::testSeam.beforeProbes;
@@ -179,6 +182,7 @@ struct DirectoryEntryModel::Private {
         stop.request_stop();
         if (pool->waitForDone(1000)) delete pool;
         // else: abandon the pool; its job owns only by-value captures.
+        if (recordPool->waitForDone(1000)) delete recordPool;
         dropMetadata();
         if (metaPool->waitForDone(1000)) delete metaPool;
     }
@@ -382,6 +386,7 @@ struct DirectoryEntryModel::Private {
         if (provisional) release();
         // A folder with rows on screen keeps them until its new listing is finished; only a first listing arrives.
         if (rows.empty() && rawListing.rows.empty()) {
+            record = std::make_shared<directory_scan::RowRecord>();
             arrivals = std::make_shared<directory_scan::Arrivals>(std::size_t(std::max(1, tuning.queuedRows)));
             drainTimer.start();
             setArriving(true);
@@ -497,6 +502,7 @@ struct DirectoryEntryModel::Private {
         const bool wasAccessible = accessible, wasTruncated = truncated;
         accessible = true; truncated = listing.truncated;
         const bool partial = listing.sortPartial;
+        record = listing.record;
         publishRows(std::move(listing));
         if (!cursorKey.isEmpty()) emit q->selectionChanged(); // the cursor's row moved with the order
         setArriving(false);
@@ -583,7 +589,9 @@ struct DirectoryEntryModel::Private {
         }
         // An incomplete identity scan cannot replace the last complete baseline
         // for this scope. Do not carry that baseline across unrelated navigation.
-        shown=listing.identities.entries;
+        record=listing.record;
+        if(record&&!record->complete()) // more rows than there is room for identities: the rest comes while the rows are on screen
+            recordPool->start([record=record,stop=stop.get_token()]{record->fill(stop);});
         if(listing.identities.complete)identities=listing.identities;
         else if(keyFor(identities.directory)!=directoryKey)identities={};
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -743,14 +751,14 @@ struct DirectoryEntryModel::Private {
 #endif
     }
     void release() {
-        if (rows.empty() && rawListing.rows.empty()) { endProvisional(); return; }
+        if (rows.empty() && rawListing.rows.empty()) { endProvisional(); record.reset(); return; }
         q->beginResetModel();
         endProvisional();
         // Freeing 100,000 rows takes several frames, so a worker does it.
-        struct Rows { std::vector<Row> rows, raw; QHash<QString, int> index, rawIndex; QHash<QString, fs_watch::Entry> shown; };
+        struct Rows { std::vector<Row> rows, raw; QHash<QString, int> index, rawIndex; std::shared_ptr<directory_scan::RowRecord> record; };
         auto old = std::make_shared<Rows>();
         old->rows.swap(rows); old->raw.swap(rawListing.rows);
-        old->index.swap(index); old->rawIndex.swap(rawListing.index); old->shown.swap(shown);
+        old->index.swap(index); old->rawIndex.swap(rawListing.index); old->record.swap(record);
         q->endResetModel();
         emit q->countChanged();
         if (old->raw.size() > 1000) QThreadPool::globalInstance()->start([old = std::move(old)]() mutable { old.reset(); });
@@ -980,13 +988,25 @@ QString DirectoryEntryModel::selectedSummary() const {
 }
 int DirectoryEntryModel::cursorRow() const { return d->rowOfKey(d->cursorKey); }
 QVariant DirectoryEntryModel::seenFiles() const {
-    if (d->shown.isEmpty()) return {};
-    return QVariant::fromValue(glancelot::SeenFiles([shown = d->shown](const QString& path) {
-        const auto found = shown.constFind(keyFor(path));
-        // Two names in a folder that tells case apart can share a key. Only the one that is recorded is known.
-        if (found == shown.cend() || QDir::cleanPath(found->path) != QDir::cleanPath(path)) return glancelot::SeenFile{};
-        return fs_watch::seenFile(found->revision);
-    }));
+    if (!d->record && d->pictures.isEmpty()) return {};
+    const glancelot::SeenFiles seen([record = d->record, pictures = d->pictures](const QString& path) {
+        const auto picture = pictures.constFind(keyFor(path));
+        if (picture != pictures.cend()) return *picture;
+        return record ? record->find(path) : glancelot::SeenFile{};
+    });
+    // While the listing still looks at its files, the ones that a command is about to name go first: it can be carried out much later.
+    if (d->record && !d->record->complete()) {
+        auto wanted = selectedPaths();
+        for (const int row : {cursorRow(), rowOf(d->currentImage)}) if (row >= 0) wanted << pathAt(row);
+        d->recordPool->start([seen, wanted = std::move(wanted)] { for (const auto& path : wanted) seen.find(path); }, 1);
+    }
+    return QVariant::fromValue(seen);
+}
+void DirectoryEntryModel::pictureRead(const QString& path, quint64 epoch, const glancelot::SeenFile& file) {
+    // The first one stays: another size of it can be made later, and a picture is never older than what is said about it.
+    if (epoch != d->epoch || !file.known) return;
+    const QString key = keyFor(path);
+    if (!d->pictures.contains(key)) d->pictures.insert(key, file);
 }
 QStringList DirectoryEntryModel::selectedPaths() const {
     QStringList paths;
@@ -1025,7 +1045,7 @@ void DirectoryEntryModel::setCurrentImage(const QString& path) {
     emit currentImageChanged();
 }
 quint64 DirectoryEntryModel::epoch() const { return d->epoch; }
-void DirectoryEntryModel::invalidate() { ++d->epoch; emit epochChanged(); }
+void DirectoryEntryModel::invalidate() { ++d->epoch; d->pictures = {}; emit epochChanged(); }
 QString DirectoryEntryModel::thumbnailSource(int row, int edge) const {
     if (row < 0 || row >= count() || d->rows[std::size_t(row)].kind != glancelot::EntryKind::Image) return {};
     return "image://thumb/" + thumbnail_id::encode(d->epoch, edge, d->rows[std::size_t(row)].path);

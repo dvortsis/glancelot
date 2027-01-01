@@ -1863,12 +1863,24 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     // The companions of a refused file stay with it: they belong to the photo that was meant. The rest is planned anew, because a
     // companion may belong to another requested file as well.
     if (!refused.empty() && std::any_of(expansion.included.begin(), expansion.included.end(), [&](const assets::Planned& p) { return p.companion && refused.contains(p.requestedBy); })) {
-        std::vector<fs::path> rest;
-        for (const auto& item : expansion.included) if (!item.companion && !refused.contains(item.member.path)) rest.push_back(item.member.path);
+        std::set<QString> others;
+        for (const auto& path : refused) others.insert(displayPath(path));
+        const auto plain = [](fs::path path) { // as the expansion has it, or the same file would be refused for ever
+            path = path.lexically_normal();
+            if (!path.has_filename() && path.has_relative_path()) path = path.parent_path();
+            return displayPath(path);
+        };
+        std::vector<fs::path> rest; // of all that was asked for, also what the limit left out above
+        for (const auto& path : requested) {
+            if (stopped()) return plan;
+            if (!others.contains(plain(path))) rest.push_back(path);
+        }
         plan = buildTransferPlan(rest, destination, mode, scope, seen, cancel);
         if (plan.cancelled) return plan;
         const QVariantList again = plan.summary.value(QStringLiteral("rejected")).toList(); // also one that is a companion of what is left
-        erase_if(refusals, [&](const QVariant& refusal) { return again.contains(refusal); });
+        std::set<QString> named;
+        for (const auto& refusal : again) named.insert(refusal.toMap().value(QStringLiteral("path")).toString());
+        erase_if(refusals, [&](const QVariant& refusal) { return named.contains(refusal.toMap().value(QStringLiteral("path")).toString()); });
         plan.summary.insert(QStringLiteral("rejected"), refusals + again);
         return plan;
     }

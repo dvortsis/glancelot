@@ -619,7 +619,10 @@ ApplicationWindow {
     }
     // The files that pane showed under those paths, for the service to compare with what has the names when it gets there. Asked for
     // together with actionTarget(), before any question: a question can stay open for long. The tree only shows names.
-    function actionSeen() { return focusRegion === "tree" ? undefined : gridScope ? fileGrid.seenFiles() : viewer.seenFiles() }
+    // For the photo on screen its picture counts, for other files the grid's pictures, then what the folder had.
+    function actionSeen() { return focusRegion === "tree" ? undefined : gridScope ? gridSeen() : previewSeen() }
+    function previewSeen() { return viewer.seenFiles(fileGrid.seenFiles()) }
+    function gridSeen() { return combinedMode ? previewSeen() : fileGrid.seenFiles() }
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
@@ -1545,7 +1548,7 @@ ApplicationWindow {
         tabHandler: app.combinedMode ? (() => app.focusPane("preview")) : null
         Keys.onPressed: event => { if (app.combinedMode && event.key === Qt.Key_F6) { app.focusPane("preview"); event.accepted = true } }
         deleteBlocked: deleteFlow.isReadOnly(fileGrid.directory)
-        onDeleteRequested: paths => { if (paths.length) deleteFlow.requestSeen(paths, "grid", fileGrid.directory, fileGrid.seenFiles()); else app.nothingToTake() }
+        onDeleteRequested: paths => { if (paths.length) deleteFlow.requestSeen(paths, "grid", fileGrid.directory, app.gridSeen()); else app.nothingToTake() }
     }
     // ---- INPUT-02 context menus (F055): canvas and grid here; the tree row and path bar menus live in FolderTree.
     // Every row is a registered command with its live binding. Right click, the Menu key and Shift+F10 open them.
@@ -2588,10 +2591,7 @@ ApplicationWindow {
             const selected = photoGrid.deletionTargets()
             return selected.length ? selected : (viewer.filePath.length ? [viewer.filePath] : [])
         }
-        function seen() { // for the photo on screen its picture counts, not its row in the grid
-            const paths = targets()
-            return photoGrid.deletionTargets().length && (app.gridScope || paths.length !== 1 || paths[0] !== viewer.filePath) ? fileGrid.seenFiles() : viewer.seenFiles()
-        }
+        function seen() { return app.gridMode ? app.gridSeen() : app.previewSeen() }
         function request() {
             active = true
             if (item) item.request(targets(), fileGrid.directory.length ? fileGrid.directory : viewer.directory)

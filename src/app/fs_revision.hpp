@@ -7,6 +7,7 @@
 #include <QSet>
 #include "../core/same_file.hpp"
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <stop_token>
@@ -70,20 +71,33 @@ inline glancelot::SeenFile seenFile(const Revision& revision) {
     return {{revision.volume,revision.object},revision.born,revision.changed,std::int64_t(revision.modified),
         revision.directory&&!revision.link?0:revision.size,revision.directory,revision.link,revision.known};
 }
+// The rule for a file between two looks. compare_follow.cpp (C3) has it in the same words, so that the two can become one.
+namespace follow {
+inline bool sameContents(const Revision& a,const Revision& b) { return a.size==b.size&&a.modified==b.modified; }
+// The same file, whatever it is called. Linux uses a number again for a new file, so there the creation time has to be the same. NTFS
+// doesn't, but the time can change. FAT has no time of change, and its number is only a place in the folder.
+inline bool isFile(const Revision& a,const Revision& b,bool bornTravels) {
+    return a.known&&b.known&&a.volume==b.volume&&a.object==b.object
+        &&(a.born==b.born||(bornTravels&&a.object&&a.changed&&b.changed&&sameContents(a,b)));
+}
+// Only where there is a time of change: on FAT in Windows the number is often all that tells two photos of a burst apart.
+inline bool sameButNumber(Revision a,const Revision& b) {
+    if(!a.changed)return false;
+    a.object=b.object;
+    return a==b;
+}
+}
+// Whether the numbers of this folder's files last (same_file.hpp). Worker only.
+inline bool numbersLast(const QString& directory) {
+    return glancelot::detail::numbersOf(native(directory+QStringLiteral("/.")))==glancelot::detail::Numbers::Lasting;
+}
 // Whether two looks, each at its own name, saw one item that was renamed in between. Hard links, reparse points and unknown
 // identities are ambiguous. Where the creation time goes to the next file with a name (same_file.hpp), another one doesn't make it
-// another item, as long as its contents are the same: some shares give out a number again.
-inline bool renamedItem(const Revision& before,const Revision& after,bool bornTravels=glancelot::detail::kBornTravels) {
-    if(before.identity().isEmpty()||after.identity().isEmpty()||before.directory!=after.directory||
-       before.volume!=after.volume||before.object!=after.object)return false;
-    return before.born==after.born||(bornTravels&&before.changed&&after.changed&&before.size==after.size&&before.modified==after.modified);
-}
-// Some drives make the numbers up and change them while nothing happens to the file, and everything that compares two looks would
-// take that for another file. Then the number of the earlier look stays. `unsure` is asked only when it matters.
-template<class Unsure> void keepNumber(Revision& now,const Revision& before,Unsure&& unsure) {
-    if(now.object==before.object||!now.changed)return;
-    auto same=now;same.object=before.object;
-    if(same==before&&unsure())now.object=before.object;
+// another item. But some shares give out a number again, so that counts only if `lasting()` says that the numbers last. It is asked
+// only then.
+template<class Lasting> bool renamedItem(const Revision& before,const Revision& after,Lasting&& lasting,bool bornTravels=glancelot::detail::kBornTravels) {
+    if(before.identity().isEmpty()||after.identity().isEmpty()||before.directory!=after.directory)return false;
+    return follow::isFile(before,after,false)||(bornTravels&&follow::isFile(before,after,true)&&lasting());
 }
 // `path` goes to the system as it is: the caller knows that no name in it needs the other form, or that it has it already.
 inline Revision probeAsGiven(const std::filesystem::path& path) {
@@ -192,20 +206,56 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
     result.cancelled=stop.stop_requested();
     return result;
 }
-// keepNumber() for everything in `now`. Worker only.
-inline void keepNumbers(Snapshot& now,const Snapshot& before) {
-    std::optional<bool> known; // one folder, one volume
-    const auto unsure=[&]{
-        if(!known)known=glancelot::detail::numbersOf(native(now.directory+QStringLiteral("/.")))==glancelot::detail::Numbers::Unsure;
-        return *known;
-    };
-    keepNumber(now.revision,before.revision,unsure);keepNumber(now.entryRevision,before.entryRevision,unsure);
-    for(auto it=now.entries.begin();it!=now.entries.end();++it) {
-        const auto old=before.entries.constFind(it.key());
-        if(old!=before.entries.cend())keepNumber(it->revision,old->revision,unsure);
+namespace follow {
+// Some drives give their files other numbers at each look. Then everything that has stayed as it was has a number that no file had
+// before. One that kept its number, or has the one of another file, and the numbers count.
+inline bool numbersChange(const Snapshot* before,const Snapshot& after) {
+    if(!before)return false;
+    QSet<quint64> old;
+    for(const auto& entry:before->entries)old.insert(entry.revision.object);
+    bool any=false;
+    for(auto entry=after.entries.cbegin();entry!=after.entries.cend();++entry) {
+        const auto was=before->entries.constFind(entry.key());
+        if(was==before->entries.cend()||!was->revision.known||!sameButNumber(was->revision,entry->revision))continue;
+        if(old.contains(entry->revision.object))return false;
+        any=true;
     }
+    return any;
 }
-// Match only unique items in two complete snapshots, by renamedItem().
+}
+// What everything that compares two looks is told about a folder on such a drive, or it would take each file for another one: what
+// has stayed as it was keeps the number that it was told with. `before` and `now` are two looks as they were, `told` is what was said
+// of the first one. The looks themselves stay, because only real numbers tell an exchange. Nothing if `now` can be told as it is.
+// Worker only.
+inline std::shared_ptr<const Snapshot> withNumbersTold(const Snapshot& before,const Snapshot& told,const Snapshot& now) {
+    if(before.directory!=now.directory||!follow::numbersChange(&before,now)||numbersLast(now.directory))return {};
+    auto result=std::make_shared<Snapshot>(now);
+    const auto keep=[](Revision& revision,const Revision& was,const Revision& as){if(follow::sameButNumber(revision,was))revision.object=as.object;};
+    keep(result->revision,before.revision,told.revision);keep(result->entryRevision,before.entryRevision,told.entryRevision);
+    for(auto it=result->entries.begin();it!=result->entries.end();++it) {
+        const auto was=before.entries.constFind(it.key()),as=told.entries.constFind(it.key());
+        if(was!=before.entries.cend()&&as!=told.entries.cend())keep(it->revision,was->revision,as->revision);
+    }
+    return result;
+}
+// The same for a photo that is looked at by itself. It is compared with its entry in the folder's last look, and where that is missing
+// with `own`, what was told of it last (unknown if nothing was). A number that belongs to another file of the folder counts. `worth`
+// returns Numbers, and is asked only when it matters.
+template<class Ask> void tellNumber(Revision& photo,const QString& name,const Snapshot& was,const Snapshot& told,const Revision& own,Ask&& worth) {
+    using glancelot::detail::Numbers;
+    const auto entry=was.entries.constFind(name);
+    const bool listed=entry!=was.entries.cend();
+    const Revision last=listed?entry->revision:own;
+    const auto as=listed?told.entries.value(name).revision.object:own.object;
+    if(!photo.known||!last.known||photo.object==as||!follow::sameButNumber(photo,last))return;
+    if(photo.object!=last.object) {
+        const Numbers means=worth();
+        if(means==Numbers::Lasting||(means==Numbers::Places&&!listed))return;
+        for(const auto& other:was.entries)if(other.revision.object==photo.object)return;
+    }
+    photo.object=as;
+}
+// Match only unique items in two complete snapshots, by renamedItem(). Worker only.
 inline QHash<QString,QString> renames(const Snapshot& before,const Snapshot& after,bool bornTravels=glancelot::detail::kBornTravels) {
     QHash<QString,QString> result;
     if(!before.complete||!after.complete)return result;
@@ -219,9 +269,11 @@ inline QHash<QString,QString> renames(const Snapshot& before,const Snapshot& aft
         }
     };
     collect(before.entries,oldNames);collect(after.entries,newNames);
+    std::optional<bool> known; // one folder, one volume
+    const auto lasting=[&]{if(!known)known=numbersLast(after.directory);return *known;};
     for(auto it=oldNames.cbegin();it!=oldNames.cend();++it) {
         const auto* to=newNames.value(it.key());
-        if(!to||ambiguous.contains(it.key())||!renamedItem(it.value()->revision,to->revision,bornTravels))continue;
+        if(!to||ambiguous.contains(it.key())||!renamedItem(it.value()->revision,to->revision,lasting,bornTravels))continue;
         if(key(it.value()->path)!=key(to->path))result.insert(key(it.value()->path),to->path);
     }
     return result;

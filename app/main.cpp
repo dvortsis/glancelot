@@ -273,6 +273,7 @@ int main(int argc,char** argv) {
     // One thumbnail epoch: the service accepts a single epoch, so the grid's URLs advance in lockstep with the
     // filmstrip's (directory changes and on-disk invalidation both pass through FilmstripModel::invalidate).
     file_grid_wiring::lockThumbnailEpoch(filmstrip,fileGrid);
+    file_grid_wiring::followPictures(thumbnails,fileGrid);
     QObject::connect(&filmstrip,&FilmstripModel::epochChanged,&thumbnails,[&]{thumbnails.setEpoch(filmstrip.epoch());});
     // DELETE-01: the one user-initiated mutation path (Trash/Recycle Bin only). Viewing never reaches it.
     FileOperationService fileOperations;

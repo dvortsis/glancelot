@@ -226,6 +226,7 @@ struct ViewerController::Private {
     bool quietDecode{}; // EN-11: a late-baseline refresh of a shown image keeps the newer status line.
     std::unique_ptr<fs_watch::Monitor> monitor;
     std::optional<fs_watch::Observation> pendingObservation;
+    std::shared_ptr<const fs_watch::Snapshot> folderLook; // the last one, whichever photo it was made for
     quint64 observationRevision{};
 #ifdef GLANCELOT_FS_WATCH_TESTING
     std::optional<fs_watch::ControllerTestHooks> testHooks=fs_watch::controllerTestHooks?
@@ -1192,6 +1193,7 @@ struct ViewerController::Private {
     // What an observation says about the folder's order, whichever photo it was made for.
     void noteFolder(const fs_watch::Observation& value) {
         if(!value.after)return;
+        folderLook=value.after;
         const auto folder=fs_watch::key(value.directory);
         const auto& revision=value.after->revision;
         if(revision.known) { seenStamp=seenFolder==folder?std::max(seenStamp,revision.modified):revision.modified; seenFolder=folder; }
@@ -2186,10 +2188,20 @@ QString ViewerController::directory() const{return d->path.isEmpty()?displayPath
 QString ViewerController::directoryError() const{return d->directoryError;}
 bool ViewerController::directoryPending() const{return d->directoryPending;}
 void ViewerController::copyDirectory() const{QGuiApplication::clipboard()->setText(directory());}
-QVariant ViewerController::seenFiles() const {
-    if(!d->showsCurrentPath()||!d->shownSeen.known)return {};
-    return QVariant::fromValue(glancelot::SeenFiles([shown=fs_watch::key(d->path),seen=d->shownSeen](const QString& path) {
-        return fs_watch::key(path)==shown?seen:glancelot::SeenFile{};
+QVariant ViewerController::seenFiles(const QVariant& others) const {
+    // Once the person has been told that the new version can't be shown, the earlier picture stands for no file any more.
+    const bool outdated=d->reloadTold&&!d->loading&&!d->imageReady;
+    const auto seen=d->showsCurrentPath()&&!outdated?d->shownSeen:glancelot::SeenFile{};
+    const auto other=glancelot::SeenFiles::from(others);
+    if(!seen.known&&!others.isValid()&&!d->folderLook)return {};
+    return QVariant::fromValue(glancelot::SeenFiles([shown=fs_watch::key(d->path),seen,other,folder=d->folderLook](const QString& path) {
+        const auto name=fs_watch::key(path);
+        if(seen.known&&name==shown)return seen;
+        if(const auto found=other.find(path);found.known)return found;
+        if(!folder)return glancelot::SeenFile{};
+        const auto entry=folder->entries.constFind(name);
+        // As in the grid, two names can share a key, and only the one that is recorded is known.
+        return entry==folder->entries.cend()||QDir::cleanPath(entry->path)!=QDir::cleanPath(path)?glancelot::SeenFile{}:fs_watch::seenFile(entry->revision);
     }));
 }
 bool ViewerController::copyFilePath(const QStringList& paths) {

@@ -1,4 +1,5 @@
 #pragma once
+#include "file_operations.hpp"
 #include <QAbstractListModel>
 #include <QSet>
 #include <QStringList>
@@ -82,10 +83,12 @@ public:
     QString selectedBytesFormatted() const;
     QString selectedSummary() const;
     Q_INVOKABLE QStringList selectedPaths() const;     // listing order
-    // For a command that acts on rows: which files the listing on screen found under its names, as a SeenFiles
-    // (glancelot/seen_files.hpp). It shares the listing's own record, so it costs the same for one row and for all. A row without a
-    // record is unknown in it.
+    // For a command that acts on rows: which files they stand for, as a SeenFiles (glancelot/seen_files.hpp). That is the file that a
+    // tile's picture was read from, else the one that the listing found under the name. It shares the model's own record, so it costs
+    // the same for one row and for all. Rows that the listing hasn't looked at yet are looked at now, on a worker.
     Q_INVOKABLE QVariant seenFiles() const;
+    // Which file the thumbnail of `path` was read from, of this epoch (ThumbnailService::pictureRead()).
+    void pictureRead(const QString& path, quint64 epoch, const glancelot::SeenFile& file);
     Q_INVOKABLE int rowOf(const QString& path) const;  // -1 when absent
     Q_INVOKABLE QString pathAt(int row) const;
     Q_INVOKABLE QString kindAt(int row) const;         // "folder" | "image" | "file" | ""

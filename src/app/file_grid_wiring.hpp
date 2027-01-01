@@ -3,6 +3,7 @@
 // and the filmstrip. app/main.cpp and the grid UI test harness both call it, so tests exercise the shipped wiring.
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filmstrip_model.hpp"
+#include "glancelot/thumbnail_service.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include <QDir>
 
@@ -42,5 +43,9 @@ inline void lockThumbnailEpoch(FilmstripModel& filmstrip, DirectoryEntryModel& g
         while (grid.epoch() < filmstrip.epoch()) grid.invalidate();
     });
     while (grid.epoch() < filmstrip.epoch()) grid.invalidate();
+}
+// What a tile's picture was read from, for the commands that act on the tile.
+inline void followPictures(ThumbnailService& thumbnails, DirectoryEntryModel& grid) {
+    QObject::connect(&thumbnails, &ThumbnailService::pictureRead, &grid, &DirectoryEntryModel::pictureRead);
 }
 }

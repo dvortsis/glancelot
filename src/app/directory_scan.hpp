@@ -10,6 +10,7 @@
 #include "../core/link_policy.hpp"
 #include "../core/sort_keys.hpp"
 #include "fs_revision.hpp"
+#include "row_record.hpp"
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -111,6 +112,7 @@ struct Listing {
     bool rowsPublished{};   // the rows already went out as the definitive batch; this result carries only identities
     qsizetype rowCount{};
     fs_watch::Snapshot identities;
+    std::shared_ptr<RowRecord> record; // handed over with the rows, before it is filled
     QHash<QString, QString> renamed;
     bool renamedDirectory{};
 };
@@ -466,13 +468,21 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
     // whole listing cannot fit, probing a large prefix cannot establish a
     // complete rename baseline and only adds avoidable native I/O and memory.
     const auto minimumIdentityCost = fs_watch::entryBytes(base);
-    if (entries.size() > fs_watch::IdentityByteBudget / minimumIdentityCost) result.identities.complete = false;
+    const bool tooMany = entries.size() > fs_watch::IdentityByteBudget / minimumIdentityCost;
+    if (tooMany) result.identities.complete = false;
+    {
+        std::vector<QString> paths;
+        paths.reserve(result.rows.size());
+        for (const auto& row : result.rows) paths.push_back(row.path);
+        result.record = std::make_shared<RowRecord>(result.index, std::move(paths));
+    }
 
     std::vector<Row> probing; // what the probes below still need after the rows have been handed over
     if (arrivals) {
         Listing definitive;
         definitive.truncated = result.truncated; definitive.rowCount = result.rowCount; definitive.sortPartial = result.sortPartial;
-        if (result.identities.complete) probing = result.rows;
+        if (!tooMany) probing = result.rows;
+        definitive.record = result.record;
         definitive.rows = std::move(result.rows); definitive.index = std::move(result.index);
         result.rows = {}; result.index = {};
         Batch batch;
@@ -483,13 +493,15 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
     if (request.beforeProbes) request.beforeProbes(cancel);
     const auto& probed = arrivals ? probing : result.rows;
     std::size_t identityBytes = 0;
-    for (std::size_t i = 0; result.identities.complete && i < probed.size(); ++i) {
+    // One that can't be looked at ends the baseline for renames, and nothing else. What doesn't fit here is left for RowRecord::fill().
+    for (std::size_t i = 0; !tooMany && i < probed.size(); ++i) {
         if (cancel.stop_requested()) return cancelledResult();
         const auto& row = probed[i];
         const auto identityCost = fs_watch::entryBytes(row.path);
         if (identityCost > fs_watch::IdentityByteBudget - identityBytes) { result.identities.complete = false; break; }
         const auto revision = fs_watch::probe(entries[sorted[i]].path);
-        result.identities.complete = revision.known; identityBytes += identityCost;
+        result.record->set(i, fs_watch::seenFile(revision));
+        result.identities.complete = result.identities.complete && revision.known; identityBytes += identityCost;
         result.identities.entries.insert(row.key, {row.path, revision});
     }
     if (cancel.stop_requested()) return cancelledResult();
@@ -498,9 +510,10 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
         fs_watch::probe(nativePath(request.directory)) == directoryEntryRevision;
     const auto directoryIdentity = directoryEntryRevision.identity();
     const auto& prior = request.prior;
+    const auto lasting = [&] { return fs_watch::numbersLast(request.directory); };
     result.renamedDirectory = keyFor(prior.directory) != keyFor(request.directory) && !directoryIdentity.isEmpty() &&
-        fs_watch::renamedItem(prior.entryRevision, directoryEntryRevision) &&
-        !fs_watch::renamedItem(fs_watch::directoryProbe(nativePath(prior.directory)), directoryEntryRevision);
+        fs_watch::renamedItem(prior.entryRevision, directoryEntryRevision, lasting) &&
+        !fs_watch::renamedItem(fs_watch::directoryProbe(nativePath(prior.directory)), directoryEntryRevision, lasting);
     if (keyFor(prior.directory) == keyFor(request.directory) || result.renamedDirectory)
         result.renamed = fs_watch::renames(prior, result.identities);
     return result;

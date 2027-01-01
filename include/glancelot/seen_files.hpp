@@ -8,11 +8,12 @@
 
 // Which files the person saw when a command began, by path. What shows pictures hands it out (ViewerController::seenFiles() and
 // DirectoryEntryModel::seenFiles()), QML passes it on unread, and the service looks the paths up on its worker. Copying it is free
-// however many files it covers, and it never changes, so a question or the clipboard can hold it for as long as it likes.
+// however many files it covers, and what it says of a file never changes, so a question or the clipboard can hold it for as long as it likes.
 namespace glancelot {
 class SeenFiles {
 public:
-    // Called on any thread, at any time later: it may only use what it owns. An unknown SeenFile for a path it doesn't cover.
+    // Called on any worker, at any time later: it may only use what it owns. It may look at a file that nobody has looked at yet, so it
+    // is never called on the UI thread. An unknown SeenFile for a path it doesn't cover.
     using Find = std::function<SeenFile(const QString& path)>;
     SeenFiles() = default;
     explicit SeenFiles(Find find) : find_(std::make_shared<const Find>(std::move(find))) {}

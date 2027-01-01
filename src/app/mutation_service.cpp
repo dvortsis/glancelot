@@ -115,7 +115,7 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, as
     else if (const auto match = glancelot::detail::matchSeen(seen.find(plan.source), *plan.snapshot); match != glancelot::detail::SeenMatch::Same) {
         error = match == glancelot::detail::SeenMatch::Changed ? QCoreApplication::translate("Rename", "It changed after it was shown here, so it wasn't renamed. Cancel, check it, then try again.")
             : plan.snapshot->kind == TargetKind::Folder ? QCoreApplication::translate("Rename", "It's another folder by now, so it wasn't renamed. Cancel, check it, then try again.")
-                                                        : QCoreApplication::translate("Rename", "It's another photo by now, so it wasn't renamed. Cancel, check it, then try again.");
+                                                        : QCoreApplication::translate("Rename", "It's another file by now, so it wasn't renamed. Cancel, check it, then try again.");
     }
 
     QVariantList renames, collisions;

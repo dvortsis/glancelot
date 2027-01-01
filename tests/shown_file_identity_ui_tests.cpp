@@ -128,7 +128,7 @@ private slots:
                 QVERIFY(inPhase(flow, "confirm"));
                 QCOMPARE(names(summaryOf(flow)["targets"]), none);
                 QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), QString("anotherFile"));
-                QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "transferRejected")).contains("It's another photo by now."), kWait);
+                QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "transferRejected")).contains("It's another file by now."), kWait);
                 QVERIFY(QMetaObject::invokeMethod(h().object("transferConfirmation"), "close"));
                 QCOMPARE(entries(album.to), none);
             } else {
@@ -141,7 +141,7 @@ private slots:
             QVERIFY(inPhase(flow, "confirm"));
             QCOMPARE(names(summaryOf(flow)["targets"]), another ? none : one);
             QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), another ? QString("anotherFile") : QString());
-            if (another) QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "deleteRejected")).contains("It's another photo by now, so it stays in place."), kWait);
+            if (another) QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "deleteRejected")).contains("It's another file by now, so it stays in place."), kWait);
             QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
         } else if (command == "rename") {
             QObject* flow = h().object("renameFlow");
@@ -150,7 +150,7 @@ private slots:
             named(h().window, "renameField")->setProperty("text", "new.jpg");
             QVERIFY(QMetaObject::invokeMethod(flow, "executeRename", Q_ARG(QVariant, true)));
             if (another) {
-                QTRY_VERIFY_WITH_TIMEOUT(flow->property("renameFailure").toString().startsWith("It's another photo by now"), kWait);
+                QTRY_VERIFY_WITH_TIMEOUT(flow->property("renameFailure").toString().startsWith("It's another file by now"), kWait);
                 QVERIFY(QMetaObject::invokeMethod(h().object("renameDialog"), "close"));
                 QVERIFY(QFileInfo::exists(album.file("b.jpg")) && !QFileInfo::exists(album.file("new.jpg")));
             } else {
@@ -190,6 +190,47 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!h().fileOperations.busy() && !flag(h(), "modalOpen"), kWait);
         QVERIFY(other.open(QIODevice::ReadOnly));
         QCOMPARE(other.readAll(), bytes);
+    }
+    // Both view: the preview still shows the earlier file, though the folder has been listed again. Delete in either pane means the one
+    // in the preview. The other tiles go by the grid.
+    void thePreviewBesideTheGrid_data() {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<QString>("photo");
+        for (const char* command : {"delete-selection", "delete-current-file", "export-selection"}) QTest::addRow("%s, the one in the preview", command) << command << "b.jpg";
+        QTest::newRow("delete-selection, another tile") << "delete-selection" << "c.jpg";
+    }
+    void thePreviewBesideTheGrid() {
+        QFETCH(QString, command);
+        QFETCH(QString, photo);
+        Album album;
+        QVERIFY(album.make());
+        QVERIFY(show(album, false));
+        h().viewer.trigger("view-combined");
+        const auto settled = [&] { return !h().fileGrid.loading() && h().fileGrid.count() == 3 && !named(h().window, "photoGrid")->property("placeCursor").toBool(); };
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h(), "combinedMode") && settled() && h().viewer.isCurrentImage(album.file("b.jpg")), kWait);
+        QVERIFY(album.anotherTakesTheName());
+        QVERIFY(QFile::rename(album.file("c.jpg"), album.away + "/c.jpg") && QFile::copy(album.away + "/c.jpg", album.file("c.jpg")));
+        h().fileGrid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(settled(), kWait);
+        QVERIFY(QMetaObject::invokeMethod(h().window, "focusPane", Q_ARG(QVariant, QString("grid"))));
+        h().fileGrid.select(h().fileGrid.rowOf(album.file(photo)));
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h(), "gridScope"), kWait);
+        const bool refused = photo == "b.jpg";
+        h().viewer.trigger(command);
+        if (command == "export-selection") {
+            QObject* flow = h().object("exportFlow")->property("item").value<QObject*>();
+            QVERIFY(flow);
+            QTRY_VERIFY_WITH_TIMEOUT(flow->property("phase").toString() != "checking" && !summaryOf(flow).isEmpty(), kWait);
+            QCOMPARE(summaryOf(flow)["notSeen"].toInt(), 1);
+            QVERIFY(QMetaObject::invokeMethod(flow->findChild<QObject*>("exportDialog"), "close"));
+        } else {
+            QObject* flow = h().object("deleteFlow");
+            QVERIFY(inPhase(flow, "confirm"));
+            QCOMPARE(names(summaryOf(flow)["targets"]), refused ? QStringList() : QStringList{photo});
+            QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), refused ? QString("anotherFile") : QString());
+            QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
     }
     // The question is open, and then another set of files is chosen in it: what was shown when it was asked still counts.
     void anotherChoiceInTheSameQuestion() {

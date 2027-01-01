@@ -214,7 +214,7 @@ Item {
                   unsupportedPath: qsTr("A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again."),
                   copyOnly: qsTr("A name in its path ends in a dot or a space, so it can't be moved. Copy it instead."),
                   pathTooLong: qsTr("Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again."),
-                  anotherFile: qsTr("It's another photo by now. Check it, then copy or cut it again."),
+                  anotherFile: qsTr("It's another file by now. Check it, then copy or cut it again."),
                   anotherFolder: qsTr("It's another folder by now. Check it, then copy or cut it again."),
                   changedSinceSeen: qsTr("It changed after you copied or cut it. Check it, then copy or cut it again."),
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
