@@ -69,7 +69,7 @@ Read: `git diff 224d4bab18e37cafa7807061b1010f760c694f20 700873c224149f370e8d6dd
 
 `findUnreviewed()` asks `searchWaits()` before anything else. It refuses while the tab is `away()` or while the photo's folder isn't the listed one, and then neither begins a move nor changes the tab.
 
-**Can it still search a wrong list?** From the canvas, no case was found. The refusal also covers the time after the drive has confirmed a tab's photo and before its folder is listed. The grid's own search only moves the cursor, and only to a photo that the grid lists.
+**Can it still search a wrong list?** From the canvas, no case was found. The refusal also covers the time after the drive has confirmed a tab's photo and before its folder is listed. From the grid it can for a moment, but nothing opens and no place is lost; see note 3.
 
 **Can N stay blocked for good?**
 
@@ -97,6 +97,7 @@ Read: `git diff 224d4bab18e37cafa7807061b1010f760c694f20 700873c224149f370e8d6dd
 
 1. **"Opening folder …" when it can't be opened** (`src/app/viewer_controller.cpp:424-431`). A photo in a folder behind a junction shows, but that folder is never listed. Every N tries again and says that the folder is being opened, and nobody hears that it failed. A later change could say on the second press that the photo's folder can't be listed.
 2. **N doesn't overtake a folder in this state, and names the wrong one** (same place, line 429). A photo from folder B is open but B isn't listed yet, and the person goes on to C, which is slow. That stops the listing of B. N then says "Opening folder B…", while the window still goes to C. Next would overtake C. Smallest fix: `if(canvas)goOnFromHere();` before `listAgain();`. It does nothing while `away()` or without an open move, and the listing still starts only once.
+3. **In the grid, N can still give a wrong message for a moment** (same place, line 426: `canvas&&`). The grid shows the folder of the photo on the canvas (`src/app/file_grid_wiring.hpp:24`), also while the controller still holds the list of the folder before. N there searches that old list. The grid doesn't have the photo that is found, so it says "The next unreviewed photo is hidden here: …" with a name from the other folder, or "Every photo here has been reviewed." Smallest fix: leave out `canvas&&`, because the same comparison fits the grid.
 
 ### Unverified
 
