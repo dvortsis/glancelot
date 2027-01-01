@@ -45,7 +45,7 @@ Resolved by hand in `0fd6f1f1`:
 
 | Place | What it is now |
 | --- | --- |
-| `docs/WORK-QUEUE.yaml`, the row COPY-DURABLE | as the base has it |
+| `docs/WORK-QUEUE.yaml`, the row COPY-DURABLE | as the base has it. `0fd6f1f1` lost its lines `branch` and `pr`; the commit after `f9cfecdc` puts them back, and the file is the base's again |
 | `src/app/mutation_journal.cpp`, the end of `replaceInPlace()` | the waiting of this part, with the comment of the base: after any text the original stays |
 | `src/app/mutation_journal.hpp`, its comment and declaration | the parameters and the paragraph about waiting of this part, the base's wider meaning of "true with a text" |
 

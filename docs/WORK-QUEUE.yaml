@@ -2233,6 +2233,8 @@ tasks:
     requirements: ["SYS-06", "META-07"]
     outcome: "Each copy is flushed to the drive before it is reported as done; lands before the restart report is switched on."
     acceptance: "A test that the flush precedes the report, and measured times for many small and few large files. Fresh review and a full gate."
+    branch: "claude/copy-durable"
+    pr: 126
   - id: F4
     title: Soak and fuzz (PERF-SOAK)
     requirements: [SYS-02, SYS-05]
