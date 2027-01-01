@@ -28,6 +28,8 @@ Button {
     // In a dialog's footer (UiDialog sets it) a key answers only by a press of its own: not by the repeats of a held key, nor by
     // letting go of one that was pressed elsewhere.
     property bool ignoreKeyRepeat: false
+    // While the button takes every key as input (ShortcutRecorder), Enter goes on to Keys.onPressed like the others.
+    property bool takesEveryKey: false
     property color foreground: variant === "primary" ? Theme.textOnPrimary : (dangerFilled ? Theme.background : Theme.text)
 
     implicitHeight: Theme.controlHeight
@@ -45,8 +47,8 @@ Button {
     Accessible.checked: checked
     // Return/Enter behave like Space: checkable buttons toggle (and emit toggled) before clicked.
     function activate() { if (checkable) { toggle(); toggled() } clicked() }
-    Keys.onReturnPressed: event => { if (!(ignoreKeyRepeat && event.isAutoRepeat)) activate() }
-    Keys.onEnterPressed: event => { if (!(ignoreKeyRepeat && event.isAutoRepeat)) activate() }
+    Keys.onReturnPressed: event => { if (takesEveryKey) event.accepted = false; else if (!(ignoreKeyRepeat && event.isAutoRepeat)) activate() }
+    Keys.onEnterPressed: event => { if (takesEveryKey) event.accepted = false; else if (!(ignoreKeyRepeat && event.isAutoRepeat)) activate() }
     Keys.onPressed: event => { if (ignoreKeyRepeat && event.isAutoRepeat && event.key === Qt.Key_Space) event.accepted = true }
     Keys.onReleased: event => { if (ignoreKeyRepeat && event.key === Qt.Key_Space && (event.isAutoRepeat || !down)) event.accepted = true }
     ToolTip.visible: hovered && tip.length > 0

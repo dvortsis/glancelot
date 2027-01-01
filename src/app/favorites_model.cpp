@@ -5,11 +5,23 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <vector>
 
 namespace {
+// IN-06: a settings file that was written on the other system. Its favorites stay in the list word for word, and nothing on this system's
+// drives is asked for them: here "/home/x" would mean a folder of the current drive.
+bool fromOtherSystem(const QString& path) {
+#ifdef Q_OS_WIN
+    return path.startsWith('/') && !path.startsWith("//"); // "//server/share" is a Windows path
+#else
+    return path.startsWith("\\\\") || (path.size() > 1 && path.at(1) == u':' && path.at(0).unicode() < 128 && path.at(0).isLetter());
+#endif
+}
+
 QString normalizePath(const QString& path) {
     if (path.isEmpty()) return QString();
+    if (fromOtherSystem(path)) return path;
     QString clean = QDir::cleanPath(path);
 #ifdef Q_OS_WIN
     clean = QDir::toNativeSeparators(clean);
@@ -18,6 +30,7 @@ QString normalizePath(const QString& path) {
 }
 
 bool pathsEqual(const QString& a, const QString& b) {
+    if (fromOtherSystem(a) || fromOtherSystem(b)) return a == b;
 #ifdef Q_OS_WIN
     return QString::compare(normalizePath(a), normalizePath(b), Qt::CaseInsensitive) == 0;
 #else
@@ -28,6 +41,10 @@ bool pathsEqual(const QString& a, const QString& b) {
 QString displayNameForPath(const QString& path) {
     const QString clean = normalizePath(path);
     if (clean.isEmpty()) return QString();
+    if (fromOtherSystem(clean)) { // the separators of the other system
+        const QString last = clean.section(QRegularExpression("[/\\\\]"), -1, -1, QString::SectionSkipEmpty);
+        return last.isEmpty() ? clean : last;
+    }
     const QFileInfo fi(clean);
     const QString base = fi.fileName();
     if (!base.isEmpty()) return base;
@@ -39,7 +56,18 @@ struct FavoritesModel::Private {
     struct Item {
         QString path;
         QString alias;
+        QJsonValue saved{QJsonValue::Undefined}; // the other system's entry as it is in the file; undefined for this system's own
+        void rename(const QString& name) {
+            alias = name.trimmed();
+            if (saved.isUndefined()) return;
+            QJsonObject entry = saved.toObject();
+            entry["path"] = path;
+            if (alias.isEmpty()) entry.remove("alias"); else entry["alias"] = alias;
+            saved = entry;
+        }
     };
+    // Whether this system can open it. Not in the public header's enum: only FolderTree.qml asks for it.
+    static constexpr int AvailableRole = IndexRole + 1;
     std::vector<Item> items;
     QString currentDirectory;
 
@@ -63,12 +91,12 @@ struct FavoritesModel::Private {
                 const QString path = normalizePath(obj.value("path").toString());
                 const QString alias = obj.value("alias").toString().trimmed();
                 if (!path.isEmpty() && indexOfPath(path) < 0) {
-                    items.push_back({path, alias});
+                    items.push_back({path, alias, fromOtherSystem(path) ? QJsonValue(val) : QJsonValue(QJsonValue::Undefined)});
                 }
             } else if (val.isString()) {
                 const QString path = normalizePath(val.toString());
                 if (!path.isEmpty() && indexOfPath(path) < 0) {
-                    items.push_back({path, QString()});
+                    items.push_back({path, QString(), fromOtherSystem(path) ? QJsonValue(val) : QJsonValue(QJsonValue::Undefined)});
                 }
             }
         }
@@ -77,6 +105,7 @@ struct FavoritesModel::Private {
     bool save(QObject* owner) {
         QJsonArray favArray;
         for (const auto& item : items) {
+            if (!item.saved.isUndefined()) { favArray.append(item.saved); continue; }
             QJsonObject obj;
             obj["path"] = item.path;
             if (!item.alias.isEmpty()) obj["alias"] = item.alias;
@@ -132,6 +161,8 @@ QVariant FavoritesModel::data(const QModelIndex& index, int role) const {
         return pathsEqual(item.path, d->currentDirectory);
     case IndexRole:
         return index.row();
+    case Private::AvailableRole:
+        return !fromOtherSystem(item.path);
     default:
         return {};
     }
@@ -143,7 +174,8 @@ QHash<int, QByteArray> FavoritesModel::roleNames() const {
         {NameRole, "name"},
         {AliasRole, "alias"},
         {IsCurrentRole, "isCurrent"},
-        {IndexRole, "itemIndex"}
+        {IndexRole, "itemIndex"},
+        {Private::AvailableRole, "available"}
     };
 }
 
@@ -153,7 +185,7 @@ bool FavoritesModel::addFavorite(const QString& path, const QString& alias) {
     const int existing = d->indexOfPath(clean);
     if (existing >= 0) {
         if (!alias.isEmpty() && d->items[std::size_t(existing)].alias != alias) {
-            d->items[std::size_t(existing)].alias = alias.trimmed();
+            d->items[std::size_t(existing)].rename(alias);
             d->save(this);
             emit dataChanged(index(existing), index(existing), {NameRole, AliasRole});
         }
@@ -211,7 +243,7 @@ bool FavoritesModel::move(int from, int to) {
 bool FavoritesModel::setAlias(const QString& path, const QString& alias) {
     const int idx = d->indexOfPath(path);
     if (idx < 0) return false;
-    d->items[std::size_t(idx)].alias = alias.trimmed();
+    d->items[std::size_t(idx)].rename(alias);
     d->save(this);
     emit dataChanged(index(idx), index(idx), {NameRole, AliasRole});
     return true;
@@ -236,6 +268,7 @@ QVariantMap FavoritesModel::get(int index) const {
     map["alias"] = item.alias;
     map["isCurrent"] = pathsEqual(item.path, d->currentDirectory);
     map["itemIndex"] = index;
+    map["available"] = !fromOtherSystem(item.path);
     return map;
 }
 

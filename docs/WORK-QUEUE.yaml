@@ -2131,13 +2131,13 @@ tasks:
     title: IME and keyboard layouts, and the shortcut conflict view (IN-01, IN-06)
     requirements: [IN-01, IN-06]
     owner: lead
-    state: ready
-    state_note: "EN-07 is done. It shares src/app/settings_* export and import with FILE-SAFETY-02 part (b); whichever starts second takes the other's merge. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): settings preview with revert is 1.1; the Windows and Linux round trip of a settings file stays, as a test."
+    state: implementing
+    state_note: "EN-07 is done. It shares src/app/settings_* export and import with FILE-SAFETY-02 part (b); whichever starts second takes the other's merge. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): settings preview with revert is 1.1; the Windows and Linux round trip of a settings file stays, as a test. Draft PR 147, branch claude/e5-req."
     depends: [EN-07]
     wave: 4
     outcome: "IN-01: IME composition and non-US layout tests, and an explanation for shortcuts the OS reserves. IN-06: the F051 conflict view. The F-only parts of E5 are 1.1. If the user keeps the UX-17 clause: an Undo after any settings reset or import (audit F-127, A-10)."
     acceptance: "tests/input_layout_ui_tests.cpp: a composition in progress in a text field triggers no command; a binding recorded on a generated non-US layout fires on the same physical intent and shows the right label; recording an OS-reserved chord shows the reason and binds nothing; a conflicting binding opens the conflict view naming both commands, and neither changes until the user chooses. If the UX-17 clause is kept: remap a key, reset shortcuts, Undo, and the remap is back. Fresh review and a full gate; docs/handoff/E5-REQ-HANDOFF.md"
-    granted_files: [src/app/settings_*, ui/ShortcutConflictView.qml, "ui/SettingsDialog.qml (one page registration line and the reset handlers)", tests/input_layout_ui_tests.cpp, cmake/InputLayoutTests.cmake, "CMakeLists.txt (one include line)"]
+    granted_files: [src/app/settings_*, ui/ShortcutConflictView.qml, "ui/SettingsDialog.qml (one page registration line and the reset handlers)", tests/input_layout_ui_tests.cpp, cmake/InputLayoutTests.cmake, "CMakeLists.txt (one include line)", ui/ShortcutRecorder.qml, "ui/SettingsDialog.qml (also the command row's recorder and message on the Controls page)", src/app/key_rules.hpp, "src/app/key_input.{hpp,cpp}", "src/app/viewer_context.hpp (one include, one line)", "src/app/viewer_controller.cpp (one include, the body of keyStep(), one line in setBinding())", "src/app/command_registry.cpp (the candidate lines of resolveCommandBindings() and below)", "src/app/favorites_model.cpp (paths of the other system)", "ui/FolderTree.qml (a favorite that isn't available here)", "src/render/image_canvas.{cpp,hpp} (the release that ends a hold: eventFilter() and the key that it compares)", "ui/UiButton.qml (key handlers)", "docs/runbooks (the check on real keyboards)", "translations/glancelot_en_XA.ts (new strings)"]
   - id: BACKGROUND-PRESET-KEEP
     title: "The chosen background stays after a restart"
     state: "implementing"
