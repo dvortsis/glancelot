@@ -8,6 +8,8 @@ import Glancelot
 // hovered or pressed for "danger-quiet" (caption close), or always for "danger" (confirmation); its glyph uses the background role). The "on" state (checked toggles, or `selected` for an item that
 // marks the current choice without toggling) shows a selection fill plus a primary marker bar, so it never relies on
 // a faint fill alone: a leading bar on left-aligned items, an underline on centred ones.
+// The focus ring is the button's own border, except on a filled button (primary, danger): there it stands outside, with a gap,
+// because on the fill it can't be seen in many palettes.
 // An icon-only button keeps `text` as its accessible name and tooltip.
 Button {
     id: control
@@ -76,7 +78,7 @@ Button {
         color: control.variant === "primary" ? Theme.primary
                : control.dangerFilled ? Theme.danger
                : (control.down ? Theme.pressed : (control.isOn ? Theme.selection : (control.hovered ? Theme.hover : "transparent")))
-        border.width: control.visualFocus ? Theme.focusWidth : (control.variant === "outline" ? Theme.borderWidth : 0)
+        border.width: control.visualFocus && !control.filled ? Theme.focusWidth : (control.variant === "outline" ? Theme.borderWidth : 0)
         border.color: control.visualFocus ? Theme.focusRing : Theme.controlBorder
         // The danger fill switches together with its glyph (background role), as a native caption button does;
         // fading it in would leave the glyph nearly invisible on a transparent fill for the transition.
@@ -87,6 +89,13 @@ Button {
             visible: control.variant === "primary" || control.dangerFilled
             color: control.variant === "primary" ? Qt.alpha(Theme.textOnPrimary, control.down ? 0.16 : (control.hovered ? 0.08 : 0))
                                                  : Qt.alpha(Theme.background, control.down ? 0.16 : 0)
+        }
+        Rectangle {
+            visible: control.filled && control.visualFocus
+            anchors { fill: parent; margins: -Theme.gapXxs - Theme.focusWidth }
+            radius: parent.radius + Theme.gapXxs + Theme.focusWidth
+            color: "transparent"
+            border { width: Theme.focusWidth; color: Theme.focusRing }
         }
         Rectangle { // Keep the selected marker legible when the pressed fill replaces the selection fill.
             objectName: "selectionMarker"

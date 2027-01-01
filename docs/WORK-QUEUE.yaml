@@ -2615,8 +2615,9 @@ tasks:
     title: "The three contrast failures PR 25 leaves (focus ring on filled buttons, the changed-setting dot, the filter pin's on-state)"
     requirements: ["UX-11", "UX-18"]
     owner: "lead"
-    state: ready
-    state_note: "Visual audit VIS-10: V2-06, V2-09 (the colour), and the filter pin (reports not yet published). Measured against PR 25 (claude/e6-contrast @ a37c08a), which fixes control borders in all 80 palettes and the fixed hover colour (V1-28): only what it leaves is here. It brings the selection and hover fills to within 1.10:1 of each other, so every selected state now rests on its primary ring or bar. Waits for E6 (PR 25) to merge. The dot's position and the rows that never show it are in SETTINGS-PAGES-POLISH."
+    state: implementing
+    branch: "claude/contrast-after-e6"
+    state_note: "The filter pin is left: ui/PhotoGrid.qml was in work on another branch (December 31, 2026). Its marker and its row in everySelectedItemHasAPrimaryMark (tests/contrast_ui_tests.cpp) come after that. Visual audit VIS-10: V2-06, V2-09 (the colour), and the filter pin (reports not yet published). Measured against PR 25 (claude/e6-contrast @ a37c08a), which fixes control borders in all 80 palettes and the fixed hover colour (V1-28): only what it leaves is here. It brings the selection and hover fills to within 1.10:1 of each other, so every selected state now rests on its primary ring or bar. Waits for E6 (PR 25) to merge. The dot's position and the rows that never show it are in SETTINGS-PAGES-POLISH."
     depends: ["E6"]
     wave: 4
     outcome: "The keyboard focus ring on a primary or danger button is drawn outside the fill, where it is at least 3:1 against what surrounds it in every palette. The changed-from-default dot is at least 3:1 against the surface in every light palette. The filter pin shows a primary marker when it is on. A test keeps every selected state marked by a primary ring or bar."

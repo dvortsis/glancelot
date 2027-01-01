@@ -33,7 +33,7 @@ RowLayout {
                 width: 6
                 height: 6
                 radius: 3
-                color: Theme.accent
+                color: Theme.primary // the accent is below 3:1 on every light surface
                 visible: row.modified
                 Layout.alignment: Qt.AlignVCenter
                 Accessible.role: Accessible.Indicator
