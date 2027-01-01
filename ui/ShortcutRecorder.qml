@@ -33,6 +33,8 @@ UiButton {
     alignment: Qt.AlignLeft
     implicitWidth: 168
     selected: recording
+    takesEveryKey: recording
+    ignoreKeyRepeat: true // the key that answered the question may still be down when the focus comes back
     text: recording ? (steps.length ? qsTr("%1, …").arg(steps.join(", ")) : qsTr("Press a shortcut…")) : (binding.length ? binding : qsTr("Unassigned"))
     foreground: recording || binding.length ? Theme.text : Theme.muted
     Accessible.role: Accessible.Button
@@ -75,6 +77,7 @@ UiButton {
     Keys.onShortcutOverride: event => { if (recording) event.accepted = true }
     Keys.onReleased: event => { if (event.key === Qt.Key_Alt || event.key === Qt.Key_Meta) systemKeyDown = false }
     Keys.onPressed: event => {
+        if (!recording && event.isAutoRepeat) return
         if (!recording) {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { begin(); event.accepted = true }
             return
@@ -87,7 +90,7 @@ UiButton {
         if (plain && steps.length === 0 && (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete)) {
             recording = false; committed(""); return
         }
-        if (plain && steps.length > 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) { finish(); return }
+        if (plain && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) { finish(); return } // with no key yet nothing changes
         const press = keyInput.press(event.key, event.modifiers)
         if (press.reason.length > 0) { chordTimer.stop(); presses = []; refuse(press.reason); return } // still recording: press another
         if (press.step.length === 0) return // Shift, Ctrl and the like
@@ -97,14 +100,19 @@ UiButton {
     }
     Timer { id: chordTimer; interval: 1500; onTriggered: recorder.finish() }
 
-    // The question of a shortcut that is taken, for the host to put under the row. The safe answer has the focus, and Escape gives it.
+    // The question of a shortcut that is taken, for the host to load under the row while `wanted` isn't empty. The safe answer has the focus,
+    // and Escape gives it.
     component Choice: ColumnLayout {
         id: choice
         required property Item recorder // a ShortcutRecorder
         objectName: "shortcutChoice"
-        visible: choice.recorder.wanted.length > 0
         spacing: Theme.gapXs
-        onVisibleChanged: if (visible) Qt.callLater(() => { if (choice.visible) keep.forceActiveFocus(Qt.TabFocusReason) })
+        Component.onCompleted: Qt.callLater(() => { if (choice.recorder.wanted.length > 0) keep.forceActiveFocus(Qt.TabFocusReason) })
+        // A shortcut that changed elsewhere could make the question name the wrong command, so it ends.
+        Connections {
+            target: viewer
+            function onBindingsChanged() { if (keep.activeFocus || take.activeFocus) choice.recorder.answer(false); else choice.recorder.dismiss() }
+        }
         Label {
             objectName: "shortcutQuestion"
             textFormat: Text.PlainText
@@ -121,7 +129,7 @@ UiButton {
             spacing: Theme.gapSm
             Layout.fillWidth: true
             Answer { id: keep; objectName: "shortcutKeep"; recorder: choice.recorder; text: qsTr("Keep it as it is"); onClicked: choice.recorder.answer(false) }
-            Answer { objectName: "shortcutTake"; recorder: choice.recorder; text: qsTr("Take it over"); onClicked: choice.recorder.answer(true) }
+            Answer { id: take; objectName: "shortcutTake"; recorder: choice.recorder; text: qsTr("Take it over"); onClicked: choice.recorder.answer(true) }
         }
     }
     component Answer: UiButton {

@@ -6,6 +6,7 @@
 #include <QInputMethod>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <algorithm>
 #include <private/qkeymapper_p.h> // possibleKeys(): what the shortcut lookup tries for a press. No public function tells it.
 
 namespace glancelot::keys {
@@ -40,6 +41,9 @@ QString reasonAgainst(const Press& press, QKeyCombination combination) {
         return (kThisSystem == System::Windows ? QCoreApplication::translate("Status", "Windows uses %1 itself. Press another key.")
                                                : QCoreApplication::translate("Status", "The desktop uses %1 itself. Press another key.")).arg(name);
     }
+    if (takenByTheWindow(combination)
+        || std::any_of(press.possible.begin(), press.possible.end(), [](QKeyCombination one) { return takenByTheWindow(QKeyCombination(one.keyboardModifiers() & kShortcutModifiers, one.key())); }))
+        return QCoreApplication::translate("Status", "%1 opens the list of shortcuts. Press another key.").arg(QStringLiteral("?"));
     // Shift makes no other character there, so the press has no name that it could be found by.
     if ((press.modifiers & Qt::KeypadModifier) && (press.modifiers & Qt::ShiftModifier) && isCharacter(press.key))
         return QCoreApplication::translate("Status", "Shift does nothing with a key of the number pad. Press the key alone.");

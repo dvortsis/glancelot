@@ -15,6 +15,7 @@ Start at the top. Each runbook puts its most valuable check first, so you can st
 | [Storage](storage.md) | A USB stick; a hard disk and a network share if you have them | 10 min with the stick; 10 more each for the disk and the share | PERF-05, NAV-08, FS-01 |
 | [Text size](text-size.md) | Any Windows PC | 10 min | UX-11 |
 | [Trackpad and wheel](trackpad.md) | A laptop trackpad; a mouse with a wheel | 10 min | IN-03 |
+| [Keyboards and input methods](keyboards.md) | Any Windows PC; you add keyboard layouts in Windows | 20 min | IN-01 |
 | [Screen reader](screen-reader.md) | A PC with NVDA; a Linux desktop with Orca if you have one | 15 min | UX-11 |
 
 All of them also count towards SYS-05, which asks for checks on physical hardware. The requirements are in [REQUIREMENTS.md](../REQUIREMENTS.md).

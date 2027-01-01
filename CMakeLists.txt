@@ -377,10 +377,12 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/CommandListTests.cmake) # COMMAND-LIST-ENTER
   include(cmake/ShortcutsHelpUiTests.cmake) # CHEATSHEET-LABELS
   include(cmake/GifClearPixelsTests.cmake) # GIF-CLEAR-PIXELS
+  include(cmake/AnimationStreamTests.cmake) # ANIMATION-STREAM
   include(cmake/RatingBadgeTests.cmake) # RATING-BADGE
   include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
   include(cmake/InputLayoutTests.cmake) # E5-REQ; also adds src/app/key_input.cpp to glancelot_platform
+  include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

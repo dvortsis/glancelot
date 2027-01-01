@@ -3125,6 +3125,10 @@
         <translation>[Çõûld ñõt õpéñ fîlé màñàgér.]</translation>
     </message>
     <message>
+        <source>The path is too long for the file manager. Shorten the name of a folder above it, then try again.</source>
+        <translation>[Thé pàth îs tõõ lõñg fõr thé fîlé màñàgér. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>No folder is open to open a terminal.</source>
         <translation>[Ñõ fõldér îs õpéñ tõ õpéñ à térmîñàl.]</translation>
     </message>
@@ -3247,6 +3251,10 @@
     <message>
         <source>That key only adds an accent to the next letter. Press another key.</source>
         <translation>[Thàt kéý õñlý àdds àñ àççéñt tõ thé ñéxt léttér. Préss àñõthér kéý.]</translation>
+    </message>
+    <message>
+        <source>%1 opens the list of shortcuts. Press another key.</source>
+        <translation>[%1 õpéñs thé lîst õf shõrtçûts. Préss àñõthér kéý.]</translation>
     </message>
     <message>
         <source>Windows uses %1 itself. Press another key.</source>

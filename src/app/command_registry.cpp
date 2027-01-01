@@ -168,10 +168,11 @@ BindingResolution resolveCommandBindings(const QJsonObject& stored) {
         }
     }
     // IN-01: an older "Shift+!" gets the name that a key press has now (key_rules.hpp), unless a command already has that one. The file
-    // keeps its text.
+    // keeps its text. "?" belongs to the window: an old "Shift+?" stays as it is, which no press matches, and a "?" counts as no shortcut.
     for (auto it=candidate.begin();it!=candidate.end();++it) {
         const auto old=QKeySequence::fromString(it.value().toString(),QKeySequence::PortableText),now=keys::saved(old);
-        bool free=now!=old;
+        if (keys::takenByTheWindow(old)) { it.value()=QString(); continue; }
+        bool free=now!=old && !keys::takenByTheWindow(now);
         for (auto other=candidate.begin();free && other!=candidate.end();++other)
             free=other.key()==it.key() || !bindingsCollide(other.key(),QKeySequence::fromString(other.value().toString(),QKeySequence::PortableText),it.key(),now);
         if (free) it.value()=now.toString(QKeySequence::PortableText);

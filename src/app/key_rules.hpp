@@ -4,7 +4,8 @@
 // What works, what falls back and why: docs/decisions/2026-12-31-keyboard-layouts.md.
 //  1. A key is named by the character that it types. Shift is part of the name only when it isn't used up by the character: with a
 //     letter that has capitals, and with keys that type nothing (F5, Right, Space). Shift+1 is "!" on a US keyboard and "1" on a French one.
-//  2. AltGr is Ctrl+Alt on Windows. A character typed with it is that character; left Ctrl with left Alt stays Ctrl+Alt and the key.
+//  2. AltGr is Ctrl+Alt on Windows. A character typed with it is that character. Left Ctrl with left Alt stays Ctrl+Alt and the key, and so
+//     does AltGr with a key on which it types nothing.
 //  3. A letter that isn't Latin is named by the Latin letter on the same key if the layout offers one, so a shortcut goes on working when
 //     the layout is switched.
 // Only public Qt. The caller passes what Qt tries for the press.
@@ -52,10 +53,18 @@ inline QKeyCombination withoutUsedShift(QKeyCombination combination) {
     if (isCharacter(combination.key()) && !hasCapitals(combination.key())) modifiers.setFlag(Qt::ShiftModifier, false);
     return QKeyCombination(modifiers, combination.key());
 }
-// Point 2: the press typed a character with AltGr. A dead key has no text yet, but its key is the accent and not the key's own letter.
+// Point 2: the press typed a character with AltGr. Then Qt has used up Ctrl+Alt for it: the key that the press reports is in its list
+// without them, and nowhere with them. The text proves nothing, because for AltGr+C on a German keyboard, which types nothing, Qt fills in
+// the key's own "C". With Shift there, the key isn't the first one in the list either.
 inline bool typedWithAltGr(const Press& press, System system) {
     if (system != System::Windows || (press.modifiers & kCtrlAlt) != kCtrlAlt || !(press.nativeModifiers & kWindowsAltRight) || !isCharacter(press.key)) return false;
-    return (!press.text.isEmpty() && press.text.at(0).isPrint()) || (!press.possible.isEmpty() && press.possible.first().key() != press.key);
+    bool usedUp = false;
+    for (const auto& possible : press.possible) {
+        if (int(possible.key()) != press.key) continue;
+        if (possible.keyboardModifiers() & kCtrlAlt) return false;
+        usedUp = true;
+    }
+    return usedUp;
 }
 inline QKeyCombination meaning(const Press& press, System system = kThisSystem) {
     auto held = press.modifiers & kShortcutModifiers;
@@ -83,6 +92,14 @@ inline QKeySequence saved(const QKeySequence& sequence) {
     for (int i = 0; i < sequence.count(); ++i)
         steps[i] = sequence[uint(i)].key() >= Qt::Key_0 && sequence[uint(i)].key() <= Qt::Key_9 ? sequence[uint(i)] : withoutUsedShift(sequence[uint(i)]);
     return QKeySequence(steps[0], steps[1], steps[2], steps[3]);
+}
+
+// "?" opens the list of shortcuts in both windows (a Shortcut in Main.qml and in DetachedPaneHost.qml, not a command). With a command on
+// the same key neither would run, so no step of a shortcut can be this one. Escape, the other fixed key, never gets this far.
+inline bool takenByTheWindow(QKeyCombination combination) { return combination == QKeyCombination(Qt::Key_Question); }
+inline bool takenByTheWindow(const QKeySequence& sequence) {
+    for (int i = 0; i < sequence.count(); ++i) if (takenByTheWindow(sequence[uint(i)])) return true;
+    return false;
 }
 
 // Combinations that the system or its desktop acts on itself. Checked while recording only: a saved one is left alone.

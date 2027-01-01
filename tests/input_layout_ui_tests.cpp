@@ -64,7 +64,7 @@ Stroke windowsStroke(const LayoutKey& key, Qt::KeyboardModifiers modifiers, bool
     if (altGr) stroke.native = 0x40 | 0x02; // AltRight, and the ControlLeft that Windows adds
     else if ((modifiers & kAlt) == kAlt) stroke.native = 0x04; // AltLeft
     const bool both = (modifiers & (kCtrl | kAlt)) == (kCtrl | kAlt);
-    if (both && key.altGr) stroke.text = QString(QChar(key.altGr));
+    if (both) stroke.text = QString(QChar(key.altGr ? int(key.altGr) : code(key.base))); // Windows sends nothing without a third character, and Qt fills in the key's own
     else if ((modifiers & kCtrl) == kNone) stroke.text = QString(QChar((modifiers & kShift) == kShift ? key.shifted : key.base));
     for (int i = 1; i < 8; ++i) {
         if (!table[i] || table[i] == table[0] || (modifiers & needs[i]) != needs[i]) continue;
@@ -95,9 +95,9 @@ Stroke here(const LayoutKey& key, Qt::KeyboardModifiers modifiers = Qt::NoModifi
 Stroke named(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) { return {key, modifiers, 0, {}, {combine(key, modifiers)}}; } // F7, Tab, …
 keys::Press press(const Stroke& stroke) { return {stroke.key, stroke.modifiers, stroke.native, stroke.text, stroke.possible}; }
 
-const LayoutKey kUs1{0x31, u'1', u'!'}, kUsPlus{0xbb, u'=', u'+'}, kUsS{0x53, u's', u'S'}, kUsR{0x52, u'r', u'R'};
+const LayoutKey kUs1{0x31, u'1', u'!'}, kUsPlus{0xbb, u'=', u'+'}, kUsS{0x53, u's', u'S'}, kUsR{0x52, u'r', u'R'}, kUsSlash{0xbf, u'/', u'?'};
 const LayoutKey kFrench1{0x31, u'&', u'1'}, kFrench2{0x32, u'\u00e9', u'2', u'~'}, kFrench0{0x30, u'\u00e0', u'0', u'@'}, kFrenchA{0x41, u'a', u'A'};
-const LayoutKey kGermanQ{0x51, u'q', u'Q', u'@'}, kGerman7{0x37, u'7', u'/', u'{'}, kGermanO{0xc0, u'\u00f6', u'\u00d6'};
+const LayoutKey kGermanQ{0x51, u'q', u'Q', u'@'}, kGerman7{0x37, u'7', u'/', u'{'}, kGermanO{0xc0, u'\u00f6', u'\u00d6'}, kGermanC{0x43, u'c', u'C'}, kGerman8{0x38, u'8', u'(', u'['};
 const LayoutKey kPolishC{0x43, u'c', u'C', u'\u0107'};
 const LayoutKey kRussianR{0x52, u'\u043a', u'\u041a', 0, Qt::Key_R}, kRussianB{0xbc, u'\u0431', u'\u0411'}, kRussianAlone{0x52, u'\u043a', u'\u041a'};
 const LayoutKey kRussianZ{0x5a, u'\u044f', u'\u042f', 0, Qt::Key_Z};
@@ -275,6 +275,11 @@ private slots:
             {"German left Ctrl+Alt+Q", kGermanQ, kCtrl | kAlt, false, "Ctrl+Alt+Q", "Ctrl+Alt+Q"},
             {"German Shift+7", kGerman7, kShift, false, "/", "/"},
             {"German Shift+\u00d6", kGermanO, kShift, false, "Shift+\u00d6", "Shift+\u00d6"},
+            {"German AltGr+8", kGerman8, kNone, true, "[", "["},
+            // AltGr types nothing there. On Linux it is no modifier, so only the key is left.
+            {"German AltGr+C", kGermanC, kNone, true, "Ctrl+Alt+C", "C"},
+            {"German AltGr+Shift+C", kGermanC, kShift, true, "Ctrl+Alt+Shift+C", "Shift+C"},
+            {"US right Alt and Ctrl+Shift+1", kUs1, kShift, true, "Ctrl+Alt+!", "!"},
             {"Polish AltGr+C", kPolishC, kNone, true, "\u0106", "\u0106"},
             {"Polish AltGr+Shift+C", kPolishC, kShift, true, "Shift+\u0106", "Shift+\u0106"},
             {"Polish left Ctrl+Alt+C", kPolishC, kCtrl | kAlt, false, "Ctrl+Alt+C", "Ctrl+Alt+C"},
@@ -362,6 +367,38 @@ private slots:
         QCOMPARE(h.viewer.sortDescending(), descending);
         QVERIFY(strike(h, here(kPolishC, kCtrl | kAlt)));
         QCOMPARE(h.viewer.sortDescending(), !descending);
+        // On a German keyboard AltGr+C types nothing. On Windows it is Ctrl+Alt+C, and it runs as before; on Linux it is C alone.
+        const bool windows = keys::kThisSystem == keys::System::Windows;
+        QCOMPARE(strike(h, here(kGermanC, kNone, true)), windows);
+        QCOMPARE(h.viewer.sortDescending(), windows ? descending : !descending);
+    }
+    // "?" opens the list of shortcuts, and no command can take it: not by recording, and not from a file.
+    void aRecordedQuestionMarkIsRefused() {
+        QVERIFY(onlyBindings({{"sort-reverse", "F9"}}));
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
+        QVERIFY(openList(h)); QVERIFY(record(h, "sort-reverse"));
+        QVERIFY(!strike(h, here(kUsSlash, kShift)));
+        QVERIFY2(message(h).contains("list of shortcuts"), qPrintable(message(h)));
+        QVERIFY(recorder(h, "sort-reverse")->property("recording").toBool());
+        press(h, Qt::Key_Return); // no key is recorded yet, so nothing changes
+        QVERIFY(!recorder(h, "sort-reverse")->property("recording").toBool());
+        QCOMPARE(h.viewer.bindingFor("sort-reverse"), QString("F9"));
+        QVERIFY(closeList(h));
+        QVERIFY(strike(h, here(kUsSlash, kShift)));
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "modalOpen"), kWait);
+    }
+    void aSavedQuestionMarkLeavesTheWindowItsKey() {
+        for (const auto& saved : {QString("Shift+?"), QString("?"), QString("Ctrl+K, ?")}) {
+            QVERIFY(onlyBindings({{"sort-reverse", saved}}));
+            Harness h; QVERIFY(h.window); QVERIFY(activate(h)); focusCanvas(h);
+            QCOMPARE(h.viewer.bindingFor("sort-reverse"), saved == "Shift+?" ? saved : QString());
+            QTRY_VERIFY_WITH_TIMEOUT(flag(h, "keysLive"), kWait);
+            const bool descending = h.viewer.sortDescending();
+            QVERIFY2(strike(h, here(kUsSlash, kShift)), qPrintable(saved));
+            QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "modalOpen"), qPrintable(saved), kWait);
+            QCOMPARE(h.viewer.sortDescending(), descending);
+            QCOMPARE(settingsObject().value("bindings").toObject().value("sort-reverse").toString(), saved);
+        }
     }
     // "Actual size while held" ends with the physical key. Its release can have another key code than the shortcut: a Russian letter, or the
     // digit when Shift went up first. Another key's tap and the key's own repeat don't end it.
@@ -417,12 +454,12 @@ private slots:
     }
     // Two commands that would end up with one key: the older text stays, and no other shortcut of the user is lost.
     void anOldShortcutTakesNoOtherOnesKey() {
-        QVERIFY(onlyBindings({{"rotate", "Shift+!"}, {"fit", "!"}, {"sort", "F9"}, {"grid", "Shift+?, K"}, {"filmstrip", "Shift+1"}}));
+        QVERIFY(onlyBindings({{"rotate", "Shift+!"}, {"fit", "!"}, {"sort", "F9"}, {"grid", "Shift+*, K"}, {"filmstrip", "Shift+1"}}));
         ViewerController viewer;
         QCOMPARE(viewer.bindingFor("rotate"), QString("Shift+!"));
         QCOMPARE(viewer.bindingFor("fit"), QString("!"));
         QCOMPARE(viewer.bindingFor("sort"), QString("F9"));
-        QCOMPARE(viewer.bindingFor("grid"), QString("?, K"));
+        QCOMPARE(viewer.bindingFor("grid"), QString("*, K"));
         QCOMPARE(viewer.bindingFor("filmstrip"), QString("Shift+1")); // works like this on a US keyboard
     }
 
@@ -545,6 +582,12 @@ private slots:
         // So does the button.
         QVERIFY(ask()); press(h, Qt::Key_Return);
         QVERIFY(!shown(h, "shortcutKeep")); QVERIFY(unchanged());
+        // So does a change of the shortcut that it names: the answer would clear another one than it said.
+        QVERIFY(ask()); QVERIFY(h.viewer.setBinding("rotate", "F8"));
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "shortcutKeep"), kWait);
+        QCOMPARE(h.viewer.bindingFor("rotate"), QString("F8")); QCOMPARE(h.viewer.bindingFor("background"), QString("F9"));
+        QVERIFY(recorder(h, "background")->hasActiveFocus());
+        QVERIFY(h.viewer.setBinding("rotate", "B"));
         // Another search ends the question.
         QVERIFY(ask());
         ::named(h.window, "commandSearch")->setProperty("text", QString("zoom"));
@@ -559,6 +602,10 @@ private slots:
         QCOMPARE(h.viewer.bindingFor("rotate"), QString());
         QVERIFY2(message(h).contains(owner) && message(h).contains(wants), qPrintable(message(h)));
         QVERIFY(recorder(h, "background")->hasActiveFocus());
+        // The key that answered is still held: it starts no new recording, and the message stays.
+        const QString said = message(h);
+        for (const int key : {Qt::Key_Return, Qt::Key_Space}) { sendKey(h.window, key, true); QVERIFY(!recorder(h, "background")->property("recording").toBool()); }
+        QCOMPARE(message(h), said);
         QTRY_COMPARE_WITH_TIMEOUT(settingsObject().value("bindings").toObject().value("background").toString(), QString("B"), kWait);
         QCOMPARE(settingsObject().value("bindings").toObject().value("rotate").toString(), QString());
         // A step that fails gives the other command its shortcut back.
@@ -649,8 +696,8 @@ private slots:
     void theGeneratedKeysAreTheSystemsOwn() {
         struct Row { const wchar_t* layout; LANGID language; QList<LayoutKey> keys; };
         const QList<Row> rows{
-            {L"00000409", 0x0409, {kUs1, kUsPlus, kUsS, kUsR}}, {L"0000040c", 0x040c, {kFrench1, kFrench2, kFrench0, kFrenchA}},
-            {L"00000407", 0x0407, {kGermanQ, kGerman7, kGermanO}}, {L"00000415", 0x0415, {kPolishC}},
+            {L"00000409", 0x0409, {kUs1, kUsPlus, kUsS, kUsR, kUsSlash}}, {L"0000040c", 0x040c, {kFrench1, kFrench2, kFrench0, kFrenchA}},
+            {L"00000407", 0x0407, {kGermanQ, kGerman7, kGermanO, kGermanC, kGerman8}}, {L"00000415", 0x0415, {kPolishC}},
             {L"00000419", 0x0419, {kRussianR, kRussianB, kRussianZ}}, {L"00000408", 0x0408, {kGreekR, kGreekQ}},
         };
         HKL before[64]{};

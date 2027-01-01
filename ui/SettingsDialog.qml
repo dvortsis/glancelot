@@ -937,8 +937,10 @@ UiDialog {
                                     onAsked: question => commandRow.settings.tellBinding(commandRow.commandId, question, false) // shown by the choice below
                                     onWantedChanged: if (wanted === "" && !recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
                                 }
-                                ShortcutRecorder.Choice {
-                                    recorder: shortcut
+                                Loader { // one row in many asks, and seldom
+                                    active: shortcut.wanted !== ""
+                                    visible: active
+                                    sourceComponent: ShortcutRecorder.Choice { recorder: shortcut }
                                     Layout.columnSpan: 2
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 0 // its text must not widen the columns
