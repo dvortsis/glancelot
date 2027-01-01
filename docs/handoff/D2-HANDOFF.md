@@ -3,7 +3,7 @@
 - **Branch:** `claude/d2-capability`, PR [#158](https://github.com/dvortsis/glancelot/pull/158). The tip is the head of the PR.
 - **Base:** `a38fd11a52b24b78d94f6531a0075d61f3372e5c`, the head of `lead/integrate-19`. Nothing else is stacked in between.
 - **Contract:** `docs/contracts/CAPABILITY.md` and `include/glancelot/capability_model.hpp`. The header is unchanged. In the document the lead granted two sentences: where the sources are listed, and what the status says.
-- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `55c80995e8393f5b9ea35be08192338f6a36d3ca`; the commits after it change only this document. Their output follows here.
+- **Code tip:** `1f1cd6a01a5d5155658fed7b34ea9dab33809021`; the commits after it change only this document. Its runs are queued on the Linux machine. The code before it ran once, inside E4's run at `c50240e1`: `capability` passed, and `capability_ui` was red in two tests (see "Red tests").
 
 ## What a person sees
 
@@ -70,7 +70,7 @@ Checked with `git merge-tree` against the branches on January 1, 2027. No confli
 - New files of this packet that the row doesn't name: `src/app/capability_probes.*`, `src/app/capability_service.*`, `src/app/window_placement.hpp`, `src/worker/capabilities.hpp`, `ui/CapabilityPage.qml`. The brief asks for the worker mode in a file of its own.
 - `src/app/display_manager.cpp`, `src/app/monitor_customization.cpp`: one line each, for the one rule in `src/app/window_placement.hpp` that the contract asks for.
 - `ui/Main.qml`: the `reference-pin` handler, the `referenceWindow` block (both named in the contract), one property and one line at `MetadataHud`. Granted for the review: `rawPreviewShown`, `withRawPreview` and their use in `statusToast` and `gridSummary`, which also got its `objectName`.
-- `ui/SettingsDialog.qml`: the entry in the list of sections, the page, and one line in the search.
+- `ui/SettingsDialog.qml`: the entry in the list of sections, the page, one line in the search, `revealItem` for an item that is higher than the page, and `scrollThrough` for the arrow keys on one.
 - Granted by the lead on January 1, 2027: the default of `bitDepth` in `include/glancelot/metadata_model.hpp`, the two sentences in `docs/contracts/CAPABILITY.md`, the lines in `docs/SUPPORTED-CAPABILITIES.md`, EXIF's colour space in `src/app/metadata_parser.cpp`.
 - For the review: the function `instance()` in `src/app/io_scheduler.cpp`.
 - For CMYK: one text in `src/worker/decode_protocol.hpp`, an optional output in `src/worker/picture_reader.hpp`, one assertion in `tests/format_fixture_tests.cpp`.
@@ -119,6 +119,8 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 | E, F | a late answer leads to no new question; to a new one each time | `aDriveThatWakesUpIsAskedOnceMore`, `aDriveThatIsAlwaysLateIsNotAskedForEver` |
 | H | nothing says that a RAW file is shown through its preview | `aRawPhotoSaysThatItIsAPreview` |
 | O, P | the grid says it too; the Both view says it while the cursor is on a folder | the same |
+| S, T | a line that is higher than the page shows its end; the arrow keys leave it before its end was seen | `theKeyboardReachesEveryLine` |
+| U | a line that was left stays a tab stop | the same |
 | Q, R | the notice of a refused shortcut says it; the bar of the Both view doesn't | the same |
 | I | the question to the drive waits for a free place without end | `thumbnailsDoNotKeepTheDriveWaiting` |
 | J | the search for colour profiles has no end | `theSearchForProfilesEnds` |
@@ -132,9 +134,21 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Both new programs and 30 existing tests | `d2-55c80995.log` | queued |
-| Pictures of the page and the inspector | `d2-55c80995-shots.log` | queued |
-| The faults above, and the rows that must pass | `d2-55c80995-faults.log` | queued |
+| Build of every program below | `d2-1f1cd6a0-compile.log` | queued first |
+| `capability_ui` alone | `d2-1f1cd6a0-ui.log` | queued first |
+| Both new programs and 30 existing tests | `d2-1f1cd6a0.log` | queued |
+| Pictures of the page and the inspector | `d2-1f1cd6a0-shots.log` | queued |
+| The faults above, and the rows that must pass | `d2-1f1cd6a0-faults.log` | queued |
+
+## Red tests
+
+Both were red at `c50240e1` (log `e4-c50240e1.log`) and come from this packet, not from E4. The causes are read from the code and the log; the runs at the new tip confirm them or not.
+
+| Test | Cause | What to do differently |
+| --- | --- | --- |
+| `theKeyboardReachesEveryLine` | A fault of the app. At 200 percent in the smallest window, "Colours matched to the monitor" is higher than the page. `revealItem` scrolled to its end, so its beginning was hidden. The page now shows the beginning, and the arrow keys scroll through such a line before they go on. | When something is scrolled into view, decide what happens if it is higher than the view, and test that with the longest text, the largest size and the smallest window. |
+| the same, warnings in the log | A fault of the app. A line was made the current one before it had the focus. Qt doesn't let an item stop being a tab stop while it has the focus, so every line that was left stayed one. | Move the focus first, and let the focus set what is current. Read the warnings of a new UI test, also when it passes. |
+| `aRawPhotoSaysThatItIsAPreview` | A fault of the test. It pressed Home in the Both view before the grid had its listing and its cursor on the photo, so the key moved nothing that stayed. This is the known cause `acted-before-the-grid-settled`. | Wait until the listing has ended, the cursor is on the photo and the grid has the keyboard, after each change of view. |
 
 ## Failure and cancellation cases covered
 
