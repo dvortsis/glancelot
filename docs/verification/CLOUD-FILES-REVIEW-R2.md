@@ -1,6 +1,8 @@
 # CLOUD-FILES review, second round: PR 166
 
-**Verdict: CHANGES REQUIRED.** Two points block: a new test that can't pass, and the new Stop box, which the old status message covers in the Photo view. Notes 1 to 3 are small and should be fixed in the same round.
+**Now: APPROVED by reading, at `730c8170`, on the condition of the runs named in "Confirmation of the fixes" at the end.** What follows up to there is the review of `aa72d91c`.
+
+**Verdict on `aa72d91c`: CHANGES REQUIRED.** Two points block: a new test that can't pass, and the new Stop box, which the old status message covers in the Photo view. Notes 1 to 3 are small and should be fixed in the same round.
 
 - **Reviewer:** a new fresh-context local Opus subagent. I implemented none of this packet and didn't write the first review.
 - **Reviewed:** `git diff 335a3837cdcaf40d280109cd5e4c3fec378b1812 aa72d91c2544f0d76921006f0b69d60e3fddc8be` closely (code `542f0450ce116ad2ec83e85b644ad8fc91625156`), and the rest of the packet from `7bf51f3e1c87f1949477334fb7d0fccbc740f58a` where the changes touch it.
@@ -79,3 +81,40 @@ None found for GCC or MSVC. I checked with care: the attribute names in the SDK'
 - Everything that needs a compiler, a run or a screen. The overlap in point 2 is worked out from positions, sizes and order in the file.
 - Whether the mark of a real OneDrive file is gone right after the last read, and what other programs do with size, time and allocated size when they free a file.
 - What `CfGetSyncRootInfoByPath` answers for a folder outside any sync root, and whether the test machine lets a test register one.
+
+## Confirmation of the fixes
+
+**APPROVED by reading.** Nothing blocks. The approval depends on the runs below, which weren't in when this was written.
+
+- **Reviewed:** `git diff aa72d91c2544f0d76921006f0b69d60e3fddc8be 730c8170e720ed457c02935945a423bb82aa8cc9`, code tip `ede359bf54c975b96c02bee36289f384e427c351`. Same reviewer as above. The fixes are more than mechanical, and the lead asked me to confirm them.
+- **Method:** reading only. According to the lead, `ede359bf` compiles on Linux with all targets (`cloud-ede359bf-compile.log`); I haven't seen that log. The Windows-only lines are not compiled.
+
+| Point | Result |
+| --- | --- |
+| Blocking 1, `whatWasOpenedCountsAsHere` | **Fixed.** `contentHookForTesting` makes `p1` online for the app itself, so the details read no longer forgets it. The test can pass now. It fails if the request lacks `--opened`, if the file isn't remembered, or if a file without its mark isn't forgotten (its new last lines) |
+| Blocking 2, the status over the box | **Fixed.** `statusToast` is hidden while `downloadRect` is set, in both branches of its condition. An error of the renderer still shows, above the box |
+| Order at the bottom | From below: progress of a copy, download, notice. I went through a copy with and without an overlap in width, and a copy that is taller or shorter than the box: the notice is above both each time. The positions depend on each other in one direction only, so I see no binding loop. All of them use the window's coordinates. With a detached preview `downloadRect` is null, and nothing moves in the main window |
+| Animation controls and navigator | **Right to hide.** The controls are closed anyway when another photo opens. The navigator showed the photo before it. Both come back by their own conditions |
+| Narrow, large text, right to left | The sentence wraps, and the button goes below it. The wide margin is on the side of the spinner in both directions |
+| Stop with a detached preview beside the grid | **Fixed** for the button and Esc, which use the same function |
+| Allocated size | **Right place:** in `contentVersion()` only; the watcher's comparison is untouched. It opens the file for attributes and fetches nothing. If it can't be told, the version is empty, and the file counts as online. Ordinary local files don't pay for it |
+| `--clean` | **Fixed.** It asks for the link bit, so the test's own sync root isn't taken for a link. The home, `Photos`, `Album` and each entry are checked, and a mark that can't be read counts as a link. An empty `run-...` goes, and the loop that makes `in-use` copes with another run that clears it meanwhile. `clearingFollowsNoLink` would lose its file without the check, and that file is in a `QTemporaryDir` |
+| `META-ROLES.md`, runbook | Right. Step 4 of the runbook tests exactly the look-ahead at a freed photo |
+
+**The new tests.** `coverOf()` follows Qt's drawing order, so it would have shown the old fault, and `nothingLiesOverTheDownload` can fail for each thing that it names. No fixed waits and no short deadlines.
+
+**Not blocking**
+
+1. `aFreedFileIsAnotherVersion` skips if the sync program can't open the file alone. A decoder or a read of details that is just ending can cause that, and then the question stays open. Trying "free" again until it works, with the usual deadline, would avoid a chance result on the one machine that can answer.
+2. In a window that is too low for the progress of a copy and the box together, they still overlap, and the copy's progress is in front. Esc works.
+3. The handoff says under "State" that nothing has been compiled.
+
+**What the approval depends on**
+
+- **Linux:** `cloud-ede359bf.log`, above all `cloud_files` with `whatWasOpenedCountsAsHere` and `aLateChangeKeepsTheReason`; `cloud_files_ui` with `aButtonStopsTheDownload` (three rows) and `nothingLiesOverTheDownload`; and the other programs that load `Main.qml` or show notices, among them `failed_open_ui`, `command_routing`, and those for delete, copy and detached windows. Then `cloud-ede359bf-faults.log`: every fault red for its own check, both controls green.
+- **Only Windows can show:**
+  - that the Windows-only code compiles: `contentVersion()`, the test's sync program, and the Windows part of both tests;
+  - `aFreedFileIsAnotherVersion`, with its line `ALLOCATED`. If "downloaded" and "freed up" are equal, the lead's rule in the handoff applies. **A SKIP is no answer;**
+  - `clearingFollowsNoLink`, `aBrokenOffRunIsClearedByTheNext`, `aMarkThatStaysDoesNotKeepAPhotoAway`, `aFileThatCannotBeCheckedStays`;
+  - whether a sync root can be registered at all. Look for SKIP lines.
+- **Only the real OneDrive can show:** whether its mark goes with the last read, and whether the room on the drive is settled by then (runbook, steps 3 and 4).
