@@ -2,15 +2,15 @@
 
 - **Branch:** `claude/file-safety-02b`, PR [dvortsis/glancelot#170](https://github.com/dvortsis/glancelot/pull/170) (draft), against `claude/shown-file-identity` (PR 162)
 - **Exact base:** `82a87760bd1a8b0fdc31c4ee0954e288e204d7f4` (the tip of `claude/shown-file-identity`)
-- **Code tip:** `83f0bfd859c764b25a64609f4125f358bb5ef053`. Later commits change only this document unless they say otherwise
-- **State:** neither compiled nor tested yet. A Linux build, a Linux test run and a Linux fault run are queued on the code tip, and the Windows runs are planned. See "Tests"
+- **Code tip:** `0ea54b04934b99b73da255b00cba0b693c35fc5d`. Later commits change only this document unless they say otherwise
+- **State:** not tested yet. `83f0bfd8` was built on Linux without errors. A Linux build, a Linux test run and a Linux fault run are queued on the code tip, which has one small commit more, and the Windows runs are planned. See "Tests"
 
 ## What a person sees
 
 - Planning a deletion of very many files takes time in proportion to their number, and a stop is heard at every step.
 - An exported settings file holds the preferences only. An import takes in preferences only and leaves the open windows, their recovery records, the favorites and the display settings of this computer alone. Under the button it says "Settings imported. Favorites and open tabs stay as they are on this computer." Between the two sentences it says how many entries were left out, as in "3 entries in the file aren't preferences, so they were left out."
 - Layout presets of the file join those that are here. The same name with the same content is one preset. With other content, the one from the file comes in as "Trip (2)". An import that fails changes nothing.
-- The panes of an open window stay where they are during an import. The layout of the file counts for the next window. Text size, theme and the other preferences apply at once, as before.
+- The panes of an open window stay where they are during an import. The layout of the file counts for the next window, and windows that the file has no layout for keep theirs. Text size, theme and the other preferences apply at once, as before.
 - A file that an earlier version exported can still be imported.
 - **Favorites and display settings no longer travel with the settings.** They are folders and displays of one computer.
 - An export onto the settings file itself, or onto its last good copy, is refused: "This is the file that holds your settings. Choose another name or another folder for the export."
@@ -30,7 +30,7 @@
 ## Files changed
 
 ```text
-$ git diff --name-only 82a87760..83f0bfd8
+$ git diff --name-only 82a87760..0ea54b04
 cmake/FileSafety02Tests.cmake
 docs/handoff/FILE-SAFETY-02B-HANDOFF.md
 src/app/copy_move_service.cpp
@@ -97,6 +97,7 @@ pr_guard: code=True, 0 error(s)
 | `portable_settings`, `openWindowsStayWhatTheyAre` | Two windows are open. One exports, and then imports that file and a file as earlier versions made it. Recovery records, places and favorites stay, and both windows save their next place |
 | `everyPreferenceGoesAlongAndNothingElse` | Every listed key, and one that nobody knows, through an export and two imports |
 | `presetsJoinThoseThatAreHere` | Twelve cases, each imported twice: only here, only in the file, same name with the same and with other content, capitals, a number that is taken, names of built-in and display presets, a long name, and more than 12 together |
+| `layoutsOfOtherWindowsStay` | Three cases: a layout in the file replaces the one with the same window number and leaves the others, and a file with no layouts or unreadable ones changes none |
 | `anImportThatFailsChangesNothing` | Five cases: presets in the file or here that can't be read, far too many, too large together, and settings in use. The settings file and its last good copy keep every byte |
 | `monitor_customization_ui`, `anImportLeavesThePanesOfAnOpenWindow` (new) | The panes stay, the next window has the layout of the file, its preset can be chosen at once, and a reset still changes the panes |
 | `monitor_customization`, `nestedUnknownFieldsSurviveEditsAndAnImport`, and `monitor_customization_ui`, `actualImportAndResetReloadCoordinatorPreferences` (changed) | Display settings stay through an import, also of a file that has some |
@@ -107,7 +108,7 @@ pr_guard: code=True, 0 error(s)
 | `long_paths`, `newFolderWithALongPath` (new, Windows) | 259 characters are made, 260 are refused, both messages |
 | `file_safety_02`, `whichMarksAreLinks` (three rows more) | The tags of DFS, DFSR and NFS |
 
-**Fail-before.** 57 faults are built in and switched on one at a time, 53 on both systems and 4 on Windows only. Each has to make its test fail, and eight runs without a fault have to pass. They reach every new or changed test except the two on names that Windows keeps for itself. Those two describe what the system and the app do today. No code changed for them, so there is no fault for them.
+**Fail-before.** 59 faults are built in and switched on one at a time, 55 on both systems and 4 on Windows only. Each has to make its test fail, and eight runs without a fault have to pass. They reach every new or changed test except the two on names that Windows keeps for itself. Those two describe what the system and the app do today. No code changed for them, so there is no fault for them.
 
 **Recycle Bin.** It is used by `theNeighbourStays` only where `GLANCELOT_TRASH_SMOKE` is set, as in `file_operation_service`. Elsewhere the test moves the file aside itself, and the log says which it was.
 
@@ -117,7 +118,7 @@ pr_guard: code=True, 0 error(s)
 - **A folder that repeats another one still counts as a folder that goes.** When one folder is mounted at two places and both are selected, what is in the second goes with the first, and is no target of its own. Before, such an item stayed in the plan and was found missing later.
 - **The list allows, it doesn't forbid.** A setting that nobody listed stays here. The other way round, a forgotten one would travel.
 - **Favorites aren't preferences,** because they are paths of this computer. The alternative, adding those of the file to the list, would bring folders that don't exist there.
-- **Layouts travel, display settings don't** (the lead's decision). `layouts` is how a person arranged the panes, and `monitorCustomization` names displays. The layouts of the file replace those that are here as a whole.
+- **Layouts travel, display settings don't** (the lead's decision). `layouts` is how a person arranged the panes, and `monitorCustomization` names displays. A layout in the file replaces the one with the same window number, and the others stay.
 - **An import leaves open panes alone** (the lead's decision). Before, the window that imported took the layout at once. The signal is still sent, because other parts read their preferences again on it.
 - **Names of presets:** names that differ only in capitals are one name, because the list shows only one of them. A name of a built-in or a display preset gets a number too. A long name is shortened so that the number fits in 40 characters.
 - **More than 12 presets can come together.** Nothing is lost, and saving another one is refused until some are deleted. A file with more than 1,000 is refused, to keep the work short.
