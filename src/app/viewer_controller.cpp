@@ -2894,7 +2894,7 @@ bool ViewerController::importSettings(const QString& sourceFilePath) {
                        : QCoreApplication::translate("Status", "Settings imported. %1 entries in the file aren't preferences, so they were left out.").arg(imported.leftOut);
     const auto add = [this](const QString& sentence) { d->status += QLatin1Char(' ') + sentence; };
     if (imported.wrongType) add(QCoreApplication::translate("Status", "Some settings in the file couldn't be read, so yours stayed."));
-    if (imported.unreadableLayouts && !imported.layouts) add(QCoreApplication::translate("Status", "The pane layouts in the file couldn't be read, so yours stayed."));
+    if (imported.unreadableLayouts && !imported.layouts && !imported.keptLayouts) add(QCoreApplication::translate("Status", "The pane layouts in the file couldn't be read, so yours stayed."));
     else if (imported.unreadableLayouts) add(QCoreApplication::translate("Status", "Some pane layouts in the file couldn't be read, so yours stayed."));
     if (imported.layouts) add(QCoreApplication::translate("Status", "Imported pane layouts apply from the next window on."));
     add(QCoreApplication::translate("Status", "Favorites, open tabs and display settings stay as they are on this computer."));

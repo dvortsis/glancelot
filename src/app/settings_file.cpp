@@ -493,7 +493,10 @@ bool settings_detail::importSettings(const QString& sourceFilePath, QString* err
                 auto layouts = root.value("layouts").toObject();
                 const auto others = it.value().toObject();
                 for (auto layout = others.constBegin(); layout != others.constEnd(); ++layout) {
-                    if (layout_detail::newerVersion(layouts.value(layout.key()).toObject())) continue; // kept, as when a pane is moved
+                    if (layout_detail::newerVersion(layouts.value(layout.key()).toObject())) { // kept, as when a pane is moved
+                        ++details.keptLayouts;
+                        continue;
+                    }
                     layouts[layout.key()] = layout.value();
                     ++details.layouts;
                 }

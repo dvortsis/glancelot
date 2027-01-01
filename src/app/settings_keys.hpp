@@ -48,6 +48,7 @@ struct Imported {
     int leftOut{};           // entries that aren't preferences
     bool wrongType{};        // a preference that holds something else than it can
     int layouts{};           // taken over
+    int keptLayouts{};       // not taken over, because the one here is of a newer version
     int unreadableLayouts{}; // of another version, or no layouts at all
 };
 bool importSettings(const QString& sourceFilePath, QString* error, Imported& imported); // glancelot::importSettings() with the details

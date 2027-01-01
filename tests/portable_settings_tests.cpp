@@ -282,6 +282,7 @@ private slots:
         QTest::newRow("a newer one") << QJsonValue(QJsonObject{{"1", newer}}) << here << allStay;
         QTest::newRow("one without a version") << QJsonValue(QJsonObject{{"1", none}}) << here << allStay;
         QTest::newRow("a good one and two others") << QJsonValue(QJsonObject{{"1", 5}, {"2", c}, {"3", newer}}) << QJsonObject{{"1", a}, {"2", c}, {"9", newer}} << QString(someStay + kNextWindow);
+        QTest::newRow("a newer one is here, and one that can't be read") << QJsonValue(QJsonObject{{"1", 5}, {"9", c}}) << here << someStay;
         QTest::newRow("a newer one is here") << QJsonValue(QJsonObject{{"9", c}}) << here << QString();
     }
     void layoutsOfOtherWindowsStay() {
