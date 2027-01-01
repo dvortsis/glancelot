@@ -64,11 +64,16 @@ When nothing runs, no lock is held, so an ordinary test that is left always goes
 
 I searched all tests for shared names. The packet has every user of a free drive letter, and the one that needs a letter to stay free. I found no fixed pipe, port, mutex or single-instance name, and only `file_operation_service` uses the real Recycle Bin. `thumbnails` has a picture of 2000 × 1500 pixels (`tests/thumbnail_tests.cpp:296`), which looks like a clash with the segments that `stack_confirm_ui` counts. It isn't one: thumbnails come through a pipe, not through shared memory.
 
+- **Foreground and focus:** nothing on the real desktop needs them. `reference_pin_native` waits only until its window is exposed (`tests/reference_pin_tests.cpp:640`, `:648`, `:676`), and `scripts/verify-recovery.py` looks at no window. All other UI tests are off screen, where each process has its own focus.
+- **Shell windows:** `platform_terminal_launch` starts PowerShell without the lock `desktop` (`tests/terminal_launch_tests.cpp:161`), but talks to it through pipes and waits 30 and 60 s. No lock needed.
+- **Memory:** on Windows the decoder's allowance depends on the PC's free memory (`src/app/decode_client.cpp:56` to `:71`). A photo that the user opened has a floor, so company mainly reduces reading ahead. Three tests on 16 GB are unmeasured; `compare.py` names a run with less than 2 GB free.
+- **Watcher limits:** `fs_watch` and `fs_watch_budget` run alone. I didn't count the watchers of the other tests.
+
 No lock costs noticeable time. `large-photos` holds 411 s in a row, and the tests in company take about 960 s. Two are wider than needed, and may stay: `desktop` for `own_plugins` on Windows, where it runs off screen, and `clipboard`, which the off-screen platform keeps inside each process.
 
 ## Time limits
 
-None lets a hang cost hours: the highest is 1000 s (`folder_grid`). The calculated run stays far below the 240 and 180 minutes of the gate jobs.
+None lets a hang cost hours. The highest limit that is set is 1000 s (`folder_grid`). `perf_trace`, `navigation`, `directory_listing`, `file_operations` and `pane_layout` set none, as before this PR, so CTest's 1500 s apply: 25 minutes at worst. The calculated run stays far below the 240 and 180 minutes of the gate jobs. The two hosted viewer jobs set no limit of their own, so GitHub's 360 minutes apply.
 
 ## Hosted jobs: keep two at a time
 
@@ -108,6 +113,7 @@ The Windows gate machine took 3388 s and 3645 s. Budgets only warn in the hosted
 
 - B-1 on a real image build, and the fix.
 - All times, memory use and failures in company, on both gate machines and in the hosted jobs.
+- How many folder watchers the tests in company hold together, against the limit for one account on Linux.
 - The CMake lines of the viewer's tests. No job has configured them yet.
 
 ## Next
