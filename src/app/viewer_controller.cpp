@@ -1385,6 +1385,7 @@ struct ViewerController::Private {
         } else if(imageReady&&!failure.path.isEmpty()){failure={};skipPlace={};}
         facts.folderLost=reachNow()==Reach::Lost;
         facts.folderDenied=tab==Tab::Unavailable&&unavailableDenied;
+        facts.onlyHidden=nav.snapshot().files.empty()&&nav.order()&&nav.order()->leftOut;
         facts.blank=path.isEmpty()&&(tab!=Tab::Unavailable||!recoveryUx.newest().own()); // an unavailable tab stays on screen while it is tried again
         recoveryUx.set(facts);
     }

@@ -1471,7 +1471,7 @@ ApplicationWindow {
             readonly property string mode: waits ? "waiting" : unavailable ? "unavailable"
                 : viewer.directory.length > 0 && viewer.filePath.length === 0 ? "empty" : viewer.recovery.asking ? "quiet" : "welcome"
             readonly property bool named: mode !== "quiet" && mode !== "welcome" // it is about a folder
-            readonly property bool leftOut: viewer.status === qsTranslate("Status", "No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing.")
+            readonly property bool leftOut: viewer.recovery.onlyHidden
             readonly property string folderPath: unavailable ? unavailableTab.folder : mode === "waiting" ? viewer.recovery.waitingFolder : viewer.directory
             x: app.paneRect("preview").x+(app.paneRect("preview").width-width)/2
             y: app.paneRect("preview").y+(app.paneRect("preview").height-height)/2
@@ -2641,7 +2641,7 @@ ApplicationWindow {
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
             || (recoveryState.lost && (viewer.status === viewer.directoryError || viewer.status === viewer.recovery.lostFolderText))
-            || (emptyState.visible && emptyState.mode === "empty" && (emptyState.leftOut || viewer.status === "No supported images in this folder.")) // E4
+            || (emptyState.visible && emptyState.mode === "empty" && [qsTranslate("Status", "No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing."), "No supported images in this folder."].indexOf(viewer.status) >= 0) // E4
         readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 && !emptyState.visible && !inBar // E4: also when the bars are hidden
         // Above a high marks bar in a low window there is no room for it. That bar goes meanwhile, because this says how to stop waiting.
         readonly property bool needsBarsPlace: waiting && !cullingBar.detached && cullingBar.y - Theme.gapSm - height < area.y

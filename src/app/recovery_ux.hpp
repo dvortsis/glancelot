@@ -22,6 +22,8 @@ class RecoveryUx final : public QObject {
     Q_PROPERTY(QString lostFolderText READ lostFolderText CONSTANT)
     // The folder of an unavailable tab is there but can't be read.
     Q_PROPERTY(bool folderDenied READ folderDenied NOTIFY changed)
+    // The folder that is shown has photos, but only hidden ones, and those are left out.
+    Q_PROPERTY(bool onlyHidden READ onlyHidden NOTIFY changed)
     // `moving`: the newest move hasn't ended. `waitingFolder`: the folder that it asks for, once that takes long enough to say so.
     // `asking`: nothing is shown meanwhile.
     Q_PROPERTY(bool moving READ moving NOTIFY changed)
@@ -29,7 +31,7 @@ class RecoveryUx final : public QObject {
     Q_PROPERTY(QString waitingFolder READ waitingFolder NOTIFY changed)
 public:
     struct Facts {
-        bool retryHelps{}, folderLost{}, folderDenied{}, blank{}; // `blank`: nothing is on screen that the open move leaves there
+        bool retryHelps{}, folderLost{}, folderDenied{}, onlyHidden{}, blank{}; // `blank`: nothing is on screen that the open move leaves there
         QString skip, formatItem;
         bool operator==(const Facts&) const = default;
     };
@@ -43,6 +45,7 @@ public:
     bool folderLost() const { return m_facts.folderLost; }
     static QString lostFolderText();
     bool folderDenied() const { return m_facts.folderDenied; }
+    bool onlyHidden() const { return m_facts.onlyHidden; }
     bool asking() const { return m_facts.blank && moving(); }
     void set(const Facts& facts);
     static QString formatItemOf(const QString& file);

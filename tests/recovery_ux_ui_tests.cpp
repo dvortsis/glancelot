@@ -348,6 +348,10 @@ private slots:
         h.viewer.navigateDirectory(folder);
         QTRY_VERIFY2_WITH_TIMEOUT(textOf(h, "emptyStateReason").startsWith("There are only hidden photos in this folder."), qPrintable(textOf(h, "emptyStateReason") + " / " + h.viewer.status()), kWait);
         QCOMPARE(textOf(h, "tabUnavailableTitle"), QString("Veiled")); QMetaObject::invokeMethod(h.window, "wakeHud"); QVERIFY(flag(h, "hudVisible")); QVERIFY(!shown(h, "statusToast"));
+        // Also when something else has been said since. Another empty folder has none.
+        h.viewer.setSortDescending(!h.viewer.sortDescending()); const auto back = qScopeGuard([&] { h.viewer.setSortDescending(!h.viewer.sortDescending()); });
+        QVERIFY2(h.viewer.status().startsWith("File order updated"), qPrintable(h.viewer.status())); QVERIFY(textOf(h, "emptyStateReason").startsWith("There are only hidden photos in this folder."));
+        h.viewer.navigateDirectory(rest->filePath("Nothing yet")); QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "emptyStateReason"), QString("There are no photos in this folder."), kWait);
     }
     void theKeyboardReachesEveryButton_data() {
         QTest::addColumn<bool>("strip"); QTest::addColumn<bool>("both");
