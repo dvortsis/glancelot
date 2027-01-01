@@ -336,6 +336,183 @@
     </message>
 </context>
 <context>
+    <name>CompareFlow</name>
+    <message>
+        <source>These photos are being compared already. Close the comparison (Esc) to choose others.</source>
+        <translation>[Thésé phõtõs àré béîñg çõmpàréd àlréàdý. Çlõsé thé çõmpàrîsõñ (Ésç) tõ çhõõsé õthérs.]</translation>
+    </message>
+    <message>
+        <source>This doesn&apos;t work while you compare photos. Close the comparison first (Esc).</source>
+        <translation>[Thîs dõésñ&apos;t wõrk whîlé ýõû çõmpàré phõtõs. Çlõsé thé çõmpàrîsõñ fîrst (Ésç).]</translation>
+    </message>
+    <message>
+        <source>The selected photo isn&apos;t shown. Wait for it, or select another one.</source>
+        <translation>[Thé séléçtéd phõtõ îsñ&apos;t shõwñ. Wàît fõr ît, õr séléçt àñõthér õñé.]</translation>
+    </message>
+    <message>
+        <source>Open this photo on its own first (Enter), then copy it.</source>
+        <translation>[Õpéñ thîs phõtõ õñ îts õwñ fîrst (Éñtér), théñ çõpý ît.]</translation>
+    </message>
+    <message>
+        <source>You can compare up to 4 photos. Select fewer, then compare them.</source>
+        <translation>[Ýõû çàñ çõmpàré ûp tõ 4 phõtõs. Séléçt féwér, théñ çõmpàré thém.]</translation>
+    </message>
+    <message>
+        <source>Select 2 to 4 photos to compare them (Ctrl+click adds one).</source>
+        <translation>[Séléçt 2 tõ 4 phõtõs tõ çõmpàré thém (Çtrl+çlîçk àdds õñé).]</translation>
+    </message>
+    <message>
+        <source>Select 2 to 4 photos in the grid to compare them, or Ctrl+click them in the filmstrip.</source>
+        <translation>[Séléçt 2 tõ 4 phõtõs îñ thé grîd tõ çõmpàré thém, õr Çtrl+çlîçk thém îñ thé fîlmstrîp.]</translation>
+    </message>
+    <message>
+        <source>Open a photo first. Then select the photos to compare it with.</source>
+        <translation>[Õpéñ à phõtõ fîrst. Théñ séléçt thé phõtõs tõ çõmpàré ît wîth.]</translation>
+    </message>
+    <message>
+        <source>Select 1 to 3 other photos to compare with the open one.</source>
+        <translation>[Séléçt 1 tõ 3 õthér phõtõs tõ çõmpàré wîth thé õpéñ õñé.]</translation>
+    </message>
+    <message>
+        <source>You can compare up to 4 photos. Select no more than 3 to compare with the open one.</source>
+        <translation>[Ýõû çàñ çõmpàré ûp tõ 4 phõtõs. Séléçt ñõ mõré thàñ 3 tõ çõmpàré wîth thé õpéñ õñé.]</translation>
+    </message>
+    <message>
+        <source>Put the grid and the preview back into this window to compare photos.</source>
+        <translation>[Pût thé grîd àñd thé prévîéw bàçk îñtõ thîs wîñdõw tõ çõmpàré phõtõs.]</translation>
+    </message>
+    <message>
+        <source>There is no later photo in this folder to show here.</source>
+        <translation>[Théré îs ñõ làtér phõtõ îñ thîs fõldér tõ shõw héré.]</translation>
+    </message>
+    <message>
+        <source>There is no earlier photo in this folder to show here.</source>
+        <translation>[Théré îs ñõ éàrlîér phõtõ îñ thîs fõldér tõ shõw héré.]</translation>
+    </message>
+    <message>
+        <source>This is the last photo. Press Esc to close the comparison, or Enter to open the photo.</source>
+        <translation>[Thîs îs thé làst phõtõ. Préss Ésç tõ çlõsé thé çõmpàrîsõñ, õr Éñtér tõ õpéñ thé phõtõ.]</translation>
+    </message>
+</context>
+<context>
+    <name>CompareView</name>
+    <message>
+        <source>Photos side by side</source>
+        <translation>[Phõtõs sîdé bý sîdé]</translation>
+    </message>
+    <message>
+        <source>%1, …</source>
+        <translation>[%1, …]</translation>
+    </message>
+    <message>
+        <source>One photo left</source>
+        <translation>[Õñé phõtõ léft]</translation>
+    </message>
+    <message numerus="yes">
+        <source>Comparing %Ln photos</source>
+        <translation>
+            <numerusform>[Çõmpàrîñg %Ln phõtõs]</numerusform>
+            <numerusform>[Çõmpàrîñg %Ln phõtõs]</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Show the previous photo of this folder in the selected place</source>
+        <translation>[Shõw thé prévîõûs phõtõ õf thîs fõldér îñ thé séléçtéd plàçé]</translation>
+    </message>
+    <message>
+        <source>Show the next photo of this folder in the selected place</source>
+        <translation>[Shõw thé ñéxt phõtõ õf thîs fõldér îñ thé séléçtéd plàçé]</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation>[Fît]</translation>
+    </message>
+    <message>
+        <source>Fit without enlarging</source>
+        <translation>[Fît wîthõût éñlàrgîñg]</translation>
+    </message>
+    <message>
+        <source>100%</source>
+        <translation>[100%]</translation>
+    </message>
+    <message>
+        <source>Actual size: one image pixel per display pixel</source>
+        <translation>[Àçtûàl sîzé: õñé îmàgé pîxél pér dîsplàý pîxél]</translation>
+    </message>
+    <message>
+        <source>Actual size</source>
+        <translation>[Àçtûàl sîzé]</translation>
+    </message>
+    <message>
+        <source>Move together</source>
+        <translation>[Mõvé tõgéthér]</translation>
+    </message>
+    <message>
+        <source>Zoom, move and turn all photos together</source>
+        <translation>[Zõõm, mõvé àñd tûrñ àll phõtõs tõgéthér]</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>[Çlõsé]</translation>
+    </message>
+    <message>
+        <source>Close the comparison (Esc)</source>
+        <translation>[Çlõsé thé çõmpàrîsõñ (Ésç)]</translation>
+    </message>
+    <message>
+        <source>Close the comparison</source>
+        <translation>[Çlõsé thé çõmpàrîsõñ]</translation>
+    </message>
+    <message>
+        <source>Photo %1 of %2: %3</source>
+        <translation>[Phõtõ %1 õf %2: %3]</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>[Lõàdîñg…]</translation>
+    </message>
+    <message>
+        <source>Scaled: shown with fewer pixels than the photo has</source>
+        <translation>[Sçàléd: shõwñ wîth féwér pîxéls thàñ thé phõtõ hàs]</translation>
+    </message>
+    <message>
+        <source>Scaled</source>
+        <translation>[Sçàléd]</translation>
+    </message>
+    <message>
+        <source>Shown with fewer pixels than the photo has. Zoom in for more.</source>
+        <translation>[Shõwñ wîth féwér pîxéls thàñ thé phõtõ hàs. Zõõm îñ fõr mõré.]</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>[%1%]</translation>
+    </message>
+    <message>
+        <source>Remove %1 from the comparison</source>
+        <translation>[Rémõvé %1 frõm thé çõmpàrîsõñ]</translation>
+    </message>
+    <message>
+        <source>Remove from the comparison. The file stays. (Del)</source>
+        <translation>[Rémõvé frõm thé çõmpàrîsõñ. Thé fîlé stàýs. (Dél)]</translation>
+    </message>
+    <message>
+        <source>Open on its own</source>
+        <translation>[Õpéñ õñ îts õwñ]</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Open this photo on its own (Enter)</source>
+        <translation>[Õpéñ thîs phõtõ õñ îts õwñ (Éñtér)]</translation>
+    </message>
+    <message>
+        <source>Try again (Enter)</source>
+        <translation>[Trý àgàîñ (Éñtér)]</translation>
+    </message>
+</context>
+<context>
     <name>Delete</name>
     <message>
         <source>the shell file operation is unavailable on this thread</source>
@@ -773,6 +950,13 @@
     <message>
         <source>Nothing could be exported, so “%1” was not created.</source>
         <translation>[Ñõthîñg çõûld bé éxpõrtéd, sõ “%1” wàs ñõt çréàtéd.]</translation>
+    </message>
+</context>
+<context>
+    <name>Filmstrip</name>
+    <message>
+        <source>, selected to compare</source>
+        <translation>[, séléçtéd tõ çõmpàré]</translation>
     </message>
 </context>
 <context>
@@ -1565,6 +1749,22 @@
     <message>
         <source>There are no kept files.</source>
         <translation>[Théré àré ñõ képt fîlés.]</translation>
+    </message>
+    <message>
+        <source>Comparing photos</source>
+        <translation>[Çõmpàrîñg phõtõs]</translation>
+    </message>
+    <message>
+        <source>Only while you compare photos</source>
+        <translation>[Õñlý whîlé ýõû çõmpàré phõtõs]</translation>
+    </message>
+    <message>
+        <source>Compare</source>
+        <translation>[Çõmpàré]</translation>
+    </message>
+    <message>
+        <source>Photos side by side</source>
+        <translation>[Phõtõs sîdé bý sîdé]</translation>
     </message>
 </context>
 <context>
@@ -3096,6 +3296,10 @@
     <message>
         <source>Done</source>
         <translation>[Dõñé]</translation>
+    </message>
+    <message>
+        <source>Compare photos</source>
+        <translation>[Çõmpàré phõtõs]</translation>
     </message>
 </context>
 <context>

@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumWidth: 540
     minimumHeight: 360
     visible: true
-    title: viewer.fileName ? qsTr("%1 — Glancelot").arg(viewer.fileName) : "Glancelot" // the product name stays as is
+    title: comparing ? qsTr("%1 — Glancelot").arg(qsTr("Comparing photos")) : viewer.fileName ? qsTr("%1 — Glancelot").arg(viewer.fileName) : "Glancelot" // the product name stays as is
     color: Theme.background
     // F054: layouts mirror when the application layout direction is right-to-left (Arabic, Hebrew, Persian, Urdu locales).
     readonly property bool rtl: Qt.application.layoutDirection === Qt.RightToLeft
@@ -35,6 +35,7 @@ ApplicationWindow {
     // ---- GRID-PREVIEW-01 content modes. `gridMode` keeps meaning "grid only" and mirrors paneLayout.contentMode,
     // so the existing grid toggle, Escape and tests keep their behaviour; combined mode shows grid and preview.
     readonly property bool combinedMode: paneLayout.contentMode === "combined" && !gridMode
+    readonly property bool comparing: paneLayout.contentMode.indexOf("compare") === 0 // C3: CompareFlow is in charge
     property string focusedPane: "grid"        // combined mode: the content pane that owns keys
     property real splitDrag: -1                // transient split ratio while the handle is dragged (never persisted)
     // Both view: what the preview shows. "opened": the viewer's photo, and the grid's cursor goes to it whenever it is listed.
@@ -85,7 +86,7 @@ ApplicationWindow {
     property real keptZoom: 0 // zoom lock: the magnification from before a failed open, for the next photo that opens
     readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"]
     // Only after a failed open: while a photo loads, or with none open, keys and chords work as always.
-    function needsPicture(id) { return openFailed && pictureCommands.indexOf(id) >= 0 }
+    function needsPicture(id) { return openFailed && !comparing && pictureCommands.indexOf(id) >= 0 }
     function plainStatus(text) { return text.replace(/^Safe mode · /, "") }
     function noteFailure() { failureStatus = viewer.status; failurePath = viewer.filePath }
     Connections {
@@ -106,7 +107,7 @@ ApplicationWindow {
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
     // What a file command acts on when the preview is the target: the item the preview shows or names, never the photo opened
     // before it. Empty while the preview shows no item. It is built from what the preview panel itself draws from.
-    readonly property string previewItem: ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(previewState) >= 0 ? "" : previewSubject
+    readonly property string previewItem: comparing ? viewer.compare.activePath : ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(previewState) >= 0 ? "" : previewSubject
     function syncMode() {
         gridMode = paneLayout.contentMode === "grid"
         if (paneLayout.contentMode === "preview" && viewer.filePath.length) previewSource = "opened"
@@ -150,10 +151,10 @@ ApplicationWindow {
         if (inputFocusItem) {
             const host = Object.keys(detachedHosts).find(hostHasKeys)
             if (host) keysHost = host
-            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice].some(focusWithin))) keysHost = ""
+            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice, compareFlow].some(focusWithin))) keysHost = ""
             if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
-            else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
+            else if (inputFocusItem === canvas || focusWithin(compareFlow) || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
             else if (host) focusRegion = host === "preview" ? "canvas" : host // a button of that window
             // Something in this window that belongs to no pane, such as the divider. The tree in its own window doesn't have the keys any more.
             else if (!modalOpen && focusRegion === "tree" && isDetached("tree")) focusRegion = gridScope ? "grid" : "canvas"
@@ -257,13 +258,13 @@ ApplicationWindow {
         // space. Auto-hiding bars overlay the photo (as before PANES-01) so the canvas never reflows with the HUD.
         // F049 focus mode: a session-only state that hides every bar and panel without touching the saved layout.
         const shown={tree:!focusMode&&(viewer.treeVisible||state.tree.frozen)&&state.tree.visible,
-            topbar:!focusMode&&(state.topbar.visible||frameless), statusbar:!focusMode&&state.statusbar.visible,
-            filmstrip:!focusMode&&state.filmstrip.visible&&!gridOn&&(viewer.filmstripVisible||state.filmstrip.frozen)&&filmstrip.count>0,
-            metadata:!focusMode&&!!state.metadata&&viewer.metadataVisible,
+            topbar:!focusMode&&(state.topbar.visible||frameless), statusbar:!focusMode&&state.statusbar.visible&&!comparing,
+            filmstrip:!focusMode&&state.filmstrip.visible&&!gridOn&&!comparing&&(viewer.filmstripVisible||state.filmstrip.frozen)&&filmstrip.count>0,
+            metadata:!focusMode&&!!state.metadata&&viewer.metadataVisible&&!comparing,
             preview:previewOn,grid:gridOn}
         for (const id of ["tree","grid","preview","metadata"]) if(isDetached(id)) shown[id]=false
         const docked={tree:shown.tree&&(viewer.treePinned||state.tree.frozen),
-            topbar:shown.topbar&&(gridOn||state.topbar.frozen),
+            topbar:shown.topbar&&(gridOn||comparing||state.topbar.frozen),
             statusbar:shown.statusbar&&(gridOn||state.statusbar.frozen),
             filmstrip:shown.filmstrip&&state.filmstrip.frozen,
             metadata:shown.metadata,
@@ -474,13 +475,14 @@ ApplicationWindow {
     }
     property bool viewportSyncQueued: false
     function queueViewportSync() {
-        if(viewportSyncQueued)return
+        if(viewportSyncQueued||comparing)return // the presentation goes on showing the open photo as it was
         viewportSyncQueued=true
         Qt.callLater(() => { viewportSyncQueued=false; if(app.monitor)app.monitor.syncControllerViewport(canvas.viewState(),app.monitorGeneration) })
     }
     function escapeContent() {
         if(chordPending) { chordCancel(); return } // the first Escape only abandons the pending chord
         if(slideshowOn) { stopSlideshow(); return }
+        if(comparing) { viewer.compare.end(); return }
         if(focusMode) { focusMode=false; return }
         canvas.endLoupe()
         if(layoutEditing) { layoutEditing=false; return }
@@ -554,12 +556,13 @@ ApplicationWindow {
     property var commandTarget: null
     function invokeTarget(id,value) { commandTarget={id:id,value:value}; try { invoke(id) } finally { commandTarget=null } }
     function invoke(id) {
+        if (comparing && compareFlow.takes(id)) return
         if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); return }
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
     }
     readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
-    function focusContent() { const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
+    function focusContent() { if (comparing) { compareFlow.focusPane(); return } const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
     function focusBack() {
         const item = treeFocusItem
@@ -585,7 +588,7 @@ ApplicationWindow {
     property string focusRegion: "canvas"
     property var treeFocusItem: null // what in the tree had the keys last
     property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
-    readonly property var scopeRank: ({ tree: 0, grid: 1, canvas: 2, workspace: 3, global: 4 })
+    readonly property var scopeRank: ({ tree: 0, grid: 1, compare: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
     function commandBlockedReason(id) {
         if(id.indexOf("pane-") === 0 && app.monitor) {
@@ -622,6 +625,8 @@ ApplicationWindow {
     function scopeAllows(id) {
         if (commandBlockedReason(id).length || needsPicture(id)) return false
         const scope = scopeOf(id)
+        if (scope === "compare") return comparing && keysHost === "" && focusRegion !== "tree"
+        if (comparing && id.indexOf("animation-") === 0) return false // the other keys that can't work say why (CompareFlow)
         // A pane's commands act only while that pane owns keys: a tree that has focus keeps the canvas and grid keys quiet.
         if (scope === "canvas") return !gridScope && focusRegion !== "tree"
         if (scope === "grid") return gridScope && paneAvailable("grid") && focusRegion !== "tree"
@@ -631,8 +636,9 @@ ApplicationWindow {
     // Explicit routes (toolbar, command search, menus) are looser than keys only in the combined view, where a canvas
     // command runs whichever pane has focus.
     function routeAllows(id) {
-        if (commandBlockedReason(id).length || needsPicture(id)) return false
+        if (commandBlockedReason(id).length || needsPicture(id) || (comparing && compareFlow.blockedReason(id).length)) return false
         const scope = scopeOf(id)
+        if (scope === "compare") return comparing
         if (scope === "canvas") return !gridMode || isDetached("preview")
         if (scope === "grid") return paneAvailable("grid")
         if (scope === "tree") return treePanel.visible
@@ -640,14 +646,16 @@ ApplicationWindow {
     }
     // Visible text for a command that cannot run from an explicit route right now.
     function routeBlockedReason(id) {
-        const blocked = commandBlockedReason(id)
+        const blocked = commandBlockedReason(id) || (comparing ? compareFlow.blockedReason(id) : "")
         if (blocked.length) return blocked
         const scope = scopeOf(id)
+        if (scope === "compare") return comparing ? "" : qsTr("Only while you compare photos")
         if (needsPicture(id) && (!gridMode || isDetached("preview"))) return qsTr("No photo is shown")
         return scope === "canvas" ? qsTr("Not in grid view") : scope === "grid" ? qsTr("Needs the folder grid") : scope === "tree" ? qsTr("Needs the folder tree") : ""
     }
     // Keys the grid and tree handle themselves are unbound commands; menus still show them.
-    readonly property var fixedKeys: ({ "grid-open": "Enter", "grid-up": "Backspace", "grid-select-all": "Ctrl+A", "tree-open-folder": "Enter" })
+    readonly property var fixedKeys: ({ "grid-open": "Enter", "grid-up": "Backspace", "grid-select-all": "Ctrl+A", "tree-open-folder": "Enter",
+        "compare-open": "Enter", "compare-remove-pane": "Delete", "compare-close": "Esc" })
     function keyHint(id) { const info = commandInfo[id]; return info && info.binding.length ? info.binding : (fixedKeys[id] || "") }
     function commandLabel(id) { const info = commandInfo[id]; return info ? info.label : id }
     // Commands grouped by first key (singles and chord starters share one Shortcut per key) and by second key.
@@ -658,6 +666,8 @@ ApplicationWindow {
             if (command.steps.length === 1 || command.steps.length === 2) add(firsts, command.steps[0], command.id)
             if (command.steps.length === 2) add(seconds, command.steps[1], command.id)
         }
+        // C3: while photos are compared, these keys take one out of the comparison and never reach a file.
+        for (const step of [viewer.keyStep(Qt.Key_Delete, 0), viewer.keyStep(Qt.Key_Backspace, 0)]) add(firsts, step, "compare-remove-pane")
         return { firsts: firsts, seconds: seconds }
     }
     // The command a key reaches right now ("" when none): scope-allowed candidates, narrowest scope first. With
@@ -716,7 +726,7 @@ ApplicationWindow {
     }
     function startHold(info) {
         if (!routeAllows(info.id)) return
-        if (info.id === "hold-actual") { canvas.beginHold(pointerX, pointerY, info.steps[0]); wakeHud() }
+        if (info.id === "hold-actual") { if (comparing) compareFlow.hold(info.steps[0]); else canvas.beginHold(pointerX, pointerY, info.steps[0]); wakeHud() }
     }
     // Wheel matrix (IN-03): one action per modifier. Ctrl outranks Shift, which outranks Alt. Navigation accumulates
     // high-resolution deltas into 120-unit detents; zoom and pan are continuous.
@@ -989,7 +999,7 @@ ApplicationWindow {
         interval: 2400
         running: true
         onTriggered: {
-            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen)
+            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && !app.comparing && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen)
                 app.hudVisible = false
             else restart()
         }
@@ -1078,12 +1088,14 @@ ApplicationWindow {
         id: previewVisuals
         z: -4 // Stable controller layer survives native reparenting.
         anchors.fill: parent
+        enabled: !app.comparing // behind the comparison nothing takes the keyboard
         ImageCanvas {
             id: canvas
             objectName: "canvas"
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
-            image: viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo
+            // None while photos are compared, which frees its texture. It stays visible for that, behind them.
+            image: app.comparing ? null : viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo
             background: "#191919" // photo backdrop, deliberately independent of the interface palette
             focus: !app.gridMode
             visible: app.paneAvailable("preview")
@@ -1143,7 +1155,7 @@ ApplicationWindow {
         Binding {
             target: viewer.animationController
             property: "visible"
-            value: canvas.visible && canvas.Window.visibility !== Window.Hidden && canvas.Window.visibility !== Window.Minimized && Qt.application.state !== Qt.ApplicationSuspended
+            value: canvas.visible && !app.comparing && canvas.Window.visibility !== Window.Hidden && canvas.Window.visibility !== Window.Minimized && Qt.application.state !== Qt.ApplicationSuspended
         }
         AnimationBar {
             id: animationBar
@@ -1491,7 +1503,7 @@ ApplicationWindow {
         parent: app.isDetached("preview") && app.detachedHosts.preview ? app.detachedHosts.preview.paneContent : app.contentItem
         readonly property real scaleFactor: viewer.imageWidth > 0 ? Math.min(160 / viewer.imageWidth, 120 / viewer.imageHeight) : 1
         readonly property bool zoomedIn: viewer.imageWidth > 0 && (app.navRect.width < viewer.imageWidth - 1 || app.navRect.height < viewer.imageHeight - 1)
-        visible: app.navigatorOn && app.paneAvailable("preview") && zoomedIn && !app.layoutEditing
+        visible: app.navigatorOn && !app.comparing && app.paneAvailable("preview") && zoomedIn && !app.layoutEditing
         width: Math.round(viewer.imageWidth * scaleFactor) + 2 * Theme.borderWidth
         height: Math.round(viewer.imageHeight * scaleFactor) + 2 * Theme.borderWidth
         x: canvas.x + canvas.width - width - Theme.gapMd
@@ -1544,6 +1556,15 @@ ApplicationWindow {
         deleteBlocked: deleteFlow.isReadOnly(fileGrid.directory)
         onDeleteRequested: paths => { if (paths.length) deleteFlow.request(paths, "grid", fileGrid.directory); else app.nothingToTake() }
     }
+    CompareFlow { // C3: two to four photos side by side, in the part of the window that no bar or panel covers
+        id: compareFlow
+        objectName: "compareFlow"
+        z: -3
+        host: app; photoCanvas: canvas; grid: photoGrid; strip: filmstripPanel; notices: deleteFlow
+        x: app.workspace._clear.x; y: app.workspace._clear.y
+        width: app.workspace._clear.width; height: app.workspace._clear.height
+        visible: app.comparing
+    }
     // ---- INPUT-02 context menus (F055): canvas and grid here; the tree row and path bar menus live in FolderTree.
     // Every row is a registered command with its live binding. Right click, the Menu key and Shift+F10 open them.
     component ContextMenu: Menu {
@@ -1573,6 +1594,7 @@ ApplicationWindow {
         if (!paneAvailable("preview") || modalOpen) return
         canvasMenu.popup(canvas, Math.max(0, Math.min(x, canvas.width - 1)), Math.max(0, Math.min(y, canvas.height - 1)))
     }
+    function openCompareMenu(item, x, y) { if (!modalOpen) { const at = item.mapToItem(contentItem, x, y); compareMenu.popup(contentItem, at.x, at.y) } }
     // `row` is the item under the pointer or cursor (-1: empty area). A click outside the selection selects that item
     // first, like a file manager, so "Move to the Recycle Bin" always names what it will move.
     function openGridMenu(x, y, row) {
@@ -1614,6 +1636,9 @@ ApplicationWindow {
         CommandMenuItem { host: app; commandId: "grid-open"; available: gridMenu.row >= 0 }
         CommandMenuItem { host: app; commandId: "grid-up" }
         CommandMenuItem { host: app; commandId: "grid-select-all" }
+        MenuRule { visible: compareRow.available || compareOpenRow.available }
+        CommandMenuItem { id: compareRow; host: app; commandId: "compare"; available: gridMenu.targets.length > 1 }
+        CommandMenuItem { id: compareOpenRow; host: app; commandId: "compare-with-current"; available: gridMenu.row >= 0 && !app.combinedMode && viewer.imageWidth > 0 && fileGrid.kindAt(gridMenu.row) === "image" }
         MenuRule { visible: gridMenu.targets.length > 0 }
         CommandMenuItem {
             host: app; commandId: "delete-selection"; iconName: "trash"; danger: true
@@ -1621,6 +1646,36 @@ ApplicationWindow {
             label: gridMenu.targets.length === 1 ? app.fillText(qsTr("Move “%1” to the %2"), [app.menuName(app.leafName(gridMenu.targets[0])), deleteFlow.trashName])
                 : qsTr("Move %1 items to the %2").arg(gridMenu.targets.length).arg(deleteFlow.trashName)
         }
+    }
+    ContextMenu {
+        id: compareMenu
+        objectName: "compareContextMenu"
+        CommandMenuItem { host: app; commandId: "compare-open" }
+        CommandMenuItem { host: app; commandId: "compare-next-photo" }
+        CommandMenuItem { host: app; commandId: "compare-previous-photo" }
+        CommandMenuItem { host: app; commandId: "compare-swap" }
+        CommandMenuItem { host: app; commandId: "compare-link" }
+        MenuRule {}
+        CommandMenuItem { host: app; commandId: "fit" }
+        CommandMenuItem { host: app; commandId: "actual" }
+        CommandMenuItem { host: app; commandId: "rotate" }
+        MenuRule {}
+        CommandMenuItem { host: app; commandId: "reveal-in-file-manager" }
+        CommandMenuItem { host: app; commandId: "compare-remove-pane" }
+        MenuRule {}
+        CommandMenuItem {
+            host: app; commandId: "delete-current-file"; iconName: "trash"; danger: true
+            enabled: allowed && app.previewItem.length > 0
+            label: app.previewItem.length ? "" : qsTr("Move the photo to the %1").arg(deleteFlow.trashName)
+            pattern: qsTr("Move “%1” to the %2"); targetName: app.leafName(app.previewItem); destination: deleteFlow.trashName
+        }
+    }
+    ContextMenu {
+        id: filmstripMenu
+        objectName: "filmstripContextMenu"
+        onClosed: Qt.callLater(() => filmstripPanel.menuPath = "") // after the chosen row has run
+        CommandMenuItem { host: app; commandId: "compare"; available: filmstripPanel.marked.length > 1 }
+        CommandMenuItem { host: app; commandId: "compare-with-current" }
     }
     // ---- GRID-PREVIEW-01 combined view: split handle, explicit preview states, pane focus rings and notices.
     Item {
@@ -1842,7 +1897,7 @@ ApplicationWindow {
         }
         readonly property var shownItem: {
             const changes = [fileGrid.selectedCount, fileGrid.cursorRow, fileGrid.count, fileGrid.epoch, fileGrid.directory, treeChanges]
-            const shown = { name: app.combinedMode ? app.leafName(app.previewItem) : viewer.fileName, folder: app.combinedMode && app.previewState === "folder" }
+            const shown = { name: app.combinedMode ? app.leafName(app.previewItem) : app.comparing ? compareFlow.selectedName : viewer.fileName, folder: app.combinedMode && app.previewState === "folder" }
             const ticked = fileGrid.selectedCount
             // A huge selection is counted, never listed, so that selecting stays quick.
             if (ticked > 500 && app.focusRegion !== "tree" && app.gridScope && app.paneAvailable("grid")) return { folder: false, name: qsTr("%Ln items selected", "", ticked) }
@@ -1952,7 +2007,7 @@ ApplicationWindow {
                 id: modeMenuButton
                 objectName: "contentModeMenu"
                 visible: app.modeCompact
-                readonly property var current: app.contentModes.find(mode => mode.id === paneLayout.contentMode) || app.contentModes[0]
+                readonly property var current: app.comparing ? { label: qsTr("Compare"), icon: "split", tip: qsTr("Photos side by side") } : app.contentModes.find(mode => mode.id === paneLayout.contentMode) || app.contentModes[0]
                 text: current.label
                 iconName: iconOnly ? current.icon : ""
                 iconOnly: topPanel.yieldLevel > 1
@@ -2227,6 +2282,7 @@ ApplicationWindow {
         vertical: app.paneState("filmstrip").region === "left" || app.paneState("filmstrip").region === "right"
         visible: width > 0 && height > 0
         onItemActivated: canvas.forceActiveFocus()
+        onMenuRequested: (path, cell, x, y) => { if (!app.modalOpen) { menuPath = path; const at = cell.mapToItem(app.contentItem, x, y); filmstripMenu.popup(app.contentItem, at.x, at.y) } }
     }
     FolderTree {
         id: treePanel
@@ -2477,7 +2533,7 @@ ApplicationWindow {
         readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
-        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
+        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && !app.comparing && (viewer.loading || canvas.rendererError.length > 0
                  || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
         Label {
             textFormat: Text.PlainText
@@ -2582,6 +2638,7 @@ ApplicationWindow {
         anchors.fill: parent
         z: 27
         function targets() {
+            if (app.comparing) return app.previewItem.length ? [app.previewItem] : [] // never the selection of the grid, which is hidden
             const selected = photoGrid.deletionTargets()
             return selected.length ? selected : (viewer.filePath.length ? [viewer.filePath] : [])
         }

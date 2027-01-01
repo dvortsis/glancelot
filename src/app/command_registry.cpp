@@ -144,6 +144,18 @@ static const std::vector<Command> registry {
     {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
     // B2-SLIM-B
     {"kept-files","Show files kept after an interruption","",false,"global"},
+    // C3 (F026): photos side by side. Enter, Delete, Backspace and Escape belong to the view (Main.qml's fixedKeys and keyTable).
+    {"compare","Compare the selected photos","Alt+C",false,"workspace"},
+    {"compare-with-current","Compare the selection with the open photo","Alt+Shift+C",false,"workspace"},
+    {"compare-pane-right","Compare: go to the photo on the right","Right",false,"compare"},
+    {"compare-pane-left","Compare: go to the photo on the left","Left",false,"compare"},
+    {"compare-next-photo","Compare: show the next photo of the folder here","PgDown",false,"compare"},
+    {"compare-previous-photo","Compare: show the previous photo of the folder here","PgUp",false,"compare"},
+    {"compare-swap","Compare: swap places with the next photo","W",false,"compare"},
+    {"compare-link","Compare: move all photos together, or each on its own","L",false,"compare"},
+    {"compare-open","Compare: open this photo on its own","",false,"compare"},
+    {"compare-remove-pane","Compare: remove this photo (the file stays)","",false,"compare"},
+    {"compare-close","Close the comparison","",false,"compare"},
     // ABOUT-PAGE
     {"about","About Glancelot","",false,"global"},
     {"quit","Quit","Ctrl+Q"}

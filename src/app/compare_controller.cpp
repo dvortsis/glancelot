@@ -177,6 +177,7 @@ QVariantList CompareController::candidates() const {
         row["path"] = job->path;   // as it is called now
         row["name"] = QFileInfo(job->path).fileName();
         row["scaled"] = job->shown && job->photo.isScaled();
+        row["opens"] = !job->hopeless;
         rows[pane] = row;
     }
     return rows;
@@ -349,6 +350,7 @@ void CompareController::failed(quint64 generation, DecodeFailure failure, const 
     } else if (m_tooLarge) {
         refuse(generation, PaneState::TooLarge, compare_messages::tooLarge(paneCount()));
     } else if (tooLargeForDecoder(failure, detail)) {   // on its own it wouldn't open either
+        job->hopeless = true;
         refuse(generation, PaneState::TooLarge, QCoreApplication::translate("Compare", "Glancelot can't open this photo. It has more than 67 megapixels, or a side longer than 32,768 pixels."));
     } else if (memory) {
         refuse(generation, PaneState::Refused, compare_messages::memory(paneCount()));

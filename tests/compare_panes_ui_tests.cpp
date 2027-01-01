@@ -1,0 +1,456 @@
+// C3 (F026): comparing photos through the shipped Main.qml with the real decoder. Generated photos in folders made here; one window
+// for the whole program. The trash is a stand-in that counts and moves nothing. What a pane decodes: tests/compare_panes_tests.cpp.
+#include "ui_test_support.hpp"
+#include <QCryptographicHash>
+#include <QDirIterator>
+#include <atomic>
+
+namespace {
+constexpr int kWait = 15000;
+struct CountingTrash final : glancelot::TrashBackend {
+    std::shared_ptr<std::atomic_int> calls;
+    explicit CountingTrash(std::shared_ptr<std::atomic_int> counter) : calls(std::move(counter)) {}
+    glancelot::DeleteResult moveToTrash(const glancelot::MutationTarget& target) override { ++*calls; return {target.path, glancelot::DeleteOutcome::Cancelled, {}}; }
+};
+QByteArray contentsOf(const QString& path) { QFile file(path); return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray(); }
+// Every file below a folder: its name, its time and what is in it.
+QStringList everythingIn(const QString& folder) {
+    QStringList found;
+    for (QDirIterator it(folder, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories); it.hasNext();) {
+        const QFileInfo info(it.next());
+        found << info.filePath() + " " + QString::number(info.lastModified().toMSecsSinceEpoch()) + " " + QCryptographicHash::hash(contentsOf(info.filePath()), QCryptographicHash::Sha1).toHex();
+    }
+    found.sort();
+    return found;
+}
+bool paneMode(const QString& mode) { return mode.startsWith(QStringLiteral("compare")); }
+} // namespace
+
+#define WAIT_FOR(condition) QTRY_VERIFY_WITH_TIMEOUT(condition, kWait)
+
+class ComparePanesUiTests final : public QObject {
+    Q_OBJECT
+    QTemporaryDir config;
+    std::shared_ptr<std::atomic_int> trashed = std::make_shared<std::atomic_int>(0);
+    std::unique_ptr<Harness> h;
+    std::unique_ptr<Media> media; // of the running test
+
+    QObject* compare() { return h->viewer.property("compare").value<QObject*>(); }
+    QObject* flow() { return h->object("compareFlow"); }
+    QObject* deleteFlow() { return h->object("deleteFlow"); }
+    int photos() { return compare()->property("photoCount").toInt(); }
+    int active() { return compare()->property("activePane").toInt(); }
+    QVariantMap row(int pane) { return compare()->property("candidates").toList().value(pane).toMap(); }
+    QString activeName() { return QFileInfo(compare()->property("activePath").toString()).fileName(); }
+    QString mode() { return h->layout.property("contentMode").toString(); }
+    QString notice() { return deleteFlow()->property("noticeText").toString(); }
+    void clearNotice() { deleteFlow()->setProperty("noticeText", QString()); }
+    QQuickItem* part(const QString& name) { return named(h->window, name); }
+    QQuickItem* pane(int index) { return part(QString("comparePane-%1").arg(index)); }
+    QQuickItem* in(QQuickItem* root, const QString& name) {
+        QList<QQuickItem*> pending{root};
+        while (!pending.isEmpty()) { auto* item = pending.takeFirst(); if (item->objectName() == name) return item; pending << item->childItems(); }
+        return nullptr;
+    }
+    ImageCanvas* picture(int index) { return qobject_cast<ImageCanvas*>(in(pane(index), "compareCanvas")); }
+    QStringList names() { // in the order in which they stand
+        QStringList found;
+        for (const auto& value : compare()->property("candidates").toList()) if (value.toMap()["state"].toString() != "empty") found << value.toMap()["name"].toString();
+        return found;
+    }
+    bool allReady() {
+        for (const auto& value : compare()->property("candidates").toList()) { const auto state = value.toMap()["state"].toString(); if (state != "empty" && state != "ready") return false; }
+        return photos() > 0;
+    }
+    bool comparing() { return flag(*h, "comparing"); }
+    bool closed() { return !comparing() && !compare()->property("open").toBool() && !part("compareView"); }
+    QVariant ask(QObject* object, const char* function, const QVariant& value) {
+        QVariant answer; QMetaObject::invokeMethod(object, function, Q_RETURN_ARG(QVariant, answer), Q_ARG(QVariant, value)); return answer;
+    }
+    void run(const QString& id) { QMetaObject::invokeMethod(h->window, "invoke", Q_ARG(QVariant, id)); }
+    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) { QTest::keyClick(h->window, key, modifiers); }
+    void click(QQuickItem* item, Qt::MouseButton button = Qt::LeftButton, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QTest::mouseMove(h->window, sceneCenter(item)); QTest::mouseClick(h->window, button, modifiers, sceneCenter(item));
+    }
+    bool size(QSize wanted) {
+        h->window->resize(wanted);
+        return QTest::qWaitFor([&] { return h->window->contentItem()->width() == wanted.width() && h->window->contentItem()->height() == wanted.height(); }, kWait);
+    }
+    bool openPhotos(int count) {
+        media = std::make_unique<Media>(count, QSize(1200, 800));
+        h->viewer.open(media->path(0));
+        return QTest::qWaitFor([&] { return h->viewer.imageReady() && h->viewer.fileCount() == count && QDir::cleanPath(h->viewer.filePath()) == QDir::cleanPath(media->path(0)); }, kWait);
+    }
+    bool openGrid(const QList<int>& chosen) {
+        h->viewer.trigger("view-grid");
+        if (!QTest::qWaitFor([&] { return flag(*h, "gridMode") && h->fileGrid.count() == media->count && !part("photoGrid")->property("placeCursor").toBool(); }, kWait)) return false;
+        h->fileGrid.clearSelection();
+        for (const int photo : chosen) QMetaObject::invokeMethod(part("photoGrid"), "select", Q_ARG(QVariant, h->fileGrid.rowOf(media->path(photo))), Q_ARG(QVariant, photo == chosen.first() ? QVariant() : QVariant(int(DirectoryEntryModel::Toggle))));
+        QMetaObject::invokeMethod(h->window, "focusContent");
+        return QTest::qWaitFor([&] { return h->fileGrid.selectedPaths().size() == chosen.size(); }, kWait);
+    }
+    // Photos of a new folder, chosen in the grid and compared; `chosen` counts from 0.
+    bool startWith(const QList<int>& chosen, int folder = 6) {
+        if (!openPhotos(folder) || !openGrid(chosen)) return false;
+        run("compare");
+        return QTest::qWaitFor([&] { return comparing() && photos() == chosen.size() && allReady() && pane(active())->hasActiveFocus(); }, kWait);
+    }
+    QList<QQuickItem*> stripCells() {
+        QList<QQuickItem*> cells, pending{part("filmstripList")};
+        while (!pending.isEmpty()) { auto* item = pending.takeFirst(); if (item->property("isCurrent").isValid() && item->property("chosen").isValid()) cells << item; pending << item->childItems(); }
+        return cells;
+    }
+    QQuickItem* stripCell(int photo) {
+        for (auto* cell : stripCells()) if (QDir::cleanPath(cell->property("path").toString()) == QDir::cleanPath(media->path(photo))) return cell;
+        return nullptr;
+    }
+    bool showStrip() {
+        h->viewer.trigger("view-preview"); h->viewer.setFilmstripVisible(true); QMetaObject::invokeMethod(h->window, "wakeHud");
+        return QTest::qWaitFor([&] { return part("filmstripList")->isVisible() && stripCell(0) && stripCell(2) && stripCell(2)->width() > 0; }, kWait);
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(config.isValid()); qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        QQuickStyle::setStyle("Basic");
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+        h = std::make_unique<Harness>(std::make_unique<CountingTrash>(trashed)); QVERIFY(h->window && compare() && flow() && deleteFlow());
+        h->layout.setSlot(1); // as in the app's first window
+        h->viewer.setFilmstripVisible(false);
+        QVERIFY(size({1180, 780})); QVERIFY(activate(*h));
+    }
+    void cleanup() {
+        if (!h) return;
+        QGuiApplication::setLayoutDirection(Qt::LeftToRight);
+        h->viewer.setTextScale(1); h->viewer.setHighContrast(false); h->viewer.setFilmstripVisible(false);
+        QMetaObject::invokeMethod(compare(), "end"); clearNotice();
+        QVERIFY(QTest::qWaitFor([&] { return closed() && !flag(*h, "modalOpen"); }, kWait));
+        h->viewer.trigger("view-preview");
+        QVERIFY(size({1180, 780}));
+        QCOMPARE(trashed->load(), 0); // no test here deletes anything
+    }
+    void cleanupTestCase() { h.reset(); media.reset(); qunsetenv("GLANCELOT_CONFIG_DIR"); }
+
+    // ---- beginning and ending ----
+    void photosChosenInTheGridAreCompared_data() {
+        QTest::addColumn<QList<int>>("chosen"); QTest::addColumn<QString>("mode");
+        QTest::newRow("two") << QList<int>{1, 3} << "compare2";
+        QTest::newRow("three") << QList<int>{1, 2, 4} << "compare4";
+        QTest::newRow("four, with the open photo") << QList<int>{1, 0, 3, 5} << "compare4";
+    }
+    void photosChosenInTheGridAreCompared() {
+        QFETCH(QList<int>, chosen); QFETCH(QString, mode);
+        QVERIFY(openPhotos(6)); QVERIFY(openGrid(chosen));
+        WAIT_FIRST_KEY(*h, "Alt+C");
+        press(Qt::Key_C, Qt::AltModifier);
+        WAIT_FOR(comparing() && allReady());
+        QCOMPARE(this->mode(), mode); QCOMPARE(photos(), int(chosen.size()));
+        QStringList wanted; for (const int photo : chosen) wanted << QString("p%1.png").arg(photo + 1);
+        QStringList shown = names(); QVERIFY2(!chosen.contains(0) || shown.first() == "p1.png", qPrintable(shown.join(' '))); // the open photo comes first
+        wanted.sort(); shown.sort(); QCOMPARE(shown, wanted);
+        QVERIFY(h->canvas()->imageValue().value<glancelot::PhotoImage>().isNull()); QVERIFY(h->canvas()->isVisible()); // it lets go of its texture, and for that it is drawn
+        WAIT_FOR(pane(active())->hasActiveFocus());
+        press(Qt::Key_Escape);
+        WAIT_FOR(closed());
+        QVERIFY(flag(*h, "gridMode")); QCOMPARE(h->fileGrid.selectedPaths().size(), chosen.size());
+        QCOMPARE(QDir::cleanPath(h->viewer.filePath()), QDir::cleanPath(media->path(0)));
+        WAIT_FOR(flag(*h, "gridScope") && h->window->activeFocusItem() != nullptr);
+    }
+    void anotherNumberOfPhotosSaysWhatToSelect() {
+        QVERIFY(openPhotos(6));
+        for (const auto& chosen : {QList<int>{}, QList<int>{2}, QList<int>{0, 1, 2, 3, 4}}) {
+            QVERIFY(openGrid(chosen)); clearNotice(); run("compare");
+            QVERIFY(!comparing()); QVERIFY2(notice().contains(chosen.size() > 4 ? "Select fewer" : "Select 2 to 4"), qPrintable(notice()));
+        }
+        QVERIFY(openGrid({0})); clearNotice(); run("compare-with-current"); // only the open one itself
+        QVERIFY(!comparing()); QVERIFY2(notice().contains("Select 1 to 3 other photos"), qPrintable(notice()));
+        // The photo view doesn't use a selection that nobody sees.
+        QVERIFY(openGrid({1, 2})); h->viewer.trigger("view-preview"); WAIT_FOR(!flag(*h, "gridMode")); clearNotice(); run("compare");
+        QVERIFY(!comparing()); QVERIFY2(notice().contains("in the grid"), qPrintable(notice()));
+    }
+    void theOpenPhotoIsComparedWithTheSelectedOnes() {
+        QVERIFY(openPhotos(6)); QVERIFY(openGrid({4}));
+        WAIT_FIRST_KEY(*h, "Alt+Shift+C");
+        press(Qt::Key_C, Qt::AltModifier | Qt::ShiftModifier);
+        WAIT_FOR(comparing() && allReady());
+        QCOMPARE(names(), QStringList({"p1.png", "p5.png"}));
+    }
+    void theGridsMenuOffersIt() {
+        QVERIFY(openPhotos(6)); QVERIFY(openGrid({1, 2}));
+        QObject* menu = h->object("gridContextMenu"); QVERIFY(menu);
+        QVERIFY(QMetaObject::invokeMethod(h->window, "openGridMenu", Q_ARG(QVariant, 200), Q_ARG(QVariant, 200), Q_ARG(QVariant, h->fileGrid.rowOf(media->path(1)))));
+        WAIT_FOR(menuOpen(menu));
+        auto* entry = menu->findChild<QQuickItem*>("menuItem-compare"); QVERIFY(entry); WAIT_FOR(entry->isVisible()); QVERIFY(entry->isEnabled());
+        click(entry);
+        WAIT_FOR(comparing() && allReady()); QCOMPARE(photos(), 2);
+        press(Qt::Key_Escape); WAIT_FOR(closed());
+        QVERIFY(openGrid({1}));
+        QVERIFY(QMetaObject::invokeMethod(h->window, "openGridMenu", Q_ARG(QVariant, 200), Q_ARG(QVariant, 200), Q_ARG(QVariant, h->fileGrid.rowOf(media->path(1)))));
+        WAIT_FOR(menuOpen(menu)); QVERIFY(!entry->isVisible()); // one photo: only with the open one
+        auto* withOpen = menu->findChild<QQuickItem*>("menuItem-compare-with-current"); QVERIFY(withOpen && withOpen->isVisible());
+        closeMenu(menu); WAIT_FOR(!menuOpen(menu));
+    }
+    void photosAreChosenInTheFilmstripToo() {
+        QVERIFY(openPhotos(6)); QVERIFY(showStrip());
+        click(stripCell(2), Qt::LeftButton, Qt::ControlModifier);
+        QCOMPARE(QFileInfo(h->viewer.filePath()).fileName(), QString("p1.png")); // it doesn't open
+        QVERIFY(stripCell(0)->property("chosen").toBool() && stripCell(2)->property("chosen").toBool()); // the open photo came along
+        click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); click(stripCell(1), Qt::LeftButton, Qt::ControlModifier);
+        QVERIFY(!stripCell(1)->property("chosen").toBool());
+        QObject* menu = h->object("filmstripContextMenu"); QVERIFY(menu);
+        click(stripCell(2), Qt::RightButton); WAIT_FOR(menuOpen(menu));
+        auto* entry = menu->findChild<QQuickItem*>("menuItem-compare"); QVERIFY(entry && entry->isVisible());
+        click(entry);
+        WAIT_FOR(comparing() && allReady()); QCOMPARE(names(), QStringList({"p1.png", "p3.png"}));
+        press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(showStrip());
+        QVERIFY(!stripCell(2)->property("chosen").toBool());
+        // One photo from its own menu, with the open one.
+        WAIT_FOR(!menuOpen(menu)); click(stripCell(1), Qt::RightButton); WAIT_FOR(menuOpen(menu));
+        click(menu->findChild<QQuickItem*>("menuItem-compare-with-current"));
+        WAIT_FOR(comparing() && allReady()); QCOMPARE(names(), QStringList({"p1.png", "p2.png"}));
+        // A plain click still opens, and the marks are gone.
+        press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(showStrip());
+        click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); click(stripCell(2));
+        WAIT_FOR(QFileInfo(h->viewer.filePath()).fileName() == "p3.png" && h->viewer.imageReady());
+        for (auto* cell : stripCells()) QVERIFY(!cell->property("chosen").toBool());
+    }
+    void thePhotoComesBackAsItWas() {
+        QVERIFY(openPhotos(4)); QVERIFY(showStrip());
+        h->canvas()->zoomTo(2); h->canvas()->panBy(60, 40);
+        const QVariantMap before = h->canvas()->viewState();
+        click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); run("compare"); WAIT_FOR(comparing() && allReady());
+        QVERIFY(h->canvas()->imageValue().value<glancelot::PhotoImage>().isNull());
+        press(Qt::Key_Escape); WAIT_FOR(closed());
+        WAIT_FOR(h->canvas()->hasActiveFocus());
+        QVERIFY(!h->viewer.photo().isNull()); QCOMPARE(h->canvas()->zoom(), 2.0);
+        const QVariantMap after = h->canvas()->viewState();
+        for (auto it = before.begin(); it != before.end(); ++it) QVERIFY2(after.value(it.key()) == it.value(), qPrintable(it.key()));
+    }
+    void anotherViewFolderOrTabEndsIt_data() {
+        QTest::addColumn<QString>("command");
+        for (const char* command : {"view-grid", "view-preview", "view-combined", "tab-new", "grid"}) QTest::newRow(command) << command;
+    }
+    void anotherViewFolderOrTabEndsIt() {
+        QFETCH(QString, command);
+        QVERIFY(startWith({1, 2}));
+        h->viewer.trigger(command);
+        WAIT_FOR(closed()); QVERIFY(!paneMode(mode()));
+        if (command == "view-combined") QCOMPARE(mode(), QString("combined"));
+        if (command == "view-grid") QCOMPARE(mode(), QString("grid"));
+        if (command == "tab-new") { h->viewer.trigger("tab-close"); WAIT_FOR(h->viewer.tabs().size() <= 1); }
+    }
+    void openingAnotherPhotoEndsIt() {
+        QVERIFY(startWith({1, 2}));
+        h->viewer.open(media->path(4));
+        WAIT_FOR(closed() && h->viewer.imageReady()); QCOMPARE(QFileInfo(h->viewer.filePath()).fileName(), QString("p5.png"));
+    }
+    void nothingIsSavedByIt() {
+        QVERIFY(openPhotos(6)); QVERIFY(openGrid({1, 2, 3}));
+        QTest::qWait(1500); // sleep-ok: what opening the folder saves is written by then
+        const QStringList before = everythingIn(config.path()), files = everythingIn(media->dir.path());
+        run("compare"); WAIT_FOR(comparing() && allReady());
+        press(Qt::Key_L); press(Qt::Key_W); press(Qt::Key_Right); press(Qt::Key_PageDown); WAIT_FOR(allReady()); press(Qt::Key_Delete); WAIT_FOR(photos() == 2);
+        PaneLayout other; other.setSlot(1); QVERIFY(!paneMode(other.property("contentMode").toString())); // a window that starts now doesn't compare
+        press(Qt::Key_Escape); WAIT_FOR(closed());
+        QTest::qWait(1500); // sleep-ok: nothing may be written in this time
+        QCOMPARE(everythingIn(media->dir.path()), files);
+        QStringList changed;
+        for (const QString& entry : everythingIn(config.path())) if (!before.contains(entry) && !entry.contains("session") && !entry.contains("recovery")) changed << entry;
+        QVERIFY2(changed.isEmpty(), qPrintable(changed.join('\n')));
+    }
+
+    // ---- taking a photo out ----
+    void takingAPhotoOutNeverTouchesItsFile() {
+        QVERIFY(startWith({0, 1, 2, 3}));
+        const QStringList before = everythingIn(media->dir.path());
+        const auto untouched = [&] { return trashed->load() == 0 && deleteFlow()->property("phase").toString().isEmpty() && !flag(*h, "modalOpen") && everythingIn(media->dir.path()) == before; };
+        press(Qt::Key_Delete); WAIT_FOR(photos() == 3); QVERIFY(untouched());
+        WAIT_FOR(pane(active())->hasActiveFocus() && allReady());
+        click(in(pane(active()), "compareRemove")); WAIT_FOR(photos() == 2); QVERIFY(untouched());
+        part("compareFit")->forceActiveFocus(Qt::TabFocusReason); press(Qt::Key_Backspace); // from a button of the bar as well
+        WAIT_FOR(photos() == 1); QVERIFY(untouched());
+        // The last one stays, however long the key is held. Otherwise the next press would delete in the grid.
+        for (int i = 0; i < 12; ++i) sendKey(h->window, i % 2 ? Qt::Key_Delete : Qt::Key_Backspace, i > 0);
+        press(Qt::Key_Delete);
+        QCOMPARE(photos(), 1); QVERIFY(comparing()); QVERIFY(untouched());
+        QVERIFY2(notice().contains("last photo"), qPrintable(notice()));
+        QVERIFY(!in(pane(active()), "compareRemove")->isVisible());
+    }
+    void deletingAFileIsAskedAndMeansTheSelectedPhoto() {
+        QVERIFY(startWith({1, 2, 3}));
+        press(Qt::Key_Right); WAIT_FOR(activeName() == "p3.png");
+        for (const char* command : {"delete-current-file", "delete-selection"}) {
+            run(command);
+            QTRY_COMPARE_WITH_TIMEOUT(deleteFlow()->property("phase").toString(), QString("confirm"), kWait);
+            const QStringList asked = deleteFlow()->property("requestPaths").toStringList();
+            QCOMPARE(asked.size(), 1); QCOMPARE(QFileInfo(asked.first()).fileName(), QString("p3.png"));
+            press(Qt::Key_Delete); QCOMPARE(photos(), 3); // the question has the keys
+            QVERIFY(QMetaObject::invokeMethod(deleteFlow(), "closeConfirm"));
+            WAIT_FOR(!flag(*h, "modalOpen")); QVERIFY(comparing());
+            WAIT_FOR(pane(active())->hasActiveFocus());
+        }
+    }
+    void fileCommandsMeanTheSelectedPhoto() {
+        QVERIFY(startWith({1, 2}));
+        press(Qt::Key_Right); WAIT_FOR(activeName() == "p3.png");
+        const QString third = QDir::cleanPath(media->path(2));
+        run("copy-path"); QCOMPARE(QDir::cleanPath(QGuiApplication::clipboard()->text()), third);
+        for (const char* command : {"cut-selection", "copy-selection"}) {
+            h->object("transferFlow")->setProperty("clipboardPaths", QStringList()); run(command);
+            QStringList taken; for (const QString& path : h->object("transferFlow")->property("clipboardPaths").toStringList()) taken << QDir::cleanPath(path);
+            QCOMPARE(taken, QStringList{third});
+        }
+        QVariant targets; QVERIFY(QMetaObject::invokeMethod(h->object("exportFlow"), "targets", Q_RETURN_ARG(QVariant, targets)));
+        QCOMPARE(QDir::cleanPath(targets.toStringList().value(0)), third); QCOMPARE(targets.toStringList().size(), 1); // and not what the grid has selected
+        run("rename"); WAIT_FOR(h->object("renameFlow")->property("modal").toBool());
+        QCOMPARE(QDir::cleanPath(h->object("renameFlow")->property("renameTargetPath").toString()), third);
+        press(Qt::Key_Escape); WAIT_FOR(!h->object("renameFlow")->property("modal").toBool()); QVERIFY(comparing());
+        clearNotice(); run("copy-image"); QVERIFY2(notice().contains("on its own"), qPrintable(notice())); // the viewer has only its own photo's pixels
+        h->object("transferFlow")->setProperty("clipboardPaths", QStringList());
+    }
+    void everyCommandHasItsPlace() {
+        QStringList forgotten; QStringList blocked;
+        for (const auto& value : h->viewer.commands()) {
+            const QString id = value.toMap()["id"].toString(), use = ask(flow(), "useOf", id).toString();
+            if (use.isEmpty()) forgotten << id;
+            if (use == "not") blocked << id;
+        }
+        QVERIFY2(forgotten.isEmpty(), qPrintable("Put them in a list of ui/CompareFlow.qml: " + forgotten.join(' ')));
+        QVERIFY(blocked.size() > 10);
+        QVERIFY(startWith({1, 2}));
+        const QStringList before = names(); const QString open = h->viewer.filePath();
+        for (const QString& id : blocked) { clearNotice(); run(id); QVERIFY2(!notice().isEmpty(), qPrintable(id)); }
+        QVERIFY(comparing()); QCOMPARE(names(), before); QCOMPARE(h->viewer.filePath(), open);
+        clearNotice(); run("a-command-of-tomorrow"); QVERIFY(!notice().isEmpty());
+    }
+
+    // ---- choosing and moving ----
+    void keysAndClicksChooseThePhoto_data() { QTest::addColumn<bool>("rtl"); QTest::newRow("left to right") << false; QTest::newRow("right to left") << true; }
+    void keysAndClicksChooseThePhoto() {
+        QFETCH(bool, rtl);
+        QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight); WAIT_FOR(flag(*h, "rtl") == rtl);
+        QVERIFY(startWith({1, 2, 3}));
+        QCOMPARE(active(), 0);
+        const auto x = [&](int index) { return pane(index)->mapToScene(QPointF(0, 0)).x(); };
+        QCOMPARE(x(0) < x(1), !rtl);
+        const Qt::Key on = rtl ? Qt::Key_Left : Qt::Key_Right, back = rtl ? Qt::Key_Right : Qt::Key_Left;
+        for (const int wanted : {1, 2, 0}) { press(on); QCOMPARE(active(), wanted); WAIT_FOR(pane(wanted)->hasActiveFocus()); QCOMPARE(activeName(), row(wanted)["name"].toString()); }
+        press(back); QCOMPARE(active(), 2); WAIT_FOR(pane(2)->hasActiveFocus());
+        press(Qt::Key_Tab, Qt::ShiftModifier); WAIT_FOR(pane(1)->hasActiveFocus()); QCOMPARE(active(), 1);
+        press(Qt::Key_Tab); WAIT_FOR(pane(2)->hasActiveFocus()); QCOMPARE(active(), 2);
+        press(Qt::Key_Tab); WAIT_FOR(!pane(2)->hasActiveFocus()); QCOMPARE(active(), 2); // it goes on, and the selection stays
+        click(pane(0)); WAIT_FOR(pane(0)->hasActiveFocus()); QCOMPARE(active(), 0);
+        int marked = 0; for (int i = 0; i < 3; ++i) marked += in(pane(i), "compareRing")->isVisible();
+        QCOMPARE(marked, 1);
+    }
+    void theWheelZoomsAllOrOne() {
+        QVERIFY(startWith({1, 2}));
+        const qreal fit = picture(0)->zoom(); QVERIFY(fit > 0 && fit < 1);
+        sendWheel(*h, sceneCenter(picture(0)), {}, {0, 240}, {});
+        WAIT_FOR(picture(0)->zoom() > fit * 1.2 && qAbs(picture(1)->zoom() - picture(0)->zoom()) < 0.001);
+        QCOMPARE(names(), QStringList({"p2.png", "p3.png"})); // it doesn't go through the folder
+        const qreal both = picture(0)->zoom();
+        press(Qt::Key_L); WAIT_FOR(!compare()->property("linked").toBool()); QVERIFY(!part("compareLink")->property("checked").toBool());
+        sendWheel(*h, sceneCenter(picture(1)), {}, {0, 240}, {});
+        WAIT_FOR(picture(1)->zoom() > both * 1.2); QVERIFY(qAbs(picture(0)->zoom() - both) < 0.001);
+        press(Qt::Key_Right); WAIT_FOR(active() == 1); run("fit"); WAIT_FOR(qAbs(picture(1)->zoom() - fit) < 0.001); QVERIFY(qAbs(picture(0)->zoom() - both) < 0.001);
+        run("rotate"); QCOMPARE(picture(1)->rotation() % 360, 90); QCOMPARE(picture(0)->rotation(), 0);
+    }
+    void thePlacesCanBeFilledAnew() {
+        QVERIFY(startWith({1, 2}));
+        WAIT_FIRST_KEY(*h, "PgDown");
+        press(Qt::Key_PageDown); WAIT_FOR(names() == QStringList({"p4.png", "p3.png"}) && allReady()); // p3 is shown already
+        press(Qt::Key_PageUp); WAIT_FOR(names() == QStringList({"p2.png", "p3.png"}) && allReady());
+        press(Qt::Key_PageUp); WAIT_FOR(names() == QStringList({"p1.png", "p3.png"}) && allReady());
+        clearNotice(); press(Qt::Key_PageUp); QVERIFY2(notice().contains("no earlier photo"), qPrintable(notice()));
+        press(Qt::Key_W); WAIT_FOR(names() == QStringList({"p3.png", "p1.png"}));
+    }
+    void aPhotoIsOpenedOnItsOwn_data() { QTest::addColumn<bool>("mouse"); QTest::newRow("Enter") << false; QTest::newRow("double click") << true; }
+    void aPhotoIsOpenedOnItsOwn() {
+        QFETCH(bool, mouse);
+        QVERIFY(startWith({1, 2}));
+        if (mouse) QTest::mouseDClick(h->window, Qt::LeftButton, {}, sceneCenter(picture(1)));
+        else { press(Qt::Key_Right); WAIT_FOR(pane(1)->hasActiveFocus()); press(Qt::Key_Return); }
+        WAIT_FOR(closed() && h->viewer.imageReady() && !flag(*h, "gridMode"));
+        QCOMPARE(QFileInfo(h->viewer.filePath()).fileName(), QString("p3.png")); WAIT_FOR(h->canvas()->hasActiveFocus());
+    }
+    void buttonsAndDialogsKeepTheirKeys() {
+        QVERIFY(startWith({1, 2}));
+        part("compareLink")->forceActiveFocus(Qt::TabFocusReason); const bool linked = compare()->property("linked").toBool();
+        press(Qt::Key_Space); WAIT_FOR(compare()->property("linked").toBool() != linked);
+        part("compareClose")->forceActiveFocus(Qt::TabFocusReason); press(Qt::Key_Return);
+        WAIT_FOR(closed()); // the button, and not the photo on its own
+        QCOMPARE(QFileInfo(h->viewer.filePath()).fileName(), QString("p1.png"));
+        QVERIFY(openGrid({1, 2})); run("compare"); WAIT_FOR(comparing() && allReady());
+        run("palette"); WAIT_FOR(flag(*h, "modalOpen"));
+        press(Qt::Key_Delete); press(Qt::Key_Right); QCOMPARE(photos(), 2); QCOMPARE(active(), 0);
+        press(Qt::Key_Escape); WAIT_FOR(!flag(*h, "modalOpen")); QVERIFY(comparing());
+    }
+    void theMenuActsOnItsPhoto() {
+        QVERIFY(startWith({1, 2, 3}));
+        QObject* menu = h->object("compareContextMenu"); QVERIFY(menu);
+        click(picture(2), Qt::RightButton); WAIT_FOR(menuOpen(menu)); QCOMPARE(active(), 2);
+        for (auto* entry : menuRows(menu)) {
+            const QString id = entry->objectName().mid(9);
+            QVERIFY2(entry->isVisible() && entry->isEnabled() && !entry->property("text").toString().isEmpty() && ask(flow(), "useOf", id).toString().size() > 0, qPrintable(id));
+        }
+        auto* file = menu->findChild<QQuickItem*>("menuItem-delete-current-file"); QVERIFY(file && file->property("text").toString().contains("p4.png"));
+        click(menu->findChild<QQuickItem*>("menuItem-compare-remove-pane"));
+        WAIT_FOR(photos() == 2); QCOMPARE(names(), QStringList({"p2.png", "p3.png"})); QVERIFY(QFileInfo::exists(media->path(3)));
+    }
+
+    // ---- what it looks like ----
+    void aPhotoThatCantBeShownSaysWhyAndCanBeTriedAgain() {
+        QVERIFY(openPhotos(3));
+        const QString broken = media->path(1); const QByteArray good = contentsOf(broken); QVERIFY(good.size() > 100);
+        const auto write = [&](const QByteArray& bytes) { QFile file(broken); return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(); };
+        QVERIFY(write("this is no photo")); QVERIFY(openGrid({1, 2})); run("compare");
+        WAIT_FOR(comparing() && row(0)["state"].toString() == "failed" && row(1)["state"].toString() == "ready"); // the other one is there
+        auto* text = in(pane(0), "compareTroubleText"); WAIT_FOR(text && text->isVisible()); QVERIFY(text->property("text").toString().size() > 10);
+        QCOMPARE(compare()->property("activePath").toString(), QString()); // no command reaches a file whose picture isn't there
+        clearNotice(); run("delete-current-file"); QVERIFY(deleteFlow()->property("phase").toString().isEmpty()); QVERIFY2(notice().contains("isn't shown"), qPrintable(notice()));
+        WAIT_FOR(pane(0)->hasActiveFocus()); QVERIFY(write(good)); press(Qt::Key_Return);
+        WAIT_FOR(allReady()); QVERIFY(!text->isVisible()); QCOMPARE(activeName(), QString("p2.png")); QVERIFY(comparing());
+    }
+    void everythingFits_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<double>("text"); QTest::addColumn<bool>("rtl");
+        for (const bool rtl : {false, true}) for (const double text : {1.0, 2.0}) for (const QSize size : {QSize(1180, 780), QSize(540, 360), QSize(540, 900)})
+            QTest::newRow(qPrintable(QString("%1x%2, text %3%4").arg(size.width()).arg(size.height()).arg(text).arg(rtl ? ", right to left" : ""))) << size << text << rtl;
+    }
+    void everythingFits() {
+        QFETCH(QSize, size); QFETCH(double, text); QFETCH(bool, rtl);
+        QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        QVERIFY(startWith({0, 1, 2, 3}, 4));
+        h->viewer.setTextScale(text); QVERIFY(this->size(size));
+        auto* view = part("compareView"); auto* bar = part("compareBar");
+        const auto rect = [](QQuickItem* item) { return item->mapRectToScene(item->boundingRect()); };
+        const QRectF window(0, 0, size.width(), size.height());
+        for (int count = 4; count > 0; --count) {
+            if (count < 4) { press(Qt::Key_Delete); WAIT_FOR(photos() == count); }
+            const auto problem = [&]() -> QString {
+                const QRectF all = rect(view); if (!window.contains(all)) return "the view isn't in the window";
+                for (const char* name : {"compareStatus", "comparePrevious", "compareNext", "compareFit", "compareActual", "compareLink", "compareClose"}) {
+                    auto* item = part(name); if (!item->isVisible() || !rect(bar).adjusted(-0.5, -0.5, 0.5, 0.5).contains(rect(item))) return QString(name) + " isn't in the bar";
+                    if (qstrcmp(name, "compareStatus") != 0 && item->width() + 0.5 < item->implicitWidth()) return QString(name) + " is cut";
+                }
+                QList<QRectF> taken; qreal least = 1e9, most = 0;
+                for (int i = 0; i < 4; ++i) {
+                    auto* one = pane(i); if (!one->isVisible()) continue;
+                    const QRectF at = rect(one); if (!all.adjusted(-0.5, -0.5, 0.5, 0.5).contains(at) || at.top() < rect(bar).bottom() - 0.5) return QString("pane %1 isn't in the view").arg(i);
+                    for (const QRectF& other : taken) if (other.intersects(at)) return QString("pane %1 covers another").arg(i);
+                    taken << at; const QRectF photo = rect(picture(i)); least = qMin(least, photo.width() * photo.height()); most = qMax(most, photo.width() * photo.height());
+                    if (photo.height() < 60 || photo.width() < 200) return QString("pane %1 leaves %2x%3 for the photo").arg(i).arg(photo.width()).arg(photo.height());
+                    auto* name = in(one, "compareName"); if (!name->isVisible() || name->width() < 24 || rect(name).intersects(photo)) return QString("the name in pane %1").arg(i);
+                }
+                if (taken.size() != count) return QString("%1 panes").arg(taken.size());
+                return most - least > 1 ? "the photos have different sizes" : QString();
+            };
+            QString last; if (!QTest::qWaitFor([&] { last = problem(); return last.isEmpty(); }, kWait)) QFAIL(qPrintable(QString("%1 photos: %2").arg(count).arg(last)));
+        }
+    }
+};
+QTEST_MAIN(ComparePanesUiTests)
+#include "compare_panes_ui_tests.moc"
