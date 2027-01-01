@@ -1060,9 +1060,11 @@ Rectangle {
             readonly property bool selected: isSelected
             readonly property bool image: kind === "image"
             property bool pictureShown: false // set like the next one
-            // A selected row that stood for an earlier file means what its tile shows once that is on screen.
+            // A selected row that stood for an earlier file means what its tile shows once that is on screen. The middle of the tile
+            // lies in the picture. At its edge there can be nothing but the name.
+            readonly property real middle: y + height / 2
             readonly property int ticksShown: fileGrid.ticksBehind && isSelected && pictureShown
-                && y + height > grid.contentY && y < grid.contentY + grid.height ? fileGrid.ticksBehind : 0
+                && middle > grid.contentY && middle < grid.contentY + grid.height ? fileGrid.ticksBehind : 0
             onTicksShownChanged: if (ticksShown) fileGrid.tileShown(path)
             property bool previewFailed: false // set by the tile's image (it lives in the tile component, absent in details mode)
             readonly property string extension: panel.fileExtension(name)

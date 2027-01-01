@@ -409,6 +409,14 @@
         <source>It changed after it was shown here, so it stays in place. Check it, then try again.</source>
         <translation>[Ît çhàñgéd àftér ît wàs shõwñ héré, sõ ît stàýs îñ plàçé. Çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
+    <message>
+        <source>It was replaced or changed after you selected it, so it stays in place. Check it, select it again, then try again.</source>
+        <translation>[Ît wàs réplàçéd õr çhàñgéd àftér ýõû séléçtéd ît, sõ ît stàýs îñ plàçé. Çhéçk ît, séléçt ît àgàîñ, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Its edits stay with it: %1.</source>
+        <translation>[Îts édîts stàý wîth ît: %1.]</translation>
+    </message>
 </context>
 <context>
     <name>DetachedPaneHost</name>
@@ -2346,6 +2354,10 @@
         <translation>[Ît çhàñgéd îñ thé méàñtîmé, sõ ît wàsñ&apos;t réñàméd. Çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>It was replaced or changed after you selected it, so it wasn&apos;t renamed. Cancel, check it, select it again, then try again.</source>
+        <translation>[Ît wàs réplàçéd õr çhàñgéd àftér ýõû séléçtéd ît, sõ ît wàsñ&apos;t réñàméd. Çàñçél, çhéçk ît, séléçt ît àgàîñ, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>Not renamed yet.</source>
         <translation>[Nõt réñàméd ýét.]</translation>
     </message>
@@ -3988,6 +4000,14 @@
     <message>
         <source>It changed after you copied or cut it. Check it, then copy or cut it again.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõpîéd õr çût ît. Çhéçk ît, théñ çõpý õr çût ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It was replaced or changed after you selected it. Check it, select it again, then copy or cut it again.</source>
+        <translation>[Ît wàs réplàçéd õr çhàñgéd àftér ýõû séléçtéd ît. Çhéçk ît, séléçt ît àgàîñ, théñ çõpý õr çût ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Its edits stay with it: %1.</source>
+        <translation>[Îts édîts stàý wîth ît: %1.]</translation>
     </message>
 </context>
 <context>

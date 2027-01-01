@@ -85,7 +85,10 @@ Item {
         }
         return text
     }
-    function rejectionText(reason, message) {
+    function rejectionText(reason, message, path) {
+        const notShown = reason === "anotherFile" || reason === "anotherFolder" || reason === "changedSinceSeen"
+        if (notShown && fileGrid.ticksBehind && fileGrid.standsForEarlier(path))
+            return qsTr("It was replaced or changed after you selected it, so it stays in place. Check it, select it again, then try again.")
         const inside = message && message.length > 90 ? message.slice(0, 40) + "…" + message.slice(-49) : message
         return ({ missing: "It no longer exists.",
                   root: "Drives and other top-level locations can't be moved to the " + trashName + ".",
@@ -457,8 +460,8 @@ Item {
                         required property var modelData
                         spacing: 0
                         Layout.fillWidth: true
-                        Label { textFormat: Text.PlainText; text: modelData.sidecars ? modelData.name + ", " + modelData.sidecars : modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.message) }
+                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: "and " + (flow.rejected.length - flow.shownNames) + " more" }

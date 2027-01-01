@@ -96,6 +96,8 @@ public:
     // The tile is on screen with its picture, so from now on a selected row stands for that file.
     Q_INVOKABLE void tileShown(const QString& path);
     int ticksBehind() const;
+    // The row is selected and stands for an earlier file, so selecting it again is what helps. Can change with ticksBehind.
+    Q_INVOKABLE bool standsForEarlier(const QString& path) const;
     Q_INVOKABLE int rowOf(const QString& path) const;  // -1 when absent
     Q_INVOKABLE QString pathAt(int row) const;
     Q_INVOKABLE QString kindAt(int row) const;         // "folder" | "image" | "file" | ""

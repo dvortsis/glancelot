@@ -1064,6 +1064,7 @@ void DirectoryEntryModel::tileShown(const QString& path) {
     if (d->pictures.contains(key)) d->ticked.remove(key); // else the picture is of an earlier epoch
 }
 int DirectoryEntryModel::ticksBehind() const { return d->ticked.isEmpty() ? 0 : d->tickChanges; }
+bool DirectoryEntryModel::standsForEarlier(const QString& path) const { return d->ticked.contains(keyFor(path)); }
 QStringList DirectoryEntryModel::selectedPaths() const {
     QStringList paths;
     if (d->selected.isEmpty()) return paths;

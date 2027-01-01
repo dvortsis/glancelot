@@ -214,7 +214,9 @@ Item {
         if (!mutationService.confirmRename(id)) {
             renameWaiting = false
             endedBadly = true
-            renameFailure = renameErrorText(renamePlan.error)
+            renameFailure = renamePlan.notShown && fileGrid.ticksBehind && fileGrid.standsForEarlier(renameTargetPath)
+                ? qsTr("It was replaced or changed after you selected it, so it wasn't renamed. Cancel, check it, select it again, then try again.")
+                : renameErrorText(renamePlan.error)
             sayRenameFailure()
             return
         }
