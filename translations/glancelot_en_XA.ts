@@ -3241,8 +3241,8 @@
         <translation>[Gõés õñ bý îtsélf àftér stàrs, à pîçk, à réjéçtîõñ õr à làbél. Léàvé ît õff tõ gîvé õñé phõtõ sévéràl màrks.]</translation>
     </message>
     <message>
-        <source>File order, the filmstrip, the folder tree, hidden items, what happens after a mark and how photos open go back to their defaults.</source>
-        <translation>[Fîlé õrdér, thé fîlmstrîp, thé fõldér tréé, hîddéñ îtéms, whàt hàppéñs àftér à màrk àñd hõw phõtõs õpéñ gõ bàçk tõ théîr défàûlts.]</translation>
+        <source>File order, the filmstrip, the folder tree, hidden items, what happens after a mark and whether photos open in a new window go back to their defaults.</source>
+        <translation>[Fîlé õrdér, thé fîlmstrîp, thé fõldér tréé, hîddéñ îtéms, whàt hàppéñs àftér à màrk àñd whéthér phõtõs õpéñ îñ à ñéw wîñdõw gõ bàçk tõ théîr défàûlts.]</translation>
     </message>
 </context>
 <context>
