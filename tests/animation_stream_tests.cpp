@@ -135,12 +135,14 @@ QByteArray webp(int pictures, int damaged = -1, QColor light = Qt::white, const 
     return "RIFF" + le(quint32(chunks.size() + 4), 4) + "WEBP" + chunks;
 }
 
-// The first page can say that it has another size, of so many pixels each way. The orientation is that of all pages.
-QByteArray tiff(int pages, quint32 side = 0, quint32 orientation = 1) {
-    const QSize canvas(kCell.width() * kColumns, kCell.height() * kRows);
-    const quint32 pixels = quint32(canvas.width() * canvas.height()), directory = 2 + 10 * 12 + 4;
+// The first page can say that it has another size, of so many pixels each way. The large one has twice the width and height.
+// The orientation is that of all pages.
+QByteArray tiff(int pages, quint32 side = 0, int large = -1, quint32 orientation = 1) {
+    constexpr quint32 directory = 2 + 10 * 12 + 4;
     QByteArray out("II*\0\x08\0\0\0", 8);
     for (int page = 0; page < pages; ++page) {
+        const QSize cell = page == large ? 2 * kCell : kCell, canvas(cell.width() * kColumns, cell.height() * kRows);
+        const quint32 pixels = quint32(canvas.width() * canvas.height());
         const quint32 at = quint32(out.size());
         const bool other = page == 0 && side > 0;
         const quint32 width = other ? side : quint32(canvas.width()), height = other ? side : quint32(canvas.height());
@@ -148,7 +150,7 @@ QByteArray tiff(int pages, quint32 side = 0, quint32 orientation = 1) {
         out += le(10, 2) + entry(256, width) + entry(257, height) + entry(258, 8) + entry(259, 1) + entry(262, 1) + entry(273, at + directory)
              + entry(274, orientation) + entry(277, 1) + entry(278, height) + entry(279, pixels) + le(page + 1 < pages ? at + directory + pixels : 0, 4);
         for (int y = 0; y < canvas.height(); ++y)
-            for (int x = 0; x < canvas.width(); ++x) out += char(y / kCell.height() * kColumns + x / kCell.width() <= page ? 0 : 255);
+            for (int x = 0; x < canvas.width(); ++x) out += char(y / cell.height() * kColumns + x / cell.width() <= page ? 0 : 255);
     }
     return out;
 }
@@ -221,6 +223,7 @@ struct Reads {
     static inline QSemaphore permits{0};
     static inline std::atomic<int> all{0}, now{0}, together{0}, onInterface{0}, last{-1};
     static void before(int number) {
+        if (number < -1) return;
         if (++now > 1) ++together;
         if (QThread::currentThread() == QCoreApplication::instance()->thread()) ++onInterface;
         const bool wasStuck = Stall::before(number);
@@ -366,6 +369,8 @@ private slots:
     void neverTwoAtOnce();
     void readsAheadAfterEachMove_data();
     void readsAheadAfterEachMove();
+    void readsAheadAfterStepsBack();
+    void largePageAmongSmallOnes();
     void largePictures_data();
     void largePictures();
     void manyTinyPictures();
@@ -397,7 +402,9 @@ private slots:
     void slowReaderIsWaitedFor();
     void otherPhotoInTheMiddle();
     void closedWithAMessageUnderWay();
+    void closedWebpIsReadNoFurther();
     void endsWhileReading();
+    void endWaitsForARead();
     void stopsAtTheEndWithoutLoop();
     void cutOff();
     void cutOffAfterTheFirst();
@@ -416,6 +423,7 @@ private slots:
     void longDocumentOnASlowDrive();
     void pagesFollowTheirOrientation_data();
     void pagesFollowTheirOrientation();
+    void unreadablePlaceIsTriedOnce();
     void playsOnAfterAnError();
     void closingEndsTheProcess();
     void closingDuringAHang();
@@ -669,6 +677,51 @@ void AnimationStreamTests::readsAheadAfterEachMove() {
     QVERIFY(shows(controller, 0));
 }
 
+// What was dropped for a step back, or was never there, is read as soon as it is among the next ones again.
+void AnimationStreamTests::readsAheadAfterStepsBack() {
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files["tiff"], 1);
+    UNTIL(loaded.count() == 1);
+    AnimationTestHooks::memoryLimit = 10 * (controller.frameImage().sizeInBytes() + detail::kPictureCost);
+    controller.clear();
+    controller.load(m_files["tiff"], 1);
+    UNTIL(loaded.count() == 2);
+    controller.pause();
+    controller.jumpToFrame(50);
+    UNTIL(shows(controller, 50) && int(Reads::last) == 57);
+    controller.previousFrame(); // now 53 to 57 make room
+    UNTIL(shows(controller, 49) && int(Reads::last) == 43);
+    controller.nextFrame();
+    UNTIL(int(Reads::last) == 57);
+    Stall stall(80);
+    controller.jumpToFrame(80);
+    UNTIL(int(Stall::stuck) == 1);
+    for (int i = 0; i < 5; ++i) controller.previousFrame(); // past pictures that nobody has read
+    Stall::back.release();
+    UNTIL(shows(controller, 75));
+    UNTIL(int(Reads::last) == 78);
+}
+
+// The last page is larger than the others, so there is no longer room for all that are here.
+void AnimationStreamTests::largePageAmongSmallOnes() {
+    constexpr int pages = 10;
+    const QString path = write("uneven.tif", tiff(pages, 0, pages - 1));
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(path, 1);
+    UNTIL(loaded.count() == 1);
+    QCOMPARE(controller.frameCount(), pages);
+    const qint64 limit = pages * (controller.frameImage().sizeInBytes() + detail::kPictureCost);
+    QVERIFY(AnimationTestHooks::keptBytes > limit); // all of them, while there is no such limit
+    AnimationTestHooks::memoryLimit = limit;
+    controller.clear();
+    controller.load(path, 2);
+    UNTIL(loaded.count() == 2);
+    QCOMPARE(int(Reads::last), pages - 1);
+    QVERIFY2(AnimationTestHooks::keptBytes <= limit, qPrintable(QString::number(qint64(AnimationTestHooks::keptBytes))));
+}
+
 void AnimationStreamTests::largePictures_data() {
     QTest::addColumn<qint64>("limit");
     QTest::addColumn<int>("kept");
@@ -721,6 +774,7 @@ void AnimationStreamTests::manyTinyPictures() {
     QVERIFY(AnimationTestHooks::mostBytes <= most * (4 + detail::kPictureCost));
     controller.jumpToFrame(5000);
     UNTIL(controller.currentFrame() == 5000);
+    QVERIFY(AnimationTestHooks::mostBytes <= most * (4 + detail::kPictureCost)); // nor those on the way
 }
 
 // Delays of a WebP file can be hours. Together they are more than an int holds.
@@ -1254,6 +1308,24 @@ void AnimationStreamTests::closedWithAMessageUnderWay() {
     QVERIFY(!controller.isActive() && loaded.isEmpty() && active.isEmpty());
 }
 
+// Its reader has the whole file in memory, so no failed read stops it on the way to a later picture.
+void AnimationStreamTests::closedWebpIsReadNoFurther() {
+    AnimationTestHooks::memoryLimit = 10 * kKept;
+    Stall stall(10);
+    {
+        AnimationController controller;
+        controller.load(m_files["webp"], 1);
+        UNTIL(controller.isActive());
+        controller.pause();
+        controller.jumpToFrame(90);
+        UNTIL(int(Stall::stuck) == 1);
+        controller.clear();
+        Stall::back.release();
+    } // waits for the reader
+    QCOMPARE(int(Reads::now), 0);
+    QCOMPARE(int(Reads::last), 10);
+}
+
 void AnimationStreamTests::endsWhileReading() {
     for (int round = 0; round < 30; ++round) {
         AnimationController controller;
@@ -1263,6 +1335,25 @@ void AnimationStreamTests::endsWhileReading() {
         if (round % 5 == 0) controller.clear();
     }
     QCOMPARE(int(Reads::now), 0); // none after its controller
+}
+
+// A read that returns in time isn't left behind.
+void AnimationStreamTests::endWaitsForARead() {
+    struct Job {
+        QSemaphore begun{0};
+        std::atomic<bool> done{false};
+    };
+    const auto job = std::make_shared<Job>();
+    {
+        detail::AnimationThread thread;
+        thread.pool().start([job] {
+            job->begun.release();
+            QThread::msleep(100); // sleep-ok: the thread's end has to wait for this
+            job->done = true;
+        });
+        QVERIFY(job->begun.tryAcquire(1, kDeadline));
+    }
+    QVERIFY(job->done.load());
 }
 
 void AnimationStreamTests::stopsAtTheEndWithoutLoop() {
@@ -1618,7 +1709,7 @@ void AnimationStreamTests::pagesFollowTheirOrientation_data() {
 // The first page is the photo that was on screen before.
 void AnimationStreamTests::pagesFollowTheirOrientation() {
     QFETCH(int, orientation);
-    const QByteArray bytes = tiff(2, 0, quint32(orientation));
+    const QByteArray bytes = tiff(2, 0, -1, quint32(orientation));
     const QString path = write("turned.tif", bytes);
     QFile source(path);
     QVERIFY(source.open(QIODevice::ReadOnly));
@@ -1639,6 +1730,37 @@ void AnimationStreamTests::pagesFollowTheirOrientation() {
     UNTIL(controller.currentFrame() == 1);
     QCOMPARE(controller.frameImage().size(), photo.size());
     QVERIFY(controller.frameImage() != page);
+}
+
+// The file can be opened as before, but one place in it can't be read. The counting comes to it once, and not again and
+// again until somebody wants another picture.
+void AnimationStreamTests::unreadablePlaceIsTriedOnce() {
+    QList<qsizetype> ends;
+    const QByteArray bytes = gif(6, kLargeCell, true, &ends);
+    const QString path = write("place.gif", bytes);
+    const QDateTime time = QFileInfo(path).fileTime(QFileDevice::FileModificationTime);
+    std::atomic<int> counted{0}, problems{0};
+    const auto restore = qScopeGuard([] { AnimationTestHooks::beforeRead = &Reads::before; });
+    AnimationTestHooks::beforeRead = [&, half = ends[0] + 1000](int number) {
+        Reads::before(number);
+        if (number == -1 && !QFile::resize(path, half)) ++problems;
+        if (number != -4) return;
+        if (!writeAgain(path, bytes, time)) ++problems;
+        ++counted;
+    };
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    Held held;
+    Reads::countHeld = true;
+    controller.load(path, 1);
+    Reads::permits.release(1);
+    UNTIL(controller.isActive());
+    controller.pause(); // playback would want the next picture
+    Reads::held = Reads::countHeld = false;
+    UNTIL(loaded.count() == 1 || counted > 1);
+    QCOMPARE(int(counted), 1);
+    QCOMPARE(int(problems), 0);
+    QCOMPARE(controller.frameCount(), 0);
 }
 
 // The file is away for a moment. Playback stops, and then goes on with the next picture.

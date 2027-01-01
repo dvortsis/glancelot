@@ -47,7 +47,7 @@ struct AnimationTestHooks {
     static inline std::atomic<qint64> mostHeld{0};         // in place of AnimationThread::kMostHeld, if not 0
     static inline std::atomic<int> opened{0};              // how many files the controllers were given
     static inline std::atomic<qint64> looked{0};           // how often a picture was looked up or dropped
-    static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting
+    static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting; -4: some more were counted
     static inline QString program;                         // in place of glancelot-decoder, with these in front of its arguments
     static inline QStringList arguments;
     static inline std::atomic<int> deadline{15000};        // ms, for one answer of the decoder process: as long as a photo may take
@@ -654,6 +654,7 @@ private:
         if (!m_open && !reopen()) return;
         if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(-1);
         const auto counted = m_decoder.count();
+        if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(-4);
         QMutexLocker lock(&m_mutex);
         m_countNext = false;
         if (!counted) {
