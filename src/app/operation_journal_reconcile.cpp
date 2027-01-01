@@ -1212,15 +1212,20 @@ Status OperationJournal::trashBackup(OperationId operation, quint32 index) {
     if (name.seen == Seen::Unreachable) return {Code::Unwritable, QStringLiteral("the folder can't be read right now")};
     if (extraName(h.path, h.held, original.path, name))
         return {Code::Conflict, QStringLiteral("the file has its own name again, and this is only its other name. Glancelot looks at it again when it next starts")};
-    MutationTarget target = h.held.now;
+    // The same path as Delete. It shows the plan first; here the file has only just been looked at.
+    DeletionPlan plan;
+    plan.targets.push_back(h.held.now);
+    MutationTarget& target = plan.targets.back();
 #ifdef Q_OS_WIN
     target.path = std::filesystem::path(QDir::toNativeSeparators(h.path).toStdWString());   // the shell takes no \\?\ prefix
 #endif
-    DeleteResult result;
-    try { result = d->core->trash->moveToTrash(target); }
-    catch (const std::exception& failure) { result = {target.path, DeleteOutcome::Failed, failure.what()}; }
+    if (target.identity.file == 0) {                    // a drive without lasting file numbers: the one of this moment, as in Delete's plan
+        std::error_code error;
+        if (const auto now = snapshotTarget(target.path, error)) target.identity = now->identity;
+    }
+    const DeleteResult result = executeDeletion(plan, *d->core->trash).at(0);
     if (result.outcome != DeleteOutcome::Trashed || look(h.path, h.original().identity.volume).seen != Seen::Absent)
-        return {Code::Unwritable, result.message.empty() ? QStringLiteral("the file could not be moved to the trash") : QString::fromStdString(result.message)};
+        return {result.outcome == DeleteOutcome::Changed || result.outcome == DeleteOutcome::Missing ? Code::Conflict : Code::Unwritable, result.message.empty() ? QStringLiteral("the file could not be moved to the trash") : QString::fromStdString(result.message)};
     // Without its original the item is no longer displaced: it failed, and the user removed what was left. If that was another file,
     // the original is still missing and its preimage stays.
     const bool wasOriginal = isOriginal(h.original(), h.held) && h.proven;

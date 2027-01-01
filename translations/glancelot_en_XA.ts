@@ -4382,6 +4382,26 @@
         <translation>[“%1” hàs îts õwñ ñàmé àgàîñ, bût Glàñçélõt çõûldñ&apos;t fîñîsh thîs. Ît stàýs îñ thé lîst, àñd Glàñçélõt lõõks àt ît àgàîñ whéñ ît ñéxt stàrts.]</translation>
     </message>
     <message>
+        <source>“%1” stays where it is, because its path is too long for the %2.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé îts pàth îs tõõ lõñg fõr thé %2.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because a path in it is too long for the %2. Shorten a folder name in it, then try again.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé à pàth îñ ît îs tõõ lõñg fõr thé %2. Shõrtéñ à fõldér ñàmé îñ ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because its folder is reached through a link.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé îts fõldér îs réàçhéd thrõûgh à lîñk.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because a name in its path ends in a dot or a space.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé à ñàmé îñ îts pàth éñds îñ à dõt õr à spàçé.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because not everything in it could be checked. Make sure you can open every folder in it, then try again.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé ñõt évérýthîñg îñ ît çõûld bé çhéçkéd. Màké sûré ýõû çàñ õpéñ évérý fõldér îñ ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>“%1” couldn&apos;t be moved to the %2, so it stays where it is. Its drive may not have one.</source>
         <translation>[“%1” çõûldñ&apos;t bé mõvéd tõ thé %2, sõ ît stàýs whéré ît îs. Îts drîvé màý ñõt hàvé õñé.]</translation>
     </message>

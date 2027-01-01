@@ -614,6 +614,13 @@ quint64 RestartReport::putBack(const QString& operation, int index, const QStrin
         return same.code == Code::Ok ? journal.restoreBackup(id, quint32(index)) : same;
     });
 }
+// Which check refused the file (the messages of executeDeletion and of the journal), in the words that DeleteFlow.qml uses. Empty for none of them.
+static QString refusalOf(const QString& message) {
+    static const std::pair<const char*, const char*> known[] = {{"its path is too long", "pathTooLong"}, {"path of something in it is too long", "pathInsideTooLong"},
+        {"reached through a link", "link"}, {"is a link now", "link"}, {"ends in a dot or a space", "unsupportedPath"}, {"not everything in it could be checked", "notChecked"}};
+    for (const auto& [words, reason] : known) if (message.contains(QLatin1String(words))) return QString::fromLatin1(reason);
+    return {};
+}
 quint64 RestartReport::moveToTrash(const QString& operation, int index, const QString& path, const QString& state) {
     const auto id = Private::parse(operation);
     if (!id) return 0;
@@ -621,8 +628,10 @@ quint64 RestartReport::moveToTrash(const QString& operation, int index, const QS
         const journal::Status same = stillAsShown(journal, id, quint32(index), path, state, result, cancel);
         if (same.code != Code::Ok) return same;
         const journal::Status status = journal.trashBackup(id, quint32(index));
-        // Some drives have no trash. Then nothing happened to the file.
-        if (status.code == Code::Unwritable && QFileInfo::exists(QDir::fromNativeSeparators(path))) result.insert(QStringLiteral("code"), QStringLiteral("notTrashed"));
+        // Nothing happened to the file: it was refused before the trash was asked, or its drive has none.
+        const QString reason = status.code == Code::Ok ? QString() : refusalOf(status.detail);
+        if (!reason.isEmpty()) result.insert(QStringLiteral("reason"), reason);
+        if (!reason.isEmpty() || (status.code == Code::Unwritable && QFileInfo::exists(QDir::fromNativeSeparators(path)))) result.insert(QStringLiteral("code"), QStringLiteral("notTrashed"));
         return status;
     });
 }

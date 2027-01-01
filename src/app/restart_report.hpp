@@ -112,7 +112,8 @@ public:
     // `path` and `state` are the row's. When they no longer fit, nothing is done and the code is "changed".
     // Put back answers "unconfirmed" when the file has its own name again, but the drive reported an error or the other name is still there. It
     // stays in the list, and the next start looks at it again.
-    // Move to Trash answers "notTrashed" when the file stays where it is, for example because its drive has no trash.
+    // Move to Trash makes the same checks as Delete. It answers "notTrashed" when the file stays where it is: "reason" is then "pathTooLong",
+    // "pathInsideTooLong", "link", "unsupportedPath" or "notChecked", or it is missing, for example because the drive has no trash.
     Q_INVOKABLE quint64 putBack(const QString& operation, int index, const QString& path, const QString& state);
     Q_INVOKABLE quint64 moveToTrash(const QString& operation, int index, const QString& path, const QString& state);
     // Marks a row (by its `mark`) as seen, and nothing else: it stays in the list, and its record stays too. For a drive that isn't

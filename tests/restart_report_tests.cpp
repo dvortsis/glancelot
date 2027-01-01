@@ -9,6 +9,7 @@
 #include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
+#include "system_path_test_support.hpp"
 #include "mutation_journal.hpp"
 #include "restart_report.hpp"
 #include "glancelot/copy_move_service.hpp"
@@ -25,8 +26,10 @@ QByteArray bytesOf(const QString& path) { QFile f(path); return f.open(QIODevice
 
 struct FakeTrash final : TrashBackend {
     QString bin;
+    std::atomic_int asked{0};
     explicit FakeTrash(QString folder) : bin(std::move(folder)) { QDir().mkpath(bin); }
     DeleteResult moveToTrash(const MutationTarget& target) override {
+        ++asked;
         const QString path = assets::detail::displayPath(target.path);
         const bool ok = QFile::rename(path, bin + "/" + QFileInfo(path).fileName());
         return {target.path, ok ? DeleteOutcome::Trashed : DeleteOutcome::Failed, {}, {}};
@@ -958,6 +961,65 @@ private slots:
         QCOMPARE(result["code"].toString(), "notTrashed");
         QCOMPARE(bytesOf(held), QByteArray("the photo a.jpg"));
         QCOMPARE(r.only()["canTrash"].toBool(), true);
+    }
+    // What Delete refuses, this refuses too: the trash isn't asked, the folder and its record stay, and the answer says why.
+    void moveToTrashChecksWhatDeleteChecks_data() {
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("its folder is reached through a link") << "link";
+        QTest::newRow("a path in it is too long") << "pathInsideTooLong";
+    }
+    void moveToTrashChecksWhatDeleteChecks() {
+        QFETCH(QString, reason);
+        Rig rig;
+        const QString held = rig.file(".tmp_rename_05"), photos = rig.file("."), real = QDir::cleanPath(rig.temp.filePath("real photos"));
+        QVERIFY(QDir().mkpath(rig.file("album")));
+        writeBytes(rig.file("album/a.jpg"), "a photo");
+        ItemIntent i = rig.intent(Kind::Rename, "album", "ALBUM");
+        i.backupPath = held;
+        rig.interrupt(i, [&](Operation&, const ItemIntent&) {
+            QVERIFY(QDir().rename(rig.file("album"), held));
+            QVERIFY(QDir().mkpath(rig.file("album")));                      // somebody else's
+        });
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap row = r.only();
+        QCOMPARE(row["canTrash"].toBool(), true);
+#ifdef Q_OS_WIN
+        if (reason == "link") QSKIP("making a link needs a right that the test may not have");
+        QString inside = held;
+        for (int depth = 0; depth < 3; ++depth) QVERIFY(pathtest::makeFolder(inside += '/' + QString(100, 'x')));
+        const auto shorten = [&] { pathtest::removeTree(held + '/' + QString(100, 'x')); };
+#else
+        if (reason != "link") QSKIP("only Windows has paths that are too long for its trash");
+        QVERIFY(QDir().rename(photos, real) && QFile::link(real, photos));
+        const auto shorten = [&] { QVERIFY(QFile::remove(photos) && QDir().rename(real, photos)); };
+#endif
+        const auto back = qScopeGuard(shorten);
+        const QVariantMap refused = r.answer(r.trashIt(row));
+        QCOMPARE(r.trash->asked.load(), 0);
+        QCOMPARE(refused["ok"].toBool(), false);
+        QCOMPARE(refused["code"].toString(), "notTrashed");
+        QCOMPARE(refused["reason"].toString(), reason);
+        QCOMPARE(bytesOf(held + "/a.jpg"), QByteArray("a photo"));
+        QCOMPARE(r.only()["path"], row["path"]);                            // still in the list, and can still be moved there
+        QCOMPARE(r.only()["canTrash"].toBool(), true);
+    }
+    void aFolderGoesToTheTrashWhole() {
+        Rig rig;
+        const QString held = rig.file(".tmp_rename_05");
+        QVERIFY(QDir().mkpath(rig.file("album")));
+        writeBytes(rig.file("album/a.jpg"), "a photo");
+        ItemIntent i = rig.intent(Kind::Rename, "album", "ALBUM");
+        i.backupPath = held;
+        rig.interrupt(i, [&](Operation&, const ItemIntent&) { QVERIFY(QDir().rename(rig.file("album"), held) && QDir().mkpath(rig.file("album"))); });
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap result = r.answer(r.trashIt(r.only()));
+        QCOMPARE(result["code"].toString(), "ok");
+        QVERIFY(!result.contains("reason"));
+        QCOMPARE(r.trash->asked.load(), 1);
+        QCOMPARE(bytesOf(r.trash->bin + "/.tmp_rename_05/a.jpg"), QByteArray("a photo"));
+        QVERIFY(r.service.kept().isEmpty());
     }
     void manyLooksAreOne() {
         Rig rig;
