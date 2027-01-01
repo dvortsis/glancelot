@@ -1,5 +1,5 @@
-// EXPORT-QUESTION-TIMING: the Replace question of the export dialog comes up by itself, where "Cancel export" was. A press that was
-// on its way to that button does nothing, and after a short moment the question's buttons work as usual.
+// EXPORT-QUESTION-TIMING: when an export ends, the Replace question, the result or the form comes up by itself, where "Cancel export"
+// was. A press that was on its way to that button does nothing, and after a short moment everything works as usual.
 // Through the shipped Main.qml, in one window. The engine is a script that the test holds back, so no export writes a file.
 #include "ui_test_support.hpp"
 #include "selection_export_service.hpp"
@@ -20,7 +20,9 @@ const QByteArray kEarlier("an earlier list");
 QRectF sceneRect(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
 
 struct Script {
-    std::atomic<bool> held{true};   // the check for an existing file is still running
+    std::atomic<bool> held{true};   // the export is still running
+    std::atomic<glancelot::ExportStatus> ends{glancelot::ExportStatus::DestinationExists}; // how it ends
+    std::atomic<int> started{0};    // how often an export began, without the answer Replace
     std::atomic<int> replaced{0};   // how often the user's answer was Replace
 };
 } // namespace
@@ -38,7 +40,7 @@ class ExportQuestionUiTests : public QObject {
     QObject* dialog() const { return flow() ? flow()->findChild<QObject*>("exportDialog") : nullptr; }
     SelectionExportService* service() const { return flow() ? flow()->findChild<SelectionExportService*>("exportService") : nullptr; }
     QString phase() const { return flow() ? flow()->property("phase").toString() : QString(); }
-    bool justAsked() const { return dialog()->property("justAsked").toBool(); }
+    bool justEnded() const { return dialog()->property("justEnded").toBool(); }
     QQuickItem* item(const char* name) const { return named(h->window, QString::fromLatin1(name)); }
 
     // One half of a press, with a time stamp as a real mouse or touch screen sends it.
@@ -57,8 +59,8 @@ class ExportQuestionUiTests : public QObject {
         }
     }
     void tap(QPoint at, bool touch = false) { pointer(at, true, touch); pointer(at, false, touch); }
-    void key(QEvent::Type type, int which) {
-        QKeyEvent event(type, which, Qt::NoModifier);
+    void key(QEvent::Type type, int which, bool repeat = false) {
+        QKeyEvent event(type, which, Qt::NoModifier, which == Qt::Key_Space ? " " : "\r", repeat);
         QGuiApplication::sendEvent(h->window, &event);
     }
 
@@ -78,8 +80,9 @@ class ExportQuestionUiTests : public QObject {
                 result.written = request.items.size();
                 return result;
             }
+            ++script->started;
             while (script->held.load() && !cancel.stop_requested()) std::this_thread::yield(); // sleep-ok: a held worker, released by the test
-            result.status = cancel.stop_requested() ? glancelot::ExportStatus::Cancelled : glancelot::ExportStatus::DestinationExists;
+            result.status = cancel.stop_requested() ? glancelot::ExportStatus::Cancelled : script->ends.load();
             return result;
         });
         QVERIFY(item("exportDestination")->setProperty("text", exported));
@@ -105,7 +108,7 @@ class ExportQuestionUiTests : public QObject {
     }
     void endTheMoment() {
         QGuiApplication::styleHints()->setMouseDoubleClickInterval(usualDoubleClick);
-        QTRY_VERIFY_WITH_TIMEOUT(!justAsked(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!justEnded(), kWait);
     }
     // The question is still there, and nobody has answered it.
     void stillAsked() {
@@ -141,7 +144,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady(), kWait);
         QVERIFY(activate(*h));
     }
-    void init() { script->replaced = 0; }
+    void init() { script->replaced = 0; script->started = 0; script->ends = glancelot::ExportStatus::DestinationExists; }
     void cleanup() {
         script->held = false;
         QGuiApplication::styleHints()->setMouseDoubleClickInterval(usualDoubleClick);
@@ -181,7 +184,7 @@ private slots:
         press();
         stillAsked();
         if (QTest::currentTestFailed()) return;
-        QVERIFY2(justAsked(), "the press came after the moment, so it showed nothing");
+        QVERIFY2(justEnded(), "the press came after the moment, so it showed nothing");
         endTheMoment();
         stillAsked();
         if (QTest::currentTestFailed()) return;
@@ -210,7 +213,7 @@ private slots:
         repeats();
         stillAsked();
         if (QTest::currentTestFailed()) return;
-        QVERIFY2(justAsked(), "the press came after the moment, so it showed nothing");
+        QVERIFY2(justEnded(), "the press came after the moment, so it showed nothing");
         endTheMoment();
         repeats();
         if (with) key(QEvent::KeyRelease, with); else pointer(where, false, touch);
@@ -248,6 +251,60 @@ private slots:
         QCOMPARE(script->replaced.load(), 1);
     }
 
+    // The same when the export ends with a result, with an error or because the user cancelled it. A late press would close the result
+    // unseen, start a second export or, as Space in the field, type over the file's name.
+    void aPressWhenTheExportEndsDoesNothing_data() {
+        using Status = glancelot::ExportStatus;
+        QTest::addColumn<Status>("ends"); QTest::addColumn<QString>("on"); QTest::addColumn<int>("with"); QTest::addColumn<bool>("touch");
+        const int enter = Qt::Key_Return, space = Qt::Key_Space;
+        QTest::newRow("ends, mouse") << Status::Written << "exportDone" << 0 << false;
+        QTest::newRow("ends, touch") << Status::Written << "exportDone" << 0 << true;
+        QTest::newRow("ends, Enter") << Status::Written << "exportDone" << enter << false;
+        QTest::newRow("ends, Space") << Status::Written << "exportDone" << space << false;
+        QTest::newRow("fails, mouse") << Status::Failed << "exportStart" << 0 << false;
+        QTest::newRow("fails, touch") << Status::Failed << "exportStart" << 0 << true;
+        QTest::newRow("fails, Enter in the field") << Status::Failed << "exportDestination" << enter << false;
+        QTest::newRow("fails, Space in the field") << Status::Failed << "exportDestination" << space << false;
+        QTest::newRow("cancelled, mouse") << Status::Cancelled << "exportStart" << 0 << false;
+        QTest::newRow("cancelled, Enter") << Status::Cancelled << "exportCancel" << enter << false;
+    }
+    void aPressWhenTheExportEndsDoesNothing() {
+        QFETCH(glancelot::ExportStatus, ends); QFETCH(QString, on); QFETCH(int, with); QFETCH(bool, touch);
+        const QByteArray name = on.toLatin1();
+        const QString after = ends == glancelot::ExportStatus::Written ? "done" : "ready";
+        script->ends = ends;
+        startExport();
+        if (QTest::currentTestFailed()) return;
+        QGuiApplication::styleHints()->setMouseDoubleClickInterval(kLongMoment);
+        if (ends == glancelot::ExportStatus::Cancelled) QTest::keyClick(h->window, Qt::Key_Escape); else script->held = false;
+        QTRY_COMPARE_WITH_TIMEOUT(phase(), after, kWait);
+        (void)h->window->grabWindow();
+        QVERIFY(item(name.constData())->isVisible() && item(name.constData())->isEnabled());
+        if (with) QVERIFY(item(name.constData())->hasActiveFocus()); // it got the focus by itself
+        const QPoint at = sceneCenter(item(name.constData())); // the dialog's height may have changed, so this is not always where "Cancel export" was
+        const auto text = [&] { return item("exportDestination")->property("text").toString(); };
+        const auto nothingHappened = [&] {
+            QCoreApplication::processEvents();
+            return phase() == after && dialog()->property("opened").toBool() && script->started.load() == 1 && text() == exported;
+        };
+        const auto repeats = [&] { if (with) for (int i = 0; i < 5; ++i) key(QEvent::KeyPress, with, true); };
+        now += kApart;
+        if (with) key(QEvent::KeyPress, with); else pointer(at, true, touch);
+        repeats();
+        QVERIFY(nothingHappened());
+        QVERIFY2(justEnded(), "the press came after the moment, so it showed nothing");
+        endTheMoment();
+        repeats(); // held past the moment
+        if (with) key(QEvent::KeyRelease, with); else pointer(at, false, touch);
+        QVERIFY(nothingHappened());
+        // The next press counts.
+        script->held = true;
+        now += kApart;
+        if (with) { key(QEvent::KeyPress, with); key(QEvent::KeyRelease, with); } else tap(at, touch);
+        if (on == "exportDestination" && with == Qt::Key_Space) QCOMPARE(text(), files.filePath(" .csv"));
+        else QTRY_COMPARE_WITH_TIMEOUT(phase(), on == "exportDone" || on == "exportCancel" ? QString() : QString("running"), kWait);
+    }
+
     // Escape is the safe answer at any time. It ends the moment, so the form that comes back takes a press at once.
     void escapeKeepsTheFileAtOnce() {
         startExport();
@@ -269,7 +326,7 @@ private slots:
         ask();
         if (QTest::currentTestFailed()) return;
         auto* moment = dialog()->property("firstMoment").value<QObject*>();
-        QVERIFY(moment && justAsked());
+        QVERIFY(moment && justEnded());
         QTest::keyClick(h->window, Qt::Key_Tab);
         QVERIFY(item("exportReplace")->hasActiveFocus());
         QVERIFY(item("exportKeep")->isEnabled() && item("exportReplace")->isEnabled()); // nothing flashes
@@ -277,7 +334,7 @@ private slots:
         QCOMPARE(moment->property("interval").toInt(), 900);
         QGuiApplication::styleHints()->setMouseDoubleClickInterval(400);
         QCOMPARE(moment->property("interval").toInt(), 500);
-        QTRY_VERIFY_WITH_TIMEOUT(!justAsked(), kWait); // by itself
+        QTRY_VERIFY_WITH_TIMEOUT(!justEnded(), kWait); // by itself
         stillAsked();
     }
 };

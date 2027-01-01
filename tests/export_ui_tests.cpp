@@ -112,11 +112,11 @@ bool dialogOpen(Harness& h) { QObject* dialog = dialogOf(h); return dialog && di
 QString phaseOf(Harness& h) { QObject* flow = flowOf(h); return flow ? flow->property("phase").toString() : QString(); }
 QString textOf(Harness& h, const char* name) { QQuickItem* found = item(h, name); return found ? found->property("text").toString() : QString(); }
 bool visibleItem(Harness& h, const char* name) { QQuickItem* found = item(h, name); return found && found->isVisible(); }
-bool justAsked(Harness& h) { QObject* dialog = dialogOf(h); return dialog && dialog->property("justAsked").toBool(); }
+bool justEnded(Harness& h) { QObject* dialog = dialogOf(h); return dialog && dialog->property("justEnded").toBool(); }
 void click(Harness& h, const char* name) {
     QQuickItem* button = item(h, name);
     QVERIFY2(button, name);
-    QTRY_VERIFY_WITH_TIMEOUT(!justAsked(h), kDeadline); // a question takes no press in its first moment (export_question_ui_tests.cpp)
+    QTRY_VERIFY_WITH_TIMEOUT(!justEnded(h), kDeadline); // what comes after an export takes no press in its first moment (export_question_ui_tests.cpp)
     QVERIFY2(button->isVisible() && button->isEnabled(), name);
     (void)h.window->grabWindow(); // settles pending layout, so the click lands where the button is now
     QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(button));
@@ -625,7 +625,7 @@ private slots:
         // A held key can't confirm.
         click(d.h, "exportStart");
         QTRY_COMPARE_WITH_TIMEOUT(phaseOf(d.h), QString("replace"), 10000);
-        QTRY_VERIFY_WITH_TIMEOUT(!justAsked(d.h), kDeadline);
+        QTRY_VERIFY_WITH_TIMEOUT(!justEnded(d.h), kDeadline);
         item(d.h, "exportReplace")->forceActiveFocus(Qt::TabFocusReason);
         sendKey(d.h.window, Qt::Key_Return, true);
         QCOMPARE(phaseOf(d.h), QString("replace"));
@@ -870,6 +870,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(phaseOf(d.h), QString("done"), 10000);
         QVERIFY(QFile::exists(out.filePath("keys.csv")));
         // Enter closes the result, and the focus goes back to the content.
+        QTRY_VERIFY_WITH_TIMEOUT(!justEnded(d.h), kDeadline);
         QTest::keyClick(d.h.window, Qt::Key_Return);
         QTRY_VERIFY_WITH_TIMEOUT(!d.h.window->property("modalOpen").toBool(), 10000);
     }

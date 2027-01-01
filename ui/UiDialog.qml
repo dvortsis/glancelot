@@ -11,8 +11,9 @@ import Glancelot
 // - Escape closes it from any control. A state in which Escape means something else sets `escapeAction`;
 // - a button answers only to a press of its own: not to the rest of a double-click or double tap that opened the dialog or
 //   brought the button up, and not to a held key;
-// - a dialog that asks a question in the middle of its work sets `asking` while the question is up: its buttons take no press in
-//   the first moment, because that press was meant for what stood there before;
+// - a dialog that works sets `working` meanwhile. When the work ends, for a result, an error or a question, the buttons take no
+//   press in the first moment, because that press was meant for what stood there before. A field that gets the focus then, and
+//   does something at Enter, forwards its keys to `firstMomentKeys`;
 // - a screen reader hears the title, and `message` if the dialog has one.
 // Content without buttons goes in the default slot or in `contentItem`.
 Dialog {
@@ -23,6 +24,7 @@ Dialog {
     property bool closable: true
     property Item initialFocus: null
     property alias actions: actionRow.data
+    property alias firstMomentKeys: firstMomentKeys
     readonly property bool hasActions: actionRow.children.length > 0
     // What the dialog says, for a screen reader; the dialog shows it itself.
     property string message: ""
@@ -77,22 +79,23 @@ Dialog {
         return since > 0 && since < Application.styleHints.mouseDoubleClickInterval
     }
 
-    // The press before the question says nothing about a single press that was on its way when the question came, so this moment
-    // counts from the question itself. It is over before the question is read, and an ignored press doesn't start it again.
-    property bool asking: false
-    readonly property bool justAsked: firstMoment.running
+    // The press before the end of the work says nothing about a single press that was on its way then, so this moment counts from
+    // the end itself. It is over before what came up is read, and an ignored press doesn't start it again. Escape ends it.
+    property bool working: false
+    readonly property bool justEnded: firstMoment.running
     readonly property Timer firstMoment: Timer { interval: Math.max(500, Application.styleHints.mouseDoubleClickInterval) }
-    onAskingChanged: if (asking) firstMoment.restart(); else firstMoment.stop()
+    onWorkingChanged: if (!working && visible) firstMoment.restart(); else firstMoment.stop()
+    onClosed: firstMoment.stop()
     // Whether a press on the buttons is for what stood there before. The rest of a double-click that began in the first moment is too.
     function isForWhatWasThere() {
-        if (justAsked) noteNewButtons()
-        return justAsked || belongsToClickBefore()
+        if (justEnded) noteNewButtons()
+        return justEnded || belongsToClickBefore()
     }
 
     readonly property Shortcut escapeShortcut: Shortcut {
         sequence: "Escape"
         enabled: dialog.visible && dialog.escapeAction !== null
-        onActivated: dialog.escapeAction()
+        onActivated: { firstMoment.stop(); dialog.escapeAction() }
     }
     // The dialog itself is no Item, so its name goes on the item that it draws.
     readonly property Item frame: header ? header.parent : null
@@ -199,7 +202,12 @@ Dialog {
         }
         Item { // gets the keys of the buttons before they do. It takes the press, so the button goes down for none, and lets go of none
             id: firstMomentKeys
-            Keys.onPressed: event => event.accepted = dialog.justAsked && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)
+            property int held: 0 // a key from the first moment, whose repeats mean nothing after it either
+            Keys.onPressed: event => {
+                if (dialog.justEnded && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) held = event.key
+                else if (!event.isAutoRepeat) held = 0
+                event.accepted = held !== 0 && event.key === held
+            }
         }
         GridLayout { // one row, or one button below the other where the row doesn't fit
             id: actionRow
