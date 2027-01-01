@@ -3,20 +3,32 @@
 #include "glancelot/navigation.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "instance_router.hpp"
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QThread>
 #include <filesystem>
 #include <memory>
+#include <utility>
 
 namespace glancelot {
 namespace {
+constexpr int kCountMs = 1000; // without another file, so longer than InstanceRouter::Options::togetherMs
 constexpr int kFrontMs = 400; // until the window system has shown whether it lets the window come to the front
 std::filesystem::path nativePath(const QString& path) {
 #ifdef Q_OS_WIN
     return std::filesystem::path(path.toStdWString());
 #else
     return std::filesystem::path(QFile::encodeName(path).constData());
+#endif
+}
+QString folderKey(const QString& folder) {
+#ifdef Q_OS_WIN
+    return QDir::cleanPath(folder).toCaseFolded();
+#else
+    return QDir::cleanPath(folder);
 #endif
 }
 }
@@ -26,24 +38,40 @@ OpenRequests::OpenRequests(ViewerController& viewer, QObject* parent) : QObject(
     connect(&m_patience, &QTimer::timeout, this, &OpenRequests::openPhoto);
     m_front.setSingleShot(true);
     connect(&m_front, &QTimer::timeout, this, [this] { if (m_window && !m_window->isActive()) m_window->alert(0); }); // the taskbar button
+    m_counted.setSingleShot(true);
+    connect(&m_counted, &QTimer::timeout, this, [this] {
+        const int photos = std::exchange(m_photos, 0), all = photos + std::exchange(m_rest, 0);
+        if (photos != all) say(all == 1 ? QCoreApplication::translate("OpenRequests", "1 more item wasn't opened.") : QCoreApplication::translate("OpenRequests", "%1 more items weren't opened.").arg(all));
+        else say(all == 1 ? QCoreApplication::translate("OpenRequests", "1 photo from another folder wasn't opened.") : QCoreApplication::translate("OpenRequests", "%1 photos from other folders weren't opened.").arg(all));
+    });
+    // The person's moves: a folder says so at once, a photo when it is opened.
+    connect(&m_viewer, &ViewerController::photoOpened, this, [this] { if (!m_own && !m_settles) ++m_number; });
+    connect(&m_viewer, &ViewerController::viewCommand, this, [this](const QString& id) { if (!m_own && id == QLatin1String("explicit-navigation")) ++m_number; });
+    connect(&m_viewer, &ViewerController::stateChanged, this, [this] { if (!m_viewer.navigating()) m_settles = false; });
 }
 OpenRequests::~OpenRequests() { if (m_router) m_router->stop(); }
 
 void OpenRequests::open(const QStringList& files) {
     if (files.isEmpty()) return;
-    const quint64 number = ++m_number;
+    const quint64 number = m_asked = ++m_number;
+    m_settles = m_viewer.navigating();
     m_path = files.first();
     m_asking = true;
     m_opened = false;
     m_patience.stop();
     // Nearly always a photo, which then waits for nothing. A folder can have such a name too; the answer says so.
     const bool photo = isSupportedImage(nativePath(m_path));
+    m_folder = folderKey(photo ? QFileInfo(m_path).path() : m_path);
+    count(files.mid(1));
     if (photo || m_questions >= kMostQuestions) openPhoto();
     if (m_questions >= kMostQuestions) { m_asking = false; return; }
     if (!photo) m_patience.start(kPatienceMs);
     ++m_questions;
     const auto folder = std::make_shared<bool>(false);
     auto* thread = QThread::create([folder, path = nativePath(m_path)] {
+#ifdef GLANCELOT_INSTANCE_TESTING
+        if (testBeforeAnswer) testBeforeAnswer();
+#endif
         std::error_code error;
         *folder = std::filesystem::is_directory(detail::systemPath(path), error);
     });
@@ -53,36 +81,62 @@ void OpenRequests::open(const QStringList& files) {
 }
 
 void OpenRequests::answered(quint64 number, bool folder) {
-    if (number != m_number || !m_asking) return;
+    if (number != m_asked || !m_asking) return;
     m_patience.stop();
     m_asking = false;
-    if (!m_opened) { // within m_patience: still what the person asked for last
-        if (!folder) { openPhoto(); return; }
-    } else if (!folder || m_viewer.filePath() != m_path) return; // it is a photo, or the person has gone on meanwhile
+    if (!folder || number != m_number) { // a photo, or the person has gone on meanwhile
+        if (!m_opened) openPhoto();
+        return;
+    }
+    m_own = true;
     m_viewer.navigateDirectory(QString(m_path)); // a copy: a receiver may ask for the next one
+    m_own = false;
 }
 
 void OpenRequests::openPhoto() {
     m_opened = true;
+    if (m_asked != m_number) { // the newest move wins, and no file is dropped without a word
+        say(QCoreApplication::translate("OpenRequests", "“%1” wasn't opened, because you went somewhere else meanwhile.").arg(QFileInfo(m_path).fileName()));
+        return;
+    }
+    m_own = true;
     m_viewer.open(QString(m_path)); // says what is wrong if it can't
+    m_own = false;
 }
 
-QStringList OpenRequests::follow(InstanceRouter& router, QWindow* window) {
+void OpenRequests::count(const QStringList& files) {
+    for (const QString& file : files) {
+        const bool photo = isSupportedImage(nativePath(file));
+        if (photo ? folderKey(QFileInfo(file).path()) == m_folder : folderKey(file) == m_folder) continue; // within reach of the arrow keys
+        ++(photo ? m_photos : m_rest);
+    }
+    if (m_photos + m_rest > 0) m_counted.start(kCountMs);
+}
+
+void OpenRequests::say(const QString& text) { // where the window says what didn't happen (ui/DeleteFlow.qml)
+    QObject* notices = m_window ? m_window->findChild<QObject*>("deleteFlow") : nullptr;
+    if (notices) QMetaObject::invokeMethod(notices, "showNotice", Q_ARG(QVariant, text), Q_ARG(QVariant, QStringLiteral("warning")));
+}
+
+bool OpenRequests::follow(InstanceRouter& router, QWindow* window, const QStringList& own) {
     m_router = &router;
     m_window = window;
     connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* focused) { if (focused) m_router->used(); });
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { m_router->stop(); }); // whoever asks now opens a window of its own
-    const QStringList files = router.take(true);
+    const auto arrivals = router.take(true);
+    open(arrivals.open.isEmpty() ? own : arrivals.open);
+    count(arrivals.open.isEmpty() ? arrivals.more : own + arrivals.more);
     router.started([this] { QMetaObject::invokeMethod(this, &OpenRequests::take, Qt::QueuedConnection); });
-    return files;
+    return !own.isEmpty() || !arrivals.open.isEmpty();
 }
 
 void OpenRequests::take() {
     // A question on screen is about the files that were open when it was asked. The other process opens its own window then.
-    const QStringList files = m_router->take(!m_window || !m_window->property("modalOpen").toBool());
-    if (files.isEmpty()) return;
-    open(files);
-    if (!m_window) return;
+    // So does one that comes while this window is closing.
+    const auto arrivals = m_router->take(m_window && m_window->isVisible() && !m_window->property("modalOpen").toBool());
+    open(arrivals.open);
+    count(arrivals.more);
+    if (arrivals.open.isEmpty() || !m_window) return;
     QMetaObject::invokeMethod(m_window.data(), "showCanvas"); // as after a drop
     comeToFront();
 }
