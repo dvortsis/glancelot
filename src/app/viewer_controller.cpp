@@ -382,6 +382,7 @@ struct ViewerController::Private {
     glancelot::AnimationController animationController;
     glancelot::MutationService mutationService;
     glancelot::CopyMoveService copyMoveService;
+    QPointer<QObject> restartReport;
     glancelot::DisplayManager displayManager;
 
     void loadMetadata(const QString& targetPath, quint64 gen) {
@@ -2954,6 +2955,13 @@ void ViewerController::reconcileCreatedFolder(const QString& folderPath) {
 
 glancelot::CopyMoveService* ViewerController::copyMoveService() const {
     return &d->copyMoveService;
+}
+
+QObject* ViewerController::restartReport() const { return d->restartReport; }
+void ViewerController::setRestartReport(QObject* report) {
+    if (d->restartReport == report) return;
+    d->restartReport = report;
+    emit restartReportChanged();
 }
 
 glancelot::DisplayManager* ViewerController::displayManager() const {

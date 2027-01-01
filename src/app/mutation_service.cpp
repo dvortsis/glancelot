@@ -358,7 +358,7 @@ bool MutationService::confirmRename(quint64 id) {
         d->runningId = 0;
         if (result.value(QStringLiteral("unrecorded")).toBool() && !d->planningId && !d->readyId) {
             // Nothing was renamed. Back to the prompt once, which now says that this can't be recorded. Once something newer was
-            // asked for, it is a failure like any other.
+            // asked for, it is a failure like any other, whose error is the whole notice.
             d->ready = *plan;
             d->readyId = ++d->nextId;
             d->ready->summary.insert(QStringLiteral("id"), d->readyId);
@@ -371,7 +371,8 @@ bool MutationService::confirmRename(quint64 id) {
         const bool success = result.value(QStringLiteral("success")).toBool();
         const QString from = result.value(QStringLiteral("oldPath")).toString(), to = result.value(QStringLiteral("newPath")).toString();
         if (success && !result.value(QStringLiteral("unchanged")).toBool()) emit pathRenamed(from, to);
-        emit renameFinished(id, QVariantList{QVariantMap{{"from", from}, {"to", to}, {"success", success}, {"error", result.value(QStringLiteral("error"))}}});
+        emit renameFinished(id, QVariantList{QVariantMap{{"from", from}, {"to", to}, {"success", success}, {"error", result.value(QStringLiteral("error"))},
+                                                        {"stranded", result.value(QStringLiteral("stranded")).toBool()}}});
     });
     watcher->setFuture(QtConcurrent::run(d->pool, [plan]() -> QVariantMap {
         // What the preview named or nothing: a replaced or vanished source is reported, never substituted.
@@ -448,7 +449,7 @@ bool recordOne(mutation_journal::Recording& recording, journal::ItemIntent inten
     header.totalPathBytes = mutation_journal::pathBytes(intent.source.path) + mutation_journal::pathBytes(intent.target) + mutation_journal::pathBytes(intent.backupPath);
     if (recording.begin(header) == Recording::Begin::Failed && journaling == Journaling::Required) {
         mutation_journal::markUnrecorded(result, recording.why());
-        result[QStringLiteral("error")] = mutation_journal::unrecordedNotice();
+        result[QStringLiteral("error")] = mutation_journal::unrecordedText(recording.why()); // the reason too, for whoever is no longer asked
         return false;
     }
     if (!recording.on()) return true;
@@ -591,8 +592,14 @@ QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName
     intent.source.path = intent.target = cleanTarget;
     intent.source.kind = TargetKind::Folder;
     if (!recordOne(recording, std::move(intent), journaling, result, item)) return result;
-    const bool made = parentDir.mkdir(folderName);
-    if (!made) result[QStringLiteral("error")] = QStringLiteral("Failed to create folder: permission denied.");
+    bool made = parentDir.mkdir(folderName);
+    if (!made) result[QStringLiteral("error")] = QStringLiteral("The system didn't allow it. Check that you can write to this folder.");
+    // Not in a call that answers at once: it would wait for the drive, perhaps on the GUI thread.
+    const bool saved = !made || journaling == Journaling::Never || copy_safety::saveNamesIn(cleanParent);
+    if (!saved) {
+        made = false;
+        result[QStringLiteral("error")] = QStringLiteral("The drive reported an error.");
+    }
     if (recording.on()) {
         journal::ItemOutcome outcome;
         outcome.outcome = made ? journal::Outcome::Done : journal::Outcome::Failed;
@@ -601,10 +608,16 @@ QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName
         recording.outcome(item, std::move(outcome));
         recording.finish(journal::State::Completed);
     }
+    if (!saved && !parentDir.rmdir(folderName)) { // our own, and only while it is empty
+        result[QStringLiteral("left")] = true;
+        result[QStringLiteral("error")] = QStringLiteral("The drive reported an error, and the new folder couldn't be removed again.");
+    }
     if (!made) return result;
 
     result[QStringLiteral("success")] = true;
     result[QStringLiteral("path")] = cleanTarget;
+    // After an earlier error for the place the drive isn't believed any more, so the person is told.
+    if (journaling != Journaling::Never && copy_safety::isInUnsavedFolder(cleanParent)) result[QStringLiteral("unconfirmed")] = true;
     return result;
 }
 }
@@ -616,6 +629,7 @@ QVariantMap MutationService::createFolder(const QString& parentDirectory, const 
 }
 
 quint64 MutationService::startCreateFolder(const QString& parentDirectory, const QString& folderName) {
+    if (folderName.isEmpty()) { d->unrecordedFolder.clear(); return 0; } // only withdraws the offer, as an empty planRename does
     if (d->folderId) return 0;
     const quint64 id = d->folderId = ++d->nextId;
     const QString wanted = clean(QDir(clean(parentDirectory)).filePath(folderName));

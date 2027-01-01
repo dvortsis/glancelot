@@ -142,7 +142,10 @@ ApplicationWindow {
         const go = () => { if (!app.combinedMode) return; if (name === "grid") photoGrid.focusGrid(); else canvas.forceActiveFocus(Qt.TabFocusReason) }
         go(); Qt.callLater(go)
     }
-    function focusAfterPreview() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
+    // Tab in the Both view: photo, its message, a notice that stays, the divider, grid.
+    function focusAfterPreview() { if (isDetached("preview") || !deleteFlow.focusNotice(Qt.TabFocusReason)) focusAfterNotice() }
+    function focusAfterNotice() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
+    function focusBeforeNotice() { if (!changedNotice.focusText(Qt.BacktabFocusReason)) focusPane("preview") }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
             const host = Object.keys(detachedHosts).find(hostHasKeys)
@@ -151,6 +154,9 @@ ApplicationWindow {
             if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
             else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
+            else if (host) focusRegion = host === "preview" ? "canvas" : host // a button of that window
+            // Something in this window that belongs to no pane, such as the divider. The tree in its own window doesn't have the keys any more.
+            else if (!modalOpen && focusRegion === "tree" && isDetached("tree")) focusRegion = gridScope ? "grid" : "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
@@ -506,7 +512,7 @@ ApplicationWindow {
     function paneState(id) { return workspace._state[id] }
 
     readonly property bool editingText: inputFocusItem !== null && typeof inputFocusItem.selectAll === "function" && typeof inputFocusItem.text === "string"
-    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || treePanel.modal
+    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
     property real pointerX: width / 2
     property real pointerY: height / 2
     property real wheelRemainder: 0
@@ -554,6 +560,14 @@ ApplicationWindow {
     }
     readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
     function focusContent() { const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
+    // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
+    function focusBack() {
+        const item = treeFocusItem
+        if (!treeHadKeys || !treePanel.visible || !item) { focusContent(); return }
+        focusRegion = "tree" // right already before the other window is active
+        focusDetachedPane("tree") // brings its own window to the front, if it has one
+        item.forceActiveFocus(Qt.PopupFocusReason)
+    }
     function showCanvas() {
         if (combinedMode) { focusPane("preview"); wakeHud(); return }
         gridMode = false; canvas.forceActiveFocus(); wakeHud()
@@ -570,6 +584,7 @@ ApplicationWindow {
     // tree still counts as the tree's.
     property string focusRegion: "canvas"
     property var treeFocusItem: null // what in the tree had the keys last
+    property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
     readonly property var scopeRank: ({ tree: 0, grid: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
     function commandBlockedReason(id) {
@@ -578,6 +593,7 @@ ApplicationWindow {
             if(app.monitor.layoutLocked) return qsTr("Unlock the layout before changing panes.")
             if(id.indexOf("pane-freeze-") !== 0 && app.monitor.paneRoutes[pane] && app.monitor.paneRoutes[pane].frozen) return qsTr("Unfreeze the pane before moving it.")
         }
+        if (id === "kept-files") { const kept = viewer.restartReport; return !kept || (kept.state === "ready" && kept.empty) ? qsTr("There are no kept files.") : "" }
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -919,6 +935,7 @@ ApplicationWindow {
     }
     onActiveChanged: if (!active) { canvas.endLoupe(); chordCancel(); stopSlideshow() }
     onModalOpenChanged: {
+        if (modalOpen) treeHadKeys = focusRegion === "tree"
         if(modalOpen){canvas.endLoupe();chordCancel();stopSlideshow();if(!treePanel.modal)app.requestActivate()} // the alias dialog is in the window of its tree
         else if(pendingPaneFocus.length){const pane=pendingPaneFocus;pendingPaneFocus="";Qt.callLater(() => app.focusDetachedPane(pane))}
     }
@@ -1118,7 +1135,7 @@ ApplicationWindow {
                     app.hudVisible = true; hideHud.restart()
                     Qt.callLater(filmstripPanel.focusCurrent)
                     event.accepted = true
-                }
+                } else event.accepted = false // a handler for one key takes it unless it says otherwise; without the strip Tab goes on
             }
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
@@ -1639,7 +1656,7 @@ ApplicationWindow {
             else if (step !== undefined) { commit(ratio + (split.gridFirst ? step : -step)); event.accepted = true }
         }
         Keys.onTabPressed: event => { app.focusPane("grid"); event.accepted = true }
-        Keys.onBacktabPressed: event => { if (!changedNotice.focusText(Qt.BacktabFocusReason)) app.focusPane("preview"); event.accepted = true }
+        Keys.onBacktabPressed: event => { if (!deleteFlow.focusNotice(Qt.BacktabFocusReason)) app.focusBeforeNotice(); event.accepted = true }
         Rectangle { // the divider itself; a grip and the focus ring appear when it can be used
             x: splitHandle.horizontal ? (parent.width - width) / 2 : 0
             y: splitHandle.horizontal ? 0 : (parent.height - height) / 2
@@ -2252,9 +2269,12 @@ ApplicationWindow {
         id: deleteFlow
         objectName: "deleteFlow"
         host: app
+        noticeFloor: transferHud
+        ownTabOrder: app.combinedMode
+        onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
         z: 25
-        onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
+        onFlowClosed: Qt.callLater(() => { if (!app.modalOpen) app.focusContent() }) // the results of a paste may open now
     }
     RenameFlow { // RENAME-01 (F018) in-browser rename and new folder dialogs
         id: renameFlow
@@ -2265,6 +2285,9 @@ ApplicationWindow {
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
+        onNoticeRequested: (text, keep, group) => {
+            if (group) deleteFlow.joinNotice(text, "alert", group); else if (keep) deleteFlow.keepNotice(text, "alert"); else deleteFlow.showNotice(text, "warning")
+        }
     }
     TransferFlow { // ASSET-GROUP (F022) the copy and move confirmation behind Paste; owns cut, copy and paste
         id: transferFlow
@@ -2273,10 +2296,13 @@ ApplicationWindow {
         treePane: treePanel
         service: viewer.copyMoveService
         trashFlow: deleteFlow
+        renameFlow: renameFlow
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
-        onNoticeRequested: text => deleteFlow.showNotice(text, "info") // TransferFlow sends only refusals here
+        onNoticeRequested: text => { // a refusal, or that copies couldn't be confirmed, which stays
+            if (text === unconfirmedText) deleteFlow.keepNotice(text, "info"); else deleteFlow.showNotice(text, "info")
+        }
     }
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
@@ -2574,6 +2600,36 @@ ApplicationWindow {
             function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusContent) }
         }
     }
+    Loader { // B2-SLIM-B: what an interruption left. It loads when there is something to say, or when the command asks
+        id: restartReport
+        objectName: "restartReport"
+        active: false
+        source: "RestartReport.qml"
+        anchors.fill: parent
+        z: 28
+        function request(why, found) {
+            if (!viewer.restartReport) return
+            active = true
+            if (item) item.request(why, found)
+        }
+        onLoaded: { item.host = app; item.trashName = Qt.binding(() => deleteFlow.trashName) }
+        Connections { // here, because the window doesn't exist until the first request
+            target: viewer
+            function onViewCommand(id) { if (id === "kept-files") restartReport.request("command", null) }
+        }
+        Connections {
+            target: viewer.restartReport
+            function onAnnounced(found) { restartReport.request("interrupted", found) }
+            function onJournalFull() { restartReport.request("full", null) }
+        }
+        Connections {
+            target: restartReport.item
+            function onNotice(text, kind, keep) { if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind) }
+            function onOffer(what) { deleteFlow.offerNotice(what) }
+            function onWithdraw(id) { deleteFlow.withdrawNotice(id) }
+            function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusBack) }
+        }
+    }
     SettingsDialog {
         id: settingsDialog
         host: app
@@ -2582,7 +2638,7 @@ ApplicationWindow {
         width: Math.min(800, app.width - 2 * Theme.gapLg)
         height: Math.min(640, app.height - 2 * Theme.gapLg)
         // Command search closes before it runs a command, so the tree gets the keys back: the command acts on its folder.
-        onClosed: if (app.focusRegion === "tree" && treePanel.visible && app.treeFocusItem) app.treeFocusItem.forceActiveFocus(Qt.PopupFocusReason); else app.focusContent()
+        onClosed: app.focusBack()
     }
     ShortcutCheatSheet {
         id: shortcutsCheatSheet

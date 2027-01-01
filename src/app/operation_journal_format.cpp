@@ -1,11 +1,16 @@
 #include "operation_journal_internal.hpp"
+#include "copy_safety.hpp"
+#include "name_guard.hpp"
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <algorithm>
 #ifdef Q_OS_WIN
 #include <io.h>
 #else
+#include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -47,7 +52,7 @@ bool readIndex(const QJsonObject& record, quint32* index) {
 }
 }
 
-void setHookForTesting(Hook value) { const std::lock_guard lock(seamMutex); seam() = std::move(value); }
+void setHookForTesting(Hook value) { if (!value) copy_safety::forgetUnsavedFoldersForTesting(); const std::lock_guard lock(seamMutex); seam() = std::move(value); }
 bool hook(Point point, const QString& path) {
     Hook current;
     { const std::lock_guard lock(seamMutex); current = seam(); }
@@ -89,12 +94,14 @@ QByteArray headerLine(quint64 id, const OperationHeader& header, qint64 now) {
     o["v"] = kSchemaVersion; o["type"] = "header"; o["id"] = hex(id); o["t"] = now;
     return sealLine(o);
 }
-QByteArray intentLine(const ItemIntent& intent, quint64 folderVolume) {
+QByteArray intentLine(const ItemIntent& intent, const Where& where) {
     QJsonObject o{{"type", "intent"}, {"i", qint64(intent.index)}, {"kind", int(intent.kind)}, {"source", snapshotJson(intent.source)}};
     put(o, "target", intent.target); put(o, "partial", intent.partialPath); put(o, "backup", intent.backupPath);
     put(o, "replaced", intent.replacedPath); put(o, "preimage", intent.preimagePath); put(o, "requestedBy", intent.requestedBy);
     if (intent.overwritten) o["overwritten"] = snapshotJson(*intent.overwritten);
-    if (folderVolume) o["folderVol"] = hex(folderVolume);
+    if (where.volume) o["folderVol"] = hex(where.volume);
+    put(o, "mount", where.mount);
+    if (where.sourceMount != where.mount) o["sourceMount"] = where.sourceMount;
     return sealLine(o);
 }
 QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes, const QByteArray& result) {
@@ -126,14 +133,86 @@ bool readHeader(const QJsonObject& o, OperationHeader* h) {
     if (o.contains("undoOf")) h->undoOf = OperationId{text(o, "undoOf").toULongLong(nullptr, 16)};
     return true;
 }
-bool readIntent(const QJsonObject& o, ItemIntent* intent, quint64* folderVolume) {
+bool readIntent(const QJsonObject& o, ItemIntent* intent, Where* where) {
     if (!readIndex(o, &intent->index) || !readEnum(o, "kind", Kind::BatchRename, &intent->kind)
         || !readSnapshot(o.value("source").toObject(), &intent->source)) return false;
     intent->target = text(o, "target"); intent->partialPath = text(o, "partial"); intent->backupPath = text(o, "backup");
     intent->replacedPath = text(o, "replaced"); intent->preimagePath = text(o, "preimage"); intent->requestedBy = text(o, "requestedBy");
     if (o.contains("overwritten") && !readSnapshot(o.value("overwritten").toObject(), &intent->overwritten.emplace())) return false;
-    if (folderVolume) *folderVolume = text(o, "folderVol").toULongLong(nullptr, 16);
+    if (where) {
+        *where = {text(o, "folderVol").toULongLong(nullptr, 16), text(o, "mount"), {}};
+        where->sourceMount = o.contains("sourceMount") ? text(o, "sourceMount") : where->mount;
+    }
     return true;
+}
+namespace {
+// Whether the system takes both for one name.
+bool sameName(QStringView a, QStringView b) {
+#ifdef Q_OS_WIN
+    return CompareStringOrdinal(reinterpret_cast<LPCWCH>(a.utf16()), int(a.size()), reinterpret_cast<LPCWCH>(b.utf16()), int(b.size()), TRUE) == CSTR_EQUAL;
+#else
+    return a == b;
+#endif
+}
+// The names that copy_safety::backupPathFor and a case-only rename give an original.
+bool isBackupName(const QString& name) {
+    static const QRegularExpression& ours = *new QRegularExpression(QStringLiteral("^(\\.~gb[0-9a-f]{8}\\.tmp|\\.tmp_rename_[0-9a-f]+)$"));  // never destroyed, as seam()
+    return ours.match(name).hasMatch();
+}
+// "<stem> (replaced)<ext>", with a number when that is taken.
+bool isReplacedName(const QString& name, const QString& original) {
+    const qsizetype dot = original.lastIndexOf(QLatin1Char('.'));
+    const QString stem = dot > 0 ? original.first(dot) : original, ending = dot > 0 ? original.sliced(dot) : QString();
+    const QString start = stem + QStringLiteral(" (replaced)");
+    if (name.size() < start.size() + ending.size() || !name.startsWith(start) || !name.endsWith(ending)) return false;
+    static const QRegularExpression& number = *new QRegularExpression(QStringLiteral("^( \\([0-9]+\\))?$"));
+    return number.match(name.sliced(start.size(), name.size() - start.size() - ending.size())).hasMatch();
+}
+}
+bool inside(const QString& folder, const QString& path) {
+    const qsizetype length = folder.endsWith(QLatin1Char('/')) ? folder.size() - 1 : folder.size();    // a root ends in one
+    return path.size() > length + 1 && path.at(length) == QLatin1Char('/') && sameName(QStringView(path).first(length), QStringView(folder).first(length));
+}
+const char* intentProblem(const ItemIntent& intent, const OperationHeader& header, const QString& record) {
+    const auto folderOf = [](const QString& path) { return QDir::cleanPath(QFileInfo(path).path()); };
+    const auto nameOf = [](const QString& path) { return QFileInfo(path).fileName(); };
+    const auto absolute = [](const QString& path) { return path.isEmpty() || QDir::isAbsolutePath(path); };
+    const auto clean = [](const QString& path) { return path.isEmpty() || path == QDir::cleanPath(path); };
+    if (intent.source.path.isEmpty() || !absolute(intent.source.path) || !absolute(intent.target) || !absolute(intent.partialPath)
+        || !absolute(intent.backupPath) || !absolute(intent.replacedPath)) return "every path must be absolute";
+    // Even a recorded operation can reach a neighbour through such a path, and so could its undo.
+    // A copy only reads its source, and so does everything that may follow a crash.
+    if (intent.kind != Kind::Copy && name_guard::ambiguous({intent.source.path})) return "a name in the path ends in a dot or a space";
+    if (name_guard::ambiguous({intent.target, intent.partialPath, intent.backupPath, intent.replacedPath})) return "a name in the path ends in a dot or a space";
+    // Without detours: what is compared here by name is then what the system opens.
+    if (!clean(intent.target) || !clean(intent.partialPath) || !clean(intent.backupPath) || !clean(intent.replacedPath)) return "every path must be in its shortest form";
+    const QString target = intent.target.isEmpty() ? intent.source.path : intent.target;
+    if (intent.kind != Kind::Trash && intent.kind != Kind::CreateFolder && intent.target.isEmpty()) return "the target is missing";
+    const bool transfer = intent.kind == Kind::Copy || intent.kind == Kind::Move || intent.kind == Kind::CreateFolder;
+    if (transfer && !header.destination.isEmpty() && (!clean(header.destination) || !QDir::isAbsolutePath(header.destination) || !inside(header.destination, target)))
+        return "the target must be in the operation's destination";
+    if (!intent.partialPath.isEmpty() && (!copy_safety::isTemporaryName(nameOf(intent.partialPath)) || !sameName(folderOf(intent.partialPath), folderOf(target))
+                                          || sameName(intent.partialPath, target) || sameName(intent.partialPath, intent.source.path)))
+        return "the partial must have a temporary name of its own beside the target";
+    if (intent.overwritten && (!clean(intent.overwritten->path) || !sameName(intent.overwritten->path, intent.target))) return "only the item at the target can be replaced";
+    const QString original = intent.overwritten ? intent.overwritten->path : intent.source.path;
+    for (const QString& held : {intent.backupPath, intent.replacedPath})
+        if (!held.isEmpty() && (!clean(original) || !sameName(folderOf(held), folderOf(original)) || sameName(held, original) || sameName(held, intent.target)))
+            return "an original must be held beside its own name";
+    if ((!intent.backupPath.isEmpty() && !isBackupName(nameOf(intent.backupPath)))
+        || (!intent.replacedPath.isEmpty() && !isReplacedName(nameOf(intent.replacedPath), nameOf(original)))) return "an original must be held under a name that only Glancelot gives";
+    if (inPlace(intent.kind)) {
+        if (intent.source.path != intent.target) return "an in-place write has one path";
+        const bool exists = intent.source.identity.file != 0 || intent.source.bytes != 0 || intent.source.modified != 0;
+        // By name: the settings folder may have been moved since.
+        const QString name = QStringLiteral("pre-%1-%2.bin").arg(nameOf(record).sliced(3).chopped(4)).arg(intent.index);
+        if (exists ? nameOf(intent.preimagePath) != name : !intent.preimagePath.isEmpty()) return "the preimage path doesn't fit the source";
+        if (intent.partialPath.isEmpty()) return "an in-place write needs a temporary copy to check its result against";
+        if (exists && intent.backupPath.isEmpty()) return "an in-place write needs a name to hold what it replaces";
+    } else if (!intent.preimagePath.isEmpty()) {
+        return "only in-place writes have a preimage";
+    }
+    return nullptr;
 }
 bool readOutcome(const QJsonObject& o, ItemOutcome* outcome, std::optional<BackupState>* held) {
     if (!readIndex(o, &outcome->index) || !readEnum(o, "outcome", Outcome::OriginalDisplaced, &outcome->outcome)) return false;
@@ -150,7 +229,7 @@ quint32 Scan::unresolved() const {
 }
 
 namespace {
-bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, qint64 at) {
+bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, qint64 at, const QString& path) {
     const QString type = text(record, "type");
     if (type == QLatin1String("state")) {
         if (record.contains("state") && !readEnum(record, "state", State::Failed, &scan.state)) return false;
@@ -163,7 +242,7 @@ bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, 
         quint32& slot = slotOf[index];
         if (type == QLatin1String("intent")) {
             ItemIntent intent;
-            if (slot != kNoSlot || !readIntent(record, &intent)) return false;
+            if (slot != kNoSlot || !readIntent(record, &intent) || intentProblem(intent, scan.header, path)) return false;
             slot = quint32(scan.items.size());
             ItemState item;
             item.index = index; item.intentAt = at;
@@ -237,7 +316,7 @@ Scan scanFile(const QString& path, const Scan* known) {
         } else if (!good) {
             if (!torn && scan.health == Health::Good) scan.health = Health::Corrupt;
             break;
-        } else if (!apply(scan, slotOf, record, at)) {
+        } else if (!apply(scan, slotOf, record, at, path)) {
             if (scan.health == Health::Good) scan.health = Health::Corrupt;
             break;
         }
@@ -266,12 +345,21 @@ bool syncFile(QFile& file) {
     return ::fsync(file.handle()) == 0;
 #endif
 }
-void syncFolder(const QString& folder) {
+Synced syncFolder(const QString& folder, bool* reported) {
+    if (hook(Point::SyncFolder, folder)) { if (reported) *reported = true; return Synced::No; }
 #ifdef Q_OS_WIN
-    (void)folder;
+    return Synced::Yes;
 #else
     const int fd = ::open(QFile::encodeName(folder).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd >= 0) { ::fsync(fd); ::close(fd); }
+    if (fd < 0) return errno == EACCES ? Synced::CannotTell : Synced::No;     // it may be written to, but not listed
+    int result;
+    do result = ::fsync(fd); while (result != 0 && errno == EINTR);
+    const int code = errno;
+    ::close(fd);
+    if (result == 0) return Synced::Yes;
+    if (code == EINVAL || code == ENOSYS || code == EOPNOTSUPP) return Synced::CannotTell;
+    if (reported) *reported = true;
+    return Synced::No;
 #endif
 }
 

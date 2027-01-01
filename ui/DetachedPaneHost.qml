@@ -39,8 +39,8 @@ Window {
     onRouteChanged: restoreGeometry()
     Component.onCompleted: restoreGeometry()
     onActiveChanged: {
-        if(active) appHost.focusRegion = paneId === "preview" ? "canvas" : paneId
-        else appHost.chordCancel()
+        if (!active) appHost.chordCancel()
+        else if (activeFocusItem !== null) appHost.focusRegion = paneId === "preview" ? "canvas" : paneId // the main window makes this one active, too
     }
     onClosing: close => { close.accepted=false; appHost.invoke("pane-redock-"+paneId) }
     function commitUserGeometry() {
