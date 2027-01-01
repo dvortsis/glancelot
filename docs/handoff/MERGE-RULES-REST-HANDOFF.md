@@ -4,8 +4,9 @@
 | --- | --- |
 | Branch | `lead/merge-rules`, PR 146 (draft), not stacked |
 | Exact base | `d3abeefe07cc42a3851c252973946f5dd9123d32` (`main`) |
-| Code tip | `4ebcd6d6eb0ba22a2a833b00570e0b879947ab30` |
-| To review | Everything: `git diff d3abeefe..4ebcd6d6`. The fixes after the review of `63c000fc`: `git diff 63c000fc..4ebcd6d6`. The commit after it has only this file |
+| Code tip | `4a7913302db82cfa07099dc965cd4bad5a846d25` |
+| Merged in | `34293cb9273c2c3d831a97068d61923e1ecc6b3a` (`main` with batch 18), without conflicts, in `8c434f0c` |
+| To review | Without `main`'s own changes. Everything: `git diff d3abeefe..4a791330`. The fixes after the review of `63c000fc`: `git diff 63c000fc..4a791330`. After that come only the merge and this file |
 
 **For the lead first:** this PR changes `.dockerignore` and `scripts/ci/gate_scope.py`, so it isn't a tooling-only PR. It needs the full gate, with Docker.
 
@@ -20,7 +21,7 @@
 | 3, own task | If a queue row names the branch, the ID of that row is its own task, even if no commit has it |
 | 4, several IDs in one `Task:` line | Every ID counts |
 | 5, sentence in `AGENTS.md` | Replaced |
-| The rule's lists | They are complete and ignore case. A self-test fails when a listed file no longer exists |
+| The rule's lists | They are complete and ignore case. A self-test fails when a listed file no longer exists. A path with `~` counts as code; no path in Git has one |
 
 The old and the new rule were compared on all 8,215 paths that were ever in Git. Nothing that counted as code before counts as a document now.
 
@@ -114,6 +115,8 @@ These new tests of the first round also pass on the old scripts. They guard what
 
 ## Test output
 
+After the merge of batch 18, on `8c434f0c`, the two programs pass again with 68 and 15 tests, `test_every_listed_document_exists` among them.
+
 ```text
 $ python scripts/ci/test_pr_guard.py
 Ran 68 tests in 27.974s
@@ -140,7 +143,7 @@ No app code changed, so there is no `ctest` run.
 
 ## Files
 
-`.dockerignore`, `AGENTS.md` (three sentences), `docs/decisions/2026-12-22-docker-gate-scope.md`, `scripts/lead-merge.ps1`, `scripts/ci/gate_scope.py`, `scripts/ci/pr_guard.py`, `scripts/ci/packet_commits.py`, `scripts/ci/test_gate_scope.py`, `scripts/ci/test_pr_guard.py`, this file, and the packet's row and hold in the queue. All are granted, some of them by the lead after the first and second round. `docs/CI-GATE-RUNNER.md` doesn't name the rule, so it is unchanged.
+`.dockerignore`, `AGENTS.md` (four sentences), `docs/decisions/2026-12-22-docker-gate-scope.md`, `scripts/lead-merge.ps1`, `scripts/ci/gate_scope.py`, `scripts/ci/pr_guard.py`, `scripts/ci/packet_commits.py`, `scripts/ci/test_gate_scope.py`, `scripts/ci/test_pr_guard.py`, this file, and the packet's row and hold in the queue. All are granted, some of them by the lead after the first and second round. `docs/CI-GATE-RUNNER.md` doesn't name the rule, so it is unchanged.
 
 ## Decisions taken
 
@@ -155,7 +158,7 @@ No app code changed, so there is no `ctest` run.
 
 ## Open questions for the lead
 
-`AGENTS.md`, "Merging", names three documents that count as code, and the lists now have more. Proposed, after that sentence: "The full lists are in `scripts/ci/gate_scope.py`."
+None.
 
 ## Not verified
 
