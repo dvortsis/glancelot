@@ -2235,11 +2235,9 @@ bool ViewerController::revealInFileManager(const QString& path) {
         return false;
     }
     // The answer can take as long as the drive does. It is no news any more once another photo, folder or request is there.
-    glancelot::PlatformIntegration::revealInFileManager(target).then(this, [this, request, target, photo = d->path, folder = directory()](bool opened) {
+    glancelot::PlatformIntegration::revealInFileManager(target).then(this, [this, request, photo = d->path, folder = directory()](bool opened) {
         if (opened || request != d->revealRequest || photo != d->path || folder != directory()) return;
-        d->status = glancelot::detail::tooLongForCommands(nativePath(target))
-            ? QCoreApplication::translate("Status","The path is too long for the file manager. Shorten the name of a folder above it, then try again.")
-            : QCoreApplication::translate("Status","Could not open file manager.");
+        d->status = QCoreApplication::translate("Status","Could not open file manager.");
         emit stateChanged();
     });
     return true;

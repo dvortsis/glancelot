@@ -9,7 +9,7 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Diff | `git diff origin/main...claude/open-in-file-manager` |
 | Reviewed | `7a988531`, CHANGES REQUIRED (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW.md` on `claude/review-open-in-file-manager`); `8828eea1`, APPROVED by reading (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW-R2.md` on `claude/review-open-in-file-manager-r2`); `85000189`, CHANGES REQUIRED, and `e1f833b0`, APPROVED by reading (last sections of the same document). `6a00972a` has had no review |
 | Tested | `e1f833b0` on Linux, and on Windows within batch 18 (PR 139, `c2220012` and `2fe28c8e`) |
-| After that | `6a00972a` (one Linux line removed) and the batch's test fix. Neither has run on this branch; the gate of the next batch covers them |
+| After that | `6a00972a` (one Linux line removed), the batch's test fix, and one message for every length. None of it has run on this branch; the gate of the next batch covers it |
 
 ## What the person notices
 
@@ -39,7 +39,7 @@ One request runs and the newest one waits; the one it replaces is cancelled. A r
 | --- | --- | --- |
 | The blocking one | Opens only the item that was asked for (`isItem()`). Beyond the finding, a folder's own class counts also when it is in its `desktop.ini` (`hasClass()`) | `onlyTheItemThatWasAskedFor`, `nothingIsFollowedOrStarted` (Windows) |
 | N-1 | Not changed: on Linux the folder opens and the file isn't marked, as before. The lead keeps that for 1.1 | |
-| N-2 | A path of 260 characters or more has a message of its own on Windows: "The path is too long for the file manager. Shorten the name of a folder above it, then try again." The catalogue has it | `theMessageSaysThatAPathIsTooLong`, `aVeryLongPath` |
+| N-2 | Taken back by the lead's decision: Windows opens such paths, so the message is "Could not open file manager." at every length | `theMessageIsTheSameForALongPath`, `aVeryLongPath` |
 | N-3 | The header says what happens to links on each system | |
 | N-4 | A refused request counts as the newest one | `aRefusalIsTheNewestNews` |
 | N-5 | A backslash and control characters | `unusualNames` (Linux) |
@@ -51,7 +51,7 @@ One request runs and the newest one waits; the one it replaces is cancelled. A r
 | R-1: upper and lower case | The path is compared exactly; anything else is left to `equivalent()`, which asks the drive | `otherSpellings` |
 | R-2: `desktop.ini` close to the length limit | Read in the form without a limit | `aClassCloseToTheLimit` |
 | R-3: a very long path accepts both answers | The printing run shows that Windows opens the right item at every length tried, up to 406 characters. The test still accepts a refusal, because another drive may have no short names | `aVeryLongPath` |
-| R-4: a file that has gone, at a very long path | Not changed: the answer is only yes or no, so the message names the length. The Windows run has shown since that the length often isn't the cause, see "Open questions for the lead" | |
+| R-4: a file that has gone, at a very long path | Settled by the same decision: the message no longer names the length | `theMessageIsTheSameForALongPath` |
 | From the lead | `UICLSID` counts as a class too, for the folder that is opened | `nothingIsFollowedOrStarted` |
 | F-1 and F-2, on `85000189` | The folder above a selected file is no longer looked at: the shell's item is the file that was asked for, and Glancelot doesn't refuse a photo because of its folder. If the shell gives no path for it, or another one, the answer is still "no". A name counts as a class only if a whole class ID follows, so a folder `Trip.{2019}` opens | `unusualNames`, `onlyTheItemThatWasAskedFor` |
 
@@ -137,7 +137,7 @@ All 15 failed as they must.
 
 ### Not shown to fail
 
-These pass, but no fault was run for them: `theMessageSaysThatAPathIsTooLong`, `aViewerThatIsGoneHearsNothing`, `nothingToShowIsSaidAtOnce`, `twoSlashesAtTheStartAreNoComputer` (see above), the new comparison in `aVeryLongPath`, and the two changed lines in `tests/grid_ui_tests.cpp`.
+No fault was run for these: `aViewerThatIsGoneHearsNothing`, `nothingToShowIsSaidAtOnce`, `twoSlashesAtTheStartAreNoComputer` (see above), the new comparison in `aVeryLongPath`, and the two changed lines in `tests/grid_ui_tests.cpp`. `theMessageIsTheSameForALongPath` is new since the runs and hasn't run at all.
 
 ## Grant check
 
@@ -151,23 +151,23 @@ These pass, but no fault was run for them: `theMessageSaysThatAPathIsTooLong`, `
 | `include/glancelot/platform_integration.hpp`, `include/glancelot/viewer_controller.hpp` | Shared headers, confirmed by the lead |
 | `src/app/viewer_controller.cpp` | One number in `Private` beside the granted function |
 
-One text is new, and `translations/glancelot_en_XA.ts` has it.
+No text is new, and `translations/glancelot_en_XA.ts` is as it is on `main`.
 
 ## For the lead
 
 - The `include` line in the root `CMakeLists.txt` is in batch 18. This branch doesn't have it, so the new program isn't built from this branch alone.
-- Batch 18 has this branch up to `e1f833b0`. For the next batch: `6a00972a`, one file, not reviewed yet (`git diff e1f833b0 6a00972a`), and this handoff. The test fix is the same as in the batch.
+- Batch 18 has this branch up to `e1f833b0`. `6a00972a` and the change to one message land with the batch after it. Both still need a review: `git diff e1f833b0 claude/open-in-file-manager -- include src tests translations`. The fix of `aVeryLongPath` in there is the same as in the batch.
 - `scripts/ci/pr_guard.py --base origin/main` finds nothing.
 
 ## Open questions for the lead
 
-- The message for a path of 260 characters or more says that the path is too long. Windows opened such paths in every try, so after a failure the cause may be another one, such as a file that has gone. My proposal is to say "Could not open file manager." at every length, and to drop the longer text. That changes a text the person sees, so it isn't done. The comment above `theMessageSaysThatAPathIsTooLong` goes with it. It doesn't hold up batch 18.
+None.
 
 ## Unverified
 
-- **The last two commits** have not been built or run on this branch, see the table at the top.
+- **The code after `e1f833b0`** has not been built or run on this branch, see the table at the top.
 - **Real windows.** Tests use stand-ins for the last call. By hand: a folder and a file whose names contain commas, the Desktop folder itself, a drive, a folder on a share, a link to a folder, a folder with view settings of its own; and whether the new window comes to the front.
-- **Long paths.** The shell found the right item at up to 406 characters, on a drive that has short names. On a drive without them it may refuse, and then the message says that the path is too long.
+- **Long paths.** The shell found the right item at up to 406 characters, on a drive that has short names. On a drive without them it may refuse, and then the usual message comes.
 - **Linux desktops.** `xdg-open` was a stand-in. Its exit code isn't looked at, as before.
 
 What the shell said about the other items in the printing run fits the code: the Desktop and Documents folders, a drive, a share and a folder on it open as themselves, and links are called links. Only the item that was asked for is opened.
