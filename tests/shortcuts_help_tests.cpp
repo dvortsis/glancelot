@@ -270,7 +270,7 @@ private slots:
         Sheet sheet; QVERIFY(sheet.open());
         const auto labels = registryLabels(sheet.viewer);
         const auto rows = sheet.rows();
-        QCOMPARE(rows.size(), 68);
+        QCOMPARE(rows.size(), 69);
         QVERIFY(std::any_of(rows.begin(), rows.end(), [](const auto& row) { return row.id == "kept-files"; })); // how to find that window again
         QStringList problems; int bin = 0;
         for (const auto& row : rows) {
@@ -282,7 +282,7 @@ private slots:
             if (shown.contains("Delete")) problems << QString("%1 says \"%2\"").arg(row.id, shown);
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
-        QCOMPARE(bin, 3);
+        QCOMPARE(bin, 4);
     }
 
     // A long name is read to its end, in two columns and in one, and at 200 % text.

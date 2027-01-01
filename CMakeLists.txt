@@ -81,7 +81,7 @@ if(GLANCELOT_BUILD_VIEWER)
     ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml ui/RatingBadge.qml # B1, RATING-BADGE
     ui/RestartReport.qml # B2-SLIM-B
     ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml # C2A
-    ui/MarkFilterMenu.qml) # C2B
+    ui/MarkFilterMenu.qml ui/ShownPhotos.qml) # C2B
   # Interface typefaces (SIL OFL 1.1, assets/fonts/geist/OFL.txt), registered at startup.
   set(ui_fonts assets/fonts/geist/Geist-Light.ttf assets/fonts/geist/Geist-Regular.ttf assets/fonts/geist/Geist-Medium.ttf assets/fonts/geist/Geist-SemiBold.ttf assets/fonts/geist/GeistMono-Regular.ttf)
   qt_add_resources(glancelot ui_fonts PREFIX "/" BASE assets FILES ${ui_fonts})

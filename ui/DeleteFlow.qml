@@ -27,6 +27,25 @@ Item {
     property var requestPaths: []
     property string requestOrigin: ""
     property var requestSeenFiles
+    // C2B: the photos that a filter by marks showed. They are read again for each plan and once more when it is confirmed, so that a photo
+    // whose mark has changed stays. `plannedPaths`: what the plan on screen was made for. `leftOut`: how many stay, as marksSettled() says.
+    property string markFilter: ""
+    property bool withStars: false
+    property var plannedPaths: []
+    property var leftOut: ({})
+    property int unclear: 0              // that no filter shows
+    property int halves: 0               // that stay because of the other file of their pair
+    property int settleId: 0
+    property bool confirming: false
+    property string changedText: ""
+    readonly property string leftOutText: {
+        const some = (n, one, many) => n === 0 || n === undefined ? [] : [n === 1 ? one : many.arg(Number(n).toLocaleString(Qt.locale(), "f", 0))]
+        return some((leftOut.conflicting || 0) + (leftOut.unread || 0) + unclear, qsTr("1 photo stays, because its marks can't be read or contradict each other."),
+                    qsTr("%1 photos stay, because their marks can't be read or contradict each other."))
+            .concat(some(halves, qsTr("1 photo stays, because the other file of its pair doesn't match the filter."), qsTr("%1 photos stay, because the other files of their pairs don't match the filter.")))
+            .concat(some(leftOut.others, qsTr("1 photo stays, because it doesn't match the filter any more."), qsTr("%1 photos stay, because they don't match the filter any more.")))
+            .join(" ")
+    }
     property int done: 0
     property int total: 0
     property bool stopping: false
@@ -138,7 +157,9 @@ Item {
     function request(paths, origin, folder) { requestSeen(paths, origin, folder, undefined) }
     // `seen`: the files that were shown under these paths (SeenFiles), from the pane the command came from. Every plan of this request
     // is compared with it, also a later one for another scope.
-    function requestSeen(paths, origin, folder, seen) {
+    function requestSeen(paths, origin, folder, seen) { begin(paths, origin, folder, seen, "") }
+    function requestShown(paths, folder, seen, filter) { begin(paths, "grid", folder, seen, filter) }
+    function begin(paths, origin, folder, seen, filter) {
         if (!paths || paths.length === 0) return
         if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish."); return }
         summary = null; stopping = false; held = false; offerWaits = false; done = 0; total = 0
@@ -147,20 +168,76 @@ Item {
         requestedCount = paths.length
         requestFolder = folder || ""
         phase = "planning"
-        planId = fileOperations.planScoped(paths, origin, scope, seen)
+        markFilter = filter; withStars = false; confirming = false; changedText = ""
+        plan()
         confirmDialog.open()
+    }
+    // C2B: after the marks of these files have been written, or the plan would miss a sidecar that is on its way.
+    function plan() {
+        if (planId !== 0) fileOperations.cancel(planId)
+        planId = 0
+        halves = 0
+        leftOut = ({})
+        unclear = markFilter.length ? viewer.culling.unclear : 0
+        settleId = viewer.culling.settle(requestPaths, markFilter, withStars)
+        if (settleId === 0) planFor(requestPaths)
+    }
+    function planFor(paths) {
+        plannedPaths = paths
+        if (paths.length > 0) { planId = fileOperations.planScoped(paths, requestOrigin, scope, requestSeenFiles); return }
+        summary = { id: 0, targets: [], rejected: [], fileCount: 0, folderCount: 0, // the dialog says why
+                    companions: halves > 0 && summary ? summary.companions : [] } // and offers the other choice still
+        phase = "confirm"
+        replanning = false
+    }
+    function setWithStars(on) {
+        if (phase !== "confirm" || replanning || on === withStars) return
+        withStars = on
+        changedText = ""
+        replanning = true
+        plan()
+    }
+    Connections {
+        target: viewer.culling
+        function onMarksSettled(id, now) {
+            if (id !== flow.settleId) return
+            flow.settleId = 0
+            if (flow.confirming) {
+                flow.confirming = false
+                // In asset scope some of the photos may have been taken out after that, so nothing more may go than was planned.
+                const still = {}
+                for (const path of now.paths) still[path] = true
+                if (flow.plannedPaths.every(path => still[path])) { flow.replanning = false; flow.startPlan(); return }
+                flow.changedText = qsTr("Some marks have changed meanwhile, so this is a new list.")
+                confirmDialog.focusWithRing(secondary)
+                flow.plan() // replanning stays on until it is there
+                return
+            }
+            if (flow.markFilter.length) flow.leftOut = now
+            flow.planFor(now.paths)
+        }
     }
     // A new immutable plan, which supersedes the one on screen. Move to the Trash waits for it, so what's confirmed is what's shown.
     function setScope(next) {
         if (phase !== "confirm" || next === scope) return
         scope = next
+        changedText = ""
         replanning = true
-        planId = fileOperations.planScoped(requestPaths, requestOrigin, scope, requestSeenFiles)
+        plan()
     }
     function confirmPlan() {
         if (phase !== "confirm" || replanning || targets.length === 0 || summary.id !== planId) return
+        if (markFilter.length) {
+            confirming = replanning = true
+            settleId = viewer.culling.settle(requestPaths, markFilter, withStars)
+            return
+        }
+        startPlan()
+    }
+    function startPlan() {
         const id = planId
-        if (!fileOperations.confirm(id)) { closeConfirm(); showNotice("That list is out of date. Select the items again.", "alert"); return }
+        viewer.culling.reserve("delete", targets.map(target => target.path)) // no mark for what is on its way out
+        if (!fileOperations.confirm(id)) { viewer.culling.reserve("delete", []); closeConfirm(); showNotice("That list is out of date. Select the items again.", "alert"); return }
         executionId = id; planId = 0
         total = targets.length; done = 0
         if (total > 1) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
@@ -175,12 +252,15 @@ Item {
     function discardPlan() {
         if (planId !== 0) fileOperations.cancel(planId)
         planId = 0
+        settleId = 0
+        confirming = false
         offerWaits = false
         if (phase !== "executing") phase = ""
     }
     // Nothing was moved, because it couldn't be recorded. The same plan is back, and now says so.
     function offerAgain(id, plan) {
         const stopped = stopping
+        viewer.culling.reserve("delete", [])
         executionId = 0
         stopping = false
         replanning = false
@@ -292,6 +372,16 @@ Item {
         function onPlanReady(id, plan) {
             if (flow.executionId !== 0 && plan.replaces === flow.executionId) { flow.offerAgain(id, plan); return }
             if (id !== flow.planId) return
+            if (flow.markFilter.length && flow.scope === "asset") { // C2B: a RAW file whose JPEG alone is rejected isn't taken with it
+                const left = viewer.culling.withoutOtherHalves(flow.plannedPaths, plan.targets.map(target => target.path))
+                if (left.length < flow.plannedPaths.length) {
+                    flow.halves += flow.plannedPaths.length - left.length
+                    fileOperations.cancel(id)
+                    flow.planId = 0
+                    flow.planFor(left)
+                    return
+                }
+            }
             flow.summary = plan
             flow.phase = "confirm"
             flow.replanning = false
@@ -308,6 +398,7 @@ Item {
         }
         function onProgress(id, done, total) { if (id === flow.executionId) { flow.done = done; flow.total = total } }
         function onFinished(id, results) {
+            viewer.culling.reserve("delete", []) // there is one batch at a time
             if (id !== flow.executionId) return
             flow.executionId = 0
             const unread = flow.resultsWait || resultsDialog.visible // a list that nobody has closed yet: this one joins it
@@ -341,7 +432,7 @@ Item {
         id: confirmDialog
         objectName: "deleteConfirmation"
         title: flow.title
-        message: flow.phase === "confirm" && flow.targets.length > 0 ? (deleteUnrecorded.said + " " + flow.scopeText(flow.summary) + ". " + deleteNote.text).trim() : ""
+        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.scopeText(flow.summary) + ".", flow.leftOutText, deleteNote.text] : [flow.leftOutText]).filter(text => text.length > 0).join(" ")
         initialFocus: secondary
         closePolicy: flow.phase === "executing" ? Popup.NoAutoClose : Popup.CloseOnEscape
         closable: flow.phase !== "executing" // a running batch is stopped with Stop, never dismissed
@@ -369,7 +460,7 @@ Item {
                 visible: flow.phase === "planning"
                 spacing: Theme.gapSm
                 UiIcon { name: "spinner"; color: Theme.muted }
-                Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                Label { textFormat: Text.PlainText; text: flow.markFilter.length ? qsTr("Reading the marks again…") : flow.settleId !== 0 ? qsTr("Waiting until your marks are saved…") : qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
             }
             RenameFlow.UnrecordedNotice { // first, so that it's in sight in a short window
                 id: deleteUnrecorded
@@ -434,6 +525,25 @@ Item {
                 font.features: { "tnum": 1 }
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
+            }
+            ColumnLayout { // C2B: what of the filtered photos stays, and why
+                objectName: "deleteMarks"
+                visible: flow.phase === "confirm" && flow.markFilter.length > 0
+                spacing: Theme.gapXs
+                Layout.fillWidth: true
+                Caption { objectName: "deleteMarksChanged"; visible: text.length > 0; text: flow.changedText; color: Theme.text }
+                UiSwitch {
+                    objectName: "deleteWithStars"
+                    readonly property int photos: flow.leftOut.stars || 0
+                    visible: photos > 0 || flow.withStars
+                    checked: flow.withStars
+                    enabled: !flow.replanning
+                    text: flow.withStars ? qsTr("Rejected photos that have stars are included")
+                        : photos === 1 ? qsTr("Include 1 rejected photo that has stars") : qsTr("Include %1 rejected photos that have stars").arg(photos.toLocaleString(Qt.locale(), "f", 0))
+                    onToggled: { flow.setWithStars(checked); checked = Qt.binding(() => flow.withStars) }
+                    Layout.fillWidth: true
+                }
+                Caption { objectName: "deleteLeftOut"; visible: text.length > 0; text: flow.leftOutText }
             }
             AssetCompanions {
                 id: assetCompanions

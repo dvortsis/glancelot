@@ -93,7 +93,8 @@ UiDialog {
                 { id: "next-unreviewed" },
                 { id: "toggle-tag" },
                 { id: "filter-marks" },
-                { id: "clear-tags" }
+                { id: "clear-tags" },
+                { id: "delete-rejected" }
             ]
         },
         {

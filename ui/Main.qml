@@ -2557,6 +2557,7 @@ ApplicationWindow {
         noticeBottom: Math.min(cullingBar.detached ? Infinity : cullingBar.noticeFloor, statusToast.visible && statusToast.waiting ? statusToast.y : Infinity)
         onFlowClosed: Qt.callLater(() => { if (!app.modalOpen) app.focusContent() }) // the results of a paste may open now
     }
+    ShownPhotos { host: app; grid: photoGrid; deleteFlow: deleteFlow; transferFlow: transferFlow } // C2B
     RenameFlow { // RENAME-01 (F018) in-browser rename and new folder dialogs
         id: renameFlow
         objectName: "renameFlow"

@@ -124,6 +124,7 @@ public:
     // other two. Null: no such filter. A later set of the same filter changes the rows in place, so the view and the selection stay. Its
     // owner is CullingController: clearFilter() leaves it alone, and hasFilter counts it.
     void setPhotoPass(std::shared_ptr<const QSet<QString>> keys);
+    Q_INVOKABLE QStringList photoPaths() const; // C2B: all photos that the filters leave, in the order of the rows
 
     QString currentImage() const; void setCurrentImage(const QString& path);
     quint64 epoch() const;

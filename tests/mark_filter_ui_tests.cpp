@@ -1,7 +1,39 @@
 // C2B through the shipped Main.qml: the key for a tag, the menu of the filter by marks, what the grid and its header say, and what next and
 // previous pass by. The real sidecar service, journal and decoder, on generated photos. One window for all cases.
 #include "culling_ui_support.hpp"
+#include "asset_group_internal.hpp"
+#include "platform_trash.hpp"
+#include <QClipboard>
 #include <QDirIterator>
+#include <QJSValue>
+#include <QScopeGuard>
+#include <filesystem>
+#include <mutex>
+
+namespace {
+// Takes files of the test's own folder only, and keeps them in a folder of its own.
+struct Bin {
+    QTemporaryDir dir;
+    std::mutex mutex;
+    QString allowed;
+    QStringList names;
+    void allow(const QString& folder) { const std::lock_guard lock(mutex); allowed = QDir(folder).canonicalPath(); names.clear(); }
+    QStringList taken() { const std::lock_guard lock(mutex); QStringList sorted = names; sorted.sort(); return sorted; }
+};
+struct TestBin final : TrashBackend {
+    std::shared_ptr<Bin> bin;
+    explicit TestBin(std::shared_ptr<Bin> to) : bin(std::move(to)) {}
+    DeleteResult moveToTrash(const MutationTarget& target) override {
+        const std::lock_guard lock(bin->mutex);
+        const QFileInfo file(assets::detail::displayPath(target.path));
+        if (bin->allowed.isEmpty() || file.canonicalPath() != bin->allowed) return {target.path, DeleteOutcome::Denied, "not a file of this test"};
+        bin->names << file.fileName();
+        const bool moved = QFile::rename(file.filePath(), bin->dir.filePath(QString("%1-%2").arg(bin->names.size()).arg(file.fileName())));
+        return {target.path, moved ? DeleteOutcome::Trashed : DeleteOutcome::Failed, {}};
+    }
+};
+QVariant plain(const QVariant& value) { return value.canConvert<QJSValue>() && value.userType() == qMetaTypeId<QJSValue>() ? value.value<QJSValue>().toVariant() : value; }
+}
 
 class MarkFilterUiTests : public QObject, private CullingWindow {
     Q_OBJECT
@@ -24,13 +56,37 @@ class MarkFilterUiTests : public QObject, private CullingWindow {
         for (QDirIterator it(folder, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories); it.hasNext();) { const QString path = it.next(); files.insert(path, contentOf(path)); }
         return files;
     }
+    std::shared_ptr<Bin> bin = std::make_shared<Bin>();
+    QObject* deletion() const { return h->object("deleteFlow"); }
+    QStringList planned() const {
+        QStringList names;
+        for (const QVariant& target : plain(deletion()->property("summary")).toMap()["targets"].toList()) names << QFileInfo(target.toMap()["name"].toString()).completeBaseName();
+        names.sort();
+        return names;
+    }
+    // The list on screen is complete, and can be agreed to.
+    bool asks() const {
+        return QTest::qWaitFor([&] { return h->object("deleteConfirmation")->property("opened").toBool() && deletion()->property("phase").toString() == "confirm" && !deletion()->property("replanning").toBool(); }, kWait);
+    }
+    QQuickItem* seenPart(const QString& name) const { // each confirmation has its own copy of some
+        for (auto* item : namedAll(h->window, name)) if (item->isVisible()) return item;
+        return nullptr;
+    }
+    void clickSeen(const QString& name) const {
+        QTRY_VERIFY2_WITH_TIMEOUT(seenPart(name) && seenPart(name)->isEnabled(), qPrintable(name), kWait);
+        h->window->grabWindow();
+        QTest::mouseClick(h->window, Qt::LeftButton, {}, sceneCenter(seenPart(name)));
+    }
+    void closeDialog(const char* name) const { QMetaObject::invokeMethod(h->object(name), "close"); QTRY_VERIFY_WITH_TIMEOUT(!h->object(name)->property("visible").toBool(), kWait); }
 private slots:
     void initTestCase() {
+        QVERIFY(bin->dir.isValid());
+        trash = std::make_unique<TestBin>(bin);
         openWindow(); if (QTest::currentTestFailed()) return;
-        for (const char* key : {"3", "P", "X", "Ins", "Right"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
+        for (const char* key : {"3", "P", "X", "Ins", "Right", "Ctrl+Backspace"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
-        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|MarkFilterMenu.qml|PhotoGrid.qml"));
+        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|MarkFilterMenu.qml|PhotoGrid.qml|ShownPhotos.qml|\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)"));
         if (flag(*h, "gridMode")) h->viewer.trigger("grid");
         h->viewer.clearFilter(); h->fileGrid.clearFilter(); culling->clearTags(); culling->setAdvance(false);
         clearNotices(); h->object("photoGrid")->setProperty("noticeText", "");
@@ -142,6 +198,137 @@ private slots:
         culling->setFilter("rejected");                // the longest names have to fit as well
         h->window->grabWindow();
         QVERIFY(place(part("gridFilterBar")).contains(place(part("gridMarkFilterName"))));
+    }
+    void rejectedPhotosGoThroughTheConfirmation() {
+        Photos media(6); QVERIFY(openGrid(media, 6));
+        bin->allow(media.dir.path());
+        mark(media.path(2), "rate-4");
+        for (const int i : {1, 2, 4, 5}) mark(media.path(i), "flag-reject");
+        mark(media.path(3), "flag-pick");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        culling->setFilter("rejected");                // until all of the folder is read. Before that the command says so, and does nothing
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && !culling->counting(), kWait);
+        culling->setFilter("");
+        press(Qt::Key_Backspace, Qt::ControlModifier);
+        QVERIFY(asks());
+        QCOMPARE(culling->filter(), QString("rejected"));
+        QCOMPARE(showing(), QStringList({"p2", "p3", "p5", "p6"}));    // the grid behind it has them
+        QCOMPARE(planned(), QStringList({"p2", "p5", "p6"}));
+        QVERIFY(seenPart("deleteWithStars")->property("text").toString().contains("1 rejected photo that has stars"));
+        clickSeen("deleteWithStars");
+        QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList({"p2", "p3", "p5", "p6"}), kWait);
+        QVERIFY(asks());
+        // One of them is no reject any more when the person agrees.
+        mark(media.path(4), "flag-none"); if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        clickSeen("deleteConfirm");
+        QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList({"p2", "p3", "p6"}), kWait);
+        QVERIFY(asks());
+        QVERIFY(seenPart("deleteMarksChanged"));
+        QVERIFY(seenPart("deleteLeftOut")->property("text").toString().contains("doesn't match"));
+        QCOMPARE(bin->taken(), QStringList());
+        clickSeen("deleteConfirm");
+        QTRY_COMPARE_WITH_TIMEOUT(bin->taken(), QStringList({"p2.png", "p3.png", "p6.png"}), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!h->fileOperations.busy() && !h->object("deleteConfirmation")->property("visible").toBool(), kWait);
+        for (const int i : {0, 3, 4}) QCOMPARE(contentOf(media.path(i)), media.bytes[media.path(i)]);
+        mark(media.path(0), "rate-2");                                 // nothing holds marks back afterwards
+        QVERIFY(allWritten(media));
+    }
+    // IMG.jpg is rejected, and IMG.CR2 isn't. The set of both is offered, and then neither goes.
+    void aPairIsNotTakenForOneHalf() {
+        Photos media(2);
+        const QString jpg = media.dir.filePath("IMG.jpg"), raw = media.dir.filePath("IMG.CR2");
+        QImage image(kPhoto, QImage::Format_RGB32); image.fill(Qt::darkGreen);
+        QVERIFY(image.save(jpg) && QFile::copy(jpg, raw));
+        QVERIFY(writeAll(jpg + ".xmp", contentOf(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/tests/fuzz/corpus/xmp/darktable-list-handwritten.xmp"))));
+        h->viewer.open(media.path(0));
+        QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady() && h->viewer.fileCount() == 4 && shownPath() == media.path(0), kWait);
+        bin->allow(media.dir.path());
+        h->viewer.trigger("grid");
+        QVERIFY(choose("rejected"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList("IMG"), kWait);
+        h->viewer.trigger("delete-rejected");
+        QVERIFY(asks());
+        QCOMPARE(planned(), QStringList("IMG"));
+        clickSeen("assetScopeAsset"); if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList(), kWait);
+        QVERIFY(seenPart("deleteLeftOut")->property("text").toString().contains("pair"));
+        QVERIFY(!seenPart("deleteConfirm"));
+        clickSeen("assetScopeFile"); if (QTest::currentTestFailed()) return; // and back
+        QTRY_COMPARE_WITH_TIMEOUT(planned(), QStringList("IMG"), kWait);
+        closeDialog("deleteConfirmation");
+        QVERIFY(QFileInfo::exists(raw) && QFileInfo::exists(jpg));
+    }
+    // Delete keeps its meaning, and the commands for all that shows do nothing beside a selection or without a filter.
+    void theWordsSayWhatIsTaken() {
+        Photos media(5); QVERIFY(openGrid(media, 5));
+        for (const int i : {1, 3}) mark(media.path(i), "flag-pick");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        h->viewer.trigger("delete-shown");
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().contains("No filter is on"), qPrintable(canvasNotice()), kWait);
+        QVERIFY(choose("picked"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList({"p2", "p4"}), kWait);
+        h->fileGrid.select(0);
+        h->viewer.trigger("delete-selection");
+        QVERIFY(asks()); QCOMPARE(planned(), QStringList("p2"));
+        closeDialog("deleteConfirmation");
+        h->viewer.trigger("delete-shown");
+        QVERIFY(asks()); QCOMPARE(planned(), QStringList({"p2", "p4"}));
+        closeDialog("deleteConfirmation");
+        h->viewer.trigger("copy-shown-paths");
+        const auto copied = [] { return QGuiApplication::clipboard()->text(); };
+        QTRY_VERIFY2_WITH_TIMEOUT(copied().contains("p2.png") && copied().contains("p4.png") && !copied().contains("p1.png"), qPrintable(copied()), kWait);
+        h->viewer.trigger("cut-shown");
+        QTRY_COMPARE_WITH_TIMEOUT(plain(h->object("transferFlow")->property("clipboardPaths")).toStringList().size(), 2, kWait);
+        h->fileGrid.selectAll();
+        QCOMPARE(h->fileGrid.selectedCount(), 2);
+        clearNotices();
+        h->viewer.trigger("delete-shown");
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().contains("Clear the selection"), qPrintable(canvasNotice()), kWait);
+        QVERIFY(!h->object("deleteConfirmation")->property("visible").toBool());
+        // Another mark by the time they are pasted.
+        mark(media.path(1), "flag-none"); if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        QTemporaryDir there; QVERIFY(there.isValid());
+        QVERIFY(QMetaObject::invokeMethod(h->object("transferFlow"), "paste", Q_ARG(QVariant, there.path())));
+        QTRY_COMPARE_WITH_TIMEOUT(h->object("transferFlow")->property("phase").toString(), QString("confirm"), kWait); // for the sidecar
+        const auto targets = plain(h->object("transferFlow")->property("summary")).toMap()["targets"].toList();
+        QCOMPARE(targets.size(), 1); QVERIFY(targets[0].toMap()["path"].toString().endsWith("p4.png"));
+        QVERIFY(canvasNotice().contains("left out"));
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("transferConfirmation")->property("visible").toBool(), kWait);
+        closeDialog("transferConfirmation");
+        QVERIFY(media.untouched());
+    }
+    // The command is there before the sidecar. Its list has the sidecar all the same, so nothing stays behind without a word.
+    void aMarkThatWaitsIsInTheList_data() {
+        QTest::addColumn<QString>("command"); QTest::addColumn<QString>("flow"); QTest::addColumn<QString>("list"); QTest::addColumn<QString>("dialog");
+        QTest::newRow("delete") << "delete-selection" << "deleteFlow" << "summary" << "deleteConfirmation";
+        QTest::newRow("move") << "cut-selection" << "transferFlow" << "summary" << "transferConfirmation";
+        QTest::newRow("rename") << "rename" << "renameFlow" << "renamePlan" << "renameDialog";
+    }
+    void aMarkThatWaitsIsInTheList() {
+        QFETCH(QString, command); QFETCH(QString, flow); QFETCH(QString, list); QFETCH(QString, dialog);
+        Photos media(2); QVERIFY(openGrid(media, 2));
+        QTemporaryDir there; QVERIFY(there.isValid());
+        QSemaphore gate;
+        holdWrites(gate);
+        const auto open = qScopeGuard([&gate] { gate.release(100); journal::detail::setHookForTesting({}); });
+        h->fileGrid.select(0);
+        mark(media.path(0), "rate-3"); if (QTest::currentTestFailed()) return;
+        h->viewer.trigger(command);
+        QObject* at = h->object(qPrintable(flow)); QVERIFY(at);
+        if (command == "cut-selection") QVERIFY(QMetaObject::invokeMethod(at, "paste", Q_ARG(QVariant, there.path())));
+        QVERIFY(!isWritten(media.path(0)));
+        gate.release(100);
+        const auto companions = [&] { return plain(at->property(qPrintable(list))).toMap()["companions"].toList(); };
+        QTRY_COMPARE_WITH_TIMEOUT(companions().size(), 1, kWait);
+        QVERIFY(companions()[0].toMap()["name"].toString().endsWith(".xmp"));
+        QCOMPARE(inFile(media.path(0)), 3);
+        QTRY_VERIFY_WITH_TIMEOUT(h->object(qPrintable(dialog))->property("visible").toBool(), kWait);
+        closeDialog(qPrintable(dialog));
+        QVERIFY(allWritten(media)); QVERIFY(media.untouched());
     }
 };
 QTEST_MAIN(MarkFilterUiTests)

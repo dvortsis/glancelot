@@ -84,6 +84,17 @@ public:
     // Tags go with what the app has moved or renamed, folders as well. With nothing in `to`, the files are gone, and so are their tags.
     void filesMoved(const QStringList& from, const QStringList& to);
     Q_INVOKABLE void clearTags();
+    // For whoever is about to move, rename, copy or delete these files, which may be folders. Marks that still have to be written go first,
+    // so that a plan sees every sidecar. With a filter, what these photos have is then read from the files again, and only those that match
+    // now are left. 0: there is nothing to wait for and nothing to read, so go on. Else marksSettled() brings the answer, with that number.
+    // Rejected photos that have stars too, or whose stars can't be read, are left out unless `withStars`.
+    Q_INVOKABLE int settle(const QStringList& paths, const QString& filter, bool withStars);
+    // While these files are being moved, renamed or deleted, they take no mark: it would end up beside a photo that isn't there any more.
+    // Each owner has one list, and an empty one ends it.
+    Q_INVOKABLE void reserve(const QString& owner, const QStringList& paths);
+    // `chosen` without the photos that share their name with a photo in `taken` that isn't chosen itself, such as the RAW file of a
+    // rejected JPEG.
+    Q_INVOKABLE QStringList withoutOtherHalves(const QStringList& chosen, const QStringList& taken) const;
 
     // "tagged" (bool). "conflicting" (bool): the saved marks contradict each other. Those that do don't show.
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
@@ -144,6 +155,8 @@ signals:
     void advanceChanged();
     void progressChanged();
     void filterChanged();
+    // "paths", and how many were left out: "stars", "conflicting" (the marks contradict each other), "unread", "others" (they don't match).
+    void marksSettled(int id, const QVariantMap& now);
     void passChanged();                 // at most a few times a second while the folder is read
     void savingChanged();               // when it ends: after notice() of a failure
     void unsavedChanged();

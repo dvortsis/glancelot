@@ -176,8 +176,21 @@ Item {
         newFolderDialog.open()
     }
 
+    property int renameMarks: 0
+    Connections {
+        target: viewer.culling
+        function onMarksSettled(id, now) {
+            if (id !== root.renameMarks) return
+            root.renameMarks = 0
+            if (renameDialog.visible) root.planPreview()
+        }
+    }
     function planPreview() {
         previewDelay.stop()
+        // C2B: after the marks of this item have been written. Else they would end up beside the old name.
+        renamePlanId = 0
+        renameMarks = viewer.culling.settle([renameTargetPath], "", false)
+        if (renameMarks !== 0) return
         renamePlanId = mutationService.planRename(renameTargetPath, renameField.text, renameScope, renameSeen)
     }
     function setRenameScope(next) {
@@ -211,7 +224,9 @@ Item {
         }
         const id = renamePlanId
         renamePlanId = 0 // a plan runs once; the next attempt gets its own
+        viewer.culling.reserve("rename", [renameTargetPath]) // C2B: until it has its new name
         if (!mutationService.confirmRename(id)) {
+            viewer.culling.reserve("rename", [])
             renameWaiting = false
             endedBadly = true
             renameFailure = renamePlan.notShown && fileGrid.ticksBehind && fileGrid.standsForEarlier(renameTargetPath)
@@ -251,6 +266,7 @@ Item {
     function renameEnded(result) {
         const here = renameRunningShown
         const path = renameRunningPath
+        viewer.culling.reserve("rename", [])
         renameRunning = 0
         renameRunningShown = false
         if (!result.success) endedBadly = true
@@ -271,6 +287,7 @@ Item {
     function renameOffered(id, plan) {
         const here = renameRunningShown
         const path = renameRunningPath
+        viewer.culling.reserve("rename", [])
         renameRunning = 0
         renameRunningShown = false
         if (!here) {
@@ -289,6 +306,7 @@ Item {
         openRename(report.path)
         mutationService.planRename("", "", "file") // there is nothing to rename
         renamePlanId = 0
+        renameMarks = 0
         renameIsFolder = report.folder // the old name is gone, so nobody can look
         renameStranded = true
         renameFailure = report.text

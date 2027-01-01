@@ -170,6 +170,16 @@ static const std::vector<Command> registry {
     {"toggle-tag","Tag the photo for this session, or remove the tag","Insert",false,"workspace"},
     {"filter-marks","Show only tagged, picked, rejected, unreviewed or rated photos","Ctrl+Shift+M",false,"workspace"},
     {"clear-tags","Remove all tags of this session","",false,"workspace"},
+#ifdef Q_OS_WIN
+    {"delete-rejected","Move the rejected photos to the Recycle Bin","Ctrl+Backspace",false,"workspace"},
+    {"delete-shown","Move all photos that the filter shows to the Recycle Bin","",false,"workspace"},
+#else
+    {"delete-rejected","Move the rejected photos to the Trash","Ctrl+Backspace",false,"workspace"},
+    {"delete-shown","Move all photos that the filter shows to the Trash","",false,"workspace"},
+#endif
+    {"copy-shown","Copy all photos that the filter shows","",false,"workspace"},
+    {"cut-shown","Cut all photos that the filter shows","",false,"workspace"},
+    {"copy-shown-paths","Copy the paths of all photos that the filter shows","",false,"workspace"},
     // ABOUT-PAGE
     {"about","About Glancelot","",false,"global"},
     {"quit","Quit","Ctrl+Q"}

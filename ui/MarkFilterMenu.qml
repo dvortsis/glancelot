@@ -10,6 +10,9 @@ Menu {
     objectName: "markFilterMenu"
     required property var host
     readonly property var culling: viewer.culling
+    readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
+    readonly property int photos: culling.filter.length ? fileGrid.count : 0 // with such a filter, all rows are photos
+    readonly property string photosText: photos.toLocaleString(Qt.locale(), "f", 0)
     onClosed: Qt.callLater(() => { if (menu.host && !menu.host.modalOpen) menu.host.focusContent() })
     onAboutToShow: currentIndex = -1
     margins: Theme.gapSm // stays inside a narrow window
@@ -79,4 +82,18 @@ Menu {
     Choice { filter: "stars-1"; glyph: "star" }
     CommandMenuItem.Rule { visible: clearTags.available }
     CommandMenuItem { id: clearTags; host: menu.host; commandId: "clear-tags"; available: menu.culling.tagged > 0 }
+    // ShownPhotos has these. They name what they take, and how many.
+    CommandMenuItem.Rule {}
+    CommandMenuItem { host: menu.host; commandId: "copy-shown"; available: menu.photos > 0; label: qsTr("Copy all shown photos (%1)").arg(menu.photosText) }
+    CommandMenuItem { host: menu.host; commandId: "cut-shown"; available: menu.photos > 0; label: qsTr("Cut all shown photos (%1)").arg(menu.photosText) }
+    CommandMenuItem { host: menu.host; commandId: "copy-shown-paths"; available: menu.photos > 0; label: qsTr("Copy the paths of all shown photos (%1)").arg(menu.photosText) }
+    CommandMenuItem {
+        host: menu.host; commandId: "delete-shown"; iconName: "trash"; danger: true
+        available: menu.photos > 0 && menu.culling.filter !== "rejected" // the next row is the same there
+        label: qsTr("Move all shown photos (%1) to the %2…").arg(menu.photosText).arg(menu.trashName)
+    }
+    CommandMenuItem {
+        host: menu.host; commandId: "delete-rejected"; iconName: "trash"; danger: true
+        label: qsTr("Move the rejected photos to the %1…").arg(menu.trashName)
+    }
 }

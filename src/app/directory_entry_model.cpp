@@ -1207,6 +1207,11 @@ void DirectoryEntryModel::setPhotoPass(std::shared_ptr<const QSet<QString>> keys
     if (!d->provisional) d->project(news);
     else if (news) d->applyFilter(); // else the rows that arrive follow it, and the definitive order has them all
 }
+QStringList DirectoryEntryModel::photoPaths() const {
+    QStringList paths;
+    for (const auto& row : d->rows) if (row.kind == glancelot::EntryKind::Image) paths << row.path;
+    return paths;
+}
 void DirectoryEntryModel::clearFilter() {
     if (!d->filter.isActive() && d->kindWanted < 0) return;
     d->filter.clear();
