@@ -636,6 +636,7 @@ HeldItem openHeld(const Core& core, quint64 id, quint32 index, bool known = fals
     if (!*h.claim) return h;
     const auto item = std::find_if(h.claim->scan.items.begin(), h.claim->scan.items.end(), [index](const ItemState& i) { return i.index == index; });
     if (item == h.claim->scan.items.end() || !item->holdsOriginal()) { h.status = {Code::Conflict, QStringLiteral("this item holds no file")}; return h; }
+    hook(Point::ReadPart, core.operationPath(id));
     QFile file(core.operationPath(id));
     QJsonObject o;
     std::optional<BackupState> state;

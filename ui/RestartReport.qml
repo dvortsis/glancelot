@@ -656,7 +656,8 @@ Item {
                         objectName: "restartEntry"
                         width: ListView.view ? ListView.view.width : 0
                         height: isRow && !open ? list.closedHeight : content.implicitHeight + (padded ? 2 * Theme.gapSm : isHeading ? Theme.gapMd + Theme.gapXs : Theme.gapSm)
-                        onHeightChanged: if (open || allButton.activeFocus) Qt.callLater(flow.reveal)
+                        // Only what is above the entry to be shown, or that entry itself, can move it. The ones below are made anew when the list moves.
+                        onHeightChanged: if (index <= list.toReveal && (open || list.activeFocus)) Qt.callLater(flow.reveal)
                         activeFocusOnTab: (ListView.isCurrentItem || activeFocus) && !isHeading // Qt doesn't take it from what has the focus, also not later
                         onActiveFocusChanged: if (activeFocus && list.begun) { list.untouched = false; list.toReveal = index; list.buttonToReveal = null; flow.reveal() }
                         Accessible.role: isHeading ? Accessible.Heading : Accessible.ListItem
