@@ -1,6 +1,6 @@
 # D2 review: capability model and its surfaces (PR 158)
 
-- **Verdict:** CHANGES REQUIRED. Two small fixes, B-1 and B-2.
+- **Verdict:** CHANGES REQUIRED. First round (`ffee9629`): B-1 and B-2, both fixed. Second round (`d2f61589`, at the end): B-3 and B-4.
 - **Reviewer:** a fresh-context subagent of the lead. I implemented none of this packet.
 - **Reviewed:** `git diff a38fd11a52b24b78d94f6531a0075d61f3372e5c ffee9629ef880544c906c5926f6f64a3ef2ffb92` on `claude/d2-capability`. The last code commit is `714846571fd6f1f4437f39799c29a15880769a80`.
 - **Method:** by reading. I built and ran none of the code. I ran only Python and Git checks.
@@ -59,3 +59,51 @@ The id and the value of `source.reachable` are fine for E4 and A7. Only the labe
 - Everything that needs a build or a run, on Windows and Linux, including B-1 and the four controls.
 - How the page and the inspector look: 200 percent, narrow, high contrast, screen reader. I read the QML with the design-review skill, but not with application-interface-design.
 - A real read-only drive, a drive that hangs, Wayland, and a real second display.
+
+# Second round
+
+- **Verdict:** CHANGES REQUIRED. Two small fixes, B-3 and B-4.
+- **Reviewed:** `git diff ffee9629ef880544c906c5926f6f64a3ef2ffb92 d2f615892b6434ba77548c12db07d2c2f2c097b9`, by reading. I built and ran nothing of it.
+- **Earlier points:** B-1, B-2 and N-1, N-3 to N-7 are done. N-2 stays as the contract says. D-1 is decided: "RAW preview" stands before the message. B-4 is about where.
+
+## Blocking
+
+### B-3. Two tests expect an answer from the cache that can't come
+
+`tests/capability_tests.cpp:600` (`aRawFileAlwaysSaysThatItIsAPreview`, new) and `:584` (`onlyAColourProblemIsInTheStatus`) call `viewer.open(path + "/a…")` and then expect `isLastDecodeCacheHit()`. I missed `:584` in the first round.
+
+- An explicit `open()` never uses the cache: `cacheReuseAllowed=fromNavigation` (`src/app/viewer_controller.cpp:2543`), and only the navigation sets that (`:1892`).
+- Without it `revisionOnly` is false (`:1683`), and only an answer to a revision question sets `lastDecodeCacheHit` (`:1808`). It was set to false at `:1684`.
+- Result: both tests are red, and the lines after the check don't run.
+
+Fix: go back with `viewer.previous()`, twice from the third file, and wait for the name after each step. `CacheTests::cacheHitOnRevisit` does it that way. Run: `ctest -R "^capability$"`.
+
+### B-4. "RAW preview" is also said where no RAW photo is shown, and inside other messages
+
+The part is in `ViewerController::status()` (`src/app/viewer_controller.cpp:2360-2366`), so everyone who reads the status gets it. While a RAW file is open:
+
+- **Grid view:** the bar (`ui/Main.qml:2393`) says "RAW preview" although the grid covers the photo. It reads like a word about the file under the cursor, which may be a JPEG. It also takes the place of the keyboard hint for good. The handoff lists this as a limit.
+- **Both view:** the preview follows the cursor. On a folder or an unsupported file it covers the photo (`previewState`, `ui/Main.qml:53-74`), and the bar still says "RAW preview".
+- **Settings:** a refused shortcut reads "RAW preview · That shortcut is invalid …" (`ui/SettingsDialog.qml:908`). Errors of export, import and reset do the same (`:996`, `:1011`, `:1034`, `:1036`).
+- **Reference window:** the notice reads "RAW preview · Not enough image memory …" (`ui/Main.qml:903`).
+
+Better for a person, and the rule that the lead decided: say it only where the photo is on screen. A file in the grid would need its own mark, which is another task.
+
+Fix: leave `status()` as it was. In `ui/Main.qml`, make the part from `viewer.imageReady && viewer.imageTier === "preview"`. Put it before the message in the photo's status (`statusToast`, which must then also show for this part alone), and in the bar only in the Both view while `previewState` is empty. That repairs all readers at once. A UI test should cover the photo, the grid, and one refused shortcut.
+
+## The places the lead named
+
+1. **Status.** A RAW file without a preview, or one that fails, is not called a RAW preview: `imageReady` is false before the reason is set (`:1037`). So the comparisons with `failureStatus` and `changedStatus` in `ui/Main.qml` still hold, and `plainStatus` needs no change. While a photo loads, the status names the file that is opening. If a RAW file changes on disk and the new version can't be read, the old picture stays without the part; its notice says more. Inside the controller only the plain message is compared. I found no existing test with a RAW file that compares the status. Screen readers hear the text of the pill as before.
+2. **The drive's question.** Right. The second starts once, later refusals don't start it again, and it is stopped when the question begins. A question that is still out keeps its turn, and there is never more than one. Without a place nothing is released by mistake. A newer folder can get less than a second of waiting, which does no harm.
+3. **Colour profiles.** Right. The first try and five more, after 0.5, 1, 2, 4 and 8 s. An answer or a change of a monitor starts the count again. After the last try the line stays at "Not checked yet.", which is true.
+4. **`IoScheduler::instance()`.** Right. The object holds a mutex, two maps and numbers, and no thread, file or process, so nothing is left undone at the end. Its destructor did nothing else. A static reference still points to it, so a leak checker counts it as reachable. The only sanitizer job in the workflows has leak checks off. No test makes a scheduler of its own. It merges without a conflict with `main` and with PR 153 (E1B).
+5. **"First page: …".** Right for documents, and not said of animations. It also stands on page 1, where it is true.
+6. **Faults H to N.** H can't show anything until B-3 is fixed, because its test is red without the fault too. The same holds for D in the first list. C still has its `format_fixtures` rows. I to N each break the assertion they name, by reading.
+
+`nameAdobeRgb` now uses the remembered row. The row is set before the name can be used, it is reset for each block, and no row is put in front of it before the parser ends.
+
+`scripts/ci/pr_guard.py` against the base: 0 errors.
+
+## Unverified in this round
+
+Everything that needs a build or a run, B-3 included, and how the status looks with a RAW file.
