@@ -366,7 +366,7 @@ void CapabilityService::lookAtFolder() {
             const bool sameDrive = (m_scope + QLatin1Char('/')).startsWith(driveOf(scope));
             m_silent.remove(scope);
             if (question != m_question) { // too late to count, but the drive answers now: one new question for each folder, or a slow drive would be asked for ever
-                if (sameDrive && !m_question && !std::exchange(m_askedAgain, true)) lookAtFolder();
+                if (sameDrive && !m_question && !silent(m_scope) && !std::exchange(m_askedAgain, true)) lookAtFolder();
                 return;
             }
             endQuestion();

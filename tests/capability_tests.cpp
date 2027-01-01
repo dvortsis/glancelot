@@ -403,6 +403,21 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(service.sourceReadOnly(), QString("yes"), kWait); // nobody did anything
         QCOMPARE(drive.looks.load(), 2);
     }
+    void theNewQuestionWaitsForAllLateAnswers() { // a path on Linux doesn't tell which drive it is on, so each folder counts as one
+        const QString inner = folder("outer/inner"), outer = folder("outer"), deepest = folder("outer/inner/deep"); QVERIFY(!inner.isEmpty() && !outer.isEmpty() && !deepest.isEmpty());
+        Drive drive; drive.facts = [](const QString&) { return here(true); };
+        const auto release = qScopeGuard([&] { drive.gate.release(100); });
+        ViewerController viewer; auto options = quiet(); options.sourceDeadlineMs = 2000; options.lookAtSource = drive.look();
+        CapabilityService service(viewer, options);
+        for (const QString& next : {inner, outer, deepest}) {
+            viewer.navigateDirectory(next);
+            QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(viewer.directory()).fileName(), QFileInfo(next).fileName(), kWait);
+            QTRY_COMPARE_WITH_TIMEOUT(value(service, "source.reachable", "detail"), QString("The drive didn't answer in time."), kWait);
+        }
+        QVERIFY(drive.looks.load() <= 2); // the last folder wasn't asked about
+        drive.gate.release(100);
+        QTRY_COMPARE_WITH_TIMEOUT(service.sourceReadOnly(), QString("yes"), kWait);
+    }
     void aDriveThatIsAlwaysLateIsNotAskedForEver() {
         const QString a = folder("sluggish"); QVERIFY(!a.isEmpty());
         Drive drive; drive.facts = [](const QString&) { return here(true); };
