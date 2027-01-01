@@ -1,13 +1,33 @@
 # PARALLEL-TESTS review: PR 140
 
-**Verdict: CHANGES REQUIRED at `91fb9c587389a338563967cbc163a65c06d1a524`.** One finding blocks: the new test line of the Dockerfile should stop every image build before the first test. That is red, not falsely green. I found no way in which a red, missing, crashed or timed-out test now reads as green. Everything else is a note.
+**Verdict: APPROVED at `abecb90377b7783d7a2e2bb7cc59166a9e03d565`.** The blocking finding is fixed, and so are the notes that needed a change. The measurement on both gate machines, the first hosted runs and the full gate are still open. See "Confirmation of the fixes".
+
+**First round, at `91fb9c587389a338563967cbc163a65c06d1a524`: CHANGES REQUIRED.** One finding blocked: the new test line of the Dockerfile should stop every image build before the first test. That is red, not falsely green. I found no way in which a red, missing, crashed or timed-out test now reads as green. Everything else is a note.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet.
 - **Reviewed:** `git diff d3abeefe 91fb9c58`, the handoff, and the lead's files for the measurement (`measure.patch`, `compare.py` and its test, `batch18-cost.patch`).
 - **Run by me:** `test_ctest_report.py` with ctest 4.4.4 on Windows (51 tests, OK, 2 skipped), `test_gate_scope.py` (13, OK), `test_compare.py` (10 of 10). Nothing was built, and no test of the app ran. The rest is from reading the code, CTest's source and earlier logs.
 - **Open for the lead:** the measurement. It is not a reason against the code.
 
-## Blocking
+## Confirmation of the fixes
+
+Reviewed: `git diff 91fb9c58 abecb903`, by reading, the same reviewer, and the lead's changed files for the measurement.
+
+| Point | Fix | Confirmed |
+| --- | --- | --- |
+| B-1, `test-home` in the image build | The test step makes `test-home` and `Testing` anew in the same `RUN`. `set -eu` stops the build if a copy fails, and the script is still the last command, so its exit code decides | Yes. The lead ran a small image on the Linux gate machine at `abecb903`: renaming a folder of an earlier layer fails with `EXDEV`, the old step refuses, and the new step runs both stand-in tests ("2 tests, 0 failed") |
+| `measure.patch` | Made again with the same copies. Only the measuring script may fail without stopping the step; a failing copy still stops the build | Yes, and it applies to this head |
+| Note 1, skips | The report's first line gives their number, and `docs/CI-GATE-RUNNER.md` tells each gate's evidence to compare it | Yes. The separate call that the workflows make gives the same number, and doesn't count old files of tests that weren't selected. On batch 17's files it counts 158, as its evidence says. Nothing reads the old wording of that line |
+| Note 2, short limits | `recovery` runs alone. The others, `tabs_recovery` included, are on the watch list, with what `ALONE` would cost | Yes |
+| Note 3, `format` | `TIMEOUT 120` | Yes |
+| Note 4, hosted machines | The handoff has the real times | Yes |
+| Note 5, `compare.py` | It wants runs 1 to 5 and a `result.txt` that starts with GREEN. Three new cases test it | Yes |
+
+Run by me at `abecb903`: `test_ctest_report.py` (52 tests, OK, 2 skipped), `test_gate_scope.py` (13, OK), `test_compare.py` (13 of 13).
+
+The approval covers this head. Of batch 18 I checked only the line for `animation_stream` (note 6), not the merge. A lock, limit or other code that the measurement asks for needs a look at its diff.
+
+## Blocking in the first round
 
 ### B-1. `test-home` can't be renamed in the image build
 
@@ -111,11 +131,7 @@ The Windows gate machine took 3388 s and 3645 s. Budgets only warn in the hosted
 
 ## Unverified
 
-- B-1 on a real image build, and the fix.
+- The fix of B-1 in the complete image build. The small image showed it.
 - All times, memory use and failures in company, on both gate machines and in the hosted jobs.
 - How many folder watchers the tests in company hold together, against the limit for one account on Linux.
 - The CMake lines of the viewer's tests. No job has configured them yet.
-
-## Next
-
-The fix of B-1 needs a re-review of its diff only. Show the Docker line working before the long measurement starts.
