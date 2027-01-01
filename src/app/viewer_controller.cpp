@@ -481,15 +481,15 @@ struct ViewerController::Private {
     explicit Private(ViewerController* owner):q(owner) {
         trace("controller:construct");
         navigationPool->setMaxThreadCount(1);
+        sortKeyPool->setMaxThreadCount(3); // one may hang on a dead share, one lists the folder again
+        for (const auto& command: registry) bindings[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
+        confirmedBindings=bindings;
         stuckNavigation.setSingleShot(true);stuckNavigation.setInterval(kStuckMs); // E4
 #ifdef GLANCELOT_FS_WATCH_TESTING
         if(glancelot::drive_look::testStuckMs>0)stuckNavigation.setInterval(glancelot::drive_look::testStuckMs);
 #endif
         QObject::connect(&stuckNavigation,&QTimer::timeout,q,[this]{passStuckNavigation();});
         QObject::connect(q,&ViewerController::stateChanged,q,[this]{tellRecovery();}); // before any other listener
-        sortKeyPool->setMaxThreadCount(3); // one may hang on a dead share, one lists the folder again
-        for (const auto& command: registry) bindings[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
-        confirmedBindings=bindings;
         load();
         trace("controller:settings-loaded");
         positionTimer.setSingleShot(true); positionTimer.setInterval(500);
