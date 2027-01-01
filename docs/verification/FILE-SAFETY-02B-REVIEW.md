@@ -16,7 +16,8 @@ None.
 
 - If `layouts` as a whole isn't an object, the layouts here stay. But each entry in it is taken as it is, for example `"1": 5`, or one with a newer `version`.
 - What happens: that window starts with the default panes. With a newer version, `PaneLayout` also refuses to save over the entry, so the person's changes last only for the session until they reset the layout.
-- Smallest fix: take over an entry only if it is an object whose `version` is 1, and keep ours otherwise. Two rows in `portable_settings` would show it. `everyPreferenceGoesAlongAndNothingElse` may need an entry of that form.
+- The same line also replaces a layout with a newer version that is already here, which `PaneLayout` would never do.
+- Smallest fix: take over an entry only if it is an object whose `version` is 1 and ours isn't newer, and keep ours otherwise. Two rows in `portable_settings` would show it. `everyPreferenceGoesAlongAndNothingElse` may need an entry of that form.
 
 **N-2. The result should say when layouts weren't taken over** (the lead's question; `src/app/settings_file.cpp:469`, `src/app/viewer_controller.cpp:2892`).
 
@@ -62,7 +63,7 @@ None.
 
 | Question | Result |
 | --- | --- |
-| Links: copy, move, delete, rename | Folders with the marks for DFS, DFSR and NFS count as links in all of them. A move leaves such a folder where it is. OneDrive, deduplicated and compressed items stay ordinary |
+| Links: copy, move, delete, rename | Folders with the marks for DFS, DFSR and NFS count as links in copy, move and delete. A move leaves such a folder where it is when it can't be renamed in one step. A rename only changes the name of the entry and has no such check, as before. OneDrive, deduplicated and compressed items stay ordinary |
 | Links: undo | There is no command yet that undoes a transfer. The journal only records what would be possible, and that is unchanged |
 | Planning a deletion | Lookups replace the comparison of all pairs. The plan is the same as before, except that items in a folder that is a duplicate of another by file number are dropped too. Nothing more is deleted. A stop is heard at each step and gives an empty plan |
 | Export | Only listed preferences. Favorites, open windows, recovery records and display settings are left out, and so is every key that isn't listed |
