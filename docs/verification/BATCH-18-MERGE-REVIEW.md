@@ -1,5 +1,37 @@
 # Review of the merge in integration batch 18
 
+**Verdict for `c2220012` (PR 139, without C1B): APPROVED.** The first batch, `425e84b8` (PR 138), got CHANGES REQUIRED. That review follows below as history.
+
+## The rebuilt batch, `c2220012`
+
+| | |
+| --- | --- |
+| Pull request | 139, `lead/integrate-18b`; it replaces 138 |
+| Head | `c222001220f13f1d9d6f3918541f325f35a57ce6` |
+| Base | `main` at `d3abeefe` |
+| Method | Reading only, with the same small scripts as before. Nothing was built or run |
+
+**The blocking finding is closed.** The batch holds PR 118 (`3c8781e9`), PR 137 (`e1f833b0`), two merges and two commits of the lead, and no other commit. No commit of PRs 125, 126, 128, 129 or 131 that isn't on `main` is in it, and nothing in the code names the files of C1B.
+
+| Checked | Result |
+| --- | --- |
+| Files changed against `main` | 28. All belong to the two packets, except `CMakeLists.txt` and `tests/step_without_listing_tests.cpp`, which are the lead's |
+| Packet files against the packet heads | Equal, except `ui/Main.qml`, which `main` had changed too. Against `main` it gains only the `visible` binding of PR 118 |
+| Merge `fe370b44` | One conflict, in `src/app/animation_controller.cpp`. The side of PR 118 stays, and the file is equal to the one reviewed in section 1 below |
+| Merge `0dfcbdb1` | One conflict, in `docs/WORK-QUEUE.yaml`. The file is equal to `main` |
+| The lead's two commits | The two include lines, once each and in the same places, and the same test fix as in section 3 below |
+| `translations/glancelot_en_XA.ts` | 906 messages: the 905 of `main` and the one of PR 137. None twice, none missing |
+| The rule in `tests/path_writes_tests.cpp` | 132 places in `src` and `app`, all accounted for, and all counts match |
+| Test programs | `animation_stream`, `animation_visibility_ui` and `open_in_file_manager_ui` each have a target, a test and their sources once. No include or test name is there twice |
+
+The note about the window for kept files doesn't apply here, because that window isn't in this batch.
+
+**Not verified:** the build and every test, on Linux and on Windows, and a TIFF file with several pages at a very long path.
+
+---
+
+# History: the first batch, `425e84b8`
+
 **Verdict: CHANGES REQUIRED.** The merges themselves are right. But the batch also brings earlier states of four other open pull requests, and those aren't approved as a whole.
 
 | | |
