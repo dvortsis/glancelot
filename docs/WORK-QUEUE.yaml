@@ -2154,6 +2154,7 @@ tasks:
     owner: lead
     state: implementing
     branch: claude/meta-01-full
+    pr: 160
     state_note: "After SAFETY-02, so the plain-text rule and the parser caps exist before the inspector shows more file-derived text. F041's search and favourite fields are proposed for 1.1 (F-134); the scope decision does not say."
     depends: [SAFETY-02, D2]
     wave: 4
