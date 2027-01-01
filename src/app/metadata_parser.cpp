@@ -5,6 +5,7 @@
 #include "glancelot/io_scheduler.hpp"
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QFile>
 #include <QLocale>
@@ -12,10 +13,12 @@
 #include <QSet>
 #include <QStringConverter>
 #include <QXmlStreamReader>
+#include <QtEndian>
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <optional>
 
 namespace glancelot {
 
@@ -102,7 +105,8 @@ struct TiffReader {
         // Find NUL terminator or cap at count (max 4096)
         const QByteArrayView field(at(offset), static_cast<qsizetype>(std::min<qint64>(count, 4096)));
         const qsizetype end = field.indexOf('\0');
-        return detail::fileText(end < 0 ? field : field.first(end), end < 0 && count > field.size()).trimmed();
+        if (end < 0 && count > field.size()) return detail::fileText(field, true).trimmed() + QChar(0x2026);
+        return detail::fileText(end < 0 ? field : field.first(end)).trimmed();
     }
 };
 
@@ -137,15 +141,40 @@ struct ParseWork {
     int xmpNamespaces = 0;
     qint64 xmpNamespaceLookups = 0;
     int xmpEntries = 0;        // list entries read, limited like the rows
-    bool xmpKeywords = false;  // the record's keywords came from XMP
+    qint64 bytes = 0;          // of the blocks and texts that were looked at, each time again
+    std::stop_token stop;      // the photo was passed
+    QSet<qint64> blocks;       // the XMP, IPTC and other blocks of the current payload that were read, by their place
+    MetadataRecord iptc;       // what IPTC says in the fields that XMP has too; settle() decides
+    QSet<const void*> fromXmp; // the record's fields that XMP filled
+    QByteArray iptcDigest;     // the checksum of the IPTC block when a program last wrote it together with the XMP
+    QList<QByteArray> iptcSums; // the checksums of the block as it is, without and with the zeros behind it
+    struct Gps { QString latitudeRef, longitudeRef; std::optional<double> latitude, longitude, altitude; bool belowSea = false; } gps;
     bool uncalibrated = false; // the current payload: EXIF names no colour space, and the interoperability index is Adobe RGB's
     bool adobeRgb = false;
     qsizetype colorSpaceRow = -1; // its row in the record
-    bool sensorTags = false;      // the low numbers of the main directory are about the sensor (RW2), and are only listed
     QStringList languages;     // names of the interface language, best first; filled when first needed
 };
 
-bool itemsFull(const MetadataRecord& record) { return record.items.size() >= detail::kMaxMetadataItems; }
+// At the limit the file may have more.
+bool itemsFull(MetadataRecord& record) {
+    if (record.items.size() < detail::kMaxMetadataItems) return false;
+    record.leftOut = true;
+    return true;
+}
+// Counts what is looked at next against the one budget of the whole file. False: the budget is used up, or the photo was passed.
+bool spend(MetadataRecord& record, ParseWork& work, qint64 bytes, int entries = 1) {
+    if (work.stop.stop_requested()) return false;
+    if (bytes > detail::kMaxMetadataWork - work.bytes || entries > detail::kMaxTiffEntries - work.entries) { record.leftOut = true; return false; }
+    work.bytes += bytes;
+    work.entries += entries;
+    return true;
+}
+// Many entries can name the same block. It is read for the first one.
+bool firstTime(ParseWork& work, qint64 offset) {
+    const auto before = work.blocks.size();
+    work.blocks.insert(offset);
+    return work.blocks.size() > before;
+}
 
 // Cameras say Adobe RGB in two places: EXIF calls the colour space "not calibrated", and the interoperability directory has the
 // index R03. The first alone can be any colour space.
@@ -174,11 +203,11 @@ bool rawTagsFull(MetadataRecord& record, RawTag::Block block) {
 void noteUnread(const TiffReader& tiff, qint64 offset, qint64 len, MetadataRecord& record) {
     (tiff.inside(offset, len) ? record.leftOut : record.damaged) = true;
 }
-constexpr quint16 kXmpTag = 0x02BC, kIptcTag = 0x83BB, kMakerNote = 0x927C, kUserComment = 0x9286;
+constexpr quint16 kXmpTag = 0x02BC, kIptcTag = 0x83BB, kPhotoshopTag = 0x8649, kMakerNote = 0x927C, kUserComment = 0x9286;
 // Text in two-byte characters: the fields that Windows adds, and a comment in Unicode.
 QString wideText(const uchar* bytes, qint64 size, bool little) {
     QString text;
-    for (qint64 i = 0; i + 1 < size && text.size() <= detail::kMaxMetadataText; i += 2) {
+    for (qint64 i = 0; i + 1 < size && text.size() <= detail::kMaxDisplayText; i += 2) {
         const quint16 c = little ? readU16LE(bytes + i) : readU16BE(bytes + i);
         if (c == 0) break;
         text += QChar(c);
@@ -229,41 +258,82 @@ void listTiffTag(const TiffReader& tiff, const QString& directory, quint16 tag, 
     record.rawTags.append(std::move(raw));
 }
 
-// IPTC: one dataset after the other. The fields are the same in every program, so each has its number.
-void listIptc(const uchar* data, qint64 size, MetadataRecord& record) {
-    for (qint64 i = 0; size - i >= 5;) {
+// IPTC: one dataset after the other, for the fields and for the list of raw tags. The fields are the same in every program, so each
+// has its number. Dataset 1:90 names the coding of the text; without it the bytes decide.
+void readIptc(const uchar* data, qint64 size, MetadataRecord& record, ParseWork& work) {
+    if (!spend(record, work, size, 0)) return;
+    QByteArrayView coding;
+    qint64 i = 0, end = 0;
+    while (size - i >= 5) {
         if (data[i] != 0x1C) { // zeros fill up the rest
             if (data[i] != 0) record.damaged = true;
-            return;
+            ++i;
+            continue;
         }
+        if (!spend(record, work, 0)) return;
         const int number = data[i + 1] << 8 | data[i + 2];
-        const qint64 len = readU16BE(data + i + 3);
+        qint64 len = readU16BE(data + i + 3);
         i += 5;
-        if (len > size - i) { record.damaged = true; return; }
+        if (len & 0x8000) { // a long value: this is how many bytes its length has
+            const qint64 digits = len & 0x7FFF;
+            if (digits == 0 || digits > 4 || digits > size - i) { record.damaged = true; break; }
+            len = 0;
+            for (qint64 n = 0; n < digits; ++n) len = len << 8 | data[i++];
+        }
+        if (len > size - i) { record.damaged = true; break; }
         const QByteArrayView bytes(data + i, qsizetype(len));
         i += len;
+        end = i;
+        if (number == 0x015A) coding = bytes;
+        const QString decoded = (coding.startsWith("\x1b%") ? QString::fromUtf8(bytes) : coding.startsWith("\x1b.A") || coding.startsWith("\x1b-A") ? detail::westernText(bytes) : detail::fileText(bytes)).trimmed();
         const bool text = std::none_of(bytes.begin(), bytes.end(), [](char c) { return uchar(c) < 0x20 && c != '\n' && c != '\r' && c != '\t'; });
-        const QString value = text ? detail::displayText(detail::fileText(bytes)) : len == 2 ? QString::number(readU16BE(data + i - 2)) : QString();
-        QString* const field = number == 0x025A ? &record.city : number == 0x025C ? &record.sublocation : number == 0x025F ? &record.region
-            : number == 0x0265 ? &record.country : number == 0x0269 ? &record.headline : number == 0x026E ? &record.credit : nullptr;
-        if (field && text && field->isEmpty()) *field = value;
-        if (!rawTagsFull(record, RawTag::Block::Iptc)) record.rawTags.append(RawTag{RawTag::Block::Iptc, number, {}, value, len});
+        if (!rawTagsFull(record, RawTag::Block::Iptc))
+            record.rawTags.append(RawTag{RawTag::Block::Iptc, number, {}, text ? detail::displayText(decoded) : len == 2 ? QString::number(readU16BE(data + i - 2)) : QString(), len});
+
+        MetadataRecord& iptc = work.iptc;
+        const auto fill = [&](QString& field, const char* key = nullptr, const char* label = nullptr) {
+            if (field.isEmpty()) field = decoded;
+            if (key && !itemsFull(record)) record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.") + QLatin1StringView(key), QLatin1StringView(label), decoded, decoded, QStringLiteral("IPTC")});
+        };
+        switch (number) {
+        case 0x0205: fill(iptc.iptcTitle, "ObjectName", "Title"); break;
+        case 0x0250: fill(iptc.iptcCreator, "Byline", "Creator / Author"); break;
+        case 0x0274: fill(iptc.iptcCopyright, "CopyrightNotice", "Copyright"); break;
+        case 0x0278: fill(iptc.iptcDescription, "Caption", "Description"); break;
+        case 0x0219:
+            if (!decoded.isEmpty() && !itemsFull(record)) iptc.iptcKeywords.append(decoded);
+            if (!itemsFull(record)) record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.Keywords"), QStringLiteral("Keyword"), decoded, decoded, QStringLiteral("IPTC")});
+            break;
+        case 0x025A: fill(iptc.city); break;
+        case 0x025C: fill(iptc.sublocation); break;
+        case 0x025F: fill(iptc.region); break;
+        case 0x0265: fill(iptc.country); break;
+        case 0x0269: fill(iptc.headline); break;
+        case 0x026E: fill(iptc.credit); break;
+        default: break;
+        }
     }
+    const QByteArrayView all(data, qsizetype(size));
+    for (const QByteArrayView block : {all.first(qsizetype(end)), all}) work.iptcSums.append(QCryptographicHash::hash(block, QCryptographicHash::Md5));
 }
-// Photoshop's list of resources, of which one is the IPTC block.
-void listPhotoshop(const uchar* data, qint64 size, MetadataRecord& record) {
+// Photoshop's list of resources. One is the IPTC block; another is the checksum that the block had when the XMP was written. In a TIFF
+// file the IPTC block also has a tag of its own (`blockToo` is false there).
+void readPhotoshop(const uchar* data, qint64 size, MetadataRecord& record, ParseWork& work, bool blockToo) {
     for (qint64 at = 0; size - at >= 12 && std::memcmp(data + at, "8BIM", 4) == 0;) {
+        if (!spend(record, work, 12)) return;
         const qint64 start = at + 6 + ((data[at + 6] + 2) & ~1) + 4; // behind the name, which has an even length, and the size
         if (start > size) { record.damaged = true; return; }
         const qint64 len = readU32BE(data + start - 4);
-        if (len > size - start) { record.leftOut = true; return; } // it goes on in the next segment
-        if (readU16BE(data + at + 4) == 0x0404) listIptc(data + start, len, record);
+        if (len > size - start) { if (!record.leftOut) record.damaged = true; return; }
+        const int number = readU16BE(data + at + 4);
+        if (number == 0x0404 && blockToo) readIptc(data + start, len, record, work);
+        else if (number == 0x0425 && len == 16) work.iptcDigest = QByteArray(reinterpret_cast<const char*>(data + start), 16);
         at = start + len + (len & 1);
     }
 }
 
 // XMP: every property with its path, as in "xmpMM:History[2]/stEvt:action". The caller has checked the text against the limits.
-void listXmp(const QString& text, MetadataRecord& record) {
+void listXmp(const QString& text, MetadataRecord& record, ParseWork& work) {
     constexpr QLatin1StringView rdf("http://www.w3.org/1999/02/22-rdf-syntax-ns#"), meta("adobe:ns:meta/"),
         photoshop("http://ns.adobe.com/photoshop/1.0/"), core("http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/"), aux("http://ns.adobe.com/exif/1.0/aux/");
     struct Level { QString path, text; int items = 0; bool leaf = true; QString* field = nullptr; };
@@ -271,7 +341,7 @@ void listXmp(const QString& text, MetadataRecord& record) {
     const auto add = [&](const QString& path, QStringView value, QString* field) {
         value = value.trimmed();
         if (value.isEmpty() || path.isEmpty()) return;
-        if (field && field->isEmpty()) *field = detail::displayText(value);
+        if (field && field->isEmpty()) { *field = detail::displayText(value); work.fromXmp.insert(field); }
         if (!rawTagsFull(record, RawTag::Block::Xmp)) record.rawTags.append(RawTag{RawTag::Block::Xmp, -1, detail::displayLine(path), detail::displayText(value), 0});
     };
     // The fields that are simple text. Title, creator and the like are read by readXmpProperty.
@@ -283,7 +353,7 @@ void listXmp(const QString& text, MetadataRecord& record) {
         return space == aux && name == u"Lens" ? &record.lensModel : nullptr;
     };
     QXmlStreamReader xml(text);
-    while (!xml.atEnd()) {
+    while (!xml.atEnd() && !work.stop.stop_requested()) {
         const auto token = xml.readNext();
         if (token == QXmlStreamReader::Characters) {
             if (!levels.isEmpty() && levels.last().leaf) levels.last().text += xml.text();
@@ -342,26 +412,41 @@ void readIccProfile(QByteArrayView profile, MetadataRecord& record) {
 }
 
 void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record, ParseWork& work);
-void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record, const ParseWork& work);
 
-// `directory` is its name in the list of raw tags.
+// Degrees from three fractions, each of which can have decimals. Nothing if the camera had no value ("0/0"), or for no place on earth.
+std::optional<double> degreesAt(const TiffReader& tiff, qint64 offset, double most) {
+    double sum = 0, part = 1;
+    for (int i = 0; i < 3; ++i, part *= 60) {
+        const quint32 above = tiff.u32(offset + i * 8), below = tiff.u32(offset + i * 8 + 4);
+        if (below == 0 && (i == 0 || above != 0)) return {};
+        if (below != 0) sum += double(above) / below / part;
+    }
+    return sum <= most ? std::optional(sum) : std::nullopt;
+}
+// Rounded once, so that 59.96 seconds are the next minute.
+QString degreesText(double degrees) {
+    const qint64 tenths = std::llround(degrees * 36000);
+    return QString::asprintf("%lld° %lld' %.1f\"", static_cast<long long>(tenths / 36000), static_cast<long long>(tenths / 600 % 60), double(tenths % 600) / 10.0);
+}
+
+// `directory` is its name in the list of raw tags. The fields of the photo come from the main directory and its Exif and GPS directories.
+// The directories behind the main one are about the small picture or another page, so they are only listed.
 void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& record,
                   ParseWork& work, int depth, const QString& directory = QStringLiteral("IFD0")) {
     if (depth > 16 || ifdOffset <= 0) return;
     if (!tiff.canRead(ifdOffset, 2)) { noteUnread(tiff, ifdOffset, 2, record); return; }
     if (work.visited.contains(ifdOffset)) return; // Cycle protection
-    if (work.directories >= detail::kMaxTiffDirectories) return;
+    if (work.directories >= detail::kMaxTiffDirectories) { record.leftOut = true; return; }
     ++work.directories;
     work.visited.insert(ifdOffset);
 
+    const bool gps = directory == QLatin1StringView("GPS"), ofPhoto = gps || directory == QLatin1StringView("IFD0") || directory == QLatin1StringView("Exif");
     const quint16 numEntries = tiff.u16(ifdOffset);
     qint64 entryOffset = ifdOffset + 2;
 
     for (int i = 0; i < numEntries; ++i) {
         if (!tiff.canRead(entryOffset, 12)) { noteUnread(tiff, entryOffset, 12, record); break; }
-        if (work.entries >= detail::kMaxTiffEntries || itemsFull(record)) return;
-        ++work.entries;
-
+        if (itemsFull(record)) return;
         const quint16 tag = tiff.u16(entryOffset);
         const quint16 type = tiff.u16(entryOffset + 2);
         const quint32 count = tiff.u32(entryOffset + 4);
@@ -383,10 +468,12 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
             valueOffset = tiff.u32(entryOffset + 8);
         }
 
+        const bool longText = type == 2 || tag == kUserComment || (tag >= 0x9C9B && tag <= 0x9C9F);
+        if (!spend(record, work, 12 + (longText ? std::min<qint64>(totalBytes, 2 * detail::kMaxDisplayText) : 0))) return;
         listTiffTag(tiff, directory, tag, type, count, valueOffset, totalBytes, record);
 
         // A value that does not fit in the payload is skipped whole.
-        if (tiff.canRead(valueOffset, totalBytes) && !(work.sensorTags && tag < 0x0100 && directory == QLatin1StringView("IFD0"))) {
+        if (ofPhoto && gps == (tag < 0x0020) && tiff.canRead(valueOffset, totalBytes)) {
             // Process known tags
             switch (tag) {
             case 0x010F: // Make
@@ -409,14 +496,16 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
                 if (record.imageDescription.isEmpty()) record.imageDescription = tiff.string(valueOffset, count);
                 break;
             case kXmpTag:
-                parseXmpPayload(QByteArray(reinterpret_cast<const char*>(tiff.at(valueOffset)), static_cast<qsizetype>(totalBytes)), record, work);
+                if (firstTime(work, valueOffset)) parseXmpPayload(QByteArray::fromRawData(reinterpret_cast<const char*>(tiff.at(valueOffset)), static_cast<qsizetype>(totalBytes)), record, work);
                 break;
             case kIptcTag:
-                parseIptcPayload(tiff.at(valueOffset), totalBytes, record, work);
-                listIptc(tiff.at(valueOffset), totalBytes, record);
+                if (firstTime(work, valueOffset)) readIptc(tiff.at(valueOffset), totalBytes, record, work);
+                break;
+            case kPhotoshopTag:
+                if (firstTime(work, valueOffset)) readPhotoshop(tiff.at(valueOffset), totalBytes, record, work, false);
                 break;
             case 0x8773: // the colour profile
-                readIccProfile(QByteArrayView(tiff.at(valueOffset), static_cast<qsizetype>(totalBytes)), record);
+                if (firstTime(work, valueOffset) && spend(record, work, std::min<qint64>(totalBytes, 1024), 0)) readIccProfile(QByteArrayView(tiff.at(valueOffset), static_cast<qsizetype>(totalBytes)), record);
                 break;
             case 0x9011: // OffsetTimeOriginal
                 record.dateOffset = tiff.string(valueOffset, count);
@@ -426,10 +515,10 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
                 record.items.append(MetadataItem{QStringLiteral("Exif.Image.Software"), QStringLiteral("Software"), sw, sw, QStringLiteral("Summary")});
                 break;
             }
-            case 0x0132: { // DateTime
+            case 0x0132: { // DateTime: when the file was last changed
                 const QString dt = tiff.string(valueOffset, count);
-                if (record.dateTimeOriginal.isEmpty()) record.dateTimeOriginal = dt;
-                record.items.append(MetadataItem{QStringLiteral("Exif.Image.DateTime"), QStringLiteral("Date / Time"), dt, dt, QStringLiteral("Summary")});
+                record.dateTimeChanged = dt;
+                record.items.append(MetadataItem{QStringLiteral("Exif.Image.DateTime"), QStringLiteral("Date Changed"), dt, dt, QStringLiteral("Summary")});
                 break;
             }
             case 0x013B: { // Artist
@@ -466,7 +555,7 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
             case 0x829D: { // FNumber
                 const double val = tiff.rational(valueOffset);
                 if (val > 0.0) {
-                    record.fNumber = QStringLiteral("f/") + detail::decimal(val);
+                    record.fNumber = QStringLiteral("f/") + detail::decimal(val, val < 2.0 ? 2 : 1); // f/0.95, f/1.25
                     record.items.append(MetadataItem{QStringLiteral("Exif.Photo.FNumber"), QStringLiteral("Aperture"), record.fNumber, QString::number(val), QStringLiteral("Camera")});
                 }
                 break;
@@ -508,6 +597,7 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
                 break;
             }
             case 0x9204: { // ExposureBiasValue
+                if (tiff.u32(valueOffset + 4) == 0) break; // the camera had no value
                 const double val = tiff.srational(valueOffset);
                 const QString formatted = QString::asprintf("%+.1f EV", val);
                 record.items.append(MetadataItem{QStringLiteral("Exif.Photo.ExposureBiasValue"), QStringLiteral("Exposure Bias"), formatted, QString::number(val), QStringLiteral("Camera")});
@@ -573,57 +663,12 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
                 break;
             }
             // --- GPS Tags ---
-            case 0x0001: { // GPSLatitudeRef
-                const QString ref = tiff.string(valueOffset, count);
-                if (!ref.isEmpty()) record.gpsLatitudeStr = ref;
-                break;
-            }
-            case 0x0002: { // GPSLatitude (3 rationals: deg, min, sec)
-                if (count >= 3 && tiff.canRead(valueOffset, 24)) {
-                    const double deg = tiff.rational(valueOffset);
-                    const double min = tiff.rational(valueOffset + 8);
-                    const double sec = tiff.rational(valueOffset + 16);
-                    double dec = deg + min / 60.0 + sec / 3600.0;
-                    if (record.gpsLatitudeStr.startsWith(QLatin1Char('S'), Qt::CaseInsensitive)) dec = -dec;
-                    record.latitude = dec;
-                    record.hasGps = true;
-                    // Whole degrees and minutes as doubles: a rational from the file can exceed int.
-                    record.gpsLatitudeStr = QString::asprintf("%.0f° %.0f' %.1f\" %s",
-                        std::trunc(deg), std::trunc(min), sec,
-                        record.latitude >= 0.0 ? "N" : "S");
-                    record.items.append(MetadataItem{QStringLiteral("Exif.GPSInfo.GPSLatitude"), QStringLiteral("Latitude"), record.gpsLatitudeStr, QString::number(dec), QStringLiteral("GPS")});
-                }
-                break;
-            }
-            case 0x0003: { // GPSLongitudeRef
-                const QString ref = tiff.string(valueOffset, count);
-                if (!ref.isEmpty()) record.gpsLongitudeStr = ref;
-                break;
-            }
-            case 0x0004: { // GPSLongitude (3 rationals: deg, min, sec)
-                if (count >= 3 && tiff.canRead(valueOffset, 24)) {
-                    const double deg = tiff.rational(valueOffset);
-                    const double min = tiff.rational(valueOffset + 8);
-                    const double sec = tiff.rational(valueOffset + 16);
-                    double dec = deg + min / 60.0 + sec / 3600.0;
-                    if (record.gpsLongitudeStr.startsWith(QLatin1Char('W'), Qt::CaseInsensitive)) dec = -dec;
-                    record.longitude = dec;
-                    record.hasGps = true;
-                    record.gpsLongitudeStr = QString::asprintf("%.0f° %.0f' %.1f\" %s",
-                        std::trunc(deg), std::trunc(min), sec,
-                        record.longitude >= 0.0 ? "E" : "W");
-                    record.items.append(MetadataItem{QStringLiteral("Exif.GPSInfo.GPSLongitude"), QStringLiteral("Longitude"), record.gpsLongitudeStr, QString::number(dec), QStringLiteral("GPS")});
-                }
-                break;
-            }
-            case 0x0006: { // GPSAltitude
-                const double alt = tiff.rational(valueOffset);
-                record.altitude = alt;
-                record.hasGps = true;
-                record.gpsAltitudeStr = QString::asprintf("%.1f m", alt);
-                record.items.append(MetadataItem{QStringLiteral("Exif.GPSInfo.GPSAltitude"), QStringLiteral("Altitude"), record.gpsAltitudeStr, QString::number(alt), QStringLiteral("GPS")});
-                break;
-            }
+            case 0x0001: work.gps.latitudeRef = tiff.string(valueOffset, count).toUpper(); break;
+            case 0x0002: if (type == 5 && count >= 3) work.gps.latitude = degreesAt(tiff, valueOffset, 90); break;
+            case 0x0003: work.gps.longitudeRef = tiff.string(valueOffset, count).toUpper(); break;
+            case 0x0004: if (type == 5 && count >= 3) work.gps.longitude = degreesAt(tiff, valueOffset, 180); break;
+            case 0x0005: work.gps.belowSea = totalBytes > 0 && (*tiff.at(valueOffset) & 1) != 0; break; // 3 is the newer way to say it
+            case 0x0006: if (type == 5 && count >= 1 && tiff.u32(valueOffset + 4) != 0) work.gps.altitude = tiff.rational(valueOffset); break;
             default:
                 break;
             }
@@ -666,6 +711,7 @@ bool parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record, Pa
 
     const quint32 firstIfd = tiff.u32(4);
     work.visited.clear();
+    work.blocks.clear();
     work.uncalibrated = work.adobeRgb = false;
     work.colorSpaceRow = -1;
     parseTiffIFD(tiff, firstIfd, record, work, 0, directory);
@@ -808,9 +854,10 @@ void addXmpRow(const XmpField& field, const QStringList& values, MetadataRecord&
     const QString text = values.join(QStringLiteral(", "));
     if (field.text) {
         record.*field.text = text;
+        work.fromXmp.insert(&(record.*field.text));
     } else {
         record.iptcKeywords = values;
-        work.xmpKeywords = true;
+        work.fromXmp.insert(&record.iptcKeywords);
     }
     record.items.append(MetadataItem{field.key, field.label, text, text, QStringLiteral("IPTC")});
 }
@@ -903,72 +950,72 @@ void readXmpDescription(QXmlStreamReader& xml, MetadataRecord& record, ParseWork
 }
 
 void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record, ParseWork& work) {
-    if (xmpData.isEmpty()) return;
+    if (xmpData.isEmpty() || !spend(record, work, xmpData.size(), 0)) return;
     // XMP is Unicode. Decoding it here makes the check and the parser read the same characters, whatever it declares.
     QStringDecoder decode(QStringConverter::encodingForData(xmpData, u'<').value_or(QStringConverter::Utf8));
     const QString text = decode(xmpData);
     if (!xmpWithinLimits(text, work)) { record.leftOut = true; return; }
-    listXmp(text, record);
+    listXmp(text, record, work);
     QXmlStreamReader xml(text);
 
-    while (!xml.atEnd() && !itemsFull(record)) {
+    while (!xml.atEnd() && !itemsFull(record) && !work.stop.stop_requested()) {
         if (xml.readNext() != QXmlStreamReader::StartElement) continue;
         if (xml.name() == QLatin1StringView("Description")) readXmpDescription(xml, record, work);
         else readXmpProperty(xml, record, work);
     }
 }
 
-void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record, const ParseWork& work) {
-    qint64 i = 0;
-    while (size - i >= 5 && !itemsFull(record)) {
-        if (data[i] == 0x1C) { // IPTC tag marker
-            const quint8 recordNum = data[i + 1];
-            const quint8 datasetNum = data[i + 2];
-            const quint16 dataLen = readU16BE(data + i + 3);
-            i += 5;
-            if (dataLen > size - i) break;
+// Behind the last block of the file. IPTC and XMP can have the same field with different values. XMP counts then, unless the checksum
+// beside the IPTC block says that the block was changed later. That is the order of the Metadata Working Group. EXIF's own artist and
+// copyright come before both if they stand first.
+void settle(MetadataRecord& record, ParseWork& work) {
+    const bool changed = !work.iptcDigest.isEmpty() && !work.iptcSums.isEmpty() && !work.iptcSums.contains(work.iptcDigest);
+    const auto take = [&](auto& field, const auto& iptc) {
+        if (!iptc.isEmpty() && (field.isEmpty() || (changed && work.fromXmp.contains(&field)))) field = iptc;
+    };
+    for (QString MetadataRecord::*field : {&MetadataRecord::iptcTitle, &MetadataRecord::iptcCreator, &MetadataRecord::iptcCopyright, &MetadataRecord::iptcDescription,
+             &MetadataRecord::headline, &MetadataRecord::credit, &MetadataRecord::sublocation, &MetadataRecord::city, &MetadataRecord::region, &MetadataRecord::country})
+        take(record.*field, work.iptc.*field);
+    take(record.iptcKeywords, work.iptc.iptcKeywords);
 
-            if (recordNum == 2) { // Application Record
-                const QString val = QString::fromUtf8(reinterpret_cast<const char*>(data + i), dataLen).trimmed();
-                switch (datasetNum) {
-                case 5: // Object Name / Title
-                    if (record.iptcTitle.isEmpty()) record.iptcTitle = val;
-                    record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.ObjectName"), QStringLiteral("Title"), val, val, QStringLiteral("IPTC")});
-                    break;
-                case 25: // Keywords
-                    if (!work.xmpKeywords && !val.isEmpty()) record.iptcKeywords.append(val); // the first source with a value keeps the field
-                    record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.Keywords"), QStringLiteral("Keyword"), val, val, QStringLiteral("IPTC")});
-                    break;
-                case 80: // By-line
-                    if (record.iptcCreator.isEmpty()) record.iptcCreator = val;
-                    record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.Byline"), QStringLiteral("Creator / Author"), val, val, QStringLiteral("IPTC")});
-                    break;
-                case 116: // Copyright Notice
-                    if (record.iptcCopyright.isEmpty()) record.iptcCopyright = val;
-                    record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.CopyrightNotice"), QStringLiteral("Copyright"), val, val, QStringLiteral("IPTC")});
-                    break;
-                case 120: // Caption / Abstract
-                    if (record.iptcDescription.isEmpty()) record.iptcDescription = val;
-                    record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.Caption"), QStringLiteral("Description"), val, val, QStringLiteral("IPTC")});
-                    break;
-                }
-            }
-            i += dataLen;
-        } else {
-            ++i;
+    // Without N or S, E or W the numbers fit more than one place. They are shown, but they are no position.
+    const ParseWork::Gps& gps = work.gps;
+    const auto row = [&](const char* key, const char* label, const QString& value, const QString& rawValue) {
+        if (!itemsFull(record)) record.items.append(MetadataItem{QStringLiteral("Exif.GPSInfo.") + QLatin1StringView(key), QLatin1StringView(label), value, rawValue, QStringLiteral("GPS")});
+    };
+    const auto angle = [&](const std::optional<double>& degrees, const QString& ref, char positive, char negative, double& number, QString& text, const char* key, const char* label) {
+        if (!degrees) return false;
+        text = degreesText(*degrees);
+        const bool known = ref.startsWith(QLatin1Char(positive)) || ref.startsWith(QLatin1Char(negative));
+        if (known) {
+            number = ref.startsWith(QLatin1Char(negative)) ? -*degrees : *degrees;
+            text += u' ' + ref.first(1);
         }
+        row(key, label, known ? text : text + QStringLiteral(" (direction not given)"), known ? QString::number(number) : text);
+        return known;
+    };
+    double latitude = 0, longitude = 0;
+    const bool north = angle(gps.latitude, gps.latitudeRef, 'N', 'S', latitude, record.gpsLatitudeStr, "GPSLatitude", "Latitude");
+    const bool east = angle(gps.longitude, gps.longitudeRef, 'E', 'W', longitude, record.gpsLongitudeStr, "GPSLongitude", "Longitude");
+    record.hasGps = north && east;
+    if (record.hasGps) { record.latitude = latitude; record.longitude = longitude; }
+    if (gps.altitude) {
+        record.altitude = gps.belowSea ? 0 - *gps.altitude : *gps.altitude;
+        record.gpsAltitudeStr = QString::asprintf("%.1f m", record.altitude);
+        row("GPSAltitude", "Altitude", record.gpsAltitudeStr, QString::number(record.altitude));
     }
 }
 
 } // namespace
 
+static void parseBlocks(const QByteArray& headerBytes, MetadataRecord& record, const detail::FileRest& rest, ParseWork& work);
+
 // CR3, RAF, ORF and RW2: the same blocks as in other photos, in places of their own. metadata_raw_date.hpp finds them, and decides which
 // date counts. What they say of the size and the orientation is about the small picture beside the photo, so it isn't used.
-static void parseCameraRaw(const QByteArray& header, qint64 fileSize, const detail::RawDate& date, MetadataRecord& record) {
+static void parseCameraRaw(const QByteArray& header, qint64 fileSize, const detail::RawDate& date, MetadataRecord& record, ParseWork& work) {
     using namespace detail::raw_date;
     const Block file{reinterpret_cast<const uchar*>(header.constData()), header.size(), std::max<qint64>(fileSize, header.size()), header.startsWith('I')};
     detail::RawDate found = date; // collects the damage
-    ParseWork work;
     const auto tiff = [&](const Block& block, const QString& directory, bool ownMark) {
         if (block.length == 0 || parseTiffPayload(block.data, block.here, record, work, {block.length, {}, 0}, directory, ownMark)) return;
         (block.here < std::min<qint64>(block.length, 8) ? record.leftOut : record.damaged) = true;
@@ -976,7 +1023,7 @@ static void parseCameraRaw(const QByteArray& header, qint64 fileSize, const deta
     const auto jpeg = [&](qint64 at, qint64 size) { // a whole photo, which is read like one
         const Block picture = file.part(at, std::min(size, file.length - at));
         if (picture.startsWith(QByteArrayView("\xFF\xD8", 2)))
-            detail::parseMetadataHeader(QByteArray::fromRawData(reinterpret_cast<const char*>(picture.data), qsizetype(picture.here)), record, {picture.length, {}, 0});
+            parseBlocks(QByteArray::fromRawData(reinterpret_cast<const char*>(picture.data), qsizetype(picture.here)), record, {picture.length, {}, 0}, work);
         else if (picture.here < std::min<qint64>(picture.length, 2)) record.leftOut = true;
     };
     if (file.startsWith("FUJIFILMCCD-RAW ")) {
@@ -990,7 +1037,6 @@ static void parseCameraRaw(const QByteArray& header, qint64 fileSize, const deta
     } else if (file.startsWith(QByteArrayView("IIU\0", 4))) {
         const Links links = mainDirectory(file, file.u32(4), found);
         jpeg(links.jpeg, links.jpegSize);
-        work.sensorTags = true;
         if (record.rawTagCounts[std::size_t(RawTag::Block::Exif)] == 0) tiff(file, QStringLiteral("IFD0"), true); // the JPEG's block is the fuller one
     } else {
         tiff(file, QStringLiteral("IFD0"), true); // ORF
@@ -1001,7 +1047,7 @@ static void parseCameraRaw(const QByteArray& header, qint64 fileSize, const deta
     const QLatin1StringView dateKey("Exif.Photo.DateTimeOriginal");
     record.items.removeIf([&](const MetadataItem& item) { return item.key == dateKey || item.key == QLatin1StringView("Exif.Image.Orientation"); });
     setRecordOrientation(record, 1);
-    record.dateTimeOriginal = QString::fromUtf8(date.text).trimmed(); // no other time stands in for it
+    record.dateTimeOriginal = QString::fromUtf8(date.text).trimmed();
     record.dateOffset = QString::fromUtf8(date.offset).trimmed();
     if (!record.dateTimeOriginal.isEmpty())
         record.items.append(MetadataItem{QString(dateKey), QStringLiteral("Date Captured"), record.dateTimeOriginal, record.dateTimeOriginal, QStringLiteral("Summary")});
@@ -1009,16 +1055,16 @@ static void parseCameraRaw(const QByteArray& header, qint64 fileSize, const deta
 
 QSize detail::rawPhotoSize(const QByteArray& header) { return rawSizeOf(header); }
 
-void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record, const FileRest& rest) {
+static void parseBlocks(const QByteArray& headerBytes, MetadataRecord& record, const detail::FileRest& rest, ParseWork& work) {
+    using namespace detail;
     const uchar* raw = reinterpret_cast<const uchar*>(headerBytes.constData());
     const qint64 rawSize = headerBytes.size(), fileSize = std::max(rawSize, rest.fileSize);
     // A block that goes on past what was read is left out; one that goes on past the file is damaged.
     const auto cutShort = [&](qint64 start, qint64 length) { (TiffReader::fits(start, length, fileSize) ? record.leftOut : record.damaged) = true; };
-    const auto embeddedTiff = [&](const uchar* data, qint64 size, ParseWork& work) { if (!parseTiffPayload(data, size, record, work)) record.damaged = true; };
-    ParseWork work;
+    const auto embeddedTiff = [&](const uchar* data, qint64 size) { if (!parseTiffPayload(data, size, record, work)) record.damaged = true; };
 
     if (const auto date = rawDate(headerBytes, rest.fileSize)) {
-        parseCameraRaw(headerBytes, rest.fileSize, *date, record);
+        parseCameraRaw(headerBytes, rest.fileSize, *date, record, work);
     } else if (rawSize >= 4) {
         record.known = true;
         // Format Dispatch
@@ -1026,6 +1072,7 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
             // --- JPEG ---
             qint64 pos = 2;
             bool ended = false;
+            QByteArray photoshop; // one long block can lie in several segments
             while (rawSize - pos >= 4) {
                 if (raw[pos] != 0xFF) {
                     ++pos;
@@ -1048,7 +1095,7 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
 
                 if (marker == 0xE1) { // APP1 (Exif or XMP)
                     if (payloadLen >= 6 && std::memcmp(payload, "Exif\0\0", 6) == 0) {
-                        embeddedTiff(payload + 6, payloadLen - 6, work);
+                        embeddedTiff(payload + 6, payloadLen - 6);
                     } else if (payloadLen >= 35 && std::memcmp(payload, "http://ns.adobe.com/xmp/extension/\0", 35) == 0) {
                         record.leftOut = true; // the part of a long XMP packet that didn't fit into one segment
                     } else if (payloadLen >= 29 && std::memcmp(payload, "http://ns.adobe.com/xap/1.0/\0", 29) == 0) {
@@ -1057,8 +1104,7 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
                     }
                 } else if (marker == 0xED) { // APP13 (Photoshop 3.0 / IPTC)
                     if (payloadLen >= 14 && std::memcmp(payload, "Photoshop 3.0\0", 14) == 0) {
-                        parseIptcPayload(payload + 14, payloadLen - 14, record, work);
-                        listPhotoshop(payload + 14, payloadLen - 14, record);
+                        photoshop.append(reinterpret_cast<const char*>(payload + 14), payloadLen - 14);
                     }
                 } else if (marker == 0xE2) { // APP2 (ICC Profile)
                     if (payloadLen >= 12 && std::memcmp(payload, "ICC_PROFILE\0", 12) == 0) {
@@ -1070,22 +1116,31 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
                 pos += 2 + segmentLen;
             }
             if (!ended && fileSize > rawSize) record.leftOut = true; // the photo hasn't begun yet
+            const auto* resources = reinterpret_cast<const uchar*>(photoshop.constData());
+            if (photoshop.startsWith("8BIM")) readPhotoshop(resources, photoshop.size(), record, work, true);
+            else readIptc(resources, photoshop.size(), record, work); // some programs write the block alone
         } else if (rawSize >= 8 && std::memcmp(raw, "\x89PNG\r\n\x1a\n", 8) == 0) {
             // --- PNG ---
             // 64-bit and subtraction-only checks: a chunk length from the file can neither wrap
             // the bounds check nor move pos backwards (SAFETY-01).
             qint64 pos = 8;
+            bool ended = false;
             while (rawSize - pos >= 8) {
                 const quint32 chunkLen = readU32BE(raw + pos);
                 const char* chunkType = reinterpret_cast<const char*>(raw + pos + 4);
                 pos += 8;
                 if (chunkLen > rawSize - pos) {
-                    for (const char* type : {"eXIf", "tEXt", "iTXt"}) if (std::memcmp(chunkType, type, 4) == 0) cutShort(pos, chunkLen);
+                    for (const char* type : {"eXIf", "tEXt", "iTXt", "zTXt"}) if (std::memcmp(chunkType, type, 4) == 0) cutShort(pos, chunkLen);
                     break;
                 }
 
-                if (std::memcmp(chunkType, "eXIf", 4) == 0) {
-                    embeddedTiff(raw + pos, chunkLen, work);
+                if (std::memcmp(chunkType, "IEND", 4) == 0) {
+                    ended = true;
+                    break;
+                } else if (std::memcmp(chunkType, "zTXt", 4) == 0) {
+                    record.leftOut = true; // compressed
+                } else if (std::memcmp(chunkType, "eXIf", 4) == 0) {
+                    embeddedTiff(raw + pos, chunkLen);
                 } else if (std::memcmp(chunkType, "iCCP", 4) == 0) { // the name isn't compressed
                     const QByteArrayView profile(raw + pos, static_cast<qsizetype>(std::min<quint32>(chunkLen, 80)));
                     record.hasIccProfile = true;
@@ -1093,6 +1148,7 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
                 } else if (itemsFull(record)) {
                     break;
                 } else if (std::memcmp(chunkType, "tEXt", 4) == 0 || std::memcmp(chunkType, "iTXt", 4) == 0) {
+                    if (!spend(record, work, chunkLen)) break;
                     // Keyword / null / text
                     const char* textPtr = reinterpret_cast<const char*>(raw + pos);
                     const qsizetype textLen = static_cast<qsizetype>(chunkLen);
@@ -1125,6 +1181,7 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
 
                 pos += static_cast<qint64>(chunkLen) + 4; // Skip CRC
             }
+            if (!ended && fileSize > rawSize) record.unseen = true; // details can lie behind the picture
         } else if (rawSize >= 12 && std::memcmp(raw, "RIFF", 4) == 0 && std::memcmp(raw + 8, "WEBP", 4) == 0) {
             // --- WebP ---
             qint64 pos = 12;
@@ -1144,7 +1201,7 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
                         exifData += 6;
                         exifLen -= 6;
                     }
-                    embeddedTiff(exifData, exifLen, work);
+                    embeddedTiff(exifData, exifLen);
                 } else if (std::memcmp(chunkType, "ICCP", 4) == 0) {
                     readIccProfile(QByteArrayView(raw + pos, static_cast<qsizetype>(chunkLen)), record);
                 } else if (std::memcmp(chunkType, "XMP ", 4) == 0) {
@@ -1154,6 +1211,7 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
 
                 pos += static_cast<qint64>(chunkLen) + (chunkLen % 2); // WebP chunks are padded to 2-byte boundary
             }
+            if (fileSize > rawSize && rawSize >= 16 && std::memcmp(raw + 12, "VP8X", 4) == 0) record.unseen = true; // only this kind can have details
         } else if ((raw[0] == 'I' && raw[1] == 'I') || (raw[0] == 'M' && raw[1] == 'M')) {
             // --- TIFF ---
             record.known = parseTiffPayload(raw, rawSize, record, work, rest);
@@ -1163,24 +1221,55 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
     }
 }
 
+void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record, const FileRest& rest, std::stop_token stop) {
+    ParseWork work;
+    work.stop = std::move(stop);
+    parseBlocks(headerBytes, record, rest, work);
+    settle(record, work);
+}
+
 namespace {
-// A WebP file has its details behind the picture. If the header says that there are some, they are fetched and put together as a small
-// WebP file without the picture. Empty if there are none.
-QByteArray webpDetails(QIODevice& file, const QByteArray& head, qint64 limit, bool& leftOut) {
+// A WebP file has its details behind the picture. They are fetched and put together as a small WebP file without the picture. Empty if it
+// is of the kind that has none. `rest` says how long the file is only if not every chunk was looked at.
+QByteArray webpDetails(QIODevice& file, const QByteArray& head, qint64 limit, detail::FileRest& rest, bool& leftOut, const std::stop_token& stop) {
     const qint64 size = file.size();
-    if (head.size() < 30 || !head.startsWith("RIFF") || head.sliced(8, 8) != "WEBPVP8X" || !(head[20] & 0x0C)) return {};
-    QByteArray found = head.first(12);
-    qint64 at = 12;
+    if (head.size() < 30 || !head.startsWith("RIFF") || head.sliced(8, 8) != "WEBPVP8X") return {};
+    QByteArray found = head.first(30);
+    rest = {};
+    qint64 at = 30;
     for (int chunks = 0; size - at >= 8; ++chunks) {
-        if (chunks == detail::kMaxWebpChunks) { leftOut = true; break; } // an animation with many pictures
-        const QByteArray header = file.seek(at) ? file.read(8) : QByteArray();
-        if (header.size() < 8) break;
+        const QByteArray header = chunks < detail::kMaxWebpChunks && !stop.stop_requested() && file.seek(at) ? file.read(8) : QByteArray();
+        if (header.size() < 8) { rest.fileSize = size; break; } // also an animation with many pictures
         const qint64 length = readU32LE(reinterpret_cast<const uchar*>(header.constData()) + 4);
         if (header.startsWith("EXIF") || header.startsWith("XMP ") || header.startsWith("ICCP")) {
             if (length > limit - found.size()) leftOut = true;
             else found += header + file.read(length) + QByteArray(length & 1, '\0');
         }
         at += 8 + length + (length & 1);
+    }
+    return found;
+}
+// The same for a PNG file, which can have details behind its picture too.
+QByteArray pngDetails(QIODevice& file, const QByteArray& head, qint64 limit, detail::FileRest& rest, bool& leftOut, const std::stop_token& stop) {
+    const qint64 size = file.size();
+    if (!head.startsWith(QByteArrayView("\x89PNG\r\n\x1a\n", 8))) return {};
+    QByteArray found = head.first(8);
+    rest = {};
+    qint64 at = 8;
+    for (int chunks = 0; size - at >= 12; ++chunks) {
+        const QByteArray header = chunks < detail::kMaxPngChunks && !stop.stop_requested() && file.seek(at) ? file.read(8) : QByteArray();
+        if (header.size() < 8) { rest.fileSize = size; break; }
+        const qint64 length = readU32BE(reinterpret_cast<const uchar*>(header.constData()));
+        const QByteArray type = header.sliced(4);
+        if (type == "eXIf" || type == "tEXt" || type == "iTXt" || type == "zTXt" || type == "iCCP" || type == "IEND") {
+            const qint64 taken = type == "iCCP" ? std::min<qint64>(length, 80) : length; // of a profile only the name is used
+            char count[4];
+            qToBigEndian(quint32(taken), count);
+            if (taken > limit - found.size()) leftOut = true;
+            else found += QByteArray(count, 4) + type + file.read(taken) + QByteArray(4, '\0');
+            if (type == "IEND") break;
+        }
+        at += 12 + length;
     }
     return found;
 }
@@ -1196,14 +1285,12 @@ QByteArray lateTiff(QIODevice& file, const QByteArray& head, qint64 limit, qint6
 }
 } // namespace
 
-QByteArray detail::readMetadataBytes(QIODevice& file, qint64 limit, FileRest& rest, bool& leftOut) {
+QByteArray detail::readMetadataBytes(QIODevice& file, qint64 limit, FileRest& rest, bool& leftOut, std::stop_token stop) {
     QByteArray head = file.read(limit);
     rest = {file.size(), {}, 0};
-    if (head.size() < limit) return head; // the whole file
-    if (const QByteArray details = webpDetails(file, head, limit, leftOut); !details.isEmpty()) {
-        rest = {};
-        return details;
-    }
+    if (head.size() < limit || stop.stop_requested()) return head; // the whole file
+    for (const auto details : {webpDetails, pngDetails})
+        if (const QByteArray found = details(file, head, limit, rest, leftOut, stop); !found.isEmpty()) return found;
     rest.late = lateTiff(file, head, limit, rest.lateAt);
     return head;
 }
@@ -1212,7 +1299,7 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     return detail::readMetadata(filePath, {}, generation, maxReadBytes);
 }
 
-MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts& facts, quint64 generation, qint64 maxReadBytes) {
+MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts& facts, quint64 generation, qint64 maxReadBytes, std::stop_token stop) {
     MetadataRecord record;
     record.generation = generation;
     record.filePath = filePath;
@@ -1225,6 +1312,7 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
     }
 
     record.valid = true;
+    if (stop.stop_requested()) { ++stoppedMetadataReads; return record; } // nobody will look at it
     record.fileName = info.fileName();
     record.fileSize = stamp.size;
 
@@ -1243,10 +1331,11 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
     QFile source;
     (void)openSharedRead(source, filePath);
     detail::FileRest rest;
-    const QByteArray headerBytes = source.isOpen() ? detail::readMetadataBytes(source, maxReadBytes, rest, record.leftOut) : QByteArray();
+    const QByteArray headerBytes = source.isOpen() ? detail::readMetadataBytes(source, maxReadBytes, rest, record.leftOut, stop) : QByteArray();
+    record.unopened = headerBytes.isEmpty() && (!source.isOpen() || stamp.size > 0);
     source.close();
 
-    detail::parseMetadataHeader(headerBytes, record, rest);
+    detail::parseMetadataHeader(headerBytes, record, rest, std::move(stop));
     if (raw) {
         const QSize photo = rawSizeOf(headerBytes);
         record.storedWidth = record.displayWidth = photo.width();

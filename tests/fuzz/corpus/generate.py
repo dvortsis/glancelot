@@ -149,6 +149,15 @@ def raw_headers(little, big):
     }
 
 
+def one_block_often(tag, block, step):
+    """Many entries that name the same block, or from `step` bytes further on each time."""
+    t = Tiff()
+
+    def head(at):
+        return t.header() + t.ifd(8, [(tag, 1, len(block) - i * step, at + i * step) for i in range(40)])
+    return head(len(head(0))) + block
+
+
 def seeds():
     little, big = valid_tiff("<"), valid_tiff(">")
     iptc = b"".join(b"\x1c\x02" + bytes([dataset]) + struct.pack(">H", len(value)) + value for dataset, value in
@@ -170,6 +179,11 @@ def seeds():
         + png_chunk(b"IEND", b""),
         "webp-late.bin": webp(webp_chunk(b"VP8X", b"\x2c" + b"\0" * 9) + webp_chunk(b"ICCP", icc_profile()) + webp_chunk(b"VP8 ", b"\0" * 400)
                               + webp_chunk(b"EXIF", little) + webp_chunk(b"XMP ", rdf())),
+        "tiff-xmp-often.bin": one_block_often(0x02BC, b" " * 40 + rdf(), 1),
+        "tiff-iptc-often.bin": one_block_often(0x83BB, iptc * 10, 0),
+        "jpeg-iptc-long-value.bin": jpeg((0xED, b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0" + struct.pack(">I", 20) + b"\x1c\x01\x5a\0\x03\x1b%G"
+                                          + b"\x1c\x02\x78\x80\x04" + struct.pack(">I", 3)), (0xED, b"Photoshop 3.0\0" + b"abc\0"
+                                          + b"8BIM\x04\x25\0\0" + struct.pack(">I", 16) + b"\x01" * 16)),
         "webp.bin": webp(webp_chunk(b"EXIF", b"Exif\0\0" + little) + webp_chunk(b"XMP ", xmp())),
     } | raw_headers(little, big)
 

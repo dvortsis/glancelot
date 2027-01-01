@@ -35,7 +35,7 @@ constexpr int kFirstBlock = 10; // the sections of the raw tags have the numbers
 QString dateText(QString date, const QString& offset) {
     if (date.size() < 10 || date.startsWith(QLatin1StringView("0000")) || !date[0].isDigit()) return {};
     if (date[4] == u':' && date[7] == u':') date[4] = date[7] = u'-';
-    return offset.isEmpty() ? date : date + u' ' + offset;
+    return offset.startsWith(u'+') || offset.startsWith(u'-') || offset.startsWith(u'Z') ? date + u' ' + offset : date; // it can be blank
 }
 } // namespace
 
@@ -97,17 +97,14 @@ QList<MetadataInspectorModel::Row> MetadataInspectorModel::build() const {
         for (const auto& item : record.items) if (item.key == key) return item.value;
         return QString();
     };
-    const auto tag = [&](const char* directory, int number) {
-        for (const auto& raw : record.rawTags) if (raw.block == RawTag::Block::Exif && raw.number == number && raw.name == QLatin1StringView(directory)) return raw.value;
-        return QString();
-    };
-    const auto known = [](const QString& value) { return !value.section(u',', 0, 0).endsWith(QLatin1StringView("/0")); }; // "0/0": the camera had no value
     const auto said = [](const QString& english) { return english.isEmpty() || english == QLatin1StringView("Unknown") ? QString() : tr(english.toUtf8().constData()); };
 
     if (record.damaged) note(tr("Some details of this photo are damaged and can't be read."));
     if (record.leftOut) note(tr("This photo has more details than are read here."));
-    if (!record.known) note(tr("EXIF, IPTC and XMP aren't read from this type of file."));
-    else if (record.rawTags.isEmpty() && !record.damaged && !record.leftOut) note(tr("This photo has no EXIF, IPTC or XMP."));
+    if (record.unseen) note(tr("Only the beginning of this file was read. It may have more details."));
+    if (record.unopened) note(tr("This file can't be read, so its details aren't known."));
+    else if (!record.known) note(tr("EXIF, IPTC and XMP aren't read from this type of file."));
+    else if (record.rawTags.isEmpty() && !record.damaged && !record.leftOut && !record.unseen) note(tr("This photo has no EXIF, IPTC or XMP."));
 
     begin(tr("Photo"));
     add(tr("Camera"), source_->cameraSummary());
@@ -123,10 +120,11 @@ QList<MetadataInspectorModel::Row> MetadataInspectorModel::build() const {
     add(tr("Size"), source_->dimensionsSummary());
 
     begin(tr("Place"));
-    if (!item(QLatin1StringView("Exif.GPSInfo.GPSLatitude")).isEmpty() && !item(QLatin1StringView("Exif.GPSInfo.GPSLongitude")).isEmpty()
-        && known(tag("GPS", 2)) && known(tag("GPS", 4)))
-        add(tr("Position"), record.gpsLatitudeStr + QStringLiteral(", ") + record.gpsLongitudeStr);
-    if (known(tag("GPS", 6))) add(tr("Altitude"), tag("GPS", 5) == QLatin1StringView("1") && !record.gpsAltitudeStr.isEmpty() ? tr("%1 below sea level").arg(record.gpsAltitudeStr) : record.gpsAltitudeStr);
+    if (!record.gpsLatitudeStr.isEmpty() && !record.gpsLongitudeStr.isEmpty()) {
+        const QString position = record.gpsLatitudeStr + QStringLiteral(", ") + record.gpsLongitudeStr;
+        add(tr("Position"), record.hasGps ? position : tr("%1 (direction not given)").arg(position));
+    }
+    add(tr("Altitude"), record.altitude < 0 ? tr("%1 below sea level").arg(record.gpsAltitudeStr.sliced(1)) : record.gpsAltitudeStr); // without its minus
     add(tr("Location"), record.sublocation);
     add(tr("City"), record.city);
     add(tr("State or province"), record.region);
@@ -157,6 +155,7 @@ QList<MetadataInspectorModel::Row> MetadataInspectorModel::build() const {
     add(tr("Metering"), said(record.meteringMode));
     add(tr("Flash"), said(record.flash));
     add(tr("Software"), item(QLatin1StringView("Exif.Image.Software")));
+    if (const QString changed = dateText(record.dateTimeChanged, {}); !taken.startsWith(changed)) add(tr("Changed"), changed);
     if (const QString digitized = dateText(record.dateTimeDigitized, {}); !taken.startsWith(digitized)) add(tr("Date digitized"), digitized);
     add(tr("File name"), displayLine(record.fileName));
     add(tr("File size"), QLocale().formattedDataSize(record.fileSize));

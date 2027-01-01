@@ -736,15 +736,15 @@ void MetadataTests::xmpLanguage() {
 void MetadataTests::xmpPrecedence() {
     const QByteArray xmp = xmpSegment(properties("<dc:title>" + alt("X title") + "</dc:title><dc:subject><rdf:Bag><rdf:li>x1</rdf:li><rdf:li>x2</rdf:li></rdf:Bag></dc:subject>"));
     const QByteArray iptc = iptcSegment({{5, "I title"}, {25, "i1"}, {25, "i2"}});
-    // The first block in the file fills the field; IPTC still adds its rows.
+    // XMP fills the field, whichever comes first; IPTC still adds its rows. metadata_inspector_tests has the checksum that turns it round.
     const auto xmpFirst = readSegments(xmp + iptc);
     QCOMPARE(xmpFirst.iptcTitle, QStringLiteral("X title"));
     QCOMPARE(xmpFirst.iptcKeywords, (QStringList{QStringLiteral("x1"), QStringLiteral("x2")}));
     QCOMPARE(rowsOf(xmpFirst), QStringLiteral("Title=X title | Keywords=x1, x2 | Title=I title | Keyword=i1 | Keyword=i2"));
     const auto iptcFirst = readSegments(iptc + xmp);
-    QCOMPARE(iptcFirst.iptcTitle, QStringLiteral("I title"));
-    QCOMPARE(iptcFirst.iptcKeywords, (QStringList{QStringLiteral("i1"), QStringLiteral("i2")}));
-    QCOMPARE(rowsOf(iptcFirst), QStringLiteral("Title=I title | Keyword=i1 | Keyword=i2"));
+    QCOMPARE(iptcFirst.iptcTitle, QStringLiteral("X title"));
+    QCOMPARE(iptcFirst.iptcKeywords, (QStringList{QStringLiteral("x1"), QStringLiteral("x2")}));
+    QCOMPARE(rowsOf(iptcFirst), rowsOf(xmpFirst));
     // A blank IPTC keyword is no value, so it doesn't hide the XMP keywords.
     const auto blankFirst = readSegments(iptcSegment({{25, ""}, {25, " "}}) + xmp);
     QCOMPARE(blankFirst.iptcKeywords, (QStringList{QStringLiteral("x1"), QStringLiteral("x2")}));
