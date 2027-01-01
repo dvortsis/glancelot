@@ -82,6 +82,7 @@ struct ThumbnailService::Private {
         });
     }
     void retire(Worker& worker, bool wait) {
+        const bool alone = worker.job.held > 0;
         auto admission=std::move(worker.job.admission);worker.job={};
         worker.busy = false;
         worker.buffer.clear(); worker.bodyBytes = -1;
@@ -95,7 +96,8 @@ struct ThumbnailService::Private {
             if (wait&&process->waitForFinished(3000)) { admission.reset();delete process;return; }
             // Deleted only after the process has really exited; shutdown() waits for any still listed here.
             retiring.append(process);
-            glancelot::detail::retireIoProcess(process,std::move(admission),q,[this,retired=QPointer<QProcess>(process)]{
+            glancelot::detail::retireIoProcess(process,std::move(admission),q,[this,alone,retired=QPointer<QProcess>(process)]{
+                if (alone) givingWay.start(); // it may have taken long to end, and the photo has room only now
                 // Deferred deletion may clear the pointer before this queued notification.
                 retiring.removeIf([retired](const QPointer<QProcess>& entry){return !entry||entry==retired;});
                 schedulePump();

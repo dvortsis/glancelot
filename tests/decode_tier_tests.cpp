@@ -1312,7 +1312,7 @@ private slots:
         const auto restore=qScopeGuard([&]{scheduler.release(other);scheduler.release(stays);});
         QSignalSpy refused(&scheduler,&IoScheduler::admissionThrottled),room(&scheduler,&IoScheduler::admissionAvailable);
         bench.viewer->open(bench.path("a.jpg"));
-        QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg")&&refused.count()>0&&bench.workers.size()==2&&!bench.decodeRunning(),qPrintable(bench.viewer->status()),kDeadline);
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg")&&refused.count()>0&&bench.workers.size()==2&&!bench.decodeRunning()&&scheduler.activeJobCount()==2,qPrintable(bench.viewer->status()),kDeadline);
         for(int i=0;i<3;++i) {
             const auto small=glancelot::allocateIoJobId();const auto ended=room.count();
             QVERIFY(scheduler.tryAdmit(small,JobPriority::Thumbnail,256*256*4,bench.path("b.jpg")));

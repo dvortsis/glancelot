@@ -49,9 +49,9 @@ int failDecode(const QString& path, const fs_watch::Revision& initial, const QSt
 }
 using glancelot::detail::openSharedRead;
 
-// Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin. With "alone":true nothing else
-// is decoded beside it. Without that, a photo of which the codec keeps more than kHeldBesideOthers isn't decoded yet, and the
-// reply is {"id":N,"phase":"large","held":H}: the viewer asks again once there is room for H bytes.
+// Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin. With "alone":true it is
+// the only large one now. Without that, a photo of which the codec keeps more than kHeldBesideOthers isn't decoded yet, and the
+// reply is {"id":N,"phase":"large","held":H}: the viewer asks again once there is room for it.
 // Replies on stdout: {"id":N,"phase":"error","error":"..."} or {"id":N,"phase":"thumb","width":W,"height":H,"bytes":B}
 // followed by exactly B bytes of tightly packed RGBA8888 (B == W*H*4, W,H <= edge <= 256).
 constexpr int kMaxEdge = 256, kMinEdge = 16;
