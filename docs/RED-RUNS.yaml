@@ -11,6 +11,8 @@
 #   fix       what changed, or "open: ..." while nothing has
 #   fixed_in  the commit of the fix, once there is one. If the tested code already has it, the tool says CAME BACK. Without
 #             it, everything that fits stays quiet, so leave it out only for what a commit can't fix.
+#             Where a later failure could still be a fault of the app, name the last merge before the cause was known: then
+#             the tool asks again.
 #   expected  optional; true for a red run that is by design
 # A cause with a security or data-loss side stays out of this public file until its fix is on main.
 # A lesson that a check can enforce becomes a check; the entry then names it.
@@ -515,3 +517,43 @@ causes:
     lesson: "After adding a test by hand, look up where each helper is declared, or queue a run that only compiles before a long list of tests."
     fix: "The test calls Bench::large()."
     fixed_in: "45060176"
+
+  - id: dialog-opened-twice-keeps-an-old-focus
+    match: "RestartReportUiTests::itFitsASmallWindowWithLargeText: .*fromTop\\(\\) < 1"
+    example: "test RestartReportUiTests::itFitsASmallWindowWithLargeText: (100 %) 'fromTop() < 1' returned FALSE. ()"
+    cause: "A dialog gives the focus to where it was the last time before it gives it to its button. The list took that for a move of the person and scrolled. A fault in the app. The test also measured with originY, which is only an estimate while the rows have different heights."
+    lesson: "A focus that comes while a dialog opens isn't the person's. Open a dialog twice in its test, the second time after the focus was elsewhere, and look for a list's first row by index."
+    fix: "The list follows the focus only once the window is open, and the test asks by index."
+    fixed_in: "cfeda6a6"
+
+  - id: placed-before-the-layout-was-final
+    match: "RestartReportUiTests::nothingIsDrawnOutsideOfTheList: \\(file, below the list\\) 'sceneRect\\(list\\(\\)\\)\\.contains"
+    example: "test RestartReportUiTests::nothingIsDrawnOutsideOfTheList: (file, below the list) 'sceneRect(list()).contains(sceneRect(icon()))' returned FALSE. ()"
+    cause: "The test put a row in the middle of the list once, before the heights of the list and its rows were final."
+    lesson: "Put a row in place by index, and repeat that until it stays there."
+    fix: "The test does so."
+    fixed_in: "cfeda6a6"
+
+  - id: limit-worked-out-in-the-test
+    match: "DecodeTierTests::aStepWaitsForTheDecoderBeforeIt: .*admittedBytes\\(\\)>=qint64\\(width\\)"
+    example: "test DecodeTierTests::aStepWaitsForTheDecoderBeforeIt: (the first step) 'bench.shows(\"a.jpg\")&&bench.workers.size()==2&&bench.viewer->fileCount()==3 &&IoScheduler::instance().admittedBytes()>=qint64(width)*height*4' returned FALSE. ()"
+    cause: "The test worked out for itself how much memory a photo is booked with, and the app's limit for that had changed."
+    lesson: "Ask for the app's own constant. Check each condition of a setup on its own, so that the failure says which one it was."
+    fix: "The test uses the limit and checks each condition by itself."
+    fixed_in: "566de138"
+
+  - id: a-window-test-without-a-screen
+    match: "^test recovery_process: Failed$"
+    example: "test recovery_process: Failed"
+    cause: "The test was started over SSH. That session has no screen on Windows (Qt names it WinDisc), so the window was never shown and drew nothing. The app was right."
+    lesson: "A test that needs a window on a real screen runs on the test machine's own desktop, never over SSH. Leave it out of a targeted run over SSH, and name the run on the desktop instead."
+    fix: "Targeted runs leave it out, and a small script starts it on the desktop. The full gate always ran it there."
+    fixed_in: "0052c1b7"    # batch 19. The failure line names no reason, so a later one is looked at again
+
+  - id: slow-period-on-the-gate-machine
+    match: "^test FSWatchBudgetTests::hundredThousandEntriesSustainedWriterKeepsGuiResponsive: 'value\\.totalMs<250' returned FALSE"
+    example: "test FSWatchBudgetTests::hundredThousandEntriesSustainedWriterKeepsGuiResponsive: 'value.totalMs<250' returned FALSE. (model publication exceeded 250ms while recovering the complete baseline)"
+    cause: "The Linux half of batch 19's gate was slower as a whole: programs of 5 seconds and more took up to 3 times as long as in the second run of the same commit, and one step took 292 ms, with a limit of 250. The second run passed. Why the machine was slow for that time isn't known."
+    lesson: "When a time budget is missed, first compare the times of tests that the change doesn't touch with the gate before. If they are slower too, it is probably the machine. Run once more on the same commit and record both results. If only this test is slower, look for the fault in the code."
+    fix: "Nothing was changed. The second run is the evidence (docs/verification/integrate-19-2027-01-01/README.md)."
+    fixed_in: "0052c1b7"    # batch 19. No fix, but a later miss is looked at again and not taken for the machine
