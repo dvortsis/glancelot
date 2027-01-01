@@ -1204,10 +1204,14 @@ private slots:
         useSecond->store(true); probes.hold->store(true);
         h.viewer.trigger("grid");
         QTRY_VERIFY_WITH_TIMEOUT(grid->isVisible() && view->hasActiveFocus() && h.fileGrid.count() == 6 && !h.fileGrid.arriving() && h.fileGrid.loading(), 10000);
+        const auto state = [&] { return QString("loading %1, to place %2, keys %3, cursor %4, selected %5").arg(h.fileGrid.loading()).arg(grid->property("placeCursor").toBool())
+            .arg(view->hasActiveFocus()).arg(h.fileGrid.cursorRow()).arg(h.fileGrid.selectedPaths().join(' ')); };
+        runPlacements(); // the one that the definitive order has queued: it finds no row yet, and must not find the next photo's
+        QVERIFY2(h.fileGrid.loading() && grid->property("placeCursor").toBool(), qPrintable(state()));
         h.viewer.open(media.path(4)); // what the placement goes to
         QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.currentImage() == media.path(4) && h.viewer.imageReady(), 15000);
         runPlacements();
-        QVERIFY(h.fileGrid.loading() && grid->property("placeCursor").toBool() && view->hasActiveFocus());
+        QVERIFY2(h.fileGrid.loading() && grid->property("placeCursor").toBool() && view->hasActiveFocus(), qPrintable(state()));
         bool waiting = false; QObject scope;
         QObject::connect(&h.fileGrid, &DirectoryEntryModel::loadingChanged, &scope, [&] {
             if (h.fileGrid.loading() || waiting) return;
