@@ -1129,7 +1129,7 @@ struct ViewerController::Private {
     void retryLater() { static constexpr int pace[]{2000,5000,15000}; reloadSettle.start(pace[std::min(reloadTries++,2)]); }
     bool showsCurrentPath() const { return !image.isNull()&&!path.isEmpty()&&fs_watch::key(shownPath)==fs_watch::key(path); }
     // Reads the photo on screen again after a change on disk. A retry the user asked for counts as an open.
-    void reopen(const QString& target,bool manual=false) { reloadOpen=!manual&&showsCurrentPath(); if(manual)nextWish=Wish::Now; q->open(target); }
+    void reopen(const QString& target,bool manual=false,bool same=false) { sameOnDisk=same&&imageReady; reloadOpen=!manual&&showsCurrentPath(); if(manual)nextWish=Wish::Now; q->open(target); }
     static constexpr int kReloadSettleMs=3000,kReloadWaitMs=2000;
     static bool windowShown() {
         const auto windows=QGuiApplication::topLevelWindows();
@@ -1200,7 +1200,7 @@ struct ViewerController::Private {
         if(manual)for(const auto& folder:{value.directory,displayPath(nav.snapshot().directory)})if(!folder.isEmpty())glancelot::refreshSortKeys(folder);
         const auto& current=*value.after;
         const bool arriving=!manual&&fetching(); // what has changed is that its content comes in; the download ends with a decode
-        sameOnDisk=value.imageBefore.known&&value.imageAfter.known&&value.imageBefore.size==value.imageAfter.size&&value.imageBefore.modified==value.imageAfter.modified;
+        const bool same=value.imageBefore.known&&value.imageAfter.known&&value.imageBefore.size==value.imageAfter.size&&value.imageBefore.modified==value.imageAfter.modified;
         // A proven original identity wins even when a new object already reused
         // its former pathname. Matching was performed on the monitor worker.
         if(!value.renamedDirectory.isEmpty()) {
@@ -1227,7 +1227,7 @@ struct ViewerController::Private {
             const bool changed=value.imageBefore.known&&value.imageAfter.known&&!(value.imageBefore==value.imageAfter);
             if(value.forced||value.fileEvent||changed)orderDoubt=fs_watch::key(value.directory);
             if(!path.isEmpty()&&!arriving&&value.imageAfter.known&&(value.forced||value.fileEvent||changed)) {
-                cache.clear();notifyCacheChanged();const auto target=path;reopen(target,manual);
+                cache.clear();notifyCacheChanged();const auto target=path;reopen(target,manual,same);
             }
             return;
         }
@@ -1254,7 +1254,7 @@ struct ViewerController::Private {
             const bool revisionChanged=value.imageBefore.known?!(value.imageBefore==at->revision):value.before&&value.before->entries.contains(oldKey)&&
                 !(value.before->entries[oldKey].revision==at->revision);
             if(!arriving&&(revisionChanged||value.fileEvent||value.forced)) {
-                const auto target=path;reopen(target,manual);return;
+                const auto target=path;reopen(target,manual,same);return;
             }
         }
         // Unrelated membership changes only have the folder listed again, without reopening the unchanged current image.

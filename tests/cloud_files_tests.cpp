@@ -1,0 +1,457 @@
+// CLOUD-FILES: files that a sync program manages are ordinary files, and one whose content is only online is downloaded only when a
+// person asks for it. The rule and the viewer are tested on both systems, the viewer with a worker that plays the sync program's
+// part (cloud_files_test_support.hpp). On Windows the real worker also gets files with the system's own mark, and, where the system
+// lets a test register a folder of its own, files that a sync program of the test keeps online (cloud_files_provider.cpp).
+#include "cloud_files_test_support.hpp"
+#include "decode_client.hpp"
+#include "glancelot/copy_move_service.hpp"
+#include "glancelot/directory_entry_model.hpp"
+#include "glancelot/directory_listing.hpp"
+#include "glancelot/file_operations.hpp"
+#include "glancelot/navigation.hpp"
+#include "glancelot/thumbnail_service.hpp"
+#include "glancelot/viewer_controller.hpp"
+#include "directory_scan.hpp"
+#include "metadata_payload.hpp"
+#include "online_fetch.hpp"
+#include "platform_trash.hpp"
+#include "../src/core/link_policy.hpp"
+#include <QGuiApplication>
+#include <QScopeGuard>
+#include <QSignalSpy>
+#include <QtTest>
+#include <memory>
+
+using namespace glancelot;
+using cloud_test::Place;
+using detail::OnlineFetch;
+namespace {
+constexpr int kWait = 30000;
+constexpr int kNever = 10 * 60 * 1000; // a rest that no test waits out
+std::filesystem::path native(const QString& path) { return directory_scan::nativePath(path); }
+
+struct Viewer {
+    std::unique_ptr<ViewerController> viewer;
+    explicit Viewer(const Place& place) {
+        const cloud_test::HookScope scope(place.hooks);
+        viewer = std::make_unique<ViewerController>();
+        viewer->setBoundaryMode("stop");
+    }
+    ViewerController* operator->() const { return viewer.get(); }
+    bool shows(const Place& place, int photo) const {
+        return QTest::qWaitFor([&] { return viewer->isCurrentImage(place.path(photo)) && viewer->imageReady() && !viewer->loading() && !viewer->navigating(); }, kWait);
+    }
+    bool offers(const Place& place, int photo) const { // it says that the photo is only online, and has no picture of another one
+        return QTest::qWaitFor([&] { return viewer->isCurrentImage(place.path(photo)) && !viewer->loading() && !viewer->imageReady() && viewer->status().contains("only online"); }, kWait);
+    }
+    QString now() const { return viewer->filePath().section('/', -1) + ": " + viewer->status(); }
+};
+#define VERIFY_SHOWS(viewer, place, photo) QVERIFY2((viewer).shows(place, photo), qPrintable((viewer).now()))
+#define VERIFY_OFFERS(viewer, place, photo) QVERIFY2((viewer).offers(place, photo), qPrintable((viewer).now()))
+
+// What the real worker says to these arguments: its first line, or all of them.
+QList<QJsonObject> ask(const QStringList& arguments, bool all) {
+    QProcess process; process.start(cloud_test::realDecoder(), arguments);
+    QList<QJsonObject> said; QByteArray text;
+    QDeadlineTimer limit(kWait);
+    while (!limit.hasExpired()) {
+        const bool more = process.waitForReadyRead(200);
+        text += process.readAllStandardOutput();
+        for (auto end = text.indexOf('\n'); end >= 0; end = text.indexOf('\n')) { said << QJsonDocument::fromJson(text.left(end)).object(); text.remove(0, end + 1); }
+        if ((!all && !said.isEmpty()) || (!more && process.state() == QProcess::NotRunning)) break;
+    }
+    process.kill(); process.waitForFinished(kWait);
+    return said;
+}
+QString phase(const QList<QJsonObject>& said) { return said.isEmpty() ? "nothing" : said.last().value("phase").toString(); }
+
+#ifdef Q_OS_WIN
+// Any program may set this mark, and Windows then fetches nothing. The file stays an ordinary one.
+bool setOffline(const QString& path, bool on) { return SetFileAttributesW(native(path).c_str(), on ? FILE_ATTRIBUTE_OFFLINE : FILE_ATTRIBUTE_NORMAL); }
+
+// A folder of the test's own that a sync program of the test manages. All of it is inside one marked folder in the system's folder
+// for temporary files. The program unregisters it when its input ends, also when this process dies, and the next run clears what
+// is left after a power cut.
+struct SyncedFolder {
+    QString home = QDir::tempPath() + "/glancelot-cloud-files-test", root, problem;
+    QTemporaryDir content; // what is "online"
+    QProcess provider;
+    QStringList said;
+    static QString program() { return QCoreApplication::applicationDirPath() + "/cloud_files_provider.exe"; }
+    explicit SyncedFolder(const QStringList& names) {
+        QProcess::execute(program(), {"--clean", QDir::toNativeSeparators(home)});
+        root = home + QString("/%1/Photos").arg(QCoreApplication::applicationPid());
+        if (!QDir().mkpath(root) || !cloud_test::put(home + "/glancelot-test-folder", "made by cloud_files_tests")) { problem = "no folder"; return; }
+        int seed = 0;
+        for (const auto& name : names) {
+            QImage image(QSize(120, 90), QImage::Format_RGB32); image.fill(QColor::fromHsv(++seed * 30 % 360, 200, 200));
+            if (!image.save(content.filePath(name), "PNG")) { problem = "no photo"; return; }
+        }
+        provider.setProcessChannelMode(QProcess::MergedChannels);
+        provider.start(program(), {QDir::toNativeSeparators(root), QDir::toNativeSeparators(content.path())});
+        if (!until([&] { return !said.isEmpty(); })) { problem = "the provider says nothing"; return; }
+        if (said.first() != "ready") problem = said.first();
+    }
+    ~SyncedFolder() {
+        provider.closeWriteChannel();
+        if (!provider.waitForFinished(kWait)) qWarning("the provider did not end");
+        QProcess::execute(program(), {"--clean", QDir::toNativeSeparators(home)});
+    }
+    bool until(const std::function<bool()>& done) {
+        return QTest::qWaitFor([&] { while (provider.canReadLine()) said << QString::fromUtf8(provider.readLine()).trimmed(); return done(); }, kWait);
+    }
+    bool tell(const QByteArray& text) { // "mode give", "mode hold", "mode offline" or "ping"; everything it has done before is in `said` then
+        const QString over = "done"; const auto before = said.count(over);
+        provider.write(text + '\n');
+        return until([&] { return said.count(over) > before; });
+    }
+    QString path(const QString& name) const { return root + '/' + name; }
+    QStringList fetched() { if (!tell("ping")) return {"the provider says nothing"}; return said.filter(QRegularExpression("^fetch ")); }
+    QStringList fetched(const QString& name) { return fetched().filter("fetch " + name); }
+};
+#endif
+}
+
+class CloudFilesTests : public QObject {
+    Q_OBJECT
+#ifdef Q_OS_WIN
+    std::unique_ptr<SyncedFolder> synced; // for all cases that need one; each has photos of its own
+    bool sync() {
+        if (!synced) synced = std::make_unique<SyncedFolder>(QStringList{"browse1.png", "browse2.png", "browse3.png", "open.png", "stop.png", "fail.png", "copy.png", "move.png", "trash.png"});
+        return synced->problem.isEmpty();
+    }
+#define NEED_SYNC_ROOT if (!sync()) QSKIP(qPrintable("This system doesn't let a test manage a folder as a sync program: " + synced->problem))
+#endif
+private slots:
+    void init() { OnlineFetch::restMs = 30; }
+    void cleanupTestCase() {
+#ifdef Q_OS_WIN
+        synced.reset();
+#endif
+    }
+
+    // ---- The rule
+    void onlyNamesForSomethingElseAreLinks_data() {
+        QTest::addColumn<quint32>("tag"); QTest::addColumn<bool>("link");
+        QTest::newRow("symbolic link") << 0xA000000Cu << true;
+        QTest::newRow("junction or mounted folder") << 0xA0000003u << true;
+        QTest::newRow("link of the Linux subsystem") << 0xA000001Du << true;
+        QTest::newRow("OneDrive, cloud") << 0x9000001Au << false;
+        for (quint32 n = 1; n <= 0xF; ++n) QTest::newRow(qPrintable(QString("cloud %1").arg(n))) << (0x9000001Au | n << 12) << false;
+        QTest::newRow("compressed by Windows (WOF)") << 0x80000017u << false;
+        QTest::newRow("deduplicated") << 0x80000013u << false;
+        QTest::newRow("archive (HSM)") << 0xC0000004u << false;
+        QTest::newRow("app alias") << 0x8000001Bu << false;
+    }
+    void onlyNamesForSomethingElseAreLinks() {
+        QFETCH(quint32, tag); QFETCH(bool, link);
+        QCOMPARE(detail::tagLeadsElsewhere(tag), link);
+#ifdef Q_OS_WIN
+        WIN32_FIND_DATAW entry{}; entry.dwReserved0 = tag;
+        QVERIFY(!detail::leadsElsewhere(entry)); // without the attribute the field means nothing
+        entry.dwFileAttributes = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+        QCOMPARE(detail::leadsElsewhere(entry), link);
+#endif
+    }
+    void onlyRecallMarksMeanOnline() {
+#ifdef Q_OS_WIN
+        for (const DWORD mark : {FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS}) QVERIFY(detail::contentIsRemote(mark | FILE_ATTRIBUTE_ARCHIVE));
+        // What somebody wants for a file ("always keep on this device", "free up space") isn't where its content is.
+        for (const DWORD other : {FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_UNPINNED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_ARCHIVE}) QVERIFY(!detail::contentIsRemote(other));
+        QVERIFY(detail::showOnlineOnlyFiles()); // this Windows knows the call
+#else
+        QTemporaryDir dir; const auto file = dir.filePath("a.jpg"); QVERIFY(cloud_test::put(file, "a"));
+        QVERIFY(!detail::isOnlineOnly(native(file)) && !detail::isLink(native(file)));
+        QVERIFY(QFile::link(file, dir.filePath("b.jpg")) && detail::isLink(native(dir.filePath("b.jpg"))));
+#endif
+    }
+
+    // ---- The worker
+    void theWorkerFetches() {
+        QTemporaryDir dir; const auto file = dir.filePath("big.bin");
+        QVERIFY(cloud_test::put(file, QByteArray(3'000'000, 'x')));
+        const auto said = ask({"--fetch", file}, true);
+        QCOMPARE(phase(said), QString("fetched")); QVERIFY(said.size() >= 2);
+        QCOMPARE(said.first().value("phase").toString(), QString("fetching")); QCOMPARE(said.first().value("total").toInteger(), qint64(3'000'000));
+        QCOMPARE(said.first().value("protocol").toInt(), detail::kDecodeProtocolVersion);
+        const auto gone = ask({"--fetch", dir.filePath("gone.bin")}, true);
+        QCOMPARE(phase(gone), QString("error")); QCOMPARE(gone.last().value("reason").toString(), QString("other"));
+        QCOMPARE(phase(ask({"--fetch", "gone.bin"}, true)), QString("error")); // not a whole path
+    }
+    void theWorkerKnowsTheWord() {
+        const Place place(1);
+        QCOMPARE(phase(ask({place.path(1)}, false)), QString("probe"));
+        QCOMPARE(phase(ask({"--fetched", place.path(1)}, false)), QString("probe"));
+        QCOMPARE(phase(ask({"--fetched", "--tier", "fit", "--edge", "1024", place.path(1)}, false)), QString("probe"));
+        QCOMPARE(phase(ask({"--fetched", "--fetched", place.path(1)}, false)), QString("error"));
+        QCOMPARE(phase(ask({"--fetched"}, false)), QString("error"));
+        using detail::DecodeClient;
+        DecodeClient::Request request{"/p.png", 1, JobPriority::Foreground}; request.leadingArguments = {"--first"};
+        QCOMPARE(DecodeClient::workerArguments(request), (QStringList{"--first", "/p.png"}));
+        request.fetched = true;
+        QCOMPARE(DecodeClient::workerArguments(request), (QStringList{"--first", "--fetched", "/p.png"}));
+        request.tier = DecodeTier::Preview;
+        QCOMPARE(DecodeClient::workerArguments(request), (QStringList{"--first", "--fetched", "--tier", "preview", "/p.png"}));
+    }
+
+    // ---- The viewer
+    void passingPhotosDownloadsNothing() {
+        Place place(6); for (int i = 2; i <= 6; ++i) place.away(i);
+        Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(viewer->fileCount(), 6, kWait);
+        OnlineFetch::restMs = kNever;
+        for (int i = 2; i <= 5; ++i) {
+            viewer->next();
+            QTRY_VERIFY_WITH_TIMEOUT(viewer->isCurrentImage(place.path(i)) && place.refused(i), kWait);
+            QVERIFY2(viewer->loading(), qPrintable(viewer.now())); // it waits to see whether the person stays
+            QCOMPARE(place.fetches(), QStringList());
+        }
+        OnlineFetch::restMs = 30;
+        viewer->next(); VERIFY_SHOWS(viewer, place, 6);
+        QCOMPARE(place.fetches(), QStringList{"p6.png"});
+        viewer->previous(); VERIFY_SHOWS(viewer, place, 5);
+        QCOMPARE(place.fetches(), (QStringList{"p6.png", "p5.png"}));
+    }
+    void openingDownloadsAtOnce() {
+        Place place(2); place.away(2);
+        Viewer viewer(place); OnlineFetch::restMs = kNever;
+        viewer->open(place.path(2)); VERIFY_SHOWS(viewer, place, 2);
+        QCOMPARE(place.fetches(), QStringList{"p2.png"});
+        QCOMPARE(viewer->image().width(), 66);
+        viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1); // and one that is here needs none
+        QCOMPARE(place.fetches(), QStringList{"p2.png"});
+    }
+    void whatTheAppOpensIsOnlyOffered_data() {
+        QTest::addColumn<QString>("way");
+        QTest::newRow("a folder") << "folder"; QTest::newRow("a folder from the tree") << "tree"; QTest::newRow("a cursor that the app has placed") << "preview";
+        QTest::newRow("the photo from last time") << "restore"; QTest::newRow("after a delete") << "delete";
+    }
+    void whatTheAppOpensIsOnlyOffered() {
+        QFETCH(QString, way);
+        Place place(3); place.away(2);
+        if (way == "folder" || way == "tree") place.away(1);
+        const int photo = way == "folder" || way == "tree" ? 1 : 2;
+        if (way == "restore") {
+            QVERIFY(QFile::remove(place.control.filePath("p2.png.online")));
+            Viewer before(place); before->setWindowSlot(9); before->open(place.path(2)); VERIFY_SHOWS(before, place, 2);
+            before->flushWindowPosition(); place.away(2);
+        }
+        Viewer viewer(place); OnlineFetch::restMs = 0; // nothing waits for a rest here
+        QStringList heard; connect(viewer.viewer.get(), &ViewerController::viewCommand, this, [&](const QString& id) { heard << id; });
+        if (way == "folder") viewer->navigateDirectory(place.media.path());
+        else if (way == "tree") viewer->openFolder(place.media.path());
+        else if (way == "preview") viewer->preview(place.path(2), false);
+        else if (way == "restore") { viewer->setWindowSlot(9); viewer->restoreWindow(); }
+        else {
+            viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+            QVERIFY(place.media.isValid() && QFileInfo(place.path(1)).absolutePath() == QFileInfo(place.media.path()).absoluteFilePath() && QFile::remove(place.path(1)));
+            viewer->reconcileRemovedPaths({place.path(1)});
+        }
+        VERIFY_OFFERS(viewer, place, photo);
+        QVERIFY(heard.contains("open-failed")); QVERIFY(viewer->image().isNull());
+        QVERIFY2(viewer->status().contains("F5"), qPrintable(viewer.now())); // it says how
+        QCOMPARE(place.fetches(), QStringList());
+        // And that is all a person has to do.
+        viewer->trigger(way == "folder" ? "refresh" : "download-photo");
+        VERIFY_SHOWS(viewer, place, photo);
+        QCOMPARE(place.fetches(), QStringList{place.name(photo)});
+    }
+    void aCursorThatRestsDownloads() {
+        Place place(3); place.away(2); place.away(3);
+        Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+        viewer->preview(place.path(2), true); VERIFY_SHOWS(viewer, place, 2);
+        // The app shows a photo, and the person chooses it before the worker has answered.
+        viewer->preview(place.path(3), false); viewer->trigger("download-photo"); VERIFY_SHOWS(viewer, place, 3);
+        QCOMPARE(place.fetches(), (QStringList{"p2.png", "p3.png"}));
+        viewer->trigger("download-photo"); viewer->trigger("stop-download"); // nothing is left to do, and nothing happens
+        VERIFY_SHOWS(viewer, place, 3); QCOMPARE(place.fetches().size(), 2);
+    }
+    void aDownloadCanBeStopped() {
+        Place place(2); place.away(2); place.mode("hold");
+        Viewer viewer(place);
+        QStringList heard; connect(viewer.viewer.get(), &ViewerController::viewCommand, this, [&](const QString& id) { heard << id; });
+        viewer->open(place.path(2));
+        QTRY_VERIFY_WITH_TIMEOUT(viewer->status().contains("3 of 8 MB"), kWait);
+        QVERIFY(viewer->status().contains("Esc")); QVERIFY(place.fetching()); QVERIFY(heard.contains("fetch-begins")); QVERIFY(viewer->loading());
+        viewer->trigger("stop-download");
+        QVERIFY2(!viewer->loading() && viewer->status().contains("stopped the download"), qPrintable(viewer.now())); // at once
+        QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
+        place.mode({}); viewer->trigger("refresh");
+        VERIFY_SHOWS(viewer, place, 2); QCOMPARE(place.fetches().size(), 2);
+    }
+    void aStepEndsTheDownload() {
+        Place place(2); place.away(2); place.mode("hold");
+        Viewer viewer(place); viewer->open(place.path(2));
+        QTRY_VERIFY_WITH_TIMEOUT(place.fetching() && viewer->fileCount() == 2 && !viewer->navigating(), kWait);
+        viewer->previous(); VERIFY_SHOWS(viewer, place, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
+        QVERIFY(!viewer->status().contains("ownload")); QCOMPARE(place.fetches().size(), 1);
+    }
+    void aFailureSaysWhatHelps_data() {
+        QTest::addColumn<QByteArray>("reason"); QTest::addColumn<QString>("says");
+        QTest::newRow("no connection") << QByteArray("connection") << "there is no connection";
+        QTest::newRow("sync program") << QByteArray("program") << "isn't running";
+        QTest::newRow("account") << QByteArray("account") << "isn't signed in";
+        QTest::newRow("too long") << QByteArray("time") << "took too long";
+        QTest::newRow("refused") << QByteArray("refused") << "wasn't allowed";
+        QTest::newRow("space") << QByteArray("space") << "enough free space";
+        QTest::newRow("anything else") << QByteArray("other") << "couldn't be downloaded";
+        QTest::newRow("a reason from another version") << QByteArray("tides") << "couldn't be downloaded";
+    }
+    void aFailureSaysWhatHelps() {
+        QFETCH(QByteArray, reason); QFETCH(QString, says);
+        Place place(1); place.away(1); place.mode(reason);
+        Viewer viewer(place); viewer->open(place.path(1));
+        VERIFY_OFFERS(viewer, place, 1);
+        QVERIFY2(viewer->status().contains(says) && viewer->status().contains("press F5"), qPrintable(viewer.now()));
+        QCOMPARE(place.fetches().size(), 1); // it isn't tried again by itself
+        place.mode({}); viewer->trigger("refresh"); VERIFY_SHOWS(viewer, place, 1);
+    }
+    void aShownPhotoStaysWhenItsContentLeaves() {
+        Place place(1); Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+        place.away(1);
+        // As when a sync program frees up space: neither the size nor the time of the photo changes.
+        QVERIFY(QFile::setPermissions(place.path(1), QFile::ReadOwner | QFile::ReadUser));
+        const auto restore = qScopeGuard([&] { QFile::setPermissions(place.path(1), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser); });
+        QTRY_VERIFY_WITH_TIMEOUT(place.refused(1), kWait);
+        VERIFY_SHOWS(viewer, place, 1);
+        QVERIFY(!viewer->image().isNull()); QVERIFY2(!viewer->status().contains("online"), qPrintable(viewer.now()));
+        QCOMPARE(place.fetches(), QStringList());
+    }
+    void aShownPhotoStaysWhenItsNewVersionIsOnline() {
+        Place place(1); Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+        place.away(1);
+        QImage other(QSize(300, 200), QImage::Format_RGB32); other.fill(Qt::red); QVERIFY(other.save(place.path(1)));
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer->status().contains("changed on disk") && viewer->status().contains("only online"), qPrintable(viewer.now()), kWait);
+        QCOMPARE(viewer->image().width(), 65); QCOMPARE(place.fetches(), QStringList());
+        viewer->trigger("refresh");
+        QTRY_COMPARE_WITH_TIMEOUT(viewer->image().width(), 300, kWait); QCOMPARE(place.fetches(), QStringList{"p1.png"});
+    }
+
+#ifdef Q_OS_WIN
+    // ---- Files that Windows marks as not being here
+    void markedFilesAreListedAndNotRead() {
+        const Place place(3); QVERIFY(setOffline(place.path(2), true));
+        QVERIFY(detail::isOnlineOnly(native(place.path(2))) && !detail::isOnlineOnly(native(place.path(1))) && !detail::isLink(native(place.path(2))));
+        const auto refused = ask({place.path(2)}, true);
+        QCOMPARE(phase(refused), QString("error")); QCOMPARE(refused.last().value("error").toString(), QString(detail::kOnlineOnly));
+        QCOMPARE(phase(ask({"--animation", place.path(2)}, true)), QString("error"));
+        QCOMPARE(phase(ask({"--fetched", place.path(2)}, false)), QString("probe"));
+        // Steps go over it, and the grid has it with its name, size and time.
+        Navigator steps; std::error_code error;
+        QVERIFY(steps.open(native(place.path(1)), error)); QCOMPARE(int(steps.snapshot().files.size()), 3);
+        QCOMPARE(steps.step(1).value_or(std::filesystem::path()).filename(), std::filesystem::path("p2.png"));
+        Navigator straight; QVERIFY(straight.open(native(place.path(2)), error));
+        DirectoryEntryModel grid; grid.setSort("name", false); grid.setActive(true); grid.setDirectory(place.media.path());
+        QTRY_VERIFY_WITH_TIMEOUT(grid.count() == 3 && !grid.loading() && !grid.arriving(), kWait);
+        const int role = grid.roleNames().key("onlineOnly"); QVERIFY(role > 0);
+        for (int row = 0; row < 3; ++row) {
+            QCOMPARE(grid.data(grid.index(row), role).toBool(), row == 1); QCOMPARE(grid.kindAt(row), QString("image"));
+            QVERIFY(!grid.data(grid.index(row), DirectoryEntryModel::LinkRole).toBool());
+            QCOMPARE(grid.data(grid.index(row), DirectoryEntryModel::SizeRole).toLongLong(), QFileInfo(place.path(row + 1)).size());
+        }
+        // The grid hears it when the content has come.
+        QSignalSpy changed(&grid, &QAbstractItemModel::dataChanged);
+        QVERIFY(setOffline(place.path(2), false)); grid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.data(grid.index(1), role).toBool(), kWait);
+        QVERIFY(std::any_of(changed.begin(), changed.end(), [&](const auto& signal) { const auto roles = signal[2].template value<QList<int>>(); return roles.isEmpty() || roles.contains(role); }));
+    }
+    void markedFilesHaveNoPreviewOfOurMaking() {
+        const Place place(1); QVERIFY(setOffline(place.path(1), true));
+        ThumbnailService thumbnails(cloud_test::realDecoder());
+        QSignalSpy ready(&thumbnails, &ThumbnailService::ready), failed(&thumbnails, &ThumbnailService::failed);
+        QVERIFY(thumbnails.request(place.path(1), 64, thumbnails.epoch()));
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, kWait); QCOMPARE(failed[0][1].toString(), QString(detail::kOnlineOnly)); QCOMPARE(ready.count(), 0);
+        QCOMPARE(detail::readMetadata(place.path(1), {}).fileSize, QFileInfo(place.path(1)).size());
+        QVERIFY(setOffline(place.path(1), false));
+        QVERIFY(thumbnails.request(place.path(1), 64, thumbnails.epoch()));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        thumbnails.shutdown();
+    }
+    void aMarkThatStaysDoesNotKeepAPhotoAway() { // an archive's files can keep it
+        Place place(1); QVERIFY(setOffline(place.path(1), true));
+        place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear(); // the real worker
+        Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+        QCOMPARE(place.fetches(), QStringList{"p1.png"}); QVERIFY(detail::isOnlineOnly(native(place.path(1))));
+    }
+
+    // ---- Files that a real sync program keeps online
+    void browsingASyncedFolderDownloadsNothing() {
+        NEED_SYNC_ROOT;
+        const auto first = synced->path("browse1.png");
+        QVERIFY(detail::isOnlineOnly(native(first))); QVERIFY(!detail::isLink(native(first)) && !detail::isLink(native(synced->root)));
+        Navigator steps; std::error_code error;
+        QVERIFY(steps.open(native(first), error)); QCOMPARE(int(steps.snapshot().files.size()), 9);
+        for (int i = 0; i < 3; ++i) QVERIFY(steps.step(1).has_value());
+        for (const auto& entry : listDirectory(native(synced->root), SortSpec{}).entries) { QVERIFY(!entry.link && entry.kind == EntryKind::Image); QVERIFY(entry.meta.remote); }
+        ThumbnailService thumbnails(cloud_test::realDecoder()); QSignalSpy failed(&thumbnails, &ThumbnailService::failed);
+        for (int i = 1; i <= 3; ++i) { const auto file = synced->path(QString("browse%1.png").arg(i)); QVERIFY(thumbnails.request(file, 64, thumbnails.epoch())); QVERIFY(detail::readMetadata(file, {}).fileSize > 0); }
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 3, kWait); thumbnails.shutdown();
+        Place place(1); place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
+        Viewer viewer(place); OnlineFetch::restMs = 0;
+        viewer->navigateDirectory(synced->root);
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer->isCurrentImage(first) && !viewer->loading() && viewer->status().contains("only online"), qPrintable(viewer.now()), kWait);
+        QCOMPARE(synced->fetched(), QStringList());
+        // The same count sees a download when there is one.
+        viewer->trigger("download-photo");
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer->imageReady() && !viewer->loading(), qPrintable(viewer.now()), kWait);
+        QVERIFY(!synced->fetched("browse1.png").isEmpty()); QVERIFY(synced->fetched("browse2.png").isEmpty() && synced->fetched("browse3.png").isEmpty());
+        QVERIFY(!detail::isOnlineOnly(native(first))); QCOMPARE(viewer->image().width(), 120);
+    }
+    void openingASyncedPhotoDownloadsIt() {
+        NEED_SYNC_ROOT;
+        Place place(1); place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
+        Viewer viewer(place); viewer->open(synced->path("open.png"));
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer->imageReady() && !viewer->loading(), qPrintable(viewer.now()), kWait);
+        QCOMPARE(viewer->image().width(), 120); QVERIFY(!synced->fetched("open.png").isEmpty());
+    }
+    void aSyncedDownloadCanBeStopped() {
+        NEED_SYNC_ROOT;
+        Place place(1); place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
+        Viewer viewer(place); QVERIFY(synced->tell("mode hold"));
+        const auto give = qScopeGuard([&] { synced->tell("mode give"); });
+        viewer->open(synced->path("stop.png"));
+        QVERIFY(synced->until([&] { return synced->said.contains("fetch stop.png"); }));
+        viewer->trigger("stop-download");
+        QVERIFY2(!viewer->loading() && viewer->status().contains("stopped the download"), qPrintable(viewer.now()));
+        QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait); // the worker ends, although the sync program gives nothing
+        QVERIFY(synced->until([&] { return synced->said.contains("cancel stop.png"); }));
+    }
+    void aSyncedDownloadThatFailsSaysWhy() {
+        NEED_SYNC_ROOT;
+        Place place(1); place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
+        Viewer viewer(place); QVERIFY(synced->tell("mode offline"));
+        viewer->open(synced->path("fail.png"));
+        QTRY_VERIFY2_WITH_TIMEOUT(!viewer->loading() && viewer->status().contains("there is no connection"), qPrintable(viewer.now()), kWait);
+        QVERIFY(synced->tell("mode give")); viewer->trigger("refresh");
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer->imageReady() && !viewer->loading(), qPrintable(viewer.now()), kWait);
+    }
+    void copyingAndMovingASyncedPhotoReadsIt_data() { QTest::addColumn<QString>("name"); QTest::newRow("copy") << "copy.png"; QTest::newRow("move") << "move.png"; }
+    void copyingAndMovingASyncedPhotoReadsIt() {
+        NEED_SYNC_ROOT; QFETCH(QString, name);
+        QTemporaryDir target; const auto source = synced->path(name); const auto bytes = cloud_test::contentsOf(synced->content.filePath(name));
+        CopyMoveService service; QSignalSpy items(&service, &CopyMoveService::itemFinished), batch(&service, &CopyMoveService::batchFinished);
+        service.enqueueTransfer({source}, target.path(), name == "move.png" ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QVERIFY2(batch[0][1].toInt() == 1, qPrintable(items.isEmpty() ? "nothing" : items[0][3].toString()));
+        QVERIFY(!bytes.isEmpty()); QCOMPARE(cloud_test::contentsOf(target.filePath(name)), bytes);
+        QCOMPARE(QFileInfo::exists(source), name == "copy.png");
+    }
+    void aSyncedPhotoIsNotDeletedOutright() {
+        NEED_SYNC_ROOT;
+        const auto file = native(synced->path("trash.png")); std::error_code error;
+        const auto target = snapshotTarget(file, error); QVERIFY(target.has_value() && !error);
+        const auto result = platform_trash::make()->moveToTrash(*target);
+        QVERIFY(result.outcome != DeleteOutcome::Trashed); QVERIFY(QString::fromStdString(result.message).contains("only online"));
+        QVERIFY(QFileInfo::exists(synced->path("trash.png"))); QVERIFY(synced->fetched("trash.png").isEmpty());
+    }
+#endif
+};
+int main(int argc, char** argv) {
+    CLOUD_WORKER(argc, argv);
+    detail::showOnlineOnlyFiles(); // as both programs do
+    QGuiApplication app(argc, argv);
+    CloudFilesTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+#include "cloud_files_tests.moc"
