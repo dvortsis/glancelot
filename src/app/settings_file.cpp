@@ -1,6 +1,7 @@
 #include "glancelot/settings_file.hpp"
 #include "file_lock.hpp"
 #include "name_guard.hpp"
+#include "settings_keys.hpp"
 #include "settings_transaction.hpp"
 #include "settings_raw.hpp"
 #include "settings_retry.hpp"
@@ -21,6 +22,7 @@
 #include <QPointer>
 #include <deque>
 #include <algorithm>
+#include <filesystem>
 
 namespace glancelot {
 namespace {
@@ -354,12 +356,29 @@ bool resetSettings(QString* movedTo) {
     return QFile::rename(path, target);
 }
 
+namespace {
+// Whether `path` is the settings file itself or its last good copy, by whatever name. An export there would take the places of the
+// windows and everything else that isn't a preference away from it.
+bool isOwnFile(const QString& path) {
+    const auto native = [](const QString& file) { return detail::systemPath(QFileInfo(file).filesystemAbsoluteFilePath()); };
+    for (const QString& own : {settingsFilePath(), settingsFilePath() + QStringLiteral(".bak")}) {
+        std::error_code unknown; // neither is there, or only one
+        if (std::filesystem::equivalent(native(path), native(own), unknown)) return true;
+    }
+    return false;
+}
+}
+
 bool exportSettings(const QString& targetFilePath, QString* error) {
     if (targetFilePath.trimmed().isEmpty()) {
         if (error) *error = QStringLiteral("Target file path cannot be empty.");
         return false;
     }
     if (name_guard::ambiguous({targetFilePath})) { if (error) *error = name_guard::text(); return false; }
+    if (isOwnFile(targetFilePath)) {
+        if (error) *error = QCoreApplication::translate("Status", "This is the file that holds your settings. Choose another name or another folder for the export.");
+        return false;
+    }
     QJsonObject root;
     const auto status = readSettings(root);
     if (!status.ok()) {
@@ -371,6 +390,7 @@ bool exportSettings(const QString& targetFilePath, QString* error) {
         if (error) *error = QStringLiteral("Could not create target export file.");
         return false;
     }
+    settings_keys::keepPreferences(root);
     root["schema"] = 1;
     saveFile.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
     if (!saveFile.commit()) {
@@ -410,6 +430,11 @@ void resetMonitorPreferences(QJsonObject& root,bool all) {
 }
 }
 bool importSettings(const QString& sourceFilePath, QString* error) {
+    int leftOut = 0;
+    return settings_detail::importSettings(sourceFilePath, error, leftOut);
+}
+bool settings_detail::importSettings(const QString& sourceFilePath, QString* error, int& leftOut) {
+    leftOut = 0;
     if (name_guard::ambiguous({sourceFilePath})) { if (error) *error = name_guard::text(); return false; }
     QFile file(sourceFilePath);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -427,12 +452,13 @@ bool importSettings(const QString& sourceFilePath, QString* error) {
         if (error) *error = QStringLiteral("Import file contains invalid JSON.");
         return false;
     }
-    const auto imported = doc.object();
+    auto imported = doc.object();
     const int schema = imported.value(QStringLiteral("schema")).toInt(1);
     if (schema > 1) {
         if (error) *error = QStringLiteral("Import file has an unsupported newer schema.");
         return false;
     }
+    leftOut = settings_keys::keepPreferences(imported); // files of earlier versions hold everything
     if(imported.contains("monitorCustomization")&&(!imported.value("monitorCustomization").isObject()
         ||!monitor_state::feature(imported.value("monitorCustomization").toObject()))) {
         if(error)*error="Imported monitor preferences are invalid or newer than supported.";return false;

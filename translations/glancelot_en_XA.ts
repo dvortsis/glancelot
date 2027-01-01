@@ -2207,6 +2207,10 @@
         <translation>[Thîs ñàmé màkés thé pàth tõõ lõñg. Çhõõsé à shõrtér õñé.]</translation>
     </message>
     <message>
+        <source>The path is too long to add a folder here. Shorten the name of a folder above it, then try again.</source>
+        <translation>[Thé pàth îs tõõ lõñg tõ àdd à fõldér héré. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>The path is too long to rename this here. Shorten the name of a folder above it, then try again.</source>
         <translation>[Thé pàth îs tõõ lõñg tõ réñàmé thîs héré. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
     </message>
@@ -2944,10 +2948,6 @@
         <translation>[Çõûld ñõt éxpõrt séttîñgs.]</translation>
     </message>
     <message>
-        <source>Settings imported successfully from %1</source>
-        <translation>[Séttîñgs împõrtéd sûççéssfûllý frõm %1]</translation>
-    </message>
-    <message>
         <source>Could not import settings.</source>
         <translation>[Çõûld ñõt împõrt séttîñgs.]</translation>
     </message>
@@ -3235,6 +3235,22 @@
     <message>
         <source>Copied path to clipboard.</source>
         <translation>[Çõpîéd pàth tõ çlîpbõàrd.]</translation>
+    </message>
+    <message>
+        <source>This is the file that holds your settings. Choose another name or another folder for the export.</source>
+        <translation>[Thîs îs thé fîlé thàt hõlds ýõûr séttîñgs. Çhõõsé àñõthér ñàmé õr àñõthér fõldér fõr thé éxpõrt.]</translation>
+    </message>
+    <message>
+        <source>Settings imported.</source>
+        <translation>[Séttîñgs împõrtéd.]</translation>
+    </message>
+    <message>
+        <source>Settings imported. One entry in the file isn&apos;t a preference, so it was left out.</source>
+        <translation>[Séttîñgs împõrtéd. Õñé éñtrý îñ thé fîlé îsñ&apos;t à préféréñçé, sõ ît wàs léft õût.]</translation>
+    </message>
+    <message>
+        <source>Settings imported. %1 entries in the file aren&apos;t preferences, so they were left out.</source>
+        <translation>[Séttîñgs împõrtéd. %1 éñtrîés îñ thé fîlé àréñ&apos;t préféréñçés, sõ théý wéré léft õût.]</translation>
     </message>
     <message>
         <source>Copied %1 paths to clipboard.</source>

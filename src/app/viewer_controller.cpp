@@ -28,6 +28,7 @@
 #include "../core/sort_keys.hpp"
 #include "metadata_keys.hpp"
 #include "glancelot/settings_file.hpp"
+#include "settings_keys.hpp"
 #include "settings_retry.hpp"
 #include "glancelot/platform_integration.hpp"
 #include "name_guard.hpp"
@@ -2880,13 +2881,16 @@ bool ViewerController::exportSettings(const QString& targetFilePath) {
 }
 bool ViewerController::importSettings(const QString& sourceFilePath) {
     QString error;
-    if (!glancelot::importSettings(sourceFilePath, &error)) {
+    int leftOut = 0;
+    if (!glancelot::settings_detail::importSettings(sourceFilePath, &error, leftOut)) {
         d->status = error.isEmpty() ? QStringLiteral("Could not import settings.") : error;
         emit stateChanged();
         return false;
     }
     d->load();
-    d->status = QStringLiteral("Settings imported successfully.");
+    d->status = leftOut == 0 ? QCoreApplication::translate("Status", "Settings imported.")
+        : leftOut == 1 ? QCoreApplication::translate("Status", "Settings imported. One entry in the file isn't a preference, so it was left out.")
+                       : QCoreApplication::translate("Status", "Settings imported. %1 entries in the file aren't preferences, so they were left out.").arg(leftOut);
     emit configurationReloaded();
     emit stateChanged();
     emit bindingsChanged();

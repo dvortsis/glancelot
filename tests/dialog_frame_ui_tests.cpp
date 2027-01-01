@@ -339,6 +339,24 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(!object("resetConfirmation")->property("visible").toBool());
     }
+    void anImportSaysWhatItLeftOut() {
+        resize(kLarge);
+        QTemporaryDir folder;
+        const QString file = folder.filePath("settings from another computer.json");
+        QVERIFY(folder.isValid() && write(file, R"({"schema": 1, "windows": {}, "favorites": []})"));
+        invoke(object("settingsDialog"), "openSection", "about", false);
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(object("settingsDialog")), kWait);
+        QVERIFY(object("importSettings") && object("importSettings")->setProperty("selectedFile", QUrl::fromLocalFile(file)));
+        QVERIFY(QMetaObject::invokeMethod(object("importSettings"), "accepted")); // as if the file had been chosen
+        const QString said = "Settings imported. 2 entries in the file aren't preferences, so they were left out.";
+        QCOMPARE(object("settingsDialog")->property("settingsFeedback").toString(), said);
+        const auto shown = [&] {
+            for (auto* item : within(frameOf(object("settingsDialog")))) if (item->isVisible() && item->property("text").toString() == said) return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(shown(), kWait);
+        QCOMPARE(h->favorites.rowCount(), 1);
+    }
 
     void placedAndFocused_data() { forEachRow(); }
     void placedAndFocused() {
