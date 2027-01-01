@@ -62,13 +62,7 @@ Dragging files out and "Open with" don't exist yet. They can take `seenFiles()` 
 
 ## Joining the comparison (PRs 156 and 157)
 
-Nothing of `compare_follow.*` is touched.
-
-- **Commands on a pane:** the comparison hands out a `SeenFiles` whose function returns, for a pane's path, `fs_watch::seenFile(revision)` of the file that the pane has proven, and nothing for a pane without a proof. The commands take it as their `seen`.
-- **One rule:** `sameContents`, `isFile`, `sameButNumber` and `numbersChange` are in `fs_watch::follow` (`src/app/fs_revision.hpp`) in the same words as in `compare_follow.cpp` at `ec40a057`. They don't get the same input yet, so the one that lands second has two things to do:
-  - `compare_follow` needs the folder's looks as they were, not with the numbers as told. Example: told 1 and 2, really 11 and 12, then exchanged to 12 and 11. Only the real numbers show the exchange.
-  - It has to ask whether the numbers last before it accepts another creation time, or other contents, for the same number, as `renamedItem` does.
-  Then it deletes its copy and uses these.
+Done in batch 24: [C2A-C3-JOIN-HANDOFF.md](C2A-C3-JOIN-HANDOFF.md). The commands get the record of the selected pane, the comparison gets the folder's looks as they were, and the rules are in `fs_watch::follow` only.
 
 ## Joining other open branches
 

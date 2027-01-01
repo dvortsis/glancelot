@@ -2105,15 +2105,17 @@ tasks:
     granted_files: [ui/CompareView.qml, src/app/compare_session.cpp, "ui/Main.qml (one CompareView instantiation)", "src/render/image_canvas.cpp (pane canvases and shared admission; after D4 merges)", "src/app/viewer_controller.{cpp,hpp} (pane decode path, a named region)", "src/app/command_registry.cpp (C3 block)", "src/app/pane_layout.cpp (the frozen diff)", cmake/ComparePanesTests.cmake, "CMakeLists.txt (one include line)", tests/*]
   - id: C2A-C3-JOIN
     title: "Photos can be marked while they are compared"
-    state: planned
+    state: implementing
+    branch: lead/integrate-24
+    pr: 182
     wave: 4
     owner: "track"
     depends: ["C2A", "C3"]
     requirements: ["META-05", "ADV-01"]
     outcome: "In a comparison, stars, flags and labels go to the selected photo, and each photo shows its marks. Going on after a mark doesn't end the comparison."
-    acceptance: "The steps in docs/handoff/C3-HANDOFF.md, in one commit, with tests: 1 to 5 and 0 rate the selected photo and no other, also with going on after a mark switched on, and the shortcut sheet has 65 rows. Fresh review and a full gate."
+    acceptance: "docs/handoff/C2A-C3-JOIN-HANDOFF.md, with tests: 1 to 5 and 0 rate the selected photo and no other, also with going on after a mark switched on, and the shortcut sheet has 65 rows. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
-    state_note: "Until then the commands for marks do nothing in a comparison and say so."
+    state_note: "In batch 24, with what else the joined packets need to work together."
   - id: COMPARE-INFO-WINDOW
     title: "The information panel in its own window follows the comparison"
     state: planned

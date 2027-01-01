@@ -34,7 +34,8 @@
 | `compare-*` | The comparison |
 | `compare`, `compare-with-current` | Nothing, with a notice: these photos are being compared already |
 | `filmstrip`, `arrange-panes`, selection and view of the grid (`select-all`, `grid-*`, `view-details`, `filter` ...), `toggle-metadata`, `slideshow*`, `zoom-lock`, `navigator`, `reference-pin`, `monitor-enable`, `presentation-toggle`, `-mirror`, `-pin`, `-compare`, detaching, docking and freezing of grid, preview and info | Nothing, with a notice: close the comparison first |
-| `rate-*`, `flag-*`, `label-*`, `next-unreviewed` (C2A, not in the registry yet) | Nothing, with a notice, until the join |
+| `rate-*`, `flag-*`, `label-*` | The selected photo, since the join with C2A |
+| `next-unreviewed` | Nothing, with a notice |
 | `animation-*` | Nothing. Their keys are quiet |
 | Views, folders, tabs, `open` | As always. They end the comparison as soon as another view, photo, folder or tab is there |
 | `new-folder`, `paste`, `refresh`, `sort`, `delete-current-folder`, settings, palette, help, tree, `focus-mode`, full screen, other displays | As always. They concern the folder, the window or another display |
@@ -43,19 +44,7 @@ There is no "open with" command in the registry.
 
 ## Joining C2A (PR 134)
 
-Until the join, the star, flag and label commands stand in `notNow`: they do nothing and say so. `starsWaitUntilTheyMeanTheSelectedPhoto` fails for each of them that is in `onFile` while `viewer.culling.shown` isn't the selected photo. So these steps belong in one commit:
-
-1. `src/app/viewer_controller.cpp`, the `culling{...}` member: with `compare.isOpen()`, `shown` returns `compare.activePath()`. It is empty while the selected pane shows no photo, and then nothing is marked. `current` stays the viewer's own.
-2. `CompareController::changed` is connected to `CullingController::follow`, so that `viewer.culling.shown` goes with the selection.
-3. `ui/CullingBar.qml`, `mark()`: `culling.markShown(id, !host.comparing)`, and no `stopSlideshow()` meanwhile. Otherwise "go on after a mark" calls `viewer.next()` when the selected photo is the open one, and that ends the comparison. `settled` doesn't help: `markShown` never asks it.
-4. `hasPhoto` there asks `host.previewState`, which is about the open photo. While photos are compared only `marks.path` counts.
-5. The marks show in the caption of each pane (`ui/CompareView.qml`, beside `compareTier`) with `viewer.culling.marksOf(pane.row.path)`, read again with `culling.revision`. The bar and its "what the key did" are behind the comparison, so without this a key has no visible effect. `cullingBar.allowed` gets `&& !app.comparing`.
-6. `ui/CompareFlow.qml`: the commands move from `notNow` to `onFile`. `next-unreviewed` stays, because it opens another photo.
-7. `scopeAllows` and `resolveKey` in `ui/Main.qml`: the lines for `compare` stay before C2A's. `actual` moves from 1 to Ctrl+1 there; the buttons here show the live key.
-8. `ui/CullingBar.qml`, `onUnreviewedFound` and `onNoneUnreviewed`: `&& !bar.host.comparing`. Otherwise a search for the next unreviewed photo that began before the comparison opens that photo and ends it.
-9. `ui/CullingBar.qml`, `feedback.wanted`: `&& !bar.host.comparing`. Otherwise "what the key did" appears behind the comparison after every mark and lifts the notices for 1.2 s.
-10. `marksOf()` doesn't know all marks: stars that are only inside a photo are known for the selected one, and sidecars are read for the open photo's folder only. So the marks of all compared photos are read when the comparison begins, also for photos that nobody has selected and for those from another folder. Test it with a rating inside a file.
-11. Tests: 1 to 5 and 0 rate the selected photo, and the others keep their stars. The same with "go on after a mark" switched **on** and the open photo selected: the comparison stays. `tests/shortcuts_help_tests.cpp` counts 65 rows (40, 11 here, 14 there).
+Done in batch 24 (C2A-C3-JOIN): [C2A-C3-JOIN-HANDOFF.md](C2A-C3-JOIN-HANDOFF.md). The marks go to the selected photo, and each pane shows its own.
 
 ## Where it meets other branches (`git merge-tree`, part 2)
 
