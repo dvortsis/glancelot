@@ -195,11 +195,16 @@ private slots:
             focusCanvas(h);
             QSignalSpy requests(&history, &FolderHistory::navigationRequested);
             route.run();
-            QTRY_VERIFY2(requests.size() >= 1, route.name);
-            QTest::qWait(50);
-            if (requests.size() != 1) problems << QString("%1 requested navigation %2 times").arg(route.name).arg(requests.size());
-            else if (requests.first().first().toString() != folders.path("b"))
-                problems << QString("%1 went to %2, not b").arg(route.name, requests.first().first().toString());
+            QTRY_VERIFY2_WITH_TIMEOUT(requests.size() >= 1, route.name, 10000);
+            if (requests.first().first().toString() != folders.path("b")) problems << QString("%1 went to %2, not b").arg(route.name, requests.first().first().toString());
+            // The view arrives there, and one step the other way is asked for. A press that was counted twice still waits at this point: it
+            // would go on to the last folder, or swallow this step. So where the history comes to rest tells, and not how long it was watched.
+            history.recordVisit(folders.path("b"));
+            QVERIFY(route.forward ? history.navigateBack() : history.navigateForward());
+            const QString start = folders.path(route.forward ? "a" : "c");
+            if (!QTest::qWaitFor([&] { return requests.size() >= 2; }, 10000)) problems << QString("%1 took more than one step").arg(route.name);
+            else if (requests.size() != 2 || requests.last().first().toString() != start) problems << QString("%1: the step back went to %2").arg(route.name, requests.last().first().toString());
+            if (history.currentDirectory() != folders.path("b") || history.backCount() != 1 || history.forwardCount() != 1) problems << QString("%1 left the history at %2").arg(route.name, history.currentDirectory());
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join("; ")));
     }

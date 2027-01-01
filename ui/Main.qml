@@ -55,7 +55,7 @@ ApplicationWindow {
         if (!combinedMode) return openFailed ? "failed" : ""
         const follow = previewFollowsCursor && paneAvailable("grid")
         if (follow) {
-            if (viewer.directoryPending) return "loading-folder"
+            if (viewer.recovery.asking && viewer.recovery.waitingFolder.length) return "loading-folder" // E4: what is on screen stays until the next folder is there
             if (fileGrid.directory.length === 0) return "no-folder"
             const grid = photoGrid.stateName
             if (grid === "loading") return "loading-folder"
@@ -501,8 +501,16 @@ ApplicationWindow {
         viewportSyncQueued=true
         Qt.callLater(() => { viewportSyncQueued=false; if(app.monitor)app.monitor.syncControllerViewport(canvas.viewState(),app.monitorGeneration) })
     }
+    // E4: a folder that takes its time. The view stays as it is, and so it does after Escape.
+    function waitingText() { const folder = viewer.recovery.waitingFolder; return fillText(qsTr("Opening %1… Press Esc to cancel."), [leafName(folder) || folder]) }
+    function stopWaiting() {
+        if (!viewer.recovery.waitingFolder.length) return false
+        viewer.cancelDirectoryNavigation()
+        return true
+    }
     function escapeContent() {
         if(chordPending) { chordCancel(); return } // the first Escape only abandons the pending chord
+        if(stopWaiting())return
         if(slideshowOn) { stopSlideshow(); return }
         if(focusMode) { focusMode=false; return }
         canvas.endLoupe()
@@ -1412,13 +1420,14 @@ ApplicationWindow {
             readonly property bool unavailable: unavailableTab !== null
             // E4. "quiet": a folder has just been asked for, and this says nothing for a moment. "waiting": its drive takes its time.
             // "empty": a folder without photos.
-            readonly property string mode: unavailable ? "unavailable" : viewer.recovery.asking ? (viewer.recovery.waitingFolder.length ? "waiting" : "quiet")
-                : viewer.directory.length > 0 && viewer.filePath.length === 0 && !viewer.directoryPending ? "empty" : "welcome"
+            readonly property string mode: unavailable ? "unavailable" : viewer.recovery.asking && viewer.recovery.waitingFolder.length ? "waiting"
+                : viewer.directory.length > 0 && viewer.filePath.length === 0 ? "empty" : viewer.recovery.asking ? "quiet" : "welcome"
             readonly property bool named: mode !== "quiet" && mode !== "welcome" // it is about a folder
             readonly property string folderPath: unavailable ? unavailableTab.folder : mode === "waiting" ? viewer.recovery.waitingFolder : viewer.directory
             x: app.paneRect("preview").x+(app.paneRect("preview").width-width)/2
             y: app.paneRect("preview").y+(app.paneRect("preview").height-height)/2
             spacing: Theme.gapSm
+            scale: Math.min(1, Math.max(0.5, (app.paneRect("preview").height - 2 * Theme.gapXs) / Math.max(1, implicitHeight))) // E4: large text in a small window
             visible: !app.gridMode && !app.combinedMode && viewer.fileCount === 0 && !viewer.loading && !app.openFailed
             width: Math.max(0,Math.min(440,app.paneRect("preview").width-2*Theme.gapMd))
             UiIcon {
@@ -1440,7 +1449,7 @@ ApplicationWindow {
                 readonly property string folderName: app.leafName(emptyState.folderPath) || emptyState.folderPath // a drive has no name
                 text: emptyState.unavailable ? qsTr("%1 is unavailable").arg(emptyState.unavailableTab.title) : emptyState.mode === "waiting" ? qsTr("Opening %1…").arg(folderName) : emptyState.named ? folderName : ""
                 color: Theme.text
-                font.pixelSize: !emptyState.unavailable && emptyState.compactContent ? Theme.textTitle : Theme.textHeading
+                font.pixelSize: emptyState.compactContent ? Theme.textTitle : Theme.textHeading
                 font.weight: Font.Medium
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
@@ -1522,6 +1531,8 @@ ApplicationWindow {
                     objectName: "emptyStateAction"
                     variant: "primary"
                     ignoreKeyRepeat: true
+                    // Space is a command on the photo; it must not take the press from the button that has the keys.
+                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                     readonly property bool retrying: emptyState.unavailable && viewer.directoryPending
                     onVisibleChanged: if (!visible && activeFocus) Qt.callLater(app.keepKeys)
                     text: retrying ? qsTr("Trying again…") : emptyState.unavailable ? qsTr("Retry") : emptyState.mode === "empty" ? qsTr("Open folder") : emptyState.compactContent ? qsTr("Open") : qsTr("Open a photo")
@@ -1540,6 +1551,8 @@ ApplicationWindow {
                     Layout.minimumWidth: 0
                     variant: "outline"
                     ignoreKeyRepeat: true
+                    // Space is a command on the photo; it must not take the press from the button that has the keys.
+                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                     text: qsTr("Open a photo")
                     tip: app.withShortcut(text, "open")
                     onClicked: app.invoke("open")
@@ -1620,7 +1633,7 @@ ApplicationWindow {
         inputEnabled: !app.modalOpen
         // Combined view: Enter on a photo moves keys to the preview and stays combined; Escape does the same.
         onItemActivated: { previewDebounce.stop(); if (app.combinedMode) app.focusPane("preview"); else app.showCanvas() }
-        onDismissed: { if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
+        onDismissed: { if(app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
         onFoldersRequested: { if (!viewer.treeVisible) viewer.treeVisible = true; else treePanel.focusList() }
         onContextRequested: (x, y, row) => app.openGridMenu(x, y, row)
         yields: app.remapped
@@ -2472,7 +2485,7 @@ ApplicationWindow {
                 Layout.maximumWidth: Math.max(120, app.width - (app.combinedMode ? 760 : 520))
                 Layout.leftMargin: Theme.gapMd
                 elide: Text.ElideRight
-                text: app.withRawPreview(fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0 ? fileGrid.selectedSummary : (viewer.status.length > 0 ? (app.openFailed && viewer.status === app.failureStatus ? app.failureReason : viewer.status) : qsTr("Arrow keys move · Shift or Ctrl selects · Enter opens · Backspace goes up")))
+                text: viewer.recovery.waitingFolder.length > 0 ? app.waitingText() : app.withRawPreview(fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0 ? fileGrid.selectedSummary : (viewer.status.length > 0 ? (app.openFailed && viewer.status === app.failureStatus ? app.failureReason : viewer.status) : qsTr("Arrow keys move · Shift or Ctrl selects · Enter opens · Backspace goes up")))
                 color: (fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0) || viewer.status.length > 0 || app.rawPreviewShown ? Theme.text : Theme.muted
             }
             BarLabel { // F031: the slideshow state, with its pace
@@ -2565,15 +2578,17 @@ ApplicationWindow {
         readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
-            || (recoveryState.lost && viewer.status === viewer.directoryError) || (emptyState.visible && emptyState.mode === "empty" && viewer.status === "No supported images in this folder.") // E4
-        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
+            || (recoveryState.lost && (viewer.status === viewer.directoryError || viewer.status === viewer.recovery.lostFolderText)) || (emptyState.visible && emptyState.mode === "empty" && viewer.status === "No supported images in this folder.") // E4
+        readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 && !emptyState.visible // E4: also when the bars are hidden
+        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || waiting || canvas.rendererError.length > 0
                  || ((viewer.status.length > 0 || app.rawPreviewShown) && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
         Label {
             textFormat: Text.PlainText
             id: statusText
+            objectName: "statusText"
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
-            text: canvas.rendererError || app.withRawPreview(viewer.status)
+            text: canvas.rendererError || (parent.waiting ? app.waitingText() : app.withRawPreview(viewer.status))
             color: canvas.rendererError ? Theme.danger : Theme.text
             wrapMode: Text.Wrap
             font.pixelSize: Theme.textSmall

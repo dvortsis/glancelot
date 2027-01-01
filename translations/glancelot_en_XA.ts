@@ -1555,6 +1555,10 @@
         <source>Glancelot isn&apos;t allowed to read this folder, or it is a link. Check its permissions, then retry.</source>
         <translation>[Glàñçélõt îsñ&apos;t àllõwéd tõ réàd thîs fõldér, õr ît îs à lîñk. Çhéçk îts pérmîssîõñs, théñ rétrý.]</translation>
     </message>
+    <message>
+        <source>Opening %1… Press Esc to cancel.</source>
+        <translation>[Õpéñîñg %1… Préss Ésç tõ çàñçél.]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -3427,6 +3431,14 @@
     <message>
         <source>Glancelot can&apos;t reach this folder. Check that its drive or network share is connected, then try again.</source>
         <translation>[Glàñçélõt çàñ&apos;t réàçh thîs fõldér. Çhéçk thàt îts drîvé õr ñétwõrk shàré îs çõññéçtéd, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Glancelot isn&apos;t allowed to read %1. Check its permissions, then try again.</source>
+        <translation>[Glàñçélõt îsñ&apos;t àllõwéd tõ réàd %1. Çhéçk îts pérmîssîõñs, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t reach %1. Check that its drive or network share is connected, then try again.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réàçh %1. Çhéçk thàt îts drîvé õr ñétwõrk shàré îs çõññéçtéd, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>

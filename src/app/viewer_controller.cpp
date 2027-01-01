@@ -253,6 +253,8 @@ struct ViewerController::Private {
     QTimer stuckNavigation{q};
     quint64 navigationRun{};                           // of the job whose result counts
     std::shared_ptr<std::atomic_bool> navigationStarted; // whether that one has its thread yet
+    quint64 navigationSequence{};                      // and which one it is
+    int stuckMs{kStuckMs};
     int stuckRuns{};bool stuckLookahead{};
     glancelot::SortSpec sortSpec;
     bool sortSaved{true};
@@ -289,13 +291,24 @@ struct ViewerController::Private {
     // that doesn't answer), so the drive or share is away.
     enum class Reach { Well, Gone, Lost };
     Reach lookedReach{Reach::Well};
-    glancelot::RecoveryUx recovery;
+    glancelot::RecoveryUx recoveryUx;
     // The photo that could not be opened. `drive`: it could be its drive's fault.
     struct Failure { QString path,formatItem; bool helps{},drive{},lost{}; } failure;
-    bool tabLook{};                                    // a tab switch asks whether its photo is still there
+    // What skipStep() has found, and for which place.
+    struct SkipPlace {
+        SharedFiles files; int row{-1}; bool loop{}; QString pattern; bool exact{};
+        bool operator==(const SkipPlace& other) const { return &files.list()==&other.files.list()&&row==other.row&&loop==other.loop&&pattern==other.pattern&&exact==other.exact; }
+    } skipPlace;
+    static constexpr int kSkipAtOnce=500;
+    int skipWay{};quint64 skipAsked{};
+    QString openingNote;                               // what openFolder() says meanwhile
+    // The newest move of the person (RecoveryUx::move()), while it is open. First it may ask whether its photo is still there.
+    bool tabLook{},visitLook{};                        // for a tab, or for Back and Forward
+    quint64 moveNavigation{};                          // then the job that lists its folder, or looks for a photo below it (`moveDeep`)
+    QString moveFolder; bool moveDeep{};
+    quint64 stepNavigation{};                          // the last step's job
     bool unavailableDenied{};                          // the unavailable tab's folder is there, but can't be read
-    quint64 restoreNavigation{}; QString restoreFolder; // the last folder, until its drive has answered
-    QString visiting;                                  // the folder that directoryPending is about
+    quint64 restoreNavigation{};                       // the last folder, until its drive has answered
     // A folder that had just changed when it was listed is listed once more when its time of change can tell the next change.
     static constexpr int kOrderSettleMs=3200;          // longer than FolderOrder::recent looks back
     QTimer orderSettle{q};
@@ -340,8 +353,68 @@ struct ViewerController::Private {
     }
     bool settlesIn(const QString& folder) const { return settleAny||fs_watch::key(folder)==fs_watch::key(settleFolder); }
     // Called by every navigation entry point: one the user started (not a reconcile or the tab code) takes the tab over.
-    void noteUserMove() { if(automaticMoves==0)dropLook(); if(tabSettling&&automaticMoves==0){settleAny=true;clearUnavailable();} }
-    void dropLook() { if(std::exchange(tabLook,false))directoryPending=false; recovery.forget(); }
+    // E4: and it is a move with a number of its own, which overtakes the one before. `open`: it has to wait for `folder`.
+    void noteUserMove(bool open=false,const QString& folder={}) {
+        if(automaticMoves!=0)return;
+        beginMove(open,folder);
+        if(tabSettling){settleAny=true;clearUnavailable();}
+    }
+    void dropMove() { tabLook=visitLook=false;moveNavigation=0;recoveryUx.forget(); }
+    void beginMove(bool open,const QString& folder={}) { dropMove();recoveryUx.begin(open,folder); }
+    bool listsForMove() const { return moveNavigation!=0&&moveNavigation==navigationGeneration; }
+    void jobOfMove(const QString& folder,bool deep=false) { moveNavigation=navigationGeneration;moveFolder=folder;moveDeep=deep; }
+    bool blank() const { return path.isEmpty()&&nav.snapshot().directory.empty(); }
+    // What the move before had running or waiting. What is on screen stays, and dropJobs() lists it again if that was cut short.
+    void stopJobs() {
+        navigationStop.request_stop();navigationStop=std::stop_source{};
+        ++navigationGeneration;pendingNavigation.reset();navigationIntents.clear();
+        directoryPending=false;directoryError.clear();
+        if(!openingNote.isEmpty()&&status==openingNote)status.clear();
+        if(navigationBusy)stuckNavigation.start(stuckMs/3); // nobody waits for it any more
+    }
+    void dropJobs() {
+        stopJobs();
+        if(!path.isEmpty()&&(!navigationReady||fs_watch::key(displayPath(nav.snapshot().current))!=fs_watch::key(path)))scan(path,generation);
+    }
+    // Next, Previous and the same for folders go on from what is on screen, and overtake a folder that is still asked for. But if that
+    // is a tab's own folder, or the last one at the start, nothing of this place is on screen yet: there is nowhere to step from, and
+    // the press does nothing.
+    void step(int direction,bool folderOnly) {
+        if(tabUnavailable||(tabSettling&&!settleAny&&settleNavigation!=0&&settleNavigation==navigationGeneration)||(restorePending&&blank()))return;
+        explicitPositionIntent=true;
+        const bool lists=listsForMove();
+        const bool waited=recoveryUx.moving();
+        if(waited)directoryPending=false;
+        noteUserMove();
+        if(lists)dropJobs();
+        if(waited)emit q->stateChanged();
+        navigate(direction,folderOnly);
+    }
+    // Back and Forward. The view stays until the drive has said whether the remembered photo is there; then that photo opens, or its
+    // folder if it is gone.
+    void visit(const QString& folder,const QString& photo) {
+        if(photo.isEmpty()){q->navigateDirectory(folder);return;}
+        explicitPositionIntent=true;restorePending=false;
+        const bool lists=listsForMove(),steps=stepNavigation!=0&&stepNavigation==navigationGeneration&&(navigationBusy||pendingNavigation);
+        noteUserMove(true,folder);
+        if(lists||steps)dropJobs();else navigationIntents.clear();
+        emit q->viewCommand(QStringLiteral("explicit-navigation"));
+        visitLook=directoryPending=true;directoryError.clear();emit q->stateChanged();
+        recoveryUx.look(photo,[this,folder,photo](bool there) {
+            visitLook=false;
+            const AutomaticMove same(this); // the move that began above, not another one
+            if(!there){listFolder(folder);jobOfMove(folder);return;}
+            directoryPending=false;
+            const auto move=recoveryUx.move();
+            q->open(photo);recoveryUx.end(move);
+            emit q->photoOpened(photo,false);
+        });
+    }
+    // A move that didn't arrive, with nothing on screen: the tab or the last folder that can't be reached is shown again.
+    bool backToUnavailable(const QString& why={}) {
+        if(!blank()||!tabSettling)return false;
+        settleAny=false;showUnavailable(why,unavailableDenied);return true;
+    }
     // The unavailable state ends; the one-tab row (tabs()) and the placeholder follow it, so listeners are told.
     void clearUnavailable() { if(tabUnavailable){tabUnavailable=false;emit q->tabsChanged();} }
     // The tab route: the target's image when it still exists, otherwise its folder (whose result may end unavailable).
@@ -349,26 +422,29 @@ struct ViewerController::Private {
     // the unavailable state nothing is opened before the answer, or that state would blink at every retry.
     void goToTarget(const TabRecord& target) {
         const AutomaticMove automatic(this);
-        dropLook();
-        if(target.image.isEmpty()){q->navigateDirectory(target.folder);settleNavigation=navigationGeneration;return;}
+        beginMove(true,target.image.isEmpty()?target.folder:QString()); // a photo says itself that it is being opened
+        if(target.image.isEmpty()){q->navigateDirectory(target.folder);jobOfMove(target.folder);settleNavigation=navigationGeneration;return;}
         const bool again=tabUnavailable;
         if(!again)q->open(target.image);
         tabLook=directoryPending=true;
         if(again)emit q->stateChanged();
-        recovery.look(target.image,[this,target,again](bool there) {
+        recoveryUx.look(target.image,[this,target,again](bool there) {
             tabLook=directoryPending=false;
-            const AutomaticMove move(this);
+            const AutomaticMove same(this);
+            const auto move=recoveryUx.move();
             if(there) {
                 if(again){clearUnavailable();q->open(target.image);}
+                recoveryUx.end(move);
                 emit q->photoOpened(path,false);emit q->stateChanged();
                 return;
             }
             if(!again){++generation;cancel();} // what the decoder would say of a photo that is gone
-            q->navigateDirectory(target.folder);settleNavigation=navigationGeneration;
+            recoveryUx.waitFor(target.folder);
+            q->navigateDirectory(target.folder);jobOfMove(target.folder);settleNavigation=navigationGeneration;
         });
     }
     void retryTarget() {
-        if(tabUnavailable&&tabLook&&recovery.lookingFor()<2000)return; // it has only just been asked
+        if(tabUnavailable&&tabLook&&recoveryUx.lookingFor()<2000)return; // it has only just been asked
         const TabRecord target{pendingFolder,pendingImage};const bool unavailable=tabUnavailable;
         settleOn(target);tabUnavailable=unavailable; // until the folder answers
         emit q->tabsChanged();goToTarget(target);
@@ -376,7 +452,7 @@ struct ViewerController::Private {
     // The switch's folder route failed: nothing of the previous tab stays on screen or under watch, so nothing can
     // reopen it into this tab. The pending position stays the target's stored location.
     void showUnavailable(const QString& why={},bool denied=false) {
-        dropLook();unavailableDenied=denied;
+        dropMove();navigationIntents.clear();unavailableDenied=denied;
         ++generation;cancel();
         path.clear();image=QImage{};imageReady=false;loading=false;metadataModel.clear();lastDecodedPath.clear();
         displayManager.updateImage(QString(),QImage(),generation);
@@ -384,6 +460,7 @@ struct ViewerController::Private {
         tabUnavailable=true;directoryPending=false;settleNavigation=0;
         status=!why.isEmpty()?why:QCoreApplication::translate("Status","This tab's folder is unavailable: %1. Retry when it is back, or open another photo.").arg(QDir::toNativeSeparators(pendingFolder));
         directoryError=status;
+        recoveryUx.end(recoveryUx.move());
         emit q->imageChanged();emit q->filesInvalidated();emit q->tabsChanged();emit q->stateChanged();
     }
     // A slot or claim change replays the position (app/main.cpp:211 retries a busy startup claim on a live window). Mid
@@ -484,12 +561,15 @@ struct ViewerController::Private {
         sortKeyPool->setMaxThreadCount(3); // one may hang on a dead share, one lists the folder again
         for (const auto& command: registry) bindings[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
         confirmedBindings=bindings;
-        stuckNavigation.setSingleShot(true);stuckNavigation.setInterval(kStuckMs); // E4
+        stuckNavigation.setSingleShot(true); // E4
 #ifdef GLANCELOT_FS_WATCH_TESTING
-        if(glancelot::drive_look::testStuckMs>0)stuckNavigation.setInterval(glancelot::drive_look::testStuckMs);
+        if(glancelot::drive_look::testStuckMs>0)stuckMs=glancelot::drive_look::testStuckMs;
 #endif
         QObject::connect(&stuckNavigation,&QTimer::timeout,q,[this]{passStuckNavigation();});
         QObject::connect(q,&ViewerController::stateChanged,q,[this]{tellRecovery();}); // before any other listener
+        QObject::connect(&recoveryUx,&glancelot::RecoveryUx::visitWanted,q,[this](const QString& folder,const QString& photo){visit(folder,photo);});
+        // What has waited for the move. Later, as this may come from the middle of a job's result.
+        QObject::connect(&recoveryUx,&glancelot::RecoveryUx::ended,q,[this]{if(!navigationBusy)reconcileObservation();if(failure.lost)followFolder();},Qt::QueuedConnection);
         load();
         trace("controller:settings-loaded");
         positionTimer.setSingleShot(true); positionTimer.setInterval(500);
@@ -712,7 +792,7 @@ struct ViewerController::Private {
     }
     void notePosition(const QString& file) {
         lastDecodedPath=file;
-        if(tabLook&&file==path)recovery.settle(true); // E4: it has been read, so it is there
+        recoveryUx.found(file); // E4: it has been read, so it is there
         // Opened before the switch, or outside the target's folder without the user moving: the target keeps its location.
         if(tabSettling&&(openSerial==settleSerial||!settlesIn(QFileInfo(file).absolutePath())))return;
         tabSettling=false;clearUnavailable();
@@ -1189,29 +1269,39 @@ struct ViewerController::Private {
     bool failedNow() const { return !path.isEmpty()&&!loading&&!imageReady&&image.isNull(); }
     // Where a person can go from a photo that could not be opened. "next" wins, but not into nowhere: a button that does nothing is
     // worse than none. "" also while the folder of the photo isn't listed yet.
-    QString skipStep() const {
+    QString skipStep() {
         const auto& now=nav.snapshot();const auto& files=now.files.list();
         const int count=int(files.size()),row=now.row;
         if(row<0||row>=count||fs_watch::key(displayPath(now.current))!=fs_watch::key(path))return {};
-        const auto anyIn=[&](int from,int to){
-            for(int at=from;at<to;++at)if(!filter.isActive()||filter.matches(displayPath(files[std::size_t(at)].filename())))return true;
-            return false;
-        };
-        if(anyIn(row+1,count)||(boundary=="loop"&&anyIn(0,row)))return QStringLiteral("next");
-        if(anyIn(0,row))return QStringLiteral("previous");
-        return boundary=="continue"&&now.root.native()!=now.directory.native()?QStringLiteral("next"):QString();
+        const bool loop=boundary=="loop",on=boundary=="continue"&&now.root.native()!=now.directory.native();
+        // Without a filter the next one is right there. With one, every name may have to be looked at, so that happens once for each
+        // place, and for more than a few names not on this thread; there is no button until it is known.
+        const SkipPlace place{now.files,row,loop,filter.isActive()?filter.pattern:QString{},filter.caseSensitive};
+        if(!(place==skipPlace)) {
+            skipPlace=place;skipWay=0;const auto asked=++skipAsked;
+            const auto find=[files=now.files,row,loop,filter=filter] { // 1: on, -1: back, 2: nowhere
+                const auto& list=files.list();const int all=int(list.size());
+                const auto anyIn=[&](int from,int to){
+                    for(int at=from;at<to;++at)if(!filter.isActive()||filter.matches(displayPath(list[std::size_t(at)].filename())))return true;
+                    return false;
+                };
+                return anyIn(row+1,all)||(loop&&anyIn(0,row))?1:anyIn(0,row)?-1:2;
+            };
+            if(!filter.isActive()||count<=kSkipAtOnce)skipWay=find();
+            else glancelot::drive_look::ask(q,find,[this,asked](int way){if(asked==skipAsked){skipWay=way;tellRecovery();}});
+        }
+        return skipWay==1?QStringLiteral("next"):skipWay==-1?QStringLiteral("previous"):skipWay==2&&on?QStringLiteral("next"):QString();
     }
     void tellRecovery() {
         glancelot::RecoveryUx::Facts facts;
         if(!path.isEmpty()&&failure.path==path&&!imageReady&&image.isNull()) {
             facts.retryHelps=failure.helps;facts.formatItem=failure.formatItem;
-            facts.skip=navigationBusy||pendingNavigation?recovery.skip():skipStep(); // the folder is being listed again
+            facts.skip=navigationBusy||pendingNavigation?recoveryUx.skip():skipStep(); // the folder is being listed again
         } else if(imageReady)failure={};
         facts.folderLost=reachNow()==Reach::Lost;
         facts.folderDenied=tabUnavailable&&unavailableDenied;
-        if(restoreNavigation!=0&&restoreNavigation==navigationGeneration)facts.askedFolder=restoreFolder;
-        else if(directoryPending&&!tabLook&&!tabUnavailable&&path.isEmpty())facts.askedFolder=visiting; // and nothing is shown meanwhile
-        recovery.set(facts);
+        facts.blank=path.isEmpty()&&!tabUnavailable;
+        recoveryUx.set(facts);
     }
     // After the watcher's look. The drive may turn out to be away only when the error is on screen already, and a photo that failed for
     // that reason opens by itself when its folder is back. It is the same photo, so nobody's view is taken away.
@@ -1225,6 +1315,8 @@ struct ViewerController::Private {
                 return;
             }
             if(reach==Reach::Well&&failure.lost) {
+                // Not while somebody is on the way to another place. It is looked at again when that has ended.
+                if(recoveryUx.moving()||navigationBusy||pendingNavigation||!navigationIntents.empty()){tellRecovery();return;}
                 failure.lost=false;
                 const AutomaticMove automatic(this);q->open(path);
                 return;
@@ -1235,6 +1327,7 @@ struct ViewerController::Private {
     // Retry on a photo that failed. It doesn't wait for the watcher, which may hang on that very drive.
     void retryFailed() {
         const AutomaticMove automatic(this);
+        beginMove(false);
         glancelot::refreshSortKeys(q->directory());
         q->open(path);doubtOrder();
     }
@@ -1245,7 +1338,7 @@ struct ViewerController::Private {
 #ifdef GLANCELOT_FS_WATCH_TESTING
         if(testHooks&&testHooks->deferReconciliation&&testHooks->deferReconciliation())return;
 #endif
-        if(!pendingObservation||navigationBusy||pendingNavigation||!navigationIntents.empty())return;
+        if(!pendingObservation||navigationBusy||pendingNavigation||!navigationIntents.empty()||(recoveryUx.moving()&&!tabLook))return;
         auto value=std::move(*pendingObservation);pendingObservation.reset();
         if(value.scope!=monitor->generation())return;
         const AutomaticMove automatic(this); // F015: reopening or relisting what is shown never moves a tab
@@ -1955,25 +2048,31 @@ struct ViewerController::Private {
         if(!navigationBusy)return;
         if(!navigationStarted->load()) { // the look for the next photo is before it, and hangs
             if(!stuckLookahead&&lookaheadBusy){stuckLookahead=true;roomForNavigation();}
-            stuckNavigation.start();
+            stuckNavigation.start(stuckMs);
             return;
         }
-        if(!pendingNavigation)return; // somebody waits for just this one
-        if(stuckRuns>=kMostStuck){stuckNavigation.start();return;}
+        // Somebody waits for just this one, or nobody waits for another one.
+        if(!pendingNavigation&&(navigationSequence==navigationGeneration||navigationIntents.empty()))return;
+        if(stuckRuns>=kMostStuck){stuckNavigation.start(stuckMs);return;}
         ++stuckRuns;++navigationRun;roomForNavigation();
         navigationBusy=false;
+        if(!pendingNavigation){serveStep();return;}
         auto pending=std::move(*pendingNavigation);pendingNavigation.reset();
         submitNavigation(std::move(pending));
+    }
+    void serveStep() {
+        if(navigationBusy||pendingNavigation||!navigationReady||navigationIntents.empty())return;
+        const auto intent=navigationIntents.front();navigationIntents.pop_front();navigate(intent.first,intent.second);
     }
     void submitNavigation(NavigationJob job) {
         trace("navigation:submit");
         cancelLookahead();
         // At most one running job and one replacement pending job, including rapid open storms.
-        if (navigationBusy) { pendingNavigation=std::move(job); if(!stuckNavigation.isActive())stuckNavigation.start(); return; }
+        if (navigationBusy) { pendingNavigation=std::move(job); if(!stuckNavigation.isActive())stuckNavigation.start(stuckMs); return; }
         navigationBusy=true;
         const auto run=++navigationRun;
         const auto started=std::make_shared<std::atomic_bool>(false);navigationStarted=started;
-        stuckNavigation.start();
+        navigationSequence=job.sequence;stuckNavigation.start(stuckMs);
         auto* future=new QFutureWatcher<NavigationResult>(q);
         const auto token=job.token,sequence=job.sequence;
         const bool scanJob=job.scan;
@@ -1983,6 +2082,8 @@ struct ViewerController::Private {
             if(run!=navigationRun) { future->deleteLater(); --stuckRuns; roomForNavigation(); return; } // E4: it hung, and nobody waits for it
             auto result=future->result(); future->deleteLater(); navigationBusy=false; navigationSettling=true;
             if (token==generation && sequence==navigationGeneration) {
+                const bool moved=sequence==moveNavigation;const auto move=recoveryUx.move(); // E4: the newest move ends below, when the view stands
+                if(moved)moveNavigation=0;
                 if(result.directoryVisit) {
                     directoryPending=false;
                     directoryError=result.directoryFailed?result.message:QString{};
@@ -2042,19 +2143,30 @@ struct ViewerController::Private {
                     emit q->stateChanged();
                 }
                 else if(scanJob && !result.message.isEmpty()) { status=result.message; emit q->stateChanged(); }
-                else if(!scanJob) { status=!result.message.isEmpty() ? result.message : result.folderLost ? QCoreApplication::translate("Status","Glancelot can't reach this folder. Check that its drive or network share is connected, then try again.") : emptyMessage.isEmpty() ? QString("Folder boundary reached. Change the boundary mode or choose another image.") : emptyMessage; emit q->stateChanged(); }
+                else if(!scanJob) { status=!result.message.isEmpty() ? result.message : result.folderLost ? glancelot::RecoveryUx::lostFolderText() : emptyMessage.isEmpty() ? QString("Folder boundary reached. Change the boundary mode or choose another image.") : emptyMessage; emit q->stateChanged(); }
                 if(switchFailed)showUnavailable(restored?result.message:QString(),result.folderDenied);
                 else if(result.directoryFailed&&!path.isEmpty())scan(path,generation);
+                else if(moved&&blank())backToUnavailable(status);
+                if(moved)recoveryUx.end(move);
                 if(!result.destination && !pendingNavigation && needsResort()) startResort();
                 takeFreshOrder(); // before the next step that waits, or a held key would keep it off for good
-                if(!navigationBusy && navigationReady && !navigationIntents.empty()) { const auto intent=navigationIntents.front(); navigationIntents.pop_front(); navigate(intent.first,intent.second); }
+                serveStep();
                 // Later queued work re-detects the supersession when its own result lands.
                 if(switchSuperseded&&tabSettling&&!settleAny&&!navigationBusy&&!pendingNavigation)retryTarget();
             }
             if(!navigationBusy && pendingNavigation) { auto pending=std::move(*pendingNavigation); pendingNavigation.reset(); submitNavigation(std::move(pending)); }
+            serveStep(); // E4: one that waited for a job which was dropped
+            // What the app does by itself (a rename that is followed, a photo that is removed) has taken the place of the move's job. The
+            // person still wants to go there. A tab's own route is seen to above.
+            if(!navigationBusy&&moveNavigation!=0&&recoveryUx.moving()&&!(tabSettling&&!settleAny)) {
+                const QString folder=moveFolder;const bool deep=moveDeep;
+                if(deep)searchFolder(folder);else listFolder(folder);
+                jobOfMove(folder,deep);
+            }
             if(!navigationBusy)takeFreshOrder();
             showCompleteOrder();
             if(!navigationBusy)reconcileObservation();
+            if(!navigationBusy&&failure.lost)followFolder(); // E4
             checkOrder();
             navigationSettling=false; emit q->stateChanged(); // the step has settled (R3-B1): the UI may now read a boundary from an unchanged filePath
         });
@@ -2182,6 +2294,66 @@ struct ViewerController::Private {
             return NavigationResult{std::move(result),std::nullopt};
         }});
     }
+    // Neither the folder nor the one above it is there, so it isn't the folder's fault. For a worker: it asks the drive.
+    static bool outOfReach(const std::filesystem::path& folder) {
+        const auto away=[](const std::filesystem::path& where){std::error_code error;return !std::filesystem::is_directory(glancelot::detail::systemPath(where),error);};
+        return away(folder)&&away(folder.parent_path());
+    }
+    void listFolder(const QString& folder,bool nowhere=false) {
+        navigationIntents.clear();
+        navigationStop.request_stop();navigationStop=std::stop_source{};
+        const auto cancellation=navigationStop.get_token();
+        Navigator copy=nav;copy.setCancellation(cancellation);
+        directoryPending=true;directoryError.clear();emit q->stateChanged();
+        submitNavigation({generation,++navigationGeneration,false,[copy,folder,sort=sortSpec,cancellation,nowhere]() mutable {
+            glancelot::drive_look::before(folder); // E4
+            Navigator target; target.setCancellation(cancellation); target.setSort(sort);
+            std::error_code error;
+            if(nowhere||!target.openDirectory(nativePath(folder),error)) {
+                const QString name=QFileInfo(folder).fileName(),shown=name.isEmpty()?folder:name; // a drive has no name
+                const bool denied=error==std::errc::permission_denied; // E4: by the error, and the drive isn't blamed for it
+                QString message="Cannot open that folder. Check the path and access permissions.";
+                if(denied)message=QCoreApplication::translate("Status","Glancelot isn't allowed to read %1. Check its permissions, then try again.").arg(shown);
+                else if(!nowhere&&outOfReach(nativePath(folder)))message=QCoreApplication::translate("Status","Glancelot can't reach %1. Check that its drive or network share is connected, then try again.").arg(shown);
+                NavigationResult refused{std::move(copy),std::nullopt,message,true,true};
+                refused.folderDenied=denied;
+                return refused;
+            }
+            // Keep an explicitly widened traversal scope for visits inside it. Visits
+            // outside it still start a bounded scope at the requested directory.
+            if (!copy.snapshot().root.empty()) target.setRoot(copy.snapshot().root);
+            const auto current=target.snapshot().current;
+            return NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+        },"No supported images in this folder."});
+    }
+    void searchFolder(const QString& folder) {
+        navigationIntents.clear();
+        // Newest folder request wins: stop whatever search or step is still running and start from a fresh token.
+        navigationStop.request_stop(); navigationStop=std::stop_source{};
+        Navigator copy=nav;
+        const auto cancellation=navigationStop.get_token();
+        copy.setCancellation(cancellation);
+        submitNavigation({generation,++navigationGeneration,false,[copy,directory=nativePath(folder),cancellation]() mutable {
+            glancelot::drive_look::before(displayPath(directory)); // E4
+            // Bounded preorder search (500 folders): a huge or hostile tree cannot occupy the navigation thread.
+            const auto found=firstImageInSubtree(directory,cancellation);
+            if(found.image) {
+                const auto previousRoot=copy.snapshot().root;
+                const bool preserveRoot=insideRoot(displayPath(previousRoot),displayPath(directory));
+                // Publish the destination and its navigation snapshot together, including child-folder visits.
+                std::error_code error;
+                if(!copy.open(*found.image,error))
+                    return NavigationResult{std::move(copy),std::nullopt,"Folder contents changed or cannot be read. Try opening the folder again."};
+                copy.setRoot(preserveRoot ? previousRoot : directory);
+            }
+            NavigationResult result{std::move(copy),found.image,{}}; result.firstPhoto=true;
+            if(!found.image) {
+                if(!found.accessible) result.message="That folder cannot be read (missing or no access).";
+                else if(found.exhausted) result.message="No supported images found in the first 500 folders searched. Open a more specific folder.";
+            }
+            return result;
+        },"No supported images in that folder or its subfolders."});
+    }
     // Whether the step that opens `file` has settled it in `nav` already, so there is nothing left to look up.
     bool standsAt(const QString& file) const {
         const auto& now=nav.snapshot();
@@ -2191,6 +2363,7 @@ struct ViewerController::Private {
     void navigate(int direction,bool folderOnly) {
         if(!navigationReady || navigationBusy) {
             glancelot::endSortKeyWait(); // the user wants to move on, not to wait for a folder's order
+            if(navigationBusy&&navigationSequence!=navigationGeneration&&!stuckNavigation.isActive())stuckNavigation.start(stuckMs/3); // E4: nor for a job that was dropped
             if(navigationIntents.size()<32) navigationIntents.emplace_back(direction,folderOnly);
             else { status=QCoreApplication::translate("Status","Navigation queue full; release the key or wheel to catch up."); emit q->stateChanged(); }
             return;
@@ -2206,11 +2379,12 @@ struct ViewerController::Private {
             const auto destination=folderOnly ? copy.folder(direction) : copy.stepKnown(direction,accept);
             NavigationResult result{std::move(copy),destination};
             if(!destination) { // E4: the end of the folder, or is the folder itself away?
-                const auto& folder=result.navigator.snapshot().directory;
-                result.folderLost=!folder.empty()&&glancelot::folderStamp(folder)==0&&glancelot::folderStamp(folder.parent_path())==0;
+                const auto& folder=result.navigator.snapshot().directory; // not by its time: the top folder of a FAT volume has none
+                result.folderLost=!folder.empty()&&outOfReach(folder);
             }
             return result;
         },{},displayPath(nav.snapshot().directory)});
+        stepNavigation=navigationGeneration;
     }
 };
 
@@ -2319,8 +2493,8 @@ void ViewerController::restoreWindow(){
         return result;
     },""});
     d->settleNavigation=d->restoreNavigation=d->navigationGeneration;
-    d->restoreFolder=folder.isEmpty()?QFileInfo(image).absolutePath():folder;
-    d->tellRecovery();
+    d->beginMove(true,folder.isEmpty()?QFileInfo(image).absolutePath():folder);
+    d->jobOfMove(folder);d->tellRecovery();
 }
 QImage ViewerController::image() const{return d->image;}
 // F040: the reference window and the MONITOR-OUTPUT pinned output are distinct pins held by the display manager under
@@ -2680,7 +2854,8 @@ void ViewerController::open(const QString& value){
     // a nested explicit open must not inherit the navigation-only cache policy.
     const bool fromNavigation=std::exchange(d->navigationOpen,false),reload=std::exchange(d->reloadOpen,false);
     if(!fromNavigation){d->explicitPositionIntent=true;d->restorePending=false;d->noteUserMove();}
-    d->directoryPending=false;d->directoryError.clear();
+    if(!d->recoveryUx.moving())d->directoryPending=false;
+    d->directoryError.clear();
     const QUrl url(value);const QString path=name_guard::absolutePath(url.isLocalFile()?url.toLocalFile():value);
     if(!fromNavigation) {
         d->navigationIntents.clear();
@@ -2709,8 +2884,8 @@ void ViewerController::open(const QString& value){
     if(!fromNavigation&&d->automaticMoves==0)emit photoOpened(path,false); // navigation and the tab code send their own
     if(!fromNavigation||!d->standsAt(path))d->scan(path,d->generation);
 }
-void ViewerController::next(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(1,false);}void ViewerController::previous(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(-1,false);}
-void ViewerController::nextFolder(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(1,true);}void ViewerController::previousFolder(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(-1,true);}
+void ViewerController::next(){d->step(1,false);}void ViewerController::previous(){d->step(-1,false);}
+void ViewerController::nextFolder(){d->step(1,true);}void ViewerController::previousFolder(){d->step(-1,true);}
 void ViewerController::trigger(const QString& id){
     if(id=="next")next();else if(id=="previous")previous();else if(id=="next-folder")nextFolder();else if(id=="previous-folder")previousFolder();
     else if(id=="refresh"){if(d->tabUnavailable)d->retryTarget();else if(d->failedNow())d->retryFailed();else{d->retryRequested=true;d->observe();d->monitor->refresh();}} // F015: F5 retries an unavailable tab
@@ -2815,40 +2990,28 @@ void ViewerController::setTreeVisible(bool value){if(d->tree==value)return;d->tr
 void ViewerController::setTreePinned(bool value){if(d->treePin==value)return;d->treePin=value;if(!d->save({"treePinned"}))d->status=QCoreApplication::translate("Status","Folder tree pin changed; settings could not be saved.");emit stateChanged();}
 void ViewerController::cancelDirectoryNavigation() {
     d->explicitPositionIntent=true;d->restorePending=false;
-    if(d->directoryPending) {
+    if(d->directoryPending||d->recoveryUx.moving()) {
         // F015: cancelling a tab switch's own folder route (a hanging share) leaves that tab unavailable, not showing the
         // previous tab's photo.
         const bool switchCancelled=d->tabSettling&&!d->settleAny&&(d->tabLook||(d->settleNavigation!=0&&d->settleNavigation==d->navigationGeneration));
-        d->navigationStop.request_stop();d->navigationStop=std::stop_source{};
-        ++d->navigationGeneration;d->pendingNavigation.reset();d->navigationIntents.clear();
+        d->beginMove(false); // E4: nothing that was asked for before counts any more
+        d->stopJobs();
         if(switchCancelled){d->showUnavailable();return;}
         if(!d->path.isEmpty())d->scan(d->path,d->generation);
+        else if(d->backToUnavailable())return;
     }
     d->directoryPending=false;d->directoryError.clear();emit stateChanged();
+    if(d->failure.lost)d->followFolder();
 }
 void ViewerController::navigateDirectory(const QString& value) {
-    d->explicitPositionIntent=true;d->restorePending=false;d->noteUserMove();
-    emit viewCommand(QStringLiteral("explicit-navigation")); // R4-N3, see the slideshow block in Main.qml
-    d->navigationIntents.clear();
-    d->navigationStop.request_stop(); d->navigationStop=std::stop_source{};
-    const auto cancellation=d->navigationStop.get_token();
-    Navigator copy=d->nav; copy.setCancellation(cancellation);
-    const auto sort=d->sortSpec;
+    d->explicitPositionIntent=true;d->restorePending=false;
     // Pure textual normalization: filesystem validation runs only on the navigation worker.
     const QString base=directory().isEmpty()?QDir::currentPath():directory();
     const QString folder=QDir::cleanPath(QDir(base).absoluteFilePath(QDir::fromNativeSeparators(value)));
-    d->visiting=folder;d->directoryPending=true;d->directoryError.clear();emit stateChanged();
-    d->submitNavigation({d->generation,++d->navigationGeneration,false,[copy,folder,sort,cancellation,empty=value.isEmpty()]() mutable {
-        Navigator target; target.setCancellation(cancellation); target.setSort(sort);
-        std::error_code error;
-        if(empty||!target.openDirectory(nativePath(folder),error))
-            return Private::NavigationResult{std::move(copy),std::nullopt,"Cannot open that folder. Check the path and access permissions.",true,true};
-        // Keep an explicitly widened traversal scope for visits inside it. Visits
-        // outside it still start a bounded scope at the requested directory.
-        if (!copy.snapshot().root.empty()) target.setRoot(copy.snapshot().root);
-        const auto current=target.snapshot().current;
-        return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
-    },"No supported images in this folder."});
+    d->noteUserMove(true,folder);
+    emit viewCommand(QStringLiteral("explicit-navigation")); // R4-N3, see the slideshow block in Main.qml
+    d->listFolder(folder,value.isEmpty());
+    if(d->automaticMoves==0)d->jobOfMove(folder);
 }
 // F002: folders of the typed scope that start with the last typed segment. The listing runs off the UI thread, is
 // cancelled by the next request, and its result is dropped when a newer request exists. Text only; nothing is created.
@@ -2880,38 +3043,15 @@ void ViewerController::completePath(const QString& text){
 }
 void ViewerController::openFolder(const QString& value){
     d->explicitPositionIntent=true;d->restorePending=false;
-    d->noteUserMove(); // E4: it ends the unavailable state, as every other move does
     d->cancelLookahead();
-    d->directoryPending=false;d->directoryError.clear();
     const QUrl url(value);const QString folder=name_guard::absolutePath(url.isLocalFile()?url.toLocalFile():value);
     if(value.trimmed().isEmpty()||folder.isEmpty())return;
+    d->noteUserMove(true,folder); // E4: it ends the unavailable state, as every other move does
+    d->directoryPending=false;d->directoryError.clear();
     emit viewCommand(QStringLiteral("explicit-navigation")); // R4-N3, see the slideshow block in Main.qml
-    d->navigationIntents.clear();
-    // Newest folder request wins: stop whatever search or step is still running and start from a fresh token.
-    d->navigationStop.request_stop(); d->navigationStop=std::stop_source{};
-    Navigator copy=d->nav;
-    const auto cancellation=d->navigationStop.get_token();
-    copy.setCancellation(cancellation);
-    d->status=QCoreApplication::translate("Status","Opening folder %1…").arg(QFileInfo(folder).fileName());emit stateChanged();
-    d->submitNavigation({d->generation,++d->navigationGeneration,false,[copy,directory=nativePath(folder),cancellation]() mutable {
-        // Bounded preorder search (500 folders): a huge or hostile tree cannot occupy the navigation thread.
-        const auto found=firstImageInSubtree(directory,cancellation);
-        if(found.image) {
-            const auto previousRoot=copy.snapshot().root;
-            const bool preserveRoot=insideRoot(displayPath(previousRoot),displayPath(directory));
-            // Publish the destination and its navigation snapshot together, including child-folder visits.
-            std::error_code error;
-            if(!copy.open(*found.image,error))
-                return Private::NavigationResult{std::move(copy),std::nullopt,"Folder contents changed or cannot be read. Try opening the folder again."};
-            copy.setRoot(preserveRoot ? previousRoot : directory);
-        }
-        Private::NavigationResult result{std::move(copy),found.image,{}}; result.firstPhoto=true;
-        if(!found.image) {
-            if(!found.accessible) result.message="That folder cannot be read (missing or no access).";
-            else if(found.exhausted) result.message="No supported images found in the first 500 folders searched. Open a more specific folder.";
-        }
-        return result;
-    },"No supported images in that folder or its subfolders."});
+    d->status=d->openingNote=QCoreApplication::translate("Status","Opening folder %1…").arg(QFileInfo(folder).fileName());emit stateChanged();
+    d->searchFolder(folder);
+    if(d->automaticMoves==0)d->jobOfMove(folder,true);
 }
 bool ViewerController::canRaiseRoot() const {
     const auto root=d->nav.snapshot().root; const auto parent=root.parent_path();
@@ -3153,7 +3293,7 @@ QVariantMap ViewerController::photoFormats() const {
     const QString last = names.takeLast();
     return {{"patterns", patterns}, {"names", QCoreApplication::translate("Status", "%1 and %2").arg(names.join(", "), last)}};
 }
-QObject* ViewerController::recovery() const { return &d->recovery; } // E4
+QObject* ViewerController::recovery() const { return &d->recoveryUx; } // E4
 MetadataModel* ViewerController::metadataModel() const {
     return &d->metadataModel;
 }
