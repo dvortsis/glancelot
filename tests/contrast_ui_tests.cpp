@@ -94,14 +94,15 @@ class ContrastUiTests : public QObject {
         return rings;
     }
     // What marks an item as selected without its fill: bars in the primary colour, and outlines in it. Each as a point to look at.
-    QList<QPoint> primaryMarks(QQuickItem* item) const {
+    // A palette card shows samples of its colours, so there only the outline counts.
+    QList<QPoint> primaryMarks(QQuickItem* item, bool bars) const {
         QList<QPoint> marks;
         const QColor primary = token("primary");
         for (auto* part : within(item)) {
             if (!part->isVisible() || !part->inherits("QQuickRectangle")) continue;
             const QRectF rect = sceneRect(part);
             const Outline outline = outlineOf(part);
-            if (part->property("color").value<QColor>() == primary && std::min(rect.width(), rect.height()) >= 2) marks << QPoint(int(rect.center().x()), int(rect.center().y()));
+            if (bars && part->property("color").value<QColor>() == primary && std::min(rect.width(), rect.height()) >= 2) marks << QPoint(int(rect.center().x()), int(rect.center().y()));
             if (outline.width >= 2 && outline.color == primary) marks << QPoint(int(rect.center().x()), int(rect.top()) + 1);
         }
         return marks;
@@ -152,6 +153,7 @@ private slots:
         }
         QVERIFY(h->viewer.setProperty("highContrast", false) && h->viewer.setProperty("largeTargets", false));
         h->fileGrid.setKindFilter(QString());
+        h->viewer.setFilmstripVisible(false);
         for (int i = 1; i <= 4; ++i) QVERIFY(QFileInfo::exists(photo(i)));
     }
     void cleanupTestCase() { h.reset(); }
@@ -243,15 +245,26 @@ private slots:
     // The selection and hover fills are within 1.10:1 of each other, so a selected item needs a mark of its own.
     void everySelectedItemHasAPrimaryMark_data() {
         QTest::addColumn<QString>("kind");
-        for (const char* kind : {"grid item", "folder", "favourite", "view button", "button that stays on", "type chip"}) QTest::newRow(kind) << kind;
+        for (const char* kind : {"grid item", "folder", "favourite", "view button", "button that stays on", "type chip", "palette card", "filmstrip photo"}) // the last one leaves the grid
+             QTest::newRow(kind) << kind;
     }
     void everySelectedItemHasAPrimaryMark() {
         QFETCH(QString, kind);
         item("settingsButton")->forceActiveFocus(Qt::TabFocusReason); // a focused item shows the focus ring instead
         h->fileGrid.select(h->fileGrid.rowOf(photo(2)));
         if (kind == "type chip") h->fileGrid.setKindFilter("image");
+        if (kind == "favourite") h->favorites.setCurrentDirectory(files.path()); // nothing in the app does this yet
+        if (kind == "palette card") {
+            QVERIFY(QMetaObject::invokeMethod(h->object("settingsDialog"), "openSection", Q_ARG(QVariant, QStringLiteral("appearance")), Q_ARG(QVariant, false)));
+            QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool(), kWait);
+        }
+        if (kind == "filmstrip photo") {
+            QVERIFY(QMetaObject::invokeMethod(h->window, "invoke", Q_ARG(QVariant, QStringLiteral("view-preview"))));
+            h->viewer.setFilmstripVisible(true);
+        }
         // The tree may still be reading the folders above, which moves the row.
         const auto bringIntoView = [&] {
+            if (kind == "palette card" && item("paletteGrid")) QMetaObject::invokeMethod(item("paletteGrid")->parentItem(), "revealCurrent");
             if (kind == "folder" && h->folders.currentRow() >= 0)
                 QMetaObject::invokeMethod(item("folderList"), "positionViewAtIndex", Q_ARG(int, h->folders.currentRow()), Q_ARG(int, 1 /* ListView.Center */));
             return true;
@@ -260,6 +273,14 @@ private slots:
         const auto one = [&](bool selected) -> QQuickItem* {
             if (kind == "grid item") return cell(selected ? 2 : 3);
             if (kind == "button that stays on") return item(selected ? "foldersToggle" : "openButton");
+            if (kind == "palette card" || kind == "filmstrip photo") {
+                const bool card = kind == "palette card";
+                for (auto* candidate : within(item(card ? "paletteGrid" : "filmstripList"))) {
+                    const QVariant state = candidate->property(card ? "selected" : "isCurrent");
+                    if (state.isValid() && candidate->isVisible() && state.toBool() == selected) return candidate;
+                }
+                return nullptr;
+            }
             const QString name = kind == "folder" ? "folderRow" : kind == "favourite" ? "favoriteRow" : "";
             const char* state = name.isEmpty() ? "selected" : "isCurrent";
             for (auto* candidate : within(h->window->contentItem())) {
@@ -269,6 +290,7 @@ private slots:
             }
             return nullptr;
         };
+        const auto marksOf = [&](bool selected) { auto* at = one(selected); return at ? primaryMarks(at, kind != "palette card") : QList<QPoint>(); };
         QTRY_VERIFY_WITH_TIMEOUT(bringIntoView() && one(true) && one(false), kWait);
         if (kind == "grid item") QTRY_VERIFY_WITH_TIMEOUT(one(true)->property("isSelected").toBool() && !one(false)->property("isSelected").toBool(), kWait);
         if (kind == "button that stays on") QVERIFY(one(true)->property("checked").toBool());
@@ -276,12 +298,12 @@ private slots:
             setTheme(family, dark);
             if (QTest::currentTestFailed()) return;
             const QString where = QString("%1, %2 %3").arg(kind).arg(family).arg(dark ? "dark" : "light");
-            QVERIFY2(one(true) && !primaryMarks(one(true)).isEmpty(), qPrintable(where + ": no ring or bar"));
-            QVERIFY2(one(false) && primaryMarks(one(false)).isEmpty(), qPrintable(where + ": an item that isn't selected has a mark"));
+            QVERIFY2(!marksOf(true).isEmpty(), qPrintable(where + ": no ring or bar"));
+            QVERIFY2(one(false) && marksOf(false).isEmpty(), qPrintable(where + ": an item that isn't selected has a mark"));
             const auto drawn = [&] { // on screen, with nothing in front of it
                 bringIntoView();
                 const QImage image = h->window->grabWindow();
-                const auto marks = one(true) ? primaryMarks(one(true)) : QList<QPoint>();
+                const auto marks = marksOf(true);
                 return std::any_of(marks.begin(), marks.end(), [&](QPoint at) { return image.rect().contains(at) && contrastRatio(image.pixelColor(at), token("primary")) < 1.2; });
             };
             QTRY_VERIFY2_WITH_TIMEOUT(drawn(), qPrintable(where + ": the mark isn't drawn"), kWait);
