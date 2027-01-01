@@ -1786,6 +1786,7 @@ tasks:
     title: "A question that appears during an export takes no press in its first moment"
     state: "implementing"
     branch: "claude/export-question-timing"
+    pr: 142
     wave: 4
     owner: "track"
     depends: []
