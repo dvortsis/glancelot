@@ -983,6 +983,7 @@ static void parseCameraRaw(const QByteArray& header, qint64 fileSize, const deta
         jpeg(file.number(84, 4, false), file.number(88, 4, false));
     } else if (file.part(4, 8).startsWith("ftypcrx ")) {
         const Block camera = canonBox(file, found);
+        if (camera.length == 0 ? file.here < file.length : camera.here < camera.length) record.leftOut = true; // behind what was read
         tiff(findBox(camera, "CMT1", {}, found), QStringLiteral("IFD0"), false);
         tiff(findBox(camera, "CMT2", {}, found), QStringLiteral("Exif"), false);
         tiff(findBox(camera, "CMT4", {}, found), QStringLiteral("GPS"), false);

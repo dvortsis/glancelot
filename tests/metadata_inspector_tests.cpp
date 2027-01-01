@@ -184,8 +184,9 @@ private slots:
         QVERIFY(record.known); QVERIFY(!record.damaged); QVERIFY(!record.leftOut); QCOMPARE(record.orientationCode, 1); QVERIFY(record.storedWidth <= 0);
         QCOMPARE(record.rawTagCounts[0], tags);
         const Details details(record);
-        for (const auto& [label, value] : {std::pair{"Camera", "Example C1"}, {"Lens", "35mm F1.8"}, {"Focal length", "35 mm (like 52 mm in 35 mm terms)"}, {"Aperture", "f/2.8"}, {"Shutter speed", "1/250 s"}, {"ISO", "400"},
-                 {"Date taken", "2026-05-01 14:03:22 +02:00"}, {"Size", "(not there)"}, {"Position", "37\u00b0 46' 29.5\" N, 122\u00b0 25' 9.8\" W"}, {"Altitude", "12.5 m"}})
+        const QList<std::pair<const char*, const char*>> expected{{"Camera", "Example C1"}, {"Lens", "35mm F1.8"}, {"Focal length", "35 mm (like 52 mm in 35 mm terms)"}, {"Aperture", "f/2.8"}, {"Shutter speed", "1/250 s"}, {"ISO", "400"},
+                 {"Date taken", "2026-05-01 14:03:22 +02:00"}, {"Size", "(not there)"}, {"Position", "37\u00b0 46' 29.5\" N, 122\u00b0 25' 9.8\" W"}, {"Altitude", "12.5 m"}};
+        for (const auto& [label, value] : expected)
             QVERIFY2(details.value(label) == QString::fromUtf8(value), qPrintable(QString(label) + ": " + details.value(label)));
         QCOMPARE(details.lines().filter(QRegularExpression("^!")).size(), 0);
         for (const auto& item : record.items) QVERIFY2(!item.key.endsWith("Orientation"), qPrintable(item.value));
@@ -203,6 +204,9 @@ private slots:
         row("RAF, a file that ends before its picture", raf(picture, 9000).first(5000), "(not there)", true, false);
         row("CR3, a value outside of its block", cr3(lost, exifTags(), gpsTags()), "Example C1", true, false);
         row("CR3, a box that is no TIFF", cr3(mainTags(), exifTags(), gpsTags()).replace("CMT4" + QByteArray("II*\0", 4), "CMT4" "JUNK"), "Example C1", true, false);
+        const QByteArray canon = cr3(mainTags(), exifTags(), gpsTags());
+        row("CR3, a box that goes on behind the read", canon.first(canon.size() - 20), "Example C1", false, true, 400000);
+        row("CR3, all of it behind the read", box("ftyp", QByteArray("crx \0\0\0\1crx isom", 16)) + box("free", QByteArray(500, '\0')), "(not there)", false, true, 400000);
         row("ORF, a value outside of the file", orf(tiff(lost, exifTags())), "Example C1", true, false);
         row("ORF, a value behind the read", orf(tiff(mainTags() + QList<Entry>{{0x013B, 2, 9000, le32(200000)}}, exifTags())), "Example C1", false, true, 400000);
     }
