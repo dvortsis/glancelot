@@ -248,6 +248,11 @@ struct ViewerController::Private {
             for(const auto* client:{&decodeClient,&fullClient,&heldClient})if(client->active())bytes+=client->need().total();
             return bytes;
         };
+        viewer.decoding=[this]{return decoding();};
+        viewer.working=[this](bool begins) {
+            if(begins)cancelLookahead();
+            else if(!loading&&imageReady&&navigationReady)scheduleLookahead();
+        };
         viewer.facts=[](const glancelot::detail::DecodeClient::Result& result){return facts(result);};
         viewer.contents=[](const QString& file,const glancelot::detail::DecodeClient::Result& result){return contentsOf(file,result);};
         viewer.cachedContents=[](const QString& file,const QString& sourceToken){return contentsOf(file,sourceToken);};
@@ -1226,6 +1231,7 @@ struct ViewerController::Private {
         if(!changed&&!value.fileEvent&&!value.forced)return;
         orderDoubt=fs_watch::key(value.directory); // checkOrder() follows
         cache.clear();notifyCacheChanged();emit q->filesInvalidated();
+        if(value.before)compare.folderChanged(value.directory,*value.before,current);
         if(removedCovers(path)||removedCovers(path.isEmpty()?value.directory:QString{}))return;
         if(!path.isEmpty()) {
             const auto oldKey=fs_watch::key(path);
@@ -1781,6 +1787,7 @@ struct ViewerController::Private {
                 waitingPlace=glancelot::detail::admitIoJob(JobPriority::Foreground,0,file);
                 endingWait.start();
                 retire(decodeClient);
+                compare.giveWay();
             };
             if(failure==DecodeFailure::Admission&&endingBytes>0&&roomForProbed(endingBytes)){wait();return;}
             if(memory&&heldClient.active()) {

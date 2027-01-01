@@ -8,6 +8,7 @@
 #include "compare_surface.hpp"
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
+#include "fs_revision.hpp"
 #include "glancelot/compare_panes.hpp"
 #include <QDeadlineTimer>
 #include <QHash>
@@ -43,6 +44,9 @@ public:
         std::function<PhotoImage()> photo;                            // as it is shown
         std::function<quint64()> generation;
         std::function<quint64()> decodeBytes;                         // what the viewer's own decodes take
+        std::function<bool()> decoding;                               // that photo is being decoded, or waits for room
+        // True: a decode for a pane begins, so nothing is read ahead beside it. False: there is nothing left to decode.
+        std::function<void(bool)> working;
         std::function<detail::DecodeFacts(const detail::DecodeClient::Result&)> facts;
         // What names the contents of a file across two decodes; the second for a picture from the cache.
         std::function<QString(const QString& file, const detail::DecodeClient::Result&)> contents;
@@ -76,7 +80,7 @@ public:
     Q_INVOKABLE void end();
     Q_INVOKABLE void remove(int pane);          // from the comparison; the file stays. The last one ends it
     Q_INVOKABLE void retry(int pane);
-    Q_INVOKABLE void swap(int a, int b) { if (m_session) m_session->swap(a, b); }
+    Q_INVOKABLE void swap(int a, int b);
     // Puts the next (1) or previous (-1) photo of the folder that isn't shown yet in the active pane. False if there is none.
     Q_INVOKABLE bool step(int direction);
     Q_INVOKABLE void command(const QString& command) { if (isOpen()) m_surface.viewportCommand(command); }   // ICompareSurface's
@@ -87,6 +91,10 @@ public:
     void renamed(const QString& from, const QString& to);
     // `asked`: the person deleted them here, so they leave the comparison. Otherwise their panes say that they are gone.
     void removed(const std::function<bool(const QString&)>& gone, bool asked);
+    // What its watcher saw in the folder, for every photo but the open one: that one is the viewer's own business.
+    void folderChanged(const QString& folder, const fs_watch::Snapshot& before, const fs_watch::Snapshot& after);
+    // The open photo has no room among the reads that run. It goes first: the pane's photo is decoded again after it.
+    void giveWay();
     bool decoding() const { return m_client.active() || m_stopping > 0; }
     quint64 decodeBytes() const { return m_client.active() ? m_client.need().total() : 0; }
     QPointer<QProcess> runningProcess() const { return m_client.runningProcess(); }
@@ -109,7 +117,7 @@ private:
         bool whole{};                            // its scaled decode failed: try the whole photo
         bool probed{};                           // the cache has been asked
         bool wantsDetail{};
-        bool noDetail{};                         // it can't be read
+        bool noDetail{};                         // it can't be read, or is no better
         int detailWaitMs{};                      // after there was no memory for it
         QDeadlineTimer detailPause{0};
     };
@@ -121,6 +129,8 @@ private:
     void give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents);
     void failed(quint64 generation, detail::DecodeFailure failure, const QString& detail);
     void refuse(quint64 generation, PaneState state, const QString& message);
+    void lose(int pane);                         // its file is gone
+    void laterDetail(Job& job);                  // there is no memory for it now
     void stop();                                 // the worker, and go on when it is gone
     bool pending(quint64 generation) const;      // it still wants a picture
     void wantDetail(quint64 generation);
@@ -140,7 +150,11 @@ private:
     bool m_tooLarge{};                           // why `fits` refused it
     QSize m_source;                              // the size of its photo, once the worker has said so
     qint64 m_booked{};                           // what it asked of the memory that all reads share
-    int m_stopping{};
+    int m_stopping{};                            // workers on their way out; the next one waits for them, but not for ever
+    bool m_yielded{};                            // giveWay, until the open photo is there
+    bool m_worked{};                             // Viewer::working has been told that decodes began
+    quint64 m_newest{};                          // request
+    QHash<int, QString> m_names;                 // during a swap: what the photos are called now, by their new pane
     bool m_waiting{};                            // there was no room among the running reads; a place that is given back ends it
     quint64 m_blocked{};                         // the request that found none, and how long it goes on trying
     QTimer m_roomTimer, m_detailTimer;

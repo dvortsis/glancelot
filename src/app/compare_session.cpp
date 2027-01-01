@@ -167,10 +167,11 @@ bool CompareSession::begin(int panes, const QStringList& paths) {
 }
 bool CompareSession::setCandidate(int pane, const QString& path) {
     if (!d->valid(pane) || path.isEmpty()) return false;
+    const QString next = path;   // it may belong to whoever works for the old photo, and that ends now
     // The old photo goes at once: a name over the picture of another photo would be worse than an empty pane for a moment.
     d->clear(pane);
     if (!d->valid(pane)) return false;   // somebody who heard of it ended the comparison
-    d->assign(pane, path);
+    d->assign(pane, next);
     emit changed();
     d->request(pane);
     return true;

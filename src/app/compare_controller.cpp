@@ -9,6 +9,8 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <algorithm>
+#include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -19,6 +21,7 @@ using detail::DecodeLadder;
 namespace {
 constexpr int kRoomWaitMs = 15000;       // other reads end, or are stopped, long before that
 constexpr int kDetailWaitMs = 2000;      // doubles up to a minute
+constexpr int kEndingMs = 5000;          // a worker that hasn't ended by then hangs, and the other panes don't wait for it
 constexpr int kUnknownPaneEdge = 1024;
 qint64 bytesOf(const QSize& size) { return qint64(size.width()) * size.height() * 4; }
 bool sameFile(const QString& a, const QString& b) { return fs_watch::key(a) == fs_watch::key(b); }
@@ -37,8 +40,7 @@ QString reason(DecodeFailure failure, const QString& detail) {
     if (failure == DecodeFailure::ProtocolMismatch)
         return QCoreApplication::translate("Compare", "The part of Glancelot that reads photos is from another version. Install Glancelot again.");
     if (failure == DecodeFailure::WorkerError) {
-        if (has("Cannot read this file"))
-            return QCoreApplication::translate("Compare", "This photo is no longer available. Check that it still exists, that its drive is connected and that you have permission to open it.");
+        if (has("Cannot read this file")) return compare_messages::gone();
         if (has("changed while decoding"))
             return QCoreApplication::translate("Compare", "This photo changed while it was opening. Try again when the other program has finished saving.");
         if (has("RAW preview"))
@@ -99,8 +101,9 @@ void CompareController::createSession() {
     connect(m_session.get(), &CompareSession::decodeRequested, this, [this](int pane, const QString& path, quint64 generation, bool) {
         Job job;
         job.pane = pane;
-        job.path = path;
+        job.path = m_names.value(pane, path);
         m_jobs.insert(generation, job);
+        m_newest = generation;
         schedulePump();
     });
     connect(m_session.get(), &CompareSession::cancelRequested, this, [this](int, quint64 generation) {
@@ -136,6 +139,7 @@ void CompareController::end() {
     m_session->end();
     m_jobs.clear();
     m_detailTimer.stop();
+    m_waiting = m_yielded = false;
     emit ended();
 }
 void CompareController::remove(int pane) {
@@ -148,6 +152,14 @@ void CompareController::retry(int pane) {
     const auto rows = candidates();
     const auto path = rows.value(pane).toMap().value("path").toString();
     if (!path.isEmpty()) m_session->setCandidate(pane, path);
+}
+void CompareController::swap(int a, int b) {
+    if (!isOpen()) return;
+    const auto rows = candidates();
+    const auto name = [&rows](int pane) { return rows.value(pane).toMap().value("path").toString(); };
+    m_names = {{a, name(b)}, {b, name(a)}};   // the session asks again for a photo on its way, by the name it was given
+    m_session->swap(a, b);
+    m_names.clear();
 }
 bool CompareController::step(int direction) {
     if (!isOpen() || direction == 0 || !m_viewer.neighbour) return false;
@@ -218,9 +230,35 @@ void CompareController::removed(const std::function<bool(const QString&)>& gone,
     const auto rows = candidates();
     for (int pane = 0; pane < rows.size() && isOpen(); ++pane) {
         if (!gone(rows[pane].toMap().value("path").toString())) continue;
-        if (asked) m_session->removeCandidate(pane); else retry(pane);
+        if (asked) m_session->removeCandidate(pane); else lose(pane);
     }
     if (photoCount() == 0) end();
+}
+void CompareController::folderChanged(const QString& folder, const fs_watch::Snapshot& before, const fs_watch::Snapshot& after) {
+    if (!isOpen() || !before.complete || !after.complete) return;   // what wasn't listed isn't gone
+    const auto rows = candidates();
+    const auto open = m_viewer.path();
+    std::optional<QHash<QString, QString>> moved;
+    for (int pane = 0; pane < rows.size() && isOpen(); ++pane) {
+        const auto row = rows[pane].toMap();
+        const auto path = row.value("path").toString(), name = fs_watch::key(path), state = row.value("state").toString();
+        if (path.isEmpty() || sameFile(path, open) || !sameFile(QFileInfo(path).path(), folder)) continue;
+        const bool was = before.entries.contains(name), is = after.entries.contains(name);
+        if (is && !was && state != QLatin1String("ready") && state != QLatin1String("loading")) retry(pane);   // it is back
+        if (is || !was) continue;
+        if (!moved) moved = fs_watch::renames(before, after);
+        if (const auto now = moved->value(name); !now.isEmpty()) renamed(path, now); else lose(pane);
+    }
+}
+void CompareController::lose(int pane) {
+    const auto path = candidates().value(pane).toMap().value("path").toString();
+    if (path.isEmpty() || !m_session->setCandidate(pane, path)) return;
+    refuse(m_newest, PaneState::Failed, compare_messages::gone());   // known already, so no worker is asked
+}
+void CompareController::giveWay() {
+    if (!m_client.active() || m_delivered) return;
+    m_yielded = true;
+    stop();
 }
 
 // ---- pictures ----
@@ -264,7 +302,11 @@ void CompareController::schedulePump() {
     QMetaObject::invokeMethod(this, [this] { m_pumpQueued = false; pump(); }, Qt::QueuedConnection);
 }
 void CompareController::pump() {
-    if (!isOpen() || m_client.active() || m_stopping > 0 || m_waiting) return;
+    if (m_client.active() || m_stopping > 0 || m_waiting) return;
+    if (m_yielded) {
+        if (m_viewer.decoding()) { m_waiting = true; m_booked = 0; return; }   // the next read that ends looks again
+        m_yielded = false;
+    }
     // First a picture for every pane, then more detail; the active pane goes first each time.
     std::vector<quint64> order;
     for (auto job = m_jobs.cbegin(); job != m_jobs.cend(); ++job) if (pending(job.key())) order.push_back(job.key());
@@ -274,16 +316,18 @@ void CompareController::pump() {
     };
     std::sort(order.begin(), order.end(), [&](quint64 a, quint64 b) { return rank(a) < rank(b); });
     for (const auto generation : order) {
-        if (!pending(generation) || takeFromViewer(generation)) continue;
-        const auto& job = m_jobs[generation];
-        if (!job.shown && m_viewer.loading() && sameFile(job.path, m_viewer.path())) continue;   // both can show what is on its way
-        if (job.shown && !job.detailPause.hasExpired()) {
-            if (!m_detailTimer.isActive()) m_detailTimer.start(int(std::max<qint64>(1, job.detailPause.remainingTime())));
+        if (!pending(generation)) continue;
+        if (const auto pause = m_jobs[generation].detailPause.remainingTime(); pause > 0) {
+            if (!m_detailTimer.isActive() || m_detailTimer.remainingTime() > pause) m_detailTimer.start(int(pause));
             continue;
         }
+        if (takeFromViewer(generation)) continue;
+        const auto& job = m_jobs[generation];
+        if (!job.shown && m_viewer.loading() && sameFile(job.path, m_viewer.path())) continue;   // both can show what is on its way
         decode(generation);
         if (m_client.active() || m_stopping > 0 || m_waiting) return;
     }
+    if (std::exchange(m_worked, false)) m_viewer.working(false);
 }
 // The photo that is open needs no second decode, and its pixels count once in the ledger.
 bool CompareController::takeFromViewer(quint64 generation) {
@@ -306,15 +350,19 @@ void CompareController::give(quint64 generation, const QImage& pixels, const QSi
     job->photo.sourceToken = contents;
     const bool had = std::exchange(job->shown, true);
     job->wantsDetail = false;
-    job->detailWaitMs = 0;
     if (m_blocked == generation) { m_blocked = 0; m_roomTimer.stop(); }
     const int pane = paneOf(generation);
     m_session->deliver(pane, generation, pixels, QLatin1String(decodeTierName(tier).data()));
     job = m_jobs.find(generation);
-    if (job == m_jobs.end() || m_surface.photo(pane).cacheKey() == pixels.cacheKey()) return;
+    if (job == m_jobs.end()) return;
+    if (m_surface.photo(pane).cacheKey() == pixels.cacheKey()) { job->detailWaitMs = 0; return; }
     // The ledger had no room. What was there before may still be.
     job->photo = before;
-    if (had && !m_surface.photo(pane).isNull()) { job->noDetail = true; return; }
+    if (had && !m_surface.photo(pane).isNull()) {
+        const int now = tierRank(before.tier), next = tierRank(tier);
+        if (next > now || (next == now && pixels.width() > before.pixels.width())) laterDetail(*job); else job->noDetail = true;
+        return;
+    }
     job->shown = false;
     job->over = true;
 }
@@ -324,11 +372,23 @@ void CompareController::refuse(quint64 generation, PaneState state, const QStrin
     job->over = true;
     m_session->fail(paneOf(generation), generation, state, message);
 }
+void CompareController::laterDetail(Job& job) {
+    job.wantsDetail = true;
+    job.probed = false;   // what was decoded may be in the cache by then
+    job.detailWaitMs = std::clamp(job.detailWaitMs * 2, kDetailWaitMs, 60000);
+    job.detailPause.setRemainingTime(job.detailWaitMs);
+}
 void CompareController::stop() {
     m_running = 0;
     if (!m_client.active()) { m_client.cancel(); schedulePump(); return; }
     ++m_stopping;
-    m_client.cancel([this] { --m_stopping; schedulePump(); });   // when the process is gone: never two at a time
+    // The next one starts when the process is gone: never two at a time. Only one that hangs, on a drive that doesn't answer, is
+    // left behind. What it takes stays booked.
+    const auto over = [this, counted = std::make_shared<bool>(true)] {
+        if (std::exchange(*counted, false)) { --m_stopping; schedulePump(); }
+    };
+    m_client.cancel(over);
+    QTimer::singleShot(kEndingMs, this, over);
 }
 void CompareController::failed(quint64 generation, DecodeFailure failure, const QString& detail) {
     const auto job = m_jobs.find(generation);
@@ -336,15 +396,14 @@ void CompareController::failed(quint64 generation, DecodeFailure failure, const 
     const bool memory = failure == DecodeFailure::Headroom || failure == DecodeFailure::Admission || failure == DecodeFailure::TransferBuffer;
     if (job->shown) {   // the picture stays; only its detail has to wait, or can't be had
         if (memory && !m_tooLarge) {
-            job->detailWaitMs = std::clamp(job->detailWaitMs * 2, kDetailWaitMs, 60000);
-            job->detailPause.setRemainingTime(job->detailWaitMs);
+            laterDetail(*job);
         } else {
             job->wantsDetail = false;
             job->noDetail = true;
         }
-    } else if (failure == DecodeFailure::Admission && !hasRoom(m_booked)) {
-        // Other reads have the memory that all of them share. They end soon, and say so.
-        m_waiting = true;
+    } else if (failure == DecodeFailure::Admission) {
+        // Other reads have the memory that all of them share. They end soon, and say so, or one has just ended.
+        m_waiting = !hasRoom(m_booked);
         if (m_blocked != generation) { m_blocked = generation; m_roomTimer.start(); }
     } else if (m_tooLarge) {
         refuse(generation, PaneState::TooLarge, compare_messages::tooLarge(paneCount()));
@@ -379,6 +438,8 @@ void CompareController::decode(quint64 generation) {
     m_booked = 0;
     m_delivered = false;
     m_running = generation;
+    m_worked = true;
+    m_viewer.working(true);
 
     DecodeClient::Handlers handlers;
     if (m_viewer.started) handlers.started = [this, file, revisionOnly](QProcess* process) {
@@ -388,11 +449,11 @@ void CompareController::decode(quint64 generation) {
         m_source = photo.sourceSize;
         return !DecodeLadder::pays(photo) && wholeFits(photo.sourceSize);   // decoded once instead of twice
     };
-    handlers.fits = [this, first = !job.shown](const DecodeClient::Need& need, quint64 allowance) {
+    handlers.fits = [this](const DecodeClient::Need& need, quint64 allowance) {
         if (need.bytes > m_surface.share()) { m_tooLarge = true; return false; }
         m_booked = detail::bookedBytes(need.bytes, need.held);
         // The photo that is open goes first: what its decodes take isn't there for a pane. The cached photos give way.
-        allowance = DecodeLadder::instance().allowance(allowance, first);
+        allowance = DecodeLadder::instance().allowance(allowance);
         const quint64 needed = need.total() + (m_viewer.decodeBytes ? m_viewer.decodeBytes() : 0);
         if (needed > allowance) return false;
         if (needed + quint64(m_viewer.cache->bytes()) > allowance) { m_viewer.cache->clear(); m_viewer.cacheChanged(); }
