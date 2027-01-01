@@ -32,7 +32,7 @@ public:
 #ifdef GLANCELOT_CANVAS_TESTING
     static inline bool testRefuseTextures{}; // the graphics card has no memory for a better tier
     // D3: what every canvas of the program has made and drawn.
-    struct TestCounts { std::atomic<int> pipelines{}, textures{}, uploads{}, draws{}; };
+    struct TestCounts { std::atomic<int> pipelines, textures, uploads, draws; }; // zero from the start
     static inline TestCounts testCounts;
 #endif
     explicit ImageCanvas(QQuickItem* parent = nullptr);
