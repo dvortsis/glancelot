@@ -109,11 +109,16 @@ public:
     static bool paused(const QQuickWindow* window) { const auto* watch=of(window); return watch && watch->m_paused; }
     // The user chose a photo: it gets a try of its own. Another loss within the minute stops the drawing again.
     static void goOn(const QQuickWindow* window) { if (auto* watch=of(window)) watch->m_paused=false; }
-    GraphicsMessage* message() const { return m_message; }
+    static GraphicsMessage* message() { return s_message; }
     bool lost() const { return m_lost; }
     bool trying() const { return m_wait.isActive(); }
     int tries() const { return m_tries; }
-    ~GraphicsWatch() override { delete m_message; }
+    ~GraphicsWatch() override {
+        delete m_failure;
+        if (!s_message || s_teller!=this) return;
+        delete s_message;                                   // it belonged to this window; another one that is lost says it again
+        for (auto* other : lostInView()) other->begin();
+    }
 protected:
     bool eventFilter(QObject* watched,QEvent* event) override {
         if (watched==m_window && event->type()==QEvent::Expose) {
@@ -159,7 +164,7 @@ private:
         if (std::exchange(m_listens,true)) return;
         connect(m_window,&QQuickWindow::sceneGraphError,this,[this](QQuickWindow::SceneGraphError,const QString& reason) {
             qWarning("Glancelot: a window can't be drawn: %s",qPrintable(reason));
-            tell(QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding"),
+            tell(m_failure,QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding"),
                  QCoreApplication::translate("GraphicsWatch","This window can't be shown. Close it, and open it again when the graphics card works."),
                  QCoreApplication::translate("GraphicsWatch","Close the window"),[window=QPointer<QQuickWindow>(m_window)] { if (window) window->close(); });
         });
@@ -174,30 +179,42 @@ private:
     }
     void recover() {
         m_lost=false; m_wait.stop(); s_worked=true; listen();
-        if (m_message) m_message->close();
+        if (m_failure) m_failure->close();
+        if (s_message && lostInView().empty()) s_message->close();
+    }
+    // The windows that wait for the card where the user sees them. A hidden one has to wait anyway.
+    static std::vector<GraphicsWatch*> lostInView() {
+        std::vector<GraphicsWatch*> found;
+        for (auto* window : QGuiApplication::topLevelWindows())
+            if (auto* watch=of(qobject_cast<QQuickWindow*>(window)); watch && watch->m_lost && window->isExposed()) found.push_back(watch);
+        return found;
     }
     void begin() { m_tries=0; m_wait.start(firstWait()); }
     void tryAgain() {
         if (!m_lost || !m_window->isExposed()) return;      // a hidden window goes on when it is shown
         if (m_tries==kTries) {
             qWarning("Glancelot: the graphics card did not come back after %d tries",kTries);
-            tell(QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding"),
+            if (s_message) return;                          // one message for the whole app, however many windows are open
+            s_teller=this;
+            tell(s_message,QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding"),
                  QCoreApplication::translate("GraphicsWatch","Glancelot can't show anything until it works again. Your photos are safe. If trying again doesn't help, restart the computer."),
-                 QCoreApplication::translate("GraphicsWatch","Try again"),[self=QPointer<GraphicsWatch>(this)] { if (self && self->m_lost) self->begin(); });
+                 QCoreApplication::translate("GraphicsWatch","Try again"),[] { for (auto* watch : lostInView()) watch->begin(); });
             return;
         }
         m_window->update();                                 // Qt makes a new device before it draws
         m_wait.start(firstWait()<<m_tries++);
     }
-    void tell(const QString& title,const QString& text,const QString& action,std::function<void()> act) {
-        if (m_message) return;
-        m_message=new GraphicsMessage(m_window,title,text,action,std::move(act));
-        m_message->show(); m_message->requestActivate();
+    void tell(QPointer<GraphicsMessage>& message,const QString& title,const QString& text,const QString& action,std::function<void()> act) {
+        if (message) return;
+        message=new GraphicsMessage(m_window,title,text,action,std::move(act));
+        message->show(); message->requestActivate();
     }
     static inline std::atomic<bool> s_worked{};             // some window of this program has had a device
+    static inline QPointer<GraphicsMessage> s_message;      // the card is away
+    static inline GraphicsWatch* s_teller{};                // whose window the message stands over; only compared
     QQuickWindow* const m_window;
     QTimer m_wait;
-    QPointer<GraphicsMessage> m_message;
+    QPointer<GraphicsMessage> m_failure;                    // this window alone could not be made
     std::vector<std::chrono::steady_clock::time_point> m_losses;
     int m_tries{};
     bool m_lost{}, m_paused{}, m_listens{}, m_exposed{};

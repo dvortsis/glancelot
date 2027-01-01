@@ -338,18 +338,25 @@ private slots:
         QCOMPARE(charged(resource::Ledger::CpuPixels) - pixels, how == "behind" ? qint64(size.width()) * size.height() : qint64(0));
         stage.canvas->setImage({}); QCOMPARE(charged(resource::Ledger::CpuPixels), pixels);
     }
-    // The whole photo waited behind a smaller decode, whose pixels are gone: the whole photo is drawn, with its own reservation.
+    // The whole photo waited behind a smaller decode, whose pixels are gone: the whole photo is drawn in its place. The total is then
+    // not the earlier one (the lead's decision, D3-HANDOFF): it is inside the limit, and exactly what is on the card.
     void afterALossTheWholePhotoStandsIn() {
-        const QSize size = kView * 4; const auto whole = picture(size, 1);
+        const QSize size = kView * 4; const auto whole = picture(size, 1); const auto expected = fresh(whole);
+        const auto others = charged(resource::Ledger::GpuTextures);
         Stage stage; QVERIFY(stage.ready);
         const auto half = picture(size / 2, 1);
         stage.canvas->setPhoto(PhotoImage{half, size, 7, 1, DecodeTier::Fit}); stage.draw();
         stage.canvas->setPhoto(PhotoImage{whole, size, 7, 1, DecodeTier::Full}); stage.draw();
         QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(half.sizeInBytes()));
         const auto view = stage.canvas->viewState();
+        QCOMPARE(charged(resource::Ledger::GpuTextures) - others, qint64(half.sizeInBytes()));
+        const Since since;
         QVERIFY(stage.loseDevice());
-        QCOMPARE(farthest(stage.draw(), fresh(whole)), 0);
+        QCOMPARE(charged(resource::Ledger::GpuTextures), others); // nothing stays behind
+        QCOMPARE(farthest(stage.draw(), expected), 0);
         QCOMPARE(stage.canvas->admittedTextureBytes(), qint64(whole.sizeInBytes()));
+        QCOMPARE(charged(resource::Ledger::GpuTextures) - others, qint64(whole.sizeInBytes())); // counted once
+        QVERIFY(stage.canvas->admittedTextureBytes() <= stage.canvas->textureBudget()); QCOMPARE(since.uploads(), 1);
         QCOMPARE(stage.canvas->viewState(), view); QCOMPARE(stage.canvas->rendererError(), QString());
     }
     void aLossWhileThePhotoChanges() {
@@ -416,6 +423,27 @@ private slots:
         shown.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!watch->message(), kWait);
         QVERIFY(!watch->lost()); QVERIFY(!watch->trying());
     }
+    void twoWindowsShareOneMessage() {
+        Shown one, two; two.window.setX(kView.width() + 20); QVERIFY(one.drawn()); QVERIFY(two.drawn());
+        const auto messages = [] {
+            const auto all = QGuiApplication::topLevelWindows();
+            return int(std::count_if(all.begin(), all.end(), [](const QWindow* window) { return window->objectName() == "graphicsMessage"; }));
+        };
+        const auto stopped = [&] { return GraphicsWatch::message() && !one.watch()->trying() && !two.watch()->trying(); };
+        one.loseWithoutReturn(); two.loseWithoutReturn();
+        QTRY_VERIFY_WITH_TIMEOUT(stopped(), kWait);
+        QCOMPARE(messages(), 1);
+        GraphicsWatch::testFirstWait = 200; // long enough to see that both try
+        QPointer<glancelot::render::GraphicsMessage> message = GraphicsWatch::message();
+        QTest::keyClick(message.data(), Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!message, kWait);
+        QVERIFY(one.watch()->trying()); QVERIFY(two.watch()->trying());
+        QTRY_VERIFY_WITH_TIMEOUT(stopped(), kWait);
+        QCOMPARE(messages(), 1);
+        one.comeBack(); QTRY_VERIFY_WITH_TIMEOUT(!one.watch()->lost(), kWait);
+        QCOMPARE(messages(), 1); // the other window still waits
+        two.comeBack(); QTRY_COMPARE_WITH_TIMEOUT(messages(), 0, kWait);
+    }
     void aHiddenWindowWaits() {
         Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
         shown.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!shown.window.isExposed(), kWait);
@@ -428,7 +456,7 @@ private slots:
     void aClosedWindowIsNoLoss() {
         Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
         GraphicsWatch::testLost = false;
-        shown.loseWithoutReturn(); shown.comeBack(); QCoreApplication::processEvents();
+        shown.loseWithoutReturn(); QCoreApplication::processEvents(); // the scene graph ended, the card is fine
         QVERIFY(!watch->lost()); QVERIFY(!watch->trying());
     }
     void aPhotoThatStopsTheCardIsLeftAlone() {
