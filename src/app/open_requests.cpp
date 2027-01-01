@@ -45,7 +45,7 @@ OpenRequests::OpenRequests(ViewerController& viewer, QObject* parent) : QObject(
         else say(all == 1 ? QCoreApplication::translate("OpenRequests", "1 photo from another folder wasn't opened.") : QCoreApplication::translate("OpenRequests", "%1 photos from other folders weren't opened.").arg(all));
     });
     // The person's moves: a folder says so at once, a photo when it is opened.
-    connect(&m_viewer, &ViewerController::photoOpened, this, [this] { if (!m_own && !m_settles) ++m_number; });
+    connect(&m_viewer, &ViewerController::photoOpened, this, [this] { if (!m_own && !m_settles && !slideshowSteps()) ++m_number; });
     connect(&m_viewer, &ViewerController::viewCommand, this, [this](const QString& id) { if (!m_own && id == QLatin1String("explicit-navigation")) ++m_number; });
     connect(&m_viewer, &ViewerController::stateChanged, this, [this] { if (!m_viewer.navigating()) m_settles = false; });
 }
@@ -53,6 +53,7 @@ OpenRequests::~OpenRequests() { if (m_router) m_router->stop(); }
 
 void OpenRequests::open(const QStringList& files) {
     if (files.isEmpty()) return;
+    if (m_asking && !m_opened && m_path != files.first()) lost(); // its sender has ended, so this window says it
     const quint64 number = m_asked = ++m_number;
     m_settles = m_viewer.navigating();
     m_path = files.first();
@@ -96,7 +97,7 @@ void OpenRequests::answered(quint64 number, bool folder) {
 void OpenRequests::openPhoto() {
     m_opened = true;
     if (m_asked != m_number) { // the newest move wins, and no file is dropped without a word
-        say(QCoreApplication::translate("OpenRequests", "“%1” wasn't opened, because you went somewhere else meanwhile.").arg(QFileInfo(m_path).fileName()));
+        lost();
         return;
     }
     m_own = true;
@@ -113,9 +114,19 @@ void OpenRequests::count(const QStringList& files) {
     if (m_photos + m_rest > 0) m_counted.start(kCountMs);
 }
 
-void OpenRequests::say(const QString& text) { // where the window says what didn't happen (ui/DeleteFlow.qml)
+void OpenRequests::lost() {
+    const QString name = QFileInfo(m_path).fileName(); // none for the root of a drive
+    say(QCoreApplication::translate("OpenRequests", "“%1” wasn't opened, because you went somewhere else meanwhile.").arg(name.isEmpty() ? QDir::toNativeSeparators(m_path) : name));
+}
+
+bool OpenRequests::slideshowSteps() const { // what the controller opens now is the slideshow's next photo, not the person's (ui/Main.qml)
+    return m_window && m_window->property("slideshowOn").toBool()
+        && (!m_window->property("slideshowStepFrom").toString().isEmpty() || m_window->property("slideshowLanding").toBool());
+}
+
+void OpenRequests::say(const QString& text) { // in the window, until the person closes it (ui/DeleteFlow.qml)
     QObject* notices = m_window ? m_window->findChild<QObject*>("deleteFlow") : nullptr;
-    if (notices) QMetaObject::invokeMethod(notices, "showNotice", Q_ARG(QVariant, text), Q_ARG(QVariant, QStringLiteral("warning")));
+    if (notices) QMetaObject::invokeMethod(notices, "keepNotice", Q_ARG(QVariant, text), Q_ARG(QVariant, QStringLiteral("warning")));
 }
 
 bool OpenRequests::follow(InstanceRouter& router, QWindow* window, const QStringList& own) {

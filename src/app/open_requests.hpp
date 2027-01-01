@@ -36,6 +36,8 @@ private:
     void answered(quint64 number, bool folder);
     void openPhoto();
     void count(const QStringList& files);
+    void lost(); // says that the one asked about isn't opened
+    bool slideshowSteps() const;
     void say(const QString& text);
     ViewerController& m_viewer;
     InstanceRouter* m_router{};
