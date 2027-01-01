@@ -617,7 +617,7 @@ struct CullingController::Private {
     void lookInside(std::vector<std::pair<QString, QString>> wanted) {
         if (wanted.empty()) return;
         photoPool->start([this, link = link, wanted = std::move(wanted)] {
-            auto rows = readInside(wanted, MetaPass::Window, {});
+            auto rows = readInside(wanted, wanted.size() > 1 ? MetaPass::Folder : MetaPass::Window, {}); // the open photo goes first, many don't
             post(link, [this, rows = std::move(rows)] { insideRead(rows); }); // runs only while the controller is there
         });
     }

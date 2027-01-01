@@ -248,7 +248,7 @@ private slots:
         row("JPEG, no whole number", jpeg(size, xmpSegment("<x xmp:Rating=\"3.5\"/>")), false);
         QByteArray wide;
         for (const char c : five) wide += QByteArray(1, c) + '\0';
-        row("TIFF, XMP as UTF-16", directory({{0x0100, 400}, {0x02BC, quint32(five.size())}}, five).replace(five, wide.left(five.size())), false);
+        row("TIFF, XMP as UTF-16", directory({{0x0100, 400}, {0x02BC, 0}}, five).replace(five, wide.left(five.size())), false);
         row("JPEG, EXIF 99", jpeg(size, exifSegment(odd)), false);
         row("JPEG, a damaged one", QByteArray("\xFF\xD8\xFF\xD9", 4), false);
         row("TIFF, only a percentage", directory({{0x0100, 400}, {0x4749, 80}}, {}), false);

@@ -437,8 +437,8 @@ Missing: the full offscreen suite, and everything on Windows.
 ## Known limits
 
 - When another program saves a sidecar after a mark of ours, and the watcher doesn't report it, its marks show only when the folder is opened again (point 3 of the fourth review).
-- A rejection whose stars weren't known, ended while nobody can tell them: the sidecar has no rating then, and the photo counts as not reviewed after U. For CR3, RAF, ORF, RW2, HEIC and AVIF that is always so, unless the person gives stars.
-- A rating that a camera writes only into its maker note isn't found by the header reader, and counts as none. Which cameras do that wasn't checked.
+- A rejection whose stars weren't known, ended while nobody can tell them: the sidecar has no rating then, and the photo counts as not reviewed after U. For CR3, RAF, ORF, RW2, HEIC and AVIF that is always so, unless the person gives stars. The same goes for a PNG or WebP over 64 KiB, a JPEG whose frame comes behind 64 KiB, and a TIFF whose directory does, if no XMP rating was found before that.
+- A rating that a camera writes only into its maker note isn't found by the header reader, and counts as none. This is the one exception to "every place was read": counting each file with a maker note as not known would include nearly every photo from a camera. Which cameras do that wasn't checked.
 - If the JPEG is rejected inside and the RAW file has stars in its own sidecar, P on the JPEG needs a 0 in the shared one. The bar shows the sign for a contradiction at the RAW file then.
 - A look inside a photo that began before U can answer after it, with another program's old rejection. The photo then shows as rejected until it is read again. The file is right.
 - What another program saves later can stay hidden in the display until the next read (point 3 of the fourth review).
