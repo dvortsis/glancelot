@@ -7,6 +7,8 @@
 #include "glancelot/settings_file.hpp"
 #include "key_input.hpp"
 #include "key_rules.hpp"
+#include "culling_controller.hpp"
+#include "sidecar_service.hpp"
 #include <QAccessible>
 #include <QInputMethodEvent>
 #include <QJsonArray>
@@ -435,7 +437,7 @@ private slots:
         }
     }
     // Shift goes up first while "!" holds the view: on Windows the key's next repeat arrives as a new press of "1", without the mark of a
-    // repeat. It must not run the command of "1". A release that never comes doesn't keep the key: the window's focus ends the hold too.
+    // repeat. It must not run the command of "1". The hold can end in another way too. Then the key still runs nothing until it was up.
     void aHeldKeyRunsNothingElse() {
         QVERIFY(onlyBindings({{"hold-actual", "!"}, {"actual", "1"}}));
         Media media(1);
@@ -463,14 +465,59 @@ private slots:
         sendKeyEvent(QEvent::KeyRelease, here(kUs1));
         QVERIFY(!canvas->loupeActive());
         QCOMPARE(canvas->zoom(), zoom); QCOMPARE(canvas->fitMode(), QString("shrink"));
-        // No release this time.
+        // No release this time. The window says that it isn't active; a dialog or another photo ends the hold as well.
         QVERIFY(shortcutRuns(here(kUs1, kShift))); QVERIFY(canvas->loupeActive());
         QEvent deactivate(QEvent::WindowDeactivate);
         QCoreApplication::sendEvent(h.window, &deactivate);
         QVERIFY(!canvas->loupeActive());
         QCOMPARE(canvas->zoom(), zoom); QCOMPARE(canvas->fitMode(), QString("shrink"));
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(shortcutRuns(here(kUs1))); // it reached the shortcut, which did nothing
+            QCOMPARE(canvas->fitMode(), QString("shrink"));
+        }
+        sendKeyEvent(QEvent::KeyRelease, here(kUs1));
         QVERIFY(shortcutRuns(here(kUs1))); // the key is free again, and runs its own command
         QTRY_COMPARE_WITH_TIMEOUT(canvas->fitMode(), QString("actual"), kWait);
+    }
+    // The same for a shortcut of two keys: after Ctrl+K, a K that is still down doesn't begin the one that starts with K.
+    void aHeldKeyBeginsNoChord() {
+        QVERIFY(onlyBindings({{"sort-reverse", "Ctrl+K"}, {"filmstrip", "K, L"}}));
+        Harness h; QVERIFY(h.window); QVERIFY(activate(h)); focusCanvas(h);
+        WAIT_FIRST_KEY(h, "Ctrl+K"); WAIT_FIRST_KEY(h, "K");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "keysLive"), kWait);
+        const quint32 scan = 0x25;
+        const auto pressK = [&h](Qt::KeyboardModifiers modifiers) {
+            const Keyboard keyboard(::named(Qt::Key_K, modifiers));
+            return QWindowSystemInterface::handleShortcutEvent(h.window, 1, Qt::Key_K, modifiers, scan, 0, 0, "k");
+        };
+        QVERIFY(pressK(kCtrl)); QVERIFY(pressK(kNone));
+        QVERIFY(!flag(h, "chordPending"));
+        QKeyEvent up(QEvent::KeyRelease, Qt::Key_K, Qt::NoModifier, scan, 0, 0);
+        QCoreApplication::sendEvent(h.window, &up);
+        QVERIFY(pressK(kNone));
+        QVERIFY(flag(h, "chordPending"));
+        QCoreApplication::sendEvent(h.window, &up);
+    }
+    // On a French keyboard the digits need Shift, and the key alone types "&" and so on. A rating is the digit that was typed, so it is
+    // Shift with that key there, and the key alone rates nothing. With the default shortcuts.
+    void aRatingIsTheDigitThatWasTyped() {
+        Media media(1, QSize(480, 320));
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+        QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && flag(h, "keysLive"), kWait);
+        auto* culling = qobject_cast<CullingController*>(h.viewer.culling()); QVERIFY(culling);
+        QSignalSpy marked(culling, &CullingController::marked);
+        struct Row { const char* name; Stroke stroke; QString says; };
+        const QList<Row> rows{{"French first key", here(kFrench1), {}}, {"French Shift+first key", here(kFrench1, kShift), "1 star"},
+                              {"French second key", here(kFrench2), {}}, {"French Shift+second key", here(kFrench2, kShift), "2 stars"}, {"US 1", here(kUs1), "1 star"}};
+        for (const QString& digit : {QString("1"), QString("2")}) WAIT_FIRST_KEY(h, digit);
+        for (const auto& row : rows) {
+            marked.clear();
+            QVERIFY2(strike(h, row.stroke) == !row.says.isEmpty(), row.name);
+            QCOMPARE(marked.size(), row.says.isEmpty() ? 0 : 1);
+            if (!marked.isEmpty()) QCOMPARE(marked.first().at(0).toString(), row.says);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.sidecarService()->writesPending(), kWait); // before the folder goes
     }
     // Settings of an earlier version: "Shift+!" runs, also after another shortcut is changed, and the file keeps its text.
     void anOldShiftedSymbolWorksAgain() {

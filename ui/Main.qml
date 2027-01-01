@@ -694,7 +694,8 @@ ApplicationWindow {
     property string chordFirst: ""
     readonly property bool chordPending: chordFirst.length > 0
     function chordCancel() { chordFirst = ""; chordTimer.stop() }
-    function beginChord(step) { chordFirst = step; chordTimer.restart(); wakeHud() }
+    // pressKey() and beginChord() are where every shortcut of a command ends up, in each window. Neither runs for a key that is still down.
+    function beginChord(step) { if (viewer.culling.isLeftover()) return; chordFirst = step; chordTimer.restart(); wakeHud() }
     onChordPendingChanged: if (chordPending) hudVisible = true
     onFocusRegionChanged: chordCancel() // a chord started in one pane never finishes in another
     // True when this key press is a live registered key of a grid or tree command (or the second step of a chord that
@@ -718,8 +719,8 @@ ApplicationWindow {
     onKeysLiveChanged: if (!keysLive) chordCancel()
     // A key reached its command. Holds start here and end when the key is released (see ImageCanvas::beginHold).
     function pressKey(id) {
+        if (viewer.culling.isLeftover()) return // the rest of a key that was held with Ctrl or Shift, or that held the view
         chordCancel()
-        if (viewer.culling.isLeftover(id)) return // C2A: the rest of a key that was held with Ctrl or Shift rates nothing
         const info = commandInfo[id]
         if (info && info.hold) startHold(info); else invoke(id)
     }

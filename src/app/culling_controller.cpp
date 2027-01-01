@@ -1259,7 +1259,7 @@ QString CullingController::toldSince(int id) {
     return say(same);
 }
 bool CullingController::isMark(const QString& command) const { return editFor(command).has_value(); }
-bool CullingController::isLeftover(const QString& command) const { return d->leftover && (isMark(command) || command == QLatin1String("next-unreviewed")); }
+bool CullingController::isLeftover() const { return d->leftover; }
 bool CullingController::eventFilter(QObject* watched, QEvent* event) {
     const auto type = event->type();
     // At the window, and not once more at each item that the window gives it to.
