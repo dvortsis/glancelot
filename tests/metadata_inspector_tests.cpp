@@ -179,6 +179,7 @@ private slots:
         QTest::newRow("Latin-1") << QByteArray() << QByteArray("M\xfcller") << QString::fromUtf8("Müller");
         QTest::newRow("Windows-1252") << QByteArray() << QByteArray("\x93M\xfcller\x94 \x80") << QString::fromUtf8("“Müller” €");
         QTest::newRow("Latin-1 that reads as UTF-8") << coded("\x1b.A") << QByteArray("M\xc3\xbcller") << QString::fromUtf8("MÃ¼ller");
+        QTest::newRow("says UTF-8 and isn't") << coded("\x1b%G") << QByteArray("M\xfcller") << QString::fromUtf8("Müller");
         QTest::newRow("says UTF-8") << coded("\x1b%G") << QByteArray("M\xc3\xbcller") << QString::fromUtf8("Müller");
     }
     void iptcText() {
@@ -267,10 +268,23 @@ private slots:
         const QStringList without = lines(pngBehind({400 * 1024}, {})); QVERIFY(without.contains(none)); QVERIFY(!without.contains(unseen));
         const QStringList many = lines(pngBehind(QList<int>(glancelot::detail::kMaxPngChunks + 10, 64), exif)); QVERIFY(many.contains(unseen)); QVERIFY(!many.contains(none));
         const QStringList packed = lines(pngBehind({10}, pngChunk("zTXt", QByteArray("Title\0\0packed", 13)))); QVERIFY(packed.contains("!This photo has more details than are read here.")); QVERIFY(!packed.contains(none));
+        // With EXIF in front of a picture as long, nobody misses more. A text there says nothing about the rest.
+        const QList<int> parts(glancelot::detail::kMaxPngChunks + 10, 64);
+        const QStringList found = lines(pngBehind(parts, {}).insert(33, exif)); QVERIFY(found.contains("Camera=C1")); QCOMPARE(found.filter(QRegularExpression("^!")), QStringList());
+        const QStringList program = lines(pngBehind(parts, exif).insert(33, pngChunk("tEXt", QByteArray("Software\0Maker", 14)))); QVERIFY(program.contains(unseen)); QVERIFY(!program.contains("Camera=C1"));
         // The beginning alone.
         const QByteArray whole = pngBehind({40000}, exif);
         MetadataRecord record; record.valid = true; glancelot::detail::parseMetadataHeader(whole.first(1000), record, {whole.size(), {}, 0});
         QVERIFY(record.unseen); QVERIFY(Details(record).lines().contains(unseen)); QVERIFY(!Details(record).lines().contains(none));
+    }
+    // On a slow drive, the picture between the headers isn't read for them.
+    void theWayBehindAPictureReadsOnlyHeaders() {
+        const auto readSoFar = [] { QFile io("/proc/self/io"); return io.open(QIODevice::ReadOnly) ? io.readAll().split('\n').value(0).mid(7).toLongLong() : -1; };
+        if (readSoFar() < 0) QSKIP("Only Linux says how much a program has read.");
+        QTemporaryDir dir; QVERIFY(dir.isValid()); const QString path = dir.filePath("photo.png");
+        QVERIFY(write(path, pngBehind(QList<int>(1000, 8192), pngChunk("eXIf", tiff({text(0x0110, "C1")})))));
+        const qint64 before = readSoFar(); QCOMPARE(glancelot::detail::readMetadata(path, {}, 1).cameraModel, QString("C1"));
+        const qint64 read = readSoFar() - before; QVERIFY2(read >= glancelot::detail::kMetadataReadBytes && read < 1024 * 1024, qPrintable(QString::number(read)));
     }
     void aFileThatCannotBeRead() {
         QTemporaryDir dir; QVERIFY(dir.isValid()); const QString path = dir.filePath("photo.jpg"); QVERIFY(write(path, fullPhoto()));
@@ -301,6 +315,9 @@ private slots:
         const auto iptc = parsed(namedOften(0x83BB, dataset(2, 90, "k").repeated(10000), 300, 6));
         QVERIFY(iptc.leftOut); QCOMPARE(iptc.city, QString("k"));
         QVERIFY2(iptc.rawTagCounts[1] >= 10000 && iptc.rawTagCounts[1] <= glancelot::detail::kMaxTiffEntries, qPrintable(QString::number(iptc.rawTagCounts[1])));
+        // Photoshop resources without one that is known. So few entries stay within the limit if only the entries count.
+        QVERIFY(parsed(namedOften(0x8649, QByteArray(60000, '\0'), 100, 1)).leftOut); QVERIFY(!parsed(namedOften(0xC000, QByteArray(60000, '\0'), 100, 1)).leftOut);
+        QVERIFY(parsed(namedOften(0x010F, QByteArray(60000, 'x'), 300, 1)).leftOut); // a text that isn't said to be one
     }
     void aReadOfAPassedPhotoEnds() {
         std::stop_source passed; MetadataRecord record;
@@ -324,8 +341,8 @@ private slots:
     }
 
     void whatIsDamagedAndWhatIsLeftOut_data() {
-        QTest::addColumn<QByteArray>("file"); QTest::addColumn<qint64>("fileSize"); QTest::addColumn<bool>("damaged"); QTest::addColumn<bool>("leftOut");
-        const auto row = [](const char* name, const QByteArray& file, bool damaged, bool leftOut, qint64 more = 0) { QTest::newRow(name) << file << file.size() + more << damaged << leftOut; };
+        QTest::addColumn<QByteArray>("file"); QTest::addColumn<qint64>("fileSize"); QTest::addColumn<bool>("damaged"); QTest::addColumn<bool>("leftOut"); QTest::addColumn<bool>("unseen");
+        const auto row = [](const char* name, const QByteArray& file, bool damaged, bool leftOut, qint64 more = 0, bool unseen = false) { QTest::newRow(name) << file << file.size() + more << damaged << leftOut << unseen; };
         const QList<Entry> model{text(0x0110, "C1")};
         row("sound", jpeg(exifSegment(tiff(model))), false, false);
         row("a value outside of its block", jpeg(exifSegment(tiff(model + QList<Entry>{{0x010F, 2, 50000, le32(60000)}}))), true, false);
@@ -334,6 +351,9 @@ private slots:
         row("no TIFF header", jpeg(exifSegment("JUNKJUNKJUNK")), true, false);
         row("XML that ends", jpeg(exifSegment(tiff(model)) + xmpSegment(rdf("<dc:subject>x</dc:subject>").chopped(20))), true, false);
         row("XML that isn't", jpeg(exifSegment(tiff(model)) + xmpSegment("<a><b></a>")), true, false);
+        row("XML that ends before it begins", jpeg(exifSegment(tiff(model)) + xmpSegment("<?xpacket begin=\"\"?>\n<x:xmp")), true, false);
+        row("XMP that is blank", jpeg(exifSegment(tiff(model)) + xmpSegment(QByteArray(50, ' ') + QByteArray(50, '\0'))), false, false);
+        row("filling bytes before a marker", jpeg(QByteArray("\xFF\xFF\xFF", 3) + exifSegment(tiff(model)) + QByteArray("\xFF", 1) + iptcSegment(dataset(2, 90, "City"))), false, false);
         row("an IPTC field that is too long", jpeg(exifSegment(tiff(model)) + iptcSegment(dataset(2, 5, "x") + QByteArray("\x1C\x02\x19\x40\x00k", 6))), true, false);
         row("an IPTC length that is too long", jpeg(exifSegment(tiff(model)) + iptcSegment(dataset(2, 5, "x") + QByteArray("\x1C\x02\x78\x80\x04\xff\xff\xff\xffk", 10))), true, false);
         row("an IPTC length of nine bytes", jpeg(exifSegment(tiff(model)) + iptcSegment(dataset(2, 5, "x") + QByteArray("\x1C\x02\x78\x80\x09\0\0\0\0\0\0\0\0\1k", 15))), true, false);
@@ -341,18 +361,20 @@ private slots:
         row("the rest of the XMP in other segments", jpeg(exifSegment(tiff(model)) + segment(0xE1, QByteArray("http://ns.adobe.com/xmp/extension/\0", 35) + "abc")), false, true);
         const QByteArray whole = QByteArray("\xFF\xD8") + exifSegment(tiff(model)) + segment(0xED, QByteArray(30000, 'x'));
         row("longer than the read", whole.first(20000), false, true, 50000);
+        row("a read that ends before the photo begins", QByteArray("\xFF\xD8") + exifSegment(tiff(model)), false, false, 50000, true);
         row("a file that ends early", whole.first(20000), true, false);
         row("text behind the read", tiff(model + QList<Entry>{{0x010F, 2, 100, le32(60000)}}), false, true, 90000);
         row("picture data behind the read", tiff(model + QList<Entry>{{0x0111, 4, 100, le32(60000)}}), false, false, 90000);
     }
     void whatIsDamagedAndWhatIsLeftOut() {
-        QFETCH(QByteArray, file); QFETCH(qint64, fileSize); QFETCH(bool, damaged); QFETCH(bool, leftOut);
+        QFETCH(QByteArray, file); QFETCH(qint64, fileSize); QFETCH(bool, damaged); QFETCH(bool, leftOut); QFETCH(bool, unseen);
         MetadataRecord record; record.valid = true;
         glancelot::detail::parseMetadataHeader(file, record, {fileSize, {}, 0});
-        QCOMPARE(record.damaged, damaged); QCOMPARE(record.leftOut, leftOut);
+        QCOMPARE(record.damaged, damaged); QCOMPARE(record.leftOut, leftOut); QCOMPARE(record.unseen, unseen);
         const QStringList lines = Details(record).lines();
         QCOMPARE(lines.contains("!Some details of this photo are damaged and can't be read."), damaged);
         QCOMPARE(lines.contains("!This photo has more details than are read here."), leftOut);
+        QCOMPARE(lines.contains("!Only the beginning of this file was read. It may have more details."), unseen);
         if (!file.contains("JUNK")) QCOMPARE(record.cameraModel, QString("C1")); // what can be read is there
     }
     void aFileWithoutDetailsSaysSo() {
@@ -388,6 +410,16 @@ private slots:
         QTest::newRow("control characters") << QString::fromLatin1("a\x1b[31mb\x7f") + QChar(0x85) + 'c' << QString("a") + mark + "[31mb" + mark + mark + 'c';
         QTest::newRow("turned around") << QString("photo") + QChar(0x202E) + "gpj.exe" + QChar(0x2066) + 'x' << QString("photo") + mark + "gpj.exe" + mark + 'x';
         QTest::newRow("marks that are dropped") << QString(QChar(0x200F)) + "a" + QChar(0x200E) + QChar(0xFEFF) + 'b' << "ab";
+        const auto same = [](const char* name, const QString& text) { QTest::newRow(name) << text << text; };
+        same("a family", QString::fromUcs4(U"\U0001F468\u200D\U0001F469\u200D\U0001F467 and \U0001F44D\U0001F3FD \u2764\uFE0F\u200D\U0001F525"));
+        same("flags", QString::fromUcs4(U"\U0001F1E9\U0001F1EA \U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F"));
+        same("Persian", QString::fromUcs4(U"\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 12"));
+        same("Hebrew", QString::fromUcs4(U"\u05EA\u05DE\u05D5\u05E0\u05D4 2026-05.jpg"));
+        same("parts with their own direction", QString::fromUcs4(U"\u05EA\u05DE \u2066photo (1).jpg\u2069 \u202Bab \u2068c\u2069 d\u202C"));
+        QTest::newRow("parts without an end") << QString::fromUcs4(U"a\u2067b\u202Ac\u2069d\ne\u202Cf\u2069") << QString::fromUcs4(U"a\uFFFDb\uFFFDc\uFFFDd\ne\uFFFDf\uFFFD");
+        QTest::newRow("a part that ends on another line") << QString::fromUcs4(U"a\u2067b\nc\u2069") << QString::fromUcs4(U"a\uFFFDb\nc\uFFFD");
+        QTest::newRow("what can't be seen") << QString::fromUcs4(U"pa\u200By\u2060p\u00ADa\u206Al\u200C.\u200Dex\U000E0061am\uFFF9ple") << "paypal.example";
+        QTest::newRow("half of a pair") << QString("a") + QChar(0xD83D) + 'b' + QChar(0xDE00) << QString("a") + mark + 'b' + mark;
         QTest::newRow("lines") << QString("a\r\nb\rc\nd") + QChar(0x2028) + "e\tf" << "a\nb\nc\nd\ne f";
         QTest::newRow("many lines") << QString("x\n").repeated(200) + 'y' << QString("x\n").repeated(glancelot::detail::kMaxDisplayLines) + QString("x ").repeated(200 - glancelot::detail::kMaxDisplayLines) + 'y';
         QTest::newRow("long") << QString(5000, 'x') << QString(4096, 'x') + QChar(0x2026);

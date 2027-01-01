@@ -28,8 +28,8 @@ inline constexpr int kMaxXmpNamespaces = 1024;
 inline constexpr int kMaxXmpNamespaceLookups = 1 << 22; // names, each times the declarations before it
 // META-01-FULL: tags of one block (EXIF, IPTC, XMP, PNG text) in the list of raw tags. The others are only counted.
 inline constexpr int kMaxRawTags = 512;
-// One budget for all blocks of a file, whatever its directories say: bytes of blocks and texts, each time they are looked at. The
-// largest sound file has half of it. The entries of IPTC, Photoshop and PNG text count with kMaxTiffEntries.
+// One budget for all blocks of a file, whatever its directories say: the bytes of each block, and of each value in it, every time it is
+// read. The largest sound file has about three quarters of it. The entries of IPTC, Photoshop and PNG text count with kMaxTiffEntries.
 inline constexpr qint64 kMaxMetadataWork = 1024 * 1024;
 inline constexpr int kMaxWebpChunks = 64;
 // Headers that are read on the way to what lies behind the picture. Most programs split it into chunks of 8 KiB, so this is 32 MiB.
