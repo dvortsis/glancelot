@@ -1124,7 +1124,11 @@ private slots:
             QVERIFY(atTop());
         } else {
             QVariantList rows;
-            for (int i = 0; i < 300; ++i) rows << row("file", "free", QString("p%1.jpg").arg(i, 5, 10, QLatin1Char('0')));
+            for (int i = 0; i < 300; ++i) {                                 // folders of three files with a long path, and of thirty with a short one
+                const bool early = i < 120;
+                const QString folder = early ? "/photos/" + QString("a folder with a long name/").repeated(12) + QString::number(i / 3) : "/photos/" + QString::number(i / 30);
+                rows << row("file", "free", QString("p%1.jpg").arg(i, 5, 10, QLatin1Char('0')), {{"folder", folder}, {"driveError", false}});
+            }
             openWith(rows);
             list()->forceActiveFocus(Qt::TabFocusReason);
             for (int presses = 0; currentName() < QString("p00150.jpg") && presses < 1000; ++presses) key(Qt::Key_PageDown);
@@ -1136,6 +1140,10 @@ private slots:
             settle();
         }
         QVERIFY(!sceneRect(list()).intersects(sceneRect(current())));
+        QQuickItem* known = nullptr;                                        // Qt also makes the entries that are less than 320 pixels away
+        QMetaObject::invokeMethod(list(), "itemAtIndex", Q_RETURN_ARG(QQuickItem*, known), Q_ARG(int, list()->property("currentIndex").toInt()));
+        qInfo("the list %s the row", known ? "has" : "doesn't have");
+        QVERIFY(large || !known);
         const qreal estimate = current()->y();
         const auto inSight = [&](const QString& id) { return sceneRect(list()).adjusted(-1, -1, 1, 1).contains(sceneRect(button(id))); };
         for (int i = 0; i < 10 && !(button("trash") && button("trash")->hasActiveFocus()); ++i) QTest::keyClick(h->window, Qt::Key_Backtab, Qt::ShiftModifier);
