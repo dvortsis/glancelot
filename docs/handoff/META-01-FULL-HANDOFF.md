@@ -4,8 +4,8 @@
 |---|---|---|
 | What | the list of all details, for JPEG, TIFF, PNG, WebP and TIFF-based RAW files | camera, lens, exposure and position of CR3, RAF, ORF and RW2 |
 | Branch and PR | `claude/meta-01-full`, PR 160 (draft) | `claude/meta-01-raw`, PR 161 (draft), on part 1 |
-| Base | `07f691a4e9c0ef6ba869a141d84db09a093d46e9` (`claude/d2-capability`, PR 158) | `e6792697ce9e388ade0dd8155281bc016242ee89` (part 1), with `22fac22ff84de72d0e756c8de47f779554067234` (`claude/raw-dates`, PR 149) merged in |
-| Code and tests | `e6792697ce9e388ade0dd8155281bc016242ee89` | `13c204461e3473b6e13720e1abb855f8da54c6b8` |
+| Base | `07f691a4e9c0ef6ba869a141d84db09a093d46e9` (`claude/d2-capability`, PR 158) | `6e65fad3f3d4b3aaa7af1ceb45d9ec67f911ee37` (part 1), with `22fac22ff84de72d0e756c8de47f779554067234` (`claude/raw-dates`, PR 149) merged in |
+| Code and tests | `6e65fad3f3d4b3aaa7af1ceb45d9ec67f911ee37` | `522d3facf359266930f95fe3205dc78baf219cb4` |
 | Reviewed before | `12be91060d0c9602073d2f7e62babecaaf264ae7`, changes required | not yet |
 
 Later commits change only this document and the queue row.
@@ -114,11 +114,11 @@ Pending.
 
 | Run | Commit | Log |
 |---|---|---|
-| Part 1 alone: the application and its own four test programs | `e6792697` | `meta1-e6792697.log` |
-| Both parts: targeted tests, 24 programs | `13c20446` | `meta-13c20446.log` |
-| Faults | `13c20446` | `meta-13c20446-faults.log` |
-| Pictures: light, dark, 540x360, 200 percent, high contrast, a long list, a damaged file | `13c20446` | `meta-13c20446-shots.log` |
-| The corpus, then 150 s of random changes to it, with gcc's address and undefined-behaviour checks | `13c20446` | `meta-13c20446-replay.log` |
+| Part 1 alone: the application and its own four test programs | `6e65fad3` | `meta1-6e65fad3.log` |
+| Both parts: targeted tests, 24 programs | `522d3fac` | `meta-522d3fac.log` |
+| Faults | `522d3fac` | `meta-522d3fac-faults.log` |
+| Pictures: light, dark, 540x360, 200 percent, high contrast, a long list, a damaged file | `522d3fac` | `meta-522d3fac-shots.log` |
+| The corpus, then 150 s of random changes to it, with gcc's address and undefined-behaviour checks | `522d3fac` | `meta-522d3fac-replay.log` |
 
 **The last run is no libFuzzer run.** The gate machine's container has no clang, so `metadata_fuzz` can't be built there. The replay runs the same function on the same files, without guidance by coverage.
 
