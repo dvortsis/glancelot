@@ -31,7 +31,9 @@ Nothing new is allocated, and no size from the file is used before the check. Th
 | The largest picture is a damaged bitmap | No checksum exists, so this is as before | The same |
 | The icon is replaced while its pictures are looked at | "This file isn't a photo Glancelot can read" | Tried again as a file that changed |
 
-The error is the one that damaged icons have had: "This file isn't a photo Glancelot can read. It may be damaged, or its name may have the wrong extension."
+The error is the one that other damaged icons get: "This file isn't a photo Glancelot can read. It may be damaged, or its name may have the wrong extension."
+
+For one kind of file the words change. A largest picture with a damaged header that still counted as the largest got as far as decoding, and the message was "This photo is damaged or incomplete. Try another copy of the file." It now gets the one above.
 
 ## Tests
 
