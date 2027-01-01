@@ -5,9 +5,9 @@
 | | |
 | --- | --- |
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
-| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837`. Then `main` at `5bcb9bdf24006163d515142348987325131010f2` was merged (`994deab6`), which the base doesn't have yet |
-| To see only this part | `git diff 4ff9bfca d4bb6c58`, `git show --cc 994deab6` for the merge, and `git diff 994deab6 HEAD` |
-| State | approved by reading at `d4bb6c58`. Not reviewed yet: the section "The merge of `main`". Green on Linux at `8beb0656`. Not built on Windows yet. Open before it lands: the merge of the newer base and the section "Next: after an error of the drive" |
+| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837`. Then `main` at `5bcb9bdf24006163d515142348987325131010f2` (`994deab6`), and the base at `8f2105132f6186517600956fcf53d9e388235a9a` (`0fd6f1f1`) `b60f529f` (`4888b427`, one document) and `777e6343f2cc6d2fc959f8b1780adbca253572bf` (approved; no conflict), which has `main` by now |
+| To see only this part | `git diff 4ff9bfca d4bb6c58`, `git show --cc 994deab6`, `git show 8beb0656`, `git show --cc 0fd6f1f1`, and for the last part `git diff 0fd6f1f1 HEAD` without the base's document |
+| State | approved by reading at `d4bb6c58`. Not reviewed yet: both merges, `8beb0656` and the section "After an error of the drive". Green on Linux at `8beb0656`; the runs at the head are in "Tests". Not built on Windows yet |
 
 ## What changed
 
@@ -39,6 +39,18 @@ Adapted to `main` afterwards, in `8beb0656`:
 
 Looked at and left as it is: the worker's listing and its checks, `heldOpen()` and `isRemote()` use `detail::systemPath()` since an earlier round. The replace, the sealed copy and the removal of the moved file use the long form of `copy_safety` and of the journal. What goes through `QFile` and `QFileInfo` gets the long form from Qt. In `src/app/copy_move_service.cpp`, which merged by itself, `recordAhead` now asks the same question about odd names twice, once from each side. That is harmless and belongs to PR 126.
 
+## The merge of the newer base
+
+Resolved by hand in `0fd6f1f1`:
+
+| Place | What it is now |
+| --- | --- |
+| `docs/WORK-QUEUE.yaml`, the row COPY-DURABLE | as the base has it |
+| `src/app/mutation_journal.cpp`, the end of `replaceInPlace()` | the waiting of this part, with the comment of the base: after any text the original stays |
+| `src/app/mutation_journal.hpp`, its comment and declaration | the parameters and the paragraph about waiting of this part, the base's wider meaning of "true with a text" |
+
+Everything else merged by itself. The change of meaning in that text is what the section "After an error of the drive" is about.
+
 ## One write
 
 1. The worker names the sidecars. The viewer accepts only the photo's two possible sidecar names in its own folder.
@@ -52,6 +64,7 @@ Looked at and left as it is: the worker's listing and its checks, `heldOpen()` a
 
 - `write(photos, edit)` returns at once with an id. `pendingEdit(photo)` with `sidecar::preview(marks, edit)` shows the key immediately; `finished(result)` brings the marks as written, or the failure for each photo.
 - While the last write waits (150 ms) or stands in the queue, another one for the same photos joins it. One call is one operation in the journal and one `finished()`, for any number of photos.
+- **Changed on December 31, 2026:** `landed()` is now also true for `Code::Unconfirmed`, so such a photo has `marks` and counts in `written`, not in `failed`. A text of C2 for that code is never shown any more. **`WriteResult::note` is new:** a finished, translated sentence that C2 shows when it isn't empty. It says that the change is saved, that the drive reported an error for the folder, and what to do. It comes once for each folder as long as the app runs. `detail` of an `Unconfirmed` photo is only for logs.
 - `read(photos)` answers with `marksRead()`. `reader()` does the same for a worker thread and is meant for `setRatingOverlay`. **C2 installs the overlay** (lead, December 25, 2026); this part installs nothing. `PhotoMarks::rating()` is the overlay's value.
 - **Order:** what `marksRead()` says is never older than a `finished()` that came before it. A photo that is written again and again while it is read comes back with `known == false`.
 - **`PhotoMarks::known == false`** now also means an empty sidecar. Don't take it as "no marks".
@@ -336,7 +349,7 @@ Earlier runs that were red or didn't end, with cause and lesson:
 5. **For reading, stars, flag and label come each from the first sidecar that has them.** Only a rejection doesn't mix with the stars of another sidecar, because it hides stars: a first sidecar that rejects takes none from the second, and a rejection in the second one doesn't reject a photo that has stars or a flag from the first. The stars that the second one kept with its rejection count; when it kept none, the ones inside the photo do. Such a pair is in doubt. The grid's overlay asks the same reader, so both agree.
 6. **A rejection keeps the stars inside the photo,** which would otherwise be hidden by a 0 when the rejection ends. The service reads them with `readMetaKeys`, the reader that the grid uses in the viewer process, which also looks at the XMP packet inside a photo. So "no XMP is parsed in the viewer" is true for sidecars and for the engine, and the counter of the tests sees only the engine. Stars from the photo's other sidecar come first, because they are what it shows, or would show without a rejection that hides them. When neither is known, the rejection is refused with a text. A photo that can be read but is damaged has no stars and can be rejected.
 7. **A write-protected sidecar is refused on every system.** Linux would allow the replacement.
-8. **A drive that reports an error while saving** makes the item Failed in the journal and `Unconfirmed` in the result, never Done.
+8. **A drive that reports an error while saving** makes the item `Failed` in the journal and `Unconfirmed` in the result, which counts as saved (lead, December 31, 2026). Decisions 22 to 28 are about that.
 9. **After three failures of the worker in a row the rest of the operation is given up,** so a hanging worker costs three deadlines and not one for each photo.
 10. **Closing the app** gives queued writes 5 s. What isn't written by then is left out, and no file is left half-written.
 11. **Codes instead of sentences** in the result, with two exceptions in `PhotoResult::help`. They are in the context `Sidecar` of the test catalog.
@@ -352,19 +365,24 @@ Earlier runs that were red or didn't end, with cause and lesson:
 20. **Later writes overtake one that waits for another program's save,** unless one of their photos could share a sidecar with one of its photos. All of its photos count, also those that are written by then, because its result says what they have. They are compared by the sidecar's name without its folder, as in decision 15. So two photos of the same name in two folders wait for each other, which costs two seconds at most.
 21. **100,000 photos** may wait or run in all writes together, and as many in reads. A single request is always taken when nothing else is there.
 
-## Next: after an error of the drive
+22. **Only an error of the drive gives the note.** A write can also be `Unconfirmed` because nobody could ask, for example while a virus scanner has the new file open. Then the earlier sidecar is kept all the same and the next write settles it, but "the drive reported an error" would be wrong, so there is no note.
+23. **The note names one folder,** because photos of several drives can be in one write. A second new folder in the same write gets its note with the next one.
+24. **A sidecar is recognised by its exact path.** Another spelling of the folder can cost one more copy; a wrong match could cost the only one.
+25. **A kept copy counts only while its file is there.** The user may have put it back or deleted it, and then the next write that isn't confirmed keeps one again. A file that a confirmed write couldn't remove isn't the last confirmed state, so it doesn't count either.
+26. **What another program wrote between two of our writes** is kept only if there is no kept copy yet. Its content stays in the journal like that of every write, and the marks are changed in it, not in the older one. What it saves in the last moment before a replace is always kept (`WrittenOverEdit`).
+27. **The copies go before `finished()`,** so the window for kept files is right when it refreshes. If a copy or its record is in use, the next confirmed write of the same sidecar tries again.
+28. **The new calls are on `Record`, not on `Journal`.** The app's journal is wrapped by a class that passes each call of `Journal` on by hand (`src/app/restart_report.cpp`), and a call with a default that it doesn't know would do nothing there. A write that needs them has a record anyway.
 
-The plan for the lead's decision of December 31, 2026; nothing of it is built yet. The newer base also gives a text after a replace when the drive reported an error for that folder earlier in this run of the program, or when nobody could ask the drive. From the first error on, nothing in that folder counts as confirmed until the program starts again. This replaces the earlier plan to refuse a write in such a folder before anything happens.
+## After an error of the drive
 
-1. **Saved, with a note.** `Unconfirmed` becomes a code that `landed()`: the photo has its marks and counts as written. The journal still records the item as `Failed`, as its contract says, so the history offers no undo for it, and the window for kept files lists the copy although the app says that the rating is saved. A new sidecar gives no text after an earlier error, so the service asks `isInUnsavedFolder()` itself. That costs nothing as long as there was no error.
-2. **Once per folder and session.** `WriteResult` gets the list of folders that the person hasn't been told about yet. The service keeps the set, so C2 only shows what is in the list.
-3. **At most one kept copy for each sidecar.** When a write isn't confirmed, what the replace moved aside stays only if the sidecar has no kept copy yet, and if it isn't itself content that this service wrote without a confirmation. Otherwise it is removed with the existing `removeBackup()`, which compares it with the sealed copy first. `Record` in `src/app/mutation_journal.{hpp,cpp}` gets a call for that, and one for point 4. So a sidecar that was made after the error leaves no copy, because nothing of it was ever confirmed. A version that another program saved at the last moment doesn't match and stays as before (`WrittenOverEdit`).
-4. **The copy goes after a confirmed write.** Confirmed means that the drive said yes about the new file and its name. That a replace gives no text isn't enough: it also gives none when the drive has no such command, or when the account may not ask (open question 3). A new call of the journal, `releaseBackup(operation, index, content)`, does it like `trashBackup()`: it takes the record, and removes the copy only if that is the recorded original and the sidecar has the new, confirmed content. Then the record holds nothing and goes with the history, or at once when none of its writes can be undone. If the record or the file is in use, the next confirmed write tries again.
-5. **After a restart** the service finds the copies in the journal: the operations of sidecar writes that hold a file, once per session at the first write, and again when a write isn't confirmed.
-6. **Speed.** All of this runs on the service's own thread. It asks the drive nothing more: the answers are those of the replace. Without an error the only addition is the one look at the journal's list per session. After one, each write hashes two small files, as every confirmed write does today.
-7. **Limits.** A record that holds a copy is never removed by itself and isn't counted in the 1,000. So 3,000 photos that are rated one by one after an error leave 3,000 copies and 3,000 records. They count towards the 1 GB of the journal, and only when that is full is a new write refused. Each new write looks at all records, so it gets slower with their number. That isn't measured.
+Lead decision of December 31, 2026. The base gives a text after a replace when the drive reports an error, when it did so earlier for that folder in this run of the app, and when nobody could ask the drive.
 
-Tests, each shown to fail before: a drive that reports one error and then works, with 20 ratings of one photo (one copy, with the state before the first) and one rating each of 20 photos (one copy each); the note comes once; a restart and another rating (no copy, no record that holds one); a restart and another error (still one copy); a new sidecar (no copy); another program's version stays; and the number of questions to the drive is the same as without the change.
+1. **Saved, with a note.** Such a write is `Unconfirmed`, which `landed()`. The journal records the item as `Failed`, as its contract says, so there is no undo for it, and the window for kept files lists the copy. A new sidecar gives no text after an earlier error, so the service asks `isInUnsavedFolder()` itself, which costs nothing as long as there was no error.
+2. **At most one kept copy for each sidecar.** What the replace moved aside stays only if the sidecar has no kept copy yet and it isn't content that the service itself wrote without a confirmation. Otherwise `Record::removeHeld()` removes it before the outcome is recorded, with `Operation::removeBackup()` and its proof. So a sidecar that was made after the error leaves no copy: nothing of it was ever confirmed.
+3. **The copy goes after a confirmed write.** That is a replace without a text. `OperationJournal::releaseBackup(operation, index, sha256)` removes it only while the sidecar has the new content, and only if the held file has the content that `sealPreimage` copied; the comparison and the removal are `removeIfContent()`, as in `removeBackup()`. A record without a `Done` item goes with its last copy. Any other stays in the history.
+4. **After a restart** the service finds the copies in the journal (`Record::keptCopies()`), at the first write that needs them, and once more in each write that is about to keep a new one, because another window may have kept one. Only records that weren't there the last time are read. No drive is asked for that.
+5. **A photo that isn't marked again keeps its copy** (lead). Nothing asks the drive about it at the next start.
+6. **Speed.** All of it runs on the service's own thread. The drive gets no further question, and the outcomes of a write are recorded in one step as before.
 
 ## Known limit
 
@@ -379,8 +397,10 @@ A RAW and a JPEG whose stars differ, where the RAW has its own sidecar and both 
 - Granted by the lead on December 25, 2026: `app/main.cpp`, one connection and the include it needs; `src/app/operation_journal.cpp` (`withRoom`), `src/app/operation_journal_internal.hpp` and one sentence in `docs/contracts/OPERATION-JOURNAL.md`, for the limit of the history.
 - Granted by the lead on December 25, 2026: `tests/operation_journal_tests.cpp`, the assertion in `sizeLimitHolds`.
 - Granted by the lead on December 30, 2026: `translations/glancelot_en_XA.ts`, the two texts of the service.
-- Not in the row: three lines in `tests/path_writes_tests.cpp`. That test fails for every new place that writes by path until its author adds the reason.
-- Granted by the lead on request: `src/app/mutation_journal.{hpp,cpp}` (three virtual functions, defaults that refuse, enforced order, own commit) and `src/worker/sidecar_{server,protocol}.hpp` (version, limits on both sides, the same process limits as decoding).
+- Granted on December 31, 2026: three lines in `tests/path_writes_tests.cpp`. That test fails for every new place that writes by path until its author adds the reason.
+- Granted by the lead on request: `src/app/mutation_journal.{hpp,cpp}` (virtual functions of `Record` with defaults that refuse or do nothing, enforced order, own commits) and `src/worker/sidecar_{server,protocol}.hpp` (version, limits on both sides, the same process limits as decoding).
+
+- Granted by the lead on December 31, 2026: `include/glancelot/operation_journal.hpp`, `src/app/operation_journal_reconcile.cpp`, the paragraph in `docs/contracts/OPERATION-JOURNAL.md` and the test in `tests/operation_journal_tests.cpp`, all for `releaseBackup()`; and `tests/path_writes_tests.cpp`.
 
 ## Open questions for the lead
 
@@ -389,9 +409,8 @@ Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finis
 Open:
 
 1. Decision 18 and the known limit need a change of the sidecar format, in CLOUD-FILES.
-2. `releaseBackup()` needs a grant for `include/glancelot/operation_journal.hpp`, `src/app/operation_journal_reconcile.cpp`, a paragraph in the contract and a test in `tests/operation_journal_tests.cpp`.
-3. What counts as confirmed, before the last confirmed copy is removed: (a) only a yes from the drive, which `replaceFileAtomically()` has to pass on, so it needs a grant for `src/app/copy_safety.hpp` and `src/app/copy_move_service.cpp`; or (b) no text from the replace, which needs no change there. Proposed: (a), because this copy is the last state that is known to be safe.
-4. A photo that isn't rated again keeps its copy, and the window for kept files lists it. Asking the drive again at the next start would prove little, because a system can forget an error once it has reported it. Only new content is a proof. Proposed: leave it like that.
+
+Answered on December 31, 2026: the decision above replaces the earlier plan to refuse a write in such a folder; no text from the replace counts as confirmed; `releaseBackup()` has its grant; a photo that isn't marked again keeps its copy.
 
 ## Unverified
 
