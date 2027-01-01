@@ -62,7 +62,7 @@ There is no compile log for this head. Linux built `dbcf6d63`, the commit before
 ## Not verified
 
 - Every test of the joined head, on both systems.
-- The Windows build. AGENTS.md asks for a targeted one before the full gate, because three packets have code that only Windows compiles. Suggested tests:
+- The Windows build. AGENTS.md asks for a targeted one before the full gate, because every packet but RAW-DATES has code that only Windows compiles. Suggested tests:
   - new: `hidden_items_ui`, `input_layout_ui`, `raw_dates`, `file_safety_02`;
   - limits and steps: `resource_ledger`, `io_scheduler`, `cache`, `decode_tier`, `failed_open_ui`, `late_baseline`, `step_without_listing`, `fs_watch`;
   - what the packets share: `favorites`, `path_writes`, `close_clean_slow`, `dialog_frame_ui`, `command_routing`.
