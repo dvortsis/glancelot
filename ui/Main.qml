@@ -2588,7 +2588,10 @@ ApplicationWindow {
             const selected = photoGrid.deletionTargets()
             return selected.length ? selected : (viewer.filePath.length ? [viewer.filePath] : [])
         }
-        function seen() { return photoGrid.deletionTargets().length ? fileGrid.seenFiles() : viewer.seenFiles() }
+        function seen() { // for the photo on screen its picture counts, not its row in the grid
+            const paths = targets()
+            return photoGrid.deletionTargets().length && (app.gridScope || paths.length !== 1 || paths[0] !== viewer.filePath) ? fileGrid.seenFiles() : viewer.seenFiles()
+        }
         function request() {
             active = true
             if (item) item.request(targets(), fileGrid.directory.length ? fileGrid.directory : viewer.directory)
