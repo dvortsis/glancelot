@@ -557,7 +557,7 @@ private slots:
         const auto result = platform_trash::make()->moveToTrash(*target);
         QVERIFY(result.outcome != DeleteOutcome::Trashed); QVERIFY(QString::fromStdString(result.message).contains("only online"));
         QVERIFY(QFileInfo::exists(synced->path("trash.png"))); QVERIFY(synced->fetched("trash.png").isEmpty());
-        if (!QFileInfo::exists(synced->path("Album/inside.png"))) return; // whatTheShellDoesByItself says why
+        if (!QFileInfo::exists(synced->path("Album/inside.png"))) QSKIP(qPrintable("The folder with such a file couldn't be made: " + synced->said.filter("Album: ").join(", ")));
         std::atomic<int> calls{0}; Bin bin(calls);
         const auto folder = executeDeletion(planDeletion({native(synced->path("Album"))}), bin); QCOMPARE(int(folder.size()), 1);
         QCOMPARE(QString::fromStdString(folder[0].message), QString(detail::kOnlineInside) + "inside.png"); QCOMPARE(calls.load(), 0);
@@ -565,6 +565,7 @@ private slots:
     }
     // It only reports, so that the refusal above can be judged. The shell may put both into the Recycle Bin of this machine.
     void whatTheShellDoesByItself() {
+        if (!qEnvironmentVariableIsSet("GLANCELOT_TRASH_SMOKE")) QSKIP("Set GLANCELOT_TRASH_SMOKE=1 to ask the real Recycle Bin for generated files");
         NEED_SYNC_ROOT;
         (void)synced->fetched(); // and with it what the provider has said about the folder
         for (const QString name : {"shell.png", "Album"}) {
