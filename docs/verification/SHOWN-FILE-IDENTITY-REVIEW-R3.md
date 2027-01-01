@@ -47,3 +47,22 @@ This fix is mechanical.
 - Nothing was compiled and no test was run.
 - FAT, exFAT and network drives, and a sync program's folder on Windows, were only reasoned about.
 - How long the table takes to build for a very large folder was not measured.
+
+## The fixes, confirmed
+
+- **Reviewed:** `82a87760bd1a8b0fdc31c4ee0954e288e204d7f4` (code `49051e2ce1a4220beeb88c748e8c3c386fce1083`), `git diff 2ac7e9c3 82a87760`, by the same reviewer. By reading only
+- **Verdict:** APPROVED. The runs are still to come, and the status follows when they are green
+
+- **B1 is fixed.** The middle of the tile decides. The new row "only the name in view" scrolls until 12 pixels of the tile are left, waits for the new picture, and expects the row still to be refused. Then it scrolls back and expects the row to be planned. With the earlier condition it fails.
+- **N1 is fixed.** Where a selected row stands for an earlier file, the text of a delete, a move or copy, and a rename says "select it again". The model only answers a question for it, and what a command does is as before. The test covers all three. Ctrl+A and a range added with Ctrl+Shift also take rows that nobody sees, and the viewer can read a photo again while the grid covers it. So it's right that none of them counts.
+- **N2** is in the handoff as a limit.
+- **N3 is fixed.** The sidecars have a sentence of their own.
+- **N4 is fixed.** The table agrees with my own `git merge-tree` for all five branches. PR 166 has six files in conflict at `aa72d91c`, and it had nine at the head that the first part of this document used.
+- **The contract's new line** says what the code does.
+- **Texts.** The test language has every text of the three dialogs.
+
+B1, N2, N3, N4 and the contract's line are mechanical. N1 is a little more than that: one read-only function in a shared header, one field in the summary of a rename, and a choice of text in three dialogs.
+
+Not blocking:
+
+- **N5. The smallest tiles with text at 200%, in a narrow window.** There the middle lies about 2 pixels below the picture, by calculation. So "always lies in the preview" above isn't quite true. It matters only if the view is scrolled to exactly those pixels. `y + height * 0.4` would cover it, when the file is changed next.
