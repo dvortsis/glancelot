@@ -3,7 +3,7 @@
 - **Branch:** `claude/e4-recovery`, PR [#159](https://github.com/dvortsis/glancelot/pull/159). The tip is the head of the PR.
 - **Base:** `07f691a4e9c0ef6ba869a141d84db09a093d46e9`, the head of `claude/d2-capability` (PR 158). Nothing else is stacked in between.
 - **Reviews:** `docs/verification/E4-REVIEW.md` on `claude/review-e4` (at `8db99fd4`) and `docs/verification/E4-REVIEW-R2.md` on `claude/review-e4-r2` (at `991ede51`), both CHANGES REQUIRED. The second one is answered in `991ede51..HEAD` (see "After the second review").
-- **Runs:** the first one on the Linux machine, at `c50240e1f8c0410054442196341ce03f308b65a6`, compiled everything and passed 34 of 38 CTest tests (see "The first run"). What it found is answered in `a334fe7887bbe9c3c060314df07d8e683479c361`, and **that commit hasn't been compiled or run yet**. Three runs of it wait. The commits after it change only this document.
+- **Runs:** the first one on the Linux machine, at `c50240e1f8c0410054442196341ce03f308b65a6`, compiled everything and passed 34 of 38 CTest tests (see "The first run"). What it found is answered in `a334fe7887bbe9c3c060314df07d8e683479c361`. That commit compiled, and of the three programs that had been red, `recovery_moves` (213 cases) and `fs_watch` pass; `recovery_ux` passes 68 of 69 (see "The second run"). `b03670636004beac4c7319afa7999fbd039364b5` changes only that one test, and **hasn't been compiled or run yet**. The commits after it change only this document.
 
 ## What a person sees
 
@@ -92,9 +92,9 @@ Checked with `git merge-tree` on January 1, 2027.
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Targeted tests | `e4-a334fe78.log` | waits |
-| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-a334fe78-shots.log` | waits |
-| 46 faults and the control | `e4-a334fe78-faults.log` | waits |
+| Targeted tests | `e4-b0367063.log` | waits |
+| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-b0367063-shots.log` | waits |
+| 46 faults and the control | `e4-b0367063-faults.log` | waits |
 | Windows, plain and faults | the lead's plan | not started |
 
 ## After the review
@@ -147,7 +147,7 @@ FAIL!  : CapabilityUiTests::aRawPhotoSaysThatItIsAPreview()
 | 4 of 213 cases of the table: a tab whose photo is gone, overtaken by another folder | **A fault in the app.** Between the arrival and the opening of the new photo, the view reported once more with the tab's photo that was only being tried. The history noted its folder as visited, so Back led to a place that had never been on screen. | That report is left out. Opening the photo sends one at once. |
 | `failedSourceAndRefresh…` | **A fault of this packet.** F5 on a failed photo only opened it again. If the file is gone, F5 goes on to the next photo, as before this packet. | Try again and F5 open the photo at once, and the watcher then says whether it is still there. |
 | `aPhotoStays…`, `a click, cancelled`, `theCursorWaits…` | The tests: they looked before the photo was read again, asked for the list and not for its row, and picked in the grid before it had placed its cursor (`acted-before-the-grid-settled`). | Changed. |
-| `anEmptyFolder…` | Probably the test: the second press came right after a change of view, before the button had its place. | `press()` waits until the place is still, and the message names what has the keys. |
+| `anEmptyFolder…` | Most likely the test, which passes now that it waits: the second press came right after a change of view, before the button had its place. | `press()` waits until the place is still, and the message names what has the keys. |
 | Both of `capability_ui` | Not known. They are new tests of D2 (PR 158) that had never run, not even there, and this packet doesn't change them. The run of D2 itself tells. | Nothing |
 
 Lessons, for `docs/RED-RUNS.yaml`:
@@ -155,10 +155,24 @@ Lessons, for `docs/RED-RUNS.yaml`:
 - When the way to do something gets a shortcut (Retry opens the photo directly), list what the long way did besides, and test each of these things. `fs_watch` held the forgotten one.
 - Between "it has arrived" and "it is on screen", tell nobody where the view is. A test that compares every place that shows or remembers the folder finds such a moment; a test of the photo alone doesn't.
 - To ask whether a list has the keyboard, use `hasActiveFocus()` of the list. The item with the focus can be its row.
-- After a change of view, wait until a button has come to rest before pressing it, and let the failed wait print what has the keys. (This cause isn't proven yet.)
+- After a change of view, wait until a button has come to rest before pressing it, and let the failed wait print what has the keys. (Likely, not proven: the test passes since it waits.)
 - After "the message is gone", wait for the photo as well. The two don't end together.
 
 New: `aPhotoThatChangesMeanwhile` (renamed or deleted, while Back or a click waits) and `aClickInTheSidePanelIsAMove` (a real click in the tree and in the favourites: cancelled, arrives, fails).
+
+## The second run
+
+`e4-a334fe78-compile.log` built every target of the targeted list. `e4-a334fe78-red-programs.log`:
+
+```
+1/2 Test #82: recovery_moves ...................   Passed   81.82 sec
+2/2 Test #81: recovery_ux ......................***Failed  126.11 sec
+FAIL!  : RecoveryUxUiTests::aClickInTheSidePanelIsAMove(tree) 'click()' returned FALSE. ()
+Totals: 68 passed, 1 failed, 1 skipped, 0 blacklisted, 126055ms
+1/1 Test #23: fs_watch .........................   Passed   77.50 sec
+```
+
+The new test of the tree was at fault: without the list of all drives, which only the app turns on, the tree begins at the folder of the photo, so the folder beside it has no row to click. The test raises the root first now. Lesson: before a test clicks in the folder tree, raise the root or put the target below the photo's folder, and let a click that finds nothing say what the tree has. The skipped one is the table, which is `recovery_moves`.
 
 ## Limits and what is unverified
 
