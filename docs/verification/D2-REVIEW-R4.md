@@ -1,6 +1,7 @@
 # D2 review, fourth round: the keyboard on the supported formats page (PR 158)
 
-- **Verdict:** CHANGES REQUIRED. Two points, B-1 and B-2. The two product changes of this round do what they should; the notes name small gaps.
+- **Verdict now:** APPROVED by reading, at code tip `031fc762`. It counts only once the runs at that commit are green; none of them had any output when I wrote this. See "Confirmation of the fixes" at the end.
+- **Verdict at `1f1cd6a0`:** CHANGES REQUIRED. Two points, B-1 and B-2. The two product changes of this round do what they should; the notes name small gaps.
 - **Reviewer:** a fresh subagent of the lead. I wrote none of D2 and hadn't reviewed it before.
 - **Reviewed:** `git diff 07f691a4 1f1cd6a0`, with the page and the code around it as a whole. The head is `769af827`; it adds only the handoff. Rounds one to three are in `D2-REVIEW.md` on `claude/review-d2`.
 - **Method:** by reading. I built and ran nothing. I read two logs at `1f1cd6a0`: the UI run (24 passed, 1 failed) and the diagnosis run of the failed test.
@@ -77,3 +78,44 @@ Smallest fix: `tellBinding` reveals the message itself, not the row, and an `Ans
 - Everything on Windows, where the lines of this packet haven't been compiled.
 - The heights in J-1 are worked out from the theme's sizes, not measured.
 - N-3 follows from how Qt gives the focus back to a window. I haven't seen it.
+
+## Confirmation of the fixes
+
+- **Verdict:** APPROVED by reading. Nothing blocking. It counts only once the runs at `031fc762` are green.
+- **Reviewed:** `git diff 1f1cd6a0 8222f412`. The last code commit is `031fc762`; `8222f412` changes only the handoff. I built and ran nothing.
+
+### B-1, the test and the grid: done
+
+The test was only half of it. `settleByUser()` in `ui/PhotoGrid.qml` gave up a waiting placement only while the folder was being listed. The placement runs one event turn after the listing ends, so a key in between was undone: the cursor jumped back to the open photo. The function now asks only whether a placement still waits. The wait in the test of this packet is right as well.
+
+Can it cancel a placement that should still happen? I found no such case:
+
+| Case | What happens |
+| --- | --- |
+| A new folder, Back, up a level | The rows are let go before the folder's name changes, and the change asks for a new placement. A key before it belongs to the old folder. A key after it does nothing as long as there are no rows. |
+| A change of view | Hiding the grid lets its rows go, and showing it asks for a new placement. In the Both view, a key that doesn't move the cursor leaves the photo that the grid should go to (`goTo`) as it is, and the grid still goes there. |
+| A click, a key or scrolling while an older placement waits | It is given up, which is the purpose. Until now this held only during the listing; the rule is longer by about one event turn. |
+| A folder that comes back after an error | The return to the old place is queued by itself, so a key in that turn doesn't stop it. That is as before, and the handoff says so. |
+
+`aKeyAfterTheListingDecidesThePlacement` does meet the moment. The grid's own handler queues the placement when the listing ends. The test's handler comes after it in the same signal and sends Home at once. `waiting` fails the test if the placement came first. With the old line the placement would select the fifth photo instead of the first, so fault V is caught for the right reason. It has no fixed wait and no short deadline.
+
+### The rest: done
+
+- **B-2, TGA:** "Partly", with a reason that fits the documented limits. The summary no longer names it. The fake answer in the test now has TGA, and no other row of that test depends on its list.
+- **N-1, the heading:** the first line shows the heading and the sentence first and then itself, so the line wins where not all of it fits.
+- **N-4, the keyboard test:** it presses Shift+Tab and Tab between the groups, and it fails if no heading was checked at 100 percent or no line was higher than the page at 200 percent.
+- **Handoff:** the cause under "Red tests" is now the true one, and J-1 stands there with its fix. J-1 stays open until the joined head.
+
+### Joining batches 21 and 22
+
+`git merge-tree` against `e0dbce14` and `89cf848d` gives the same conflicts as before. `ui/PhotoGrid.qml` merges by itself and keeps the new line, and batch 22's rating keys call the same function.
+
+### Not blocking
+
+- **N-6. A key that doesn't move the cursor also ends the placement**, and so does scrolling. In the view with only the grid, the cursor then isn't on the open photo, or on no file at all in a new folder, until the next arrow key or click. This was already the rule during the listing, and the handoff names it as a decision.
+- N-2, N-3 and N-5 are left as they are. That is fine.
+
+### Unverified
+
+- All runs at `031fc762`: both new programs, `perf_enum_ui` and the other tests of the grid, the faults (V and W are new) and the pictures.
+- Everything on Windows.
