@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/shown-file-identity`, PR [dvortsis/glancelot#162](https://github.com/dvortsis/glancelot/pull/162) (draft), against `claude/file-safety-02`
 - **Exact base:** `7bf51f3e1c87f1949477334fb7d0fccbc740f58a`, the tip of `claude/file-safety-02`
-- **Code tip:** the last commit before this document's, after the second review (`docs/verification/SHOWN-FILE-IDENTITY-REVIEW.md` on `claude/review-shown` and `-REVIEW-R2.md` on `claude/review-shown-r2`). Its hash is under "Runs"
+- **Code tip:** the last commit before this document's, after the second review and the lead's answer to it (`docs/verification/SHOWN-FILE-IDENTITY-REVIEW.md` on `claude/review-shown` and `-REVIEW-R2.md` on `claude/review-shown-r2`). Its hash is under "Runs"
 - **State:** neither compiled nor tested yet. Two Linux runs are queued on the code tip, and the Windows runs are planned. See "Tests"
 
 ## What a person sees
@@ -13,6 +13,7 @@
 - A selected row stays selected when another file takes its name. It means the file that was selected until its tile has shown the other one's picture, or until it is selected again. Until then a command leaves it out and names it. The list view and files without a picture show none, so there only selecting it again helps, also after an edit.
 - The companions of a refused photo stay with it, unless another photo of the selection has them too.
 - A sidecar goes with its photo by name, also if another program has written it since. The other photo of a pair has to be the one that was seen.
+- On a delete or a move, a sidecar stays when any photo that it may belong to stays. If `b.cr2` is left out, `b.xmp` and `b.cr2.xmp` stay too and are named in the same line, and `b.jpg.xmp` goes along with `b.jpg`. A copy takes them all, because nothing is parted by it.
 - The export dialog counts what it leaves out, and the list after the export gives the reason for each.
 - In the Both view, a command on the photo in the preview means the one that the preview shows, from either pane.
 - If the photo on screen was replaced by something that can't be shown, the message says so, and from then on a command means the new file. So a second try works.
@@ -87,6 +88,7 @@ include/glancelot/seen_files.hpp
 include/glancelot/selection_export.hpp
 include/glancelot/thumbnail_service.hpp
 include/glancelot/viewer_controller.hpp
+src/app/asset_group.cpp
 src/app/asset_group_internal.hpp
 src/app/copy_move_service.cpp
 src/app/decode_cache.hpp
@@ -135,7 +137,8 @@ ui/TransferFlow.qml
 | `whatTheDecoderSaysComesBackWhole` | Large numbers, and an answer with a missing or odd part |
 | `theOthersGoOn` | Delete, copy, move and export, with nothing changed, another photo, one written anew, a folder, an edit, and without a record |
 | `aRename` | The same for a rename |
-| `companionsOfARefusedFile` | Its own and shared companions; each file is named once |
+| `companionsOfARefusedFile` | Delete, move and copy with its own and shared companions; each file is named once |
+| `aPairWithARefusedHalf` | Five files of one pair, and another file has the name of its RAW: delete, move and copy, planned and carried out, with one or both photos selected. A rename of the set changes nothing; that row also holds without this change, and a fault shows that it can fail |
 | `companionsOfAProvenFile` | A sidecar and the other photo of a pair, edited and saved by replacing, with the record of a picture and of a listing |
 | `aPlanThatIsStopped` | A newer question ends the one that is being prepared |
 | `theLastLook`, `theLastLookOfARename` | The check right before the change |
@@ -151,14 +154,14 @@ ui/TransferFlow.qml
 | `numbersThatChangeByThemselves` | The photo isn't read again. It is where numbers last, where one file kept its number, and where two were exchanged |
 | `aNumberThatAnotherFileHadCounts` | The same rule look by look, and for the photo's own look |
 | `shown_file_identity_ui`: `eachCommand` | Delete, copy, cut, rename and export from the photo and from the grid, through the shipped `Main.qml`, each with the same and with another photo |
-| `shown_file_identity_ui`: `theOthersOfASelectionGoOn`, `anotherChoiceInTheSameQuestion` | A selection of three, and another choice of files while the question is open |
+| `shown_file_identity_ui`: `theOthersOfASelectionGoOn`, `anotherChoiceInTheSameQuestion` | A selection of three, and another choice of files while the question of a delete or a move is open, with the sidecar named beside its photo |
 | `shown_file_identity_ui`: `thePreviewBesideTheGrid` | The Both view, after the folder was listed again |
 | `shown_file_identity_ui`: `aSelectedTileAndItsNewPicture` | Through the shipped grid: left out until the tile has shown the new picture, and in the list view until the row is selected again |
 
-**Runs.** Output follows when they have ended. Code tip: `740ba529ed10ccf7030075e25e33c0840445ee23`.
+**Runs.** Output follows when they have ended. Code tip: `442b10917360491b583a52e708cb9e5310fad964`.
 
 - Linux, targeted, on the code tip: queued
-- Linux, with 81 deliberate faults (84 on Windows) and two controls: queued
+- Linux, with 85 deliberate faults (88 on Windows) and two controls: queued
 - Linux, `fs_watch_budget` and `folder_grid` alone on the quiet machine: prepared, to be started by the lead
 - Windows, targeted and with the faults: planned, to be started by the lead
 
@@ -173,6 +176,7 @@ ui/TransferFlow.qml
 - **A new picture is asked for when a listing disagrees,** for all tiles at once, because there is one epoch. It happens only where nobody has reported the change.
 - **A picture from the thumbnail cache has no answer.** The cache is emptied with each epoch, so the first picture of the epoch has given the record already.
 - **The companions of a refused photo stay.** They belong to the photo that was meant.
+- **Sidecars that stay** (the lead's decision). It goes by the names in the folder: `b.xmp` may belong to every photo called `b`, `b.cr2.xmp` to `b.cr2`. It counts for every photo that the plan rejects for any reason, except one that is gone or named twice. A sidecar that was selected itself goes, because it was asked for. The list of companions says "Not included" for each that stays.
 - **For the photo on screen, export goes by its picture,** also when the grid has it selected.
 - **The protocol version is 4.** Any other open branch that changes the decoder's answers has to take the next free one.
 - **An export leaves out another photo** as the other commands do, although it writes only its name.
@@ -185,7 +189,7 @@ ui/TransferFlow.qml
 
 ## Open questions for the lead
 
-None.
+- `docs/contracts/ASSET-GROUP.md` names the fields of the summary rows. A `rejected` row can now have `sidecars`, the names of those that stay with it, in one text. The contract is the lead's, so it isn't changed here.
 
 ## Not verified
 
