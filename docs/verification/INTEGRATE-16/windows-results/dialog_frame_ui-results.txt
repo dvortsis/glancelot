@@ -1,0 +1,233 @@
+********* Start testing of DialogFrameUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+QWARN  : DialogFrameUiTests::initTestCase() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : DialogFrameUiTests::initTestCase() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::initTestCase() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::initTestCase() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::initTestCase() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::initTestCase()
+PASS   : DialogFrameUiTests::everyDialogHasAWindowFromTheStart()
+QWARN  : DialogFrameUiTests::theLayoutCommandAsksFirst() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::theLayoutCommandAsksFirst() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::theLayoutCommandAsksFirst()
+QWARN  : DialogFrameUiTests::placedAndFocused(delete) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(delete)
+QWARN  : DialogFrameUiTests::placedAndFocused(rename) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(rename) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(rename)
+QWARN  : DialogFrameUiTests::placedAndFocused(new folder) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(new folder) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(new folder)
+QWARN  : DialogFrameUiTests::placedAndFocused(export) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(export) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(export)
+QWARN  : DialogFrameUiTests::placedAndFocused(replace an export) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(replace an export) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(replace an export)
+QWARN  : DialogFrameUiTests::placedAndFocused(reset everything) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(reset everything) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(reset everything)
+QWARN  : DialogFrameUiTests::placedAndFocused(reset monitors) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(reset monitors) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(reset monitors)
+QWARN  : DialogFrameUiTests::placedAndFocused(favourite alias) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(favourite alias) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(favourite alias)
+QWARN  : DialogFrameUiTests::placedAndFocused(reset appearance) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(reset appearance) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(reset appearance)
+QWARN  : DialogFrameUiTests::placedAndFocused(reset viewing) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(reset viewing) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(reset viewing)
+QWARN  : DialogFrameUiTests::placedAndFocused(reset browsing) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(reset browsing) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(reset browsing)
+QWARN  : DialogFrameUiTests::placedAndFocused(reset layout) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(reset layout) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(reset layout)
+QWARN  : DialogFrameUiTests::placedAndFocused(restore shortcuts) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(restore shortcuts) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(restore shortcuts)
+QWARN  : DialogFrameUiTests::placedAndFocused(diagnostics message) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(diagnostics message) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(diagnostics message)
+QWARN  : DialogFrameUiTests::placedAndFocused(delete results) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(delete results) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(delete results)
+QWARN  : DialogFrameUiTests::placedAndFocused(paste) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(paste) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(paste)
+QWARN  : DialogFrameUiTests::placedAndFocused(stop and close) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(stop and close) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(stop and close)
+QWARN  : DialogFrameUiTests::placedAndFocused(transfer results) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::placedAndFocused(transfer results) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::placedAndFocused(transfer results)
+QWARN  : DialogFrameUiTests::escapeCancelsFromEveryControl(delete) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(delete)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(rename)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(new folder)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(export)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(replace an export)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(reset everything)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(reset monitors)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(favourite alias)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(reset appearance)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(reset viewing)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(reset browsing)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(reset layout)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(restore shortcuts)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(diagnostics message)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(delete results)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(paste)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(stop and close)
+PASS   : DialogFrameUiTests::escapeCancelsFromEveryControl(transfer results)
+QWARN  : DialogFrameUiTests::buttonsStayInTheSmallestWindow(delete) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(delete)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(delete, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(rename)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(rename, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(new folder)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(new folder, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(export)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(export, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(replace an export)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(replace an export, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset everything)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset everything, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset monitors)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset monitors, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(favourite alias)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(favourite alias, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset appearance)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset appearance, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset viewing)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset viewing, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset browsing)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset browsing, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset layout)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(reset layout, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(restore shortcuts)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(restore shortcuts, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(diagnostics message)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(diagnostics message, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(delete results)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(delete results, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(paste)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(paste, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(stop and close)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(stop and close, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(close anyway)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(close anyway, large targets)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(transfer results)
+PASS   : DialogFrameUiTests::buttonsStayInTheSmallestWindow(transfer results, large targets)
+PASS   : DialogFrameUiTests::theKeysScrollALongText()
+PASS   : DialogFrameUiTests::aControlThatGetsTheFocusIsScrolledIntoView()
+PASS   : DialogFrameUiTests::aClickInAScrolledDialogHitsItsControl(the focus is on a button)
+PASS   : DialogFrameUiTests::aClickInAScrolledDialogHitsItsControl(the focus is in the text)
+QWARN  : DialogFrameUiTests::aScreenReaderHearsTheTitle(delete) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(delete)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(rename)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(new folder)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(export)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(replace an export)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(reset everything)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(reset monitors)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(favourite alias)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(reset appearance)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(reset viewing)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(reset browsing)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(reset layout)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(restore shortcuts)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(diagnostics message)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(delete results)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(paste)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(stop and close)
+PASS   : DialogFrameUiTests::aScreenReaderHearsTheTitle(transfer results)
+QWARN  : DialogFrameUiTests::aPageResetAsksFirst(reset appearance) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aPageResetAsksFirst(reset appearance)
+PASS   : DialogFrameUiTests::aPageResetAsksFirst(reset viewing)
+QWARN  : DialogFrameUiTests::aPageResetAsksFirst(reset browsing) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aPageResetAsksFirst(reset browsing)
+QWARN  : DialogFrameUiTests::aPageResetAsksFirst(reset layout) QUnifiedTimer::stopAnimationDriver: driver is not running
+PASS   : DialogFrameUiTests::aPageResetAsksFirst(reset layout)
+PASS   : DialogFrameUiTests::aPageResetAsksFirst(restore shortcuts)
+PASS   : DialogFrameUiTests::renameRefusesAnExtensionAlone(only the extension)
+PASS   : DialogFrameUiTests::renameRefusesAnExtensionAlone(another extension)
+PASS   : DialogFrameUiTests::renameRefusesAnExtensionAlone(a space before it)
+PASS   : DialogFrameUiTests::renameRefusesAnExtensionAlone(a name)
+PASS   : DialogFrameUiTests::renameRefusesAnExtensionAlone(a hidden photo)
+PASS   : DialogFrameUiTests::renameRefusesAnExtensionAlone(a dot file)
+PASS   : DialogFrameUiTests::renameRefusesAnExtensionAlone(a folder)
+QWARN  : DialogFrameUiTests::typingAfterSetAliasNamesTheFavourite() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::typingAfterSetAliasNamesTheFavourite()
+QWARN  : DialogFrameUiTests::aDetachedTreeShowsTheAliasDialogInItsOwnWindow() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::aDetachedTreeShowsTheAliasDialogInItsOwnWindow() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aDetachedTreeShowsTheAliasDialogInItsOwnWindow()
+QWARN  : DialogFrameUiTests::whatStartedTheExportNeverReplaces(double-click) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::whatStartedTheExportNeverReplaces(double-click)
+PASS   : DialogFrameUiTests::whatStartedTheExportNeverReplaces(triple click)
+PASS   : DialogFrameUiTests::whatStartedTheExportNeverReplaces(touch double tap)
+PASS   : DialogFrameUiTests::whatStartedTheExportNeverReplaces(held Enter on Export)
+PASS   : DialogFrameUiTests::whatStartedTheExportNeverReplaces(held Enter in the field)
+PASS   : DialogFrameUiTests::whatStartedTheExportNeverReplaces(Enter twice on Export)
+PASS   : DialogFrameUiTests::whatStartedTheExportNeverReplaces(Enter twice in the field)
+QWARN  : DialogFrameUiTests::aDoubleClickNeverConfirms(reset everything, double-click) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+QWARN  : DialogFrameUiTests::aDoubleClickNeverConfirms(reset everything, double-click) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(reset everything, double-click)
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(reset everything, triple click)
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(reset everything, touch double tap)
+QWARN  : DialogFrameUiTests::aDoubleClickNeverConfirms(reset layout, double-click) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(reset layout, double-click)
+QWARN  : DialogFrameUiTests::aDoubleClickNeverConfirms(reset viewing, double-click) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(reset viewing, double-click)
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(reset monitors, double-click)
+QWARN  : DialogFrameUiTests::aDoubleClickNeverConfirms(reset appearance, double-click) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(reset appearance, double-click)
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(reset browsing, double-click)
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(restore shortcuts, double-click)
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(delete, double-click)
+PASS   : DialogFrameUiTests::aDoubleClickNeverConfirms(delete, touch double tap)
+PASS   : DialogFrameUiTests::steadyClickingGetsThrough()
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(delete, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(delete, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(rename, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(new folder, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(export, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(replace an export, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(replace an export, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset everything, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset everything, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset monitors, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset monitors, Space)
+QWARN  : DialogFrameUiTests::aHeldKeyAnswersNothing(favourite alias, Enter) No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(favourite alias, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset appearance, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset appearance, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset viewing, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset viewing, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset browsing, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset browsing, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset layout, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(reset layout, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(restore shortcuts, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(restore shortcuts, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(diagnostics message, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(diagnostics message, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(delete results, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(delete results, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(paste, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(paste, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(stop and close, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(stop and close, Space)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(transfer results, Enter)
+PASS   : DialogFrameUiTests::aHeldKeyAnswersNothing(transfer results, Space)
+PASS   : DialogFrameUiTests::aHeldEnterLeavesTheResultOpen()
+QWARN  : DialogFrameUiTests::aViewerKeyDoesNothingBehindTheAliasDialog() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::aViewerKeyDoesNothingBehindTheAliasDialog()
+QWARN  : DialogFrameUiTests::longerButtonsStayInTheSmallestWindow() No QRhi found for window 0x27290fde3c0, QQuickRhiItem will not be functional
+PASS   : DialogFrameUiTests::longerButtonsStayInTheSmallestWindow()
+PASS   : DialogFrameUiTests::cleanupTestCase()
+Totals: 168 passed, 0 failed, 0 skipped, 0 blacklisted, 35959ms
+********* Finished testing of DialogFrameUiTests *********

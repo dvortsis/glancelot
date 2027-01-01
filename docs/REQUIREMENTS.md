@@ -9,7 +9,7 @@ Approved scope amendment, December 17, 2026 ([decision](decisions/2026-12-17-v1-
 Approved amendment, December 22, 2026 ([open 1.0 decisions](decisions/2026-12-22-open-1.0-decisions.md); [Overwrite and pair rename](decisions/2026-12-22-overwrite-and-pair-rename-1.1.md)). The decision files give the reason for each line. A clause marked "1.1" or "1.x" in a phase is outside 1.0, as in the December 17 amendment, and its acceptance criteria are unchanged. The number of rows stays at 96.
 
 - **Moved to 1.x:** the "full" part of COLOR-02. 1.0 works in sRGB.
-- **Moved to 1.1:** Overwrite, and renaming a RAW and JPEG pair together (META-07); both depend on the operation journal and undo. External tools (META-10): several tagged files since December 22, and the whole requirement since [December 25, 2026](decisions/2026-12-25-scope-and-build-rules.md). Settings preview with revert (UX-17). "Show more" past 100,000 files in a folder (UX-16).
+- **Moved to 1.1:** Overwrite, and renaming a RAW and JPEG pair together (META-07); both depend on the operation journal and undo. External tools (META-10): several tagged files since December 22, and the whole requirement since [December 25, 2026](decisions/2026-12-25-scope-and-build-rules.md). Opening a photo that is too large for the memory at a smaller size (part of PERF-06, also December 25). Settings preview with revert (UX-17). "Show more" past 100,000 files in a folder (UX-16).
 - **Moved to 1.1 because no work was planned for them:** mouse-button remapping, pinch and touch gestures (IN-01); showing skipped folders (NAV-04); an image-sized window (UX-01); filter controls in the photo view (UX-02); pixel coordinates and the scanning state (UX-05); per-edge triggers and their delay (UX-06); a saved custom background (UX-07); loupe levels other than 100% (VIEW-03). By a lead decision of December 23, 2026, the corner rule of UX-06 moves with the triggers, because it only decides between them.
 - **Kept in 1.0 and made exact:** IN-06, PERF-05, UX-07, UX-11, COLOR-02, META-05, META-06, META-07, META-09, FMT-06, SYS-01, SYS-04 and SYS-05. UX-07 is a lead decision of December 23, 2026: the chosen background preset survives a restart in 1.0.
 
@@ -45,7 +45,7 @@ The broader [feature opportunity inventory](FEATURE-OPPORTUNITIES.md) and [platf
 | PERF-03 | RAW embedded-preview-first, optional sensor decode | M3 preview; E2 full | Extraction/read/decode timing separated; absent/low-resolution previews identified; full-decode swap preserves viewport and labels quality. |
 | PERF-04 | Bidirectional decoded cache with RAM/VRAM limits | M2; tune M3 | Next/previous hits, pressure eviction and admission tested; includes worker/staging allocations and 4-up cases; no unrestricted full-res texture ring. |
 | PERF-05 | Storage-aware I/O concurrency | M3 | SSD/HDD/SMB behavior checked by runbook steps on the hardware the user has, with simulated storage in automated tests; manual override; adaptive metrics and cancellation; no UI blocking or decoder thread oversubscription. |
-| PERF-06 | Huge images, GPU loss, resource limits | M3-M6 | Large dimensions and allocation overflow rejected safely; tiled/scaled decode where supported; device-loss and suspend recovery preserve state. |
+| PERF-06 | Huge images, GPU loss, resource limits | M3-M6 | Large dimensions and allocation overflow rejected safely; tiled/scaled decode where supported (1.1: a photo that is too large for the free memory opens at a smaller size); device-loss and suspend recovery preserve state. |
 
 ## 3. Interface and windows
 

@@ -3205,6 +3205,10 @@
         <translation>[Çõûld ñõt õpéñ fîlé màñàgér.]</translation>
     </message>
     <message>
+        <source>The path is too long for the file manager. Shorten the name of a folder above it, then try again.</source>
+        <translation>[Thé pàth îs tõõ lõñg fõr thé fîlé màñàgér. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>No folder is open to open a terminal.</source>
         <translation>[Ñõ fõldér îs õpéñ tõ õpéñ à térmîñàl.]</translation>
     </message>
