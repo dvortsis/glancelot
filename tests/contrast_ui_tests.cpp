@@ -26,7 +26,7 @@ QList<QQuickItem*> within(QQuickItem* root) {
     return all;
 }
 QString text(const QRectF& r) { return QString("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); }
-// A drawn outline: the rectangle, its width and its colour.
+// A rectangle's outline. One without an outline says black and 1 px, so only those of 2 px or more count.
 struct Outline { QQuickItem* item{}; qreal width = 0; QColor color; };
 Outline outlineOf(QQuickItem* item) {
     auto* border = item->inherits("QQuickRectangle") ? item->property("border").value<QObject*>() : nullptr;
@@ -82,7 +82,6 @@ class ContrastUiTests : public QObject {
         QCoreApplication::processEvents(); // the dialog gives the focus to its safe button first
         QQuickItem* button = item(name);
         if (!button || !button->isVisible() || !button->isEnabled()) return nullptr;
-        item("settingsButton")->forceActiveFocus(Qt::TabFocusReason);
         button->forceActiveFocus(Qt::TabFocusReason);
         return button->property("visualFocus").toBool() ? button : nullptr;
     }
@@ -90,7 +89,7 @@ class ContrastUiTests : public QObject {
         QList<Outline> rings;
         for (auto* part : within(button)) {
             const Outline outline = outlineOf(part);
-            if (outline.width > 0 && part->isVisible() && outline.color == token("focusRing")) rings << outline;
+            if (outline.width >= 2 && part->isVisible() && outline.color == token("focusRing")) rings << outline;
         }
         return rings;
     }
@@ -184,7 +183,7 @@ private slots:
             if (name == "deleteConfirm") QVERIFY2(!sceneRect(item("deleteCancel")).intersects(ring), qPrintable(where));
         }
     }
-    // What is drawn, in all palettes: the line against what is outside it and against the gap inside it.
+    // What is drawn, in all palettes: the line against the first pixels on both sides of it.
     void theFocusRingIsSeenInEveryPalette_data() { theFocusRingStandsOutsideAFilledButton_data(); }
     void theFocusRingIsSeenInEveryPalette() {
         QFETCH(QString, name);
@@ -195,14 +194,16 @@ private slots:
         double weakest = 100, onFill = 100;
         inEveryPalette([&](const QString& palette, bool dark) {
             const QImage image = h->window->grabWindow();
-            const QRectF ring = sceneRect(ringsOf(button).value(0).item), fill = sceneRect(button);
+            const Outline outline = ringsOf(button).value(0);
+            QVERIFY(outline.item);
+            const QRectF ring = sceneRect(outline.item);
             const int x = int(ring.center().x()), top = int(std::floor(ring.top()));
             QVERIFY2(top >= 2, qPrintable(text(ring)));
-            const QColor line = image.pixelColor(x, top + 1), outside = image.pixelColor(x, top - 2), gap = image.pixelColor(x, int(std::floor(fill.top())) - 1);
-            const double ratio = std::min(contrastRatio(line, outside), contrastRatio(line, gap));
+            const QColor line = image.pixelColor(x, top + 1), outside = image.pixelColor(x, top - 2), inside = image.pixelColor(x, int(std::ceil(ring.top() + outline.width)));
+            const double ratio = std::min(contrastRatio(line, outside), contrastRatio(line, inside));
             weakest = std::min(weakest, ratio);
             onFill = std::min(onFill, contrastRatio(token("focusRing"), token(name == "deleteConfirm" ? "danger" : "primary")));
-            QVERIFY2(ratio >= kMinimum, qPrintable(QString("%1: %2:1, line %3, outside %4, gap %5").arg(palette).arg(ratio, 0, 'f', 2).arg(line.name(), outside.name(), gap.name())));
+            QVERIFY2(ratio >= kMinimum, qPrintable(QString("%1: %2:1, line %3, outside %4, inside %5").arg(palette).arg(ratio, 0, 'f', 2).arg(line.name(), outside.name(), inside.name())));
             if (name != "deleteConfirm" || std::find(std::begin(kFamilies), std::end(kFamilies), h->theme.family()) == std::end(kFamilies)) return;
             qInfo("%s: ring on the dialog %.2f:1, on the danger fill %.2f:1", qPrintable(palette), ratio, contrastRatio(token("focusRing"), token("danger")));
             capture(QString("delete-%1-%2").arg(h->theme.family()).arg(dark ? "dark" : "light"));
