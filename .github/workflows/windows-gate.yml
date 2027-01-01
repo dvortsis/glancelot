@@ -75,7 +75,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $logs = Join-Path $env:RUNNER_TEMP 'gate-logs'; New-Item -ItemType Directory -Force $logs | Out-Null
           "GATE_LOGS=$logs" >> $env:GITHUB_ENV
-          try { & ./scripts/build.ps1 -BuildDir build-hosted -QtRoot C:\Qt\6.8.3\msvc2022_64 -Test -CtestArgs @('--output-junit', 'ctest-junit.xml') *>&1 | Tee-Object -FilePath (Join-Path $logs 'hosted-windows.log'); $ok = $true }
+          try { & ./scripts/build.ps1 -BuildDir build-hosted -QtRoot C:\Qt\6.8.3\msvc2022_64 -Test -TestJobs 2 -CtestArgs @('--output-junit', 'ctest-junit.xml') *>&1 | Tee-Object -FilePath (Join-Path $logs 'hosted-windows.log'); $ok = $true }
           catch { "$_" | Tee-Object -Append -FilePath (Join-Path $logs 'hosted-windows.log'); $ok = $false }
           Copy-Item -ErrorAction SilentlyContinue build-hosted/Testing/Temporary/LastTest.log (Join-Path $logs 'hosted-LastTest.log')
           Copy-Item -ErrorAction SilentlyContinue build-hosted/ctest-junit.xml (Join-Path $logs 'hosted-ctest-junit.xml')

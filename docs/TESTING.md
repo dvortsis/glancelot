@@ -56,7 +56,7 @@ ctest -N -L budget                       # list the tests a label selects, witho
 
 - **On a hybrid Windows PC, run UI and budget tests on the performance cores.** Windows can keep programs without a visible window on the efficiency cores. On the gate PC five `folder_grid` functions then took 57 s instead of 11 s, and some failed. `scripts/build.ps1 -Test` selects the performance cores itself. For a targeted run, use `scripts/performance-cores.ps1 -Run { ctest ... }`. So the gate tests one kind of hardware: programs see only the performance cores (12 processors instead of 20 on the gate PC), thread pools are smaller, and a passed budget says nothing about efficiency cores. That is right for a viewer with a visible window.
 - **Every test has its own settings and cache folder,** `test-home/<test>` in the build directory, set through CTest. Configure empties them; a plain `ctest` keeps them between runs. A test program started by hand doesn't get them: set `GLANCELOT_CONFIG_DIR` and `QML_DISK_CACHE_PATH` yourself, or it writes to your account's folders.
-- **For a run like the gate's, use the same runner:** `python scripts/ci/ctest_report.py run --build-dir <build> -- -R <tests>`. It adds a TEMP folder of its own, which it deletes afterwards, and a report of failures and skips. `--retry-failed` runs the failed tests once more and keeps the first attempt's result files. [CI-GATE-RUNNER.md](CI-GATE-RUNNER.md) has the details and the required opt-in tests.
+- **For a run like the gate's, use the same runner:** `python scripts/ci/ctest_report.py run --build-dir <build> -- -R <tests>`. It adds a TEMP folder of its own, which it deletes afterwards, and a report of failures and skips. `--jobs 1` before the `--` runs one test at a time. `--retry-failed` runs the failed tests once more and keeps the first attempt's result files. [CI-GATE-RUNNER.md](CI-GATE-RUNNER.md) has the details and the required opt-in tests.
 - **Timing budgets have a self-test.** `budget_selftest_strict` misses two budgets on purpose and is registered as expected to fail; `budget_selftest_advisory` misses the same ones with `GLANCELOT_BUDGET_ADVISORY=1` and must pass with a warning.
 - **Several tests run at a time:** `ctest -j 3`, or the runner above, which takes 3 by default (`--jobs N`). Budget tests start one by one after all others, and two tests with the same lock never run together. Budget tests still compete with other programs on the machine, so run them with nothing heavy alongside.
 - **These subsets do not replace the full suite.** The PR's hosted `viewer` job and the full gate on the merge head run everything; AGENTS.md (pre-handoff checklist) says who runs what.
@@ -74,14 +74,24 @@ ctest -N -L budget                       # list the tests a label selects, witho
   - `process` if it starts any child process, including the decoder through `ViewerController::open` or `ThumbnailService`;
   - `clipboard` if it reaches the system clipboard, including through product code such as the viewer's or metadata model's copy functions. This also adds `RESOURCE_LOCK clipboard`.
 
-  Two other tests may run beside yours. Add a lock with `LOCKS <name>...` if it can't stand one of them:
-  - `drive-letters` if it maps a free drive letter, or needs one that stays free;
-  - `desktop` if it opens a window on the real desktop, or starts an X server;
-  - `large-photos` if it holds more than about 1 GB of memory;
-  - `budget` or `clipboard` for those locks without the label.
-
-  Add `ALONE` to a short test with a limit of a few seconds that a busy machine could miss: it then runs like a budget test. In a long test, give such a limit more room instead. Everything else that two processes could share, such as a pipe, a port or a folder, gets a name of its own in the test. `stack_confirm_ui` counts the machine's shared memory segments of 2000 × 1500 and 2000 × 1400 pixels, so no other test lets the decoder make one of 12,000,000 or 11,200,000 bytes.
-
-  A test that takes 20 s or more names its seconds, so that it starts early: `set_tests_properties(<test> PROPERTIES COST 60)`. Its `TIMEOUT` is at least three times what it takes on the Windows gate machine.
-
   Never declare `fast`: a test with none of `ui`, `budget` or `native` gets it automatically, and that includes a test with no `glancelot_test_labels` call at all.
+- **When a new test needs a lock or a higher limit.** Two other tests may run beside it. Ask again when a test grows.
+
+  | If the test | Then |
+  | --- | --- |
+  | Maps a free drive letter, or needs one that stays free | `LOCKS drive-letters` |
+  | Opens a window on the real desktop, or starts an X server | `LOCKS desktop` |
+  | Holds more than about 1 GB, such as photos of 48 megapixels in several copies | `LOCKS large-photos` |
+  | Measures speed | The label `budget` |
+  | Is short, and has a limit of a few seconds that a busy machine could miss | `ALONE`: it runs like a budget test |
+  | Is long, and has such a limit | More room in that limit, or a program of its own for that part |
+  | Takes 20 s or more | `COST <seconds>` in `set_tests_properties`, so that it starts early |
+  | Takes more than a third of its `TIMEOUT` | A higher `TIMEOUT`: at least three times the usual time |
+  | Takes about 200 s | Split it. One long test at the end holds up the whole run |
+
+  The times are those on the Windows gate machine, one test at a time. Starting the decoder, or many short processes, needs no lock. Neither does anything with a name of its own, so give every pipe, port and folder one. One thing to avoid: `stack_confirm_ui` counts the machine's shared memory segments of 2000 × 1500 and 2000 × 1400 pixels, so no other test lets the decoder make one of 12,000,000 or 11,200,000 bytes.
+
+  ```cmake
+  set_tests_properties(my_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240 COST 62)
+  glancelot_test_labels(my_test LABELS process LOCKS large-photos)
+  ```
