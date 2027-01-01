@@ -1,6 +1,6 @@
 # Batch 22: review of how it was joined
 
-**CHANGES REQUIRED.** One blocking point (B1). It is fixed; see "Second round" at the end, which asks for one small change (B2). Both compile logs were still empty when this was written, so nothing here rests on a build.
+**APPROVED in the third round** (`fee39d96` and `98a41ccd`), by reading. First round: **CHANGES REQUIRED.** One blocking point (B1). It is fixed; see "Second round" at the end, which asks for one small change (B2), and "Third round", which approves it. Both compile logs were still empty when this was written, so nothing here rests on a build.
 
 - Pull request 176, `lead/integrate-22`, head `8370a04f12148e0d602ddd618f8633dc2834e44f`, on `lead/integrate-21` at `e0dbce147fdd8ee2635432a0e01859a943945cd3`.
 - Packets: PR 134 (C2A, `43f4656e`), PR 162 (SHOWN-FILE-IDENTITY, `82a87760`), PR 164 and 165 (B8A, `aa493f10` and `052ffa40`), PR 170 (FILE-SAFETY-02 part b, `6f425736`). Each has its own review. This one covers the join and the four own commits.
@@ -147,3 +147,16 @@ It names all that is reset now, and the translation file fits. A note only: "how
 That any of it compiles or passes, above all the Windows part of `requestedByName()` and `asset_group.cpp`, which now includes `windows.h`. By eye I found nothing there. The change for B2 was thought through in the code, not tried.
 
 A correction to B1 above: F5 and a new selection help only if the old selection is cleared first.
+
+## Third round: B2
+
+**APPROVED.** Read: `ca1a3104..fee39d96` (B2, `claude/batch22-sidecar-mark`) and `98a41ccd` (the text, `lead/integrate-22`). Nothing blocking is left in the join. `fee39d96` isn't in `lead/integrate-22` yet; Git joins it with `98a41ccd` without a conflict.
+
+- **B2 is right.** A delete and a move leave a selected sidecar with a photo that the same command refuses, in both scopes, and name it with the photo. A copy takes it. A folder with such a name goes, and so does a sidecar whose photo is gone.
+- **No set `sidecars` in `buildPlan()`:** better than what the second round proposed. The set held the paths as they were asked for, and the plan's targets are normalised, so in the scope "file" another spelling would have missed it. Each target now answers for itself, and `left` compares two normalised paths. A row of the test covers the spelling.
+- **A sidecar selected alone, with the scope "asset":** right that it stays when its photo is refused. That scope means the photo with all that belongs to it. Who wants only the sidecar has the scope "file", which is where each question begins, and there it goes.
+- **The text** names exactly what is reset, and the translation file fits.
+
+One note, for documents only: `BATCH22-SIDECAR-MARK-HANDOFF.md` still says in this state that a sidecar that was selected itself goes (traps 1 and 2, and the test `aSidecarThatWasSelectedItself`). The other handoff now points to it, so it should be brought up to date.
+
+Unverified: that it compiles or passes, on either system. The logs for `fee39d96` were still empty.
