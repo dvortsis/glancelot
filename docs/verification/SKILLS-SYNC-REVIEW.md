@@ -4,7 +4,7 @@
 |---|---|---|
 | [#133](https://github.com/dvortsis/glancelot/pull/133), skills count as docs | `78972938c76c674c26677cd8ab578ca6c0a31870` against `main` at `aa60bcec` | **APPROVED** |
 | [#119](https://github.com/dvortsis/glancelot/pull/119), copy of dvortsis/skills at `afe94cc8` | `865de4b865eff64c857e83ea334eae4dc555809b` against `c24483a6` | **APPROVED** |
-| [#119](https://github.com/dvortsis/glancelot/pull/119), second round, copy of dvortsis/skills at `2693b4b2` | `90f21c09a450f281fc43c318014dd95597fb0d2d` against `865de4b8` | **CHANGES REQUIRED**: one open question about a licence |
+| [#119](https://github.com/dvortsis/glancelot/pull/119), second round, copy of dvortsis/skills at `2693b4b2` | `90f21c09a450f281fc43c318014dd95597fb0d2d` against `865de4b8` | **APPROVED** |
 
 - **Reviewer:** a fresh session that wrote neither change.
 - **Limits:** nothing was built, and no script of the skills was run. Findings about them come from reading.
@@ -65,23 +65,29 @@ Notes, none blocking. Fixes belong in dvortsis/skills, because the next sync rep
 
 Reviewed: `git diff 865de4b8 90f21c09 -- .claude/skills .agents/skills`, 103 files in each folder. New are `app-design-kit` and `theming-and-skins`; eleven other skills have small text changes. The branch was rebuilt on `main`, so it holds one commit and no merge.
 
-**Blocking: the origin of `app-design-kit` isn't settled.** It brings 56 source files (React components and style sheets) and a colour table from a `design-kit.zip`. Its own `SKILL.md`, line 22, says that the zip has no `LICENSE` file and that its origin must be established before it is published. Neither the skill nor the history of dvortsis/skills says who wrote it, and this repository is public and under GPL-3.0.
+**No blocking findings.** The first verdict on this head was CHANGES REQUIRED, because `SKILL.md`, line 22, of `app-design-kit` says that its source, a `design-kit.zip`, has no `LICENSE` file and that its origin must be established before it is published. The other open question was whether the "Leader Quick Start" sample in `training-material-designer` is made up. Both are settled: the repository's owner confirmed on January 1, 2027 that both are their own work.
 
-**To resolve:** the owner confirms that the kit is their own work, or names its author and licence. If it is their own, this head can be approved as it is, and the note in `SKILL.md` can be corrected in dvortsis/skills later. If not, the kit needs its licence text or has to leave the sync.
+**Parts from elsewhere in the kit:** none found that need a licence line.
 
-Everything else is fine:
+- **Headers:** no source file names another author, project or licence. The only packages that the components import are `react` and `react-dom`, and neither is included.
+- **Icons:** one set of path data on a 20-pixel grid, without a source named. The path data was read, not compared with published icon sets.
+- **Fonts and pictures:** the style sheets name system fonts only. The few pictures in them are simple shapes drawn in the CSS.
+- **Palettes:** `nord-frost` and `solar-night` use some colour values of the Nord and Solarized themes, recognised by eye. Single colour values need no licence text; a credit would be a courtesy.
+
+The rest of the round:
 
 - **Copies:** both folders have the same Git tree, `a122d95b1ed533f187abae935b49d05bb65312de`. Apart from the `.skill-sync.json` files, every file's content is in dvortsis/skills at `2693b4b2`. Nothing outside the two folders changes.
 - **Instructions:** nothing steers an agent, runs on load, widens permissions, or downloads, sends or deletes without asking. There are no hidden characters.
 - **Scripts:** the three new ones use only Python's standard library, no network and no other programs. `scaffold_kit.py` refuses to overwrite files unless told to with `--force` or `--upgrade`, and then makes a backup first. It removes only its own temporary files.
 - **Private details:** none in the new or changed text. No names, e-mail addresses, network addresses, machine paths or keys.
-- **Files:** no binary or executable files, and no fonts or pictures. The style sheets name system fonts only and load nothing from the web.
+- **Files:** no binary or executable files, and no font or picture files. The style sheets name system fonts only and load nothing from the web.
 - **AGENTS.md:** no conflict. The kit is for React and CSS and says to use it only when it is asked for by name or already installed, so it doesn't bring a web framework into this Qt application. It suggests lines for a project's `AGENTS.md`; here only the lead edits that file.
 
 Notes, none blocking:
 
 1. With `core.autocrlf=true`, `scaffold_kit.py` stops with a checksum error, because Git changes the line endings. The `-text` rule from note 4 above would fix this too.
 2. The five notes above still apply; none of those files changed in a way that settles them.
+3. Two sentences to correct in dvortsis/skills: `app-design-kit/SKILL.md`, line 22, can now state the origin and a licence, and `training-material-designer/scripts/test_training.py`, line 139, calls the made-up sample "a real delivered Quick Start".
 
 **Limits:** the changed text, both new `SKILL.md` files, the kit's references and `scaffold_kit.py` were read. The other two scripts, the components and the style sheets were searched and read in part. Only `git` and `gh` were used, and no script was run.
 
