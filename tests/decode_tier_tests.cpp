@@ -1328,7 +1328,7 @@ private slots:
         const auto restore=qScopeGuard([&]{scheduler.release(other);scheduler.release(stays);});
         QSignalSpy refused(&scheduler,&IoScheduler::admissionThrottled),room(&scheduler,&IoScheduler::admissionAvailable);
         bench.viewer->open(bench.path("a.jpg"));
-        QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg")&&refused.count()>0&&bench.workers.size()==2&&!bench.decodeRunning()&&scheduler.activeJobCount()==2,qPrintable(bench.viewer->status()),kDeadline);
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg")&&refused.count()>0&&bench.workers.size()==2&&!bench.decodeRunning()&&scheduler.activeForegroundJobs()==3,qPrintable(bench.viewer->status()),kDeadline);
         for(int i=0;i<3;++i) {
             const auto little=glancelot::allocateIoJobId();const auto ended=room.count();
             QVERIFY(scheduler.tryAdmit(little,JobPriority::Thumbnail,256*256*4,bench.path("b.jpg")));
@@ -1336,9 +1336,11 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(room.count()>ended,kDeadline);
         }
         QVERIFY(!QTest::qWaitFor([&]{return bench.workers.size()>2;},500)); // sleep-ok: nothing may start
+        QCOMPARE(scheduler.activeForegroundJobs(),3); // the two here, and the place of the photo, so that no large thumbnail starts
         scheduler.release(other);
         QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->imageFinal(),qPrintable(bench.viewer->status()),kDeadline);
         QCOMPARE(bench.workers.size(),3);
+        QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeForegroundJobs(),1,kDeadline); // and the place is given back
     }
     void aPhotoWaitsForALargeJob_data() {
         QTest::addColumn<bool>("ends");QTest::addColumn<bool>("left");

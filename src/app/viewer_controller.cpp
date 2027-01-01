@@ -1505,8 +1505,9 @@ struct ViewerController::Private {
         });
     }
     // Other jobs hold the memory that decodes share. Unlike too little free memory, that passes: go on once there is room. Until
-    // then no decoder starts only to be refused.
+    // then no decoder starts only to be refused. It has its place meanwhile, as a first step that waits.
     void refineWhenAdmitted() {
+        waitingPlace=glancelot::detail::admitIoJob(JobPriority::Foreground,0,path);
         retire(decodeClient,[this,token=generation,booked=probedBytes]{ // this session's own lease is back by now, so it can't wake itself
             if(token!=generation)return;
             const auto resume=[this,token,booked]{
@@ -1514,6 +1515,8 @@ struct ViewerController::Private {
                 const bool wanted=refinementPending&&!decoding();
                 if(wanted&&!roomFor(booked))return; // something small has ended
                 QObject::disconnect(detailWake);
+                if(afterEnding)return; // a first step waits by now, and the place is its own
+                const auto place=std::move(waitingPlace); // until the decoder has one
                 if(wanted)decode(path,token,true,Step::Refine);
             };
             // Listen first: the last of the other jobs may end on its own thread between the two.
