@@ -1,16 +1,16 @@
 # E1B handoff
 
-- Branch `claude/e1b`, draft PR #153. Exact base: `f4e12ffd` (`main`), not stacked.
-- Code tip: `735d65d42511848171e1ecb8bb8338ce1c7261bf`. Only this document follows it.
+- Branch `claude/e1b`, draft PR #153. Exact base: `a38fd11a52b24b78d94f6531a0075d61f3372e5c` (`lead/integrate-19`, batch 19 with D1B), merged in `d3d5429d`. Before that it was cut from `f4e12ffd`.
+- Code tip: `5ceed9a734dfb05a4209d218e401e6eab9358723`. Only this document follows it.
 - **Nothing has been compiled or run yet.** Two Linux runs are queued (see "Tests"). Windows: unverified.
-- The branch and D1B (`0a52f319`) merge without conflicts (`git merge-tree`).
+- First review: `docs/verification/E1B-REVIEW.md` on `claude/review-e1b`, at `fcc1add6`. What changed since is under "After the first review".
 
 ## What changes for the person
 
 - With little free memory, thumbnails load one at a time and no photo is loaded ahead. Before, lookahead and thumbnails went on as if there were room, on Linux without looking at the free memory at all.
 - An opened photo is never refused for what other parts of the app hold, and it never waits for the new limit.
 - When memory runs very short, photos that were kept for a quick return are dropped. Going back to one then reads it again.
-- In a container, or a Windows job with a memory limit, a photo that is too large for it in full stays at the size of the window, with the message that exists for that today. Before, the system could end the app.
+- In a container, or a Windows job with a memory limit, a photo whose pictures alone are too large for it in full stays at the size of the window, with the message that exists for that today. This makes it less likely that the system ends the app. It doesn't rule it out (see "Limits").
 - A step to the next photo or folder no longer waits while the app looks for the next folder on a slow drive.
 - On a PC with more than about 3.3 GB free nothing changes. That number is calculated, not measured: full caches, and 256 MiB of reads under way.
 
@@ -27,10 +27,10 @@
 
 ## The rest
 
-- **`IoScheduler`.** Each job with bytes holds a ledger reservation until it ends. A refused job is noted under the scheduler's lock, in the same step as the refusal, so a wake-up can't fall between the two. The lock order is scheduler, then ledger, never the reverse. The ledger emits outside its lock.
-- **The probe** (`src/app/resource_limit_probe.*`) reads `/proc/meminfo` and cgroup v1 and v2, or `GlobalMemoryStatusEx` and the job object on Windows. It runs on a thread of its own, every 2 s while the ledger is in use and every 10 s otherwise. A missing or nonsensical file counts as no limit. Only `app/main.cpp` starts it, so no test sees the memory of its machine.
+- **`IoScheduler`.** Each job with bytes holds a ledger reservation until it ends. A refused job is noted under the scheduler's lock, in the same step as the refusal, so a wake-up can't fall between the two (`noWakeUpIsLost`). The lock order is scheduler, then ledger, never the reverse. The ledger emits outside its lock.
+- **The probe** (`src/app/resource_limit_probe.*`) reads `/proc/meminfo` and cgroup v1 and v2, or `GlobalMemoryStatusEx` and the job object on Windows. It runs on a thread of its own, every 2 s while the ledger is in use and every 10 s otherwise. A missing or nonsensical file counts as no limit. `MemAvailable: 0` is a real zero. Only `app/main.cpp` starts it, so no test sees the memory of its machine.
 - **CACHE-01 and IO-01.** The decoded-photo cache counts in the ledger and is dropped under pressure: `theLedgerCountsWhatIsKept`, `memoryPressureDropsWhatIsKept`, `aFullCacheLeavesRoomForThePhoto`.
-- **F-123.** Steps and listings have `stepPool`. Lookahead keeps `navigationPool`, because D1B rewrites that line. Both share the one second that closing waits at most. Test: `aStepNeverWaitsForLookahead`, within the folder and into the next one. Steps and the search now run at the same time, on copies of one `Navigator`. Read: what the copies share is constant (`FolderOrder`), atomic (its serial) or has a lock (the installed reader, `FolderPass`), and the grid and `sortKeyPool` already list beside the steps.
+- **F-123.** Steps and listings have `stepPool`. Lookahead keeps `navigationPool`. Both share the one second that closing waits at most. Test: `aStepNeverWaitsForLookahead`, within the folder and into the next one. Steps and the search now run at the same time, on copies of one `Navigator`. Read: what the copies share is constant (`FolderOrder`), atomic (its serial) or has a lock (the installed reader, `FolderPass`), and the grid and `sortKeyPool` already list beside the steps.
 
 ## What the contract asks for and 1.0 leaves out
 
@@ -50,13 +50,33 @@ The lead agreed to each. They are also in the contract's new section "What 1.0 d
 - Panes must reserve with `Priority::Foreground`. With Visible they meet the room that is kept for an opened photo, and are refused.
 - `TooLarge` comes from a pane's 64 MiB of textures in 4-up. At a step of 4096 pixels, 24 MP take 43 MiB. At 8192 the photo comes whole, with 92 MiB, which is `TooLarge`. So a pane has to choose its step from its own size, not from the window's as `viewBucket()` does.
 
-## Where D1B meets this
+## Together with D1B
 
-- `viewer_controller.cpp`: one line after `handlers.fits` in `decode()` wraps it for the first step. D1B's `openAllowance`, `strictAllowance` and `startEarlyFull` then respect a container by themselves, through `DecodeLadder::allowance`.
-- `decode_cache.hpp` (different lines), `failed_open_ui_tests.cpp`, `fs_watch_tests.cpp`, `decode_tier_tests.cpp`.
+- The one conflict was in `app/main.cpp`. Both lines stay: `viewer.setRestartReport(...)`, then the probe.
+- D1B's `openAllowance`, `strictAllowance` and `startEarlyFull` respect a container through `DecodeLadder::allowance`.
+- `memoryFor()` in `thumbnail_service.cpp`: a thumbnail that is decoded alone starts only if it has room in the container beside what the ledger holds. Otherwise its tile stays empty until it is asked for again, as D1B does when memory is short.
+- A photo ahead that the scheduler refused is remembered with what it needs, in D1B's `refusedAhead`. This covers the ledger, the container, and no free place beside thumbnails.
 - D1B's 0-byte places aren't charged. Its give-way between large thumbnails and an opened photo still rests on the scheduler's own 256 MiB.
 
-After the two are joined, run `decode_tier`, `thumbnails`, `failed_open_ui`, `fs_watch` and `io_scheduler`.
+## After the first review
+
+| Finding | Now |
+|---|---|
+| B1 | `noWakeUpIsLost` asks on another thread. The test waits until the ledger has counted the refusal, which is before the scheduler notes it, and releases the memory at once. Every one of the 100 rounds must be refused, and the signal of each `release()` is taken before the next round. Fault 45 notes the refusal only after the lock has been dropped. It also waits 20 ms there: without that the gap is a few instructions wide, and the test would find it only now and then. |
+| B2 | The variable is `tiny`. The added lines have no other name from that list. |
+| N1 | A missing or unreadable line is unknown, and 0 is 0, on Windows too. New row in `theProbeReadsFreeMemory`. |
+| N2 | The container's limit decides when the cached photos go, also for the first step. That step is still refused only by the system's own limit. This replaces the wrapper around `handlers.fits`. `aContainerLeavesAPhotoAtASmallerStep` checks it. |
+| N3, N4 | Under "Limits". |
+| N6 | Not simple without a change to the frozen header, so the contract's section now says what really happens. |
+| J1, J2 | Under "Together with D1B". Tests: `aLargePhotoNeedsRoomInTheContainer`, and two rows in `aNeighbourThatCantBeReadAheadIsAskedOnce`. |
+
+N5 is C3's.
+
+## Limits
+
+- **Only pictures are compared with a container's limit,** less the 64 MiB reserve. What else the process uses isn't subtracted. In a container of 1 GiB a photo of about 50 MP still passes, and the system could end the app.
+- **Nested Windows jobs:** the app sees the limit of the innermost job only.
+- **An opened photo that the ledger refuses isn't counted,** and can lower the app's own limit until it is gone. The effect is fewer thumbnails at a time and no lookahead.
 
 ## The three tests that used lookahead to hold up steps
 
@@ -70,18 +90,18 @@ They now hold the steps' own thread, through the new hook `beforeNavigation`. Ea
 
 ## Tests
 
-Both runs are in the Linux machine's line, at the code tip:
+Both runs are in the Linux machine's line, at the code tip. The two at `735d65d4` were ended while they still waited, so they have no result.
 
-- **Main run:** `glancelot` and 17 test programs; tests `resource_ledger`, `io_scheduler`, `cache`, `fs_watch`, `late_baseline`, `step_without_listing`, `failed_open_ui`, `decode_client`, `decode_tier`, `reference_pin`, `monitor_output`, `thumbnails`, `meta_roles`, `metadata`, `animation`, `viewer_acceptance`, `image_canvas`. Log: `e1b-735d65d4.log`. Output: **pending**.
-- **Fault run:** 39 entries, `e1b_fault_1` to `e1b_fault_39`. Each runs the tests it is about with one fix or guard taken away, and must fail. Log: `e1b-735d65d4-faults.log`. Output: **pending**.
+- **Main run:** `glancelot` and 17 test programs; tests `resource_ledger`, `io_scheduler`, `cache`, `fs_watch`, `late_baseline`, `step_without_listing`, `failed_open_ui`, `decode_client`, `decode_tier`, `reference_pin`, `monitor_output`, `thumbnails`, `meta_roles`, `metadata`, `animation`, `viewer_acceptance`, `image_canvas`. Log: `e1b-5ceed9a7.log`. Output: **pending**.
+- **Fault run:** 45 entries, `e1b_fault_1` to `e1b_fault_45`. Each runs the tests it is about with one fix or guard taken away, and must fail. Log: `e1b-5ceed9a7-faults.log`. Output: **pending**.
 
-A red entry alone proves little. For each fault the function and the line that failed have to be written down here. Fault 24 puts the scheduler back to the base, and all six of its functions must fail. Both functions of fault 25 must fail. Only fault 13 may end by its time limit. A test stops at its first failed check, so checks behind that one that no fault reaches have to be named.
+A red entry alone proves little. For each fault the function and the line that failed have to be written down here. Fault 24 puts the scheduler back to the base, and all six of its functions must fail. Both functions of fault 25 must fail. Faults 43 and 44 must fail in the rows "the ledger has no room" and "the container has no room". Only fault 13 may end by its time limit. A test stops at its first failed check, so checks behind that one that no fault reaches have to be named.
 
 Changed on purpose: `processLedgerEnforcesTodaysCeilings` now expects the 64 MiB of the thumbnails to be taken from the start.
 
 ## Failure and cancellation cases
 
-Memory short before and during work; a limit that shrinks while jobs run; 300 rounds of memory released by another thread while a job asks; a receiver that destroys the ledger; shutdown with jobs under way; a hanging search for the next folder; cgroup v1, v2, both, `max`, unreadable, negative, over 64 bits, and a path that leaves the mount.
+Memory short before and during work; a limit that shrinks while jobs run; memory released while another thread asks, 100 rounds; a receiver that destroys the ledger; shutdown with jobs under way; a hanging search for the next folder; cgroup v1, v2, both, `max`, unreadable, negative, over 64 bits, and a path that leaves the mount.
 
 ## Decisions taken
 
@@ -91,9 +111,11 @@ Memory short before and during work; a limit that shrinks while jobs run; 300 ro
 - **Lookahead in a container** starts only if four times its picture fits beside what the app holds, because the system would end the app.
 - **Limits under 64 MiB count as unreadable,** as the app can't start with so little.
 
+- **A remembered photo ahead is tried with the scheduler, not woken by `admissionAvailable`.** That signal comes with every job that ends, the opened photo's own too, so each step would forget the refusal and start a decoder again. Instead, when lookahead is due, its bytes are admitted and given back at once. Only if that works does a decoder start. The cost: while thumbnails take every place, such a photo can be passed over once more.
+
 ## Files outside the row's grant
 
-`git diff --name-only f4e12ffd..HEAD` names 24 files. Outside the row, each allowed by the lead: `src/app/resource_limit_probe.*`, its line in `CMakeLists.txt`, `app/main.cpp`, `src/app/decode_cache.*`, `src/app/decode_ladder.hpp`, `src/app/fs_monitor.hpp`, `docs/contracts/RESOURCE-LEDGER.md`. In `viewer_controller.cpp`, `stepPool` is the rider.
+`git diff --name-only a38fd11a..HEAD` names 26 files. Outside the row, each allowed by the lead: `src/app/resource_limit_probe.*`, its line in `CMakeLists.txt`, `app/main.cpp`, `src/app/decode_cache.*`, `src/app/decode_ladder.hpp`, `src/app/fs_monitor.hpp`, `src/app/thumbnail_service.cpp` with its test, `docs/contracts/RESOURCE-LEDGER.md`. In `viewer_controller.cpp`, `stepPool` is the rider.
 
 ## Open questions for the lead
 
@@ -104,5 +126,4 @@ None.
 - Everything until the runs are back, and all of Windows, above all `GlobalMemoryStatusEx` and the job object's limit. Tests cover only the choice between the job's two limits.
 - The probe in a real container with a memory limit.
 - `shutdownLetsRunningWorkEnd` has jobs under way, but no decoder process. That a retired process releases its job once is tested in `fs_watch` (`retiredWorkerReleasesAdmissionExactlyOnce`), without looking at the ledger.
-- D1B and this branch joined: they merge as text, but nobody has built the result.
 - Memory in use compared with what the ledger counts (F4's long run).
