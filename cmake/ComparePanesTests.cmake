@@ -13,6 +13,12 @@ if(BUILD_TESTING)
   add_test(NAME compare_panes COMMAND compare_panes_tests -o "${CMAKE_CURRENT_BINARY_DIR}/compare_panes-results.txt,txt" -o -,txt)
   set_tests_properties(compare_panes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
   glancelot_test_labels(compare_panes LABELS process)
+  # The rules for a folder that changed, with made-up listings: no window, no worker and no file.
+  qt_add_executable(compare_follow_tests tests/compare_follow_tests.cpp src/app/compare_follow.cpp src/app/compare_follow.hpp)
+  target_include_directories(compare_follow_tests PRIVATE include src/app)
+  target_link_libraries(compare_follow_tests PRIVATE glancelot_core Qt6::Core Qt6::Test)
+  add_test(NAME compare_follow COMMAND compare_follow_tests -o "${CMAKE_CURRENT_BINARY_DIR}/compare_follow-results.txt,txt" -o -,txt)
+  set_tests_properties(compare_follow PROPERTIES TIMEOUT 60)
   # pane_layout.cpp asks compare_panes.hpp which modes are a comparison, and that header has images in it.
   target_link_libraries(pane_layout_tests PRIVATE Qt6::Gui)
 endif()

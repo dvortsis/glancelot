@@ -9,6 +9,7 @@ set(GLANCELOT_VIEWER_SOURCES
   src/app/decode_client.cpp src/app/decode_client.hpp
   # C3: photos side by side.
   src/app/compare_controller.cpp src/app/compare_controller.hpp
+  src/app/compare_follow.cpp src/app/compare_follow.hpp
   src/app/compare_session.cpp include/glancelot/compare_panes.hpp
   src/app/compare_surface.cpp src/app/compare_surface.hpp
   src/app/settings_file.cpp include/glancelot/settings_file.hpp)
