@@ -3859,19 +3859,21 @@ void OperationJournalTests::aLateOutcomeIsRecorded() {
     const Rating r = rating(*journal, rig.media(), "a", false);
     QVERIFY(r.operation);
     QCOMPARE(r.operation->setState(State::Cancelled).code, Code::Ok);
+    const QString record = rig.onlyRecord();
     const ItemOutcome late{0, Outcome::Done, {}, {}, {}, std::uint32_t(UndoCapability::RestorePreimage), {}};
     detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
     QCOMPARE(r.operation->recordOutcomes({late}).code, Code::Unwritable);
     detail::setHookForTesting({});
+    QVERIFY(QFile::rename(record, record + ".away"));                             // as when it can't be opened for a moment
+    QCOMPARE(r.operation->recordOutcomes({late}).code, Code::Unwritable);
+    QVERIFY(QFile::rename(record + ".away", record));
     QCOMPARE(r.operation->recordOutcomes({late}).code, Code::Ok);
     QCOMPARE(r.operation->recordOutcomes({late}).code, Code::Conflict);
-    const auto other = rig.open();
-    for (const auto* window : {journal.get(), other.get()}) {
-        const auto all = window->list();
-        QCOMPARE(all.size(), 1u);
-        QCOMPARE(all[0].state, State::Cancelled);
-        QVERIFY(all[0].done == 1 && all[0].unknown == 0 && !all[0].damaged);
-    }
+    const auto all = rig.open()->list();
+    QCOMPARE(all.size(), 1u);
+    QCOMPARE(all[0].state, State::Cancelled);
+    QVERIFY(all[0].done == 1 && all[0].unknown == 0 && !all[0].damaged);
+    // The first look of this window since then. If it didn't know the record as it is now, it would read it and list the folder again.
     int listed = 0;
     detail::setHookForTesting([&](Point p, const QString&) { listed += p == Point::List; return false; });
     QVERIFY(beginOne(*journal, Kind::SidecarWrite));

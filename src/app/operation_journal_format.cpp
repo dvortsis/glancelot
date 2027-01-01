@@ -378,9 +378,9 @@ bool Log::open(const QString& path, qint64 goodBytes) {
 }
 Status Log::append(const QByteArray& lines, bool sync) {
     if (broken_) return {Code::Unwritable, QStringLiteral("the operation's record can't be written any more")};
-    if (!file_.isOpen() && (!openFile() || file_.size() != size_)) {
-        broken_ = true;
-        return {Code::Unwritable, QStringLiteral("the operation's record can't be opened again")};
+    if (!file_.isOpen()) {
+        if (!openFile()) return {Code::Unwritable, QStringLiteral("the operation's record can't be opened now")};     // the next try may work
+        if (file_.size() != size_) { broken_ = true; return {Code::Unwritable, QStringLiteral("the operation's record has changed")}; }
     }
     const bool fail = hook(Point::Append, file_.fileName());
     const qint64 wanted = fail ? lines.size() / 2 : lines.size();
