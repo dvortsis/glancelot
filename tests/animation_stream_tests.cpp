@@ -1689,7 +1689,7 @@ void AnimationStreamTests::looksForPagesInSteps() {
 void AnimationStreamTests::longDocumentOnASlowDrive() {
     AnimationTestHooks::program = QCoreApplication::applicationFilePath();
     AnimationTestHooks::arguments = {"--slow-decoder"};
-    AnimationTestHooks::deadline = 10000;
+    AnimationTestHooks::deadline = 5000;
     AnimationTestHooks::memoryLimit = 10 * kKept;
     QVERIFY(kPictures * kSlowStep > AnimationTestHooks::deadline);
     AnimationController controller;
