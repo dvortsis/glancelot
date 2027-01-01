@@ -21,7 +21,8 @@ UiDialog {
     function showFolderMessage(message, path) {
         folderMessage = message
         folderPath = path
-        open()
+        if (opened) focusWithRing(doneButton) // Help was open: its search field is hidden now
+        else open()
     }
     Connections {
         target: viewer
@@ -34,9 +35,12 @@ UiDialog {
     }
 
     title: showsMessage ? qsTr("Diagnostics folder") : "Keyboard Shortcuts"
-    implicitWidth: Math.min(parent ? parent.width - 48 : 820, showsMessage ? 480 : 840)
-    implicitHeight: showsMessage ? implicitHeaderHeight + topPadding + implicitContentHeight + bottomPadding
-                                 : Math.min(parent ? parent.height - 48 : 640, 680)
+    message: showsMessage ? (folderMessage + " " + folderPath).trim() : ""
+    initialFocus: showsMessage ? doneButton : searchField
+    preferredWidth: showsMessage ? 480 : 840
+    height: Math.min(showsMessage ? Math.ceil(implicitHeight) : 680, maximumHeight)
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside // nothing to answer here
+    body: messageBody
 
     property string filterText: searchField.text.trim().toLowerCase()
 
@@ -163,46 +167,48 @@ UiDialog {
         return total
     }
 
-    onOpened: {
-        searchField.text = ""
-        Qt.callLater(() => (dialog.showsMessage ? doneButton : searchField).forceActiveFocus(Qt.TabFocusReason))
-    }
+    onOpened: searchField.text = ""
     onClosed: { folderMessage = ""; folderPath = "" }
 
     contentItem: ColumnLayout {
         spacing: Theme.gapMd
 
-        Label {
-            objectName: "diagnosticsFolderMessage"
+        UiDialog.Body {
+            id: messageBody
             visible: dialog.showsMessage
-            textFormat: Text.PlainText
-            text: dialog.folderMessage
-            color: Theme.text
-            font.pixelSize: Theme.textBody
-            wrapMode: Text.Wrap
             Layout.fillWidth: true
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-        }
-        // Selectable, to copy into a file manager.
-        TextEdit {
-            objectName: "diagnosticsFolderPath"
-            visible: dialog.folderPath.length > 0
-            textFormat: TextEdit.PlainText
-            text: dialog.folderPath
-            readOnly: true
-            selectByMouse: true
-            activeFocusOnTab: true
-            color: Theme.text
-            selectionColor: Theme.primary
-            selectedTextColor: Theme.textOnPrimary
-            font.family: Theme.monoFamily
-            font.pixelSize: Theme.textSmall
-            wrapMode: TextEdit.WrapAnywhere
-            onActiveFocusChanged: if (activeFocus) selectAll()
-            Layout.fillWidth: true
-            Accessible.role: Accessible.StaticText
-            Accessible.name: text
+            Layout.fillHeight: true
+            Label {
+                objectName: "diagnosticsFolderMessage"
+                textFormat: Text.PlainText
+                text: dialog.folderMessage
+                color: Theme.text
+                font.pixelSize: Theme.textBody
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
+            }
+            // Selectable, to copy into a file manager.
+            TextEdit {
+                objectName: "diagnosticsFolderPath"
+                visible: dialog.folderPath.length > 0
+                textFormat: TextEdit.PlainText
+                text: dialog.folderPath
+                readOnly: true
+                selectByMouse: true
+                activeFocusOnTab: true
+                color: Theme.text
+                selectionColor: Theme.primary
+                selectedTextColor: Theme.textOnPrimary
+                font.family: Theme.monoFamily
+                font.pixelSize: Theme.textSmall
+                wrapMode: TextEdit.WrapAnywhere
+                onActiveFocusChanged: if (activeFocus) selectAll()
+                Layout.fillWidth: true
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
         }
 
         // Top Search Bar & Subtitle
@@ -448,59 +454,49 @@ UiDialog {
                 }
             }
         }
+    }
 
-        // Footer Row: Hints & Customization Bridge. A footer wider than the dialog would push the keys out of it, so the hint
-        // goes first and then the button's text gets shorter.
-        RowLayout {
-            id: footer
-            readonly property bool showsHint: dialog.availableWidth >= 600 * Theme.textScale
-            readonly property bool showsLongText: dialog.availableWidth >= 340 * Theme.textScale
+    // Hints and the way to change a shortcut. Buttons wider than the dialog would leave it, so the hint goes first and then the
+    // button's text gets shorter.
+    readonly property bool showsHint: availableWidth >= 600 * Theme.textScale
+    readonly property bool showsLongText: availableWidth >= 340 * Theme.textScale
+    actions: [
+        UiIcon {
+            visible: !dialog.showsMessage && dialog.showsHint
+            name: "info"
+            size: 14
+            color: Theme.muted
+        },
+        Label {
+            visible: !dialog.showsMessage
+            textFormat: Text.PlainText
+            text: dialog.showsHint ? "Press ? or F1 anytime to open • Esc to close" : ""
+            color: Theme.muted
+            font.pixelSize: Theme.textCaption
+            Layout.preferredWidth: dialog.availableWidth // pushes the buttons to the end
             Layout.fillWidth: true
-            Layout.topMargin: Theme.gapXs
-            spacing: Theme.gapMd
-
-            Item { visible: dialog.showsMessage; Layout.fillWidth: true }
-
-            UiIcon {
-                visible: !dialog.showsMessage && footer.showsHint
-                name: "info"
-                size: 14
-                color: Theme.muted
-            }
-
-            Label {
-                visible: !dialog.showsMessage
-                textFormat: Text.PlainText
-                text: footer.showsHint ? "Press ? or F1 anytime to open • Esc to close" : ""
-                color: Theme.muted
-                font.pixelSize: Theme.textCaption
-                Layout.fillWidth: true
-            }
-
-            UiButton {
-                objectName: "customizeShortcuts"
-                visible: !dialog.showsMessage
-                text: footer.showsLongText ? "Customize shortcuts in Settings…" : "Customize…"
-                Accessible.name: "Customize shortcuts in Settings…"
-                iconName: "keyboard"
-                tip: "Open full shortcut customization table in Settings (Ctrl+,)"
-                onClicked: {
-                    dialog.close()
-                    if (host && host.openSettings) {
-                        host.openSettings("controls", true)
-                    } else if (host && host.handleViewCommand) {
-                        host.handleViewCommand("settings")
-                    }
+        },
+        UiButton {
+            objectName: "customizeShortcuts"
+            visible: !dialog.showsMessage
+            text: dialog.showsLongText ? "Customize shortcuts in Settings…" : "Customize…"
+            Accessible.name: "Customize shortcuts in Settings…"
+            iconName: "keyboard"
+            tip: "Open full shortcut customization table in Settings (Ctrl+,)"
+            onClicked: {
+                dialog.close()
+                if (host && host.openSettings) {
+                    host.openSettings("controls", true)
+                } else if (host && host.handleViewCommand) {
+                    host.handleViewCommand("settings")
                 }
             }
-
-            UiButton {
-                id: doneButton
-                objectName: "doneButton"
-                text: dialog.showsMessage ? qsTr("Done") : "Done"
-                onClicked: dialog.close()
-            }
+        },
+        UiButton {
+            id: doneButton
+            objectName: "doneButton"
+            text: dialog.showsMessage ? qsTr("Done") : "Done"
+            onClicked: dialog.close()
         }
-    }
+    ]
 }
-

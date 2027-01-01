@@ -219,6 +219,30 @@ private slots:
 #else
         qInfo() << "RECORD: generated item left in the Recycle Bin:" << name;
 #endif
+        // The token the operation journal records names the item where it is now (B2-SLIM-B2, test 25).
+        const QString second = "glancelot-smoke-" + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".txt";
+        std::error_code failure;
+        const auto target = glancelot::snapshotTarget(native(touch(dir, second)), failure);
+        QVERIFY(target.has_value());
+        const auto trashed = platform_trash::make()->moveToTrash(*target);
+        QCOMPARE(trashed.outcome, glancelot::DeleteOutcome::Trashed);
+        QVERIFY(!trashed.trashToken.empty());
+        const QString token = QString::fromStdString(trashed.trashToken);
+#ifdef Q_OS_WIN
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        IShellItem* item = nullptr;
+        const HRESULT found = SHCreateItemFromParsingName(token.toStdWString().c_str(), nullptr, IID_PPV_ARGS(&item));
+        SFGAOF attributes = 0;
+        const HRESULT there = item ? item->GetAttributes(SFGAO_VALIDATE | SFGAO_FILESYSTEM, &attributes) : E_POINTER;
+        if (item) item->Release();
+        if (SUCCEEDED(com)) CoUninitialize();
+        qInfo() << "RECORD: generated item left in the Recycle Bin:" << second << token;
+        QCOMPARE(found, S_OK);
+        QVERIFY(SUCCEEDED(there));
+#else
+        QCOMPARE(token, data.filePath("Trash/files/" + second));
+        QVERIFY(QFile::exists(token));
+#endif
     }
     // POSIX: a generated file on another mount (GLANCELOT_OTHER_MOUNT, e.g. a Docker tmpfs) while the home trash is on
     // a different device. Qt then uses the volume's .Trash-$uid; it never copies across devices. Either way the file

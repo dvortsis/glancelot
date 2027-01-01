@@ -1,4 +1,5 @@
 #include "numbered_name.hpp"
+#include "../core/system_path.hpp"
 #include <QDir>
 #include <atomic>
 #include <system_error>
@@ -32,15 +33,8 @@ void setNumberLimitForTests(int limit) { numberLimitForTests.store(limit); }
 
 bool occupiedOnDisk(const QString& path) {
     std::error_code error;
-    fs::path native = nativePath(path);
-#ifdef Q_OS_WIN
-    // Without the prefix, a path over MAX_PATH reads as "not found", and a taken name would look free.
-    const std::wstring& text = native.native();
-    if (text.size() >= 240 && !text.starts_with(L"\\\\?\\")) {
-        native = text.starts_with(L"\\\\") ? fs::path(L"\\\\?\\UNC\\" + text.substr(2)) : fs::path(L"\\\\?\\" + text);
-    }
-#endif
-    const fs::file_status status = fs::symlink_status(native, error);
+    // As it is, a very long path reads as "not found", and a taken name would look free.
+    const fs::file_status status = fs::symlink_status(glancelot::detail::systemPath(nativePath(path)), error);
     if (status.type() == fs::file_type::not_found) return false;
     return error ? true : fs::exists(status); // a stat that fails for another reason can't prove the name is free
 }
