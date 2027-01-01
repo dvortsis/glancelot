@@ -2032,7 +2032,9 @@ tasks:
     title: 2-up and 4-up compare (COMPARE-PANES, F026)
     requirements: [ADV-01, IN-02, PERF-04]
     owner: lead
-    state: planned
+    state: implementing
+    branch: claude/c3
+    pr: 156
     state_note: "E1 here is both halves, as the December 17 roadmap draws it (PR 26, E1b, C3). The D1A dependency is the lead's decision; COMPARE-PANES itself says C3 does not wait for D1. The contract says to model the pane path on Private::startPrefetch, which EN-12 removes: the pane path is a third DecodeClient with the session's counter as its generation source."
     depends: [E1, E1B, D1A, PHASE2-CONTRACTS]
     wave: 4

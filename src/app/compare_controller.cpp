@@ -248,7 +248,7 @@ PhotoImage CompareController::photoOf(quint64 generation) const {
     auto photo = job->photo;
     if (canRefine(*job)) photo.moreDetail = [self = QPointer<CompareController>(const_cast<CompareController*>(this)), generation] {
         // Queued: a canvas asks while it changes its view.
-        if (self) QMetaObject::invokeMethod(self, [self, generation] { if (self) self->wantDetail(generation); }, Qt::QueuedConnection);
+        if (self) QMetaObject::invokeMethod(self.data(), [self, generation] { if (self) self->wantDetail(generation); }, Qt::QueuedConnection);
     };
     return photo;
 }
