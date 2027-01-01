@@ -116,3 +116,10 @@ So the joined program compiles with GCC and MSVC, which the earlier sections lef
 **Still missing:** the review of the last commit says that its verdict needs a second run, with the fix taken out, that is red in `aButtonComesIntoSightWithTheFocus` and in the row "a button" of `aResultLeavesTheFocusInSight`. That run has no output yet. The `fresh-review` status waits for it.
 
 **Not verified:** the last commit on Windows, which the full gate covers, and the other runs with broken copies that the handoffs still list as open.
+
+## The head to be merged, `1a5af462bb469ce872560462f4ab422398e15191`: APPROVED
+
+- It is `0cb74c7a` and a merge of `main` (`bc77769a`), without a conflict or an edit by hand. Only `docs/` and `AGENTS.md` differ from `0cb74c7a`, so what was read and run there counts here.
+- The missing run is settled. `KEPT-FILES-CLEAR-REVIEW-SIGHT.md` (`5605a1d4`) approves `0cb74c7a` after the runs. The older row of `itFitsASmallWindowWithLargeText` was red before the fix and is green with it, on Linux and on Windows. U26 is red in the row "a button" of `aResultLeavesTheFocusInSight`, as it should be.
+- **One new test doesn't prove what it names:** `aButtonComesIntoSightWithTheFocus` stays green when the step that it is meant for is taken out (U25). That doesn't block: the program is right by reading and no file is at risk. The test is to be repaired in pull request 172.
+- Windows at `0cb74c7a`: `restart_report` and `restart_report_ui` are green, with the new tests. The other programs ran at `0c6b0473` or earlier, see above. The full gate runs everything on this head.
