@@ -297,7 +297,10 @@ ApplicationWindow {
             metadata:!focusMode&&!!state.metadata&&viewer.metadataVisible&&!comparing,
             preview:previewOn,grid:gridOn}
         for (const id of ["tree","grid","preview","metadata"]) if(isDetached(id)) shown[id]=false
-        const docked={tree:shown.tree&&(viewer.treePinned||state.tree.frozen),
+        // Beside a grid an open folder panel has its own space, pinned or not: over it, it would hide names, tiles and the way up.
+        // Over a photo an unpinned one floats, so that the photo stays where it is.
+        const treeHolds=viewer.treePinned||(shown.grid&&width>=720)
+        const docked={tree:shown.tree&&(treeHolds||state.tree.frozen),
             topbar:shown.topbar&&(gridOn||comparing||state.topbar.frozen),
             statusbar:shown.statusbar&&(gridOn||state.statusbar.frozen),
             filmstrip:shown.filmstrip&&state.filmstrip.frozen,
@@ -311,7 +314,7 @@ ApplicationWindow {
             preview:shown.preview,grid:shown.grid}
         const ids=all.filter(id=>active[id])
         function horizontal(id) { return ["top","bottom"].indexOf(state[id].region)>=0 }
-        function overlay(id) { return id==="tree"&&(width<720||!viewer.treePinned)&&["left","right"].indexOf(state[id].region)>=0 }
+        function overlay(id) { return id==="tree"&&(width<720||!treeHolds)&&["left","right"].indexOf(state[id].region)>=0 }
         function minimum(id) {
             if(id==="topbar"||id==="statusbar")return horizontal(id)?48:200
             if(id==="tree")return 200
@@ -1145,10 +1148,6 @@ ApplicationWindow {
         Layout.rightMargin: Theme.gapXs
     }
 
-    // A pinned folder panel makes room instead of covering the photo, except in narrow windows.
-    readonly property int treeInset: treePanel.visible && viewer.treePinned && app.width >= 720 ? treePanel.width : 0
-    // Width of the canvas hidden by the folder panel, pinned or overlaid; centred overlays avoid it.
-    readonly property int canvasCover: treePanel.visible ? treePanel.width : 0
 
 
 
