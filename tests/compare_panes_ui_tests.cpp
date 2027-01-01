@@ -83,9 +83,9 @@ class ComparePanesUiTests final : public QObject {
         QTest::mouseMove(h->window, sceneCenter(item)); QTest::mouseClick(h->window, button, modifiers, sceneCenter(item));
     }
     // As the system reports a key that stays down: one press, then its repeats, through the window's shortcuts.
-    void holdKey(Qt::Key key, int repeats) {
+    void holdKey(Qt::Key key, int repeats, bool pressed = true) {
         using Input = QWindowSystemInterface;
-        for (int i = 0; i <= repeats; ++i) { Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyPress, key, Qt::NoModifier, QString(), i > 0); QCoreApplication::processEvents(); }
+        for (int i = pressed ? 0 : 1; i <= repeats; ++i) { Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyPress, key, Qt::NoModifier, QString(), i > 0); QCoreApplication::processEvents(); }
         Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyRelease, key, Qt::NoModifier);
     }
     void dropFile(const QString& path) { // from another program, onto the middle of the window
@@ -261,6 +261,10 @@ private slots:
         WAIT_FOR(comparing() && allReady()); QCOMPARE(names(), QStringList({"p1.png", "p3.png"}));
         press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(showStrip());
         QVERIFY(strip->property("marked").toList().isEmpty());
+        // Escape takes the choice back first, and only then does what it always does.
+        h->viewer.setMetadataVisible(true); click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); QCOMPARE(strip->property("marked").toList().size(), 2);
+        press(Qt::Key_Escape); WAIT_FOR(strip->property("marked").toList().isEmpty()); QVERIFY(h->viewer.isMetadataVisible() && strip->isVisible());
+        press(Qt::Key_Escape); WAIT_FOR(!h->viewer.isMetadataVisible()); QVERIFY(showStrip());
         // A strip that is switched off holds nothing open.
         click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); QCOMPARE(strip->property("marked").toList().size(), 2);
         QTest::mouseMove(h->window, photo); WAIT_FOR(!strip->property("hovered").toBool()); QVERIFY(strip->property("keepOpen").toBool());
@@ -272,6 +276,15 @@ private slots:
         QVERIFY(startWith({1, 2}));
         holdKey(Qt::Key_Escape, 10);
         WAIT_FOR(closed()); QVERIFY(flag(*h, "gridMode")); QCOMPARE(h->fileGrid.selectedPaths().size(), 2);
+    }
+    // The key went down somewhere else, and its repeats arrive in the folder tree.
+    void aHeldEscapeStaysInTheFolderTree() {
+        const auto hide = qScopeGuard([&] { h->viewer.setTreeVisible(false); h->viewer.setTreePinned(false); });
+        QVERIFY(openPhotos(3)); h->viewer.setTreeVisible(true); h->viewer.setTreePinned(true);
+        auto* tree = part("folderTree"); QVERIFY(tree);
+        WAIT_FOR([&] { if (h->window->property("focusRegion").toString() != "tree") QMetaObject::invokeMethod(tree, "focusList"); return h->window->property("focusRegion").toString() == "tree"; }());
+        holdKey(Qt::Key_Escape, 5, false); QCOMPARE(h->window->property("focusRegion").toString(), QString("tree"));
+        press(Qt::Key_Escape); WAIT_FOR(h->window->property("focusRegion").toString() != "tree");
     }
     void photosThatCantBeComparedAreAnswered() {
         QVERIFY(openPhotos(3)); QVERIFY(openGrid({1, 2})); clearNotice();
@@ -461,7 +474,7 @@ private slots:
         auto* info = infoWindow(); info->requestActivate(); WAIT_FOR(info->isActive() && h->window->property("keysHost").toString() == "metadata");
         QTest::keyClick(info, Qt::Key_C, Qt::AltModifier);
         WAIT_FOR(comparing() && allReady());
-        WAIT_FOR(h->window->isActive() && pane(active())->hasActiveFocus()); // the keyboard came along
+        WAIT_FOR(QGuiApplication::focusWindow() == h->window && pane(active())->hasActiveFocus()); // the keyboard came along. isActive() is true either way
         const QStringList before = everythingIn(media->dir.path());
         info->requestActivate(); WAIT_FOR(info->isActive() && h->window->property("keysHost").toString() == "metadata");
         QTest::keyClick(info, Qt::Key_Right); QCOMPARE(active(), 1); QCOMPARE(photos(), 4);
@@ -471,6 +484,10 @@ private slots:
             QVERIFY(deleteFlow()->property("phase").toString().isEmpty()); QVERIFY(!flag(*h, "modalOpen"));
         }
         QCOMPARE(trashed->load(), 0); QCOMPARE(everythingIn(media->dir.path()), before);
+        // It can't be closed now, and says so itself.
+        clearNotice(); WAIT_FOR(QGuiApplication::focusWindow() == info); info->close();
+        WAIT_FOR(h->window->property("splitMessage").toString().contains("Close the comparison first"));
+        QVERIFY(info->isVisible() && comparing()); QVERIFY(notice().isEmpty());
         WAIT_FOR(info->isActive()); QTest::keyClick(info, Qt::Key_Escape); WAIT_FOR(closed());
     }
     void anotherShortcutForTakingOutLeavesDeleteAsItIs() {

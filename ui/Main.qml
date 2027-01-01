@@ -481,6 +481,7 @@ ApplicationWindow {
     }
     function escapeContent() {
         if(chordPending) { chordCancel(); return } // the first Escape only abandons the pending chord
+        if(filmstripPanel.visible && filmstripPanel.marked.length) { filmstripPanel.marked=[]; return } // C3: they keep the bars open
         if(slideshowOn) { stopSlideshow(); return }
         if(comparing) { viewer.compare.end(); return }
         if(focusMode) { focusMode=false; return }
@@ -562,7 +563,7 @@ ApplicationWindow {
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
     }
     readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
-    function focusContent() { if (comparing) { if (!active) requestActivate(); compareFlow.focusPane(); return } const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
+    function focusContent() { if (comparing) { requestActivate(); compareFlow.focusPane(); return } const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
     function focusBack() {
         const item = treeFocusItem

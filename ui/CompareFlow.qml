@@ -63,7 +63,7 @@ Item {
     // Runs what a command means here. False: it runs as always.
     function takes(id) {
         const reason = blockedReason(id)
-        if (reason.length) { notices.showNotice(reason, "info"); return true }
+        if (reason.length) { say(reason); return true }
         const pane = shownCanvas()
         if (onPanes[id] !== undefined) session.command(onPanes[id])
         else if (zooms[id] !== undefined) { if (pane) pane.zoomTo(zooms[id]) }
@@ -100,7 +100,8 @@ Item {
         }
         return found
     }
-    function say(text) { notices.showNotice(text, "info") }
+    // Where the person is: a pane with a window of its own shows such a text itself.
+    function say(text) { if (host.detachedHosts[host.keysHost]) host.showSplitMessage(text); else notices.showNotice(text, "info") }
     function compareSelected() {
         const paths = chosen()
         if (paths.length > atMost) say(qsTr("You can compare up to 4 photos. Select fewer, then compare them."))
