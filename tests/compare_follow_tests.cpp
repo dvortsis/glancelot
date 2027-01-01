@@ -85,6 +85,7 @@ private slots:
             // A folder with very many files, or one that changes while it is listed.
             row("cut off", system, "a:1 b:2", {"a:1 b:2", "a:1 ...", "a:1 b:2"}, {"a b", "a b"});
             row("replaced behind a cut", system, "a:1 b:2", {"a:1 b:2", "a:1 ...", "a:1 b:5"}, {"a b", "a b*"});
+            row("renamed behind a cut", system, "a:1 b:2", {"a:1 b:2", "a:1 ...", "a:1 c:2"}, {"a b", "a b>c"});
             row("cut off, with its new name", system, "a:1 b:2", {"a:1 b:2", "a:1 c:2 ..."}, {"a b>c"});
             row("cut off, with another photo in its place", system, "a:1 b:2", {"a:1 b:2", "a:1 b:5 ..."}, {"a b*"});
             row("couldn't be shown, and is there after a cut", system, "a:1 b:2!", {"a:1 b:2", "a:1 ...", "a:1 b:2"}, {"a b", "a b*"});
