@@ -1,8 +1,8 @@
 # C3 handoff
 
-- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `08e2a886fe69d6af2d604680ab8743eedcf9a10a`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `08471c3bfd3365c3673f1bef6f7e0f6a375c6911`; only this document follows it. This document covers both.
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `897565d0e4d1109de814d91580ba7933924b9935`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `1afb0789ab4f1aa6d057249acb0508b6cb30b53b`; only this document follows it. This document covers both.
 - Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
-- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`). All four said CHANGES REQUIRED, and all blocking points are fixed. For the next look: part 1 `b91b53a6..08e2a886`, which is more than mechanical; part 2 its own fixes `4cacd52f..0f28567e`, which are small. The merge `4cacd52f` had one conflict, two include lines in `src/app/compare_controller.cpp` of which both stay; the merge `08471c3b` had none. See "After the reviews".
+- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`), both parts `C3-REVIEW-R3.md` (part 1 at `08e2a886`, part 2 at `b024563f`). The third one approved part 2's own fixes; part 1's blocking points of all rounds are fixed. For the next look: part 1 `08e2a886..897565d0`, which is more than mechanical, because the decision moved into a file of its own. Part 2 only took part 1 in since then: the merge `904a4680` had one conflict, an include line in `src/app/compare_controller.cpp` that part 1 removed beside one that part 2 needs; the merge `1afb0789` had none. See "After the reviews".
 - **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
 - The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
 
@@ -69,18 +69,18 @@ After PR 147, try holding Z in a pane once: it uses the same `beginHold`. After 
 
 ## Tests
 
-Part 1, `compare_panes` (tests/compare_panes_tests.cpp): 54 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 35 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
+Part 1, `compare_follow` (tests/compare_follow_tests.cpp): the rules for a folder that changed, a table of made-up listings as NTFS, Linux, FAT and a drive without file numbers give them. It touches no file. `compare_panes` (tests/compare_panes_tests.cpp): 55 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder; four of those rules with real files. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 35 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
 
 | Run | Result |
 |---|---|
-| Linux, part 1, `c3-08e2a886` | queued |
+| Linux, part 1, `c3-897565d0` | queued |
 | Linux, part 2 at its head, with `folder_grid` and `fs_watch` too, `c3v-<head>` | queued |
 | Linux, faults and pictures in one build | prepared; queued behind the two |
 | Windows | prepared for the lead: plan of two steps |
 
-The runs for earlier heads (`c3-bd9e802e`, `c3-b91b53a6`, `c3v-65689c79`, `c3v-fa7cb954`) were taken out of the line before they began.
+The runs for earlier heads (`c3-bd9e802e`, `c3-b91b53a6`, `c3-08e2a886`, `c3v-65689c79`, `c3v-fa7cb954`, `c3v-b024563f`) were taken out of the line before they began.
 
-Fail-before: both programs are new and don't compile on the base. The faults run takes out one rule at a time, in the C++ and in the QML, each against the test that guards it. It includes the rules that the reviews brought.
+Fail-before: the three programs are new and don't compile on the base. The faults run takes out one rule at a time, in the C++ and in the QML, each against the test that guards it. It includes the rules that the reviews brought.
 
 ## Failures and cancellation covered
 
@@ -92,7 +92,13 @@ Fail-before: both programs are new and don't compile on the base. The faults run
 
 Part 1, more than mechanical:
 
-- `folderChanged`: a pane's name and its picture always belong to the same file. The worker's proof of what it read is matched with the watcher's listing, so nothing more is read. On every report all panes, the open photo's included, work out their answer from the same two listings, and only then they change. The file has one clear new name: the pane takes it and keeps its picture. Its contents changed, or the name means another file now: the pane reads again. Nothing is there, or the name now belongs to the photo of another pane: it says that the photo is gone. Reports count as soon as they arrive, also while the viewer is busy with a step.
+- `src/app/compare_follow.*`: what becomes of each pane when the watcher has listed the folder again. A function without side effects: two listings and the panes go in, keep, follow, read or lose comes out for each pane. `CompareController::folderChanged` only carries it out. The open photo's pane is one like the others.
+  - A pane's name and its picture always belong to the same file. The worker's proof of what it read is matched with the listing, so nothing more is read. The file has one clear new name: the pane takes it and keeps its picture. Its contents changed, or the name means another file now: the pane reads again. Nothing is there, or the name now belongs to the photo of another pane: it says that the photo is gone.
+  - Windows gives a file the creation time of the one whose name it takes within 15 seconds. So there the same file number with the same size and time is enough, but only where the file system keeps a time of change. FAT doesn't, and its numbers are only places in the folder.
+  - A picture that fits no listing is read again, once. That happens when a photo is replaced before the folder's first listing.
+  - A photo that couldn't be shown is tried again when it is back after a listing that was cut off.
+  - Reports count as soon as they arrive, also while the viewer is busy with a step.
+- A pane whose photo is gone doesn't follow when the app renames another photo that has its name by then.
 - `takeFromViewer` doesn't take the open photo's picture while the viewer doesn't know yet that its file has changed.
 - A photo that the app moves or renames is asked for again if its pane had no picture, also if the watcher was first and had called it gone.
 - `giveWay`: the open photo is never kept waiting by a pane's decode. Reading ahead stops while panes decode, and goes on afterwards.
@@ -112,7 +118,7 @@ Part 2, more than mechanical:
 
 ## Grant check
 
-`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/SettingsDialog.qml` (one button goes through `invoke`), `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. The lead has confirmed `CMakeLists.txt`'s list of QML files, `ui/SettingsDialog.qml`, `tests/shortcuts_help_tests.cpp`, `ui/DetachedPaneHost.qml`, and one line each for Esc in `ui/PhotoGrid.qml` and `ui/FolderTree.qml` (two places). `tests/fs_watch_decoder_fixture.cpp` is a test (it can now name the file's own revision and take the colour from the file). New, for the lead to confirm: `src/app/decode_client.hpp`, one line, `booked()`, without which nobody can give back what a hanging worker booked.
+`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/SettingsDialog.qml` (one button goes through `invoke`), `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. The lead has confirmed `CMakeLists.txt`'s list of QML files, `ui/SettingsDialog.qml`, `tests/shortcuts_help_tests.cpp`, `ui/DetachedPaneHost.qml`, and one line each for Esc in `ui/PhotoGrid.qml` and `ui/FolderTree.qml` (two places). `src/app/decode_client.hpp`, one line, `booked()`, is granted too: without it nobody can give back what a hanging worker booked. `tests/fs_watch_decoder_fixture.cpp` is a test (it can now name the file's own revision and take the colour from the file). New files of part 1 since the last review: `src/app/compare_follow.cpp`, `src/app/compare_follow.hpp` (asked for by the lead) and `tests/compare_follow_tests.cpp`, with a line in `cmake/ViewerSources.cmake` and its registration in `cmake/ComparePanesTests.cmake`.
 
 ## Decisions taken
 
@@ -134,6 +140,10 @@ Part 2, more than mechanical:
 
 - In a folder with more than 20,000 entries the watcher's list isn't complete. What it has still counts: a changed or replaced photo is read again. But that a photo is gone, or that one outside the list changed, shows only at the next read.
 - Where the system doesn't say which file is which (some network drives), a photo with a new name looks like one that is gone, and one that changed is read again.
+- On Windows, a photo that takes another one's name and is saved again before the watcher reports looks like one that is gone. Neither its creation time nor its contents are left to know it by.
+- On a drive that keeps no time of change (FAT), the worker can't prove what it read. A photo is followed there once two listings in a row have shown the same file. One that is replaced before the first listing isn't noticed.
+- A drive that gives its files other numbers each time makes the panes read again at every report.
+- After two workers that can't be ended, no pane reads any more, also not from a healthy drive, and "Try again" gives the same answer until one of them ends.
 - Photos of the comparison that were moved out of the open folder aren't watched.
 - When another program saves a compared photo, its pane reads it again and begins with the whole photo in view, not with the zoom from before.
 - If the open photo's own worker hangs after it has booked memory, the viewer doesn't give that back. Panes then wait up to 15 s and say that there isn't enough memory.
@@ -145,4 +155,4 @@ Part 2, more than mechanical:
 
 ## Open questions for the lead
 
-None in this document. The grant for `src/app/decode_client.hpp` is open (see "Grant check").
+None.
