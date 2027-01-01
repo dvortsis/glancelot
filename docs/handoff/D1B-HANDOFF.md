@@ -1,8 +1,10 @@
 # D1B handoff
 
-**The code is complete. The full list and the faults have run on Linux at `45060176`** ("Results on Linux", runs 7 to 9). Two rows of `decode_tier` were red there because of an old expectation in the test. They are corrected in `41868cd3` and `566de138`, and their run is queued. After `45060176` the app code changed in one place: full detail that waits has a place too (fourth review).
+**The code is complete, and `main` with batch 18 is merged in** (`6da58a64`, no conflict). The fourth review approved `6fbfd34c` by reading. After that head only this merge, the time limit of `animation_stream` and this document are new.
 
-Still to come: `main` with ANIMATION-STREAM and batch 18, the last run after that, and Windows, where nothing has been compiled yet ("What Windows has to show"). The third review approved `bf57a400` by reading, and the fourth one `e4336dfc`. The next one covers only `git diff e4336dfc..HEAD`.
+The full list and the faults have run on Linux at `45060176` ("Results on Linux", runs 7 to 9). Two rows of `decode_tier` were red there because of an old expectation in the test. They are corrected in `41868cd3` and `566de138`. After `45060176` the app code of this packet changed in one place: full detail that waits has a place too.
+
+Still to come: the full list on the merged head, with the faults 114 to 116, both queued on Linux. Then Windows, where nothing has been compiled yet ("What Windows has to show").
 
 **Changes since `bf57a400`:**
 
@@ -45,7 +47,7 @@ The fixes for the first review follow: `6d3882b0` takes in the size checks of AN
 
 - **Branch:** `claude/d1b`
 - **PR:** [dvortsis/glancelot#130](https://github.com/dvortsis/glancelot/pull/130), draft
-- **Exact base:** `3c8781e9f709aa5ab89681f3bf7d7fb101f799b7` (`claude/animation-stream`, PR 118) and `5bcb9bdf` (`main`), both merged in. Before these merges it was `c081427a50020cb5ff5b41ff6732abc13c6a773a` (merged in with `6d3882b0`)
+- **Exact base:** `34293cb9273c2c3d831a97068d61923e1ecc6b3a` (`main` with batch 18, which holds ANIMATION-STREAM), merged in with `6da58a64`. Before that it was `5bcb9bdf` (`main`) with `3c8781e9` (PR 118), and before these merges it was `c081427a50020cb5ff5b41ff6732abc13c6a773a` (merged in with `6d3882b0`)
 - **Tested commit:** `45060176`, with the full list and the faults, on Linux only
 
 ## Merged by hand
@@ -76,6 +78,14 @@ Changed without a conflict, because `main` needs it:
 - `src/app/animation_stream.hpp`: the path for the process comes from `name_guard::absolutePath`, as in `ViewerController::open()`. `QFileInfo` can drop a dot or a space at the end of a name.
 - `tests/distinct_names_tests.cpp`, `tests/long_paths_tests.cpp`: they call `readMetadata`. Where they compared the displayed size, they give it to the function now, and check the size of the file as well.
 
+`6da58a64`, `main` at `34293cb9` (batch 18): **nothing by hand.** Git found no conflict. Both sides had changed three files since the last merge, in different places:
+
+- `CMakeLists.txt`: one more line, the tests of "Reveal in File Manager".
+- `src/app/viewer_controller.cpp`: `revealInFileManager` and its counter `revealRequest`, as on `main`. It reads no picture.
+- `translations/glancelot_en_XA.ts`: one new string.
+
+`main` holds the animation files as they were in `3c8781e9`, which was already merged in, so the merge changes nothing in them. The new program `open_in_file_manager_ui` opens photos, and its build line already names the decoder process.
+
 All paths that the decoder process opens now go through `openSharedRead` and `fileStamp` of `main`: photos, thumbnails, animations and pages. The preview of a RAW file is read by `raw_preview.cpp`, as on `main`.
 
 ## What Windows has to show
@@ -83,10 +93,10 @@ All paths that the decoder process opens now go through `openSharedRead` and `fi
 Nothing below can be seen on Linux.
 
 - **Everything compiles with MSVC.**
-- **Long paths, and names that end in a dot or a space:** `long_paths` (`reading`, `opening`, `openingTheLongestPath`, `driveLetterForALongFolder`) and `distinct_names` (`reading`). `opening` plays a GIF in such a folder through the decoder process. On Linux both programs skip these tests, so they are not in the full list, and nothing has compiled the two changed files yet.
+- **Long paths, and names that end in a dot or a space:** `long_paths` (`reading`, `opening`, `openingTheLongestPath`, `driveLetterForALongFolder`) and `distinct_names` (`reading`). `opening` plays a GIF in such a folder through the decoder process. **Linux says nothing about them.** These tests, with the lines that changed here, are compiled on Windows only. On Linux `long_paths` has a single test that skips, and ctest counts it as passed. `distinct_names` has only its tests of names there. Both are in the queued full list, which shows that the rest of the two files still builds.
 - **Shared memory for animations,** and that a process that is ended leaves nothing behind: `animation_stream` (`closingEndsTheProcess`, `closingDuringAHang`, `largestPictures`). Look at the time and memory of `largestPictures`, which handles 64 pictures of 256 MiB.
 - **An open animation doesn't keep its file busy:** `animation_stream`, `fileCanBeReplaced`.
-- **The time of `animation_stream`** against its limit of 240 seconds.
+- **The time of `animation_stream`** against its limit, now 400 seconds. Without this packet it took 62 seconds there.
 - **Large thumbnails:** `thumbnails` (`largePhotosAreDecodedAlone`, `aLargePhotoGivesWay`, `aLargePhotoThatEndsLate`), where a process is stopped and its share has to come back. These use the real figures of the PC, and need about 750 MB of free memory.
 - **`src/app/thumbnail_service.cpp` includes `windows.h` now,** through `decode_client.hpp` and `transfer_segment.hpp`.
 - **Free memory for a large thumbnail:** `fs_watch`, `largeThumbnailNeedsFreeMemory`, with the real decoder and made-up figures.
@@ -190,7 +200,8 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 - **Other formats are large from 128 MiB of pixels,** so that photos of 24 megapixels are still made two at a time. Their size comes from the header that is read anyway. Only a file over 33.5 megapixels costs more: its header is read a second time, a few KiB, with one more message. All others cost nothing more.
 - **The memory check before a large thumbnail is that of a photo that is read ahead,** because nobody has opened it either.
 - **Reads that run at once can take up to 16 MiB more than the 256 MiB that they share,** beside a photo over 240 MiB, and what the codec keeps beyond that. The check of free memory counts all of it. Otherwise a thumbnail of 256 KiB would keep that photo from opening.
-- **A very large PNG, TIFF or WebP can cost one more start of the decoder.** If it has more than 33.5 megapixels and the thumbnail of another such file is being made, the two don't fit together. The photo is refused, the thumbnail is stopped, and the photo's decoder starts again. The viewer can't know this before the first start: the size of a photo comes only from its decoder, because the viewer process reads no picture files. The booking of the thumbnail says nothing about the photo. Stopping the thumbnail for every PNG, TIFF or WebP would also stop it for photos of 24 megapixels, which fit beside most of them. The price is the end of the thumbnail's process and one start with one look at the header. On Linux a whole test with one such start takes about 0.03 seconds. On Windows it has to be measured, see below. If it shows, the decoder could wait for its room after the first look instead of ending. That changes how the decoder client and the viewer wait, so it is a change of its own.
+- **A very large PNG, TIFF or WebP can cost one more start of the decoder.** If it has more than 33.5 megapixels and the thumbnail of another such file is being made, the two don't fit together. The photo is refused, the thumbnail is stopped, and the photo's decoder starts again. The viewer can't know this before the first start: the size of a photo comes only from its decoder, because the viewer process reads no picture files. The booking of the thumbnail says nothing about the photo. Stopping the thumbnail for every PNG, TIFF or WebP would also stop it for photos of 24 megapixels, which fit beside most of them. The price is the end of the thumbnail's process and one start with one look at the header. How long that takes has not been measured yet, see "What Windows has to show". If it shows, the decoder could wait for its room after the first look instead of ending. That changes how the decoder client and the viewer wait, so it is a change of its own.
+- **While a photo waits for its room, tags of the folder aren't read in the background.** Its place is ahead of them. If a stopped process never ends, for example on a network drive that is gone, and full detail waits for it, that lasts until the user leaves the photo. The place has no time limit, and the contract says so.
 - **F3 stays open: full detail of a pinned photo doesn't go before further large thumbnails.** Its next try comes after 2 seconds, then after longer pauses up to a minute. A place held for all that time would also stop reading ahead and the tags of the folder. A rule only for large thumbnails needs a new kind of place in the scheduler, whose header is shared.
 - **64 MiB is the line between ordinary and large.** That is a progressive photo of about 22 megapixels with the usual colour sampling. A folder of smaller ones is as fast as before.
 - **A large thumbnail may take three times as long** as another one, 15 seconds on an SSD. A photo has that time too.
@@ -544,18 +555,19 @@ Totals: 75 passed, 1 failed, 2 skipped, 0 blacklisted, 67666ms
 - `decode_tier`: 21 rows failed, as they must: `aThumbnailSaysIfTheCodecKeepsALot` (8), `theClientChecksWhatTheWorkerSays` (2), `theLargestPhotoLeavesRoomForSmallJobs`, `twoPhotosThatKeepALotAreNotDecodedTogether`, `aPhotoThatKeepsALotOpensBesideASmallJob` (2), `fullDetailStartsNoDecoderUntilThereIsRoom`, `aPhotoWaitsForALargeJob` (3) and `aNeighbourThatCantBeReadAheadIsAskedOnce` (3).
 - `thumbnails`: `largePhotosAreDecodedAlone` and `aLargePhotoGivesWay` failed, as they must. Then the program reached its limit of 180 seconds, because a `QTRY` that fails waits much longer than its own limit. So `aLargePhotoThatEndsLate` has no result there. The faults 85, 90 and 110 show that it can fail.
 
-No program here can skip all of its tests: each `QSKIP` is in a single test function.
+No program in these runs can skip all of its tests: each `QSKIP` is in a single test function. `long_paths`, which is new in the queued list, skips everything on Linux.
 
 ## Grant check
 
-`git diff --name-only 3c8781e9 HEAD`, without what came from `main`: all files are in the row's grant, except these.
+`git diff --name-only 34293cb9 HEAD`: all files are in the row's grant, except these.
 
 Granted later by the lead, for part 3:
 
 - `src/app/metadata_parser.cpp` and the tests that call it
 - `src/app/gif_clear_pixels.hpp` and `src/app/icon_picture.hpp`, which moved to `src/worker`, and the reading functions of `src/app/image_formats.hpp`
-- Root `CMakeLists.txt`, three lines: `add_dependencies(animation_tests glancelot-decoder)`, and the includes of `cmake/GifClearPixelsTests.cmake` and `cmake/AnimationStreamTests.cmake`
+- Root `CMakeLists.txt`, one line: `add_dependencies(animation_tests glancelot-decoder)`
 - `include/glancelot/animation_controller.hpp`: the property `problem`
+- `cmake/AnimationStreamTests.cmake`: `TIMEOUT 400` and `COST 133` for `animation_stream`. The tests of this packet make it longer: 53 seconds at `3c8781e9`, 108 with them, both on Linux
 - `docs/contracts/DECODE-TIER.md` and `docs/SUPPORTED-CAPABILITIES.md`
 
 - `src/app/animation_stream.hpp` came with ANIMATION-STREAM, after the row was written. It holds the reading that this row moves out of `src/app/animation_controller.cpp`.
@@ -572,7 +584,7 @@ Not named in a grant:
 
 ## Unverified
 
-- Windows: nothing was compiled or run there. **Look at `largestPictures` in the first run:** it handles 64 pictures of 256 MiB. The whole program took 108 seconds on Linux at `45060176`, and its limit is 240 seconds.
+- Windows: nothing was compiled or run there. **Look at `largestPictures` in the first run:** it handles 64 pictures of 256 MiB. The whole program took 108 seconds on Linux at `45060176`, and its limit is 400 seconds.
 - The longer time for a large thumbnail. No test waits for it.
 - The end of a wake-up for full detail (F2): no test fails without it.
 - The time that ordinary folders take, beyond reading the code: the thumbnail of an ordinary photo takes the same steps as before.
@@ -583,4 +595,4 @@ Not named in a grant:
 
 ## Open questions for the lead
 
-None. Answered: the lead raises `TIMEOUT` of `animation_stream` if Windows needs it. It took 108 of its 240 seconds on Linux at `45060176`. The changes in `distinct_names` and `long_paths` are fine.
+None. Answered: `TIMEOUT` of `animation_stream` is 400 seconds now. The changes in `distinct_names` and `long_paths` are fine.
