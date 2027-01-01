@@ -78,10 +78,12 @@ function gh {
         return @{ statuses = $statuses } | ConvertTo-Json -Depth 5
     }
     if ($call -match '^pr view 1 ') {
-        $checks = 'ci-ok', 'linux-viewer' | ForEach-Object {
+        $checks = @($env:FAKE_CHECKS -split ';') | ForEach-Object {
             @{ name = $_; status = 'COMPLETED'; conclusion = 'SUCCESS'; startedAt = '2026-01-01T00:00:00Z'; completedAt = '2026-01-01T00:00:00Z' } }
         return @{ statusCheckRollup = @($checks) } | ConvertTo-Json -Depth 5
     }
+    if ($call -match '^pr list .*--base claude/x --state open') { return $env:FAKE_STACKED }
+    if ($call -match '/commits/1{40} ') { return $env:FAKE_MESSAGE -split "`n" }
     throw "unexpected call: gh $call"
 }
 function git {
@@ -95,14 +97,16 @@ try { & $env:MERGE_SCRIPT -Pr 1 -Check } catch { Write-Host "REFUSED: $_" }
 """
     GATE = "Windows passed https://github.com/o/r/actions/runs/1, Docker passed, run 2"
 
-    def check(self, files, main=(), gate="", review="docs/verification/X-REVIEW.md", python=""):
+    def check(self, files, main=(), gate="", review="docs/verification/X-REVIEW.md", python="",
+              stacked="[]", message="docs: a", checks="ci-ok;linux-viewer"):
         pwsh = shutil.which("pwsh")
         if not pwsh:
             self.assertNotIn("GITHUB_ACTIONS", os.environ, "the hosted machine has PowerShell")
             self.skipTest("no PowerShell 7 here")
         script = Path(__file__).resolve().parents[1] / "lead-merge.ps1"
         env = {**os.environ, "MERGE_SCRIPT": str(script), "FAKE_FILES": ";".join(files), "FAKE_MAIN": ";".join(main),
-               "FAKE_GATE": gate, "FAKE_REVIEW": review, "FAKE_PYTHON": python}
+               "FAKE_GATE": gate, "FAKE_REVIEW": review, "FAKE_PYTHON": python,
+               "FAKE_STACKED": stacked, "FAKE_MESSAGE": message, "FAKE_CHECKS": checks}
         result = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", self.SESSION], env=env,
                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
         return result.stdout + result.stderr
@@ -132,6 +136,21 @@ try { & $env:MERGE_SCRIPT -Pr 1 -Check } catch { Write-Host "REFUSED: $_" }
             self.assertIn("meets the merge gate", self.check(files), folder)
         self.assertIn("is waived", self.check(["modified\tsrc/a.cpp\t"], gate=self.GATE, review=waived))
         self.assertIn("meets the merge gate", self.check(["modified\tdocs/a.md\t"], review=waived))
+
+    def test_a_pr_on_this_branch_needs_another_base_first(self):
+        stacked = '[{"number": 7, "headRefName": "claude/y"}, {"number": 8, "headRefName": "claude/z"}]'
+        out = self.check(["modified\tdocs/a.md\t"], stacked=stacked)
+        self.assertIn("PR 7 (claude/y) is based on claude/x", out)
+        self.assertIn("PR 8 (claude/z) is based on claude/x", out)
+        self.assertIn("REFUSED", out)
+
+    def test_a_head_that_skips_the_checks_gets_a_warning(self):
+        files, skips = ["modified\tdocs/a.md\t"], "docs: a\n\n[skip ci]\n\nTask: A1"
+        self.assertIn("The head commit says [skip ci]", self.check(files, message=skips, checks="linux-viewer"))
+        self.assertNotIn("[skip ci]", self.check(files, checks="linux-viewer"))
+        out = self.check(files, message=skips)      # ci-ok is there, so nothing is missing
+        self.assertNotIn("[skip ci]", out)
+        self.assertIn("meets the merge gate", out)
 
     def test_docs_on_main_need_no_new_gate(self):
         self.assertIn("meets the merge gate", self.check(["modified\tsrc/a.cpp\t"], ["M\tREADME.md", "M\tdocs/a.md"], self.GATE))
