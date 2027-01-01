@@ -614,10 +614,21 @@ struct CullingController::Private {
         announce();
         continueSearch();
     }
+    // The open photo and its other half go first. The others end with their folder, and many of them wait behind the rows on screen.
     void lookInside(std::vector<std::pair<QString, QString>> wanted) {
+        const auto shown = photos.constFind(shownKey);
+        const Photo* other = shown == photos.constEnd() ? nullptr : otherHalf(*shown);
+        const auto rest = std::stable_partition(wanted.begin(), wanted.end(), [&](const auto& one) { return one.first == shownKey || (other && one.second == other->path); });
+        const std::vector<std::pair<QString, QString>> others(rest, wanted.end());
+        wanted.erase(rest, wanted.end());
+        look(wanted, MetaPass::Window, {});
+        look(others, others.size() > std::size_t(kFewPhotos) ? MetaPass::Folder : MetaPass::Window, folder ? folder->stop.get_token() : std::stop_token());
+    }
+    void look(const std::vector<std::pair<QString, QString>>& wanted, MetaPass pass, const std::stop_token& stop) {
         if (wanted.empty()) return;
-        photoPool->start([this, link = link, wanted = std::move(wanted)] {
-            auto rows = readInside(wanted, wanted.size() > 1 ? MetaPass::Folder : MetaPass::Window, {}); // the open photo goes first, many don't
+        photoPool->start([this, link = link, wanted, pass, stop] {
+            auto rows = readInside(wanted, pass, stop);
+            if (stop.stop_requested()) return;      // what wasn't read isn't known. The next list of the folder has it read
             post(link, [this, rows = std::move(rows)] { insideRead(rows); }); // runs only while the controller is there
         });
     }

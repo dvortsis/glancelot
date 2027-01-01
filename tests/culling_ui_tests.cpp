@@ -1,6 +1,11 @@
 // C2A: rating and sorting through the shipped Main.qml (META-05): the keys on the canvas and in the grid, the culling bar, and what the
 // grid's tiles show. The real sidecar service, journal and decoder, on generated photos. One window for all cases.
 #include "culling_ui_support.hpp"
+#include "glancelot/window_slot.hpp"
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QThread>
+#include <thread>
 
 class CullingUiTests : public QObject, private CullingWindow {
     Q_OBJECT
@@ -775,6 +780,39 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(marks->shown().value("rating").toInt(), 4, kWait);
         if (replaced) QTRY_VERIFY_WITH_TIMEOUT(!invalidated.isEmpty(), kWait); // which has the photo read again
         else QCOMPARE(invalidated.size(), 0);
+        QVERIFY(media.untouched());
+    }
+    // The last test, because nothing can be written in this window afterwards. The app quits while a mark waits for its drive. The photo that
+    // is open and the clean end of the session are saved before that wait: the drive goes on only when they are.
+    void theWindowIsSavedBeforeTheMarks() {
+        Photos media(2);
+        const QString config = profile.filePath("config"), sidecar = media.dir.filePath("p2.xmp");
+        WindowSlot slot(config, 0); QCOMPARE(slot.number(), 1);
+        const auto saved = [config, photo = media.path(1)](const char* state) {
+            QFile file(config + "/settings.json");
+            if (!file.open(QIODevice::ReadOnly)) return false;
+            const QJsonObject all = QJsonDocument::fromJson(file.readAll()).object();
+            return all["recovery"].toObject()["windows"].toObject()["1"].toObject()["state"].toString() == QLatin1String(state)
+                && (state[0] == 'd' || QDir::fromNativeSeparators(all["windows"].toObject()["1"].toObject()["image"].toString()) == photo);
+        };
+        h->viewer.setWindowClaim(slot.claimIdentity());
+        QTRY_VERIFY_WITH_TIMEOUT(saved("dirty"), kWait);
+        QVERIFY(openPhotos(media, 1));
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
+        holdWrites(gate);
+        press(Qt::Key_5);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait); QVERIFY(culling->saving());
+        std::atomic_bool inTime{};
+        std::thread drive([&] {
+            for (const QDeadlineTimer limit(kWait); !inTime && !limit.hasExpired();) { inTime = saved("clean"); QThread::msleep(10); } // sleep-ok: asks again until the deadline
+            gate.release(1000);
+        });
+        const bool quit = QMetaObject::invokeMethod(qApp, "aboutToQuit", Qt::DirectConnection);
+        drive.join();
+        QVERIFY(quit && inTime);
+        QVERIFY(contentOf(sidecar).contains("xmp:Rating=\"5\"")); // after the wait it would be too late for the mark
         QVERIFY(media.untouched());
     }
 };

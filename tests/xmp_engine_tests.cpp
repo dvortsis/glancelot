@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QRandomGenerator>
 #include <QXmlStreamReader>
+#include <QRegularExpression>
 #include <QtTest>
 #include <atomic>
 #include <chrono>
@@ -629,8 +630,15 @@ private slots:
             QCOMPARE(now.marks.flag, value);
             QVERIFY(!now.hasStars && !now.starsUnknown && !now.conflicting);
             QCOMPARE(now.marks.labelText, before.marks.labelText);
-            // A pick brings its namespace, where the document has none, and a declaration counts as a difference.
+            // Where the document has no namespace for a pick, its declaration comes in with it, and that counts as a difference. Without
+            // these three, which are all that was added, there is none but the rating.
             if (value == Flag::None || document.contains(kMedia)) QVERIFY(detail::differOnlyIn(rejection, document, result.bytes));
+            else {
+                const QRegularExpression added("\\s+" + QRegularExpression::escape(QString::fromLatin1(kMedia)) + "\\s+xmpDM:pick=\"1\"\\s+xmpDM:good=\"true\"");
+                QString rest = QString::fromUtf8(result.bytes);
+                QCOMPARE(rest.count(added), 1);
+                QVERIFY(detail::differOnlyIn({"Rating"}, document, rest.remove(added).toUtf8()));
+            }
             // No other program finds a rejection either.
             QVERIFY(!result.bytes.contains("Rating=\"") && !result.bytes.contains("<xmp:Rating>") && !result.bytes.contains("pick=\"-1\"") && !result.bytes.contains("RatingBeforeReject"));
             QVERIFY(!rewrite(result.bytes, edit).changed);

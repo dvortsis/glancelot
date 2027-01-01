@@ -178,9 +178,32 @@ There is one place for each view, and each asks at the moment of the key press:
 - Whether a key is a mark at all is decided before that, in `scopeAllows()` and `pressKey()` in `ui/Main.qml`.
 - For the other commands on files (delete, rename, copy), `actionTarget()` in `ui/Main.qml` stays the one rule. It isn't used for marks, because on the canvas it names the file that was asked for, which can still be loading.
 
+## After the confirmation of the fifth review
+
+`git diff 3b84c58d HEAD` has all of it.
+
+| Point | What changed |
+| --- | --- |
+| The app quits while a drive hangs | The photo that is open, the tabs and the clean end of the session are saved before the service waits for the marks. Before, they came after that wait, which can take about 9 s. It is one connection in `viewer_controller.cpp`, made before the service makes its own; the one in `app/main.cpp` finds nothing left to do. The saving itself may take up to 1 s: `theWindowIsSavedBeforeTheMarks` |
+| The second look couldn't be stopped | It ends with its folder. What wasn't read by then isn't taken for known |
+| A pair counted as many | The open photo and its other half are read first, whatever else is read with them |
+| GIF and BMP | They are in the lists of formats that aren't searched |
+| `starsThatNobodyCouldTell` | Where P adds a namespace, the test takes out that declaration, the pick and `good`, and allows no other difference but the rating |
+
 ## Large selections
 
-Measured by `twentyThousandPhotosAreMarkedQuickly` in `culling_controller` (the controller and the service alone) and by `culling_large_ui` (19,500 photos, a key press in the grid). Both print their times and fail only at several seconds. On Linux both pass; **the times themselves come with the next run**, because a test that passes doesn't show its output there. Over about 100 ms on the GUI thread, the walk has to be split or moved.
+Measured by `twentyThousandPhotosAreMarkedQuickly` in `culling_controller` (the controller and the service alone) and by `culling_large_ui` (19,500 photos, a key press in the grid). Both print their times and fail only at several seconds. On Linux, at 3b84c58d, both pass. In ms, on the GUI thread:
+
+| What | Key press | Longest wait until all is written or taken back |
+| --- | --- | --- |
+| A rating for 20,000 photos, the controller alone | 33 | 97, while all of them fail |
+| A label for 20,000 photos, the controller alone | 23 | |
+| A rating for 19,500 photos in the grid | 140, of which 50 to find the photos | 19 |
+| A rating for 300 of 19,500 photos | 20 | 78; all written after 4.3 s |
+| X for 2,000 pairs | 44 | 108; all written after 26 s |
+| U for these pairs, then P at once | 128 and 47 | 26; all written after 71 s |
+
+The flags change with the key in each case, and the second key doesn't wait for the first. Three values are a little over 100 ms. The 140 ms are for a whole folder of 19,500 photos, and the press in the test also does what is waiting at that moment. The largest single part that can be named is `photoTargets()` in `ui/PhotoGrid.qml`: it asks the model twice for each photo. One function in the model that returns the selected photos would save most of it, but that is the shared header `directory_entry_model.hpp`, so it is a question for the lead. Where the rest of the 128 ms goes wasn't measured.
 
 ## The merges of C1B and main
 
@@ -339,6 +362,7 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `starsThatNobodyAskedFor` and `whatIsWrittenDoesntDependOnWhatWasRead`, the rows with 4 inside the RAW and a key on the JPEG | the service doesn't look at the other half (ways 3 and 4) |
 | `starsThatNobodyAskedFor`, both rows with another program's rejection | its -1 counts like one without stars |
 | `whatCantBeReadIsNoZero`, `starsThatNobodyCouldTell`, `aRejectionWithoutKnownStars` | "not known" is written as 0, or the end of the rejection writes 0 instead of taking the rating out (two changes in the engine); the service takes everything for known; X is refused where nobody can tell |
+| `theWindowIsSavedBeforeTheMarks` | the connection is left out |
 | `whetherTheRatingIsKnown` | every rating counts as known |
 | `whatNobodyLooksIntoIsNoZero` | the service takes everything for known; X is refused where nobody can tell |
 | `starsInTheRawsOwnSidecarStayClear`, the row with 5 in the RAW's own | stars elsewhere don't count, so a 0 is written |
@@ -400,7 +424,8 @@ All on Linux, offscreen, with the software renderer, on the commit named. Up to 
 | 841c011d | patches A and B | see "Fail-before changes" |
 | 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches. The branch builds by itself | 16 of 16 pass |
 | 26a1ed9c | the same 16 programs, `culling_large_ui`, `culling_pairs_ui`, `meta_roles`, `xmp_engine` and `path_writes`: the first build since 0a27fa2a | 18 of 21 pass, among them `sidecar_write`, `culling_ui` (43 s), `culling_large_ui` (9 s) and `culling_pairs_ui` (97 s). Red: `culling_controller` (time limit), `xmp_engine` and `meta_roles`, all three because of the tests, see below |
-| the head | only tests have changed since 26a1ed9c: the three red programs and the two measurements, with their output | queued, no result yet |
+| 3b84c58d | only tests have changed since 26a1ed9c: the three red programs and the two measurements, with their output | 5 of 5 pass: `culling_controller` (34 s, 81 tests), `xmp_engine`, `meta_roles`, `culling_large_ui` (9 s), `culling_pairs_ui` (100 s). None is skipped |
+| the head | the full list again, with `recovery_controller` | queued, no result yet |
 | the head | the joined patch, label `mut-joined` | queued, no result yet |
 | the head | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
@@ -435,15 +460,15 @@ Missing: the full offscreen suite, and everything on Windows.
 - The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours.
 - The look with real GPU rendering. The pictures come from the software renderer, with a stand-in for the photo.
 - The tile of a photo that isn't open and hasn't been read yet, at the moment when U or P ends its rejection (`knownRating` in `ui/PhotoGrid.qml`): the controller's part is tested, the line in QML is only read.
-- The cost of X, P and U on a large selection: where the sidecar says no stars, the service reads the headers of both halves, on its own thread. `culling_pairs_ui` measures it with 2,000 pairs. It passes, in 97 s for the whole program; the single times come with the next run.
+- The cost of X, P and U on a large selection: where the sidecar says no stars, the service reads the headers of both halves, on its own thread. `culling_pairs_ui` measures it with 2,000 pairs. Its times are under "Large selections". A Windows machine and a slow drive haven't been measured.
 - The rows of `whatCantBeReadIsNoZero` close a file by its permissions on Linux. An administrator reads it all the same, so they are skipped for one. Whether a file that is only online behaves like a closed one hasn't been tried with a real cloud drive; the service asks for its state before it opens it, as C1B does.
 - Screen readers; a drive that is slow or disconnects; folders of tens of thousands of photos (nothing was measured).
 
 ## Known limits
 
 - When another program saves a sidecar after a mark of ours, and the watcher doesn't report it, its marks show only when the folder is opened again (point 3 of the fourth review).
-- A rejection whose stars weren't known, ended while nobody can tell them: the sidecar has no rating then, and the photo counts as not reviewed after U. For CR3, RAF, ORF, RW2, HEIC and AVIF that is always so, unless the person gives stars. The same goes for a PNG or WebP over 64 KiB, a JPEG whose frame comes behind 64 KiB, and a TIFF whose directory does, if no XMP rating was found before that.
-- A rating that a camera writes only into its maker note isn't found by the header reader, and counts as none. This is the one exception to "every place was read": counting each file with a maker note as not known would include nearly every photo from a camera. Which cameras do that wasn't checked.
+- A rejection whose stars weren't known, ended while nobody can tell them: the sidecar has no rating then, and the photo counts as not reviewed after U. For CR3, RAF, ORF, RW2, HEIC, AVIF, GIF and BMP that is always so, unless the person gives stars. The same goes for a PNG or WebP over 64 KiB, a JPEG whose frame comes behind 64 KiB, and a TIFF whose directory does, if no XMP rating was found before that.
+- **Stars given in the camera may not show in 1.0:** some cameras keep them in their own part of the file, which Glancelot doesn't read yet, so such a photo looks as if it had no stars. (Decided by the lead: they count as none. "In-camera ratings of CR3, RAF, ORF and RW2" is on the list for 1.1. It is the one exception to "every place was read": counting each file with a maker note as not known would include nearly every photo from a camera.)
 - If the JPEG is rejected inside and the RAW file has stars in its own sidecar, P on the JPEG needs a 0 in the shared one. The bar shows the sign for a contradiction at the RAW file then.
 - A look inside a photo that began before U can answer after it, with another program's old rejection. The photo then shows as rejected until it is read again. The file is right.
 - What another program saves later can stay hidden in the display until the next read (point 3 of the fourth review).
@@ -459,12 +484,13 @@ A mark needs no listing of the folder at all: what the service wrote itself can'
 
 ## Next steps
 
-1. Read the three runs of the head: take over the times for 20,000 photos and for the pairs, fill in the output of the joined patch, and look at the pictures.
+1. Read the three runs of the head, fill in the output of the joined patch, and look at the pictures.
 2. Lead: the full offscreen suite, and the first Windows build with the plan that the lead has: the programs above, two faults that only Windows shows (the watcher, and paths that differ in case), and real key presses and the question at log-off on the machine's desktop.
 3. Mark the pull request ready, fresh review.
 
 ## Open questions for the lead
 
+- Marking a whole folder of 19,500 photos holds the window for 140 ms. A function in the grid's model for the selected photos would take off most of 50 ms. Is that worth a change of the shared header now? I recommend leaving it for 1.1: it takes a selection of this size, and the next key doesn't wait.
 None.
 
 Otherwise none. Keyboard advance stays off by default (the lead's decision).

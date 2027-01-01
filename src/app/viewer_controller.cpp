@@ -384,6 +384,9 @@ struct ViewerController::Private {
     glancelot::AnimationController animationController;
     glancelot::MutationService mutationService;
     glancelot::CopyMoveService copyMoveService;
+    // C2A: made before the sidecar service, so it runs before the service's own, which waits for the marks when the app quits. A drive that
+    // hangs takes seconds of that, and the end of a session may not wait so long.
+    const QMetaObject::Connection savesBeforeTheMarks=QObject::connect(qApp,&QCoreApplication::aboutToQuit,q,[this]{writePosition(true);});
     glancelot::SidecarService sidecarService; // C1B
     glancelot::CullingController culling{sidecarService,{ // C2A
         [this]{return !image.isNull()?shownPath:loading?QString{}:path;}, // a photo that didn't open can still be rejected
