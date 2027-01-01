@@ -809,7 +809,7 @@ UiDialog {
                     onToggled: viewer.hiddenItemsShown = checked
                 }
                 SectionLabel { text: qsTr("Opening photos"); visible: fileOpeningRows.anyMatch }
-                FileOpeningSettings { id: fileOpeningRows; objectName: "fileOpeningSettings"; settings: dialog; opening: typeof fileOpening !== "undefined" ? fileOpening : null } // B8A
+                FileOpeningSettings { id: fileOpeningRows; objectName: "fileOpeningSettings"; settings: dialog; opening: typeof fileOpening !== "undefined" ? fileOpening : null; associations: typeof fileAssociations !== "undefined" ? fileAssociations : null } // B8A
                 SectionLabel { text: qsTr("This window"); visible: dialog.rowMatches("This window", "Window position memory") }
                 Note {
                     text: viewer.windowSlot > 0 ? qsTr("Window %1 remembers its own last folder and photo, and reopens them the next time you start Glancelot without choosing a file.").arg(viewer.windowSlot)

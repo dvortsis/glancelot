@@ -33,6 +33,7 @@
 #include "instance_router.hpp"
 #include "open_requests.hpp"
 #include "file_opening.hpp"
+#include "file_associations.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -270,7 +271,7 @@ int main(int argc,char** argv) {
 #endif
     ThumbnailService thumbnails(decoderProgram);
     thumbnails.setWorkerCount(2);
-    glancelot::OpenRequests openRequests(viewer);glancelot::FileOpening fileOpening(viewer); // B8A
+    glancelot::OpenRequests openRequests(viewer);glancelot::FileOpening fileOpening(viewer);glancelot::FileAssociations fileAssociations; // B8A
     FilmstripModel filmstrip;
     QObject::connect(&viewer,&ViewerController::stateChanged,&filmstrip,[&]{filmstrip.sync(viewer.snapshot());});
     QObject::connect(&viewer,&ViewerController::filesInvalidated,&filmstrip,[&]{filmstrip.invalidate();});
@@ -310,7 +311,7 @@ int main(int argc,char** argv) {
         else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
     });
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty("fileOpening",&fileOpening);
+    engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
     // The same helper wires every shipped-QML test harness (src/app/viewer_context.hpp).
     installViewerContext(*engine.rootContext(),{.viewer=viewer,.paneLayout=paneLayout,.monitorCustomization=monitorCustomization,
