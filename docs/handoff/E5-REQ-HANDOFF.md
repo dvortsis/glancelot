@@ -2,7 +2,7 @@
 
 Written for: the lead and the reviewer of batch 21. Implementer: a Claude Code (Opus) subagent. It did not review this packet.
 
-**It has run on Linux, as part of batch 21, and never on Windows.** In the joined run two of the 18 functions in `input_layout_ui` were red, both through the test itself. With the fix from `claude/e5-batch21-fix` all 18 are green. The packet is approved by reading (docs/verification/E5-REQ-REVIEW.md on `claude/review-e5-req`, at the code tip). What is still open is marked "PENDING" below.
+**Its tests are green on Windows, except for one that was skipped, and were green on Linux in batch 21.** Three test functions were red on the way, each through the test itself; the app didn't change for them. The fixes are on `claude/e5-batch21-fix`. The last of them (`91870ec1`) still needs a fresh review and its Linux run. The packet is approved by reading (docs/verification/E5-REQ-REVIEW.md on `claude/review-e5-req`, at the code tip). What is still open is marked "PENDING" below.
 
 | | |
 | --- | --- |
@@ -10,7 +10,7 @@ Written for: the lead and the reviewer of batch 21. Implementer: a Claude Code (
 | Base | cut from `d3abeefe07cc42a3851c252973946f5dd9123d32` (`origin/main` at the time), not stacked; `main` at `f4e12ffd4269d366a3b109b52006ebd97c2b7313` is merged in by `0d2fa3e8` |
 | Code tip | `7c41b04fe52f64e127fddb044b133a81cf12eb19`. The commit after it has only this file and one correction in `docs/runbooks/keyboards.md` |
 | In the batch | `lead/integrate-21`, merged by `bbb7e85f`; the fix by `e0dbce14` |
-| Fix after the joined run | `claude/e5-batch21-fix`, PR 175, cut from the batch at `432590a8`. Only `tests/input_layout_ui_tests.cpp` and this file change: `59b5337d62350188b476ddeb8337edf8d2896945` |
+| Fixes after the joined runs | `claude/e5-batch21-fix`, cut from the batch at `432590a8`. Only `tests/input_layout_ui_tests.cpp` and this file change: `59b5337d62350188b476ddeb8337edf8d2896945` (PR 175, in the batch) and `91870ec12e376c360b1b8ae49b98b8c89a58414c` (PR 181) |
 
 `0d2fa3e8` holds the merge with `main` and the fixes for the first review in one commit. `git show --remerge-diff 0d2fa3e8` shows the fixes alone.
 
@@ -104,14 +104,79 @@ Both are faults of the test. The app doesn't change.
 
 The fix of the second function waits for the panel's focus and for its layout. The run shows that both together are enough, not which of them was missing.
 
-None of my own runs without faults got as far as building. They were taken out of the line when the code changed or when a joined run took their place.
+### Windows
+
+The first Windows run of batch 21 (`win-b21-0e052ba3`) had one red function in `input_layout_ui`:
+
+```text
+FAIL!  : InputLayoutUiTests::altGrTypesAndRunsNothing() Compared values are not the same
+   Actual   (h.viewer.sortDescending()): 1
+input_layout_ui_tests.cpp(372) : failure location
+```
+
+- **Cause:** the app kept AltGr+C back from `Ctrl+Alt+C`, as it should. The test then sent the key press to the window without the mark that it comes from the system (`QEvent::spontaneous()`). Qt Quick takes such a press for a made-up one and looks for a shortcut a second time, without the native modifiers. AltGr can't be told from Ctrl+Alt there, so the command ran.
+- **On a real PC:** by Qt's code (6.8.3) this doesn't happen. `processKeyEvent` looks for a shortcut once, with the native modifiers, and then sends the press with the mark, which skips the second look.
+- **Fix:** every made-up key in the file now has the mark, as in Qt's own `QTest::keyClick`.
+- **Lesson:** a test that makes its own key events sends them as the system's own (`QSpontaneKeyEvent::setSpontaneous()` and `notify()`), not with `sendEvent()`. Otherwise Qt Quick looks for a shortcut twice.
+
+A diagnostic patch sent AltGr+C both ways in one run and printed every event (shortened here):
+
+```text
+AltGr+C, sent as the system's own: true
+  ShortcutOverride to the window, native 0x42, AltGr by the rule true
+  KeyPress to the window, native 0x42
+strike says false - the command ran: false
+AltGr+C, sent as the system's own: false
+  ShortcutOverride to the window, native 0x42, AltGr by the rule true
+  KeyPress to the window, native 0x42
+  ShortcutOverride to ImageCanvas (item), native 0x0, AltGr by the rule false
+  Shortcut event for QQuickShortcut
+strike says false - the command ran: true
+```
+
+With the fix (`win-e5-91870ec1`, step "keys"), all 8 programs passed:
+
+```text
+1/8 Test  #11: window_slots .....................   Passed   39.70 sec
+2/8 Test  #13: input_ui .........................   Passed  137.43 sec
+3/8 Test  #17: viewport .........................   Passed    0.74 sec
+4/8 Test  #27: favorites ........................   Passed    1.42 sec
+5/8 Test  #47: recovery_controller ..............   Passed   18.19 sec
+6/8 Test  #57: command_routing ..................   Passed   18.24 sec
+7/8 Test #113: command_list_ui ..................   Passed   72.61 sec
+8/8 Test #122: input_layout_ui ..................   Passed   51.57 sec
+```
+
+`input_layout_ui`: 18 passed, 0 failed, 1 skipped. The skipped one is `theGeneratedKeysAreTheSystemsOwn`: the session over SSH could load none of the layouts, not even the US one.
+
+### Linux with the last fix
+
+<!-- PENDING: results of e5-91870ec1 -->
+**PENDING.** `input_layout_ui` at `91870ec1` waits in the line.
+<!-- /PENDING -->
+
+None of my own Linux runs without faults before that one got as far as building. They were taken out of the line when the code changed or when a joined run took their place.
 
 ## Fail-before evidence
 
-The joined run above shows both fixed waits failing without the fix. For the other checks:
+The joined runs above show the three corrected functions failing without their fixes.
 
-<!-- PENDING: fault run e5-59b5337d-faults -->
-**PENDING.** The fault run waits in the line, on the fix commit, so that the two functions can only fail through a fault. It replaces the one at `7c41b04f`, which never started. It puts these faults into the code at once. The right column is what should fail, not what has failed:
+### Windows, `win-e5-91870ec1`
+
+Each row is one build with the named faults. The number is the line in `tests/input_layout_ui_tests.cpp` at `91870ec1` where the function stopped.
+
+| Faults | Red functions |
+| --- | --- |
+| The old AltGr rule, which trusts the text; paths of the other system treated as this system's; Enter cancels a recording | `eachLayoutNamesItsKeys` (313), `whatIsRecordedIsShownAndRuns` (358), `altGrTypesAndRunsNothing` (380), `aSystemCombinationSaysSoAndBindsNothing` (584), `aTakenShortcutAsksOnce` (607), `whatCountsAsTaken` (666), `aSettingsFileOfEachSystem` (702), `aFavoriteOfTheOtherSystemIsNotOpened` (725) |
+| Old shortcuts aren't read under their new name; keys named as on `main`; repeats of the key that answered count | `eachLayoutNamesItsKeys` (313), `whatIsRecordedIsShownAndRuns` (355), `anOldShiftedSymbolWorksAgain` (479), `anOldShortcutTakesNoOtherOnesKey` (505), `aTakenShortcutAsksOnce` (648) |
+| No AltGr guard; no question | `altGrTypesAndRunsNothing` (374), `aTakenShortcutAsksOnce` (607), `whatCountsAsTaken` (666) |
+
+With the guard taken out, `altGrTypesAndRunsNothing` stops at the press itself: the shortcut runs on the first look.
+
+### Linux
+
+<!-- PENDING: fault run e5-91870ec1-faults -->
+**PENDING.** The fault run waits in the line at `91870ec1`. It replaces the ones at `7c41b04f` and `59b5337d`, which never started. It puts these faults into the code at once. The right column is what should fail, not what has failed:
 
 | Fault | Test that should fail |
 | --- | --- |
@@ -130,7 +195,7 @@ The joined run above shows both fixed waits failing without the fix. For the oth
 <!-- /PENDING -->
 
 - **Limit:** a test function stops at its first failure, so the run proves that one check in each function, not the later ones.
-- **Not in the Linux run:** `altGrTypesAndRunsNothing`, which has a fault only for Windows, and `whatCountsAsTaken`. Three more fault patches for Windows cover them, and also Enter that cancels a recording, repeats after the answer, and old shortcuts that aren't read under their new name. They haven't run either.
+- **Not in the Linux run:** `altGrTypesAndRunsNothing`, which has a fault only for Windows, and `whatCountsAsTaken`. The Windows run has both.
 - **No fault:** `theGeneratedKeysAreTheSystemsOwn` (Windows only) compares the made-up keyboards with the real layouts. It checks the test's own data.
 
 ## Grant check
@@ -144,8 +209,8 @@ The joined run above shows both fixed waits failing without the fix. For the oth
 
 ## Unverified
 
-- **Everything on Windows**, compiling with MSVC included, and the fault run, until its marked place is filled.
-- **Windows:** the AltGr guard in the real app, a Linux favorite kept word for word, the texts with "Win+", and the made-up keyboards against the real layouts need the Windows run.
+- **The Linux runs at `91870ec1`**, until their marked places are filled.
+- **The made-up keyboards against the real Windows layouts.** `theGeneratedKeysAreTheSystemsOwn` was skipped over SSH. A run on the machine's own desktop may load the layouts.
 - **Real keyboards.** The tests run offscreen, where Qt's Windows keyboard code isn't loaded, so no run proves what Windows sends for AltGr. An earlier version had the wrong value for it, and only reading Qt's source showed that.
 - **Real input methods, Alt+Tab and the Windows key while recording**, and holds on a real key. docs/runbooks/keyboards.md has the steps for these and for the layouts.
 - **Linux desktops:** X11, Wayland, and which combinations each desktop keeps.
