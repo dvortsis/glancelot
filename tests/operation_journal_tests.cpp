@@ -2135,9 +2135,14 @@ void OperationJournalTests::damagedRecordNamesTheHeldFile() {
     for (const bool cut : {false, true}) {
         Rig rig;
         QVERIFY(rig.crash("sidecar", "away"));
-        QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');              // header, grant, intent, seal
+        QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
         if (cut) QVERIFY(writeBytes(rig.journalDir() + "/pre-" + detail::hex(rig.open()->list().at(0).id.value) + "-7.bin", "lost"));
-        else { lines[3][10] = 'X'; QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n'))); }
+        else {
+            QByteArray& seal = lines[intentLineOf(lines) + 1];
+            QVERIFY(seal.contains("\"type\":\"preimage\""));
+            seal[10] = 'X';
+            QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
+        }
         const QString held = rig.file(".~gb0000000b.tmp");
         const auto journal = rig.open();
         const OperationId id = journal->list().at(0).id;
@@ -2938,16 +2943,19 @@ void OperationJournalTests::damagedCopySaysSo() {
 
 // Review of part one, B1: a line has its own checksum, so damage before or in an intent doesn't hide what it named.
 void OperationJournalTests::damageNeverHidesAFile_data() {
-    QTest::addColumn<int>("line"); QTest::addColumn<QByteArray>("at"); QTest::addColumn<bool>("photo");
-    QTest::newRow("header") << 0 << QByteArray("items") << false;
-    QTest::newRow("intent") << 1 << QByteArray("kind") << false;
-    QTest::newRow("line end of the header") << 0 << QByteArray() << false;
-    QTest::newRow("line end of the intent") << 1 << QByteArray() << false;
-    QTest::newRow("earlier batch") << 1 << QByteArray("kind") << true;
-    QTest::newRow("intent is gone") << -1 << QByteArray() << false;
+    QTest::addColumn<int>("line"); QTest::addColumn<QByteArray>("at"); QTest::addColumn<bool>("photo"); QTest::addColumn<bool>("grant");
+    QTest::newRow("header") << 0 << QByteArray("items") << false << false;
+    QTest::newRow("intent") << 1 << QByteArray("kind") << false << false;
+    QTest::newRow("line end of the header") << 0 << QByteArray() << false << false;
+    QTest::newRow("line end of the intent") << 1 << QByteArray() << false << false;
+    QTest::newRow("earlier batch") << 1 << QByteArray("kind") << true << false;
+    QTest::newRow("intent is gone") << -1 << QByteArray() << false << false;
+    QTest::newRow("grant") << 1 << QByteArray("reserve") << false << true;
+    QTest::newRow("line end of the header, before the grant") << 0 << QByteArray() << false << true;
+    QTest::newRow("line end of the grant") << 1 << QByteArray() << false << true;
 }
 void OperationJournalTests::damageNeverHidesAFile() {
-    QFETCH(int, line); QFETCH(QByteArray, at); QFETCH(bool, photo);
+    QFETCH(int, line); QFETCH(QByteArray, at); QFETCH(bool, photo); QFETCH(bool, grant);
     Rig rig;
     QString held = rig.file(".~gb0000000b.tmp"), name = rig.file("a.xmp");
     quint64 id{};
@@ -2974,7 +2982,8 @@ void OperationJournalTests::damageNeverHidesAFile() {
     }
     QVERIFY(id);
     QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
-    if (intentLineOf(lines) == 2) lines.swapItemsAt(1, 2);                        // the harder case: the intent right after the header
+    if (grant) QVERIFY(intentLineOf(lines) == 2 && lines[1].contains("reserve")); // as it is written now: damage there is before the intent
+    else if (intentLineOf(lines) == 2) lines.swapItemsAt(1, 2);                   // the harder case: the intent right after the header
     if (line < 0) lines.removeAt(1);                                              // every line that is left is good
     else if (at.isEmpty()) lines[line] += 'X' + lines.takeAt(line + 1);
     else lines[line][lines[line].indexOf(at)] = 'X';
