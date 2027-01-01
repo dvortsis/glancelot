@@ -147,7 +147,9 @@ private slots:
         QStringList problems;
         for (const auto& row : rows) {
             const QString name = QString::fromUtf8(QJsonDocument(QJsonArray{row.value}).toJson(QJsonDocument::Compact));
-            QVERIFY2(takeOver(h, row.value), qPrintable(name));
+            // Straight into the file: an import leaves out a value that isn't text. One without a backdrop makes the window read the file again.
+            QVERIFY2(glancelot::updateSettings([&](QJsonObject& settings) { settings["backdrop"] = row.value; }).ok(), qPrintable(name));
+            QVERIFY2(takeOver(h, QJsonValue(QJsonValue::Undefined)), qPrintable(name));
             if (shown(h) != row.shown) problems << QString("%1 shows %2").arg(name, shown(h));
             step(h);
             if (shown(h) != row.next) problems << QString("after %1 comes %2").arg(name, shown(h));
