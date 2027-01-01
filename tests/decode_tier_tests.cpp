@@ -1230,17 +1230,19 @@ private slots:
         QTest::newRow("full detail, and it hangs")<<8000<<6000<<false<<true;
     }
     // The user steps away while a.jpg gets its full detail. The process that was stopped seems alive until the test says so, so
-    // its memory isn't back yet. Beside 8192x8192 there is no room for any step of b.jpg, beside 8000x6000 only for the first.
+    // its memory isn't back yet. Beside 8192x8192 there is no room for the first step of b.jpg, which is large here. Beside 8000x6000
+    // there is room for its small first step only.
     void aStepWaitsForTheDecoderBeforeIt() {
         QFETCH(int,width);QFETCH(int,height);QFETCH(bool,first);QFETCH(bool,hangs);
         Bench bench;DecodeLadder::instance().memoryLimit=40*quint64(DecodeClient::kMaxPixelBytes);
+        if(first)DecodeLadder::instance().viewEdge=4096;
         const QJsonObject held{{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",bench.control.filePath("go")}}}}}};
         QVERIFY(bench.start(Bench::large({{"width",width},{"height",height},{"color","blue"},{"files",QJsonObject{{"a.jpg",held}}}})));
         QStringList told;
         connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id;});
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.workers.size()==2&&bench.viewer->fileCount()==3
-            &&IoScheduler::instance().admittedBytes()>=qint64(width)*height*4,kDeadline);
+            &&IoScheduler::instance().admittedBytes()>=std::min(qint64(width)*height*4,qint64(240*kMiB)),kDeadline);
         const QPointer<QProcess> before=bench.workers.last();before->blockSignals(true);
         const auto end=[&]{if(before&&before->signalsBlocked()){before->blockSignals(false);emit before->finished(9,QProcess::CrashExit);}};
         const auto restore=qScopeGuard(end);
