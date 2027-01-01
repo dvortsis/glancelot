@@ -815,6 +815,7 @@ Rectangle {
             id: filterBar
             objectName: "gridFilterBar"
             visible: fileGrid.filterPattern.length > 0 || filterInput.activeFocus || panel.filterExpanded || (fileGrid.hasFilter && !kindChips.visible)
+            anchors.left: parent.left // mirrored like the line above it
             y: header.lineHeight
             height: Theme.controlHeight - Theme.gapXs
             width: Math.min(360, parent.width)
@@ -1671,7 +1672,7 @@ Rectangle {
             else if (viewer.culling.isMark(id)) { if (panel.host.gridScope) panel.markPhotos(id) }
             else if (id === "reveal-in-file-manager" || id === "copy-path" || id === "copy-file") {
                 const target = panel.host.namedTarget(), none = target.paths.length === 0
-                if (id === "reveal-in-file-manager") // with nothing there, the folder that is shown
+                if (id === "reveal-in-file-manager" && (!none || panel.host.namingPane() !== "tree")) // with nothing there, the folder that is shown
                     viewer.revealInFileManager(!none ? target.current || target.paths[0] : panel.host.gridScope ? fileGrid.directory : "")
                 else if (none) panel.host.nothingToTake()
                 else if (id === "copy-path") viewer.copyFilePath(target.paths)

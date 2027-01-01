@@ -129,6 +129,7 @@ private slots:
         QMetaObject::invokeMethod(menu(), "close");
         QMetaObject::invokeMethod(h->object("deleteFlow"), "closeConfirm");
         if (auto* dialog = h->object("renameDialog")) QMetaObject::invokeMethod(dialog, "close");
+        if (auto* dialog = h->object("exportDialog")) QMetaObject::invokeMethod(dialog, "close");
         h->viewer.setTreeVisible(false); h->viewer.setTreePinned(false);
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen") && !menu()->property("visible").toBool(), kWait);
     }
@@ -266,6 +267,10 @@ private slots:
         QCOMPARE(leaves(files), takes);
         QCOMPARE(exported(), takes);
         h->viewer.trigger("reveal-in-file-manager"); QTRY_COMPARE_WITH_TIMEOUT(asked->all(), QStringList{shows}, kWait);
+        // The dialog has the keys itself once it is open, and asks again what it is about.
+        h->viewer.trigger("export-selection");
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("exportDialog") && h->object("exportDialog")->property("opened").toBool(), kWait);
+        QCOMPARE(exported(), takes);
     }
 
     // A finger that rests in the window keeps the presses from being counted.

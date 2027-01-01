@@ -674,9 +674,9 @@ ApplicationWindow {
         return paneAvailable("preview") && previewItem.length > 0 ? { origin: "command", folder: viewer.directory, current: previewItem, paths: [previewItem] } : none
     }
     // The same for Copy path, Copy file, Show in folder and export, which change no file. So a pane in which nothing is chosen leaves it
-    // to the next one: the tree, while it is on its topmost folder or the keys are in its favourites, and the grid, if there is a preview.
+    // to the next one: the tree, while the keys are in its favourites or its address, and the grid, if there is a preview beside it.
     function namingPane() {
-        if (actionPane === "tree" && targetIn("tree").paths.length > 0) return "tree"
+        if (actionPane === "tree" && (targetIn("tree").paths.length > 0 || treePanel.cursorIsRoot())) return "tree" // a drive: nothing
         return gridScope && targetIn("grid").paths.length > 0 ? "grid" : "preview"
     }
     function namedTarget() { return photoGrid.menuChoice || targetIn(namingPane()) }

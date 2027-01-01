@@ -210,6 +210,24 @@ private slots:
         }
     }
 
+    void theFilterStartsWhereTheHeaderDoes_data() {
+        QTest::addColumn<bool>("rtl");
+        QTest::newRow("left to right") << false;
+        QTest::newRow("right to left") << true;
+    }
+    void theFilterStartsWhereTheHeaderDoes() {
+        QFETCH(bool, rtl);
+        const auto back = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
+        QVERIFY(showing(false)); QVERIFY(sized(1180, 780));
+        QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        QTRY_COMPARE_WITH_TIMEOUT(flag(*h, "rtl"), rtl, kWait);
+        QMetaObject::invokeMethod(part("photoGrid"), "openFilter");
+        QTRY_VERIFY_WITH_TIMEOUT(part("gridFilterBar")->isVisible(), kWait);
+        laidOut();
+        const QRectF field = inScene(part("gridFilterBar")), up = inScene(part("gridParent"));
+        QCOMPARE(rtl ? field.right() : field.left(), rtl ? up.right() : up.left());
+    }
+
     void invertHasAnIcon() {
         QVERIFY(showing(false)); QVERIFY(sized(1180, 780));
         pick(2); laidOut();
