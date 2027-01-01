@@ -1487,22 +1487,6 @@
         <source>Wait until the photo is shown again.</source>
         <translation>[Wàît ûñtîl thé phõtõ îs shõwñ àgàîñ.]</translation>
     </message>
-    <message>
-        <source>The drive isn&apos;t answering. Closing now may leave an unfinished copy in the new folder.</source>
-        <translation>[Thé drîvé îsñ&apos;t àñswérîñg. Çlõsîñg ñõw màý léàvé àñ ûñfîñîshéd çõpý îñ thé ñéw fõldér.]</translation>
-    </message>
-    <message>
-        <source>Finishing the current step first.</source>
-        <translation>[Fîñîshîñg thé çûrréñt stép fîrst.]</translation>
-    </message>
-    <message>
-        <source>Files are still being copied. Closing stops that safely.</source>
-        <translation>[Fîlés àré stîll béîñg çõpîéd. Çlõsîñg stõps thàt sàfélý.]</translation>
-    </message>
-    <message>
-        <source>Files are still being moved. Closing stops that safely.</source>
-        <translation>[Fîlés àré stîll béîñg mõvéd. Çlõsîñg stõps thàt sàfélý.]</translation>
-    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -3774,10 +3758,6 @@
         <translation>[Çlõsé thé wîñdõw]</translation>
     </message>
     <message>
-        <source>Glancelot can&apos;t show anything until it works again. Your photos are safe. If trying again doesn&apos;t help, restart the computer.</source>
-        <translation>[Glàñçélõt çàñ&apos;t shõw àñýthîñg ûñtîl ît wõrks àgàîñ. Ýõûr phõtõs àré sàfé. Îf trýîñg àgàîñ dõésñ&apos;t hélp, réstàrt thé çõmpûtér.]</translation>
-    </message>
-    <message>
         <source>Try again</source>
         <translation>[Trý àgàîñ]</translation>
     </message>
@@ -3801,6 +3781,18 @@
         <source>A graphics card that keeps failing gets a pause first.</source>
         <translation>[À gràphîçs çàrd thàt kééps fàîlîñg géts à pàûsé fîrst.]</translation>
     </message>
+    <message>
+        <source>Glancelot can&apos;t show anything until it works again. Your photos are safe.</source>
+        <translation>[Glàñçélõt çàñ&apos;t shõw àñýthîñg ûñtîl ît wõrks àgàîñ. Ýõûr phõtõs àré sàfé.]</translation>
+    </message>
+    <message>
+        <source>Trying again hasn&apos;t helped. Close Glancelot and open it again. If that doesn&apos;t help either, restart the computer.</source>
+        <translation>[Trýîñg àgàîñ hàsñ&apos;t hélpéd. Çlõsé Glàñçélõt àñd õpéñ ît àgàîñ. Îf thàt dõésñ&apos;t hélp éîthér, réstàrt thé çõmpûtér.]</translation>
+    </message>
+    <message>
+        <source>If trying again doesn&apos;t help, restart the computer.</source>
+        <translation>[Îf trýîñg àgàîñ dõésñ&apos;t hélp, réstàrt thé çõmpûtér.]</translation>
+    </message>
 </context>
 <context>
     <name>LeftOutPhoto</name>
@@ -3815,6 +3807,37 @@
     <message>
         <source>The graphics card stopped. The photo comes back in a moment.</source>
         <translation>[Thé gràphîçs çàrd stõppéd. Thé phõtõ çõmés bàçk îñ à mõméñt.]</translation>
+    </message>
+</context>
+<context>
+    <name>UnseenClosing</name>
+    <message>
+        <source>Some files had a problem. The list is here when this window can be shown again. Close again to leave without it.</source>
+        <translation>[Sõmé fîlés hàd à prõblém. Thé lîst îs héré whéñ thîs wîñdõw çàñ bé shõwñ àgàîñ. Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
+    </message>
+    <message>
+        <source>Finishing the current step first. Close again to stop waiting.</source>
+        <translation>[Fîñîshîñg thé çûrréñt stép fîrst. Çlõsé àgàîñ tõ stõp wàîtîñg.]</translation>
+    </message>
+    <message>
+        <source>The current step isn&apos;t finished. If you close again now, check whether the last item reached the %1.</source>
+        <translation>[Thé çûrréñt stép îsñ&apos;t fîñîshéd. Îf ýõû çlõsé àgàîñ ñõw, çhéçk whéthér thé làst îtém réàçhéd thé %1.]</translation>
+    </message>
+    <message>
+        <source>The current step isn&apos;t finished. Closing again now may leave an unfinished copy in the new folder.</source>
+        <translation>[Thé çûrréñt stép îsñ&apos;t fîñîshéd. Çlõsîñg àgàîñ ñõw màý léàvé àñ ûñfîñîshéd çõpý îñ thé ñéw fõldér.]</translation>
+    </message>
+    <message>
+        <source>Files are still being moved to the %1. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg mõvéd tõ thé %1. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
+    <message>
+        <source>Files are still being moved. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg mõvéd. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
+    <message>
+        <source>Files are still being copied. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg çõpîéd. Çlõsîñg stõps thàt sàfélý.]</translation>
     </message>
 </context>
 </TS>

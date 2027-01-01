@@ -1,7 +1,7 @@
 # D3: what the canvas makes on the graphics card, when it draws, and what happens after the card was lost. Like view_quality it draws
 # with the graphics card and, on Linux, starts an X server of its own.
 include_guard(GLOBAL)
-qt_target_qml_sources(glancelot QML_FILES ui/LeftOutPhoto.qml)
+qt_target_qml_sources(glancelot QML_FILES ui/LeftOutPhoto.qml ui/UnseenClosing.qml)
 if(BUILD_TESTING)
   qt_add_executable(render_reuse_tests tests/render_reuse_tests.cpp
     ${GLANCELOT_VIEWER_SOURCES}

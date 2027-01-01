@@ -149,6 +149,13 @@ const QSize kTable(1089, 33); // the colours of a monitor
 QImage table(QColor everywhere) { QImage atlas(kTable, QImage::Format_RGBA8888); atlas.fill(everywhere); return atlas; }
 const QString kTooLarge = QStringLiteral("Image exceeds");
 
+// Settings, and the times of the losses, in a folder of the test.
+struct OwnConfig {
+    QTemporaryDir dir;
+    QByteArray before{qgetenv("GLANCELOT_CONFIG_DIR")};
+    OwnConfig() { qputenv("GLANCELOT_CONFIG_DIR", dir.path().toUtf8()); }
+    ~OwnConfig() { GraphicsCard::testForget(); qputenv("GLANCELOT_CONFIG_DIR", before); } // it waits until they are written
+};
 // Counts the decoder processes that were started for each file.
 struct Decodes {
     fs_watch::ControllerTestHooks hooks;
@@ -479,10 +486,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(card.message(), kWait);
         message = card.message();
         QTRY_VERIFY_WITH_TIMEOUT(message && message->isExposed(), kWait);
+        QVERIFY(!message->words().text.contains("open it again"));
         QTest::mouseClick(message.data(), Qt::LeftButton, Qt::NoModifier, message->button().center().toPoint());
         QTRY_VERIFY_WITH_TIMEOUT(!message, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(card.message(), kWait);
         message = card.message();
+        QVERIFY(message->words().text.contains("Close Glancelot and open it again. If that doesn't help either, restart the computer.")); // twice in vain
         QTest::keyClick(message.data(), Qt::Key_Escape);                          // closes, and starts nothing
         QTRY_VERIFY_WITH_TIMEOUT(!message, kWait); QVERIFY(!card.trying()); QVERIFY(watch->lost());
         QTest::keyClick(&shown.window, Qt::Key_Right);                            // whoever goes on is told again how
@@ -524,6 +533,7 @@ private slots:
         QVERIFY(dialog->rect().contains(leave->rect())); QVERIFY(!leave->rect().intersects(button->rect()));
         QCOMPARE(dialog->focusChild(), button); QTest::keyClick(message.data(), Qt::Key_Tab); QCOMPARE(dialog->focusChild(), leave);
         QTest::keyClick(message.data(), Qt::Key_Backtab); QCOMPARE(dialog->focusChild(), button);
+        for (const auto key : {Qt::Key_Right, Qt::Key_Left}) { QTest::keyClick(message.data(), key); QCOMPARE(message->chosen(), 0); } // they step through photos
         QVERIFY(!button->state().disabled);
         QVERIFY(dialog->rect().contains(button->rect())); QCOMPARE(dialog->childAt(button->rect().center().x(), button->rect().center().y()), button);
         GraphicsCard::testFirstWait = 1000; // long enough to see that it tries
@@ -620,6 +630,81 @@ private slots:
         one.hold(); QTRY_VERIFY_WITH_TIMEOUT(one.canvas->photoWaiting() != two.canvas->photoWaiting(), kWait);
         one.hold(); QVERIFY(one.drawn()); QVERIFY(two.drawn());
         QVERIFY(!one.canvas->photoLeftOut() && !two.canvas->photoLeftOut());
+    }
+    // Who closes the app during the pause and opens it again waits as long. A minute after the last loss it begins anew.
+    void theNextProgramKeepsThePause() {
+        const OwnConfig config; const qint64 start = 1000000; GraphicsCard::testNow = start;
+        { Shown shown; QVERIFY(shown.drawn()); QVERIFY(!GraphicsCard::lossSeen()); QVERIFY(stopCard(shown)); }
+        GraphicsCard::testForget(true); GraphicsCard::testNow = start + 12000;
+        {
+            const Since since; Shown shown; auto& card = GraphicsCard::card();
+            QTRY_VERIFY_WITH_TIMEOUT(card.message() && card.message()->isExposed(), kWait);
+            QVERIFY(card.stopped() && card.incident() && GraphicsCard::lossSeen()); QCOMPARE(since.draws(), 0);
+            QTest::keyClick(card.message(), Qt::Key_Return); QCOMPARE(card.message()->label(0), QString("Try again in 48 s"));
+            GraphicsCard::testNow += 48000; QTRY_VERIFY_WITH_TIMEOUT(!card.stopped() && messages() == 0, kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(shown.window.isSceneGraphInitialized(), kWait); QVERIFY(shown.canvas->photoHeldBack());
+            shown.hold(); QVERIFY(shown.drawn()); QTRY_VERIFY_WITH_TIMEOUT(!card.incident(), kWait); // and it ends
+        }
+        GraphicsCard::testForget(true); GraphicsCard::testNow = start + GraphicsCard::kMinute;
+        { Shown shown; QVERIFY(shown.drawn()); QVERIFY(!GraphicsCard::card().stopped() && !GraphicsCard::lossSeen()); QCOMPARE(messages(), 0); }
+    }
+    // What the file says counts only if it can be true. Anything else is no loss.
+    void oddTimesAreNoLosses_data() {
+        QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<bool>("stops");
+        const auto four = [](const char* line) { return QByteArray(line).repeated(4); };
+        QTest::newRow("four just now") << four("990000 990000\n") << true;
+        QTest::newRow("in the future") << four("1010000 1010000\n") << false;
+        QTest::newRow("the computer was restarted since") << four("990000 900000\n") << false;
+        QTest::newRow("no numbers") << four("990000 x\n") << false;
+        QTest::newRow("cut off") << QByteArray("990000 990000\n990000 990000\n990000 990000\n9900") << false;
+        QTest::newRow("too many") << QByteArray("990000 990000\n").repeated(5) << false;
+        QTest::newRow("much too long") << QByteArray("990000 990000\n").repeated(4) + QByteArray(5000, '\n') << false;
+        QTest::newRow("empty") << QByteArray() << false;
+    }
+    void oddTimesAreNoLosses() {
+        QFETCH(QByteArray, bytes); QFETCH(bool, stops);
+        const OwnConfig config; const QString path = glancelot::render::lossesFile(); QVERIFY(path.startsWith(config.dir.path()));
+        { QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes), qint64(bytes.size())); }
+        GraphicsCard::testNow = 1000000; QCOMPARE(GraphicsCard::card().stopped(), stops);
+        glancelot::render::writeLosses(path + "/below a file", {{1, 1}}); // can't be written, and nothing happens
+        QVERIFY(QFileInfo(path).isFile());
+    }
+    // The next frame can be on its way before anybody has heard of the loss. It must not show the photo that may have caused it.
+    void aFrameBeforeTheNewsHasNoPhoto_data() {
+        QTest::addColumn<bool>("further");
+        QTest::newRow("first loss") << false; QTest::newRow("second loss") << true;
+    }
+    void aFrameBeforeTheNewsHasNoPhoto() {
+        QFETCH(bool, further);
+        Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card();
+        if (further) { QVERIFY(shown.lose()); QVERIFY(shown.comeBack()); QVERIFY(shown.drawn()); }
+        emit shown.window.sceneGraphInvalidated(); emit shown.window.sceneGraphInitialized();
+        shown.canvas->update(); (void)shown.window.grabWindow();                      // draws without going back to the event loop
+        QCOMPARE(shown.canvas->admittedTextureBytes(), qint64(0));
+        QTRY_VERIFY_WITH_TIMEOUT(card.incident() && !shown.watch()->lost(), kWait);
+        if (further) { QTRY_VERIFY_WITH_TIMEOUT(shown.canvas->photoHeldBack(), kWait); shown.hold(); } // it stays a suspect
+        QVERIFY(shown.drawn()); QVERIFY(!shown.canvas->photoLeftOut());
+    }
+    // A window whose device outlived the loss of another one, and then fails as well: that is a loss of its own.
+    void aSecondWindowFailsOnItsOwn() {
+        Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn()); auto& card = GraphicsCard::card();
+        GraphicsCard::testFirstWait = kNever / 1000;
+        QVERIFY(one.lose()); QTRY_VERIFY_WITH_TIMEOUT(two.watch()->testOutlived(), kWait); QVERIFY(two.lose());
+        QVERIFY(one.comeBack()); QVERIFY(two.comeBack());
+        QVERIFY(one.lose()); QTRY_VERIFY_WITH_TIMEOUT(two.watch()->testOutlived(), kWait); QVERIFY(!card.stopped());
+        QVERIFY(two.lose()); QVERIFY(card.stopped());
+    }
+    // The message is whole on the screen, and goes to another window when its own one can't be seen any more.
+    void theMessageStaysInView() {
+        Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn());
+        one.window.setPosition(-250, -150); QTRY_VERIFY_WITH_TIMEOUT(one.window.x() == -250, kWait);
+        QVERIFY(stopCard(one)); const QPointer<GraphicsMessage> first = GraphicsCard::message();
+        const QRect screen = one.window.screen()->availableGeometry();
+        QTRY_VERIFY_WITH_TIMEOUT(first && screen.contains(QRect(first->position(), first->size())), kWait);
+        QVERIFY(first->transientParent() == &one.window); QTest::keyClick(first.data(), Qt::Key_Return);
+        one.window.hide();
+        QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message() && GraphicsCard::message()->isVisible() && GraphicsCard::message()->transientParent() == &two.window, kWait);
+        QCOMPARE(messages(), 1); QVERIFY(!GraphicsCard::message()->available(0)); // the pause goes on
     }
     // The card holds long enough to be believed each time, and the photo draws without anybody there. It is found all the same.
     void anAnimationThatStopsTheCardLater() {
@@ -748,54 +833,92 @@ private slots:
         QVERIFY(message->available(1)); QVERIFY(!message->accessibleRoot()->child(2)->state().disabled);
     }
     // The question of the window can't be seen, so the message says what closing does, and closing asks nothing more. The files are
-    // generated, and both folders are inside one that the test made.
+    // generated, and both folders are inside one that the test made. The trash of the test moves nothing.
+    void closingWhileFilesAreMoved_data() {
+        QTest::addColumn<bool>("trash");
+        QTest::newRow("to another folder") << false; QTest::newRow("to the trash, which refuses") << true;
+    }
     void closingWhileFilesAreMoved() {
-        QTemporaryDir config, root; QVERIFY(config.isValid() && root.isValid()); qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
-        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        QFETCH(bool, trash);
+        const OwnConfig config; const QTemporaryDir root; QVERIFY(config.dir.isValid() && root.isValid());
         const QString from = root.filePath("work/from"), to = root.filePath("work/to"), name = from + "/a.jpg"; const QByteArray bytes(300000, 'g');
         QVERIFY(QDir().mkpath(from) && QDir().mkpath(to));
         { QFile file(name); QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes), qint64(bytes.size())); }
-        QSemaphore held, goOn; using glancelot::copy_safety::FaultPoint;
+        QSemaphore held{0}, goOn{0}; using glancelot::copy_safety::FaultPoint;
+        const auto wait = [&] { held.release(); goOn.acquire(); goOn.release(); };
         const auto noHook = qScopeGuard([] { glancelot::copy_safety::setFaultHookForTesting({}); });
         glancelot::copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
-            if (point == FaultPoint::AfterChunk) { held.release(); goOn.acquire(); goOn.release(); }
+            if (point == FaultPoint::AfterChunk) wait();
             return point == FaultPoint::BeforeRename; // so that the move copies, as to another drive
         });
-        Harness h; QVERIFY(h.window); const auto letGo = qScopeGuard([&] { goOn.release(); });
+        struct Refusing final : glancelot::TrashBackend {
+            std::function<void()> first;
+            glancelot::DeleteResult moveToTrash(const glancelot::MutationTarget& target) override { first(); return {target.path, glancelot::DeleteOutcome::Denied, {}}; }
+        };
+        auto refusing = std::make_unique<Refusing>(); refusing->first = wait;
+        Harness h(std::move(refusing)); QVERIFY(h.window); const auto letGo = qScopeGuard([&] { goOn.release(); });
+        h.viewer.setTextScale(2);
         Shown other; QVERIFY(other.drawn()); QTRY_VERIFY_WITH_TIMEOUT(h.window->isExposed(), kWait);
-        auto* flow = h.object("transferFlow"); QVERIFY(flow);
-        QVERIFY(QMetaObject::invokeMethod(flow, "markCut", Q_ARG(QVariant, QVariant(QStringList{name}))));
-        QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, QVariant(to))));
+        auto* flow = h.object("transferFlow"); auto* bin = h.object("deleteFlow"); QVERIFY(flow && bin);
+        const QVariant files{QStringList{name}};
+        if (trash) {
+            QVERIFY(QMetaObject::invokeMethod(bin, "request", Q_ARG(QVariant, files), Q_ARG(QVariant, QVariant(QString("grid"))), Q_ARG(QVariant, QVariant(from))));
+            QTRY_COMPARE_WITH_TIMEOUT(bin->property("phase").toString(), QString("confirm"), kWait);
+            QVERIFY(QMetaObject::invokeMethod(bin, "confirmPlan"));
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(flow, "markCut", Q_ARG(QVariant, files)));
+            QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, QVariant(to))));
+        }
         QTRY_VERIFY_WITH_TIMEOUT(held.available() > 0, kWait);
-        QVERIFY(stopCard(other)); const QPointer<GraphicsMessage> message = GraphicsCard::message();
-        QTRY_VERIFY2_WITH_TIMEOUT(message && message->words().text.endsWith("Files are still being moved. Closing stops that safely."), qPrintable(message ? message->words().text : QString()), kWait);
-        QString phase, says, slow; bool stays = false;
+        QVERIFY(stopCard(other));
+        const auto says = [] { auto* message = GraphicsCard::message(); return message && message->isVisible() ? message->words().text.section('\n', -1) : QString(); };
+        const QString moving = trash ? QString("Files are still being moved to the %1. Closing stops that safely.").arg(bin->property("trashName").toString())
+                                     : QString("Files are still being moved. Closing stops that safely.");
+        QTRY_COMPARE_WITH_TIMEOUT(says(), moving, kWait);
+        {
+            auto* message = GraphicsCard::message(); QCOMPARE(message->font().pixelSize(), 26); // as large as the app's own text
+            const QRectF all(QPointF(), message->size()); QVERIFY(all.contains(message->button(0)) && all.contains(message->button(1)) && !message->button(0).intersects(message->button(1)));
+        }
+        QString phase, stopping, warning, problem; bool stays = false;
         QTimer::singleShot(0, &other.window, [&] {
-            clickButton(message, 1); phase = flow->property("closePhase").toString();
-            stays = message && message->isVisible(); if (stays) says = message->words().text;
-            flow->setProperty("phaseSince", 0.0); // a long time ago: the drive doesn't answer
-            if (stays) { clickButton(message, 1); stays = message && h.window->isVisible(); if (stays) slow = message->words().text; }
+            clickButton(GraphicsCard::message(), 1); phase = flow->property("closePhase").toString(); stopping = says();
+            if (stopping.isEmpty()) { QCoreApplication::exit(98); return; }
+            QTest::keyClick(GraphicsCard::message(), Qt::Key_Escape);
+            h.window->close(); warning = says(); stays = h.window->isVisible(); // the message is back
             goOn.release();
+            if (!trash) return;                                                       // the window closes by itself
+            (void)QTest::qWaitFor([&] { return says().startsWith("Some files had a problem."); }, kWait);
+            problem = says(); h.window->close();
         });
         connect(h.window, &QWindow::visibleChanged, &other.window, [](bool visible) { if (!visible) QCoreApplication::exit(7); });
-        QTimer::singleShot(kWait, &other.window, [] { QCoreApplication::exit(99); });
-        QCOMPARE(QCoreApplication::exec(), 7); // the window has closed by itself
-        QCOMPARE(phase, QString("stopping")); QVERIFY(stays); QVERIFY2(says.endsWith("Finishing the current step first."), qPrintable(says)); QVERIFY2(slow.contains("The drive isn't answering."), qPrintable(slow));
-        QVERIFY(!h.viewer.copyMoveService()->active());
+        QTimer::singleShot(2 * kWait, &other.window, [] { QCoreApplication::exit(99); });
+        QCOMPARE(QCoreApplication::exec(), 7);
+        QCOMPARE(phase, QString("stopping")); QCOMPARE(stopping, QString("Finishing the current step first. Close again to stop waiting."));
+        QVERIFY(stays); QVERIFY2(warning.startsWith("The current step isn't finished."), qPrintable(warning));
+        QCOMPARE(!problem.isEmpty(), trash); QVERIFY(!h.viewer.copyMoveService()->active() && !h.fileOperations.busy());
         QCOMPARE(QDir(to).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot), QStringList());
         QFile file(name); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), bytes);
     }
-    // A window that outlived the losses of another one has a device and could draw. Its spinner doesn't make it, until the card goes on.
+    // A window that outlived the losses of another one has a device and could draw. Its spinner doesn't make it, until the card goes
+    // on. Before the first loss it turns on the render thread. The place: the metadata panel while it loads.
     void aSpinnerStandsStill() {
-        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
-        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
-        Harness h; QVERIFY(h.window); Shown other; QVERIFY(other.drawn()); QTRY_VERIFY_WITH_TIMEOUT(h.window->isExposed(), kWait);
-        QQmlComponent icon(&h.engine, QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/UiIcon.qml")));
-        const std::unique_ptr<QObject> made(icon.createWithInitialProperties({{"name", "spinner"}})); auto* spinner = qobject_cast<QQuickItem*>(made.get());
-        QVERIFY2(spinner, qPrintable(icon.errorString())); spinner->setParentItem(h.window->contentItem()); spinner->setZ(1000);
+        const OwnConfig config;
+        Harness h; QVERIFY(h.window); h.window->resize(1000, 700); Shown other; QVERIFY(other.drawn()); QTRY_VERIFY_WITH_TIMEOUT(h.window->isExposed(), kWait);
+        h.layout.setVisible("metadata", true); h.viewer.setMetadataVisible(true);
+        auto* panel = h.window->findChild<QQuickItem*>("metadataHud"); QVERIFY(panel); QTRY_VERIFY_WITH_TIMEOUT(panel->isVisible(), kWait);
+        panel->setProperty("model", QVariantMap{{"loading", true}, {"hasMetadata", false}, {"hasGps", false}, {"count", 0}, {"cameraSummary", ""}, {"exposureSummary", ""},
+            {"dimensionsSummary", ""}, {"locationSummary", ""}, {"categoryFilter", "All"}, {"searchFilter", ""}}); // takes the place of the real one, which is done at once
+        auto* spinner = ::named(h.window, "metadataLoading"); QVERIFY(spinner); QTRY_VERIFY_WITH_TIMEOUT(spinner->isVisible(), kWait);
+        const auto turns = [spinner](const char* kind) {
+            const auto all = spinner->findChildren<QObject*>();
+            return std::any_of(all.begin(), all.end(), [kind](const QObject* one) { return one->inherits(kind) && one->property("running").toBool(); });
+        };
+        QVERIFY(turns("QQuickRotationAnimator") && !turns("QQuickRotationAnimation"));
         std::atomic<int> frames{0}; const auto counting = connect(h.window, &QQuickWindow::frameSwapped, this, [&] { ++frames; }, Qt::DirectConnection);
         const auto stop = qScopeGuard([&] { disconnect(counting); });
         QTRY_VERIFY_WITH_TIMEOUT(frames > 10, kWait);
+        QVERIFY(other.lose()); QVERIFY(!turns("QQuickRotationAnimator") && turns("QQuickRotationAnimation")); QVERIFY(other.comeBack());
+        minutePasses();
         QVERIFY(stopCard(other)); QVERIFY(h.window->isSceneGraphInitialized());
         int last = -1; // a frame may be on its way
         QVERIFY(QTest::qWaitFor([&] { const int now = frames; if (now == last) return true; last = now; QTest::qWait(500); return false; }, kWait)); // sleep-ok: one look at the frames every half second
@@ -806,8 +929,7 @@ private slots:
     // The shipped window and the real decoder: a still photo draws nothing, steps of one size reuse everything, and a card that
     // went away while the window was hidden brings the photo back without a new decode.
     void theShippedWindow() {
-        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
-        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        const OwnConfig config;
         Decodes decodes; const Media media(5, QSize(1500, 1000)); const QString unseen = media.path(4);
         Harness h; QVERIFY(h.window); h.window->resize(900, 600);
         QVERIFY(openFolder(h, media)); focusCanvas(h);
@@ -840,8 +962,7 @@ private slots:
     // A photo is pinned while no device can be made: the reference window gets another window for each try, and the one that
     // works shows the photo.
     void aReferenceWindowWithoutADevice() {
-        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
-        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        const OwnConfig config;
         const Media media(1, QSize(600, 400)); Harness h; QVERIFY(h.window);
         h.theme.setMode("light");
         QVERIFY(openFolder(h, media)); QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->admittedTextureBytes() > 0, kWait);
@@ -872,8 +993,7 @@ private slots:
     }
     // Where a left-out photo would be stand the reason and the way back. An output for others stays quiet, and the main window says it.
     void theWayBackFromALeftOutPhoto() {
-        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
-        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        const OwnConfig config;
         const Media media(2, QSize(600, 400)); Harness h; QVERIFY(h.window);
         QVERIFY(openFolder(h, media)); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && h.canvas()->admittedTextureBytes() > 0, kWait);
         h.viewer.trigger("reference-pin");
@@ -984,6 +1104,9 @@ int main(int argc, char** argv) {
     if (display.trimmed().isEmpty()) { qCritical("Xvfb did not start: %s", server.readAllStandardError().constData()); return 1; }
     qputenv("DISPLAY", ":" + display.trimmed()); qputenv("QT_QPA_PLATFORM", "xcb"); qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
 #endif
+    const QTemporaryDir config; // a played loss is written down too
+    if (!config.isValid()) return 1;
+    qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
     QGuiApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
     RenderReuseTests tests;

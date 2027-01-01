@@ -1,6 +1,8 @@
 #pragma once
 #include <QAccessible>
 #include <QCloseEvent>
+#include <QElapsedTimer>
+#include <QFont>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -10,6 +12,7 @@
 #include <QPointer>
 #include <QRasterWindow>
 #include <QScreen>
+#include <QStyleHints>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -24,25 +27,29 @@ namespace glancelot::render {
 
 class GraphicsMessage final : public QRasterWindow {
 public:
+    struct Look { QPalette colours; QFont font; };
     // `waits` is the first button while it is unavailable, with the seconds as %1. `leave` is a second button, if there is one.
     struct Words { QString title, text, action; QString waits={}, leave={}; };
     // `act` runs for the first button, and then the message goes, unless that made it wait. With `always` it also runs when the
     // message is closed in another way. `leave` runs for the second button, and the message stays.
-    GraphicsMessage(QWindow* over,const QPalette& colours,Words words,std::function<void()> act,std::function<void()> leave={},bool always=false)
-        : m_words(std::move(words)),m_colours(colours),m_act(std::move(act)),m_leave(std::move(leave)),m_always(always) {
+    GraphicsMessage(QWindow* over,const Look& look,Words words,std::function<void()> act,std::function<void()> leave={},bool always=false)
+        : m_words(std::move(words)),m_colours(look.colours),m_act(std::move(act)),m_leave(std::move(leave)),m_always(always),m_font(look.font) {
         setObjectName(QStringLiteral("graphicsMessage"));
         setTitle(m_words.title);
         setFlags(Qt::Dialog);
         setTransientParent(over);
         m_titleFont.setBold(true);
         if (m_font.pixelSize()>0) m_titleFont.setPixelSize(m_font.pixelSize()*6/5); else m_titleFont.setPointSizeF(m_font.pointSizeF()*1.2);
-        if (over && over->screen()) m_width=std::min(kWidth,over->screen()->availableGeometry().width());
+        m_width=std::max(kWidth,int(QFontMetricsF(m_font).averageCharWidth()*60)); // the lines stay readable with large letters
+        if (over && over->screen()) m_room=over->screen()->availableGeometry().adjusted(kGap,40,-kGap,-kGap); // 40: for the title bar
+        if (!m_room.isNull()) m_width=std::min(m_width,m_room.width());
         arrange();
-        if (over) setPosition(over->geometry().center()-QRect(QPoint(),size()).center());
+        if (!m_room.isNull()) setPosition(inRoom(over->geometry().center()-QRect(QPoint(),m_size).center()));
     }
     ~GraphicsMessage() override;
     const Words& words() const { return m_words; }
     const QPalette& colours() const { return m_colours; }
+    const QFont& font() const { return m_font; }
     QRectF textArea() const { return m_textArea; }
     int buttons() const { return m_words.leave.isEmpty() ? 1 : 2; }
     int chosen() const { return m_chosen; }                 // the button that has the keyboard: the first one, until the user goes on
@@ -51,6 +58,10 @@ public:
     QString label(int which) const { return which==1 ? m_words.leave : available(0) ? m_words.action : m_words.waits.arg(m_seconds); }
     void press(int which) {
         if (!available(which)) return;
+        if (which==1) {                                     // the second half of a double click asks for nothing more
+            if (m_left.isValid() && m_left.elapsed()<QGuiApplication::styleHints()->mouseDoubleClickInterval()) return;
+            m_left.start();
+        }
         const auto run=which==1 ? m_leave : m_act; const QPointer<GraphicsMessage> here(this);
         if (run) run();
         if (here && which==0 && available(0)) dismiss();
@@ -69,6 +80,7 @@ public:
     void reword(const QString& text) {
         if (std::exchange(m_words.text,text)==text) return;
         arrange(); update();
+        if (!m_room.isNull() && inRoom(position())!=position()) setPosition(inRoom(position()));
         if (!text.contains(QLatin1Char('\n')) || !QAccessible::isActive()) return;
         QAccessibleAnnouncementEvent event(reader(0),text.section(QLatin1Char('\n'),-1)); QAccessible::updateAccessibility(&event);
     }
@@ -97,7 +109,7 @@ protected:
         switch (event->key()) {
         case Qt::Key_Escape: close(); break;
         case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Space: press(m_chosen); break;
-        case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Left: case Qt::Key_Right:
+        case Qt::Key_Tab: case Qt::Key_Backtab:             // not Left and Right, which step through the photos
             if (buttons()>1) { m_chosen=1-m_chosen; update(); announce(2+m_chosen,QAccessible::Focus); }
             break;
         default: break;
@@ -121,6 +133,10 @@ private:
         for (int which=0;which<buttons();++which) if (button(which).contains(at)) return which;
         return -1;
     }
+    QPoint inRoom(QPoint at) const {
+        return {std::clamp(at.x(),m_room.left(),std::max(m_room.left(),m_room.right()+1-m_size.width())),
+                std::clamp(at.y(),m_room.top(),std::max(m_room.top(),m_room.bottom()+1-m_size.height()))};
+    }
     void arrange() {
         const QFontMetricsF metrics(m_font);
         const qreal inside=m_width-2*kMargin, high=std::max(32.0,std::ceil(metrics.height())+2*kGap); // 32 and the corner of 8: Theme.qml
@@ -134,8 +150,8 @@ private:
         const bool beside=second>0 && first+kGap+second<=inside, mirrored=QGuiApplication::layoutDirection()==Qt::RightToLeft;
         const auto place=[&](qreal right,qreal y,qreal width){return QRectF(mirrored ? m_width-right : right-width,y,width,high);};
         m_buttons={place(beside ? end-second-kGap : end,top,first),place(end,second>0 && !beside ? top+high+kGap : top,second)};
-        const QSize size(m_width,int(std::ceil(std::max(m_buttons[0].bottom(),m_buttons[1].bottom())+kMargin)));
-        setMinimumSize(size); setMaximumSize(size); resize(size);
+        m_size={m_width,int(std::ceil(std::max(m_buttons[0].bottom(),m_buttons[1].bottom())+kMargin))};
+        setMinimumSize(m_size); setMaximumSize(m_size); resize(m_size);
     }
     void announce(int part,QAccessible::Event what) const {
         if (!QAccessible::isActive()) return;
@@ -147,7 +163,10 @@ private:
     std::function<void()> m_leave;
     bool m_always{};
     int m_width{kWidth}, m_seconds{}, m_chosen{}, m_pressed{-1}; // until the first button is available; buttons: 0 and 1
-    QFont m_font{QGuiApplication::font()}, m_titleFont{m_font};
+    QFont m_font, m_titleFont{m_font};
+    QElapsedTimer m_left;                                   // since the second button was pressed
+    QRect m_room;                                           // of the screen, or null
+    QSize m_size;
     QRectF m_titleArea, m_textArea;
     std::array<QRectF,2> m_buttons;
     mutable std::array<QAccessible::Id,4> m_readers{};

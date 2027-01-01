@@ -7,11 +7,25 @@
 #include <QImage>
 #include <QColor>
 #include <QVariantMap>
+#include <QtQml/qqml.h>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QStringList>
 
 namespace glancelot::render { enum class PhotoState; } // graphics_watch.hpp
+
+// D3: `item.ImageCanvas.careful` in QML is true from the program's first loss of the graphics card on. Then no animation may run on the
+// render thread any more, because it would go on in a window that is stopped. Attached, so that whoever has the canvas has it too.
+class GraphicsMotion : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool careful READ careful NOTIFY carefulChanged)
+public:
+    explicit GraphicsMotion(QObject* parent);
+    ~GraphicsMotion() override;
+    bool careful() const;
+signals:
+    void carefulChanged();
+};
 
 // All viewport distances are logical pixels; zoom is physical pixels per source pixel.
 class ImageCanvas : public QQuickRhiItem {
@@ -67,7 +81,8 @@ public:
     bool photoWaiting() const;
     Q_INVOKABLE void tryPhotoAgain();
     Q_INVOKABLE static bool windowIsBlind(QQuickWindow* window); // nothing new can be shown, not even a question
-    Q_INVOKABLE static void closingStops(QQuickWindow* window, const QString& sentence); // for the message that is shown then
+    Q_INVOKABLE static void closingStops(QQuickWindow* window, const QString& sentence, bool show); // for the message that is shown then
+    static GraphicsMotion* qmlAttachedProperties(QObject* object);
     // An output for others to look at: it shows no message, and the other canvases say what happened to its photo.
     void setSilent(bool silent) { m_silent=silent; }
     bool releaseWhenHidden() const { return m_releaseWhenHidden; }
@@ -169,5 +184,4 @@ private:
     qint64 m_textureBudget{256LL * 1024 * 1024};
     std::shared_ptr<CanvasTextureAdmission> m_gpuAdmission=std::make_shared<CanvasTextureAdmission>();
 };
-
-
+QML_DECLARE_TYPEINFO(ImageCanvas, QML_HAS_ATTACHED_PROPERTIES)

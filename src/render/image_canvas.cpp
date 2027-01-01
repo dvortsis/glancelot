@@ -312,9 +312,11 @@ protected:
         admission=item->m_gpuAdmission;aggregateBudget=item->m_aggregateTextureBudget;
         owner=item;
         textureBudget=item->m_textureBudget;
-        item->m_drawnIn=glancelot::render::GraphicsWatch::generation(item->window());
-        away=!item->m_photo.isNull() && glancelot::render::GraphicsCard::card().state(item->m_graphicsName)!=glancelot::render::PhotoState::Drawn;
-        item->m_drawnName=away || item->m_photo.isNull() ? QString() : item->m_graphicsName;
+        const auto& card=glancelot::render::GraphicsCard::card();
+        const bool unheard=card.unheard();                      // nobody has decided yet, and what was drawn stays a suspect
+        away=!item->m_photo.isNull() && (unheard || card.state(item->m_graphicsName)!=glancelot::render::PhotoState::Drawn);
+        if (!unheard) item->m_drawnName=away || item->m_photo.isNull() ? QString() : item->m_graphicsName;
+        if (!away) item->m_drawnIn=glancelot::render::GraphicsWatch::generation(item->window());
         if (reservedBytes+reducedBytes+spareBytes>textureBudget) dropSpare();
         const auto& next=item->m_photo;
         if (next.cacheKey()!=(better.isNull()?image:better).cacheKey()) {
@@ -593,7 +595,15 @@ void ImageCanvas::tellOthers() {
 }
 void ImageCanvas::tryPhotoAgain() { glancelot::render::GraphicsCard::card().tryPhoto(m_graphicsName); }
 bool ImageCanvas::windowIsBlind(QQuickWindow* window) { const auto* watch=glancelot::render::GraphicsWatch::of(window); return watch && watch->blind(); }
-void ImageCanvas::closingStops(QQuickWindow* window,const QString& sentence) { if (auto* watch=glancelot::render::GraphicsWatch::of(window)) watch->closingStops(sentence); }
+void ImageCanvas::closingStops(QQuickWindow* window,const QString& sentence,bool show) { if (auto* watch=glancelot::render::GraphicsWatch::of(window)) watch->closingStops(sentence,show); }
+GraphicsMotion* ImageCanvas::qmlAttachedProperties(QObject* object) { return new GraphicsMotion(object); }
+static QList<GraphicsMotion*> motions;
+GraphicsMotion::GraphicsMotion(QObject* parent):QObject(parent) {
+    motions.append(this);
+    glancelot::render::GraphicsCard::careful=[] { for (auto* motion : QList<GraphicsMotion*>(motions)) emit motion->carefulChanged(); };
+}
+GraphicsMotion::~GraphicsMotion() { motions.removeOne(this); }
+bool GraphicsMotion::careful() const { return glancelot::render::GraphicsCard::lossSeen(); }
 void ImageCanvas::askForDetail() {
     const auto ask=m_photo.moreDetail; // a copy: the answer may be another photo
     if (ask && m_zoom*sourceSize().width()>m_photo.pixels.width()+.5) ask();
@@ -602,7 +612,8 @@ void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
     if (value.cacheKey()==m_photo.cacheKey()) return;
     if (value.samePhoto(m_photo)) {
         // The card was lost and the next renderer has not been here yet. If this one is too large, it draws the smaller pixels again.
-        if (m_drawable.isNull() && m_drawnIn && m_drawnIn!=glancelot::render::GraphicsWatch::generation(window()) && value.refines(m_photo)) keepDrawable(m_photo);
+        const bool fresh=m_photoState!=PhotoState::Drawn || (m_drawnIn && m_drawnIn!=glancelot::render::GraphicsWatch::generation(window()));
+        if (m_drawable.isNull() && fresh && value.refines(m_photo)) keepDrawable(m_photo);
         m_photo=value; reportRendererError({});
         emit imageChanged(); update();
         return;
