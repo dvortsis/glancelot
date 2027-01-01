@@ -2,7 +2,6 @@
 #include "asset_group_internal.hpp"
 #include "../core/read_target.hpp"
 #include "../core/system_path.hpp"
-#include "copy_safety.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "glancelot/raw_preview.hpp"
 #include <QDir>
@@ -17,6 +16,7 @@
 
 // ASSET-GROUP (docs/contracts/ASSET-GROUP.md). groupListing is pure; expand runs on a mutation service's plan worker and
 // only ever reads. Nothing here mutates a file.
+// The decoder links this file for sidecar names, so nothing here may call the services that change files.
 namespace glancelot::assets {
 namespace fs = std::filesystem;
 namespace detail {
@@ -98,13 +98,6 @@ AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar) {
         parts = {inner.stem, inner.suffix + parts.suffix};
     }
     return parts;
-}
-SnapshotState compareToSnapshot(const MutationTarget& snapshot) {
-    std::error_code error;
-    const auto now = glancelot::detail::readTarget(snapshot.path, error);
-    if (error) return SnapshotState::Unknown; // can't confirm it is the same item, so it isn't touched
-    if (!now) return copy_safety::presenceOf(displayPath(snapshot.path)) == copy_safety::Presence::Gone ? SnapshotState::Missing : SnapshotState::Unknown;
-    return glancelot::detail::stillTheSame(snapshot, *now) ? SnapshotState::Same : SnapshotState::Changed;
 }
 }
 
