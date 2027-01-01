@@ -164,6 +164,7 @@ private slots:
     void misbehavingWorkersFailTheJobOnly();
     void largePhotosAreDecodedAlone();
     void aLargePhotoGivesWay();
+    void aLargePhotoThatEndsLate();
     void shutdownLeavesNoProcesses();
     void filmstripModelKeepsRowsWhileStepping();
     void revisitingFolderDropsUnwatchedThumbnails();
@@ -512,6 +513,39 @@ void ThumbnailTests::aLargePhotoGivesWay() {
     test.scheduler.release(photo);
     QTRY_VERIFY2_WITH_TIMEOUT(test.got.ready.contains(id), qPrintable(test.got.failed.value(id)), 20000);
     QCOMPARE(test.got.calls[id], 1); QCOMPARE(test.alone(), 2);
+}
+
+// The process of the one that was stopped seems alive until the test says so. Another large one would fit beside it, but the photo
+// that waits needs that room. Nothing large starts right after the end either: a photo may come back for it a moment later.
+void ThumbnailTests::aLargePhotoThatEndsLate() {
+    LargePhotos test; QVERIFY(test.folder.isValid());
+    const auto first = test.request("large-1.jpg"), second = test.request("large-2.jpg");
+    QTRY_COMPARE_WITH_TIMEOUT(test.alone(), 1, 20000);
+    const auto photo = glancelot::allocateIoJobId(), place = glancelot::allocateIoJobId();
+    const auto restore = qScopeGuard([&] { test.scheduler.release(photo); test.scheduler.release(place); });
+    const auto admit = [&](quint64 id, qint64 bytes) { return test.scheduler.tryAdmit(id, glancelot::JobPriority::Foreground, bytes, "C:/fake/photo.jpg"); };
+    const auto workers = test.service.findChildren<QProcess*>();
+    QVERIFY(!admit(photo, 200 << 20)); // so it is stopped, in this call
+    const auto stopped = std::find_if(workers.begin(), workers.end(), [](const QProcess* process) { return !process->parent(); });
+    QVERIFY(stopped != workers.end());
+    const QPointer<QProcess> late = *stopped; late->blockSignals(true);
+    const auto end = [&] { if (!late || !late->signalsBlocked()) return; late->blockSignals(false); emit late->finished(9, QProcess::CrashExit); };
+    const auto whatever = qScopeGuard(end);
+    QVERIFY(admit(place, 0)); // as a photo does that waits
+    QVERIFY(!QTest::qWaitFor([&] { return test.alone() > 1; }, 1500)); // sleep-ok: nothing may start, also after the pause
+    QVERIFY(late); QVERIFY(test.scheduler.admittedBytes() > 100000000 && test.scheduler.admittedBytes() < 101000000);
+    test.scheduler.release(place); end();
+    QCOMPARE(test.scheduler.admittedBytes(), qint64(0));
+    for (int i = 0; i < 5; ++i) QCoreApplication::processEvents(); // the service hears of both
+    QCOMPARE(test.service.active(), 0);
+    QVERIFY(admit(photo, 200 << 20));
+    QVERIFY(test.go());
+    test.scheduler.release(photo);
+    for (const auto id : {first, second}) {
+        QTRY_VERIFY2_WITH_TIMEOUT(test.got.ready.contains(id), qPrintable(test.got.failed.value(id)), 20000);
+        QCOMPARE(test.got.calls[id], 1);
+    }
+    QCOMPARE(test.alone(), 3);
 }
 
 void ThumbnailTests::shutdownLeavesNoProcesses() {

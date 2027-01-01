@@ -503,6 +503,11 @@ private slots:
             QTest::addRow("%s, 121 megapixels, progressive",what)<<file(jpegHeader("progressive",11000))<<name<<blocks(11000);
             QTest::addRow("%s, 36 megapixels, colours apart",what)<<file(jpegHeader("colours apart",6000))<<name<<blocks(6000);
         }
+        for(const char* format:{"PNG","TIFF"})for(const int side:{5000,6000}) { // these are read whole, with 4 bytes for a pixel
+            QImage picture(side,side,QImage::Format_Mono);picture.fill(0);
+            QByteArray bytes;QBuffer buffer(&bytes);QVERIFY(buffer.open(QIODevice::WriteOnly)&&picture.save(&buffer,format));
+            QTest::addRow("%s, %d megapixels",format,side*side/1000000)<<bytes<<QString("photo.")+QString(format).toLower()<<(side==6000?qint64(side)*side*4:qint64(0));
+        }
     }
     // Then it waits to be asked again, alone, and doesn't say so twice.
     void aThumbnailSaysIfTheCodecKeepsALot() {
@@ -786,13 +791,20 @@ private slots:
         QCOMPARE(session.admitted,session.leased);
     }
 
+    // 16 of the 256 MiB stay for small jobs, whatever the size of the photo.
+    void theLargestPhotoLeavesRoomForSmallJobs() {
+        const auto session=run(large({{"width",8192},{"height",8192}}),DecodeTier::Fit,1024,true);
+        QVERIFY(!session.failure);
+        QCOMPARE(session.asked,QList<qint64>{256*kMiB});
+        QCOMPARE(session.leased,qint64(240*kMiB));QCOMPARE(session.admitted,session.leased);
+    }
     // The codec keeps more of each of them than all reads share. Together they would need twice that.
     void twoPhotosThatKeepALotAreNotDecodedTogether() {
         QTemporaryDir control;const auto script=control.filePath("worker.json");
         QVERIFY(write(script,QJsonDocument(QJsonObject{{"width",1024},{"height",768},{"held",300000000},{"holdMarker",control.filePath("never")}}).toJson(QJsonDocument::Compact)));
         auto& scheduler=IoScheduler::instance();
-        const auto small=glancelot::allocateIoJobId();QVERIFY(scheduler.tryAdmit(small,JobPriority::Thumbnail,256*256*4,script));
-        const auto restore=qScopeGuard([&]{scheduler.release(small);});
+        const auto little=glancelot::allocateIoJobId();QVERIFY(scheduler.tryAdmit(little,JobPriority::Thumbnail,256*256*4,script));
+        const auto restore=qScopeGuard([&]{scheduler.release(little);});
         QObject owner;
         struct One { std::unique_ptr<DecodeClient> client; std::optional<DecodeFailure> failure; } first,second;
         const auto start=[&](One& one) {
@@ -1293,9 +1305,9 @@ private slots:
         QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{step,QJsonObject{{"held",300000000}}}}}})));
         QStringList told;
         connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id+": "+bench.viewer->status();});
-        auto& scheduler=IoScheduler::instance();const auto small=glancelot::allocateIoJobId();
-        QVERIFY(scheduler.tryAdmit(small,JobPriority::Thumbnail,256*256*4,bench.path("b.jpg")));
-        const auto restore=qScopeGuard([&]{scheduler.release(small);});
+        auto& scheduler=IoScheduler::instance();const auto little=glancelot::allocateIoJobId();
+        QVERIFY(scheduler.tryAdmit(little,JobPriority::Thumbnail,256*256*4,bench.path("b.jpg")));
+        const auto restore=qScopeGuard([&]{scheduler.release(little);});
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY2_WITH_TIMEOUT((bench.shows("a.jpg")&&bench.viewer->imageFinal())||!told.isEmpty(),qPrintable(bench.viewer->status()),kDeadline);
         QCOMPARE(told,QStringList());
@@ -1314,9 +1326,9 @@ private slots:
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("a.jpg")&&refused.count()>0&&bench.workers.size()==2&&!bench.decodeRunning()&&scheduler.activeJobCount()==2,qPrintable(bench.viewer->status()),kDeadline);
         for(int i=0;i<3;++i) {
-            const auto small=glancelot::allocateIoJobId();const auto ended=room.count();
-            QVERIFY(scheduler.tryAdmit(small,JobPriority::Thumbnail,256*256*4,bench.path("b.jpg")));
-            scheduler.release(small);
+            const auto little=glancelot::allocateIoJobId();const auto ended=room.count();
+            QVERIFY(scheduler.tryAdmit(little,JobPriority::Thumbnail,256*256*4,bench.path("b.jpg")));
+            scheduler.release(little);
             QTRY_VERIFY_WITH_TIMEOUT(room.count()>ended,kDeadline);
         }
         QVERIFY(!QTest::qWaitFor([&]{return bench.workers.size()>2;},500)); // sleep-ok: nothing may start
@@ -1325,13 +1337,15 @@ private slots:
         QCOMPARE(bench.workers.size(),3);
     }
     void aPhotoWaitsForALargeJob_data() {
-        QTest::addColumn<bool>("ends");QTest::newRow("it ends")<<true;QTest::newRow("it doesn't")<<false;
+        QTest::addColumn<bool>("ends");QTest::addColumn<bool>("left");
+        QTest::newRow("it ends")<<true<<false;QTest::newRow("it doesn't")<<false<<false;QTest::newRow("another photo")<<false<<true;
     }
-    // A photo with room beside everything small. So a large job is in its way, which ends soon: nothing is said at first.
+    // Only a large job can be in its way, and that ends soon: nothing is said at first. Meanwhile it has its place, so that no
+    // large thumbnail or photo that is read ahead takes the room.
     void aPhotoWaitsForALargeJob() {
-        QFETCH(bool,ends);
+        QFETCH(bool,ends);QFETCH(bool,left);
         Bench bench;DecodeLadder::instance().viewEdge=4096;DecodeLadder::instance().memoryLimit=40*quint64(DecodeClient::kMaxPixelBytes);
-        QVERIFY(bench.start(Bench::large({{"width",8000},{"height",6000}})));
+        QVERIFY(bench.start(Bench::large({{"width",8000},{"height",6000},{"files",QJsonObject{{"c.jpg",QJsonObject{{"width",800},{"height",600}}}}}})));
         QStringList told;
         connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id;});
         auto* limit=bench.viewer->findChild<QTimer*>("endingWait");QVERIFY(limit);
@@ -1341,6 +1355,15 @@ private slots:
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(limit->isActive()||!told.isEmpty(),kDeadline);
         QCOMPARE(told,QStringList());QVERIFY(bench.viewer->loading());
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.decodeRunning(),kDeadline);
+        QVERIFY(!QTest::qWaitFor([&]{return scheduler.activeForegroundJobs()==0;},300)); // sleep-ok: it stays
+        QTRY_COMPARE_WITH_TIMEOUT(scheduler.admittedBytes(),qint64(240*kMiB),kDeadline); // and takes nothing
+        if(left) { // the place goes with the photo
+            bench.viewer->open(bench.path("c.jpg"));QVERIFY(!limit->isActive());
+            QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("c.jpg")&&bench.viewer->imageFinal()&&!bench.decodeRunning(),qPrintable(bench.viewer->status()),kDeadline);
+            QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(),1,kDeadline);
+            QCOMPARE(told,QStringList());return;
+        }
         if(!ends)QTRY_COMPARE_WITH_TIMEOUT(told,QStringList{"open-failed"},kDeadline); // told after a while
         scheduler.release(job);
         if(!ends)bench.viewer->open(bench.path("a.jpg"));

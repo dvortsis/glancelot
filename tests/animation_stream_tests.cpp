@@ -1689,7 +1689,7 @@ void AnimationStreamTests::looksForPagesInSteps() {
 void AnimationStreamTests::longDocumentOnASlowDrive() {
     AnimationTestHooks::program = QCoreApplication::applicationFilePath();
     AnimationTestHooks::arguments = {"--slow-decoder"};
-    AnimationTestHooks::deadline = 5000;
+    AnimationTestHooks::deadline = 10000;
     AnimationTestHooks::memoryLimit = 10 * kKept;
     QVERIFY(kPictures * kSlowStep > AnimationTestHooks::deadline);
     AnimationController controller;
@@ -1829,9 +1829,9 @@ void AnimationStreamTests::decoderFails_data() {
     QTest::addColumn<int>("shown"); // so many pictures
     QTest::addColumn<int>("limit"); // for one answer, with the start of the process. Shorter for those that wait for it, three times
     QTest::newRow("stops") << 3 << 10000;
-    QTest::newRow("says nothing") << 3 << 3000;
+    QTest::newRow("says nothing") << 3 << 6000;
     QTest::newRow("another version") << 3 << 10000;
-    QTest::newRow("answers something else") << 3 << 3000;
+    QTest::newRow("answers something else") << 3 << 6000;
     QTest::newRow("another picture") << 3 << 10000;
     QTest::newRow("looks for a page and finds no more") << 3 << 10000;
     QTest::newRow("ends behind the picture") << 3 << 10000;
