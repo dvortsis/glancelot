@@ -78,10 +78,9 @@ ctest -N -L budget                       # list the tests a label selects, witho
   - `drive-letters` if it maps a free drive letter, or needs one that stays free;
   - `desktop` if it opens a window on the real desktop, or starts an X server;
   - `large-photos` if it holds more than about 1 GB of memory;
-  - `transfer-sizes` if it counts the machine's shared memory segments of a certain size, or makes one of 2000 × 1500 or 2000 × 1400 pixels;
   - `budget` or `clipboard` for those locks without the label.
 
-  Add `ALONE` to a short test with a limit of a few seconds that a busy machine could miss: it then runs like a budget test. In a long test, give such a limit more room instead. Everything else that two processes could share, such as a pipe, a port or a folder, gets a name of its own in the test.
+  Add `ALONE` to a short test with a limit of a few seconds that a busy machine could miss: it then runs like a budget test. In a long test, give such a limit more room instead. Everything else that two processes could share, such as a pipe, a port or a folder, gets a name of its own in the test. `stack_confirm_ui` counts the machine's shared memory segments of 2000 × 1500 and 2000 × 1400 pixels, so no other test lets the decoder make one of 12,000,000 or 11,200,000 bytes.
 
   A test that takes 20 s or more names its seconds, so that it starts early: `set_tests_properties(<test> PROPERTIES COST 60)`. Its `TIMEOUT` is at least three times what it takes on the Windows gate machine.
 

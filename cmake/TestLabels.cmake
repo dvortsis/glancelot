@@ -21,7 +21,6 @@
 #   drive-letters   maps a free drive letter (subst), or needs one that stays free. All take the first free one from Z:
 #   desktop         a window on the real desktop, or an X server of its own
 #   large-photos    holds photos of 48 to 67 megapixels several times over, so more than 1 GB
-#   transfer-sizes  counts the machine's shared memory segments of certain sizes, or makes one of such a size (Linux)
 # ALONE: a limit of a few seconds on a child process or a wait, in a short test that isn't a budget test.
 # Tests with ALONE or the label budget get RUN_SERIAL and the lowest COST: ctest starts them one by one after all others.
 # GLANCELOT_TEST_COSTS below lets the long tests start first.
@@ -35,7 +34,7 @@
 include_guard(GLOBAL)
 
 set(GLANCELOT_TEST_LABEL_NAMES ui budget native process clipboard)
-set(GLANCELOT_TEST_LOCK_NAMES budget clipboard drive-letters desktop large-photos transfer-sizes)
+set(GLANCELOT_TEST_LOCK_NAMES budget clipboard drive-letters desktop large-photos)
 
 # Seconds that the tests of 20 s or more take on the slower gate machine (docs/verification/INTEGRATE-17). Only the order
 # counts. A new long test names its own next to add_test: set_tests_properties(<test> PROPERTIES COST <seconds>).
