@@ -2,8 +2,8 @@
 
 - **Branch:** `claude/file-safety-02b`, PR [dvortsis/glancelot#170](https://github.com/dvortsis/glancelot/pull/170) (draft), against `claude/shown-file-identity` (PR 162)
 - **Exact base:** `82a87760bd1a8b0fdc31c4ee0954e288e204d7f4` (the tip of `claude/shown-file-identity`)
-- **Code tip:** `2b0572e8ebdcc320255300dc2f3f95c677c77917`. Later commits change only this document unless they say otherwise
-- **State:** not tested yet. `83f0bfd8` was built on Linux without errors. `0ea54b04` was approved by reading. The three commits after it answer that review and are neither built nor reviewed yet. A Linux build, a Linux test run and a Linux fault run are queued on the code tip, and the Windows runs are planned. See "Tests"
+- **Code tip:** `2bddcf64eedd686014bee76a1eec4bdc115ecb52`. Later commits change only this document unless they say otherwise
+- **State:** not tested yet. `83f0bfd8` was built on Linux without errors. `0ea54b04` and `2b0572e8` were approved by reading. The five commits after `2b0572e8` answer the notes of the second review and are neither built nor reviewed yet. A Linux build, a Linux test run and a Linux fault run are queued on the code tip, and the Windows runs are planned. See "Tests"
 
 ## What a person sees
 
@@ -13,8 +13,9 @@
 - The panes of an open window stay where they are during an import. The layout of the file counts for the next window, and windows that the file has no layout for keep theirs. Text size and the other preferences of the viewer apply at once. An imported theme shows after a restart, because the theme is read only when Glancelot starts. Both are as before.
 - A file that an earlier version exported can still be imported.
 - From an imported file only what this version can read is taken over. A layout of another version, and a setting whose value has the wrong type, leave the person's own as it is. A layout here that a newer version made stays too.
-- On Windows, a copy or a move to a path of 260 characters or more is refused, because Glancelot couldn't delete, move or rename it there. The confirmation names a file or folder whose own path would be too long, and a photo and its sidecars stay together. A folder with something in it whose path would be too long is refused as a whole when its turn comes, before anything of it is written.
+- On Windows, a copy or a move to a path of 260 characters or more is refused, because Glancelot couldn't delete, move or rename it there. The confirmation names a file or folder whose own path would be too long, and a photo and its sidecars stay together, also a sidecar that two photos share. A folder with something in it whose path would be too long is refused as a whole when its turn comes, before anything of it is written.
 - When Glancelot can't tell whether a folder is a link, a move leaves it where it is and says so. It can be renamed to its new place in one step, as a link can, because that doesn't touch what is in it.
+- When a folder is replaced or its drive goes away while its files are moved one by one, the rest of it stays. The results name the folder and don't say that the rest is still where it was.
 - **Favorites and display settings no longer travel with the settings.** They are folders and displays of one computer.
 - An export onto the settings file itself, or onto its last good copy, is refused: "This is the file that holds your settings. Choose another name or another folder for the export."
 - A new folder whose path would have 260 characters or more is refused on Windows with "This name makes the path too long. Choose a shorter one." If no name would fit, it says "The path is too long to add a folder here. Shorten the name of a folder above it, then try again."
@@ -29,14 +30,15 @@
 - `src/app/layout_preset_names.hpp` has the rules for the names of layout presets and for the version of a layout, which `PaneLayout` uses too, and `mergePresets`. The merge happens inside the one locked write of the import.
 - `ViewerController::configurationReloaded` still tells of an import. `settings_detail::importAnnounced` is set meanwhile, so that `MonitorCustomization::reloadPreferences` leaves the panes as they are and only renews the list of presets.
 - `tagLeadsElsewhere` names the tags of DFS (`0x8000000A`), DFSR (`0x80000012`) and NFS (`0x80000014`). They lack the bit for links. On Windows the numbers are checked against the system's own names when compiling. `whereItLeads` tells these three from other links, and says when a folder can't be looked up.
-- A move asks `whereItLeads` before it goes into a folder, and asks again with a fresh look once it knows what is in it, before it makes the new folder.
+- A move asks `whereItLeads` before it goes into a folder. Once it knows what is in it, and then right before each thing in it, it takes one fresh look: the folder must still be the one that was listed (`conditionOf`), and no link. Otherwise this folder stops, and its new folder goes again if nothing is in it. A pause ends before that look.
+- `buildTransferPlan` chooses the names before it is settled which sidecars stay. When a photo can't go, because its name is too long there or no number is free, the sidecars that may belong to it stay too, and the names are chosen once more without them.
 - `whyTooLong` in `copy_move_service.cpp` checks each target right after its name is chosen, and again when a taken name gets a number. The walk that counts the files also finds the longest path in each item.
 - `PhotoGrid.qml`: whether a tile is in view goes by a point at 40 % of its height, which lies in the picture also in the smallest tile with the largest text (N5 of the review of SHOWN-FILE-IDENTITY).
 
 ## Files changed
 
 ```text
-$ git diff --name-only 82a87760..2b0572e8
+$ git diff --name-only 82a87760..2bddcf64
 cmake/FileSafety02Tests.cmake
 docs/handoff/FILE-SAFETY-02B-HANDOFF.md
 src/app/copy_move_service.cpp
@@ -84,8 +86,8 @@ Outside the row's grant:
 | `ui/SettingsDialog.qml` | Shows the viewer's message after an import instead of one of its own. The file dialog has an `objectName` for the test |
 | `ui/PhotoGrid.qml` | N5, as asked by the lead |
 | `translations/glancelot_en_XA.ts` | The new texts |
-| `src/app/copy_safety.hpp`, `ui/TransferFlow.qml` | Two points for faults and a limit that tests can set. Three texts for what a copy or a move refuses |
-| `tests/asset_group_tests.cpp`, `tests/asset_group_ui_tests.cpp` | One new test and three rows. `longPathsMoveAndCountAsTaken` raises the limit, because such a target is refused now |
+| `src/app/copy_safety.hpp`, `ui/TransferFlow.qml` | Two points for faults and a limit that tests can set. Three texts for what a copy or a move refuses, and which results leave open where the rest is |
+| `tests/asset_group_tests.cpp`, `tests/asset_group_ui_tests.cpp` | Three new tests and seven rows. `longPathsMoveAndCountAsTaken` raises the limit, because such a target is refused now |
 
 ## Tests
 
@@ -109,7 +111,7 @@ pr_guard: code=True, 0 error(s)
 | `portable_settings`, `openWindowsStayWhatTheyAre` | Two windows are open. One exports, and then imports that file and a file as earlier versions made it. Recovery records, places and favorites stay, and both windows save their next place |
 | `everyPreferenceGoesAlongAndNothingElse` | Every listed key, and one that nobody knows, through an export and two imports |
 | `presetsJoinThoseThatAreHere` | Twelve cases, each imported twice: only here, only in the file, same name with the same and with other content, capitals, a number that is taken, names of built-in and display presets, a long name, and more than 12 together |
-| `layoutsOfOtherWindowsStay` | Eight cases: a layout in the file replaces the one with the same window number and leaves the others. One that is no layout, has another version or has none changes nothing, and a newer one here stays. Each with its message |
+| `layoutsOfOtherWindowsStay` | Nine cases: a layout in the file replaces the one with the same window number and leaves the others. One that is no layout, has another version or has none changes nothing, and a newer one here stays. Each with its message |
 | `aValueOfAnotherTypeStaysOut`, `anImportSaysThatAValueCouldntBeRead` (new) | Each preference with three values of the wrong type: it stays, the rest of the file comes in, and the message says so |
 | `aFileThatIsTooLargeIsntReadToItsEnd` (new) | Less than 2 MB of a made-up file of 8 MB is asked for |
 | `anImportThatFailsChangesNothing` | Five cases: presets in the file or here that can't be read, far too many, too large together, and settings in use. The settings file and its last good copy, which differ here, keep every byte |
@@ -121,12 +123,16 @@ pr_guard: code=True, 0 error(s)
 | `dialog_frame_ui`, `anImportSaysWhatItLeftOut` (new) | The message is in Settings |
 | `file_safety_02`, `aTargetPathThatWouldBeTooLong` (new) | Twelve cases, each one character too long and just short enough: a file, a folder with something deep in it, and both with a number, also when the name is taken only while it runs. The test sets the limit, so it says the same on both systems |
 | `asset_group`, `aTargetPathThatWouldBeTooLongIsRefused` (new) | The confirmation names it, and a photo stays with its sidecar |
+| `aSidecarStaysWithAPhotoThatCantGo` (new) | `IMG.CR2`, `IMG.tiff` and `IMG.xmp`, and only `IMG.tiff` can't go, for its length or for want of a number. In a move the sidecar stays with it, and `IMG.CR2` keeps its name. A copy takes both |
 | `long_paths`, `copyingToALongPath` (new, Windows) | The system's own limit: 259 characters arrive, 260 are refused |
-| `file_safety_02`, `aFolderThatMayBeALink`, `aFolderThatIsReplacedMeanwhile`, `aFolderThatAServerMarked` (new), `whatCantBeLookedUp` (new, Windows) | A move leaves a folder that can't be told from a link, or that a link replaced, and what is behind the link stays. One that a server marked is copied when it was picked, and never moved |
+| `copyingWithALongTemporaryName` (new, Windows) | `a.png` in a folder of 250 characters, copied and moved as to another drive. Its temporary name has more than 260. The file arrives and nothing is left beside it |
+| `file_safety_02`, `aFolderThatCantBeLookedAtAgain` (new) | A folder whose drive is gone once it is listed, or that couldn't be looked at before, is called unreadable, not changed |
+| `asset_group_ui`, four rows of `whatCouldNotBeCheckedIsSaid`, and `aFolderInsideThatStoppedIsNamed` (new) | The line about files that are still where they were is left out, and a folder inside the moved one is named |
+| `file_safety_02`, `aFolderThatMayBeALink`, `aFolderThatIsReplacedMeanwhile`, `aFolderThatAServerMarked` (new), `whatCantBeLookedUp` (new, Windows) | A move leaves a folder that can't be told from a link, or that a link replaced, and what is behind the link stays. The eight cases of the second test replace the folder before and while it is listed, before its new folder is made and between two files, by a link, another folder or nothing. One that a server marked is copied when it was picked, and never moved |
 | `long_paths`, `newFolderWithALongPath` (new, Windows) | 259 characters are made, 260 are refused, both messages |
 | `file_safety_02`, `whichMarksAreLinks` (three rows more) | The tags of DFS, DFSR and NFS |
 
-**Fail-before.** 88 faults are built in and switched on one at a time, 80 on both systems, 6 on Windows only and 2 on Linux only. Each has to make its test fail, and ten runs without a fault have to pass, two of them on Windows only. They reach every new or changed test except the three new rows in `asset_group_ui` and the two tests on names that Windows keeps for itself. The rows compare texts that weren't there before. The two tests describe what the system and the app do today. No code changed for them, so there is no fault for them.
+**Fail-before.** 105 faults are built in and switched on one at a time, 93 on both systems, 8 on Windows only and 4 on Linux only. Each has to make its test fail, and ten runs without a fault have to pass, two of them on Windows only. They reach every new or changed test except those in `asset_group_ui` and the two tests on names that Windows keeps for itself. A fault can't be switched on in QML. Three of the rows there compare texts that weren't there before. The four others and `aFolderInsideThatStoppedIsNamed` fail without the change in `TransferFlow.qml`, by reading: the line was shown for every such result, and the inner folder wasn't named. The two tests describe what the system and the app do today. No code changed for them, so there is no fault for them.
 
 **Recycle Bin.** It is used by `theNeighbourStays` only where `GLANCELOT_TRASH_SMOKE` is set, as in `file_operation_service`. Elsewhere the test moves the file aside itself, and the log says which it was.
 
@@ -144,6 +150,8 @@ pr_guard: code=True, 0 error(s)
 - **What is in a folder is measured when its turn comes, not in the confirmation,** which doesn't read folders.
 - **A folder with a DFS or NFS mark that was picked itself can be copied** (the lead's decision), because that only reads. It is never moved, not even by renaming it. One inside another folder is left where it is, as before.
 - **A folder that can't be told from a link counts as one in a move** (the lead's decision). A copy goes on, because it only reads.
+- **A folder that stopped partway has no sentence of its own for the cause.** The results say "Not everything in this folder was moved." The cause is in the operation's own text. A sentence for each cause would be four new texts for something rare.
+- **A drive that gives a file another number while it is in use** would stop a move of a folder there. That is the careful side: nothing is removed.
 - **Names of presets:** names that differ only in capitals are one name, because the list shows only one of them. A name of a built-in or a display preset gets a number too. A long name is shortened so that the number fits in 40 characters.
 - **More than 12 presets can come together.** Nothing is lost, and saving another one is refused until some are deleted. A file with more than 1,000 is refused, to keep the work short.
 - **Presets here that can't be read stop the import,** as they stop saving a preset. Replacing them would lose them.
@@ -174,6 +182,7 @@ Three open pull requests listen to `configurationReloaded` and still hear of an 
 
 - Some company networks show folders from several servers as one tree (DFS), and some folders point to a Unix server (NFS). Glancelot treats such a folder as a link. It should open and browse as before, which was not tried on a real server. When it lies inside a folder that is copied or moved, it is left where it is and named in the result. To copy its photos, pick the folder itself and copy it, or open it and copy them from there. A folder around it that is moved in one step takes the mark along.
 - An import doesn't arrange the panes of a window that is open. It shows in the next window.
+- The scan of the settings skips a call that has `std::function<` between its brackets, and doesn't follow a second name that is a reference. No edit in the sources does either (N-3 of the second review).
 - A folder that can't be read to its end is moved in one step without knowing every path in it.
 
 ## Not verified
@@ -183,6 +192,8 @@ Three open pull requests listen to `configurationReloaded` and still hear of an 
 - DFS and NFS on a real server. The tests check the rule by number and by a fault that stands for the mark, and no folder with such a mark was made.
 - The stop while sidecars are sorted out (`buildPlan`, `buildTransferPlan`) is covered by reading only.
 - The limit of 260 characters is the one of Windows. The Linux runs check the rule with a limit of the test, and only the Windows run shows the real one.
+- That a pause ends before the look at the folder is covered by reading only.
+- The UI skills were not read for the change in `TransferFlow.qml`. It changes which existing lines are shown, and no text or layout.
 - The smallest tile with the largest text has no test of its own for the new point.
 - A DFS folder on a server is shown as a link in the list, as before.
 
