@@ -264,6 +264,7 @@ Item {
         if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
         if (error.startsWith("LinkKept: a link inside a copied folder")) return qsTr("It's a link to a folder, so it wasn't copied.")
         if (error.startsWith("LinkKept")) return qsTr("It's a link to a folder, so it was left where it was.")
+        if (error.startsWith("LinkUnknown")) return qsTr("Glancelot couldn't check whether it's a link to another folder, so it was left where it was. You can copy it instead.")
         if (error.startsWith("Loop")) return qsTr("It leads back to a folder it's in, so it was skipped.")
         if (error.startsWith("TooDeep")) return qsTr("Its folders are nested too deeply.")
         if (error.startsWith("Cancelled")) return qsTr("Stopped before it finished. The original is unchanged.")

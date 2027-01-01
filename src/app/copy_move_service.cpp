@@ -347,14 +347,23 @@ bool isShortcut(const QFileInfo& info) {
 
 // Whether `info` is a link to a folder: a symbolic link, a junction, a mounted folder or any other name for a folder elsewhere. A folder
 // that a cloud service keeps is none.
-bool isFolderLink(const QFileInfo& info) {
-    if (isShortcut(info) || !info.isDir()) return false;
-    if (info.isSymbolicLink() || info.isJunction()) return true;
+using glancelot::detail::Leads;
+Leads whereItLeads(const QFileInfo& info) {
+    if (isShortcut(info) || !info.isDir()) return Leads::Nowhere;
+    if (info.isSymbolicLink() || info.isJunction()) return Leads::Elsewhere;
+    if (injectFault(FaultPoint::CheckLink, info.filePath(), 0)) return Leads::Unknown;
+    if (injectFault(FaultPoint::ServerFolder, info.filePath(), 0)) return Leads::ToServer;
 #ifdef Q_OS_WIN
-    return glancelot::detail::leadsElsewhere(std::filesystem::path(winPath(info.absoluteFilePath())));
+    if (QDir(info.absoluteFilePath()).isRoot()) return Leads::Nowhere; // the lookup below needs a folder above it
+    return glancelot::detail::whereItLeads(std::filesystem::path(winPath(info.absoluteFilePath())));
 #else
-    return false;
+    return Leads::Nowhere;
 #endif
+}
+// False too when it can't be told. A move asks whereItLeads().
+bool isFolderLink(const QFileInfo& info) {
+    const Leads leads = whereItLeads(info);
+    return leads == Leads::Elsewhere || leads == Leads::ToServer;
 }
 
 // Whether the worker goes through the contents of `info`: a folder, or a junction to one, but not a symbolic link.
@@ -1745,7 +1754,7 @@ void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCo
     pathBytes += mutation_journal::pathBytes(path);
     if (!move && !entered.empty() && copy_safety::isFolderLink(info)) return; // left out
     longest = (std::max)(longest, inside);
-    if (move && copy_safety::isFolderLink(info)) return; // moved as a link or left where it is, never entered
+    if (move && copy_safety::whereItLeads(info) != copy_safety::Leads::Nowhere) return; // moved as a link or left where it is, never entered
     if (!copy_safety::entersFolder(info)) {
         byteCount += copy_safety::sizeOf(info);
         return;
@@ -2550,9 +2559,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             // A move never takes files out of a linked folder: a link that couldn't be renamed stays where it is. In a folder
             // being moved that isn't a failure of the folder, which then stays, with its warning, because the link is in it.
             // A copy doesn't follow a link inside a folder either, and the folder is copied without it. Only a link that was picked itself is.
-            const auto keepLink = [&] {
-                fail(mode == TransferMode::Move ? QStringLiteral("LinkKept: a link to a folder is not moved file by file.")
-                                                : QStringLiteral("LinkKept: a link inside a copied folder is not followed."));
+            // What can't be told counts as a link.
+            using copy_safety::Leads;
+            const auto keepLink = [&](Leads leads = Leads::Elsewhere) {
+                fail(leads == Leads::Unknown ? QStringLiteral("LinkUnknown: it couldn't be checked whether this folder is a link.")
+                     : mode == TransferMode::Move ? QStringLiteral("LinkKept: a link to a folder is not moved file by file.")
+                                                  : QStringLiteral("LinkKept: a link inside a copied folder is not followed."));
                 return !entered.empty();
             };
             // The original, or what it links to, couldn't be reached or read. That says nothing about whether it is still there.
@@ -2638,6 +2650,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         return false;
                     }
                 }
+                // A folder that a server marked as being elsewhere is never moved, not even its name: others reach it by that.
+                if (mode == TransferMode::Move && copy_safety::whereItLeads(srcInfo) == Leads::ToServer) return keepLink();
                 const bool sameVol = isSameVolume(src, dstDir);
                 if (mode == TransferMode::Move && sameVol && nameIsFree) {
                     // Fast atomic directory rename on same volume
@@ -2657,7 +2671,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     settle(journal::Outcome::Skipped, QStringLiteral("its files are moved one by one"));
                 }
 
-                if (mode == TransferMode::Move && copy_safety::isFolderLink(srcInfo)) return keepLink();
+                if (const Leads leads = mode == TransferMode::Move ? copy_safety::whereItLeads(srcInfo) : Leads::Nowhere; leads != Leads::Nowhere) return keepLink(leads);
                 if (alreadyEntered(entered, sourceId)) return fail(QStringLiteral("Loop: this link leads back to a folder it is in."));
                 if (entered.size() >= std::size_t(kMaxFolderDepth)) return fail(QStringLiteral("TooDeep: its folders are nested too deeply."));
 
@@ -2670,6 +2684,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     const auto now = copy_safety::conditionOf(src, sourceFolder);
                     const bool there = now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
                     return fail(there ? QStringLiteral("Cannot open source folder.") : unreadable);
+                }
+                // A move removes what it listed, so the folder is looked at again first: it must still be one, and no link.
+                if (mode == TransferMode::Move) {
+                    const QFileInfo now(src);
+                    if (const Leads leads = copy_safety::whereItLeads(now); leads != Leads::Nowhere) return keepLink(leads);
+                    if (!copy_safety::entersFolder(now)) return fail(sourceChanged);
                 }
 
                 // Create the destination folder. Like a file, it is created new or not at all, so a folder that took the

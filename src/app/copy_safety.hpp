@@ -187,6 +187,8 @@ enum class FaultPoint {
     ReadState,   // reading a file's or folder's state, or whether it is there; true makes it unknown
     Identify,    // reading a file's or folder's identity; true makes it unknown
     BeforeCreateFolder, // inside createNewFolder, right before the system call; returning true is ignored
+    CheckLink,   // asking whether a folder is a link; true makes it impossible to tell
+    ServerFolder, // right after that; true makes it a folder that a server marked as being elsewhere (DFS, NFS)
     SelfCheck,   // the check that a folder isn't copied into itself; true makes it find nothing (an alias it can't see)
     RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original); before
                   // the last look at the source and the copy

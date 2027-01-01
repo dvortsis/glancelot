@@ -9,6 +9,7 @@
 #include <QTimeZone>
 #include <atomic>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -97,11 +98,13 @@ struct Ran {
 };
 // One transfer, file by file, with `at` called at every point. Between two drives nothing can be renamed or replaced in one step: a first
 // rename fails, and so does an Overwrite's replace before anything was copied. The one that puts the finished copy in place goes through.
+QString faultPath; // what the point is about, for `at`
 Ran transfer(const QString& source, const QString& target, Mode mode, const std::function<bool(FaultPoint, CopyMoveService&)>& at = {}, Policy policy = Policy::RenameBoth) {
     std::atomic<int> again{0}, named{0}, copied{0};
     CopyMoveService service;
-    copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+    copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
         if (point == FaultPoint::Replace && copied == 0) return true;
+        faultPath = path;
         copied += point == FaultPoint::AfterChunk;
         again += point == FaultPoint::ReadAgain;
         named += point == FaultPoint::Place || point == FaultPoint::Replace;
@@ -177,6 +180,7 @@ private slots:
         QFETCH(uint, tag);
         QFETCH(bool, link);
         QCOMPARE(detail::tagLeadsElsewhere(tag), link);
+        QCOMPARE(detail::tagOfServer(tag), link && !(tag & 0x20000000u));
     }
     void aCopyLeavesALinkInAFolder_data() {
         QTest::addColumn<QString>("where");
@@ -235,7 +239,96 @@ private slots:
         QCOMPARE(contents(place.to + "/Album/q.txt"), QByteArray("theirs"));
         QVERIFY(!QFileInfo(place.to + "/Album/q.txt").isSymLink());
     }
+    // Nobody could say whether it is a link, at once or only after it was listed. A move leaves it, and a copy only reads.
+    void aFolderThatMayBeALink_data() {
+        QTest::addColumn<QString>("where");
+        QTest::addColumn<bool>("late");
+        for (const char* where : {"Album", "Album/Sub"})
+            for (const bool late : {false, true}) QTest::addRow("%s, %s", where, late ? "after it was listed" : "at once") << QString(where) << late;
+    }
+    void aFolderThatMayBeALink() {
+        QFETCH(QString, where);
+        QFETCH(bool, late);
+        for (const Mode mode : {Mode::Move, Mode::Copy}) {
+            Place place;
+            QVERIFY(place.make("Album/Sub/p.bin") && cstest::writeBytes(place.from + "/Album/q.bin", "q"));
+            const bool inside = where != "Album", move = mode == Mode::Move;
+            bool tried = false, listed = false, asked = false;
+            const Ran ran = transfer(place.from + "/Album", place.to, mode, [&](FaultPoint point, CopyMoveService&) {
+                const bool here = faultPath == place.from + '/' + where;
+                tried |= point == FaultPoint::BeforeRename && faultPath == place.to + '/' + where;
+                listed |= point == FaultPoint::ListFolder && here && tried;
+                const bool unknown = point == FaultPoint::CheckLink && here && (!late || listed);
+                asked |= unknown;
+                return unknown;
+            });
+            QCOMPARE(contents(place.to + "/Album/Sub/p.bin") == kBytes, !move);
+            if (!move) { QCOMPARE(ran.failures, QStringList{}); continue; }
+            QVERIFY(asked);
+            QCOMPARE(ran.failures, QStringList{QFileInfo(where).fileName() + ": LinkUnknown: it couldn't be checked whether this folder is a link."});
+            QCOMPARE(contents(place.from + "/Album/Sub/p.bin"), kBytes);
+            QCOMPARE(ran.warnings, inside ? QStringList{"Album: SourceKept: the original folder could not be removed."} : QStringList{});
+            QCOMPARE(entriesIn(place.to), inside ? QStringList{"Album"} : QStringList{});
+            if (inside) QCOMPARE(entriesIn(place.to + "/Album"), QStringList{"q.bin"});
+        }
+    }
+    // One that a server marked may be copied when it was picked itself. It is never moved, not even in one step.
+    void aFolderThatAServerMarked() {
+        for (const Mode mode : {Mode::Move, Mode::Copy}) {
+            Place place;
+            QVERIFY(place.make("Album/p.bin"));
+            bool tried = false;
+            const Ran ran = transfer(place.from + "/Album", place.to, mode, [&](FaultPoint point, CopyMoveService&) {
+                tried |= point == FaultPoint::BeforeRename;
+                return point == FaultPoint::ServerFolder;
+            });
+            const bool move = mode == Mode::Move;
+            QCOMPARE(ran.failures, move ? QStringList{"Album: LinkKept: a link to a folder is not moved file by file."} : QStringList{});
+            QCOMPARE(entriesIn(place.to), move ? QStringList{} : QStringList{"Album"});
+            QCOMPARE(contents((move ? place.from : place.to) + "/Album/p.bin"), kBytes);
+            if (move) QVERIFY(!tried);
+        }
+    }
+    // A move looks at the folder again once it knows what is in it.
+    void aFolderThatIsReplacedMeanwhile_data() {
+        QTest::addColumn<bool>("whileListed");
+        QTest::addColumn<bool>("link");
+        QTest::newRow("by a link, before it is listed") << false << true;
+#ifndef Q_OS_WIN // where a folder that is being listed can lose its name
+        QTest::newRow("by a link, while it is listed") << true << true;
+        QTest::newRow("by nothing, while it is listed") << true << false;
+#endif
+    }
+    void aFolderThatIsReplacedMeanwhile() {
+        QFETCH(bool, whileListed);
+        QFETCH(bool, link);
+        Place place;
+        const QString album = place.from + "/Album", away = place.from + "/Away", theirs = place.from + "/Theirs";
+        QVERIFY(place.make("Album/p.bin") && QDir().mkpath(theirs) && cstest::writeBytes(theirs + "/p.bin", "theirs"));
+        const auto removeLink = qScopeGuard([&] { if (link) cstest::removeFolderAlias(album); });
+        bool tried = false, done = false;
+        const Ran ran = transfer(album, place.to, Mode::Move, [&](FaultPoint point, CopyMoveService&) {
+            tried |= point == FaultPoint::BeforeRename;
+            if (tried && !done && faultPath == album && point == (whileListed ? FaultPoint::ListFolder : FaultPoint::ReadState))
+                done = QDir().rename(album, away) && (!link || cstest::makeFolderAlias(theirs, album));
+            return false;
+        });
+        QVERIFY(done);
+        QCOMPARE(ran.failures, QStringList{link ? "Album: LinkKept: a link to a folder is not moved file by file."
+                                                : "Album: Changed: it changed while it was being moved, so it was left in place."});
+        QCOMPARE(contents(theirs + "/p.bin"), QByteArray("theirs"));
+        QCOMPARE(contents(away + "/p.bin"), kBytes);
+        QCOMPARE(entriesIn(place.to), QStringList{});
+    }
 #ifdef Q_OS_WIN
+    void whatCantBeLookedUp() { // is said to be unknown, and only a move minds
+        Place place;
+        QVERIFY(place.make("Album/p.bin"));
+        const auto at = [&](const char* name) { return std::filesystem::path(cstest::nativeW(place.from + name)); };
+        QVERIFY(detail::whereItLeads(at("/Album")) == detail::Leads::Nowhere);
+        QVERIFY(detail::whereItLeads(at("/Nothing")) == detail::Leads::Unknown);
+        QVERIFY(!detail::leadsElsewhere(at("/Nothing")));
+    }
     // Any other name for a folder elsewhere counts as a link; a mark that isn't one doesn't. Nobody can list either here.
     void otherMarkedFolders_data() {
         QTest::addColumn<uint>("tag");

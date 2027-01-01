@@ -720,6 +720,7 @@ private slots:
                                                 {false, "Changed: it isn't the file you confirmed.", "It changed after you confirmed, so it wasn't copied."},
                                                 {false, later, "It changed after you confirmed, so it wasn't copied."},
                                                 {true, later, "It changed after you confirmed, so it was left in place."},
+                                                {true, "LinkUnknown: it couldn't be checked whether this folder is a link.", "Glancelot couldn't check whether it's a link to another folder, so it was left where it was. You can copy it instead."},
                                                 {false, "TargetTooLong: its path would be too long there.", "Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again."},
                                                 {true, "TargetInsideTooLong: the path of something in it would be too long there.", "The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again."},
                                                 {false, "Unreadable: it couldn't be compared with its copy.", "It couldn't be compared with its copy, so the copy was removed. Try again."}}) {
