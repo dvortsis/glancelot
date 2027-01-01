@@ -2,13 +2,13 @@
 
 Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code (Opus) subagent of the lead. It did not review this packet.
 
-**Nothing has been measured yet.** No test of the app has run with this change. Every saving below is calculated from earlier runs.
+**Nothing has been measured yet.** No test of the app has run with this change. Every saving below is calculated from earlier runs. The measured times go into `docs/verification/PARALLEL-TESTS/`, in the evidence PR: a commit for them here would change the gated head.
 
 | | |
 | --- | --- |
 | Branch | `lead/parallel-tests`, PR 140 (draft) |
 | Base | `d3abeefe` (`origin/main`), nothing merged in |
-| Code tip | `72a26b0a`; after it only this document |
+| Code tip | `3165d77e`; after it only this document |
 | Review diff | `git diff d3abeefe..<tip>` |
 
 ## What changed
@@ -16,7 +16,10 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 The full suite runs up to three tests at a time, the long ones first. Then the tests that measure time run alone, one by one.
 
 - **The number** is in `scripts/ci/ctest_report.py run`: `--jobs`, by default 3. `scripts/build.ps1 -Test` takes the default, and `-TestJobs N` changes it. The Dockerfile now calls the same script, because Python and `scripts` are in that stage. The script refuses `-j` and `--parallel` among the ctest arguments.
-- **The hosted viewer jobs use 2.** They have 4 vCPUs, half of what a gate machine has.
+- **The hosted jobs use 2:** both viewer jobs, and the on-request Windows job of `windows-gate.yml`. They have 4 vCPUs, half of what a gate machine has.
+- **One at a time for a targeted run:** `ctest_report.py run --build-dir <build> --jobs 1 -- -R <tests>`. For the full suite: `scripts/build.ps1 -Test -TestJobs 1`.
+- **`gate_scope.py`** asks for Docker when only `ctest_report.py` changes, because the image build runs the tests through it.
+- **`docs/TESTING.md`** has a table that says when a new test needs a lock or a higher limit.
 - **The order** is in `cmake/TestLabels.cmake`. Tests with the label `budget` or the new option `ALONE` get `RUN_SERIAL` and the lowest `COST`. A table gives each test of 20 s or more its seconds as `COST`. A new long test sets its own `COST` next to `add_test`.
 - **A run that ends early is red.** Every selected test must have started, as before. The report now also says how many registered tests the arguments left out. The script refuses to run if a `budget` test lacks `RUN_SERIAL`.
 - **`--retry-failed`** runs the failed tests of both kinds once more, one at a time.
@@ -91,25 +94,44 @@ From the recorded times of each test, with the real locks and order. "+25%" assu
 - Without the order by length, the Windows run would take about 80 s longer.
 - Two at a time would take 60% of the time with the gate machines' numbers. The hosted machines are slower, and have no record here.
 
+## Batch 18
+
+Read at `2fe28c8e`. The branch merges with it without a conflict. None of the three new programs needs a lock:
+
+| Test | Why not | Time |
+| --- | --- | --- |
+| `animation_stream` | Starts no process and opens no window. Its pictures have at most 1920 × 1080 pixels, and the test sets the memory limits. Its one time check has only a lower bound | 62 s on Windows, 53 s on Linux, limit 240 s |
+| `animation_visibility_ui` | Offscreen, one small GIF, waits with room | 9 s, limit 120 s |
+| `open_in_file_manager_ui` | The file manager is a stand-in, and the one child process gets 10 and 20 s | 4 s, limit 120 s |
+
+When `main` is merged in, `animation_stream` gets its seconds, so that it starts early. In `cmake/AnimationStreamTests.cmake`:
+
+```cmake
+  set_tests_properties(animation_stream PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240 COST 62)
+```
+
+Batch 18 also makes `platform_integration` longer, 3 to 4 s. It already runs alone.
+
+**D1B changes this.** There `animation_stream` starts decoder processes, and took 133 s beside two large tests in a targeted Linux run. That is 55% of its limit: with D1B the line should be `TIMEOUT 400 COST 133`. It still needs no lock.
+
 ## Measurement plan
 
-Nothing of this has run. It uses the real gate, because `recovery_process` and `reference_pin_native` need the desktop session of the Windows runner, which a remote session doesn't have.
+Nothing of this has run. The lead decided on one build per machine and five suites in the same job, not five complete gates.
 
-1. Mark the PR ready. `viewer` and `linux-viewer` are the first to configure the CMake lines of the viewer's tests, and the only check of two at a time. Go on only if both are green without a retry, or the retry is a known flake.
-2. Push the same commit to a `gate/` branch.
-3. Linux: five times in a row `gh workflow run windows-gate.yml --ref gate/<name> -f part=linux`, each after the one before. About 20 minutes of tests each, plus the image build.
-4. Windows, when the user has started the machine: the same with `-f part=windows`. About 30 to 35 minutes of tests each, plus the build.
-5. Meanwhile, a sample of free memory every 10 seconds.
-6. Stop at the first red run. Run its failed tests alone on the same commit. If they fail there too, company isn't the cause.
+- It runs through the gate machines' runners, because `recovery_process` and `reference_pin_native` need the desktop session of the Windows runner.
+- The change for it is a patch for the throw-away branch `gate/parallel-measure`, which only the lead pushes. It is not in this PR. Its jobs are called "not a gate", and pushing the branch starts nothing.
+- Windows: the gate's own steps, one `scripts/build.ps1` without `-Test`, then five suites in the same process. Linux: the build stage of the image, where the test step runs the suite five times, and the results are copied out.
+- The first red run ends the job. Its failed tests then run once more, one at a time. If they pass, company was the cause, and the test needs a lock, `ALONE` or more room.
+- Each run keeps its log, `LastTest.log`, JUnit file, QTest files and free memory every 5 seconds.
+- A script compares them with batch 17. It names a red run, a missing test, a skip that batch 17 didn't have (a lost drive letter shows only there), a test that is slower by half and by 5 s, one over a third of its limit, and less than 2 GB of free memory. For Linux, batch 17 kept no list of skips, so there the runs are compared with each other.
 
-The lead has a script for one machine's five runs that stops at a red one, and one that compares:
+| | Linux | Windows |
+| --- | --- | --- |
+| One build and the rest, as in batches 16 and 17 | 27 to 29 min | 38 to 39 min |
+| Five suites, calculated | 85 to 97 min | 144 to 164 min |
+| Together | about 2 h | 3 h to 3 h 25 min |
 
-- the tests that ran in each run against batch 17: none missing, all passed;
-- each test's time against batch 17 and its limit: slower by half, or over a third of the limit, is listed;
-- the skipped functions against batch 17 (Windows) and between the five runs. A lost drive letter shows only there;
-- the total against the calculation, and the least free memory, which should stay above 2 GB.
-
-If a test fails only in company, it gets a lock if it shares something, or `ALONE` or more room if a limit was missed.
+Before that, the PR is marked ready: the hosted `viewer` and `linux-viewer` jobs are the first to configure the CMake lines of the viewer's tests, and the only check of two at a time.
 
 ## Tests
 
@@ -121,6 +143,8 @@ OK (skipped=2)
 ```
 
 The two skipped ones are about file modes on Linux, and were there before. Hosted, on `1a36ac6f` ([run 53066517461](https://github.com/dvortsis/glancelot/actions/runs/53066517461)): `guard` on Linux 51 tests, OK; `core (windows-2022)` 51 tests, OK (skipped=2). Both `core` jobs also configured `cmake/TestLabels.cmake` and passed their 5 tests. `ci-ok` is red on a draft by design.
+
+`python scripts/ci/test_gate_scope.py`: 13 tests, OK. With the old list of paths, `test_new_places_and_names` fails.
 
 **Fail-before evidence.** Seven tests are new. Each change below was made alone in a copy, and made these tests fail:
 
@@ -146,11 +170,12 @@ One existing test now passes `--jobs 1`: it checks `--stop-on-failure`, and its 
 
 - All times in company, memory use, and whether any test fails in company.
 - The CMake lines of the viewer's tests: only hosted `viewer` and `linux-viewer`, or a gate, configure them.
+- The patch for the measurement on the machines. Its script and the comparison were tried with small stand-ins.
 - The Dockerfile line and `-TestJobs` of `scripts/build.ps1`: written, not run.
 
 ## Grant check
 
-`git diff --name-only d3abeefe..<tip>`: `.github/workflows/build.yml`, `CMakeLists.txt`, `Dockerfile`, thirteen `cmake/*.cmake` files, `docs/CI-GATE-RUNNER.md`, `docs/TESTING.md`, `scripts/build.ps1`, `scripts/ci/ctest_report.py`, `scripts/ci/test_ctest_report.py` and this document. All are granted. In `CMakeLists.txt` and four of the `cmake` files, `TIMEOUT` changed too: the grant names only labels and locks, but point 3 of the task orders it.
+`git diff --name-only d3abeefe..<tip>`: `.github/workflows/build.yml`, `.github/workflows/windows-gate.yml`, `CMakeLists.txt`, `Dockerfile`, thirteen `cmake/*.cmake` files, `docs/CI-GATE-RUNNER.md`, `docs/TESTING.md`, `scripts/build.ps1`, `scripts/ci/ctest_report.py`, `scripts/ci/test_ctest_report.py`, `scripts/ci/gate_scope.py`, `scripts/ci/test_gate_scope.py` and this document. All are granted; the lead added `windows-gate.yml` and the `gate_scope.py` files later. In `CMakeLists.txt` and four of the `cmake` files, `TIMEOUT` changed too: the grant names only labels and locks, but point 3 of the task orders it.
 
 ## Decisions taken
 
@@ -161,6 +186,4 @@ One existing test now passes `--jobs 1`: it checks `--stop-on-failure`, and its 
 
 ## Open questions for the lead
 
-1. The on-request hosted job in `windows-gate.yml` calls `scripts/build.ps1` without a number, so it runs three at a time on 4 vCPUs. `-TestJobs 2` there fixes it.
-2. The image build now needs `scripts/ci/ctest_report.py`, but `scripts/ci/gate_scope.py` doesn't list it. A change to only that file would not ask for Docker. It belongs in `IMAGE_PATHS`.
-3. The queue wants the measured times in this handoff. A commit for them would change the gated head. The evidence PR can carry them.
+None that hold up the review. For later: on the branch of B2-SLIM-B3, `restart_report_ui` takes 134 s with a limit of 300 s, which is over a third. It should get 450 s and `COST 134`.
