@@ -507,3 +507,11 @@ causes:
     lesson: "When a test makes up its photos, switch off every service that would ask the drive about them."
     fix: "The test takes that service away after it has made the window."
     fixed_in: "083b9af0"
+
+  - id: helper-from-another-scope
+    match: "^compile decode_tier_tests\\.cpp: 'large' was not declared in this scope"
+    example: "compile decode_tier_tests.cpp: 'large' was not declared in this scope"
+    cause: "A test written without a compiler called a helper by its short name. The helper belongs to the class Bench. The whole list of tests was lost with the build."
+    lesson: "After adding a test by hand, look up where each helper is declared, or queue a run that only compiles before a long list of tests."
+    fix: "The test calls Bench::large()."
+    fixed_in: "45060176"
