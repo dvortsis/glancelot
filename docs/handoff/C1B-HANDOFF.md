@@ -5,9 +5,9 @@
 | | |
 | --- | --- |
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
-| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837`. Then `main` at `5bcb9bdf24006163d515142348987325131010f2` (`994deab6`), and the base at `8f2105132f6186517600956fcf53d9e388235a9a` (`0fd6f1f1`), `b60f529f` (`4888b427`, one document), `777e6343` (`4d5e5bac`) and `cfeda6a6244ac6a31f6d998f8810a39d88cec4b2` (`8d498e6e`, approved), which has `main` by now. The last three had no conflict |
+| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837`. Then `main` at `5bcb9bdf24006163d515142348987325131010f2` (`994deab6`), and the base at `8f2105132f6186517600956fcf53d9e388235a9a` (`0fd6f1f1`), `b60f529f` (`4888b427`, one document), `777e6343` (`4d5e5bac`) and `cfeda6a6244ac6a31f6d998f8810a39d88cec4b2` (`8d498e6e`, approved), which has `main` by now. The last three had no conflict. Then its final head `4f3c94fc631237e45b0cf5d20406f2d18ab5616d` with batch 18 (`67993cf0`), no conflict and nothing resolved by hand |
 | To see only this part | `git diff 4ff9bfca d4bb6c58`, `git show --cc 994deab6`, `git show 8beb0656`, `git show --cc 0fd6f1f1`, for the part about errors of the drive `git show` of `2ac6f20a`, `a511c828`, `d4af7727` and `a61d7a87`, and for the rule of the kept copies `git diff b1369aab 0035c86d -- src include tests` |
-| State | approved by reading at `d4bb6c58`, and the rule of the kept copies at `bd2d03b3` (`C1B-REVIEW-RULE.md`). Since then the four tests and the comment that this review asked for, each in a commit of its own. Green on Linux at `8beb0656`; the runs at the head are in "Tests". Not built on Windows yet |
+| State | approved by reading at `d4bb6c58`, and the rule of the kept copies at `bd2d03b3` (`C1B-REVIEW-RULE.md`). Since then the four tests and the comment that this review asked for, each in a commit of its own. Green on Linux at `0035c86d`; the runs at the head are in "Tests". Not built on Windows yet |
 
 ## What changed
 
@@ -99,7 +99,7 @@ Everything else merged by itself. The change of meaning in that text is what the
 
 ### Changes that must fail
 
-Each run has the code of `0035c86d` with the changes below and must fail in the rows named. No row is named for two changes of one run. Other rows that fail because several changes of a run reach them prove nothing and aren't listed. Runs e and f only make sense on Windows and **haven't run yet**.
+Each run has the code of `67993cf0` with the changes below and must fail in the rows named. No row is named for two changes of one run. Other rows that fail because several changes of a run reach them prove nothing and aren't listed. Runs e and f only make sense on Windows and **haven't run yet**.
 
 | Run | Change | Rows that fail |
 | --- | --- | --- |
@@ -216,7 +216,7 @@ Each run has the code of `0035c86d` with the changes below and must fail in the 
 | o | the file that was moved aside isn't compared with the last one of the chain | `aFileThatComesDuringAWriteIsNotOurs` (the same content, before a write that isn't confirmed) |
 | o | the new file isn't compared before and after the replace | `aFileThatComesDuringAWriteIsNotOurs` (the same content, after a write that isn't confirmed) |
 
-The runs j to o are for the section "After an error of the drive". The identity is compared in two places; the changes m and n take it out of both. Without the end of a chain at a confirmed write nothing would fail alone: the next write always compares the file with the last one of the chain, and that isn't there any more. What follows is from the runs at `8beb0656`, before that section; the runs at `0035c86d` are queued. At `8beb0656` every row of the runs a, b, c, g, h and i failed on Linux, and no row failed that no change explains. Three expectations were wrong at first:
+The runs j to o are for the section "After an error of the drive". The identity is compared in two places; the changes m and n take it out of both. Without the end of a chain at a confirmed write nothing would fail alone: the next write always compares the file with the last one of the chain, and that isn't there any more. What follows is from the runs at `8beb0656`, before that section; the runs at `67993cf0` follow once its main run has passed. At `8beb0656` every row of the runs a, b, c, g, h and i failed on Linux, and no row failed that no change explains. Three expectations were wrong at first:
 
 - In run a, `aRejectionKeepsWhatThePhotoShows (only the own one has stars)` stayed green, because another change of that run removes the doubt that the row would show. Run g proves the row.
 - In run b, `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor` stayed green, because another change of that run writes only one sidecar. Its change is alone in run h now. `pendingWritesAreAnnounced` doesn't depend on waiting at the end; runs a and c prove it.
@@ -321,7 +321,27 @@ What the new and changed rows of the last rounds say when they fail:
 
 ### Runs
 
-**Queued at `0035c86dc8b7b5453c7c0631b94c101d23073547`,** the last commit with code: the main run, and after it the runs a, b, c, g and i to n, and one with the code of `b1369aab` under the new tests. Run h isn't repeated, its change isn't near the new code.
+**Green at `0035c86dc8b7b5453c7c0631b94c101d23073547`,** with the rule of the kept copies, before the last tests and the merge of the final base:
+
+```
+ 1/11 Test  #95: xmp_engine .......................   Passed   24.49 sec
+ 2/11 Test  #41: operation_journal_ui .............   Passed   33.88 sec
+ 3/11 Test  #39: operation_journal_service ........   Passed   58.97 sec
+ 4/11 Test  #40: restart_report ...................   Passed   40.35 sec
+ 5/11 Test #103: meta_roles_ui ....................   Passed    8.09 sec
+ 6/11 Test  #42: restart_report_ui ................   Passed    9.31 sec
+ 7/11 Test  #84: path_writes ......................   Passed    0.08 sec
+ 8/11 Test  #82: long_paths .......................   Passed    0.02 sec
+ 9/11 Test  #83: long_paths_journal ...............   Passed    0.01 sec
+10/11 Test  #96: sidecar_write ....................   Passed   60.20 sec
+11/11 Test  #38: operation_journal ................   Passed   29.14 sec
+100% tests passed, 0 tests failed out of 11
+1/2 Test  #23: fs_watch .........................   Passed   77.87 sec
+2/2 Test #102: meta_roles .......................   Passed   17.00 sec
+100% tests passed, 0 tests failed out of 2
+```
+
+**Queued with the code of `67993cf0`:** the main run. After it the runs a, b, c, g and i to o, and one with the code of `b1369aab` under the new tests. Run h isn't repeated, its change isn't near the new code.
 
 At `4888b427`, before the rule of the kept copies changed, with one change in the tests, 3,000 kept records instead of 300 in `manyKeptCopiesStayUsable`:
 
