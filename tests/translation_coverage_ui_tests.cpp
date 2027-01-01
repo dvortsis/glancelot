@@ -28,6 +28,7 @@
 #include "glancelot/folder_tree_model.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/file_operation_service.hpp"
+#include "canvas_backdrop.hpp"
 #include "file_grid_wiring.hpp"
 #include "image_canvas.hpp"
 
@@ -138,6 +139,7 @@ class TranslationCoverageUiTests:public QObject {
             context->setContextProperty("paneLayout",&layout);context->setContextProperty("monitorCustomization",&monitor);
             context->setContextProperty("filmstrip",&filmstrip);context->setContextProperty("folderTree",&tree);
             context->setContextProperty("fileGrid",&grid);context->setContextProperty("fileOperations",&operations);
+            context->setContextProperty("canvasBackdrop",new glancelot::CanvasBackdrop(viewer));
             engine.load(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Main.qml")));
             if(!engine.rootObjects().isEmpty())window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
             monitor.setControllerWindow(window);

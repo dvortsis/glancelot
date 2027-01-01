@@ -1,0 +1,54 @@
+#pragma once
+// BACKGROUND-PRESET-KEEP (UX-07): the backdrop behind the photo, kept in settings.json as "backdrop".
+// One choice for the app, like the theme and the mouse wheel: every tab shows it, a window that is already open keeps its
+// own until it closes, and the last choice is the one that a new window starts with.
+// QML reads and writes `canvasBackdrop.choice` (viewer_context.hpp). The canvas shows a choice at once; the file follows
+// when the person has stopped stepping, because each write goes to the disk from the interface thread.
+#include "canvas_backdrop_value.hpp"
+#include "glancelot/settings_file.hpp"
+#include "glancelot/viewer_controller.hpp"
+#include "settings_retry.hpp"
+#include <QJsonObject>
+#include <QQmlPropertyMap>
+#include <QTimer>
+
+namespace glancelot {
+// The viewer owns it, so it ends after the window and before the process gives up its settings.
+class CanvasBackdrop final : public QQmlPropertyMap {
+public:
+    explicit CanvasBackdrop(ViewerController& viewer) : QQmlPropertyMap(&viewer) {
+        timer_.setSingleShot(true);
+        timer_.setInterval(250);
+        QObject::connect(&timer_, &QTimer::timeout, this, [this] { save(false); });
+        QObject::connect(this, &QQmlPropertyMap::valueChanged, this, [this](const QString& key, const QVariant&) {
+            if (key == choiceKey()) timer_.start();
+        });
+        // An import or a reset has written the file: what is there now counts, not a choice that still waits.
+        QObject::connect(&viewer, &ViewerController::configurationReloaded, this, [this] {
+            timer_.stop();
+            settings_detail::cancelPendingSettings(this);
+            load();
+        });
+        load();
+    }
+    ~CanvasBackdrop() override { if (timer_.isActive()) save(true); }
+
+private:
+    static QString choiceKey() { return QStringLiteral("choice"); }
+    void load() {
+        QJsonObject settings;
+        const QString saved = readSettings(settings).ok() ? settings.value(QStringLiteral("backdrop")).toString() : QString();
+        insert(choiceKey(), validBackdrop(saved) ? saved : defaultBackdrop);
+    }
+    void save(bool closing) {
+        timer_.stop();
+        const QString choice = value(choiceKey()).toString();
+        if (!validBackdrop(choice)) return;
+        const auto edit = [choice](QJsonObject& settings) { settings[QStringLiteral("backdrop")] = choice; };
+        const auto done = [](SettingsStatus status) { if (!status.ok()) qWarning("Glancelot: the canvas backdrop could not be saved"); };
+        if (closing) done(updateSettings(edit, true));
+        else settings_detail::saveWithRetry(this, QStringLiteral("backdrop"), edit, done);
+    }
+    QTimer timer_;
+};
+}

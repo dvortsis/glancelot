@@ -460,6 +460,7 @@ UiDialog {
                 }
                 SettingRow {
                     label: qsTr("Canvas backdrop")
+                    modified: dialog.photoCanvas.backdrop !== "#191919"
                     description: dialog.host.gridMode ? qsTr("Switch to photo view to change the canvas backdrop.")
                         : viewer.bindingFor("background").length ? qsTr("Steps through the backdrop colours behind the photo (%1).").arg(viewer.bindingFor("background"))
                         : qsTr("Steps through the backdrop colours behind the photo.")

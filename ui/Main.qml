@@ -1064,6 +1064,7 @@ ApplicationWindow {
         ImageCanvas {
             id: canvas
             objectName: "canvas"
+            backdrop: canvasBackdrop.choice; onBackdropPicked: choice => canvasBackdrop.choice = choice // kept over a restart; takes the place of the plain background below
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
             image: viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo

@@ -385,6 +385,13 @@ void ImageCanvas::setCheckerboard(bool value) {
     if (m_checkerboard==value) return;
     m_checkerboard=value; emit appearanceChanged(); update();
 }
+void ImageCanvas::setBackdrop(const QString& value) {
+    const bool checker=value==QLatin1String("checker");
+    // The checkerboard lies behind the photo only. Around the photo it's white, as when one steps to it from white.
+    const QColor color=checker?QColor(Qt::white):QColor::fromString(value);
+    if (!color.isValid() || (checker==m_checkerboard && color==m_background)) return;
+    m_checkerboard=checker; m_background=color; emit appearanceChanged(); update();
+}
 void ImageCanvas::setNearest(bool value) {
     if (m_nearest==value) return;
     m_nearest=value; emit appearanceChanged(); update();
@@ -508,11 +515,10 @@ bool ImageCanvas::eventFilter(QObject* watched,QEvent* event) {
     return false;
 }
 void ImageCanvas::cycleBackground() {
-    if (m_checkerboard) { setCheckerboard(false); setBackground(QColor("#191919")); }
-    else if (m_background==QColor("#191919")) setBackground(Qt::black);
-    else if (m_background==Qt::black) setBackground(QColor("#808080"));
-    else if (m_background==QColor("#808080")) setBackground(Qt::white);
-    else setCheckerboard(true);
+    static const QStringList presets{"#191919","#000000","#808080","#ffffff","checker"};
+    const QString next=presets[(presets.indexOf(backdrop())+1)%presets.size()];
+    setBackdrop(next);
+    emit backdropPicked(next);
 }
 void ImageCanvas::geometryChange(const QRectF& now,const QRectF& old) {
     QQuickRhiItem::geometryChange(now,old); refreshFit();

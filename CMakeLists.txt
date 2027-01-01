@@ -381,6 +381,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/RatingBadgeTests.cmake) # RATING-BADGE
   include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
+  include(cmake/BackdropKeepTests.cmake) # BACKGROUND-PRESET-KEEP
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
