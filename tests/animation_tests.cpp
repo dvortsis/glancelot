@@ -5,7 +5,9 @@
 #include <QImageReader>
 #include <QSignalSpy>
 #include <QBuffer>
+#include <QScopeGuard>
 #include <QtEndian>
+#include "animation_stream.hpp"
 #include "glancelot/animation_controller.hpp"
 
 class AnimationTests : public QObject {
@@ -420,7 +422,8 @@ void AnimationTests::testStillByFormat() {
     QCOMPARE(controller.frameImage().isNull(), !active);
 }
 
-// Pages after the first 64 are read when they are shown. If the file has become another kind by then, the page shown stays.
+// A page that isn't kept in memory is read when it is shown. If the file has become another kind by then, the page shown
+// stays, and the counter goes on naming it.
 void AnimationTests::testFileReplacedOnDisk() {
     constexpr int pages = 70;
     QByteArray tiff("II*\0\x08\0\0\0", 8);
@@ -433,9 +436,9 @@ void AnimationTests::testFileReplacedOnDisk() {
     for (int page = 0; page < pages; ++page) {
         const quint32 at = 8 + quint32(page) * pageSize;
         const auto entry = [&](quint16 tag, quint32 value) { return le(tag, 2) + le(4, 2) + le(1, 4) + le(value, 4); };
-        const auto small = [&](quint16 tag, quint16 value) { return le(tag, 2) + le(3, 2) + le(1, 4) + le(value, 4); };
-        tiff += le(9, 2) + entry(256, 2) + entry(257, 2) + small(258, 8) + small(259, 1) + small(262, 1) + entry(273, at + pageSize - 4)
-              + small(277, 1) + entry(278, 2) + entry(279, 4) + le(page + 1 < pages ? at + pageSize : 0, 4) + QByteArray(4, char(0x40));
+        const auto shortEntry = [&](quint16 tag, quint16 value) { return le(tag, 2) + le(3, 2) + le(1, 4) + le(value, 4); };
+        tiff += le(9, 2) + entry(256, 2) + entry(257, 2) + shortEntry(258, 8) + shortEntry(259, 1) + shortEntry(262, 1) + entry(273, at + pageSize - 4)
+              + shortEntry(277, 1) + entry(278, 2) + entry(279, 4) + le(page + 1 < pages ? at + pageSize : 0, 4) + QByteArray(4, char(0x40));
     }
     const QString path = m_tempDir.filePath("pages.tif");
     const auto replaceWith = [&](const QByteArray& bytes) {
@@ -443,12 +446,15 @@ void AnimationTests::testFileReplacedOnDisk() {
         return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
     };
     QVERIFY(replaceWith(tiff));
+    glancelot::detail::AnimationTestHooks::memoryLimit = 1; // the page shown only
+    const auto restore = qScopeGuard([] { glancelot::detail::AnimationTestHooks::memoryLimit = 0; });
     glancelot::AnimationController controller;
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(path, 9);
     QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QCOMPARE(controller.frameCount(), pages);
     controller.jumpToFrame(65); // read from the file
+    QTRY_COMPARE_WITH_TIMEOUT(controller.currentFrame(), 65, 10000);
     const QImage page = controller.frameImage();
     QCOMPARE(page.size(), QSize(2, 2));
 
@@ -462,7 +468,7 @@ void AnimationTests::testFileReplacedOnDisk() {
         QVERIFY(!reader.read().isNull());
     }
     controller.jumpToFrame(66);
-    QCOMPARE(controller.currentFrame(), 66);
+    QVERIFY(!QTest::qWaitFor([&] { return controller.currentFrame() != 65; }, 500)); // sleep-ok: nothing may change
     QCOMPARE(controller.frameImage(), page);
 }
 
