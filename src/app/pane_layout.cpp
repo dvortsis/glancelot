@@ -1,4 +1,5 @@
 #include "glancelot/pane_layout.hpp"
+#include "glancelot/compare_panes.hpp"
 #include <QCoreApplication>
 #include "glancelot/settings_file.hpp"
 #include "settings_retry.hpp"
@@ -40,20 +41,20 @@ PaneLayout::PaneLayout(QObject* parent):QObject(parent),panes_(defaults()) {}
 QVariantMap PaneLayout::panes() const{return panes_.toVariantMap();}
 QVariantMap PaneLayout::pane(const QString& id) const{return panes_.value(id).toObject().toVariantMap();}
 QVariantMap PaneLayout::snapshot() const {
-    auto center=center_;center["mode"]=mode_;
+    auto center=center_;center["mode"]=baseMode_;
     auto result=snapshotExtras_;result["version"]=1;result["locked"]=locked_;result["panes"]=panes_;result["center"]=center;return result.toVariantMap();
 }
 bool PaneLayout::restoreSnapshot(const QVariantMap& state) {
     if(!glancelot::monitor_state::dock(state))return false;
     auto next=QJsonObject::fromVariantMap(state);
     snapshotExtras_=next;for(const auto* key:{"version","locked","panes","center"})snapshotExtras_.remove(key);
-    panes_=next.value("panes").toObject();center_=next.value("center").toObject();mode_=center_.value("mode").toString();
+    panes_=next.value("panes").toObject();center_=next.value("center").toObject();mode_=baseMode_=center_.value("mode").toString();
     center_.remove("mode");locked_=next.value("locked").toBool();feedback_.clear();emit changed();return true;
 }
 void PaneLayout::setSlot(int slot) {if(slot<0||slot==slot_)return;slot_=slot;load();}
 void PaneLayout::load() {
     snapshotExtras_={};
-    panes_=defaults();center_={{"orientation","horizontal"},{"ratio",0.5}};mode_="preview";locked_=false;feedback_.clear();
+    panes_=defaults();center_={{"orientation","horizontal"},{"ratio",0.5}};mode_=baseMode_="preview";locked_=false;feedback_.clear();
     if(slot_>0) {
         QJsonObject settings;
         if(!glancelot::readSettings(settings).ok())feedback_=QCoreApplication::translate("Layout","Layout settings could not be read; defaults are active.");
@@ -76,7 +77,7 @@ void PaneLayout::load() {
                 if(std::isfinite(ratio)&&ratio>=0.1&&ratio<=0.9)center_["ratio"]=ratio;
                 // A view preference, validated on its own: an unknown mode falls back without touching the split.
                 const auto mode=center.value("mode").toString();
-                if(modeValid(mode))mode_=mode;
+                if(modeValid(mode))mode_=baseMode_=mode;
                 const auto stored=saved.value("panes").toObject();
                 for(const auto& id:panes_.keys())panes_[id]=validPane(stored.value(id).toObject(),panes_.value(id).toObject());
             }
@@ -89,7 +90,7 @@ void PaneLayout::persist(const QString& id,const QJsonObject& fields,bool reset,
     if(slot_==0)return;
     const auto unsupported=std::make_shared<bool>(false);
     struct Completion {bool done{},deferred{};};const auto completion=std::make_shared<Completion>();
-    const auto slot=slot_;const auto panes=panes_;const auto centerState=center_;const auto mode=mode_;const auto locked=locked_;const auto extras=snapshotExtras_;
+    const auto slot=slot_;const auto panes=panes_;const auto centerState=center_;const auto mode=baseMode_;const auto locked=locked_;const auto extras=snapshotExtras_;
     const auto directory=QDir::cleanPath(QFileInfo(glancelot::settingsDirectory()).absoluteFilePath());
     const auto channel="layout/"+QString::number(slot)+"/"+id+"/"+fields.keys().join('/')+(reset?"/reset":"")+(lockOnly?"/locked":"");
     glancelot::settings_detail::saveWithRetry(this,channel,[id,fields,reset,lockOnly,slot,panes,centerState,mode,locked,extras,unsupported](QJsonObject& settings) {
@@ -209,7 +210,7 @@ bool PaneLayout::setVisible(const QString& id,bool visible){return edit(id,{{"vi
 void PaneLayout::setLocked(bool locked) {
     if(locked_==locked)return;locked_=locked;feedback_.clear();persist({}, {},false,true);emit changed();
 }
-void PaneLayout::reset(){panes_=defaults();center_={{"orientation","horizontal"},{"ratio",0.5}};mode_="preview";locked_=false;feedback_.clear();persist({}, {},true);emit changed();}
+void PaneLayout::reset(){panes_=defaults();center_={{"orientation","horizontal"},{"ratio",0.5}};mode_=baseMode_="preview";locked_=false;feedback_.clear();persist({}, {},true);emit changed();}
 
 bool PaneLayout::editCenter(const QJsonObject& fields) {
     if(locked_||panes_.value("preview").toObject().value("frozen").toBool()||panes_.value("grid").toObject().value("frozen").toBool()) {
@@ -230,10 +231,16 @@ bool PaneLayout::setCenterRatio(double ratio) {
 QString PaneLayout::contentMode() const{return mode_;}
 // A view preference, not geometry: allowed under the global lock and with frozen center panes.
 bool PaneLayout::setContentMode(const QString& mode) {
-    if(!modeValid(mode))return false;
+    const bool compare=glancelot::parseCompareContentMode(mode.toStdString()).has_value();
+    if(!compare&&!modeValid(mode))return false;
     if(mode==mode_)return true;
-    mode_=mode;persist("_center",{{"mode",mode}});emit changed();return true;
+    mode_=mode;
+    // Comparing lasts only as long as the window is open, so it is neither stored nor does it change what is.
+    if(!compare&&mode!=baseMode_){baseMode_=mode;persist("_center",{{"mode",mode}});}
+    emit changed();return true;
 }
+QString PaneLayout::baseContentMode() const{return baseMode_;}
+bool PaneLayout::exitCompare(){return setContentMode(baseMode_);}
 
 // ---- F049 layout presets
 namespace {
@@ -302,7 +309,7 @@ bool PaneLayout::savePreset(const QString& name) {
     if(!presetNameValid(name)){feedback_=QCoreApplication::translate("Layout","Preset names are 1 to 40 characters with no leading or trailing space.");emit changed();return false;}
     if(isBuiltInPreset(name)){feedback_=QCoreApplication::translate("Layout","That name belongs to a built-in preset. Choose another.");emit changed();return false;}
     // Placement, visibility and content mode only: lock and freeze stay with the layout's own lock/freeze authority.
-    QJsonObject entry{{"version",1},{"panes",presetPanes(panes_)},{"center",QJsonObject{{"orientation",center_.value("orientation")},{"ratio",center_.value("ratio")},{"mode",mode_}}}};
+    QJsonObject entry{{"version",1},{"panes",presetPanes(panes_)},{"center",QJsonObject{{"orientation",center_.value("orientation")},{"ratio",center_.value("ratio")},{"mode",baseMode_}}}};
     enum class Refusal{None,TooMany,Newer,Unreadable,MonitorName} refusal=Refusal::None;
     const auto result=glancelot::updateSettings([&](QJsonObject& settings){
         const auto value=settings.value("layoutPresets");
@@ -343,7 +350,7 @@ bool PaneLayout::deletePreset(const QString& name) {
 // (and snapshotExtras_ when the stored layout is missing or replaceable) survive; a newer layout version is never
 // rewritten; lock and freeze are left to their own commands and to the monitor coordinator.
 void PaneLayout::persistWhole() {
-    QJsonObject center{{"orientation",center_.value("orientation")},{"ratio",center_.value("ratio")},{"mode",mode_}};
+    QJsonObject center{{"orientation",center_.value("orientation")},{"ratio",center_.value("ratio")},{"mode",baseMode_}};
     persist("_preset",QJsonObject{{"panes",presetPanes(panes_)},{"center",center}});
 }
 bool PaneLayout::applyPreset(const QString& name) {
@@ -367,6 +374,6 @@ bool PaneLayout::applyPreset(const QString& name) {
     }
     const auto c=preset.value("center").toObject();
     center_["orientation"]=c.value("orientation");center_["ratio"]=c.value("ratio");
-    mode_=c.value("mode").toString();
+    mode_=baseMode_=c.value("mode").toString(); // a preset ends a comparison
     feedback_.clear();persistWhole();emit changed();return true;
 }

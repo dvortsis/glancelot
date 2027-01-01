@@ -80,6 +80,8 @@ class ViewerController : public QObject {
     Q_PROPERTY(glancelot::DisplayManager* displayManager READ displayManager CONSTANT)
     // B2-SLIM-B: what an interruption left (src/app/restart_report.hpp). Null where the program doesn't set one, as in most tests.
     Q_PROPERTY(QObject* restartReport READ restartReport NOTIFY restartReportChanged)
+    // C3: photos side by side (src/app/compare_controller.hpp), and `activePath`, the file that a command acts on meanwhile.
+    Q_PROPERTY(QObject* compare READ compare CONSTANT)
     Q_PROPERTY(bool presentationActive READ isPresentationActive NOTIFY presentationChanged)
     Q_PROPERTY(QString presentationMode READ presentationMode NOTIFY presentationChanged)
 public:
@@ -221,6 +223,7 @@ public:
     // Copy / Move Service (COPY-MOVE-01 / F020 / META-07 / SYS-06)
     glancelot::CopyMoveService* copyMoveService() const;
 
+    QObject* compare() const;
     QObject* restartReport() const;
     void setRestartReport(QObject* report); // not owned
 
