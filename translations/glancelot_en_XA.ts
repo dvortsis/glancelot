@@ -1519,6 +1519,14 @@
         <source>The reference window couldn&apos;t open on this display system.</source>
         <translation>[Thé référéñçé wîñdõw çõûldñ&apos;t õpéñ õñ thîs dîsplàý sýstém.]</translation>
     </message>
+    <message>
+        <source>RAW preview · %1</source>
+        <translation>[RÀW prévîéw · %1]</translation>
+    </message>
+    <message>
+        <source>RAW preview</source>
+        <translation>[RÀW prévîéw]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -3383,10 +3391,6 @@
     <message>
         <source>CMYK without a colour profile; colours may differ.</source>
         <translation>[ÇMÝK wîthõût à çõlõûr prõfîlé; çõlõûrs màý dîffér.]</translation>
-    </message>
-    <message>
-        <source>RAW preview</source>
-        <translation>[RÀW prévîéw]</translation>
     </message>
 </context>
 <context>

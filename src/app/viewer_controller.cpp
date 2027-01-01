@@ -2355,15 +2355,7 @@ bool ViewerController::openTerminal(const QString& directory) {
     }
     return true;
 }
-// What holds for the whole session or for this photo comes first, so that no later message takes its place. Who judges how sharp a
-// RAW file is must know that the picture is only its preview.
-QString ViewerController::status() const{
-    QStringList parts;
-    if(d->safeMode)parts<<QStringLiteral("Safe mode");
-    if(d->imageReady&&d->shownTier==DecodeTier::Preview)parts<<QCoreApplication::translate("Status","RAW preview");
-    if(!d->status.isEmpty())parts<<d->status;
-    return parts.join(QStringLiteral(" · "));
-}
+QString ViewerController::status() const{return !d->safeMode?d->status:d->status.isEmpty()?QStringLiteral("Safe mode"):QStringLiteral("Safe mode · ")+d->status;}
 bool ViewerController::loading() const{return d->loading;}
 bool ViewerController::imageReady() const{return d->imageReady;}
 bool ViewerController::navigating() const{return d->navigationBusy||d->navigationSettling||d->pendingNavigation.has_value()||!d->navigationIntents.empty();}

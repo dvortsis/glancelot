@@ -102,6 +102,16 @@ QStringList cutOff(QQuickItem* root) {
     }
     return problems;
 }
+// A RAW file with nothing but its preview, a JPEG photo.
+QByteArray rawFile(const QColorSpace& profile = {}) {
+    QImage image(64, 48, QImage::Format_RGB32); image.fill(QColor(200, 90, 40)); if (profile.isValid()) image.setColorSpace(profile);
+    QByteArray jpeg; QBuffer buffer(&jpeg); buffer.open(QIODevice::WriteOnly); image.save(&buffer, "JPEG"); buffer.close();
+    if (jpeg.size() < 1024) jpeg.append(QByteArray(1024 - jpeg.size(), '\0'));
+    QByteArray tiff; QDataStream out(&tiff, QIODevice::WriteOnly); out.setByteOrder(QDataStream::LittleEndian);
+    out.writeRawData("II", 2); out << quint16(42) << quint32(8) << quint16(2) << quint16(0x201) << quint16(4) << quint32(1) << quint32(38)
+        << quint16(0x202) << quint16(4) << quint32(1) << quint32(jpeg.size()) << quint32(0);
+    return tiff + jpeg;
+}
 // A TIFF file with two small grey pages.
 QByteArray twoPages() {
     QByteArray bytes; QDataStream out(&bytes, QIODevice::WriteOnly); out.setByteOrder(QDataStream::LittleEndian);
@@ -291,6 +301,46 @@ private slots:
         QCOMPARE(h.viewer.status(), QString()); QVERIFY(!shown(h, "statusToast")); // all is as expected, so nothing lies over the photo
         h.viewer.next();
         QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "metadataColours"), QString("Converted from its colour profile. Colours are shown in sRGB."), kWait);
+    }
+    void aRawPhotoSaysThatItIsAPreview() {
+        QTemporaryDir media; QVERIFY(media.isValid() && QDir(media.path()).mkdir("sub")); const auto path = [&](const QString& name) { return media.filePath(name); };
+        const auto write = [&](const QString& name, const QByteArray& bytes) { QFile file(path(name)); return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(); };
+        QImage large(2400, 1600, QImage::Format_RGB32); large.fill(Qt::darkGreen);
+        QVERIFY(write("a.dng", rawFile()) && write("b.dng", rawFile(QColorSpace(QColorSpace::DisplayP3))) && large.save(path("c.jpg"), "JPEG"));
+        App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
+        const auto shows = [&](const QString& name) { return h.viewer.fileName() == name && h.viewer.imageReady() && !h.viewer.navigating(); };
+        const auto words = [&] { return item(h, "statusToast")->childItems().constFirst()->property("text").toString(); };
+        const auto pill = [&] { QMetaObject::invokeMethod(h.window, "wakeHud"); return shown(h, "statusToast") ? words() : QString("(no pill)"); };
+        const auto bar = [&] { return textOf(h, "gridSummary"); };
+        QStringList early; QObject scope; connect(&h.viewer, &ViewerController::stateChanged, &scope, [&] { if (h.viewer.fileName() == "c.jpg") early << words(); });
+
+        // The photo: without a colour profile, with one, and from the cache.
+        h.viewer.open(path("a.dng")); QTRY_VERIFY_WITH_TIMEOUT(shows("a.dng") && h.viewer.fileCount() == 3, kWait);
+        QCOMPARE(pill(), QString("RAW preview")); QCOMPARE(h.service->item("colour.source").value("value").toString(), QString("sRGB"));
+        h.viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("b.dng"), kWait);
+        QCOMPARE(pill(), QString("RAW preview")); QCOMPARE(h.service->item("colour.source").value("value").toString(), QString("profile"));
+        h.viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("c.jpg") && h.viewer.imageFinal(), kWait);
+        QVERIFY(h.viewer.imageTier() != "preview"); QCOMPARE(pill(), QString("(no pill)")); QVERIFY(!early.isEmpty()); QVERIFY2(early.filter("RAW").isEmpty(), qPrintable(early.join('\n'))); // nor on the way, when a smaller step shows first
+        for (const char* name : {"b.dng", "a.dng"}) { h.viewer.previous(); QTRY_VERIFY_WITH_TIMEOUT(shows(name), kWait); }
+        QVERIFY(h.viewer.isLastDecodeCacheHit()); QCOMPARE(pill(), QString("RAW preview"));
+
+        // A message comes after it, and what others read from the viewer is the message alone.
+        QVERIFY(h.viewer.copyFilePath()); QCOMPARE(pill(), QString("RAW preview · Copied path to clipboard."));
+        QVERIFY(!h.viewer.setBinding("next", "Escape")); // Settings shows this status beside the shortcut
+        QVERIFY2(h.viewer.status().startsWith("That shortcut is invalid"), qPrintable(h.viewer.status()));
+
+        // The grid covers the photo.
+        h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && h.fileGrid.count() == 4 && h.fileGrid.cursorRow() >= 0, kWait);
+        QVERIFY(h.viewer.imageReady() && h.viewer.imageTier() == "preview"); QVERIFY2(!bar().contains("RAW"), qPrintable(bar())); QCOMPARE(pill(), QString("(no pill)"));
+
+        // Both: only while the preview shows that photo.
+        h.viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode"), kWait);
+        const auto state = [&] { return h.window->property("previewState").toString(); };
+        QMetaObject::invokeMethod(item(h, "photoGrid"), "focusGrid"); QTRY_VERIFY_WITH_TIMEOUT(item(h, "photoGridView")->hasActiveFocus(), kWait);
+        QTest::keyClick(h.window, Qt::Key_Home); QTRY_COMPARE_WITH_TIMEOUT(state(), QString("folder"), kWait);
+        QVERIFY(h.viewer.imageReady()); QVERIFY2(!bar().contains("RAW"), qPrintable(bar()));
+        QTest::keyClick(h.window, Qt::Key_Right); QTRY_VERIFY_WITH_TIMEOUT(shows("a.dng") && state().isEmpty(), kWait);
+        QVERIFY2(bar().startsWith("RAW preview · "), qPrintable(bar()));
     }
     void theColoursAreThoseOfTheFirstPage() {
         Media media(1, QSize(64, 48)); const QString path = QFileInfo(media.path(0)).dir().filePath("pages.tif");

@@ -72,6 +72,10 @@ ApplicationWindow {
         if (viewer.loading && !openFailed) return "loading"
         return viewer.imageReady || viewer.imageWidth > 0 ? "" : "failed"
     }
+    // Who judges how sharp a RAW file is must know that the picture is only its preview. It is said where that photo is on screen,
+    // before any message, so that none takes its place. Only RAW files are ever shown in the tier "preview".
+    readonly property bool rawPreviewShown: !gridMode && paneAvailable("preview") && previewState === "" && viewer.imageReady && viewer.imageTier === "preview"
+    function withRawPreview(text) { return !rawPreviewShown ? text : text.length > 0 ? qsTr("RAW preview · %1").arg(text) : qsTr("RAW preview") }
     // FAILED-OPEN-CLEAR: the file that could not be opened and why. The reason is kept here because a later note replaces
     // viewer.status. A re-read of the same file keeps the error until it succeeds, so the canvas never blinks.
     property string failurePath: ""
@@ -2385,13 +2389,14 @@ ApplicationWindow {
             }
             BarLabel {
                 id: gridSummary
+                objectName: "gridSummary"
                 readonly property bool wanted: app.paneAvailable("grid") && app.width > 680
                 visible: barGridstatusbar.keeps(gridSummary)
                 Layout.maximumWidth: Math.max(120, app.width - (app.combinedMode ? 760 : 520))
                 Layout.leftMargin: Theme.gapMd
                 elide: Text.ElideRight
-                text: fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0 ? fileGrid.selectedSummary : (viewer.status.length > 0 ? viewer.status : qsTr("Arrow keys move · Shift or Ctrl selects · Enter opens · Backspace goes up"))
-                color: (fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0) || viewer.status.length > 0 ? Theme.text : Theme.muted
+                text: app.withRawPreview(fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0 ? fileGrid.selectedSummary : (viewer.status.length > 0 ? viewer.status : qsTr("Arrow keys move · Shift or Ctrl selects · Enter opens · Backspace goes up")))
+                color: (fileGrid.selectedCount > 0 && fileGrid.selectedSummary.length > 0) || viewer.status.length > 0 || app.rawPreviewShown ? Theme.text : Theme.muted
             }
             BarLabel { // F031: the slideshow state, with its pace
                 objectName: "slideshowIndicator"
@@ -2484,13 +2489,13 @@ ApplicationWindow {
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
         visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
-                 || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
+                 || ((viewer.status.length > 0 || app.rawPreviewShown) && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
         Label {
             textFormat: Text.PlainText
             id: statusText
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
-            text: canvas.rendererError || viewer.status
+            text: canvas.rendererError || app.withRawPreview(viewer.status)
             color: canvas.rendererError ? Theme.danger : Theme.text
             wrapMode: Text.Wrap
             font.pixelSize: Theme.textSmall

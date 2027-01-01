@@ -94,16 +94,6 @@ QByteArray exifPhoto(quint16 space, const QByteArray& index, bool indexFirst = f
     QByteArray header("\xFF\xE1"); header += char((payload.size() + 2) >> 8); header += char((payload.size() + 2) & 255);
     return jpeg.insert(2, header + payload);
 }
-// A RAW file with nothing but its preview, a JPEG photo.
-QByteArray rawFile(const QColorSpace& profile = {}) {
-    QImage image(64, 48, QImage::Format_RGB32); image.fill(QColor(200, 90, 40)); if (profile.isValid()) image.setColorSpace(profile);
-    QByteArray jpeg; QBuffer buffer(&jpeg); buffer.open(QIODevice::WriteOnly); image.save(&buffer, "JPEG"); buffer.close();
-    if (jpeg.size() < 1024) jpeg.append(QByteArray(1024 - jpeg.size(), '\0'));
-    QByteArray tiff; QDataStream out(&tiff, QIODevice::WriteOnly); out.setByteOrder(QDataStream::LittleEndian);
-    out.writeRawData("II", 2); out << quint16(42) << quint32(8) << quint16(2) << quint16(0x201) << quint16(4) << quint32(1) << quint32(38)
-        << quint16(0x202) << quint16(4) << quint32(1) << quint32(jpeg.size()) << quint32(0);
-    return tiff + jpeg;
-}
 DisplayInfo monitor(const QString& id, const QString& model) {
     DisplayInfo info;
     info.id = id; info.name = "\\\\.\\" + id; info.model = model; info.serialNumber = "SN12345";
@@ -580,26 +570,10 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 3, kWait);
         viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("b.png"), kWait); QCOMPARE(viewer.status(), QString()); // taken for sRGB, as most photos are
         viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("c.png"), kWait); QCOMPARE(viewer.status(), QString()); // converted
-        viewer.open(path + "/a.jpg"); QTRY_VERIFY_WITH_TIMEOUT(shows("a.jpg"), kWait);
+        for (const char* name : {"b.png", "a.jpg"}) { viewer.previous(); QTRY_VERIFY_WITH_TIMEOUT(shows(name), kWait); } // only steps use the cache
         QVERIFY(viewer.isLastDecodeCacheHit()); QCOMPARE(viewer.status(), notice + '.'); // from memory too
         viewer.setSafeMode(true); QCOMPARE(viewer.status(), "Safe mode · " + notice + '.');
         viewer.open(path + "/b.png"); QTRY_VERIFY_WITH_TIMEOUT(shows("b.png"), kWait); QCOMPARE(viewer.status(), QString("Safe mode"));
-    }
-    void aRawFileAlwaysSaysThatItIsAPreview() {
-        const QString path = media->filePath("raw"); QVERIFY(QDir().mkpath(path));
-        QVERIFY(write(path + "/a.dng", rawFile()) && write(path + "/b.dng", rawFile(QColorSpace(QColorSpace::DisplayP3))) && photo(path + "/c.png"));
-        ViewerController viewer; CapabilityService service(viewer, quiet());
-        const auto shows = [&](const QString& name) { return viewer.imageReady() && viewer.fileName() == name; };
-        viewer.open(path + "/a.dng"); QTRY_VERIFY_WITH_TIMEOUT(shows("a.dng"), kWait);
-        QCOMPARE(viewer.status(), QString("RAW preview")); QCOMPARE(value(service, "colour.source", "value"), QString("sRGB"));
-        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 3, kWait);
-        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("b.dng"), kWait);
-        QCOMPARE(viewer.status(), QString("RAW preview")); QCOMPARE(value(service, "colour.source", "value"), QString("profile"));
-        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(shows("c.png"), kWait); QCOMPARE(viewer.status(), QString());
-        viewer.open(path + "/a.dng"); QTRY_VERIFY_WITH_TIMEOUT(shows("a.dng"), kWait);
-        QVERIFY(viewer.isLastDecodeCacheHit()); QCOMPARE(viewer.status(), QString("RAW preview"));
-        QVERIFY(viewer.copyFilePath()); QCOMPARE(viewer.status(), QString("RAW preview · Copied path to clipboard.")); // no message takes its place
-        viewer.setSafeMode(true); QCOMPARE(viewer.status(), QString("Safe mode · RAW preview · Copied path to clipboard."));
     }
     void theMetadataInventsNothing() {
         const QString path = media->filePath("plain.png"); QVERIFY(photo(path));
