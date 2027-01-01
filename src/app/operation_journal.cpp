@@ -439,13 +439,75 @@ Status Core::withRoom(qint64 need, int timeoutMs, const std::function<Status(qin
         changesRead = false;
     }
 }
-std::unique_ptr<Claim> claim(const Core& core, quint64 id, const Core::Folder::Record* listed, const Core::Folder* folder) {
+namespace {
+thread_local KnownRecord* knownHere = nullptr;
+// The last line of a file that has `size` bytes, with its end. Empty when it can't be read.
+QByteArray lastLine(const QString& path, qint64 size) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered)) return {};
+    for (qint64 length = 1024;; length *= 4) {
+        const qint64 from = std::max<qint64>(0, size - length);
+        if (!file.seek(from)) return {};
+        const QByteArray end = file.read(size - from);
+        if (end.size() != size - from || !end.endsWith('\n')) return {};
+        const qsizetype before = end.size() < 2 ? -1 : end.lastIndexOf('\n', end.size() - 2);
+        if (before >= 0) return end.sliced(before + 1);
+        if (from == 0 || length > kMaxLineBytes) return {};         // a record with a file has more than one line
+    }
+}
+}
+KnownRecord::KnownRecord() { Q_ASSERT(!knownHere); knownHere = this; }
+KnownRecord::~KnownRecord() { knownHere = nullptr; }
+KnownRecord* KnownRecord::here() { return knownHere; }
+bool sameFile(const MutationTarget& a, const MutationTarget& b) {
+    return a.kind == TargetKind::File && b.kind == TargetKind::File && !a.link && !b.link && a.identity.file != 0
+        && a.identity == b.identity
+        && a.bytes == b.bytes
+        && a.modified == b.modified;
+}
+bool KnownRecord::isStill(const Core& core, quint64 id) const {
+    if (!scan_ || core_ != &core || id_ != id) return false;
+    const QString path = core.operationPath(id);
+    if (!sameFile(look(path).now, at_)) return false;
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly | QIODevice::Unbuffered)
+        && file.size() == qint64(at_.bytes)                     // also of the open file, not only by its path
+        && file.seek(qint64(at_.bytes) - last_.size()) && file.read(last_.size()) == last_;
+}
+bool KnownRecord::copyIsStill(quint32 index) const {
+    const QFileInfo copy(core_->preimagePath(id_, index));
+    const auto listed = std::find_if(kept_.begin(), kept_.end(), [index](const Core::Preimage& p) { return p.index == qint64(index); });
+    return listed == kept_.end() ? !copy.exists() : copy.isFile() && copy.size() == listed->bytes;
+}
+void KnownRecord::wasRead(const Core& core, quint64 id, const Claim& claim) {
+    forget();
+    const QString path = core.operationPath(id);
+    if (claim.scan.health != Health::Good || claim.scan.goodBytes != qint64(claim.at.bytes)) return;
+    QByteArray last = lastLine(path, claim.scan.goodBytes);
+    if (last.isEmpty() || !sameFile(look(path).now, claim.at)) return;          // also when a torn last line was cut off
+    core_ = &core; id_ = id; at_ = claim.at; last_ = std::move(last); kept_ = claim.kept;
+    scan_ = std::make_shared<const Scan>(claim.scan);
+}
+void KnownRecord::wasAdded(const Core& core, quint64 id, const Claim& claim, const QByteArray& entry) {
+    forget();
+    const QString path = core.operationPath(id);
+    const MutationTarget now = look(path).now;
+    if (now.identity.file == 0 || now.identity != claim.at.identity) return;
+    auto scan = std::make_shared<const Scan>(scanFile(path, &claim.scan));      // reads only what was added
+    if (scan->health != Health::Good || scan->goodBytes != scan->fileBytes || scan->fileBytes != qint64(now.bytes)
+        || scan->fileBytes != claim.scan.goodBytes + entry.size()) return;
+    core_ = &core; id_ = id; at_ = now; last_ = entry; kept_ = claim.kept; scan_ = std::move(scan);
+}
+std::unique_ptr<Claim> claim(const Core& core, quint64 id, const Core::Folder::Record* listed, const Core::Folder* folder, std::optional<quint32> item) {
     auto c = std::make_unique<Claim>();
     const auto refuse = [&c](Code code, const char* detail) { c->status = {code, QString::fromLatin1(detail)}; c->lock.reset(); return std::move(c); };
     if (!QFileInfo::exists(core.operationPath(id))) return refuse(Code::Conflict, "no such operation");
     if (!(c->lock = core.own(id, &c->status))) return c;
     // Read only now: another process may have finished or resolved it while this one waited.
-    c->scan = scanFile(core.operationPath(id));
+    KnownRecord* const known = item ? KnownRecord::here() : nullptr;
+    const bool same = known && known->isStill(core, id) && known->copyIsStill(*item);
+    if (known) c->at = same ? known->at() : look(core.operationPath(id)).now;
+    c->scan = same ? *known->scan() : scanFile(core.operationPath(id));
     switch (c->scan.health) {
     case Health::Good: break;
     case Health::Corrupt: return refuse(Code::Corrupt, "the operation's record is damaged");
@@ -456,10 +518,13 @@ std::unique_ptr<Claim> claim(const Core& core, quint64 id, const Core::Folder::R
     // Nobody adds a copy to a finished operation, so for one that is as it was listed the earlier listing still has them all.
     const bool asListed = listed && folder && folder->whole && terminal(c->scan.state) && c->scan.fileBytes == listed->bytes;
     bool whole = true;
-    const auto kept = asListed ? folder->preimages.value(id) : core.preimages(id, &whole).value(id);
+    // For a known one, the listing was made under this lock too, and was found to fit the record.
+    auto kept = same ? known->kept() : asListed ? folder->preimages.value(id) : core.preimages(id, &whole).value(id);
     if (!whole) return refuse(Code::Busy, "the journal's folder can't be read right now");
-    if (Core::cutShort(c->scan, kept)) return refuse(Code::Corrupt, "the end of the operation's record is lost");
+    if (!same && Core::cutShort(c->scan, kept)) return refuse(Code::Corrupt, "the end of the operation's record is lost");
     if (!c->log.open(core.operationPath(id), c->scan.goodBytes)) return refuse(Code::Unwritable, "the operation's record can't be written");
+    if (known) c->kept = std::move(kept);
+    if (known && !same) known->wasRead(core, id, *c);
     c->status = okStatus();
     return c;
 }
@@ -600,6 +665,7 @@ std::vector<OperationSummary> OperationJournal::list(std::size_t max, Status* st
 
 namespace detail {
 std::shared_ptr<const Scan> Core::scanned(quint64 id) {
+    if (const KnownRecord* const known = KnownRecord::here(); known && known->isStill(*this, id)) return known->scan();
     const QFileInfo info(operationPath(id));
     const qint64 stamp = info.lastModified().toMSecsSinceEpoch();
     const bool sure = sureOf(stamp, now());

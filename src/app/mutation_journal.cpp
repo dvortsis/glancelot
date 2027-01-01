@@ -166,6 +166,8 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
     removeBackup(operation, intent.index, scanner);
     return true;
 }
+ManyOfARecord::ManyOfARecord() : known_(std::make_unique<journal::detail::KnownRecord>()) {}
+ManyOfARecord::~ManyOfARecord() = default;
 std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal, const QString& directory) {
     return std::make_shared<RealJournal>(std::move(journal), directory);
 }

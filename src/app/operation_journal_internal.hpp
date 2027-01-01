@@ -203,10 +203,44 @@ struct Claim {
     std::unique_ptr<FileLock> lock;
     Scan scan;
     Log log;
+    MutationTarget at{};                        // the record right before it was read, and its copies. Only while a KnownRecord lives
+    std::vector<Core::Preimage> kept{};
     explicit operator bool() const { return status.code == Code::Ok; }
 };
+// What trashBackup knows of the record that it read or added to last. It lives on the stack of a worker that sends many files of one
+// record to the trash, and serves that thread only: reading all of a record for each of its files takes longer with the square of their
+// number. It is used only while the record is the same file, with the same size, time and last line. Otherwise all of it is read again.
+// Nothing is left of it after an error of the record or its lock. That the trash refuses a file says nothing about the record.
+class KnownRecord {
+public:
+    KnownRecord();
+    ~KnownRecord();
+    KnownRecord(const KnownRecord&) = delete;
+    KnownRecord& operator=(const KnownRecord&) = delete;
+    static KnownRecord* here();                                 // the one of this thread, or null
+    bool isStill(const Core& core, quint64 id) const;           // for a change, ask while the operation's lock is held
+    bool copyIsStill(quint32 index) const;                      // the kept copy of this item is as it was listed, or there is none as before
+    // Both with the operation's lock held, and both keep nothing when the record isn't exactly what is expected.
+    void wasRead(const Core& core, quint64 id, const Claim& claim);
+    void wasAdded(const Core& core, quint64 id, const Claim& claim, const QByteArray& entry);     // once the log is closed
+    void forget() { scan_.reset(); }
+    const std::shared_ptr<const Scan>& scan() const { return scan_; }
+    const std::vector<Core::Preimage>& kept() const { return kept_; }
+    const MutationTarget& at() const { return at_; }
+private:
+    const Core* core_{};
+    quint64 id_{};
+    MutationTarget at_;
+    QByteArray last_;                                           // the last line, with its end
+    std::shared_ptr<const Scan> scan_;
+    std::vector<Core::Preimage> kept_;
+};
+// The same file with the same size and time. False when its drive has no file numbers.
+bool sameFile(const MutationTarget& a, const MutationTarget& b);
 // `listed` and `folder`: what an earlier listing says about it. It is believed only for a finished record that hasn't changed since.
-std::unique_ptr<Claim> claim(const Core& core, quint64 id, const Core::Folder::Record* listed = nullptr, const Core::Folder* folder = nullptr);
+// `item`: for trashBackup only, the item it is about. Then this thread's KnownRecord is used, if there is one.
+std::unique_ptr<Claim> claim(const Core& core, quint64 id, const Core::Folder::Record* listed = nullptr, const Core::Folder* folder = nullptr,
+                             std::optional<quint32> item = {});
 // Files that only this record points to, of the items it can't show to be finished: at a held name, or a partial copy whose source
 // isn't proven untouched. Reads on past damage. Looks at the user's drives.
 // own: the path is the item's own, not a hidden one. otherDrive: BackupFinding::otherDrive.

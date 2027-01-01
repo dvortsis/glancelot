@@ -804,6 +804,7 @@ quint64 RestartReport::moveAllToTrash(const QStringList& marks) {
             else stayed.push_back({&file, answer.value("code", codeName(status.code)).toString(), answer.value("reason").toString()});
         };
         const auto takeAll = [&](bool second) {
+            const mutation_journal::ManyOfARecord together;     // what is known of a record ends with the round, also after Cancel
             std::vector<bool> taken(round.size(), false);
             for (std::size_t i = 0; i < round.size(); ++i) {
                 if (taken[i]) continue;

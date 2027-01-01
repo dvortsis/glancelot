@@ -8,7 +8,6 @@
 #include <QQmlContext>
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <iterator>
 #include <memory>
 
@@ -17,6 +16,19 @@ namespace {
 constexpr int kWait = 10000;
 constexpr double kMinimum = glancelot::theme::nonTextMinimum; // WCAG 2.2 SC 1.4.11
 const char* const kFamilies[] = {"slate-ice", "olive", "amber"}; // the supplied branding, the weakest primary, the palest accent
+
+// The buttons whose ring is measured. A name that starts with "sample" is in `samples`. The fill is the colour's token, and empty for a
+// button without a fill of its own.
+struct Measured { const char* row; const char* name; const char* fill; };
+const Measured kButtons[] = {
+    {"danger, in the delete confirmation", "deleteConfirm", "danger"},
+    {"primary, in the status bar", "gridOpenSelected", "primary"}, // the tightest place: 2 px of room with large targets
+    {"danger, icon only", "sampleDanger", "danger"},
+    {"primary, icon only", "samplePrimary", "primary"},
+    {"close of the title bar, under the pointer", "sampleCaptionClose", "danger"},
+    {"quiet, icon only", "sampleQuiet", ""},
+    {"selected, icon only", "sampleSelected", ""},
+};
 
 struct FakeTrash final : glancelot::TrashBackend { // moves nothing
     glancelot::DeleteResult moveToTrash(const glancelot::MutationTarget& target) override { return {target.path, glancelot::DeleteOutcome::InUse, {}}; }
@@ -53,19 +65,6 @@ class ContrastUiTests : public QObject {
         QCOMPARE(h->theme.family(), family);
         QCOMPARE(tokens->property("dark").toBool(), dark);
     }
-    // Calls `check` with each of the 80 built-in palettes on screen.
-    void inEveryPalette(const std::function<void(const QString&, bool)>& check) {
-        int palettes = 0;
-        for (const auto& entry : h->theme.families()) for (const bool dark : {false, true}) {
-            const QString family = entry.toMap().value("id").toString();
-            setTheme(family, dark);
-            if (QTest::currentTestFailed()) return;
-            check(family + (dark ? " dark" : " light"), dark);
-            if (QTest::currentTestFailed()) return;
-            ++palettes;
-        }
-        QCOMPARE(palettes, 80);
-    }
     void showGrid() {
         QVERIFY(QMetaObject::invokeMethod(h->window, "invoke", Q_ARG(QVariant, QStringLiteral("view-grid"))));
         QTRY_VERIFY_WITH_TIMEOUT(!h->fileGrid.loading() && h->fileGrid.count() == 5, kWait); // four photos and a folder
@@ -75,7 +74,7 @@ class ContrastUiTests : public QObject {
         for (auto* one : namedAll(h->window, "photoGridCell")) if (one->isVisible() && QFileInfo(one->property("path").toString()).fileName() == QString("p%1.png").arg(number)) return one;
         return nullptr;
     }
-    // The button whose ring is measured, with the focus that the Tab key gives. A name that starts with "sample" is in `samples`.
+    // One of kButtons, with the focus that the Tab key gives.
     QQuickItem* focusButton(const QString& name) {
         if (name == "deleteConfirm") {
             QMetaObject::invokeMethod(h->object("deleteFlow"), "request", Q_ARG(QVariant, QStringList{photo(4)}), Q_ARG(QVariant, QStringLiteral("command")), Q_ARG(QVariant, QString()));
@@ -130,16 +129,13 @@ class ContrastUiTests : public QObject {
         }
         return marks;
     }
-    // The rows of the two ring tests.
-    void buttons() {
-        QTest::addColumn<QString>("name"); QTest::addColumn<QByteArray>("fill"); // the colour's token; empty for a button without a fill of its own
-        QTest::newRow("danger, in the delete confirmation") << "deleteConfirm" << QByteArray("danger");
-        QTest::newRow("primary, in the status bar") << "gridOpenSelected" << QByteArray("primary"); // the tightest place: 2 px of room with large targets
-        QTest::newRow("danger, icon only") << "sampleDanger" << QByteArray("danger");
-        QTest::newRow("primary, icon only") << "samplePrimary" << QByteArray("primary");
-        QTest::newRow("close of the title bar, under the pointer") << "sampleCaptionClose" << QByteArray("danger");
-        QTest::newRow("quiet, icon only") << "sampleQuiet" << QByteArray();
-        QTest::newRow("selected, icon only") << "sampleSelected" << QByteArray();
+    // The dots of changed settings: one in a row with a control, and one in a switch.
+    QQuickItem* changedDot(QObject* dialog, bool onSwitch) const {
+        const auto inSwitch = [](QQuickItem* at) { for (; at; at = at->parentItem()) if (at->inherits("QQuickSwitch")) return true; return false; };
+        QQuickItem* dot = nullptr;
+        for (auto* part : within(dialog->property("contentItem").value<QQuickItem*>()))
+            if (part->inherits("QQuickRectangle") && part->isVisible() && part->width() == 6 && part->height() == 6 && inSwitch(part) == onSwitch) dot = part;
+        return dot;
     }
     void capture(const QString& name) {
         const QString folder = qEnvironmentVariable("GLANCELOT_CONTRAST_EVIDENCE");
@@ -205,6 +201,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
         }
         QVERIFY(h->viewer.setProperty("highContrast", false) && h->viewer.setProperty("largeTargets", false));
+        QVERIFY(h->object("deleteConfirmation")->setProperty("modal", true));
         h->fileGrid.setKindFilter(QString());
         samples->setVisible(false);
         QTest::mouseMove(h->window, QPoint(1, 1));
@@ -215,7 +212,10 @@ private slots:
 
     // On the fill, the ring has as little as 1.24:1 (dark) and 1.48:1 (light). With a gap, it stands on the page's own colour.
     // It stays inside the button, so nothing around it can cut it off, and the button and its text don't move.
-    void theFocusRingLeavesAGapToTheFill_data() { buttons(); }
+    void theFocusRingLeavesAGapToTheFill_data() {
+        QTest::addColumn<QString>("name"); QTest::addColumn<QByteArray>("fill");
+        for (const Measured& one : kButtons) QTest::newRow(one.row) << one.name << QByteArray(one.fill);
+    }
     void theFocusRingLeavesAGapToTheFill() {
         QFETCH(QString, name); QFETCH(QByteArray, fill);
         QQuickItem* button = focusButton(name);
@@ -250,93 +250,123 @@ private slots:
             for (const QRectF& part : content) QVERIFY2(filled.contains(part), qPrintable(where + ", icon or text " + text(part)));
         }
     }
-    // What is drawn, in all palettes: the line against the first pixels on both sides of it.
-    void theFocusRingIsSeenInEveryPalette_data() { buttons(); }
-    void theFocusRingIsSeenInEveryPalette() {
-        QFETCH(QString, name); QFETCH(QByteArray, fill);
-        QQuickItem* button = focusButton(name);
-        QVERIFY(button);
-        (void)h->window->grabWindow();
-        QCOMPARE(ringsOf(button).size(), 1);
-        double weakest = 100, onFill = 100;
-        inEveryPalette([&](const QString& palette, bool dark) {
-            const QImage image = h->window->grabWindow();
-            const Outline outline = ringsOf(button).value(0);
-            QVERIFY(outline.item);
-            const QRectF ring = sceneRect(outline.item);
-            const int x = int(ring.center().x()), top = int(std::floor(ring.top()));
-            QVERIFY2(top >= 2, qPrintable(text(ring)));
-            const QColor line = image.pixelColor(x, top + 1), outside = image.pixelColor(x, top - 2), inside = image.pixelColor(x, int(std::ceil(ring.top() + outline.width)));
-            const double ratio = std::min(contrastRatio(line, outside), contrastRatio(line, inside));
-            weakest = std::min(weakest, ratio);
-            if (!fill.isEmpty()) onFill = std::min(onFill, contrastRatio(token("focusRing"), token(fill.constData())));
-            QVERIFY2(ratio >= kMinimum, qPrintable(QString("%1: %2:1, line %3, outside %4, inside %5").arg(palette).arg(ratio, 0, 'f', 2).arg(line.name(), outside.name(), inside.name())));
-            if (name != "deleteConfirm" || std::find(std::begin(kFamilies), std::end(kFamilies), h->theme.family()) == std::end(kFamilies)) return;
-            qInfo("%s: ring on the dialog %.2f:1, on the danger fill %.2f:1", qPrintable(palette), ratio, contrastRatio(token("focusRing"), token("danger")));
-            capture(QString("delete-%1-%2").arg(h->theme.family()).arg(dark ? "dark" : "light"));
-        });
-        if (fill.isEmpty()) qInfo("%s: the ring has at least %.2f:1 in 80 palettes", qPrintable(name), weakest);
-        else qInfo("%s: the ring has at least %.2f:1 in 80 palettes; on the fill it would have %.2f:1", qPrintable(name), weakest, onFill);
-    }
-
-    void theChangedDotIsSeenInEveryPalette_data() {
-        QTest::addColumn<bool>("onSwitch");
-        QTest::newRow("a row with a control") << false;
-        QTest::newRow("a switch") << true;
-    }
-    void theChangedDotIsSeenInEveryPalette() {
-        QFETCH(bool, onSwitch);
+    // The rings of all buttons and the dots, in one pass over the 80 built-in palettes, because a change of palette is what takes the
+    // time. Of a ring it looks at what is drawn: the line against the first pixels on both sides of it. What can't be seen is
+    // collected, so that one miss doesn't hide the others.
+    void theRingsAndTheDotAreSeenInEveryPalette() {
+        QMap<QString, QStringList> misses;
+        // The dots exist, with their colours, also while the settings are closed.
         h->viewer.setBoundaryMode("loop"); // not the default, and neither is the hidden filmstrip
-        QObject* dialog = h->object("settingsDialog");
-        QVERIFY(QMetaObject::invokeMethod(dialog, "openSection", Q_ARG(QVariant, QStringLiteral("browsing")), Q_ARG(QVariant, false)));
-        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), kWait);
-        const auto inSwitch = [](QQuickItem* at) { for (; at; at = at->parentItem()) if (at->inherits("QQuickSwitch")) return true; return false; };
-        QQuickItem* dot = nullptr;
-        for (auto* part : within(dialog->property("contentItem").value<QQuickItem*>()))
-            if (part->inherits("QQuickRectangle") && part->isVisible() && part->width() == 6 && part->height() == 6 && inSwitch(part) == onSwitch) dot = part;
-        QVERIFY(dot);
-        auto* background = dialog->property("background").value<QQuickItem*>();
-        QVERIFY(background);
-        double weakest[2] = {100, 100};
-        QStringList below;
-        inEveryPalette([&](const QString& palette, bool dark) {
-            const double ratio = contrastRatio(dot->property("color").value<QColor>(), background->property("color").value<QColor>());
-            weakest[dark] = std::min(weakest[dark], ratio);
-            if (ratio < kMinimum) below << QString("%1 %2").arg(palette).arg(ratio, 0, 'f', 2);
-        });
-        QVERIFY2(below.isEmpty(), qPrintable(QString("%1 palettes below 3:1: %2").arg(below.size()).arg(below.join(", "))));
-        qInfo("the dot has at least %.2f:1 in the light palettes and %.2f:1 in the dark ones", weakest[0], weakest[1]);
+        QObject* settings = h->object("settingsDialog");
+        QVERIFY(QMetaObject::invokeMethod(settings, "openSection", Q_ARG(QVariant, QStringLiteral("browsing")), Q_ARG(QVariant, false)));
+        QTRY_VERIFY_WITH_TIMEOUT(settings->property("opened").toBool(), kWait);
+        const QPointer<QQuickItem> dots[] = {changedDot(settings, false), changedDot(settings, true)};
+        const char* const dotRows[] = {"the dot in a row with a control", "the dot of a switch"};
+        QVERIFY(dots[0]);
+        QVERIFY(dots[1]);
+        const QPointer<QQuickItem> page = settings->property("background").value<QQuickItem*>();
+        QVERIFY(page);
+        QMetaObject::invokeMethod(settings, "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!settings->property("visible").toBool(), kWait);
+
+        // All buttons on screen at once: a modal dialog would dim the others and keep the pointer from them.
+        QVERIFY(h->object("deleteConfirmation")->setProperty("modal", false));
+        QVERIFY(focusButton("deleteConfirm"));
+        QVERIFY(focusButton("sampleCaptionClose")); // last, so the pointer stays on it
+        QQuickItem* found[std::size(kButtons)];
+        for (size_t i = 0; i < std::size(kButtons); ++i) {
+            found[i] = item(kButtons[i].name);
+            QVERIFY2(found[i] && found[i]->isVisible() && found[i]->isEnabled(), kButtons[i].name);
+        }
+
+        double weakest[std::size(kButtons)], onFill[std::size(kButtons)], weakestDot[2][2] = {{100, 100}, {100, 100}};
+        std::fill(std::begin(weakest), std::end(weakest), 100.0);
+        std::fill(std::begin(onFill), std::end(onFill), 100.0);
+        int palettes = 0;
+        QElapsedTimer clock;
+        clock.start();
+        for (const bool dark : {false, true}) for (const auto& entry : h->theme.families()) { // this order changes one thing at a time
+            const QString family = entry.toMap().value("id").toString(), palette = family + (dark ? " dark" : " light");
+            setTheme(family, dark);
+            if (QTest::currentTestFailed()) return;
+            ++palettes;
+            for (const int i : {0, 1}) {
+                QVERIFY(dots[i] && page);
+                const double ratio = contrastRatio(dots[i]->property("color").value<QColor>(), page->property("color").value<QColor>());
+                weakestDot[i][dark] = std::min(weakestDot[i][dark], ratio);
+                if (ratio < kMinimum) misses[dotRows[i]] << QString("%1 %2:1").arg(palette).arg(ratio, 0, 'f', 2);
+            }
+            for (size_t i = 0; i < std::size(kButtons); ++i) {
+                const Measured& one = kButtons[i];
+                found[i]->forceActiveFocus(Qt::TabFocusReason);
+                const QImage image = h->window->grabWindow(); // after the first one it draws only what the focus changed
+                const auto rings = ringsOf(found[i]);
+                if (!found[i]->property("visualFocus").toBool() || rings.size() != 1) { misses[one.row] << QString("%1 has %2 rings").arg(palette).arg(rings.size()); continue; }
+                if (*one.fill && !fillOf(found[i], token(one.fill))) misses[one.row] << palette + " has no fill";
+                const QRectF ring = sceneRect(rings.first().item);
+                const int x = int(ring.center().x()), top = int(std::floor(ring.top())), below = int(std::ceil(ring.top() + rings.first().width));
+                QVERIFY2(top >= 2 && image.rect().contains(x, below), qPrintable(one.row + QString(": ") + text(ring)));
+                const QColor line = image.pixelColor(x, top + 1), outside = image.pixelColor(x, top - 2), inside = image.pixelColor(x, below);
+                const double ratio = std::min(contrastRatio(line, outside), contrastRatio(line, inside));
+                weakest[i] = std::min(weakest[i], ratio);
+                if (*one.fill) onFill[i] = std::min(onFill[i], contrastRatio(token("focusRing"), token(one.fill)));
+                if (ratio < kMinimum) misses[one.row] << QString("%1 %2:1 (line %3, outside %4, inside %5)").arg(palette).arg(ratio, 0, 'f', 2).arg(line.name(), outside.name(), inside.name());
+                if (i == 0 && std::find(std::begin(kFamilies), std::end(kFamilies), family) != std::end(kFamilies))
+                    qInfo("%s: ring on the dialog %.2f:1, on the danger fill %.2f:1", qPrintable(palette), ratio, contrastRatio(token("focusRing"), token("danger")));
+            }
+        }
+        qInfo("%d palettes in %.1f s", palettes, double(clock.elapsed()) / 1000);
+        for (size_t i = 0; i < std::size(kButtons); ++i) {
+            if (*kButtons[i].fill) qInfo("%s: the ring has at least %.2f:1; on the fill it would have %.2f:1", kButtons[i].row, weakest[i], onFill[i]);
+            else qInfo("%s: the ring has at least %.2f:1", kButtons[i].row, weakest[i]);
+        }
+        for (const int i : {0, 1}) qInfo("%s has at least %.2f:1 in the light palettes and %.2f:1 in the dark ones", dotRows[i], weakestDot[i][0], weakestDot[i][1]);
+        QCOMPARE(palettes, 80);
+        QString report;
+        for (auto at = misses.cbegin(); at != misses.cend(); ++at) report += QString("\n%1, %2 misses: %3").arg(at.key()).arg(at->size()).arg(at->join("; "));
+        QVERIFY2(misses.isEmpty(), qPrintable("can't be seen:" + report));
+    }
+    // The pictures for the handoff, of the dialog as the user gets it. Only with the evidence folder.
+    void theDeleteConfirmationIsPictured() {
+        if (qEnvironmentVariableIsEmpty("GLANCELOT_CONTRAST_EVIDENCE")) return;
+        QVERIFY(focusButton("deleteConfirm"));
+        for (const char* family : kFamilies) for (const bool dark : {false, true}) {
+            setTheme(family, dark);
+            capture(QString("delete-%1-%2").arg(family).arg(dark ? "dark" : "light"));
+            if (QTest::currentTestFailed()) return;
+        }
     }
 
     // The selection and hover fills are within 1.10:1 of each other, so a selected item needs a mark of its own.
+    // The kinds that are on screen together share the changes of palette, and every miss is reported.
     void everySelectedItemHasAPrimaryMark_data() {
-        QTest::addColumn<QString>("kind");
-        for (const char* kind : {"grid item", "folder", "favourite", "view button", "button that stays on", "type chip", "palette card", "filmstrip photo"}) // the last one leaves the grid
-             QTest::newRow(kind) << kind;
+        QTest::addColumn<QStringList>("kinds");
+        QTest::newRow("in the grid") << QStringList{"grid item", "folder", "favourite", "view button", "button that stays on", "type chip"};
+        QTest::newRow("in the settings") << QStringList{"palette card"};
+        QTest::newRow("beside the photo") << QStringList{"filmstrip photo"}; // the last one, because it leaves the grid
     }
     void everySelectedItemHasAPrimaryMark() {
-        QFETCH(QString, kind);
+        QFETCH(QStringList, kinds);
         item("settingsButton")->forceActiveFocus(Qt::TabFocusReason); // a focused item shows the focus ring instead
+        if (kinds.contains("type chip")) h->fileGrid.setKindFilter("image");
         h->fileGrid.select(h->fileGrid.rowOf(photo(2)));
-        if (kind == "type chip") h->fileGrid.setKindFilter("image");
-        if (kind == "favourite") h->favorites.setCurrentDirectory(files.path()); // as app/main.cpp does
-        if (kind == "palette card") {
+        if (kinds.contains("favourite")) h->favorites.setCurrentDirectory(files.path()); // as app/main.cpp does
+        if (kinds.contains("palette card")) {
             QVERIFY(QMetaObject::invokeMethod(h->object("settingsDialog"), "openSection", Q_ARG(QVariant, QStringLiteral("appearance")), Q_ARG(QVariant, false)));
             QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool(), kWait);
         }
-        if (kind == "filmstrip photo") {
+        if (kinds.contains("filmstrip photo")) {
             QVERIFY(QMetaObject::invokeMethod(h->window, "invoke", Q_ARG(QVariant, QStringLiteral("view-preview"))));
             h->viewer.setFilmstripVisible(true);
         }
         // The tree may still be reading the folders above, which moves the row.
         const auto bringIntoView = [&] {
-            if (kind == "palette card" && item("paletteGrid")) QMetaObject::invokeMethod(item("paletteGrid")->parentItem(), "revealCurrent");
-            if (kind == "folder" && h->folders.currentRow() >= 0)
+            if (kinds.contains("palette card") && item("paletteGrid")) QMetaObject::invokeMethod(item("paletteGrid")->parentItem(), "revealCurrent");
+            if (kinds.contains("folder") && h->folders.currentRow() >= 0)
                 QMetaObject::invokeMethod(item("folderList"), "positionViewAtIndex", Q_ARG(int, h->folders.currentRow()), Q_ARG(int, 1 /* ListView.Center */));
-            return true;
         };
         // One that is selected and one like it that isn't. The open photo is neither, because its "Viewing" tag is a mark too.
-        const auto one = [&](bool selected) -> QQuickItem* {
+        const auto one = [&](const QString& kind, bool selected) -> QQuickItem* {
             if (kind == "grid item") return cell(selected ? 2 : 3);
             if (kind == "button that stays on") return item(selected ? "foldersToggle" : "openButton");
             if (kind == "palette card" || kind == "filmstrip photo") {
@@ -356,24 +386,36 @@ private slots:
             }
             return nullptr;
         };
-        const auto marksOf = [&](bool selected) { auto* at = one(selected); return at ? primaryMarks(at, kind != "palette card") : QList<QPoint>(); };
-        QTRY_VERIFY_WITH_TIMEOUT(bringIntoView() && one(true) && one(false), kWait);
-        if (kind == "grid item") QTRY_VERIFY_WITH_TIMEOUT(one(true)->property("isSelected").toBool() && !one(false)->property("isSelected").toBool(), kWait);
-        if (kind == "button that stays on") QVERIFY(one(true)->property("checked").toBool());
+        const auto marksOf = [&](const QString& kind, bool selected) { auto* at = one(kind, selected); return at ? primaryMarks(at, kind != "palette card") : QList<QPoint>(); };
+        for (const QString& kind : kinds) QTRY_VERIFY2_WITH_TIMEOUT((bringIntoView(), one(kind, true) && one(kind, false)), qPrintable(kind), kWait);
+        if (kinds.contains("grid item")) QTRY_VERIFY_WITH_TIMEOUT(one("grid item", true)->property("isSelected").toBool() && !one("grid item", false)->property("isSelected").toBool(), kWait);
+        if (kinds.contains("button that stays on")) QVERIFY(one("button that stays on", true)->property("checked").toBool());
+        QStringList misses;
+        bool patient = true; // after one that isn't drawn in time, the other palettes are looked at once
         for (const char* family : kFamilies) for (const bool dark : {false, true}) {
             setTheme(family, dark);
             if (QTest::currentTestFailed()) return;
-            const QString where = QString("%1, %2 %3").arg(kind).arg(family).arg(dark ? "dark" : "light");
-            QVERIFY2(!marksOf(true).isEmpty(), qPrintable(where + ": no ring or bar"));
-            QVERIFY2(one(false) && marksOf(false).isEmpty(), qPrintable(where + ": an item that isn't selected has a mark"));
-            const auto drawn = [&] { // on screen, with nothing in front of it
+            const QString where = QString(", %1 %2").arg(family).arg(dark ? "dark" : "light");
+            QStringList marked;
+            for (const QString& kind : kinds) {
+                if (marksOf(kind, true).isEmpty()) misses << kind + where + ": no ring or bar"; else marked << kind;
+                if (!one(kind, false) || !marksOf(kind, false).isEmpty()) misses << kind + where + ": an item that isn't selected has a mark, or there is none to compare with";
+            }
+            const auto undrawn = [&] { // the marks that aren't on screen, or have something in front of them
                 bringIntoView();
                 const QImage image = h->window->grabWindow();
-                const auto marks = marksOf(true);
-                return std::any_of(marks.begin(), marks.end(), [&](QPoint at) { return image.rect().contains(at) && contrastRatio(image.pixelColor(at), token("primary")) < 1.2; });
+                QStringList left;
+                for (const QString& kind : marked) {
+                    const auto marks = marksOf(kind, true);
+                    if (std::none_of(marks.begin(), marks.end(), [&](QPoint at) { return image.rect().contains(at) && contrastRatio(image.pixelColor(at), token("primary")) < 1.2; })) left << kind;
+                }
+                return left;
             };
-            QTRY_VERIFY2_WITH_TIMEOUT(drawn(), qPrintable(where + ": the mark isn't drawn"), kWait);
+            QStringList left = undrawn();
+            if (patient && !left.isEmpty()) patient = QTest::qWaitFor([&] { left = undrawn(); return left.isEmpty(); }, kWait);
+            for (const QString& kind : left) misses << kind + where + ": the mark isn't drawn";
         }
+        QVERIFY2(misses.isEmpty(), qPrintable(QString("%1 misses:\n").arg(misses.size()) + misses.join("\n")));
     }
 };
 
