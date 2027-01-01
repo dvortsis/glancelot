@@ -850,6 +850,39 @@ private slots:
         if (arrives) { hold.release(); QVERIFY(opened(h, other.path("p1.png"))); }
         else { h.viewer.cancelDirectoryNavigation(); QVERIFY(opened(h, folder.path("p3.png"))); } // now nobody is in its way
     }
+    // C2A: the marks bar and a notice are at the same end of the photo. The message about the folder stays, and lies under neither.
+    void theWaitingMessageHasItsPlaceBesideTheMarks_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("notice");
+        QTest::newRow("large") << QSize(1180, 780) << 1.0 << false; QTest::newRow("large, with a notice") << QSize(1180, 780) << 1.0 << true;
+        QTest::newRow("small, large text") << QSize(540, 360) << 2.0 << false;
+    }
+    void theWaitingMessageHasItsPlaceBesideTheMarks() {
+        QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, notice); App& h = *app; Folder a("a"), c("c"); h.viewer.setFilmstripVisible(false); QVERIFY(start(c));
+        h.viewer.setTextScale(scale); h.window->resize(size); QTRY_COMPARE_WITH_TIMEOUT(h.window->size(), size, 10000);
+        auto* flow = h.object("deleteFlow"); const auto close = qScopeGuard([&] { QMetaObject::invokeMethod(flow, "closeNotice"); });
+        if (size.width() > 1000) { QMetaObject::invokeMethod(h.window, "wakeHud"); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "cullingBar"), 10000); }
+        if (notice) { QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, QString("Something to read.")), Q_ARG(QVariant, QString("warning"))); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "deleteNotice"), 10000); }
+        Hold hold(a.root); h.viewer.navigateDirectory(a.root);
+        QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "statusText"), QString("Opening a… Press Esc to cancel."), kWait);
+        QMetaObject::invokeMethod(h.window, "wakeHud");
+        const auto apart = [&] {
+            if (!shown(h, "statusToast") || (notice && !shown(h, "deleteNotice"))) return false;
+            const QRectF message = place(item(h, "statusToast"));
+            for (const char* other : {"cullingBar", "deleteNotice", "topBar"}) if (shown(h, other) && place(item(h, other)).intersects(message)) return false;
+            return QRectF(0, 0, h.window->width(), h.window->height()).contains(message);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(apart(), 10000); shot(h, QString("waiting-marks-%1-%2").arg(size.width()).arg(notice));
+        if (size.width() > 1000) QVERIFY(shown(h, "cullingBar"));
+        QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.directoryPending(), 10000); QVERIFY(h.viewer.isCurrentImage(c.path("p1.png")));
+    }
+    // C2A: "next unreviewed" goes on from the photo on screen like Next, so the folder that is waited for isn't wanted any more.
+    void theNextUnreviewedPhotoOvertakesAFolder() {
+        App& h = *app; Folder a("a"), c("c"); QVERIFY(c.good("p2.png")); QVERIFY(start(c)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        Hold hold(a.root); h.viewer.navigateDirectory(a.root); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, 10000); QVERIFY(h.viewer.directoryPending());
+        h.viewer.trigger("next-unreviewed"); QVERIFY(!h.viewer.directoryPending());
+        QVERIFY(opened(h, c.path("p2.png"))); QVERIFY(answersTooLate(hold));
+        QVERIFY(h.viewer.isCurrentImage(c.path("p2.png"))); QCOMPARE(h.viewer.directory(), c.root); QCOMPARE(h.viewer.fileCount(), 3);
+    }
     // Next at the end of a folder that is away: one message, over the photo.
     void aLostFolderIsSaidOnce() {
         App& h = *app; Folder folder("share/photos"); QVERIFY(start(folder, "p3.png")); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);

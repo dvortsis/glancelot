@@ -412,6 +412,13 @@ struct ViewerController::Private {
         if(overtakes)emit q->stateChanged();
         navigate(direction,folderOnly);
     }
+    // C2A, "next unreviewed": a step whose photo has to be found first. Like any step it overtakes a folder that is still asked for.
+    void goOnFromHere() {
+        if(!recoveryUx.moving()||away()||path.isEmpty())return;
+        explicitPositionIntent=true;
+        noteUserMove(Move::Kind::Step);listAgain();
+        emit q->stateChanged();
+    }
     // Back or Forward has been pressed. Where it goes is known when the drive has answered, and the view stays until then.
     void press(const QString& folder) {
         explicitPositionIntent=true;restorePending=false;
@@ -539,7 +546,9 @@ struct ViewerController::Private {
         [this]{q->next();},
         [this]{return displayPath(nav.snapshot().directory);},
         [this]()->const std::vector<std::filesystem::path>&{return nav.snapshot().files;},
-        [this](const QString& name){return !filter.isActive()||filter.matches(name);}}};
+        [this](const QString& name){return !filter.isActive()||filter.matches(name);},
+        [this]{goOnFromHere();return recoveryUx.newest().number;},
+        [this]{return recoveryUx.newest().number;}}};
     QPointer<QObject> restartReport;
     glancelot::DisplayManager displayManager;
 

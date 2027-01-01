@@ -45,6 +45,8 @@ public:
         std::function<QString()> folder;
         std::function<const std::vector<std::filesystem::path>&()> files; // of the folder, in the order of next and previous
         std::function<bool(const QString& name)> passes;                  // the name filter
+        std::function<quint64()> goesOn{}; // the person wants to go on from the photo on the canvas; gives the number of the newest move
+        std::function<quint64()> newest{}; // that number now: another one means that they have gone somewhere else since
     };
     CullingController(SidecarService& service, Viewer viewer, QObject* parent = nullptr);
     ~CullingController() override;
@@ -75,7 +77,9 @@ public:
     Q_INVOKABLE bool markShown(const QString& command, bool mayAdvance = true);
     // Looks for the first photo after `from` without stars, pick or rejection. The answer is unreviewedFound() or noneUnreviewed(); it
     // waits for photos whose marks aren't known yet, and doesn't come when the user moves on first. An empty `from` is the beginning.
-    Q_INVOKABLE void findUnreviewed(const QString& from);
+    // `opens`: the photo that is found opens on the canvas, so this is a move of the person like next: a folder that is still waited for
+    // isn't any more, and what they go to afterwards isn't left for the answer.
+    Q_INVOKABLE void findUnreviewed(const QString& from, bool opens = false);
 
     // One text about everything that told() has said about the same thing since this id. What it said before is forgotten.
     Q_INVOKABLE QString toldSince(int id);

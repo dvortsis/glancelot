@@ -44,7 +44,7 @@ Item {
         if (culling.advance) host.stopSlideshow()
         culling.markShown(id) // says so itself when it can't
     }
-    function goToUnreviewed() { host.wakeHud(); host.stopSlideshow(); culling.findUnreviewed(viewer.filePath) }
+    function goToUnreviewed() { host.wakeHud(); host.stopSlideshow(); culling.findUnreviewed(viewer.filePath, true) }
 
     Connections {
         target: viewer
