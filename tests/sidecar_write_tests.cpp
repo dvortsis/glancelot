@@ -950,13 +950,26 @@ private slots:
         QCOMPARE(contentOf(sidecar), sample("lightroom-attributes"));
         QCOMPARE(entriesIn(rig.media()), (QStringList{"IMG.CR2", "IMG.xmp"}));
     }
+    void aFileThatIsOpenForAMomentIsWaitedFor_data() {
+        QTest::addColumn<bool>("failing");
+        QTest::newRow("the drive works") << false;
+        QTest::newRow("after an error of the drive") << true;                   // then the earlier copy stays, and this one goes
+    }
     void aFileThatIsOpenForAMomentIsWaitedFor() {
+        QFETCH(bool, failing);
         if (!InUse::works()) QSKIP("this account can read every file");
         Rig rig;
         rig.install();
         copy_safety::patienceMs = kLong;
         const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
         QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));
+        Drive drive;
+        rig.use(drive);
+        Client client;
+        if (failing) {
+            drive.errors = 1;
+            QCOMPARE(client.write({photo}, stars(3)).photos.at(0).code, SidecarCode::Unconfirmed);
+        }
         std::unique_ptr<InUse> scanner;
         std::atomic_int looks{0};
         journal::detail::setHookForTesting([&](Point point, const QString& path) {
@@ -972,13 +985,13 @@ private slots:
             if (looks == 3) scanner.reset();                                    // it was tried twice by then
             return false;
         });
-        Client client;
         const WriteResult result = client.write({photo}, stars(2));
         journal::detail::setHookForTesting({});
-        QCOMPARE(result.photos.at(0).code, SidecarCode::Written);
-        QCOMPARE(result.photos.at(0).detail, QString());
+        QCOMPARE(result.photos.at(0).code, failing ? SidecarCode::Unconfirmed : SidecarCode::Written);
+        if (!failing) QCOMPARE(result.photos.at(0).detail, QString());
         QVERIFY(looks >= 3);
-        QCOMPARE(entriesIn(rig.media()), (QStringList{"IMG.CR2", "IMG.xmp"}));
+        QCOMPARE(rig.copies().size(), failing ? 1 : 0);
+        QCOMPARE(entriesIn(rig.media()).size(), failing ? 3 : 2);               // nothing else
         QCOMPARE(recordsOf(*rig.journal).at(0).summary.heldBackups, 0u);
     }
 #ifdef Q_OS_WIN
@@ -1427,6 +1440,39 @@ private slots:
         QCOMPARE(client.write({photo}, stars(5)).photos.at(0).code, SidecarCode::Unconfirmed);
         QCOMPARE(rig.copies().size(), 1);
         QCOMPARE(contentOf(rig.copies().value(0)), later);
+    }
+    // A confirmed write couldn't remove the file it replaced. That one is older than the last state that the drive has confirmed.
+    void aLeftoverDoesntStandForTheLastState() {
+        if (!InUse::works()) QSKIP("this account can read every file");
+        Rig rig;
+        rig.install();
+        copy_safety::patienceMs = 50;
+        Drive drive;
+        rig.use(drive);
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));
+        std::unique_ptr<InUse> scanner;
+        journal::detail::setHookForTesting([&](Point point, const QString& path) {
+            if (point != Point::Look || scanner || !path.contains(QStringLiteral(".~gb")) || !QFile::exists(path)) return false;
+#ifndef Q_OS_WIN
+            if (QFile f(path); f.open(QIODevice::ReadWrite)) f.setFileTime(QDateTime::fromSecsSinceEpoch(1700000000), QFileDevice::FileModificationTime);
+#endif
+            scanner = std::make_unique<InUse>(path, false);
+            return false;
+        });
+        QVERIFY(sidecar::landed(Client().write({photo}, stars(2)).photos.at(0).code));
+        journal::detail::setHookForTesting({});
+        scanner.reset();
+        QCOMPARE(rig.copies().size(), 1);
+        const QString leftover = rig.copies().value(0);
+        const QByteArray saved = contentOf(sidecar);
+        rig.startAgain();
+        drive.errors = 1;
+        QCOMPARE(Client().write({photo}, stars(3)).photos.at(0).code, SidecarCode::Unconfirmed);
+        QStringList copies = rig.copies();
+        QCOMPARE(copies.size(), 2);
+        copies.removeOne(leftover);
+        QCOMPARE(contentOf(copies.value(0)), saved);
     }
     void twoWindowsKeepOneCopy() {
         Rig rig;
