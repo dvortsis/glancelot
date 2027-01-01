@@ -5,8 +5,8 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `266a9711`, the tip of PR 125, merged in. `main` at `5bcb9bdf` came with it |
-| To see only this part | `git diff 266a9711 HEAD` |
+| Exact base | `ca88e5e6`, the tip of PR 125, merged in. `main` at `5bcb9bdf` came with it |
+| To see only this part | `git diff ca88e5e6 HEAD` |
 | Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one. `-R3.md`: APPROVED at `23853b44` by reading. `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `3fcb49e3` by reading |
 | New since that review | The merge of PR 125 with `main` in it (below). Confirmed in the same document at `1019b2bb`: one line in `ui/TransferFlow.qml` with its test (a paste that "Stop and close" drops is named if the window stays: "What you pasted last wasn't copied.", so that it can't be taken for an earlier copy that stopped partway) |
 | State | See "Where this stands" |
@@ -203,7 +203,7 @@ Third round:
 
 ## Grant check
 
-`git diff --name-only 266a9711 HEAD`, without the files of batch 16:
+`git diff --name-only ca88e5e6 HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
