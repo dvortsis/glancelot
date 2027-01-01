@@ -1,6 +1,8 @@
 # OPEN-IN-FILE-MANAGER second review: PR 137
 
-**Verdict: APPROVED** at `8828eea1cf2b89bcc9c46b164e52d21ca9f51b6f`, by reading. Nothing blocks. One finding was sent to the lead; it doesn't block.
+**Verdict: CHANGES REQUIRED** at `85000189452decba762946e2d501f95b9b00494d`, one small fix: see the section "85000189" at the end.
+
+`8828eea1cf2b89bcc9c46b164e52d21ca9f51b6f` was APPROVED, by reading; everything up to that section is about it. One finding was sent to the lead; it didn't block.
 
 - **Reviewer:** a fresh-context Opus subagent. I implemented none of this packet and did not write the first review.
 - **Reviewed:** only `git diff 7a988531b56d4116f0c06fc5bf0a04ef102594a9 8828eea1cf2b89bcc9c46b164e52d21ca9f51b6f` (7 files).
@@ -45,3 +47,31 @@ None of these blocks.
 - Everything on Windows: compiling, the tests, and what the shell answers for unusual folders, short names, shares and long paths. The tests ask the shell for a path in the same way as the code does, so they can't show what a real window displays.
 - Everything on Linux, including the encoding of a backslash and control characters.
 - Real windows, as in the first review.
+
+## 85000189
+
+**CHANGES REQUIRED**, by reading; again I built and ran nothing. Reviewed: `git diff be039601 85000189452decba762946e2d501f95b9b00494d` (4 files). `be039601` only merges `main`: `git show --remerge-diff` shows nothing that was resolved by hand.
+
+**To fix**
+
+- **F-1: a photo in a folder with a name like `Trip.{2019}` is refused.** `src/app/platform_integration.cpp:58` takes every name that contains `.{` for one with a class. Until now that only meant that such a folder was selected and not opened. Line 100 now asks the same about the folder above a file and answers "no", so "Show in folder" fails for every photo directly in it. At `8828eea1` the photo was selected. The packet is about names like this one. Smallest fix: count the name only if a class ID follows, for example `CLSIDFromString` on the 38 characters from the last `{` that comes after a dot. Add such a name to `unusualNames` on Windows; that row also shows that the folder itself opens.
+- **F-2: the new line 100 has no check of its own.** In `onlyTheItemThatWasAskedFor`, the two file rows can be refused by the path check before line 100 is reached, so they may pass without it. Add a file row with the key `UICLSID` in the folder above: `giveClass` takes the key already.
+
+**Notes, not blocking**
+
+- R-1 has no test. A folder and a file asked for in another case, and by a short name (`pathtest::shortName`), would show that `equivalent()` accepts them.
+- `aClassCloseToTheLimit` also passes if the shell refuses a path of 250 characters. The printing run can say which it is.
+
+**Checked**
+
+| Question | Result |
+| --- | --- |
+| Drive letters, shares, links | The same text is accepted at once. A drive letter in the other case goes to `equivalent()`, which accepts it |
+| Short names, names that differ only in case | Left to `equivalent()`: one item on the drive is accepted, two are told apart. If the drive can't answer, the request is refused |
+| The root of a drive or a share | Nothing is above it that could have a class; not refused |
+| R-2 | The settings file is read in the long form where its path needs it. Short paths are read as before |
+| The folder above a selected item | Covered, and in the handoff. Folders further up need no such check, because the window shows the folder directly above |
+| Tests | Correct code passes whatever the shell answers. Files only in the test's own folders, no sleep, no real window |
+| Handoff | Agrees with the code, apart from F-1 |
+
+**Unverified:** everything on Windows, as above, including whether the settings file is found in the long form, and whether any cloud service gives its ordinary folders a class, whose photos would then be refused.
