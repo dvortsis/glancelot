@@ -2,7 +2,7 @@
 
 - Branch `claude/journal-speed`, PR 148 (draft), stacked on `claude/c1b` (PR 131).
 - Base: `b1369aab7f99841a7269e2438cfa1ee4116346f4`. The newer `claude/c1b` is merged in once its own run is green.
-- Reviewed at `70ac2c938881ad96e96c83cdd53618f3de028411` (`JOURNAL-SPEED-REVIEW.md`, changes required). The answers are `f986e3dc` (B1), `ca160d8a` (N1, N2) and `bb27371d` (N4, N5); N3, N6 and N7 are in this document, the contract's "Bounds" and the fault runs.
+- Reviewed at `70ac2c938881ad96e96c83cdd53618f3de028411` (`JOURNAL-SPEED-REVIEW.md`, changes required). The answers are `f986e3dc` with `4c1a4987` (B1), `ca160d8a` (N1, N2) and `bb27371d` (N4, N5); N3, N6 and N7 are in this document, the contract's "Bounds" and the fault runs.
 - **Nothing of it has been compiled or run yet**, on Linux or on Windows.
 
 ## Why
