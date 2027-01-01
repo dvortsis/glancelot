@@ -13,7 +13,7 @@ Line numbers are those of `3627056f`.
 
 **The promise:** after each report, each pane's name (`activePath`) and its picture belong to the same file, or the pane reads again, or it says that the photo is gone.
 
-**Result:** where the worker can prove what it read (NTFS, Linux with creation times), the promise held in all runs with complete listings. The three points of the third round are solved. The two points below are about photos for which the worker has no proof: on FAT cards, on some network drives, and hard-linked files on any drive.
+**Result:** where the worker can prove what it read (NTFS, Linux with creation times), the promise held in all 5,000 random runs for each system that had a first listing and no cut ones. The three points of the third round are solved. The two points below are about photos for which the worker has no proof: on FAT cards, on some network drives, and hard-linked files on any drive.
 
 ## Blocking, part 1
 
@@ -61,7 +61,11 @@ Fix: leave the condition out.
 const bool changed = look.was ? look.was->revision != look.now->revision : before != nullptr;
 ```
 
-A pane gets here only if nobody knows its file, so reading once more when the name appears is right. All 75 rows still pass in the copy, "a listing that is cut before its name" included. With both fixes, no run that began with a listing ended with a wrong photo, apart from files with equal size and time that can't be told apart. Rows to add: the two above.
+A pane gets here only if nobody knows its file, so reading once more when the name appears is right. All 75 rows still pass in the copy, "a listing that is cut before its name" included. Rows to add: the two above.
+
+It also closes a very rare case with a proof: a picture that was read again because it fitted no listing, then a failed listing, then another photo in its place (3 of 10,000 runs without a first listing).
+
+With both fixes, random runs that began with a listing, 5,000 for each system and kind, ended with a wrong photo only where two files have the same size and time and can't be told apart, and once on FAT, when the app renamed photos while another program changed the same names and older listings came late.
 
 ## Not blocking, part 1
 
@@ -83,7 +87,7 @@ A pane gets here only if nobody knows its file, so reading once more when the na
 
 ## My cases and the test's table
 
-Written down before reading the test. Covered there: nothing changes, saved again, chains, swap and back, one takes the place of one that is gone, replaced in place also with the same size and time, renamed and saved, gone and back, a number that is used again, a second hard link that is renamed, a pane on its way, a failed pane, cut listings, the first listing, the app's own rename with up to three older listings, FAT, shares, other numbers each time, a new file with the old creation time.
+Written down before reading the test. Covered there: nothing changes, saved again, chains, swap and back, one takes the place of another one that is compared too, replaced in place also with the same size and time, renamed and saved, gone and back, a number that is used again, a second hard link that is renamed, a pane on its way, a failed pane, cut listings, the first listing, the app's own rename with up to three older listings, FAT, shares, other numbers each time, a new file with the old creation time.
 
 Missing:
 
@@ -94,7 +98,6 @@ Missing:
 | A hard-linked photo that is replaced behind a cut | wrong, R4-2 |
 | Gone after a first listing that was cut | not said, point 1 |
 | A cycle of three, both systems | right |
-| One moves over another, and both are compared | right: one follows, the other is gone |
 | The app has renamed a photo, and another one has its old name in the same listing | right |
 | Linux without creation times | nothing is followed, and what changed is read again. A new file with the same number, size and time isn't noticed |
 | An empty listing that failed | like a cut one |
