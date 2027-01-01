@@ -21,6 +21,10 @@ The rule is right, and for a view that stands in a folder with a photo it holds:
 
 In c, when the tab's photo was found to be gone (`:441`), `path` is still that photo and its decode may have been stopped. After Esc only `scan()` runs, so "Opening NAME…" can stay.
 
+A click or Back in the place of the Next in b, which then fails or is cancelled, ends nearly the same way: the tab shows the error of its photo, which is right, but `nav` is the previous tab's folder, so the next step goes there.
+
+The common cause of b and of part of 4 is that `scan()` can hand back the list of another folder. A step should begin only when `nav` stands at the photo on screen, which is the check that `dropJobs()` (`:377`) already has.
+
 b is new: on the base, the switch asked the drive first. c is on the base too, but the rule now promises otherwise.
 
 Wanted: whether the tab has arrived is a state of its own. It ends when a move *arrives*, not when one begins. Every end without arrival shows the tab's state again (`showUnavailable()`, or its own route once more). Next and Previous do nothing while the tab hasn't arrived. For a photo that is being opened, that is until it has been read, its folder is listed, or the drive has answered.
@@ -47,7 +51,7 @@ Wanted: a cursor move by the person is a newer move and opens its photo. If it s
 
 They call `openFolder()`, which goes through `searchFolder()` (`viewer_controller.cpp:2329`). Only `navigateDirectory()` was given the new ends, and the rows "a click" of `aMoveThatWaitsLeavesEverythingAsItWas` test only that one.
 
-- **The place is wrong after a failure.** `searchFolder()` copies `nav` and stops the listing that runs. If a photo has just been opened from another folder and that folder isn't listed yet, the copy is still of the folder before. When the click finds nothing, `directoryFailed` is false, so the line that lists the photo's folder again (`:2148`) doesn't run, and `navigationReady` becomes true. Photo, path bar, grid and history stand in the new folder; tree, filmstrip and count stand in the old one, and Next goes on there, for good. A large folder is enough, no slow drive is needed. The base has this too. `dropJobs()` (`:377`) has the right condition; use it for every move that ends without a destination.
+- **The place is wrong after a failure.** `searchFolder()` copies `nav` and stops the listing that runs. If a photo has just been opened from another folder and that folder isn't listed yet, the copy is still of the folder before. When the click finds nothing, `directoryFailed` is false, so the line that lists the photo's folder again (`:2148`) doesn't run, and `navigationReady` becomes true. Photo, path bar, grid and history stand in the new folder; tree, filmstrip and count stand in the old one, and Next goes on there, until a photo is opened again or the watcher reports a change. A large folder is enough, no slow drive is needed. The base has this too. `dropJobs()` (`:377`) has the right condition; use it for every move that ends without a destination.
 - **The message is the old one.** A folder that can't be reached says "That folder cannot be read (missing or no access).", without its name. The handoff promises "Glancelot can't reach NAME" and "isn't allowed to read NAME" for this state. Use the same function for both.
 
 ### Tests that are missing
@@ -63,7 +67,7 @@ Rows: the move that waits. Columns: what comes after it. "ok": only the newest c
 | Tree click | ok | ok | ok (B) | ok | ok | ok | ok |
 | Typed folder, grid folder | ok | ok | ok (B) | ok | ok | ok | ok |
 | Back, Forward | ok | ok | ok (C) | ok | ok | ok | 2, 3, D |
-| Tab, its photo is asked for | ok | ok | A | ok | ok | 1b | ok |
+| Tab, its photo is asked for | 1b | 1b | 1b, A | ok | ok | 1b | ok |
 | Tab or last folder, its folder is asked for | 1c | 1c | 1c | ok | ok | does nothing, and says why | ok |
 | Any, from an unavailable place | ok | ok | ok | ok | ok | 1a | ok |
 | Next, Previous | ok | ok | ok | ok | ok | queued | ok |
