@@ -145,3 +145,44 @@ Two places could still be missed. Neither blocks, because I know of no camera or
 ## Unverified
 
 Everything that needs a run: compiling on both systems, every test, the fail-before evidence, whether 80 s for each step and 200 s for each entry hold on Windows, and the time that the second look takes after a large U on CR3 files. No real camera files were looked at.
+
+# Second confirmation
+
+**Verdict: APPROVED by reading.** It counts once `2934955148ce160099ead802d211c36b092e5a14` is built and its tests pass. That hadn't happened when this was written.
+
+| | |
+|---|---|
+| Confirmed head | `2934955148ce160099ead802d211c36b092e5a14` |
+| Scope | `git diff 26a1ed9c 29349551`, 8 files, by the same reader |
+| Method | Reading only, and the log of the Linux run at `3b84c58d` (5 of 5 programs pass) |
+
+## The tests up to 3b84c58d
+
+- **`stepsGoOnWhileANewOrderIsRead` still proves the same.** Three photos are stepped to by name while the order's first read is held. The unfinished order then arrives by itself, the next step follows it (p4 to p3) while p6 is still held, and the whole order arrives without being asked for. If a step waited for the order, or didn't take the unfinished one, the test would fail. The number of reads is now exact, 2 instead of 6. So it also shows that the culling bar reads nothing twice.
+- It no longer shows that several unread photos stand in the order of their names, or that the first two are read first. `aPartialOrderChangesOnceMore` and `photosAreReadInNameOrder` still do.
+- The two corrections in `culling_controller` are right. A sidecar without any right counted as write-protected, and the check for "has 4 stars inside" still looked for the old stand-in bytes.
+
+## Saving before the wait
+
+- **Order at quitting.** The connection is a member before `sidecarService`, and slots run in the order in which they were connected. So it goes: position, tabs and clean end, then the service's wait, then the culling controller, then `app/main.cpp`. That last one and `~Private` find `recoveryFinalized` set and do nothing. The members that the save uses are declared before the connection, and the connection ends with the controller.
+- **A locked settings file.** `close(1000)` waits up to a second. The marks don't lose it, because the service writes on its own thread meanwhile, and its five seconds start afterwards. If the second isn't enough, the save goes on trying on its own thread during the service's wait, which it couldn't before.
+- **A sign-out during the wait** finds the state "clean", so the next start sees no crash. If the question at sign-out is answered with no, `aboutToQuit` doesn't come, and the state stays "dirty".
+- **A real crash** still shows. Nothing writes "clean" before `aboutToQuit`. A crash during the wait for the marks itself counts as a clean end now. That is right for the window, and the journal has the unfinished writes for the next start.
+- **The test** fails for its reason: without the connection, the state stays "dirty" until the drive's 15 s are over.
+
+## The smaller points
+
+- **The stop token.** The second look ends with its folder, and a stopped answer is dropped instead of counting as known. The new pass over the folder reads those photos, because a mark has always engaged it. The open photo is read without the token, so it isn't lost.
+- **The open photo and its other half** go first, also when they come with many others.
+- **GIF and BMP** are in both lists.
+- **The comparison in `xmp_engine`** is strict now. It takes out one declaration, one pick and one `good` in that order, which is how `planOf()` and `addProperties()` write them, and then allows no difference but the rating.
+- No compile error was found for GCC or MSVC.
+
+## Not blocking, but before the gate
+
+1. **`culling_pairs_ui` is close to its limit.** At `3b84c58d` on Linux, U and P for the 2,000 pairs took 70.5 s, and the limit for the step is 80 s. A slower drive or a busy machine turns it red without a fault in the code, and Windows hasn't been measured. Fewer pairs would do: 1,000 show the same and halve the time.
+2. The branch has a conflict with today's `main` in `src/worker/main.cpp`. Its resolution is code and needs a reader.
+
+## Unverified
+
+Compiling this head, every test on it, all times on Windows, and a real sign-out on Windows while marks are being written.
