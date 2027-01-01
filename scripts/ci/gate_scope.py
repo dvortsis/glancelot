@@ -60,7 +60,7 @@ def listed(path, names):
 
 def is_docs_only(path, status="M"):
     """A docs-only pull request skips the builds: nothing here reaches a compiler or a test."""
-    if listed(path, COMPILED_IN | READ_BY_TESTS) or (listed(path, SHIPPED) and status in ("D", "removed")):  # Git's word and GitHub's
+    if "~" in path or listed(path, COMPILED_IN | READ_BY_TESTS) or (listed(path, SHIPPED) and status in ("D", "removed")):  # Git's word and GitHub's
         return False
     return path.startswith(("docs/", *SHARED_SKILLS)) or path.endswith(".md")
 

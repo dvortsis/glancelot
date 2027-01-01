@@ -76,6 +76,8 @@ class Files(unittest.TestCase):
         self.assertIsNone(self.reason("docs/RELEASING.md"), "the image's build stage doesn't have it")
         for path in ("THIRD_PARTY_NOTICES.md", "third_party_notices.md", "docs/RELEASING.md", "docs/Releasing.md"):
             self.assertFalse(gate_scope.is_docs_only(path), path)
+        for path in ("NOTES~1.md", "docs/a~b.txt", "docs/a~b/c.md", ".claude/skills/a~1/SKILL.md"):
+            self.assertFalse(gate_scope.is_docs_only(path), path)
         for path in ("README.md", "Readme.md", "tools/platform/LINUX-PACKAGE.md", "tools/platform/linux-package.md"):
             self.assertTrue(gate_scope.is_docs_only(path), path)
             for status in ("D", "removed"):
