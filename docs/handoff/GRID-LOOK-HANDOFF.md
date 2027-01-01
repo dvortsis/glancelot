@@ -2,15 +2,17 @@
 
 - **Branch:** `claude/grid-look`, PR [dvortsis/glancelot#184](https://github.com/dvortsis/glancelot/pull/184) (draft), against `lead/integrate-24`
 - **Exact base:** `b00fbeb8b96931e3ff33b4dda50512256800ddf2`, the tip of `lead/integrate-24`
-- **Code tip:** the last commit before this document's
-- **State:** neither compiled nor tested yet. One Linux test run and one fault run are queued, and the Windows runs are planned. See "Tests"
+- **Code tip:** `73a0f4db0d5f29dafdad09aed666c0012b4fb860`. Only this document changed after it
+- **State:** nothing has been compiled or tested yet. A Linux test run and a fault run are queued on the code tip, and the Windows runs are planned. See "Tests"
 
-| Packet | Commit's scope | Can it be taken out alone? |
+| Packet | Commits | To take it out alone |
 |---|---|---|
-| GRID-HEADER-STATES | `feat(grid): say when a filter hides everything` | Yes, with its texts in the test translation |
-| FOLDER-PANEL-OVERLAY | `feat(ui): give an open folder panel its own space` | Yes. The header's rows with the folder panel then need a pinned one, which they have |
-| MENU-TARGET | `feat(grid): let the grid's menu act on the files it was opened for` | Yes, with its texts in the test translation |
-| ACCENT-TEXT-CONTRAST | `fix(theme): use readable colours` | Yes |
+| GRID-HEADER-STATES | `c52b70a7`, and the filter's anchor with its test in `73a0f4db` | Revert `c52b70a7`. The anchor goes with the code around it |
+| FOLDER-PANEL-OVERLAY | `b81a2648` | Revert it |
+| MENU-TARGET | `aa727402`, `a7eec8ef`, `73a0f4db` | Revert the three, and keep the filter's anchor and its test |
+| ACCENT-TEXT-CONTRAST | `efd81052` | Revert it |
+
+`19017a2b` holds the new texts of the first and the third packet in the test translation. A text that no longer exists does no harm there.
 
 ## What a person sees
 
@@ -27,7 +29,7 @@
 - Open, Rename and Show in folder take the file under the pointer, and name it if several are selected. Copy path, Compare and Move to the trash take all that is selected and say how many.
 - On empty space there is only Up and Select all.
 - The menu is for the files that it was opened for. If one leaves the folder while the menu is open, the command says so and touches nothing else. If another file took the name, a deletion names it and leaves it in place.
-- By key and by command, Copy path, Copy file, Show in folder and export take what the pane with the keys shows.
+- By key and by command, Copy path, Copy file, Show in folder and export take what the pane with the keys shows. On a drive in the folder panel they say "Select a file first.", or for export "Select items in the grid to export them."
 - A double-click works while a finger rests in the window.
 
 **Colours**
@@ -48,13 +50,15 @@
 
 ## Tests
 
-**Queued on Linux:** see the pull request's last comment or the lead's log for the results. Expected green: every test that loads a changed file.
+**Queued on Linux, on the code tip.** Expected green, all of them (`ctest` names):
+
+`grid_header_ui`, `folder_panel_ui`, `menu_target_ui`, `contrast_ui`, `themes`, `command_routing`, `command_handlers_ui`, `command_list_ui`, `folder_grid`, `grid_density`, `input_ui`, `input_layout_ui`, `perf_enum_ui`, `meta_roles_ui`, `hidden_items_ui`, `high_contrast_ui`, `b1_followup_ui`, `b1_followup_targets_ui`, `b1_followup_opened_ui` and its four split tests, `compare_panes_ui`, `shown_file_identity_ui`, `export_ui`, `export_question_ui`, `dialog_frame_ui`, `culling_ui`, `culling_large_ui`, `culling_pairs_ui`, `rating_badge_ui`, `recovery_ux`, `recovery_moves`, `layout_presets_ui`, `monitor_customization_ui`, `translation_coverage_ui`, `literal_text_ui`, `failed_open_ui`, `tab_file_name_ui`, `stack_confirm_ui`, `open_filter_ui`, `metadata_inspector`, `metadata_inspector_ui`, `info_pane_ui`, `restart_report_ui`, `operation_journal_ui`, `kept_files_clear_ui`, `lasting_notice_ui`, `pathbar_ui`, `fs_watch_ui`, `about_page_ui`, `animation_visibility_ui`, `asset_group_ui`, `backdrop_keep_ui`, `capability`, `capability_ui`, `diagnostics_folder_ui`, `file_opening_ui`.
 
 | Test | Covers |
 |---|---|
-| `grid_header_ui` | no match with a name, a marker, a type and in the Both view; no control moves; the header fits; icons |
+| `grid_header_ui` | no match with a name, a marker, a type and in the Both view; no control moves; the header fits; the filter in both directions; icons |
 | `folder_panel_ui` | beside a grid it has its space, elsewhere it floats |
-| `menu_target_ui` | labels and counts, empty space, a changed selection, a file that leaves, one of several that leaves, another file with the name, the pane with the keys, the double-click |
+| `menu_target_ui` | labels and counts, empty space, a changed selection, a file that leaves, one of several that leaves, another file with the name, the pane with the keys, also while the export dialog is open, the double-click |
 | `contrast_ui` | the three texts and the icon in all 80 palettes, and the ring of the chosen page in three families, light and dark |
 | `themes` | no QML file but `AnimationBar.qml` uses the accent |
 
@@ -62,7 +66,7 @@
 
 | Program | Red |
 |---|---|
-| `grid_header_ui` | `aFilterThatHidesEverythingSaysSo`, `noControlMoves`, `theHeaderFitsItsPane` (at least one row), `invertHasAnIcon`, `everyIconIsDefined`, `anUndefinedIconIsReported` |
+| `grid_header_ui` | `aFilterThatHidesEverythingSaysSo`, `noControlMoves`, `theHeaderFitsItsPane` (at least one row), `theFilterStartsWhereTheHeaderDoes` (right to left), `invertHasAnIcon`, `everyIconIsDefined`, `anUndefinedIconIsReported` |
 | `folder_panel_ui` | `besideAGridItHasItsOwnSpace`, `elsewhereItFloats` |
 | `menu_target_ui` | `theRowsSayWhatTheyTake`, `theSelectionChangesUnderTheMenu`, `thePhotoLeavesUnderTheMenu`, `oneOfSeveralLeavesUnderTheMenu`, `anotherPhotoTakesTheNameUnderTheMenu`, `aCommandTakesWhatItsPaneShows` (the preview and the tree; the grid's row stays green), `aDoubleClickWorksBesideARestingFinger` |
 | `contrast_ui` | `theRingOfAChosenTabIsSeenOnBothSides`, `theRingsAndTheDotAreSeenInEveryPalette` (the four new places only) |
@@ -70,7 +74,7 @@
 
 If one of them is green, its check can't fail and has to be looked at.
 
-**Windows:** the new programs, `contrast_ui`, `folder_grid`, `input_ui` and the other programs for file commands. The paths and the clipboard's line ends differ there.
+**Windows, planned:** the five programs above, those for file commands and export, the B1-FOLLOWUP ones, `command_routing`, `dialog_frame_ui`, `long_paths_ui` (Windows only), and alone `folder_grid`, `input_ui` and `perf_enum_ui`. The paths and the clipboard's line ends differ there.
 
 ## Decisions taken
 
@@ -79,13 +83,12 @@ If one of them is green, its check can't fail and has to be looked at.
 - **The trash button still shows only with a selection.** Its place is kept free.
 - **Compare with the open photo** stays a command for the whole selection, with a count.
 - **A file that left** is said to be "not in this folder any more". The menu doesn't know whether it was deleted or moved.
-- **With nothing selected in the grid,** Copy path, Show in folder and export take the preview's photo in the Both view. They change no file. Delete, rename, cut and copy still take nothing then (B1-FOLLOWUP).
-- **The tree's topmost folder** counts as nothing chosen for these commands, so the grid's or the preview's file is taken.
 - **The exposure** was in the primary colour, with 3.73:1 in Olive light. The row doesn't name it, but it is the same fault.
 - **Below 800 px** in the Both view an open folder panel can make the split turn vertical. A pinned one does so today.
 
 ## Open questions for the lead
 
+- **Nothing selected in the grid of the Both view:** Copy path, Copy file, Show in folder and export then take the preview's photo, because they change no file and that is the only thing on screen that they can mean. Delete, rename, cut and copy still take nothing there, as B1-FOLLOWUP decided. Read strictly, the row wants nothing taken by the first four either. To have that, drop `namingPane()` and use `actionPane`. The same rule covers the keys in the favourites or the address of the folder panel.
 - `ui/AnimationBar.qml` draws the played part of its slider, the pressed handle and the frame of the loop switch in the accent, which is below 3:1 on light surfaces. It wasn't granted, and `themes` leaves that one file out. Suggested: the primary colour, in another packet.
 
 ## Unverified
