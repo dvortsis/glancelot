@@ -344,6 +344,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(app.viewer.status().startsWith("No supported images"), kWait); QVERIFY2(!app.viewer.status().contains(hint), qPrintable(app.viewer.status()));
         app.viewer.openFolder(veiled);
         QTRY_VERIFY_WITH_TIMEOUT(app.viewer.status().contains(hint), kWait);
+        const QString here = "No supported images in this folder."; // as the tree opens a folder
+        app.viewer.navigateDirectory(bare);
+        QTRY_COMPARE_WITH_TIMEOUT(app.viewer.status(), here, kWait);
+        app.viewer.navigateDirectory(veiled);
+        QTRY_VERIFY_WITH_TIMEOUT(app.viewer.status().startsWith(here + " Hidden photos were left out"), kWait);
         app.viewer.setHiddenItemsShown(true); app.viewer.openFolder(veiled);
         QTRY_COMPARE_WITH_TIMEOUT(where(app.viewer), QString(".h.png 1/1"), kWait);
     }
@@ -484,7 +489,7 @@ private slots:
         glancelot::ExportItem item; item.path = nativePath(folder + "/a.png");
         glancelot::ExportRequest request; request.items.push_back(item); request.destination = nativePath(folder + "/list.csv"); request.revalidate = false;
         QStringList running;
-        const auto result = glancelot::exportSelection(request, {}, [&](std::size_t, std::size_t) { running = QDir(folder).entryList({".*.tmp"}, QDir::Files | QDir::Hidden); });
+        const auto result = glancelot::exportSelection(request, {}, [&](std::size_t, std::size_t) { if (running.isEmpty()) running = QDir(folder).entryList({".*.tmp"}, QDir::Files | QDir::Hidden); });
         QVERIFY2(result.status == glancelot::ExportStatus::Written, result.message.c_str());
         QCOMPARE(running.size(), 1); QVERIFY2(never(running.first()), qPrintable(running.first()));
         QVERIFY(bytes(folder + '/' + running.first(), 3)); // as one that was left behind

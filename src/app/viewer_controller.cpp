@@ -1844,6 +1844,9 @@ struct ViewerController::Private {
         sortFeedback=prefix+(sortSavePending?" for this session; saving settings is pending.":sortSaved?".":" for this session; settings could not be saved.");
         status=sortFeedback;
     }
+    static QString noPhotos(const Navigator& folder) {
+        return folder.order()&&folder.order()->leftOut?QCoreApplication::translate("Status","No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing."):QStringLiteral("No supported images in this folder.");
+    }
     static QString sortLabel(glancelot::SortKey key) {
         return key==glancelot::SortKey::Captured?QCoreApplication::translate("Status","date taken"):key==glancelot::SortKey::Modified?QCoreApplication::translate("Status","date modified"):key==glancelot::SortKey::Dimensions?QCoreApplication::translate("Status","dimensions"):sortKeyName(key);
     }
@@ -2057,8 +2060,8 @@ void ViewerController::restoreWindow(){
         if(image.empty()&&!folder.empty()) {
             Navigator target;target.setCancellation(cancellation);
             if(target.openDirectory(folder,ec)) {
-                const auto current=target.snapshot().current;
-                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+                const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
             }
         }
         // The saved image is only trusted inside a listable, link-free folder, like every other open.
@@ -2601,8 +2604,8 @@ void ViewerController::navigateDirectory(const QString& value) {
         // Keep an explicitly widened traversal scope for visits inside it. Visits
         // outside it still start a bounded scope at the requested directory.
         if (!copy.snapshot().root.empty()) target.setRoot(copy.snapshot().root);
-        const auto current=target.snapshot().current;
-        return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+        const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+        return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
     },"No supported images in this folder."});
 }
 // F002: folders of the typed scope that start with the last typed segment. The listing runs off the UI thread, is
@@ -2729,8 +2732,8 @@ void ViewerController::reconcileRemovedPaths(const QStringList& paths) {
             Navigator target; target.setCancellation(cancellation); target.setSort(sort); std::error_code error;
             if(target.openDirectory(candidate,error)) {
                 if(!copy.snapshot().root.empty())target.setRoot(copy.snapshot().root);
-                const auto current=target.snapshot().current;
-                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),"No supported images in this folder.",true,false};
+                const auto current=target.snapshot().current;const QString message=Private::noPhotos(target);
+                return Private::NavigationResult{std::move(target),current.empty()?std::nullopt:std::optional(current),message,true,false};
             }
             const auto parent=candidate.parent_path();
             if(parent==candidate)break;

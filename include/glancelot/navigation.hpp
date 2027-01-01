@@ -89,6 +89,7 @@ struct FolderOrder {
     bool recent{};                // the folder had changed just before the listing, so one more change may leave `stamp` as it is
     bool amended{};               // changed since by what a step found: another listing is due
     bool hiddenListed{};          // what hiddenItemsListed() said when it was listed
+    bool leftOut{};               // that listing left out a hidden photo
     std::filesystem::path guest;  // the one hidden photo in `files` all the same, because it is the current one; it goes when it is left
 };
 // How many ms to wait before a folder is listed again, after a listing that took `took` ms and `failures` failed ones in a row.

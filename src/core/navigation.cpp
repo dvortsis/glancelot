@@ -371,7 +371,7 @@ std::shared_ptr<const FolderOrder> listFolderWith(const fs::path& directory, con
     order->files = sortedFiles(directory, sort, cancel, &order->meta, &order->partial, &order->failed, &hidden);
     if (cancel.stop_requested()) return nullptr;
     order->meta.resize(order->files.size());
-    order->guest = std::move(hidden.kept);
+    order->guest = std::move(hidden.kept); order->leftOut = hidden.leftOut;
     return order;
 }
 }

@@ -3165,6 +3165,10 @@
         <translation>[Õpéñîñg fõldér %1…]</translation>
     </message>
     <message>
+        <source>No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing.</source>
+        <translation>[Ñõ sûppõrtéd îmàgés îñ thîs fõldér. Hîddéñ phõtõs wéré léft õût; yõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
+    </message>
+    <message>
         <source>No supported images in that folder or its subfolders. Hidden files and folders were left out; you can show them in Settings, under Browsing.</source>
         <translation>[Ñõ sûppõrtéd îmàgés îñ thàt fõldér õr îts sûbfõldérs. Hîddéñ fîlés àñd fõldérs wéré léft õût; yõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
     </message>

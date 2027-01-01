@@ -407,9 +407,10 @@ struct DirectoryEntryModel::Private {
         wanted = false;
         ++inFlight;
         const quint64 token = generation;
-        const auto onlyHidden = std::make_shared<bool>(false); // the worker's until it has finished
+        struct Look { std::filesystem::path folder; bool onlyHidden{}; };
+        const auto look = std::make_shared<Look>(); // the worker's until it has finished
         auto* watcher = new QFutureWatcher<Listing>(q);
-        QObject::connect(watcher, &QFutureWatcher<Listing>::finished, q, [this, watcher, token, onlyHidden] {
+        QObject::connect(watcher, &QFutureWatcher<Listing>::finished, q, [this, watcher, token, look] {
             // Single consumer, reached only after finished: move the rows out
             // instead of deep-copying a 100k-row vector on the GUI thread and
             // leaving a second copy for deferred watcher destruction.
@@ -418,23 +419,24 @@ struct DirectoryEntryModel::Private {
             if (token != generation || !active || listing.cancelled) {
                 glancelot::perf::ScopedSpan publication(glancelot::perf::Stage::Publish, token);
                 publication.setFlags(token != generation || !active ? glancelot::perf::Stale : glancelot::perf::Cancelled);
-            } else { finished = std::move(listing); finishedHiddenOnly = *onlyHidden; drain(); }
+            } else { finished = std::move(listing); finishedHiddenOnly = look->onlyHidden; drain(); }
             pump();
         });
-        // The file that an export is writing begins with a dot, so only a listing with hidden items has it to leave out.
-        const directory_scan::Enumerator withoutExport = [from = enumerator](const std::filesystem::path& folder, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+        // Every listing leaves out the file that an export is writing.
+        directory_scan::Enumerator source = [from = enumerator, look](const std::filesystem::path& folder, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
             const directory_scan::Sink others = [&sink](glancelot::DirectoryEntry&& entry) {
                 return (entry.kind != glancelot::EntryKind::Folder && glancelot::detail::isExportInProgress(glancelot::detail::nameOf(entry.path))) || sink(std::move(entry));
             };
+            look->folder = folder; // the real one, where the way to it has a link
             return from ? from(folder, hidden, cancel, limit, others) : directory_scan::enumerate(folder, hidden, cancel, limit, others);
         };
-        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, includeHidden ? withoutExport : enumerator, beforeProbes};
-        watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token, withoutExport, onlyHidden] {
+        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, std::move(source), beforeProbes};
+        watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token, look] {
             glancelot::perf::detail::GenerationContext context(token);
             auto listing = directory_scan::scan(scan, queue, cancel);
             // Only a folder that seems empty is looked at once more, as far as its first hidden item.
             if (!scan.includeHidden && listing.accessible && !listing.cancelled && listing.rowCount == 0)
-                withoutExport(directory_scan::nativePath(scan.directory), true, cancel, scan.limit, [&](glancelot::DirectoryEntry&& entry) { *onlyHidden = entry.hidden; return false; });
+                scan.enumerator(std::filesystem::path(look->folder), true, cancel, scan.limit, [&](glancelot::DirectoryEntry&& entry) { look->onlyHidden = entry.hidden; return false; });
             return listing;
         }));
     }

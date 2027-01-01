@@ -20,7 +20,7 @@ Settings, Browsing has the switch "Show hidden files and folders", off at first.
 | N3 | `amend()` keeps the mark of the hidden photo that is open when the same photo is added again. | small |
 | N4 | The grid notes which kind of listing its rows came from, and replaces rows of the other kind also when the new listing was cut off. This takes the place of emptying the grid first, so the rows stay until the new ones are there. | yes |
 | N5 | `hiddenPhotos()` is above `private slots:`. | no |
-| N6 | `DirectoryEntryModel::hiddenOnly` and the text of the grid's empty state; `SubtreeImage::hidden` and the viewer's message after opening a folder without visible photos. | yes |
+| N6 | `DirectoryEntryModel::hiddenOnly` and the text of the grid's empty state; `SubtreeImage::hidden`, `FolderOrder::leftOut` and the viewer's two messages for a folder without visible photos (Open folder, and a folder chosen in the tree or the address bar). | yes |
 | N7 | Left as it is. | |
 
 ## Decisions taken
@@ -65,7 +65,7 @@ Settings, Browsing has the switch "Show hidden files and folders", off at first.
 | `include/glancelot/directory_entry_model.hpp` (`hiddenOnly` and its signal), `ui/PhotoGrid.qml` (the empty state's text) | the lead, for N6 |
 | `docs/handoff/A7A-HANDOFF.md` | this document |
 
-`src/app/viewer_controller.cpp` was granted for the switch. It also has one line more, the message of N6.
+`src/app/viewer_controller.cpp` was granted for the switch. It also has the two messages of N6.
 
 ## Joining other pull requests (`git merge-tree`)
 
