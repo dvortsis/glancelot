@@ -1,6 +1,48 @@
 # CONTRAST-AFTER-E6 review: PR 143
 
-**Verdict: CHANGES REQUIRED** at `ee5bdeb42fc928537f23eabf4c1635fcfeb03b9c`. One blocking finding: with large targets, the status bar cuts off the top and bottom of the new focus ring.
+**Verdict: APPROVED** at `3d4eeefe5f4ff2c26ac6a263fb08737e2d2709d5` (round 2), from reading. Nothing has been compiled or run yet, so the targeted runs, the three pictures and the fail-before output are still needed. **The row stays open** for the filter pin, which isn't in this pull request.
+
+## Round 2: the fix
+
+- **Reviewed:** `git diff f974a925e5606b0fd89ca431290871baf3b5a61b 3d4eeefe5f4ff2c26ac6a263fb08737e2d2709d5`, and the merge of `main` before it. Only the include lines in `CMakeLists.txt` were joined by hand, and all are kept.
+- **How:** by reading, together with the Qt 6.8.3 source for when a button counts as focused by the keyboard. I built and ran nothing.
+
+| Round 1 | Now |
+| --- | --- |
+| **B-1** the status bar cuts the ring off | Fixed. The ring is the button's own border again, so nothing around it can cut it. The fill is an item of its own and becomes smaller by the ring and 2 px |
+| **N-1** no handoff | Added, with the ratios for three families. The pictures are still to come |
+| **N-2** overlap in high contrast | Gone with the same change |
+| **N-3** how the dot is measured | The pull request and the handoff now say it |
+| **N-5** conflict with `main` | Solved |
+
+| Question | Result |
+| --- | --- |
+| A mouse click that gives the focus | Nothing changes. Qt gives the focus with the mouse as its reason, so there is no ring and the fill keeps its size |
+| A click on a button that has the keyboard's focus | If the ring goes, the fill grows back in the same step, without an animation. The button, its icon and its text stay where they are |
+| Ring for the keyboard only | Yes, as before. It also shows when a dialog gives its first button the focus, which was so before |
+| Ring against the surface around it | Measured right: the line against the pixel outside the button and the one in the gap, in all 80 palettes |
+| Small icon buttons | The fill is 24 px, 22 in high contrast. The icon is 16 |
+| Large targets | The fill is 36 px, 34 in high contrast |
+| The 48 px bar | The ring has the button's rectangle, so 2 px of room are enough |
+| Close in the title bar | Its red fill gets the gap only while it has the keyboard's focus. Without it, the button is drawn as before, which the tests in `grid_ui` check |
+| Hover and pressed | They cover exactly the fill, at both sizes |
+| Large text | The text fits the smaller fill at the sizes that the settings offer. At 200 %, which only the settings file allows, the line is already taller than the button, and the ends of letters can reach the gap |
+
+**PR 147** (`takesEveryKey` in the Enter handlers of the same file) joins without a conflict. I read the joined file: both changes are whole, and neither touches the other's lines.
+
+**Tests:** seven buttons, with and without high contrast and large targets. They compare the ring with the button, the gap with the fill, and the button and its text before and after the focus. A ring outside, a ring on the fill and text that moves would each fail.
+
+**For the batch's fresh reviewer.** These lines of `ui/UiButton.qml` are more than mechanical:
+
+- 26-27: when the fill stands apart, and by how much
+- 80-95: the background becomes transparent and the new item draws the fill
+- 96-102: hover and pressed follow the new item
+
+**No new findings.** N-6 of round 1 stays for a later packet.
+
+## Round 1
+
+**Verdict of round 1: CHANGES REQUIRED** at `ee5bdeb42fc928537f23eabf4c1635fcfeb03b9c`. One blocking finding: with large targets, the status bar cuts off the top and bottom of the new focus ring.
 
 **The filter pin isn't in this pull request.** The row's outcome and acceptance ask for its marker. The author left it out because `ui/PhotoGrid.qml` is being changed elsewhere (PR 134), and the queue row says so. That is a fair reason and doesn't block the code, but merging this can't close the row.
 
