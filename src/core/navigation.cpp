@@ -806,6 +806,11 @@ bool Navigator::takeWith(const std::shared_ptr<const FolderOrder>& order, const 
     const auto added = file; // it may be state_.current
     take(order, -1);
     amend({}, std::pair(added, look.meta));
+    if (look.hidden && !order_->hiddenListed) { // it is only there because it is the current one, as in withGuest()
+        auto marked = std::make_shared<FolderOrder>(*order_);
+        marked->guest = added;
+        order_ = std::move(marked);
+    }
     take(order_, indexOf(order_->files.list(), added));
     return true;
 }

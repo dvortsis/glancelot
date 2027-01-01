@@ -83,6 +83,27 @@ Pending. One plain Linux run and one with faults, then these on Windows:
 | `attribute` | the rows for the hidden attribute fail when only the attribute is ignored |
 | `second` | a saved hidden photo that stays in the order, and the wrong heading, are noticed. In the Linux run with faults, other faults hide these two. |
 
+## Follow-up: a hidden photo that a broken listing missed
+
+Branch `claude/a7a-guest-followup`, from `432590a8` (`lead/integrate-21`), after note 1 in `BATCH-21-REVIEW.md`.
+
+- **The fault:** `Navigator::takeWith()` adds the open photo to a listing that broke off before it. It didn't mark a hidden photo as one that is there only while it is the current one. So after a step it stayed in the filmstrip and in the count until the next whole listing.
+- **The fix:** it sets that mark (`guest`) when the photo is hidden and the folder was listed without hidden items.
+- **The test:** `aHiddenPhotoThatABrokenListingMissedStillLeaves` in `tests/hidden_items_ui_tests.cpp`, for a photo that is opened and for another order. It breaks the reading off on Linux only; Windows skips it.
+- **Runs:** pending.
+
+In the joined run of batch 21 (`432590a8`) every test of this packet passed except `theSwitchDecidesWhatIsListed`:
+
+```text
+FAIL!  : HiddenItemsUiTests::theSwitchDecidesWhatIsListed() Compared values are not the same
+   Actual   (h.viewer.hiddenItemsShown()): 0
+   Expected (on)                         : 1
+```
+
+- **Cause, by reading:** it is the known `dialog-gives-its-own-focus-late` in `docs/RED-RUNS.yaml`. Settings gives the focus to its list of sections one turn of the event loop after it opens. The test ran no event loop until its first Space. So the focus moved between the press and the release, and the switch never saw a whole key press. Batch 20 and E5-REQ didn't change this; Settings has done it since October 17, and this was the first run of the test.
+- **Not for a person:** that turn is over before anyone can reach the switch, so the product stays as it is.
+- **Fix:** the test waits until the list of sections has the focus.
+
 ## Unverified
 
 - Everything above, until the runs are in.
