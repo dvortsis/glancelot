@@ -1,6 +1,8 @@
 # OPEN-IN-FILE-MANAGER second review: PR 137
 
-**Verdict: APPROVED** at `e1f833b00abac43cdec7996ad44166482079821e`, by reading: see the section "e1f833b0" at the end.
+**Verdict: APPROVED** at `4ecad7bef191ae3372610537358d2815e314cacf`, by reading: see the section "4ecad7be" at the end.
+
+`e1f833b00abac43cdec7996ad44166482079821e` was APPROVED, by reading: see the section "e1f833b0".
 
 Before that: `8828eea1cf2b89bcc9c46b164e52d21ca9f51b6f` was APPROVED, by reading, and everything up to the section "85000189" is about it; one finding was sent to the lead, and it didn't block. `85000189452decba762946e2d501f95b9b00494d` was CHANGES REQUIRED.
 
@@ -93,3 +95,20 @@ None of these blocks.
 **Note, not blocking:** the handoff says that a photo isn't refused because of its folder. That holds for the app's own checks. If the shell gives no path for the photo, or another one, it is still refused, as the header says.
 
 **Unverified:** everything on Windows, as above. The handoff still has no test output and no evidence that the new checks fail without the change. Both are needed before the gate.
+
+## 4ecad7be
+
+**APPROVED**, by reading; I built and ran nothing. Reviewed: `git diff e1f833b0 4ecad7bef191ae3372610537358d2815e314cacf -- include src tests translations cmake` (6 files).
+
+| Question | Result |
+| --- | --- |
+| Two slashes at the start (Linux) | Can't be taken for a computer. Both ways in pass the path through `QFileInfo::absoluteFilePath()` (`src/app/platform_integration.cpp:211` and `:215`). In Qt 6.8.3 that cleans every path with a double slash, and the folder of a file comes from the same cleaning |
+| One message | Nothing is left of the longer one in the code, the tests or the catalogue, which is again as it was where the branch left `main` |
+| `aVeryLongPath` (Windows) | Asks the drive whether it is the same item. No answer, or another item, fails it |
+| `theMessageIsTheSameForALongPath` | Fails on Windows with the code of `e1f833b0`. On Linux it only shows that the usual message comes |
+| `twoSlashesAtTheStartAreNoComputer` | Fails if the path isn't cleaned: the URL would then name a computer |
+| Header and handoff | Agree with the code |
+
+**Note, not blocking:** for the path `//` alone, Qt puts the second slash back after cleaning, so the removed loop did apply to that one. No name follows, so there is nothing to take for a computer, and the app has no reason to ask for it.
+
+**Unverified:** this head has not been built or run, as the handoff says. The gate of the next batch covers it.
