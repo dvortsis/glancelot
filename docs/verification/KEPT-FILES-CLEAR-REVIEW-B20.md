@@ -1,6 +1,6 @@
 # KEPT-FILES-CLEAR: review of the fixes after the first run
 
-**Verdict at `301be072`: APPROVED.** For the fixes after it, at `852ebbf8`, see "Confirmation of the fixes" at the end: one test has to change. At `301be072` nothing blocks. Points 1 and 2 have small fixes that are worth making before the merge. This is a verdict by reading: there was no compile log and no test output for the reviewed commit, so the run has to be green first.
+**Verdict at `301be072`: APPROVED.** For the fixes after it, at `852ebbf8`, see "Confirmation of the fixes" at the end: one test had to change, and it is right at `888d20a7`. At `301be072` nothing blocks. Points 1 and 2 have small fixes that are worth making before the merge. This is a verdict by reading: there was no compile log and no test output for the reviewed commit, so the run has to be green first.
 
 | | |
 | --- | --- |
@@ -78,3 +78,5 @@ None.
 - **`aPressOutlivesTheSameList`.** The two new rows change only `seen`, and would fail if it counted. The first two now send the field with the same value, so they still show the same list.
 - **`aVeryLongListIsReadAgain`.** It shows that the button outlives the same list with 10,000 rows and logs both times. Its limit of 10 s is only a stop, as it says.
 - No compile error found in the new lines, and no fixed waits.
+
+**Verdict at `888d20a70c5ef9ca460581fd8eaac3995c959a86`: APPROVED.** By reading `git diff 852ebbf8 888d20a7` (one test file): both lookups go through `namedAll` and ask for a visible button, and the test also checks that the row is still there and open, so it can pass now and U24 fails it for the right reason. There was still no output of a run.
