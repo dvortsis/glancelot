@@ -5,14 +5,25 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `1019b2bb`, the tip of PR 128, merged in |
+| Exact base | `1019b2bb`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
 | To see only this part | `git diff 1019b2bb HEAD` |
 | Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading |
-| New since the last review | Nothing of this part. Two small changes came with the merges of PR 125 and PR 128 |
+| New since the last review | Nothing of this part. The merge of `main` came with PR 128: see below |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
-## Where this stands on December 30, 2026
+## The merge of `main` (December 31, 2026)
+
+Two places conflicted, and both sides stay in each:
+
+| Place | Resolution |
+| --- | --- |
+| root `CMakeLists.txt`, the QML files of the app | `ui/RatingBadge.qml` (RATING-BADGE) and `ui/RestartReport.qml` |
+| `src/app/command_registry.cpp` | The blocks of B2-SLIM-B and ABOUT-PAGE, in this order, before `quit` |
+
+Compared afterwards: in `ui/`, the difference to `03fc03ad` is exactly what `main` changed there. In `src/`, `app/` and `tests/` it is that, plus what the handoffs of PR 126, 125 and 128 list by hand. The Help sheet keeps 40 lines, because "About Glancelot" isn't in it.
+
+## Where this stands on December 31, 2026
 
 - **The second round was built and run on Linux** at `26d86531`, with the whole stack. All programs passed but four; see "Test output". Their causes are fixed.
 - **The third round hasn't been built yet.** A run of the whole stack at this branch's head is queued.
