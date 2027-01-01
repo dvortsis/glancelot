@@ -63,6 +63,12 @@ class CloudFilesUiTests final : public QObject {
         while (!pending.isEmpty()) { QQuickItem* item = pending.takeFirst(); if (item->objectName() == name) return item; pending << item->childItems(); }
         return nullptr;
     }
+    static constexpr int kImageReady = 1, kImageError = 3; // Image.status in QML
+    static QQuickItem* pictureOf(QQuickItem* tile) { // the tile's own preview
+        QList<QQuickItem*> pending{tile};
+        while (!pending.isEmpty()) { QQuickItem* item = pending.takeFirst(); if (item->property("askAgain").isValid()) return item; pending << item->childItems(); }
+        return nullptr;
+    }
 private slots:
     void initTestCase() {
         QQuickStyle::setStyle("Basic");
@@ -146,13 +152,16 @@ private slots:
         QQuickItem *tile = nullptr, *words = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((tile = tileOf(h, h.fileGrid.pathAt(1))) && (words = partOf(tile, "gridOnlineOnly")) && words->isVisible(), kWait);
         QCOMPARE(words->property("text").toString(), QString("Online only")); QVERIFY(words->width() > 0 && !words->property("truncated").toBool());
-        QTRY_VERIFY_WITH_TIMEOUT(!tile->property("previewFailed").toBool(), kWait);
+        QQuickItem* picture = pictureOf(tile); QVERIFY(picture);
+        QTRY_COMPARE_WITH_TIMEOUT(picture->property("status").toInt(), kImageError, kWait); // it was asked for, and refused
+        QVERIFY(!tile->property("previewFailed").toBool()); // which is no failure
         auto* spoken = QAccessible::queryAccessibleInterface(tile); QVERIFY(spoken);
         QCOMPARE(spoken->text(QAccessible::Name), QString("p2.png, online only")); QVERIFY(spoken->text(QAccessible::Description).contains("download"));
         QQuickItem* other = tileOf(h, h.fileGrid.pathAt(0)); QVERIFY(other && !partOf(other, "gridOnlineOnly")->isVisible());
         // Its content comes, and its preview with it.
         NoPreviews::none = false; QVERIFY(mark(false)); h.fileGrid.refresh();
         QTRY_VERIFY_WITH_TIMEOUT((tile = tileOf(h, h.fileGrid.pathAt(1))) && !partOf(tile, "gridOnlineOnly")->isVisible() && !partOf(tile, "gridGlyph")->isVisible(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT((tile = tileOf(h, h.fileGrid.pathAt(1))) && (picture = pictureOf(tile)) && picture->property("status").toInt() == kImageReady, kWait);
         QVERIFY(!tile->property("previewFailed").toBool());
     }
 #endif
