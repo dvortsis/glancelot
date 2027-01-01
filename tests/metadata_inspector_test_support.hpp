@@ -47,9 +47,9 @@ inline QByteArray tiff(QList<Entry> main, const QList<Entry>& exif = {}, const Q
     return "II" + le16(42) + le32(at) + QByteArray(qsizetype(at) - 8, '\0') + pointers(exifAt, gpsAt) + exifBytes + (gps.isEmpty() ? QByteArray() : directory(gps, gpsAt));
 }
 // A main directory, and behind it the one about the small picture.
-inline QByteArray withSmallPicture(const QList<Entry>& main, const QList<Entry>& small) {
+inline QByteArray withSmallPicture(const QList<Entry>& main, const QList<Entry>& ofPicture) {
     const quint32 next = 8 + quint32(directory(main, 8).size());
-    return "II" + le16(42) + le32(8) + directory(main, 8, next) + directory(small, next);
+    return "II" + le16(42) + le32(8) + directory(main, 8, next) + directory(ofPicture, next);
 }
 // Many entries with the same number. Each names the block behind them, from `step` bytes further on than the one before it.
 inline QByteArray namedOften(int tag, const QByteArray& block, int times, int step) {
