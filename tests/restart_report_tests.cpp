@@ -1328,7 +1328,11 @@ private slots:
         QCOMPARE(one["unknown"].toInt(), 1);
         QCOMPARE(one["notStarted"].toInt(), 0);
         QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("a photo"));
-        if (begun) QCOMPARE(bytesOf(i.partialPath), QByteArray("a ph"));
+        if (begun) { QCOMPARE(bytesOf(i.partialPath), QByteArray("a ph")); return; }
+        // It names no hidden file, so the record can go, and the photo stays.
+        QCOMPARE(r.answer(r.discard(row, false))["ok"].toBool(), true);
+        QVERIFY(QDir(rig.journalDir()).entryList({"op-*.gjl"}).isEmpty());
+        QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("a photo"));
     }
     // Outside Windows, a drive can have another number once it was mounted again.
     void aDriveWithAnotherNumber_data() {
