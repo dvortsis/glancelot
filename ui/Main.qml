@@ -514,6 +514,7 @@ ApplicationWindow {
 
     readonly property bool editingText: inputFocusItem !== null && typeof inputFocusItem.selectAll === "function" && typeof inputFocusItem.text === "string"
     property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || savingMarks.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
+    readonly property bool closesAfterSaving: savingMarks.waiting // C2A: from the click on close on, so a second before its dialog opens. The keys go on working. OpenRequests reads it.
     property real pointerX: width / 2
     property real pointerY: height / 2
     property real wheelRemainder: 0

@@ -2,6 +2,8 @@
 // grid's tiles show. The real sidecar service, journal and decoder, on generated photos. One window for all cases.
 #include "culling_ui_support.hpp"
 #include "glancelot/window_slot.hpp"
+#include "instance_router.hpp"
+#include "open_requests.hpp"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
@@ -732,6 +734,59 @@ private slots:
         gate.release(1000);
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
         QVERIFY(h->window->isVisible()); QCOMPARE(inFile(media.path(0)), 5); QVERIFY(media.untouched());
+    }
+    // B8A: a photo that is opened in the file manager after the click on close, when nothing shows yet that the window waits for its
+    // marks. The window would take the photo along when it closes, so the other process keeps it and opens a window of its own.
+    void aWindowThatWaitsForItsMarksTakesNoPhoto_data() { QTest::addColumn<bool>("stays"); QTest::newRow("it closes by itself") << false; QTest::newRow("the person keeps it open") << true; }
+    void aWindowThatWaitsForItsMarksTakesNoPhoto() {
+        QFETCH(bool, stays);
+        Photos media(2), there(1); QVERIFY(openPhotos(media));
+        const QTemporaryDir place(QDir::tempPath() + "/gcu-XXXXXX"); // short: a socket's path may have about 100 characters
+        QVERIFY(place.isValid());
+        const QByteArray runtime = qgetenv("XDG_RUNTIME_DIR");
+        const auto restore = qScopeGuard([&] { if (runtime.isNull()) qunsetenv("XDG_RUNTIME_DIR"); else qputenv("XDG_RUNTIME_DIR", runtime); });
+        qputenv("XDG_RUNTIME_DIR", place.path().toUtf8());
+        auto* patience = h->object("savingMarksPatience"); QVERIFY(patience);
+        const QVariant pace = patience->property("interval");
+        const auto asBefore = qScopeGuard([&] { patience->setProperty("interval", pace); });
+        QVERIFY(patience->setProperty("interval", 20 * kWait)); // the dialog comes when this test says so, however slow the machine is
+        InstanceRouter::Options options{.settingsDirectory = place.path(), .answerMs = kWait, .startMs = kWait};
+        options.messageMs = kWait;
+        InstanceRouter router(options);
+        router.listen(false);
+        OpenRequests requests(h->viewer);
+        QVERIFY(!requests.follow(router, h->window));
+        const auto isTaken = [&] { // as the other process asks: 1 if the window has taken the photo, 0 if it opens a window of its own
+            std::atomic_int answer{-1};
+            std::thread other([&] { InstanceRouter sender(options); answer = sender.handOver({there.path(0)}, false) ? 1 : 0; });
+            const bool answered = QTest::qWaitFor([&] { return answer >= 0; }, 3 * kWait);
+            other.join();
+            return answered ? int(answer) : -1;
+        };
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
+        holdWrites(gate);
+        press(Qt::Key_5);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait);
+        h->window->close();
+        QVERIFY(h->window->isVisible() && culling->saving());
+        QCOMPARE(isTaken(), 0);
+        QVERIFY(!flag(*h, "modalOpen")); QVERIFY(culling->saving()); // still in the time before the dialog
+        QCOMPARE(h->viewer.filePath(), media.path(0));
+        if (stays) {
+            QVERIFY(patience->setProperty("interval", 1));
+            QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarks")->property("opened").toBool(), kWait);
+            press(Qt::Key_Escape);
+            QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+            QCOMPARE(isTaken(), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(h->viewer.filePath() == there.path(0) && h->viewer.imageReady(), kWait);
+        }
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
+        if (!stays) QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
+        else QVERIFY(h->window->isVisible());
+        QCOMPARE(inFile(media.path(0)), 5); QVERIFY(media.untouched()); QVERIFY(there.untouched());
     }
     // Whoever doesn't want to wait is told what that costs.
     void closeAnywaySaysHowManyPhotos() {

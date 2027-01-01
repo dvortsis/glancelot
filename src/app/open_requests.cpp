@@ -142,8 +142,8 @@ bool OpenRequests::follow(InstanceRouter& router, QWindow* window, const QString
 
 void OpenRequests::take() {
     // A question on screen is about the files that were open when it was asked. The other process opens its own window then.
-    // So does one that comes while this window is closing.
-    const auto arrivals = m_router->take(m_window && m_window->isVisible() && !m_window->property("modalOpen").toBool());
+    // So does one that comes while this window is closing, or is about to close by itself when its marks are saved.
+    const auto arrivals = m_router->take(m_window && m_window->isVisible() && !m_window->property("modalOpen").toBool() && !m_window->property("closesAfterSaving").toBool());
     open(arrivals.open);
     count(arrivals.more);
     if (arrivals.open.isEmpty() || !m_window) return;
