@@ -169,6 +169,12 @@ public:
     // for that, or its other name can't be removed. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
+    // For the service that made an in-place write, not for the user: removes the original that the item still holds, permanently, once a later
+    // write of the same file is safely on the drive. `sha256` is the checksum (hex) of what that write saved. Nothing goes unless the file
+    // at the item's own name has that content now and the held file has exactly the content that sealPreimage copied: Conflict otherwise,
+    // also for an item without a clear result or whose original is away from its name, and Busy or Unwritable when it can't be told now. Ok too when the held file
+    // is gone already. A record without a Done item, which has nothing to undo, goes as well once it holds nothing more.
+    Status releaseBackup(OperationId operation, quint32 index, const QByteArray& sha256);
     // One reading of the journal's folder, for a look at many operations in a row; without it each call reads the folder itself. Only for
     // looking: what starts or ends after it was taken shows with the next one, and everything that changes something reads the folder anew.
     struct Listing;

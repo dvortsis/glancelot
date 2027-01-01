@@ -1232,4 +1232,35 @@ Status OperationJournal::trashBackup(OperationId operation, quint32 index) {
     return h.record(h.outcome.outcome == Outcome::OriginalDisplaced ? std::optional(wasOriginal ? Outcome::Failed : Outcome::Unknown) : std::nullopt,
                     QStringLiteral("the held file was moved to the trash"));
 }
+Status OperationJournal::releaseBackup(OperationId operation, quint32 index, const QByteArray& sha256) {
+    const Core& core = *d->core;
+    HeldItem h = openHeld(core, operation.value, index);
+    const bool gone = *h.claim && !h.path.isEmpty() && h.held.seen == Seen::Absent;
+    if (h.status.code != Code::Ok && !gone) return h.status;
+    const ItemIntent& intent = h.intent;
+    if (!inPlace(intent.kind) || h.outcome.outcome == Outcome::OriginalDisplaced || h.outcome.outcome == Outcome::Unknown) return {Code::Conflict, QStringLiteral("the held file is not an earlier version of a file that is there")};
+    if (!gone) {
+        const auto item = std::find_if(h.claim->scan.items.begin(), h.claim->scan.items.end(), [index](const ItemState& i) { return i.index == index; });
+        QFile record(core.operationPath(operation.value));
+        QJsonObject seal;
+        if (item->preimageAt < 0 || !record.open(QIODevice::ReadOnly) || !readRecordAt(record, item->preimageAt, &seal)) return {Code::Corrupt, QStringLiteral("the record can't be read")};
+        // The same rule as Operation::removeBackup: only while the new content has the name, and only the content that was copied.
+        const Look name = lookIn(intent.target, intent.source.identity.volume);
+        if (name.seen == Seen::Unreachable) return {Code::Unwritable, QStringLiteral("the folder can't be read right now")};
+        if (name.seen != Seen::Present || name.now.kind != TargetKind::File || name.now.link || extraName(h.path, h.held, intent.target, name))
+            return {Code::Conflict, QStringLiteral("the new file is not at its name")};
+        const auto content = hashFile(intent.target, {});
+        if (!content) return {Code::Busy, QStringLiteral("the file at the name can't be read now")};
+        if (*content != sha256) return {Code::Conflict, QStringLiteral("the new file is not at its name")};
+        if (const Status removed = removeIfContent(h.path, seal.value("sha256").toString().toLatin1()); removed.code != Code::Ok) return removed;
+    }
+    const Status recorded = h.record(std::nullopt, QStringLiteral("a later write was saved, so the held file is no longer needed"));
+    if (!recorded.detail.isEmpty()) return recorded;
+    auto owner = std::move(h.claim->lock);
+    h.claim.reset();                                    // it has the record open, and Windows doesn't delete an open file
+    const Scan now = scanFile(core.operationPath(operation.value));
+    // Otherwise it stays in the history like any other. So it does when it can't be removed now.
+    if (std::none_of(now.items.begin(), now.items.end(), [](const ItemState& i) { return i.outcome == Outcome::Done; })) d->core->remove(operation.value, std::move(owner), Core::Why::Dismiss);
+    return recorded;
+}
 }

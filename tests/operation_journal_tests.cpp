@@ -420,6 +420,9 @@ private slots:
     void folderThatCannotBeListedCountsAsAway();
     void heldFileStaysUnlessOurContentHasTheName_data();
     void heldFileStaysUnlessOurContentHasTheName();
+    void releaseRemovesOnlyTheProvenOriginal_data();
+    void releaseRemovesOnlyTheProvenOriginal();
+    void releaseKeepsARecordThatCanBeUndone();
     void pruningNeverTrustsTheIndex();
     void anotherProgramsEditSurvivesTheReplace_data();
     void anotherProgramsEditSurvivesTheReplace();
@@ -3299,6 +3302,100 @@ void OperationJournalTests::heldFileStaysUnlessOurContentHasTheName() {
     QCOMPARE(bytesOf(intent.backupPath), kOld);
     QCOMPARE(bytesOf(intent.preimagePath), kOld);
     QCOMPARE(bytesOf(intent.target), QByteArray("rating=5 of another editor"));
+}
+
+// A write that the drive didn't confirm left the original at its held name. A later write was saved.
+void OperationJournalTests::releaseRemovesOnlyTheProvenOriginal_data() {
+    QTest::addColumn<int>("code");
+    QTest::addColumn<bool>("stays");        // the held file, and with it the record
+    QTest::newRow("the original") << int(Code::Ok) << false;
+    QTest::newRow("gone already") << int(Code::Ok) << false;
+    QTest::newRow("another file is held") << int(Code::Conflict) << true;
+    QTest::newRow("as large as the original") << int(Code::Conflict) << true;
+    QTest::newRow("the sidecar changed again") << int(Code::Conflict) << true;
+    QTest::newRow("no sidecar") << int(Code::Conflict) << true;
+    QTest::newRow("both names are one file") << int(Code::Conflict) << true;
+    QTest::newRow("the original is away") << int(Code::Conflict) << true;
+    QTest::newRow("the result is unknown") << int(Code::Conflict) << true;
+    QTest::newRow("a window runs it") << int(Code::Busy) << true;
+}
+void OperationJournalTests::releaseRemovesOnlyTheProvenOriginal() {
+    QFETCH(int, code);
+    QFETCH(bool, stays);
+    const QString what = QTest::currentDataTag();
+    Rig rig;
+    const auto journal = rig.open();
+    auto operation = beginOne(*journal, Kind::SidecarWrite);
+    const OperationId id = operation->id();
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QVERIFY(writeBytes(intent.partialPath, kNew));
+    QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+    QVERIFY(QFile::rename(intent.target, intent.backupPath));
+    if (what != "the original is away") QVERIFY(QFile::rename(intent.partialPath, intent.target));
+    QCOMPARE(operation->recordOutcomes({{0, what == "the result is unknown" ? Outcome::Unknown : Outcome::Failed, {}, {}, {}, 0, {}}}).code, Code::Ok);
+    if (what != "a window runs it") {
+        QCOMPARE(operation->setState(State::Completed).code, Code::Ok);
+        operation.reset();
+    }
+    const QByteArray later = "rating=3, by a later write";
+    QVERIFY(writeBytes(intent.target, later));
+    const QByteArray sum = QCryptographicHash::hash(later, QCryptographicHash::Sha256).toHex();
+    QByteArray held = kOld;
+    if (what == "gone already") QVERIFY(QFile::remove(intent.backupPath));
+    if (what == "another file is held") QVERIFY(writeBytes(intent.backupPath, held = "rating=5 of another editor"));
+    if (what == "as large as the original") QVERIFY(writeBytes(intent.backupPath, held = kOld.chopped(1) + '!'));
+    if (what == "the sidecar changed again") QVERIFY(writeBytes(intent.target, "rating=5 of another editor"));
+    if (what == "no sidecar") QVERIFY(QFile::remove(intent.target));
+    if (what == "both names are one file") {
+        QVERIFY(QFile::remove(intent.target));
+        std::error_code error;
+        std::filesystem::create_hard_link(QFileInfo(intent.backupPath).filesystemFilePath(), QFileInfo(intent.target).filesystemFilePath(), error);
+        QVERIFY(!error);
+    }
+    if (what == "the result is unknown") journal->reconcile();                   // it records that the file is held
+    const QByteArray asked = what == "both names are one file" ? QCryptographicHash::hash(kOld, QCryptographicHash::Sha256).toHex() : sum;
+    const Status status = journal->releaseBackup(id, 0, asked);
+    QVERIFY2(int(status.code) == code, qPrintable(status.detail));
+    QCOMPARE(QFile::exists(intent.backupPath), stays);
+    QCOMPARE(lists(*journal, id.value), stays);                                 // nothing to undo, so it goes with its copy
+    QCOMPARE(QFile::exists(intent.preimagePath), stays);
+    if (stays) QCOMPARE(bytesOf(intent.backupPath), held);
+    if (what != "no sidecar" && what != "both names are one file" && what != "the sidecar changed again") QCOMPARE(bytesOf(intent.target), later);
+    QVERIFY(rig.trash.moved.isEmpty());
+}
+// Two sidecars in one operation: the first was saved and can be undone, the second still holds its original.
+void OperationJournalTests::releaseKeepsARecordThatCanBeUndone() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = 2;
+    auto operation = journal->begin(header, nullptr);
+    QVERIFY(operation);
+    const OperationId id = operation->id();
+    const ItemIntent saved = plan("new-sidecar", rig.media(), *operation);
+    ItemIntent kept = plan("sidecar", rig.media(), *operation, 1);
+    kept.partialPath = rig.file(".~gl0000000c.tmp");
+    QCOMPARE(operation->recordIntents({saved, kept}).code, Code::Ok);
+    QVERIFY(writeBytes(saved.partialPath, kNew) && writeBytes(kept.partialPath, kNew));
+    QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+    QCOMPARE(operation->sealPreimage(1).code, Code::Ok);
+    QVERIFY(QFile::rename(saved.partialPath, saved.target));
+    QVERIFY(QFile::rename(kept.target, kept.backupPath) && QFile::rename(kept.partialPath, kept.target));
+    QCOMPARE(operation->recordOutcomes({{0, Outcome::Done, {}, {}, {}, std::uint32_t(UndoCapability::TrashCopy), {}}, {1, Outcome::Failed, {}, {}, {}, 0, {}}}).code, Code::Ok);
+    QCOMPARE(operation->setState(State::Completed).code, Code::Ok);
+    operation.reset();
+    const QByteArray sum = QCryptographicHash::hash(kNew, QCryptographicHash::Sha256).toHex();
+    QCOMPARE(journal->releaseBackup(id, 0, sum).code, Code::Conflict);          // it holds nothing
+    QCOMPARE(journal->releaseBackup(id, 1, sum).code, Code::Ok);
+    QVERIFY(!QFile::exists(kept.backupPath));
+    const auto listed = journal->list();
+    QCOMPARE(listed.size(), 1u);
+    QCOMPARE(listed[0].heldBackups, 0u);
+    QVERIFY(!listed[0].needsAttention);
+    QCOMPARE(listed[0].undoAvailable, std::uint32_t(UndoCapability::TrashCopy));
+    QCOMPARE(bytesOf(kept.preimagePath), kOld);
+    QCOMPARE(journal->releaseBackup(id, 1, sum).code, Code::Conflict);
 }
 
 // The index says that a record is finished, and the record itself says that it holds an original. Only the record counts.
