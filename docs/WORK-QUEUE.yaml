@@ -1336,7 +1336,7 @@ tasks:
     state_note: "From docs/verification/STEP-WITHOUT-LISTING-REVIEW-R4.md, notes 1 and 2, and BATCH-17-MERGE-REVIEW.md. 1.1 by rule 2 of docs/decisions/2026-12-25-scope-and-build-rules.md: only a folder whose listing broke off is affected, and it repairs itself."
   - id: RAW-DATES
     title: "Date taken for CR3, RAF, ORF and RW2"
-    state: "integration"
+    state: "implementing"
     branch: "claude/raw-dates"
     pr: 149
     wave: 3
@@ -1705,10 +1705,10 @@ tasks:
     state: implementing
     branch: "claude/file-safety-02"
     pr: 155
-    state_note: "(a) is in batch 21 (PR 171). (b), PR 170 on claude/file-safety-02b, is in batch 22 (PR 176), approved by reading at e4fff8af. Both stay open until their gates. Queued behind B1-FOLLOWUP, so it starts in Wave 2 and is counted in Wave 4's exit. Step 0 comes first and decides part (a): one small Qt test of how Qt 6.8.3 reports a .lnk file on Windows (F-118 is unverified until then). The rule for a junction inside a transferred folder (reported as a link and not entered, or recreated) is a data-safety question for the lead. Part (a) yields the copy_move_service.cpp slot to B2-SLIM-B if it is not approved when B2-SLIM-B is ready to start."
+    state_note: "Queued behind B1-FOLLOWUP, so it starts in Wave 2 and is counted in Wave 4's exit. Step 0 comes first and decides part (a): one small Qt test of how Qt 6.8.3 reports a .lnk file on Windows (F-118 is unverified until then). The rule for a junction inside a transferred folder (reported as a link and not entered, or recreated) is a data-safety question for the lead. Part (a) yields the copy_move_service.cpp slot to B2-SLIM-B if it is not approved when B2-SLIM-B is ready to start."
     depends: [B1-FOLLOWUP]
     wave: 4
-    outcome: "Two PRs. (a), PR 155, audit F-118: transfers apply the project's link policy, so a junction or other reparse point inside a transferred folder is never entered, and a .lnk shortcut is copied as an ordinary file. (b), stacked on SHOWN-FILE-IDENTITY: F-125: delete planning is not quadratic and can be cancelled in its longest loop; F-127 (B-12): settings export and import work on an allow-list of preference keys and never touch recovery or window state. F-117, very long paths, came with LONG-PATHS. Lead, January 1, 2027: in 1.0, commands that change files go on refusing paths of 260 characters or more; anything else is 1.1."
+    outcome: "Two PRs. (a), PR 155 in batch 21, audit F-118: transfers apply the project's link policy, so a junction or other reparse point inside a transferred folder is never entered, and a .lnk shortcut is copied as an ordinary file. (b), PR 170 in batch 22, stacked on SHOWN-FILE-IDENTITY: F-125: delete planning is not quadratic and can be cancelled in its longest loop; F-127 (B-12): settings export and import work on an allow-list of preference keys and never touch recovery or window state. F-117, very long paths, came with LONG-PATHS. Lead, January 1, 2027: in 1.0, commands that change files go on refusing paths of 260 characters or more; anything else is 1.1."
     acceptance: "Step 0: the .lnk test and its result are in the handoff. (a) Windows tests: after a cross-volume move of a folder holding a junction, the junction's target is byte-identical and the result names the junction; copying a folder that holds a shortcut to a directory gives a byte-identical .lnk at the destination (fails on main if step 0 confirms the behaviour). (b) Windows tests: with a.jpg and 'a.jpg.' in one folder, deleting one leaves the other; a 300-character path lists; delete, move, rename and a new folder there are refused with a message that names the cause; a core test plans 100,000 generated paths in under one second with an injected probe, and a stop request returns within 100 ms; export from a running controller then import into a second one with a different claim: a checkpoint still commits, windows and recovery keys are unchanged, and the exported file has neither key. Fresh review and a full gate for each PR"
     granted_files: ["src/app/copy_move_service.cpp (entry classification only; after B1-FOLLOWUP merges)", src/core/file_operations.cpp, src/core/directory_listing.cpp, src/core/link_policy.hpp, src/app/file_operation_service.cpp, "src/app/settings_file.cpp (export and import; before E5-REQ touches them)", tests/*, cmake/FileSafety02Tests.cmake, "CMakeLists.txt (one include line)"]
   - id: SHOWN-FILE-IDENTITY
@@ -1887,7 +1887,7 @@ tasks:
     requirements: [UX-04]
     owner: lead
     state: implementing
-    state_note: "Built on Linux at 41526804, approved by reading at 031fc762; its last test has to run. Depends on D1A, where the tier, source size and imageColour that D2 reads arrive (roadmap of December 17: 'After D1a')."
+    state_note: "Depends on D1A, where the tier, source size and imageColour that D2 reads arrive (roadmap of December 17: 'After D1a')."
     depends: [PHASE2-CONTRACTS, D1A]
     wave: 3
     branch: claude/d2-capability
@@ -2171,7 +2171,7 @@ tasks:
     state: implementing
     branch: claude/c3
     pr: 156
-    state_note: "Both PRs are built on Linux (fdc8f1d6 and ce57cba4); their runs are open. E1 here is both halves, as the December 17 roadmap draws it (PR 26, E1b, C3). The D1A dependency is the lead's decision; COMPARE-PANES itself says C3 does not wait for D1. The contract says to model the pane path on Private::startPrefetch, which EN-12 removes: the pane path is a third DecodeClient with the session's counter as its generation source."
+    state_note: "E1 here is both halves, as the December 17 roadmap draws it (PR 26, E1b, C3). The D1A dependency is the lead's decision; COMPARE-PANES itself says C3 does not wait for D1. The contract says to model the pane path on Private::startPrefetch, which EN-12 removes: the pane path is a third DecodeClient with the session's counter as its generation source."
     depends: [E1, E1B, D1A, PHASE2-CONTRACTS]
     wave: 4
     outcome: "docs/contracts/COMPARE-PANES.md: in-app 2-up and 4-up with linked pan and zoom and candidate replacement; every pane in the ledger; removing a pane never deletes. With D1A's ladder, panes use the Fit tier and label it. Two PRs: 156 (panes and decoding) and 157 (the view)."
@@ -2269,7 +2269,7 @@ tasks:
     state: implementing
     branch: claude/e4-recovery
     pr: 159
-    state_note: "Built on Linux at a334fe78, approved by reading at aeebea9c; its runs are open. Rider taken (lead, audit F-128): a photo-less folder in photo view shows the folder's name and two actions in place of the first-run welcome."
+    state_note: "Rider taken (lead, audit F-128): a photo-less folder in photo view shows the folder's name and two actions in place of the first-run welcome."
     depends: ["D2", "DIALOG-FRAME"]
     wave: 4
     outcome: "Retry, skip and open-folder for unavailable shares, corrupt images and missing codecs; a lasting error state after a failed open; the UNC start-up stall moved off the UI path."
@@ -2345,7 +2345,7 @@ tasks:
     state: implementing
     branch: claude/meta-01-full
     pr: 160
-    state_note: "After SAFETY-02, so the plain-text rule and the parser caps exist before the inspector shows more file-derived text. F041's search and favourite fields are proposed for 1.1 (F-134); the scope decision does not say. Part 2 (CR3, RAF, ORF, RW2) is PR 161. Part 1 is built on Linux at 858ba089. Details of HEIC, AVIF and JPEG XL: 1.1."
+    state_note: "After SAFETY-02, so the plain-text rule and the parser caps exist before the inspector shows more file-derived text. F041's search and favourite fields are proposed for 1.1 (F-134); the scope decision does not say. Part 2 (CR3, RAF, ORF, RW2) is PR 161. Details of HEIC, AVIF and JPEG XL: 1.1."
     depends: [SAFETY-02, D2]
     wave: 4
     outcome: "What the requirement row's acceptance names and no more: categorised EXIF, IPTC and XMP with raw tag access, lazy and bounded, with malformed and large metadata handled. The rider (audit F-123, a deadline that abandons a stalled metadata read) is done in E1B, PR 153."
