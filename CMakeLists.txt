@@ -389,6 +389,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
   include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
+  include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
