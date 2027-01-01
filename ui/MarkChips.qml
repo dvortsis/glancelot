@@ -23,7 +23,7 @@ Row {
         objectName: "gridConflict"
         visible: !!chips.marks && chips.marks.conflicting
         width: height
-        UiIcon { anchors.centerIn: parent; name: "alert"; visible: chips.drawn }
+        UiIcon { anchors.centerIn: parent; name: "alert"; size: Math.round(Theme.textCaption * 0.65) + 9; visible: chips.drawn }
     }
     Chip {
         objectName: "gridPick"

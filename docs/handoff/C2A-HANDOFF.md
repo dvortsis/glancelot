@@ -186,7 +186,7 @@ Missing, because work was paused on December 30, 2026 before they had their turn
 
 - A sidecar that another program deletes takes the watcher's normal way, with a new listing.
 - A new `.xmp` file appears as a row of its own in the grid only at the next refresh.
-- After a mark, the folder's time of change is newer than the known order, so the background listing of STEP-WITHOUT-LISTING runs once more at the next step. It waits for nobody, takes at most half of the time, and nobody hears of it when the photos are the same. The grid isn't listed again.
+- After a mark, the folder's time of change is newer than the known order, so the background listing of STEP-WITHOUT-LISTING runs once more, at the next step or the watcher's next report. Nobody waits for it: it takes at most half of the time, and nobody hears of it when the photos are the same. The grid isn't listed again.
 - While a menu is open, the keys of the window still act on the photo, as all of them do there.
 - Above 20,000 entries the folder watcher works differently, and a mark there still lists the folder again.
 

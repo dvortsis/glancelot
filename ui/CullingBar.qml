@@ -195,7 +195,7 @@ Item {
                     visible: bar.marks.conflicting === true
                     width: bar.target; height: bar.target
                     readonly property string text: qsTr("The saved marks of this photo contradict each other. Set its stars, flag and label again to settle that.")
-                    UiIcon { anchors.centerIn: parent; name: "alert" }
+                    UiIcon { anchors.centerIn: parent; size: bar.glyphSize; name: "alert" }
                     HoverHandler { id: conflictHover }
                     ToolTip.visible: conflictHover.hovered
                     ToolTip.delay: 600
