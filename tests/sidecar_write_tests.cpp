@@ -133,6 +133,8 @@ QByteArray sidecarWith(const QByteArray& attributes) {
     return QByteArray("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" "
                       "xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:xmpDM=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\" ") + attributes + "/></rdf:RDF></x:xmpmeta>";
 }
+// A camera or a program has rejected it, and it has no sidecar.
+QByteArray rejectedInside() { return jpeg(QSize(9, 9), xmpSegment(sidecarWith("xmp:Rating=\"-1\""))); }
 // As the folder's listing has a photo. snapshotTarget() counts the time from another year on Linux, and the file would look changed.
 std::optional<MetaFile> listedFile(const QString& photo) {
     std::error_code error;
@@ -2538,6 +2540,128 @@ private slots:
                 QVERIFY2(sidecar::preview(*shown, both) == two, where.constData());
             }
         }
+    }
+    // Nobody asked for stars here: a rejection comes or goes. What the sidecar has in the end, for both halves of a pair.
+    void starsThatNobodyAskedFor_data() {
+        QTest::addColumn<QByteArray>("rawFile");
+        QTest::addColumn<QByteArray>("jpgFile");
+        QTest::addColumn<QByteArray>("own");         // IMG.CR2.xmp, empty for none
+        QTest::addColumn<QByteArray>("shared");
+        QTest::addColumn<QStringList>("keys");
+        QTest::addColumn<int>("rawStars");           // -9: no sidecar says any
+        QTest::addColumn<int>("jpgStars");
+        Exif exif;
+        exif.rating = 4;
+        Decoder decoder;
+        xmp::Marks marks;
+        const auto made = [&](const xmp::Edit& edit) { return decoder.edited({}, edit, &marks).value_or("<not made>"); };
+        const auto rejectedFrom = [&](int before) { xmp::Edit edit = flag(xmp::Flag::Reject); edit.stars = before; return made(edit); };
+        const QByteArray none, raw = "not really a photo", plain = jpeg(QSize(9, 9)), four = tiffBlock(exif), rejected = rejectedInside();
+        QTest::newRow("X and U on the JPEG, the RAW has 4 inside") << four << plain << none << none << QStringList{"jpg X", "jpg U"} << 4 << 4;
+        QTest::newRow("X on the JPEG, U on the RAW, which has 4 inside") << four << plain << none << none << QStringList{"jpg X", "raw U"} << 4 << 4;
+        QTest::newRow("P on a JPEG that is rejected inside, the RAW has 4 inside") << four << rejected << none << none << QStringList{"jpg P"} << 4 << 4;
+        QTest::newRow("P on a RAW with 4 inside, the JPEG is rejected inside") << four << rejected << none << none << QStringList{"raw P"} << 4 << 4;
+        QTest::newRow("P on the RAW, the JPEG is rejected inside") << raw << rejected << none << none << QStringList{"raw P"} << 0 << 0;
+        QTest::newRow("U on a JPEG that is rejected inside") << raw << rejected << none << none << QStringList{"jpg U"} << 0 << 0;
+        QTest::newRow("P where nothing is rejected") << four << plain << none << none << QStringList{"jpg P"} << -9 << -9;
+        QTest::newRow("the sidecar keeps 3") << four << plain << none << rejectedFrom(3) << QStringList{"jpg P"} << 3 << 3;
+        QTest::newRow("the sidecar says there were none") << four << plain << none << rejectedFrom(0) << QStringList{"raw U"} << 0 << 0;
+        QTest::newRow("another program's rejection doesn't say") << four << plain << none << sidecarWith("xmp:Rating=\"-1\" xmp:CreatorTool=\"Other\"") << QStringList{"jpg U"} << 4 << 4;
+        QTest::newRow("X on another program's rejection, and U") << four << plain << none << sidecarWith("xmp:Rating=\"-1\" xmp:CreatorTool=\"Other\"") << QStringList{"jpg X", "jpg U"} << 4 << 4;
+        QTest::newRow("the RAW has 5 in its own sidecar, and keeps them there") << raw << plain << made(stars(5)) << none << QStringList{"jpg X", "jpg U"} << 5 << 0;
+        QTest::newRow("5 in the RAW's own, 3 in the shared one, P on the RAW") << raw << rejected << made(stars(5)) << made(stars(3)) << QStringList{"raw P"} << 5 << 3;
+        QTest::newRow("a label in the RAW's own, which has 4 inside") << four << plain << made(label("Red")) << none << QStringList{"jpg X", "jpg U"} << 4 << 4;
+    }
+    void starsThatNobodyAskedFor() {
+        QFETCH(QByteArray, rawFile);
+        QFETCH(QByteArray, jpgFile);
+        QFETCH(QByteArray, own);
+        QFETCH(QByteArray, shared);
+        QFETCH(QStringList, keys);
+        QFETCH(int, rawStars);
+        QFETCH(int, jpgStars);
+        Rig rig;
+        rig.install();
+        const QString raw = rig.photo("IMG.CR2", rawFile), jpg = rig.photo("IMG.jpg", jpgFile);
+        if (!own.isEmpty()) QVERIFY(writeBytes(rig.file("IMG.CR2.xmp"), own));
+        if (!shared.isEmpty()) QVERIFY(writeBytes(rig.file("IMG.xmp"), shared));
+        Client client;
+        for (const QString& key : std::as_const(keys)) {
+            const bool onRaw = key.startsWith("raw");
+            const WriteResult result = client.write({onRaw ? raw : jpg}, flag(key.endsWith('X') ? xmp::Flag::Reject : key.endsWith('P') ? xmp::Flag::Pick : xmp::Flag::None));
+            QCOMPARE(result.written, 1);
+            // The result has the other half as a read after it does.
+            QCOMPARE(result.halves.size(), std::size_t(1));
+            const PhotoMarks& half = result.halves.front();
+            QCOMPARE(directory_scan::keyFor(half.photo), directory_scan::keyFor(onRaw ? jpg : raw));
+            const PhotoMarks read = client.read(onRaw ? jpg : raw);
+            QVERIFY(half.known && read.known && half.marks == read.marks && half.sidecars == read.sidecars);
+            QVERIFY(half.hasStars == read.hasStars && half.hasFlag == read.hasFlag && half.hasLabel == read.hasLabel);
+            QCOMPARE(doubtsIn(half), doubtsIn(read));
+        }
+        QCOMPARE(int(client.read(raw).rating().value_or(-9)), rawStars);
+        QCOMPARE(int(client.read(jpg).rating().value_or(-9)), jpgStars);
+        QCOMPARE(client.read(jpg).marks.flag, keys.last().endsWith('P') ? xmp::Flag::Pick : xmp::Flag::None);
+        if (shared.contains("CreatorTool")) QVERIFY(contentOf(rig.file("IMG.xmp")).contains("xmp:CreatorTool=\"Other\""));
+        QVERIFY(rig.photosAreUntouched());
+    }
+    // Two RAW files of one name: each has a sidecar of its own, and the stars of the one are nothing to the other.
+    void photosThatShareNoSidecarShareNoStars() {
+        Rig rig;
+        rig.install();
+        Exif exif;
+        exif.rating = 4;
+        const QString one = rig.photo("IMG.NEF"), other = rig.photo("IMG.CR2", tiffBlock(exif));
+        Client client;
+        for (const auto value : {xmp::Flag::Reject, xmp::Flag::None}) {
+            const WriteResult result = client.write({one}, flag(value));
+            QCOMPARE(result.written, 1);
+            QVERIFY(result.halves.empty());
+        }
+        QCOMPARE(client.read(one).rating(), std::optional<std::int8_t>(0));
+        QVERIFY(client.read(other).sidecars.isEmpty());
+    }
+    // A pick is saved also when nobody can look inside the photo, and then it says nothing about stars. And the other half, which may be
+    // only online, never keeps a photo from being rejected.
+    void whatCantBeReadBringsNoStars() {
+        if (!InUse::works()) QSKIP("this account can read every file");
+        Rig rig;
+        rig.install();
+        Exif exif;
+        exif.rating = 4;
+        const QString a = rig.photo("a.jpg", rejectedInside()), b = rig.photo("b.jpg", rejectedInside()), c = rig.photo("c.jpg", jpeg(QSize(9, 9)));
+        const QString rawB = rig.photo("b.CR2", tiffBlock(exif)), rawC = rig.photo("c.CR2", tiffBlock(exif));
+        Client client;
+        {
+            const InUse first(a, false), second(rawB, false), third(rawC, false);
+            for (const QString& photo : {a, b}) {
+                const WriteResult result = client.write({photo}, flag(xmp::Flag::Pick));
+                QCOMPARE(result.written, 1);
+                QVERIFY(result.photos.at(0).marks->flag == xmp::Flag::Pick && !result.photos.at(0).hasStars);
+            }
+            QCOMPARE(client.write({c}, flag(xmp::Flag::Reject)).written, 1);
+        }
+        QCOMPARE(client.read(c).rating(), std::optional<std::int8_t>(-1));
+        QCOMPARE(client.write({b}, flag(xmp::Flag::Pick)).photos.at(0).marks->stars, 4); // the same key again, now that it can be read
+        QVERIFY(rig.photosAreUntouched());
+    }
+    // Another program is saving the shared sidecar, with 4 stars. A 0 in the RAW file's own one would hide them.
+    void aPickWaitsForTheStarsThatAreBeingSaved() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2", rejectedInside()), other = rig.photo("b.CR2");
+        Decoder decoder;
+        xmp::Marks marks;
+        QVERIFY(writeBytes(rig.file("IMG.CR2.xmp"), decoder.edited({}, label("Red"), &marks).value()));
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), ""));
+        Client client;
+        QVERIFY(client.service.write({photo}, flag(xmp::Flag::Pick)) != 0 && client.service.write({other}, stars(1)) != 0);
+        QVERIFY(client.finished(1));                 // so the first one has looked and waits
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
+        QVERIFY(client.finished(2));
+        QCOMPARE(client.results[1].written, 1);
+        QCOMPARE(client.read(photo).rating(), std::optional<std::int8_t>(4));
+        QCOMPARE(client.read(photo).marks.flag, xmp::Flag::Pick);
     }
     void aRejectionKeepsTheStarsInsideThePhoto() {
         Rig rig;

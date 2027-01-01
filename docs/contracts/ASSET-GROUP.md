@@ -91,6 +91,14 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 | SidecarWrite (C1) | Not an expansion: `expand` returns the request unchanged, and C1 resolves *which* sidecar a group writes (C1 owns the naming profile) | Writes never touch image members |
 | LosslessTransform (D7) | None: always FileOnly | Sidecar orientation fields are C1 and D7 scope |
 
+**Stars that nobody asked for (sidecar writes, C1 and C2).** `IMG.xmp` belongs to the RAW file and its JPEG, and a program sees only that file. An edit says what the person pressed, and nothing more. When a rejection comes or goes and the edit has no stars, `SidecarService` finds them at the moment of writing, for both photos that the sidecar belongs to, also if only one of them was passed:
+
+- What the sidecar says counts first, also a 0, and the stars that it keeps behind a rejection (`RatingBeforeReject`). A rating of -1 from another program doesn't say which stars it hides, so the photos are looked at then.
+- Else a rejection keeps the stars that the photo shows from its own `IMG.CR2.xmp`, or the ones inside either photo. If the photo that was passed can't be read, it is refused.
+- A pick, or no flag, on a pair of which one is rejected inside its file writes the stars that are there, else 0: without a number the rejection inside would go on. If one of the two can't be read and no stars are known, it is saved without a number.
+- Stars that the other photo has in a sidecar of its own stay there and don't come into the shared one.
+- `WriteResult::halves` has the marks of the other photo after the write.
+
 Collision members are excluded and the operation continues with the rest, with each exclusion and its reason in the confirmation. The user can still select them explicitly in file-only scope.
 
 When a requested file is itself a companion (the user selected the `.xmp`), Asset scope expands to the whole group the same way. Two requested members of one group are deduplicated. `included` order is stable: requested items first, then companions in role order.

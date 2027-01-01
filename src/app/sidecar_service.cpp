@@ -293,19 +293,19 @@ bool synced(QFile& file) {
 #endif
 }
 
-// The stars inside a photo, 0 for none. Empty when it can't be read now: its drive is away, another program has it locked, or its content
-// is only online and isn't fetched for this.
-std::optional<int> starsIn(const QString& path, const std::stop_token& stop) {
+// The rating inside a photo, 0 for none and -1 for a rejection. Empty when it can't be read now: its drive is away, another program has it
+// locked, or its content is only online and isn't fetched for this.
+std::optional<int> ratingIn(const QString& path, const std::stop_token& stop) {
     if (isRemote(path)) return std::nullopt;
     for (int attempt = 0; attempt < 2; ++attempt) {
         const MetaKeys keys = readMetaKeys(path, stop);
-        if (keys.state != MetaState::Failed) return std::max(0, int(keys.rating.value_or(0)));
+        if (keys.state != MetaState::Failed) return int(keys.rating.value_or(0));
         QFile file;                                 // damaged, or can't be read?
         if (!detail::openSharedRead(file, path)) return std::nullopt;
         const qint64 wanted = std::min(file.size(), MetaKeys::kMaxReadBytes);
         if (file.read(wanted).size() < wanted) return std::nullopt;
     }
-    return 0;                                       // damaged twice, so it has no stars that anyone could read
+    return 0;                                       // damaged twice, so it has no rating that anyone could read
 }
 // False when it was stopped.
 bool pauseFor(int ms, const std::stop_token& stop) {
@@ -317,6 +317,7 @@ bool pauseFor(int ms, const std::stop_token& stop) {
 }
 
 // ---- which sidecars --------------------------------------------------------------------------------------------------
+struct Half { QString photo{}; QStringList sidecars{}; }; // the other photo that a shared sidecar belongs to, and what it has now
 struct Found {
     Code code{Code::WorkerFailed};          // Written stands for "found"
     QString detail{};
@@ -324,6 +325,7 @@ struct Found {
     QString create{};                       // the full path of a new one, when there is none
     bool caseSensitive{};
     bool ambiguous{};                       // the shared name is taken by a sidecar that may be another photo's
+    std::optional<Half> half{};             // of the shared one in `existing` or `create`
     bool reused{};                          // from a listing made for an earlier read
 };
 // Whether an answer from an earlier listing still agrees with the folder. Another program may have made or removed a sidecar since.
@@ -357,8 +359,8 @@ public:
     Replaced& replaced() const { return replaced_; }
 
     // `each` gets every photo of `paths` once, folder by folder. An empty path is left out. With `reuse`, an earlier listing of the
-    // folder may answer; the caller has to look whether that is stillTrue().
-    void resolve(const QStringList& paths, const std::function<void(int photo, const Found& found)>& each, bool reuse = false) {
+    // folder may answer; the caller has to look whether that is stillTrue(). Found::half is there only with `halves`.
+    void resolve(const QStringList& paths, const std::function<void(int photo, const Found& found)>& each, bool reuse = false, bool halves = false) {
         QHash<QString, std::vector<int>> byFolder;
         QStringList folders;
         for (int i = 0; i < paths.size(); ++i) {
@@ -376,7 +378,7 @@ public:
                 const std::size_t to = std::min(from + protocol::kMaxPhotos, photos.size());
                 QJsonArray names;
                 for (std::size_t i = from; i < to; ++i) names.append(QFileInfo(paths[photos[i]]).fileName());
-                const auto answer = ask({{"op", "resolve"}, {"folder", folder}, {"photos", names}, {"again", reused || from > 0}}, {}, nullptr, options_.listMs);
+                const auto answer = ask({{"op", "resolve"}, {"folder", folder}, {"photos", names}, {"again", reused || from > 0}, {"halves", halves}}, {}, nullptr, options_.listMs);
                 const QJsonArray found = answer ? answer->value("photos").toArray() : QJsonArray();
                 Found none;
                 none.code = failure();
@@ -410,6 +412,17 @@ private:
             right = right && namesASidecar(photo, value.toString());
             found.existing << base + value.toString();
         }
+        if (const QJsonObject other = said.value("half").toObject(); !other.isEmpty()) {
+            const QString name = other.value("name").toString();
+            const QJsonArray theirs = other.value("existing").toArray();
+            right = right && name.size() <= protocol::kMaxNameLength && QFileInfo(name).fileName() == name && name != photo
+                && stemName(name).compare(stemName(photo), Qt::CaseInsensitive) == 0 && theirs.size() <= protocol::kMaxSidecars;
+            found.half = Half{base + name};
+            for (const QJsonValue& value : theirs) {
+                right = right && namesASidecar(name, value.toString());
+                found.half->sidecars << base + value.toString();
+            }
+        }
         if (!right) { found.existing.clear(); return refuse(Code::WorkerFailed, QStringLiteral("the worker named another file")); }
         if (!create.isEmpty()) found.create = base + create;
         found.code = Code::Written;
@@ -423,14 +436,16 @@ private:
 };
 
 // ---- what sidecars say -----------------------------------------------------------------------------------------------
+struct Said : PhotoMarks { bool starsUnknown{}; }; // as in xmp::ReadResult
 // From the worker's answer to `read` or `rewrite`.
-std::optional<PhotoMarks> marksIn(const QJsonObject& answer) {
+std::optional<Said> marksIn(const QJsonObject& answer) {
     const auto marks = protocol::toMarks(answer.value("marks"));
     if (!marks || answer.value("refusal").toString() != QLatin1String("none")) return std::nullopt;
-    PhotoMarks said;
+    Said said;
     said.known = true;
     said.marks = *marks;
     said.hasStars = answer.value("hasStars").toBool();
+    said.starsUnknown = answer.value("starsUnknown").toBool();
     said.hasFlag = answer.value("hasFlag").toBool();
     said.hasLabel = answer.value("hasLabel").toBool();
     said.starsInDoubt = said.flagInDoubt = answer.value("ratingInDoubt").toBool();
@@ -438,7 +453,7 @@ std::optional<PhotoMarks> marksIn(const QJsonObject& answer) {
     return said;
 }
 // Empty when it can't be read now. An empty file may be in the middle of a save, so it doesn't count as "no marks".
-std::optional<PhotoMarks> saidBy(Session& session, const QString& sidecar) {
+std::optional<Said> saidBy(Session& session, const QString& sidecar) {
     const auto content = isRemote(sidecar) || !QFileInfo(sidecar).isFile() ? std::nullopt : contentOf(sidecar);
     if (!content || content->isEmpty()) return std::nullopt;
     const auto answer = session.ask({{"op", "read"}, {"bytes", content->size()}}, *content, nullptr, session.options().deadlineMs);
@@ -504,7 +519,7 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
         photo.known = found.code == Code::Written;
         for (const QString& path : found.existing) {
             auto said = read.constFind(path);
-            if (said == read.constEnd()) said = read.insert(path, saidBy(session, path).value_or(PhotoMarks()));
+            if (said == read.constEnd()) said = read.insert(path, saidBy(session, path).value_or(Said()));
             photo.known = photo.known && said->known;
             if (!said->known) continue;
             photo.sidecars << path;
@@ -620,16 +635,37 @@ public:
             ++(photo.code == Code::Unchanged ? result_.unchanged : sidecar::landed(photo.code) ? result_.written : result_.failed);
             MetadataKeyCache::instance().invalidate(directory_scan::keyFor(photo.photo));
         }
+        for (const Target& target : targets_) {
+            if (!target.half || !target.said) continue;
+            PhotoMarks half{target.half->photo, true};
+            QStringList sidecars = target.half->sidecars;
+            if (!sidecars.contains(target.path)) sidecars << target.path; // it is new
+            for (const QString& path : std::as_const(sidecars)) {
+                const auto said = path == target.path ? target.said : saidBy(session_, path);
+                half.known = half.known && said;
+                if (!said) continue;
+                half.sidecars << path;
+                add(half, *said);
+            }
+            MetadataKeyCache::instance().invalidate(directory_scan::keyFor(half.photo));
+            result_.halves.push_back(std::move(half));
+        }
         return std::move(result_);
     }
 
 private:
-    struct Target { QString path; bool exists{}; std::vector<int> photos{}; std::optional<PhotoMarks> said{}; }; // `said`: once it has the edit
+    struct Target {
+        QString path;
+        bool exists{};
+        std::vector<int> photos{};
+        std::optional<Half> half{};         // another photo that it belongs to, if that one isn't in this write
+        std::optional<Said> said{};         // once it has the edit
+    };
     struct Item {
         std::size_t target{};
         journal::ItemIntent intent{};
         QByteArray bytes{}, readHash{};     // the new content, and the checksum of what it was made from
-        PhotoMarks said{};                  // what the new content says
+        Said said{};                        // what the new content says
     };
 
     // The two names that a sidecar of this photo can have.
@@ -658,8 +694,11 @@ private:
                 if (at == known.constEnd()) { known.insert(key, target); targets_.push_back({path, !found.existing.isEmpty()}); }
                 targets_[target].photos.push_back(photo);
                 own_[std::size_t(photo)].push_back(target);
+                if (found.half && QFileInfo(path).fileName().compare(stemName(QFileInfo(paths[photo]).fileName()), Qt::CaseInsensitive) == 0) targets_[target].half = found.half;
             }
-        });
+        }, false, true);
+        for (Target& target : targets_)     // a clear pair has only these two
+            if (target.half && std::any_of(target.photos.begin(), target.photos.end(), [&](int photo) { return paths[photo].compare(target.half->photo, Qt::CaseInsensitive) == 0; })) target.half.reset();
     }
     // One sidecar: prepared, and written with its batch.
     void take(std::size_t target) {
@@ -716,18 +755,27 @@ private:
         Item item;
         item.target = index;
         auto answer = session_.ask(request, document, &item.bytes, session_.options().deadlineMs);
-        // The rejection would say that there were no stars, and its end would hide the ones that the photo shows from elsewhere.
-        if (answer && edit_.flag == xmp::Flag::Reject && !edit_.stars && answer->value("changed").toBool() && !answer->value("hadStars").toBool()) {
-            const Shown shown = starsShown(index);
-            if (shown.stars == 0 && shown.sidecarUnknown) {
-                if (waited_) return none(shown.workerFailed ? session_.failure() : Code::Unreadable, QStringLiteral("another sidecar"));
+        // Stars that nobody asked for, in this edit or in an earlier one, which is in the sidecar by now. A rejection that says there were
+        // none would hide the photo's own at its end. And a pick doesn't end a rejection that is inside a photo, as long as no sidecar
+        // says anything about the stars.
+        const bool rejects = edit_.flag == xmp::Flag::Reject;
+        if (answer && edit_.flag && !edit_.stars && answer->value("refusal").toString() == QLatin1String("none") && !answer->value("hadStars").toBool()
+            && (!rejects || answer->value("changed").toBool())) {
+            const bool unknown = answer->value("hadUnknown").toBool();
+            const There there = starsThere(index, rejects || unknown);
+            if (there.sidecarUnknown && !waited_ && (there.stars == 0 || !rejects)) {
                 dependent_.push_back(index);
                 return std::nullopt;
             }
-            if (shown.stars == 0 && shown.photoUnknown)
-                return none(Code::Unreadable, QStringLiteral("photo"), QCoreApplication::translate("Sidecar", "Glancelot can't read this photo now, so it can't tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again."));
-            if (shown.stars > 0) {
-                request["photoStars"] = shown.stars;
+            if (rejects && there.stars == 0) {
+                if (there.sidecarUnknown) return none(there.workerFailed ? session_.failure() : Code::Unreadable, QStringLiteral("another sidecar"));
+                if (there.photoUnknown)
+                    return none(Code::Unreadable, QStringLiteral("photo"), QCoreApplication::translate("Sidecar", "Glancelot can't read this photo now, so it can't tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again."));
+            }
+            // A pick or U is saved in any case. But it brings no 0 that might hide stars.
+            const bool certain = !there.sidecarUnknown && !there.photoUnknown && !there.halfUnknown;
+            if (there.stars > 0 ? rejects || unknown || there.rejected : there.rejected && !rejects && certain) {
+                request["photoStars"] = there.stars;
                 answer = session_.ask(request, document, &item.bytes, session_.options().deadlineMs);
             }
         }
@@ -754,31 +802,49 @@ private:
         item.intent.partialPath = copy_safety::temporaryPathFor(item.intent.target);
         return item;
     }
-    // The stars that a photo of this sidecar shows now, or has in another sidecar if a rejection hides them, or else the ones inside it.
-    // What this write did to its other sidecars by now changes nothing, because a rejection keeps their stars.
-    struct Shown { int stars{}; bool photoUnknown{}, sidecarUnknown{}, workerFailed{}; };
-    Shown starsShown(std::size_t target) {
-        Shown shown;
+    // What the photos of this sidecar show, which says no stars itself: the stars that one of them has in another sidecar, also behind a
+    // rejection, or else inside. And whether one of them is rejected only inside. What this write did to its other sidecars by now
+    // changes nothing, because a rejection keeps their stars. With `onlyStars`, the first stars end the search.
+    struct There { int stars{}; bool rejected{}, photoUnknown{}, halfUnknown{}, sidecarUnknown{}, workerFailed{}; };
+    There starsThere(std::size_t index, bool onlyStars) {
+        const Target& target = targets_[index];
+        There there;
+        const auto lookInside = [&](const QString& photo, bool& unknown) {
+            const auto rating = ratingIn(photo, session_.stop());
+            unknown = unknown || !rating;
+            there.rejected = there.rejected || (rating && *rating < 0);
+            if (there.stars == 0) there.stars = std::max(0, rating.value_or(0));
+        };
+        const auto saysStars = [](const Said& said) { return said.hasStars && !said.starsUnknown; };
         for (const bool first : {true, false}) {                    // the photos that show what this sidecar says come first
-            for (const int index : targets_[target].photos) {
-                const auto& own = own_[std::size_t(index)];
-                if ((own.front() == target) != first) continue;
+            for (const int photo : target.photos) {
+                const auto& own = own_[std::size_t(photo)];
+                if ((own.front() == index) != first) continue;
                 PhotoMarks now;
                 int hidden = 0;
                 const bool known = own.size() < 2 || std::all_of(own.begin(), own.end(), [&](std::size_t one) {
-                    const auto said = saidBy(session_, targets_[one].path);
-                    if (said) add(now, *said);
-                    if (said && said->hasStars && hidden == 0) hidden = starsOf(*said);
-                    return said.has_value();
+                    auto said = saidBy(session_, targets_[one].path);
+                    if (!said) return false;
+                    said->hasStars = saysStars(*said);
+                    add(now, *said);
+                    if (said->hasStars && hidden == 0) hidden = starsOf(*said);
+                    return true;
                 });
-                if (!known) { shown.sidecarUnknown = true; shown.workerFailed = shown.workerFailed || session_.failed(); continue; }
-                const auto stars = now.hasStars ? std::optional(starsOf(now)) : hidden > 0 ? std::optional(hidden)
-                    : starsIn(result_.photos[std::size_t(index)].photo, session_.stop());
-                if (!stars) shown.photoUnknown = true;
-                else if (*stars > 0) return {*stars};
+                if (!known) { there.sidecarUnknown = true; there.workerFailed = there.workerFailed || session_.failed(); continue; }
+                if (!now.hasStars && hidden == 0) lookInside(result_.photos[std::size_t(photo)].photo, there.photoUnknown);
+                else if (there.stars == 0) there.stars = now.hasStars ? starsOf(now) : hidden;
+                if (onlyStars && there.stars > 0) return there;
             }
+            // The other half counts with what is inside it, unless it has stars in a sidecar of its own: those stay there.
+            if (!target.half) continue;
+            QStringList own = target.half->sidecars;
+            own.removeAll(target.path);
+            if (own.isEmpty() != first) continue;
+            if (std::any_of(own.begin(), own.end(), [&](const QString& path) { const auto said = saidBy(session_, path); return said && saysStars(*said); })) continue;
+            lookInside(target.half->photo, there.halfUnknown);
+            if (onlyStars && there.stars > 0) return there;
         }
-        return shown;
+        return there;
     }
 
     void refuse(const journal::Status& status, std::vector<Item>& batch) {
@@ -1052,6 +1118,7 @@ void serve(Lane& lane) {
             if (whole) finish(std::move(one));
             else waiting.push_back(std::move(one));
         } else {
+            if (lane.options.beforeReadForTesting) lane.options.beforeReadForTesting();
             readAndAnswer(*session, work.photos, [&](std::vector<PhotoMarks> marks) {
                 done(std::size_t(work.photos.size()));
                 if (work.answer) work.answer->set_value(std::move(marks));

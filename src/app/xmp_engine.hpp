@@ -72,6 +72,7 @@ struct ReadResult {
     Marks marks;
     // Whether the sidecar says anything about each mark. If not, metadata inside the photo may still apply.
     bool hasStars{}, hasFlag{}, hasLabel{};
+    bool starsUnknown{};       // another program's rating of -1, which doesn't say which stars it hides. `marks` has none then
     bool conflicting{};        // the file holds one mark twice with different values, of which `marks` has the first,
                                // or marks that contradict each other about a rejection, which then doesn't count, or
                                // a rejection that rewrite() couldn't end, which doesn't count either, or two subjects

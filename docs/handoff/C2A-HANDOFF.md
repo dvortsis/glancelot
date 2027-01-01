@@ -7,7 +7,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
 | To see only this part | `git diff a9751920 HEAD` |
-| State | The code is complete. Three reviews have read it: `C2A-REVIEW.md` at `710584af`, `C2A-REVIEW-R2.md` at `903546d4` and `C2A-REVIEW-R3.md` at `296b6c05` (in `docs/verification/`, on `claude/review-c2a`, `-r2` and `-r3`). What the last two asked for is in "After the third review" and "After the second review". `0a27fa2a`, which the first review read with its later merges, is built and its 16 programs pass on Linux; the changes after that have never been built, and their runs are queued, see "Runs". Never built on Windows |
+| State | The code is complete. Four reviews have read it: `C2A-REVIEW.md` at `710584af`, `C2A-REVIEW-R2.md` at `903546d4`, `C2A-REVIEW-R3.md` at `296b6c05` and `C2A-REVIEW-R4.md` at `8fe25ffa` (in `docs/verification/`, on `claude/review-c2a`, `-r2`, `-r3` and `-r4`). What they asked for is in the sections named after them. `0a27fa2a` is built and its 16 programs pass on Linux. **Nothing after that has ever been built**, and the runs are in "Runs". Never built on Windows |
 
 ## After the first review
 
@@ -26,23 +26,67 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | 20,000 photos | `mark()`, `finished()` and `pendingChanged()` made the key of each path up to five times and the stem once more. Now once each, and the stem comes from the folder's list, which a worker makes. Two tests measure it, see "Large selections" |
 | `ui/SettingsDialog.qml` | is in the table of files outside the grant |
 
+## After the fourth review
+
+`git diff 8fe25ffa HEAD` has all of it. It includes C1B's files, which the lead granted for this branch only; `claude/c1b` stays as it is.
+
+**The point.** Nobody presses stars with X, P or U, but these marks need some: a rejection keeps them, and its end brings them back. The controller added them at the key press from what it knew by then, and that wasn't always enough. A 0 could stand over real stars. The review names four ways.
+
+**The rule now.** The controller sends only what was pressed. `WriteRun::prepare()` in `src/app/sidecar_service.cpp` finds the stars at the moment of writing, for both photos that the sidecar belongs to. The rules are in `docs/contracts/ASSET-GROUP.md`, "Stars that nobody asked for". The writes of the service run one after the other, so an earlier edit is in the sidecar by then.
+
+| Way | Now | Test |
+| --- | --- | --- |
+| 1. The sidecar rejects and keeps stars, and hasn't been read at the key press | The sidecar's own number comes back | `aRejectionEndsBeforeItsSidecarWasRead` |
+| 2. The stars went to the other half, before the folder was listed or read, or before another folder was opened | They are in the sidecar when the pick is written | `whatIsWrittenDoesntDependOnWhatWasRead`, the rows with 3 on the RAW |
+| 3. The stars are inside the other half, and nobody has looked there yet | The service looks inside both | the same test, "P on the JPEG comes first"; `starsThatNobodyAskedFor` |
+| 4. X is saved for one half, and only the other one has stars inside | The rejection keeps the stars of both | the same tests, the rows with X |
+
+**What the person sees until the write is done.** The flag goes or comes at once. Stars show what is known: the photo's own, else the other half's. The result corrects them. The bar shows no stars and unknown stars alike, so nothing looks like a loss. In the grid a rejection that the tile has read itself goes at once too (`rejectionEnds` in `marksOf()`).
+
+**What the result brings.** `WriteResult::halves` has the marks of the other photo, as a read after the write would say them. So the controller reads nothing again after a write, and the handling of saved edits is gone. The window that waits to close knows at once that a loss is made up for, also for a pair.
+
+**Also in this round**
+
+- The RAW file's own `IMG.CR2.xmp` that isn't read yet: two photos show each other's marks only when the sidecars of both are known. A label key takes a label away only from a photo that has it (`aLabelIsOnlyTakenFromWhoHasIt`).
+- Its own and the shared sidecar together: a mark for the RAW file goes into both, and a mark for the JPEG only into the shared one. The last key wins in each file. What the RAW file shows comes from its own one, as C1B decided.
+- `findHalves()` ends when another folder is opened. `Sent::photos` is gone.
+
+| Lines | 8fe25ffa | now |
+| --- | --- | --- |
+| `culling_controller.cpp` | 1406 | 1345 |
+| `sidecar_service.cpp` | 1215 | 1282 |
+| `sidecar_service.hpp` | 147 | 155 |
+| `sidecar_protocol.hpp` | 112 | 115 |
+| `sidecar_server.hpp` | 221 | 240 |
+
+**More than mechanical:** `prepare()`, `starsThere()`, `findTargets()` and `finish()` in the service; `resolve()` and `rewrite` in the worker (the protocol is version 4); `effective()`, `otherHalf()`, `finished()` and `mark()` in the controller.
+
+**Decisions**
+
+- Another program's rating of -1 doesn't say which stars it hides, so the photos are looked at then. The engine says so with the new field `ReadResult::starsUnknown`. `src/app/xmp_engine.{cpp,hpp}` is outside the grant: one line each, which only adds a field. Without it the service can't tell this rejection from one of ours that kept 0.
+- If the other half can't be read, X is saved all the same. Refusing it would stop the culling of JPEG files whose RAW files are only online. Its stars inside are then unknown, and U writes 0. If the photo itself can't be read, X is refused as before.
+- P and U are always saved. If one of the two photos can't be read and no stars are known, they carry no number. A rejection inside the photo then shows on in the grid, until the key is pressed again. The exception is another program's -1 in the sidecar: its end needs a number, and that is 0.
+- Stars that the other half has in a sidecar of its own stay there.
+- A 3 that fails on its own is told as lost, and a pick after it doesn't carry it. The pick says what was pressed.
+
 ## After the third review
 
-`git diff 296b6c05 HEAD` has all of it, and `git diff 4c7e80f3 HEAD` what the same reviewer asked for after that.
+*The edits that are kept after they are saved, and the stars that the controller adds to a pick or U, are replaced by the section above.*
 
-**A RAW file and its JPEG.** Both have `IMG.xmp`, so what waits for one half will be in the other's sidecar too. `pendingEdit(photo)` in `src/app/culling_controller.cpp` is now the one place that says what a photo waits for: the edits of both halves, in the order of the keys. Everything asks it: what shows, the progress, the next photo without a mark, whether a label is removed, and the stars that go along with a pick or U.
+`git diff 296b6c05 8fe25ffa` has all of it, and `git diff 4c7e80f3 8fe25ffa` what the same reviewer asked for after that.
+
+**A RAW file and its JPEG.** Both have `IMG.xmp`, so what waits for one half will be in the other's sidecar too. `pendingEdit(photo)` in `src/app/culling_controller.cpp` is now the one place that says what a photo waits for: the edits of both halves, in the order of the keys. Everything asks it: what shows, the progress, the next photo without a mark, and whether a label is removed.
 
 - **Stars** had the hole that the review names: 3 on the RAW file and P on the JPEG ended with 0, and 3 on the JPEG, 5 on the RAW file and P on the JPEG with 3. A rejection of the other half that still waits had it too, because it keeps that half's stars.
-- **A rejection inside one half** counts for both now. P on the RAW file wrote a pick without stars, and the grid still showed the rejection of the JPEG. The pick or U brings stars then, whichever half it is pressed on: those that wait, else those that either half shows or keeps behind a rejection, else 0. So it no longer hides stars inside the RAW file with a 0 either
+- **A rejection inside one half** counts for both now. P on the RAW file wrote a pick without stars, and the grid still showed the rejection of the JPEG. The pick or U brings stars then, whichever half it is pressed on.
 - **Flags and labels** were written in the right order before, so the last key won in the file. But the other half showed its old mark until it was read again, so a label key there could add a label that was there already, or remove one that the person had just replaced. Now both halves show each key at once.
-- An edit that is saved counts on for the other half until that one's sidecars have been read after it. An answer that says nothing, as while another program saves the file, doesn't end that.
 - Who belongs together is the grouping's decision (`groupListing()`), as in the service: one RAW file and one picture. With two RAW files, or a JPEG and a PNG, each has a sidecar of its own and nothing is shared. The same goes for a photo that has only a sidecar of its own.
 
 | Point | What changed |
 | --- | --- |
-| Blocking 1: 3 and then P wrote 0 stars | On a photo whose only rejection is inside it, a pick or U still brings a 0, but not when stars are waiting to be saved. Then it brings those stars, the ones asked for last. So they are saved even if their own write fails, and the rejection doesn't come back in the grid. Nobody asked for the 0, so it isn't named when it fails and makes up for no lost stars. A 0 that somebody asked for does |
+| Blocking 1: 3 and then P wrote 0 stars | On a photo whose only rejection is inside it, a pick or U brings a 0 only if no stars are there when it is written, so the stars of an earlier key stay. Nobody asked for the 0, so it isn't named when it fails and makes up for no lost stars. A 0 that somebody asked for does |
 | Blocking 2: marks that fail behind Windows' sign-out screen | After a no, marks that fail hold the session up as well, with "Some ratings couldn't be saved" as the reason, until the person has closed the notice or has marked the photos again. A failure that was told before the question holds nothing up, and without a failure nothing changes. An app that closes lets go of it at once |
-| A notice names a photo that needs nothing more | Saved stars, a pick or U make up for a lost rejection, because each ends one. After a write, the other half of a RAW and JPEG pair is made up for too, if all of its sidecars were written. With a sidecar of its own it stays in the notice. One small thing is left: the window that waits to close decides before the other half has been read, so after a loss for a pair it can stay open although the notice then goes. Closing it again works |
+| A notice names a photo that needs nothing more | Saved stars, a pick or U make up for a lost rejection, because each ends one. After a write, the other half of a RAW and JPEG pair is made up for too, if all of its sidecars were written. With a sidecar of its own it stays in the notice. |
 | The window stays open and doesn't say why | If the marks that failed while it waited are made up for, it closes. Otherwise the notice is there |
 | `probe()` | lists the folder through `systemPath()`, as the helper does. Only Windows shows the difference, and no test does |
 | Marks for other folders wait during that check | As it was: nothing is lost, and after 60 s the dialog says that the drive isn't answering |
@@ -59,7 +103,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | 1. A slow, healthy drive counts as gone | Portions follow the speed: 20 photos first, then what fits into about ten seconds by the last one, between 10 and 200, at most twice as many as before. So up to three seconds a photo, something ends within a minute |
 | 2. What ends the rest of a command | The helper that doesn't answer, a journal that can't record, and now a folder that can't be listed. When nothing of a portion could be read, a worker looks whether the folder can be listed (`probe()`), and only if not, the rest is taken back. Until then nothing more goes to the service. Such a portion doesn't count as progress |
 | 3. The app renames, moves or deletes a photo while a mark for it waits | The controller isn't told, so the mark ends as "The photo isn't there any more". C2B takes it, with its file actions |
-| 4. RAW and JPEG in two portions | Photos that share a stem stand together in a command, and a portion never ends between them. This holds for a pick on a pair of which one is rejected inside too: both get the same stars |
+| 4. RAW and JPEG in two portions | Photos that share a stem stand together in a command, and a portion never ends between them. |
 | 5. The journal | Corrected under "What it costs" |
 | 6. The restart report | After each portion it reads the journal again (`app/main.cpp`, on a worker, and requests that come together are joined). To be measured together with PR 148 |
 | 7. A measurement of portions that succeed | `culling_large_ui`, a program of its own: 300 of 19,500 photos are written while the grid shows them, and all are taken back without a journal. `culling_ui` has its old size back |
@@ -190,6 +234,8 @@ The behaviour of Windows in the last row comes from its documentation and Qt's s
 | File | Why |
 | --- | --- |
 | `src/app/viewer_controller.cpp`, `reconcileObservation` | every written sidecar made the watcher drop the decoded photos and list the folder again. If only `.xmp` files or our own temporary files differ, the controller reads those sidecars instead |
+| `src/app/sidecar_service.{cpp,hpp}`, `src/worker/sidecar_protocol.hpp`, `src/worker/sidecar_server.hpp`, `tests/sidecar_write_tests.cpp`, `docs/contracts/ASSET-GROUP.md` | C1B's files, granted by the lead after the fourth review. `Options::beforeReadForTesting` lets a test hold the reads back |
+| `src/app/xmp_engine.{cpp,hpp}`, `tests/xmp_engine_tests.cpp` | C1A's engine, not granted: the field `starsUnknown`, see "After the fourth review" |
 | `src/app/binding_validation.hpp` | the migration of the old key |
 | `src/app/settings_policy.cpp`, `settings_file.cpp` | the new setting's type, and "Reset browsing" |
 | `ui/SettingsDialog.qml` | the row "Next photo after a mark" (the brief names the settings page, not the file), and "Reset browsing" names it |
@@ -256,8 +302,13 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `aMarkShowsAtOnceAndIsWritten` | four stars show only once they are written |
 | `aSavedMarkStaysWhenTheDriveReportsAnError` | the service's note isn't shown |
 | `aDriveThatDoesntAnswerIsNoticed`, `theEndOfTheSessionIsPutOff`, `lostMarksAreToldBeforeTheSessionEnds` (all rows but the last), `nothingHoldsTheSessionUpOnceTheAppCloses` | only the first question gets a no |
-| `aPickKeepsTheStarsThatWait`, the rows with 3 stars and "a 0 fails on its own" | the pick always brings a 0 that nobody asked for |
-| `theLastKeyWinsForAPair`, `aPickRightAfterTheOtherHalfIsSaved`, `photosWithOneSidecarShareTheMark` | no photo has another half |
+| `starsThatNobodyAskedFor` and `whatIsWrittenDoesntDependOnWhatWasRead`, the rows with 4 inside the RAW and a key on the JPEG | the service doesn't look at the other half (ways 3 and 4) |
+| `starsThatNobodyAskedFor`, both rows with another program's rejection | its -1 counts like one without stars |
+| `whatCantBeReadBringsNoStars` | a 0 is written although a photo can't be read |
+| `aPickWaitsForTheStarsThatAreBeingSaved` | a pick doesn't wait for the other sidecar |
+| `theOtherHalfComesWithTheResult`, `theLastKeyWinsForAPair`, `photosWithOneSidecarShareTheMark` | the other half's marks in the result aren't used |
+| `aLabelIsOnlyTakenFromWhoHasIt` | two photos count as a pair before their sidecars are known |
+| `aRejectionEndsBeforeItsSidecarWasRead` | the grid isn't told that a rejection ends |
 | `whatMakesUpForALostMark`, the first five rows | a saved mark makes up for the other kinds instead of its own |
 | `aWindowDoesntStayOpenForALossThatIsMadeUpFor` | the window takes "made up for" and "still lost" for each other |
 | `portionsFollowTheSpeed`, both rows | the size never changes |
@@ -290,7 +341,7 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `theConflictSignWorksWithTheKeyboard` | the text shows under the pointer only |
 | `aChangedPhotoIsNoticedBesideASidecar`, "the photo too" | the changed photo isn't looked at |
 
-`culling_large_ui` has no such change: it measures, and its limits are far off on purpose. Three have none either, because only the opposite of a change above would make them fail: "it was told before" in `lostMarksAreToldBeforeTheSessionEnds`, "the other half has a sidecar of its own too" in `whatMakesUpForALostMark` (it would fail if one written sidecar were enough; it now waits for an answer that was asked for after the write), and `photosWithASidecarEachShareNothing`.
+`culling_large_ui` has no such change: it measures, and its limits are far off on purpose. Two rows of `whatIsWrittenDoesntDependOnWhatWasRead` and `aPickLeavesTheStarsBeforeIt`, `aZeroThatNobodyAskedForMakesUpForNothing` guard against the code that was there at 8fe25ffa, where the stars were added at the key press; a small change doesn't bring that back. Three more have none, because only the opposite of a change above would make them fail: "it was told before" in `lostMarksAreToldBeforeTheSessionEnds`, "the other half has a sidecar of its own too" in `whatMakesUpForALostMark` (it would fail if one written sidecar were enough), and `photosWithASidecarEachShareNothing`.
 
 ## Runs
 
@@ -307,7 +358,7 @@ All on Linux, offscreen, with the software renderer, on the commit named. Up to 
 | 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
 | 841c011d | patches A and B | see "Fail-before changes" |
 | 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches. The branch builds by itself | 16 of 16 pass |
-| the head | the same 16 programs and `culling_large_ui` | queued, no result yet |
+| the head | the same 16 programs, `culling_large_ui` and `xmp_engine` | queued, no result yet |
 | the head | the joined patch, label `mut-joined` | queued, no result yet |
 | the head | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
@@ -337,10 +388,13 @@ Missing: the full offscreen suite, and everything on Windows.
 - The end of a session under a Linux desktop. The test calls what Qt's platform plugin calls.
 - The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours.
 - The look with real GPU rendering. The pictures come from the software renderer, with a stand-in for the photo.
+- The tile of a photo that isn't open and hasn't been read yet, at the moment when U or P ends its rejection (`knownRating` in `ui/PhotoGrid.qml`): the controller's part is tested, the line in QML is only read.
 - Screen readers; a drive that is slow or disconnects; folders of tens of thousands of photos (nothing was measured).
 
 ## Known limits
 
+- When another program saves a sidecar after a mark of ours, and the watcher doesn't report it, its marks show only when the folder is opened again (point 3 of the fourth review).
+- X on a photo whose other half can't be read keeps no stars of that half, see "After the fourth review".
 - A sidecar that another program deletes takes the watcher's normal way, with a new listing.
 - A new `.xmp` file appears as a row of its own in the grid only at the next refresh.
 - After a mark, the folder's time of change is newer than the known order, so the background listing of STEP-WITHOUT-LISTING runs once more, at the next step or the watcher's next report. Nobody waits for it: it takes at most half of the time, and nobody hears of it when the photos are the same. The grid isn't listed again.

@@ -1116,7 +1116,8 @@ Rectangle {
             readonly property string extension: panel.fileExtension(name)
             // C2A: what the user marked shows here before it is written, and before the row's rating is read again.
             readonly property var marks: image ? (viewer.culling.revision, viewer.culling.marksOf(path)) : null
-            readonly property var knownRating: marks && marks.rating !== undefined && !(marks.onlyInside && rating !== undefined) ? marks.rating : rating
+            readonly property var knownRating: marks && marks.rating !== undefined && !(marks.onlyInside && rating !== undefined) ? marks.rating
+                                              : rating < 0 && marks && marks.rejectionEnds ? undefined : rating
             readonly property string markText: panel.markText(marks)
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
             readonly property int stars: image && knownRating >= -1 && knownRating <= 5 ? knownRating : 0

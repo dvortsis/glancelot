@@ -1105,6 +1105,7 @@ ReadResult read(const QByteArray& document, std::stop_token cancel) {
     result.hasStars = state.rating.has_value() || state.onlyKept();
     result.hasFlag = state.pick.has_value() || state.minusRating;
     result.hasLabel = !state.label.isEmpty();
+    result.starsUnknown = state.rating == -1 && !state.ours;
     result.conflicting = state.conflicting;
     return result;
 }

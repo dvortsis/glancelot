@@ -174,6 +174,12 @@ private slots:
         QVERIFY(zero.hasStars && !zero.hasFlag && !zero.hasLabel);
         const ReadResult rejected = read(sample("darktable-list"));
         QVERIFY(rejected.hasStars && rejected.hasFlag && rejected.hasLabel);
+        // Another program's rejection doesn't say which stars it hides. Ours does, also that there were none.
+        const QByteArray theirs = described(kXmp + " xmp:Rating=\"-1\"");
+        QVERIFY(read(theirs).starsUnknown && !none.starsUnknown && !zero.starsUnknown);
+        Edit reject;
+        reject.flag = Flag::Reject;
+        QVERIFY(!read(rewrite(theirs, reject).bytes).starsUnknown && !read(rewrite({}, reject).bytes).starsUnknown);
     }
     void labelNamesRoundTrip() {
         for (int i = int(Label::Red); i <= int(Label::Purple); ++i) QCOMPARE(int(labelFromText(labelText(Label(i)))), i);

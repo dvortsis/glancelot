@@ -58,7 +58,8 @@ public:
     // "conflicting" (bool): the saved marks contradict each other. Those that do don't show.
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
     // ""); and "rating" (-1 to 5) when it is known here. Without it, what the grid's rating role says still holds; with "onlyInside", no
-    // sidecar or mark has a say in it, and a rating that the grid has read itself is as good and may be newer. No file access.
+    // sidecar or mark has a say in it, and a rating that the grid has read itself is as good and may be newer. "rejectionEnds": a mark is
+    // waiting that ends a rejection, so a -1 that the grid has read counts no more. No file access.
     Q_INVOKABLE QVariantMap marksOf(const QString& path) const;
     // The commands of the block "C2A" in the registry, except next-unreviewed.
     Q_INVOKABLE bool isMark(const QString& command) const;
