@@ -3,7 +3,7 @@
 | Part | Reviewed | Verdict |
 |---|---|---|
 | 1, `claude/c3` (PR 156) | `git diff 08e2a886 3627056fd2e5b9108ab83803cb0757d083605847`, `compare_follow.{hpp,cpp}` as a whole, `folderChanged` and its callers | **CHANGES REQUIRED**: two points block, each a condition of one line |
-| 2, `claude/c3-view` (PR 157) | the merge `904a4680` and everything else since `b024563f`, head `b5f0698c6d7c112252f274d1a1be7a6d9b155622` | **The merge is right.** It lands only with part 1's fix merged in |
+| 2, `claude/c3-view` (PR 157) | the merge `904a4680` and everything else since `b024563f`, head `b5f0698c6d7c112252f274d1a1be7a6d9b155622` | **APPROVED** for the merge only. The head contains part 1, so it can't land before part 1's fix is merged in |
 
 - **Reviewer:** a fresh-context Opus subagent that implemented none of this packet and wrote none of its reviews.
 - **Against:** [C3-REVIEW-R3.md](https://github.com/dvortsis/glancelot/blob/claude/review-c3-r3/docs/verification/C3-REVIEW-R3.md) and the handoff on `claude/c3-view`.
@@ -13,7 +13,7 @@ Line numbers are those of `3627056f`.
 
 **The promise:** after each report, each pane's name (`activePath`) and its picture belong to the same file, or the pane reads again, or it says that the photo is gone.
 
-**Result:** where the worker can prove what it read (NTFS, Linux with creation times), the promise held in all 5,000 random runs for each system that had a first listing and no cut ones. The three points of the third round are solved. The two points below are about photos for which the worker has no proof: on FAT cards, on some network drives, and hard-linked files on any drive.
+**Result:** where the worker can prove what it read (NTFS, Linux with creation times), the promise was checked after every report in 40,000 random runs for each system without cut listings. No pane had a wrong photo. One run on each system left a pane ready under a name that no file had (point 1 below). The three points of the third round are solved. The two points below are about photos for which the worker has no proof: on FAT cards, on some network drives, and hard-linked files on any drive.
 
 ## Blocking, part 1
 
@@ -51,7 +51,7 @@ Test: the table can't show this yet, because its worker always reads the file th
 | fat, share | `a:1 b:2` | `a:1 b:2`, `a:1 ...`, `a:1 b:5`, `a:1 b:5` | `a b`, `a b`, `a b` | `a b`, `a b*`, `a b` |
 | ntfs, `b` with a second hard link | `a:1 b:2&` | `a:1 b:2&`, `a:1 ...`, `a:1 b:5` | `a b`, `a b` | `a b`, `a b*` |
 
-The pane shows the old photo under the name of the new one. The report after that takes the new file as the pane's own, so it stays wrong. It needs a listing that fails or is cut before two good ones have shown the photo. That is the time right after each step, up to 2 s, or up to 30 s on a drive that can't be watched. R4-1's fix makes this state a little more frequent, so both belong together.
+The pane shows the old photo under the name of the new one. The report after that takes the new file as the pane's own, so it stays wrong. It needs a listing that fails or is cut before two good ones in a row have shown the photo. That is the time right after each step, up to 2 s, or up to 30 s on a drive that can't be watched. R4-1's fix makes this state a little more frequent, so both belong together.
 
 The packet's row "replaced behind a cut: fat" gives the pane two good listings first and so misses it. The handoff's limits name only a photo that is replaced before the first listing. They also say that a replaced photo is read again after a cut listing.
 
@@ -65,7 +65,7 @@ A pane gets here only if nobody knows its file, so reading once more when the na
 
 It also closes a very rare case with a proof: a picture that was read again because it fitted no listing, then a failed listing, then another photo in its place (3 of 10,000 runs without a first listing).
 
-With both fixes, random runs that began with a listing, 5,000 for each system and kind, ended with a wrong photo only where two files have the same size and time and can't be told apart, and once on FAT, when the app renamed photos while another program changed the same names and older listings came late.
+With both fixes and that of point 1, random runs that began with a listing, 5,000 for each system and kind, ended with a wrong photo only where two files have the same size and time and can't be told apart, and once on FAT, when the app renamed photos while another program changed the same names and older listings came late.
 
 ## Not blocking, part 1
 
@@ -101,6 +101,8 @@ Missing:
 | The app has renamed a photo, and another one has its old name in the same listing | right |
 | Linux without creation times | nothing is followed, and what changed is read again. A new file with the same number, size and time isn't noticed |
 | An empty listing that failed | like a cut one |
+| A pane whose photo is gone, and the new file with its name is replaced again | right by reading: it reads again |
+| A new name that differs only in upper and lower case, on Windows | right by reading: the spelling changes, the picture stays |
 
 Two reports during one step are right: the new request has no file yet and takes it from the listing. Files with the same size and time that change places on a drive without numbers can't be told apart, and on FAT only if their creation times differ. That is known.
 
@@ -112,7 +114,7 @@ On a drive that gives other numbers at each look: yes, both.
 - Each time the pane goes blank, and the zoom starts again from the whole photo (`CompareSession::setCandidate` empties it first).
 - A pane that is still loading is asked again too, and its worker is stopped. A photo that takes longer to open than the time between two looks never appears.
 
-Each report starts one read for each pane at most, and no wrong photo is shown. So this doesn't block, and the limit is named. If such drives matter: under the same name, the same creation time, size, time and time of change (not 0) could count as the same file, whatever its number.
+Each report starts one read for each pane at most, and no wrong photo stays. So this doesn't block, and the limit is named. If such drives matter: under the same name, the same creation time, size, time and time of change (not 0) could count as the same file, whatever its number.
 
 On all other drives it ends. A picture that fits no listing is read again once.
 
