@@ -7,7 +7,7 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | Branch | `claude/kept-files-clear`, PR 154, stacked on `claude/c1b` (PR 131) |
 | Exact base | `a975192021264ee4a99c8c4a6308ca20db447ac2`, the tip of PR 131 |
 | To see only this part | `git diff a9751920 HEAD` |
-| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in, and its confirmation at `db77cc32`. Then `lead/integrate-20` at `0fe98563` was merged in. New since then: `git diff 0fe98563 HEAD`, see "After the first run". `KEPT-FILES-CLEAR-REVIEW-B20.md` on `claude/review-kept-b20`: APPROVED at `301be072` by reading. New since then: `git diff 301be072 888d20a7`, see "After the third review", and `git diff 888d20a7 HEAD`, see "After the first run on Windows", which needs a fresh reviewer |
+| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in, and its confirmation at `db77cc32`. Then `lead/integrate-20` at `0fe98563` was merged in. New since then: `git diff 0fe98563 HEAD`, see "After the first run". `KEPT-FILES-CLEAR-REVIEW-B20.md` on `claude/review-kept-b20`: APPROVED at `301be072` by reading. New since then: `git diff 301be072 888d20a7`, see "After the third review", and `git diff 888d20a7 HEAD`, see "After the first run on Windows". `KEPT-FILES-CLEAR-REVIEW-SPEED.md` on `claude/review-kept-speed`: CHANGES REQUIRED at `2215da8c`, one condition, which is in since `e1937f97`. The same reviewer confirms `git diff 2215da8c e1937f97` |
 | State | The first Linux run was the one of batch 20, at `0fe98563`: `kept_files_clear` passed, `kept_files_clear_ui` failed in two tests. Both are fixed on top. The faults and the pictures haven't run |
 
 ## What a person sees
@@ -78,6 +78,10 @@ Lessons: when a type changes, look for each place that builds it, also from a `{
 - The single button, **Put back** and everything else read all of the record as before. The record's format, the locks, the order of the steps and the public header are unchanged. `withRoom()`, `setState()` and `reconcile()` are not touched.
 - `theWorkGrowsWithTheFiles` counts the bytes that the process reads and writes, as the system counts them, and the copies that are listed: twice as many files may take 2.1 times as much. It logs the times.
 - `aRecordThatIsAnotherIsReadAgain` changes one thing between two files in each row.
+
+After the review at `2215da8c`: the size is compared twice, by the path and on the open file, and the contract names the listing of the kept copies and the limit under "Decisions taken".
+
+Only the reading and writing grow in step with the number of files. In memory, the list of a record's items is still copied for each file, and put in order again after each entry. For 1,000 files that is nothing. For the 10,000 that the window can list it may add seconds, on the worker's thread. It stays so: the scanner would have to change for it.
 
 Lesson: a test with many items counts the work for two sizes. A time limit only shows that it is too slow on one machine.
 
@@ -179,7 +183,7 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 | K20, K27: the second turn, and its checks | `whatIsInUseGetsASecondTurn` |
 | K26: the end of the wait | `theWaitForTheSecondTurnCanBeEnded` |
 | K21, K22, K24, K25: the end without a trash, one file that goes, the last file, no others | `withoutATrashItEndsSoon` |
-| K28, K29, K30, K31: the record's size, file, last line or time isn't compared | `aRecordThatIsAnotherIsReadAgain` |
+| K28, K29, K30, K31: the record's size (both comparisons), file, last line or time isn't compared | `aRecordThatIsAnotherIsReadAgain` |
 | K32, K33, K35, K38: the next file's copy, a lock that is taken, another service, a drive without file numbers | `aRecordThatIsAnotherIsReadAgain` |
 | K34, K36: nothing is kept for the next file, or not for the look before the move | `theWorkGrowsWithTheFiles` |
 | K37: a file that the trash refuses ends it | `aRecordThatIsAnotherIsReadAgain`, `theWorkGrowsWithTheFiles` |
@@ -203,11 +207,12 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 
 `0fe98563`, Windows: `kept_files_clear` 41 passed, one failed, see "After the first run on Windows".
 
-`2215da8c`: queued on Linux, with `kept_files_clear`, `kept_files_clear_ui`, `restart_report`, `restart_report_ui`, `operation_journal` and `operation_journal_service`. This code has not been compiled yet.
+`e1937f97`: queued on Linux, with `kept_files_clear`, `kept_files_clear_ui`, `restart_report`, `restart_report_ui`, `operation_journal` and `operation_journal_service`. This code has not been compiled yet.
 
 ## Unverified
 
 - The time for 500 files of one change on Windows. The aim is under 5 seconds.
+- The comparison of the size on the open file has no row of its own: in the tests both comparisons give the same answer, so K28 takes both away.
 - No fault and no row shows by itself that an entry that failed ends what is known: the record has another time then as well, so it is read again in any case.
 - The fixes after the first run, the faults and the pictures, until their runs are through. Windows too: a plan with a normal run, the two window programs and twenty faults is ready for the Windows machine.
 - The real Recycle Bin and the real trash with this button: all tests use a stand-in. It is the path of the single button.
