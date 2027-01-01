@@ -861,8 +861,8 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
     }
     setRecordOrientation(record, raw ? 1 : facts.orientation); // turns the display size
 
-    record.bitDepth = 8;
-    record.colorSpace = QStringLiteral("sRGB");
+    record.bitDepth = 0; // not known: nothing here reads it yet
+    record.colorSpace.clear(); // not known until EXIF data or a profile says it
 
     // A short-lived shared-delete handle, so that this never blocks deleting or renaming the image away (EN-11). An
     // unreadable file keeps its name and size; the tags stay empty.

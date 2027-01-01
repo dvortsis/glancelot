@@ -15,6 +15,12 @@ set(GLANCELOT_VIEWER_SOURCES
 set(GLANCELOT_VIEWER_CONTEXT_SOURCES
   src/app/favorites_model.cpp include/glancelot/favorites_model.hpp
   src/app/folder_history.cpp include/glancelot/folder_history.hpp)
+# D2: the capability model and what fills it. Only the app and the capability tests compile it: it starts a decoder process and needs
+# Qt Quick, Qt6::GuiPrivate and src/render. The viewer controller's sources come from the first list.
+set(GLANCELOT_CAPABILITY_SOURCES
+  src/app/capability_model.cpp include/glancelot/capability_model.hpp
+  src/app/capability_probes.cpp src/app/capability_probes.hpp
+  src/app/capability_service.cpp src/app/capability_service.hpp)
 # B2-SLIM: the operation journal. A target that compiles this list also needs src/app/file_operation_service.cpp, for
 # platform_trash::make(). The services reach the journal through src/app/mutation_journal.hpp, so they compile without this list. The
 # app target lists it from B2-SLIM-B3 on, which installs the journal.

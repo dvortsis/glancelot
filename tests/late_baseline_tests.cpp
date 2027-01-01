@@ -192,7 +192,7 @@ private slots:
         scan->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),15000);
         QCOMPARE(decodes,2);QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));
-        QVERIFY2(viewer.status().contains("display profile"),qPrintable(viewer.status()));
+        QVERIFY2(!viewer.status().isEmpty()&&!viewer.status().contains("display profile"),qPrintable(viewer.status()));
         QTRY_VERIFY_WITH_TIMEOUT(!first||first->state()==QProcess::NotRunning,5000);
     }
 

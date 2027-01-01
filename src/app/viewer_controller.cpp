@@ -1575,7 +1575,7 @@ struct ViewerController::Private {
         finishDecodeTrace(glancelot::perf::None,std::uint64_t(image.sizeInBytes()));
         loading=false; imageReady=true;
         if(!refinementPending)decodeClient.stopDeadline(); // a Fit's worker must end too: the whole photo waits for it
-        const auto described=result.message.value("color").toString()+" · display profile not yet managed";
+        const auto described=result.message.value("color").toString();
         if(refine ? status==firstTierStatus||(detailRetrying&&status==detailStatus) : !std::exchange(quietDecode,false))status=described;
         if(!refine){firstTierStatus=described;notePosition(path);reportDroppedCopy();}
         detailRetrying=false;
@@ -1800,7 +1800,7 @@ struct ViewerController::Private {
             const auto hitStart=glancelot::perf::detail::begin();
             const auto contents=contentsOf(path,sourceToken);
             show(reused,hit.tier,hit.sizeBucket,about,sourceToken,contents);lastDecodeCacheHit=true;loading=false;imageReady=true;
-            firstTierStatus=status="Cached · display profile not yet managed";notePosition(path);reportDroppedCopy();
+            firstTierStatus=status="Cached";notePosition(path);reportDroppedCopy();
             glancelot::perf::detail::finish(glancelot::perf::Stage::Decode,token,hitStart,
                 glancelot::perf::Flag::CacheHit,std::uint64_t(image.sizeInBytes()));
             displayManager.updatePhoto(path, photo(), generation);

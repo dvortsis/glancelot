@@ -1833,7 +1833,7 @@ tasks:
     title: F043 capability model
     requirements: [UX-04]
     owner: lead
-    state: planned
+    state: implementing
     state_note: "Depends on D1A, where the tier, source size and imageColour that D2 reads arrive (roadmap of December 17: 'After D1a')."
     depends: [PHASE2-CONTRACTS, D1A]
     wave: 3

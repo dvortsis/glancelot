@@ -1,7 +1,9 @@
 #pragma once
 // Private app helper (not a public contract): the one place that names the QML context properties ui/Main.qml reads.
 // app/main.cpp and every shipped-QML test harness (tests/ui_test_support.hpp, grid, fs_watch and monitor UI tests)
-// call it, so a service added here reaches the app and the tests together. References: every service is required.
+// call it, so a service added here reaches the app and the tests together. References: every service is required. A pointer is
+// for one that the interface can do without.
+#include "glancelot/capability_model.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/favorites_model.hpp"
 #include "glancelot/file_operation_service.hpp"
@@ -26,6 +28,7 @@ struct ViewerContext {
     DirectoryEntryModel& fileGrid;
     ThemeManager& theme;
     FileOperationService& fileOperations;
+    glancelot::CapabilityModel* capabilities = nullptr; // D2. Without it the interface says "not checked"
 };
 
 inline void installViewerContext(QQmlContext& context, const ViewerContext& services) {
@@ -40,4 +43,5 @@ inline void installViewerContext(QQmlContext& context, const ViewerContext& serv
     context.setContextProperty(QStringLiteral("fileGrid"), &services.fileGrid);
     context.setContextProperty(QStringLiteral("theme"), &services.theme);
     context.setContextProperty(QStringLiteral("fileOperations"), &services.fileOperations);
+    context.setContextProperty(QStringLiteral("capabilities"), static_cast<QObject*>(services.capabilities));
 }

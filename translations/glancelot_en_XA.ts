@@ -1511,6 +1511,14 @@
         <source>There are no kept files.</source>
         <translation>[Théré àré ñõ képt fîlés.]</translation>
     </message>
+    <message>
+        <source>This display system can&apos;t show a second window, so the reference photo can&apos;t open.</source>
+        <translation>[Thîs dîsplàý sýstém çàñ&apos;t shõw à séçõñd wîñdõw, sõ thé référéñçé phõtõ çàñ&apos;t õpéñ.]</translation>
+    </message>
+    <message>
+        <source>The reference window couldn&apos;t open on this display system.</source>
+        <translation>[Thé référéñçé wîñdõw çõûldñ&apos;t õpéñ õñ thîs dîsplàý sýstém.]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -1621,6 +1629,30 @@
     <message>
         <source>Reading metadata...</source>
         <translation>[Réàdîñg métàdàtà...]</translation>
+    </message>
+    <message>
+        <source>Shown in full detail.</source>
+        <translation>[Shõwñ îñ fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>Shown scaled to the window.</source>
+        <translation>[Shõwñ sçàléd tõ thé wîñdõw.]</translation>
+    </message>
+    <message>
+        <source>Shows the preview inside the file.</source>
+        <translation>[Shõws thé prévîéw îñsîdé thé fîlé.]</translation>
+    </message>
+    <message>
+        <source>%1. %2</source>
+        <translation>[%1. %2]</translation>
+    </message>
+    <message>
+        <source>Bits per colour: unknown</source>
+        <translation>[Bîts pér çõlõûr: ûñkñõwñ]</translation>
+    </message>
+    <message>
+        <source>Read-only drive: this photo can&apos;t be renamed, moved or deleted.</source>
+        <translation>[Réàd-õñlý drîvé: thîs phõtõ çàñ&apos;t bé réñàméd, mõvéd õr délétéd.]</translation>
     </message>
 </context>
 <context>
@@ -3022,6 +3054,10 @@
     <message>
         <source>Restore defaults</source>
         <translation>[Réstõré défàûlts]</translation>
+    </message>
+    <message>
+        <source>Capabilities</source>
+        <translation>[Çàpàbîlîtîés]</translation>
     </message>
 </context>
 <context>
@@ -4564,6 +4600,376 @@
     <message>
         <source>Save a copy</source>
         <translation>[Sàvé à çõpý]</translation>
+    </message>
+</context>
+<context>
+    <name>Capabilities</name>
+    <message>
+        <source>More</source>
+        <translation>[Mõré]</translation>
+    </message>
+    <message>
+        <source>This list is too long to show in full.</source>
+        <translation>[Thîs lîst îs tõõ lõñg tõ shõw îñ fûll.]</translation>
+    </message>
+    <message>
+        <source>Not checked yet.</source>
+        <translation>[Ñõt çhéçkéd ýét.]</translation>
+    </message>
+    <message>
+        <source>Opens %1.</source>
+        <translation>[Õpéñs %1.]</translation>
+    </message>
+    <message>
+        <source>Can&apos;t open %1 here.</source>
+        <translation>[Çàñ&apos;t õpéñ %1 héré.]</translation>
+    </message>
+    <message>
+        <source>Colours are matched to this monitor.</source>
+        <translation>[Çõlõûrs àré màtçhéd tõ thîs mõñîtõr.]</translation>
+    </message>
+    <message>
+        <source>Colours are shown in sRGB.</source>
+        <translation>[Çõlõûrs àré shõwñ îñ sRGB.]</translation>
+    </message>
+    <message>
+        <source>1 monitor is connected.</source>
+        <translation>[1 mõñîtõr îs çõññéçtéd.]</translation>
+    </message>
+    <message>
+        <source>%1 monitors are connected.</source>
+        <translation>[%1 mõñîtõrs àré çõññéçtéd.]</translation>
+    </message>
+    <message>
+        <source>No folder is open.</source>
+        <translation>[Ñõ fõldér îs õpéñ.]</translation>
+    </message>
+    <message>
+        <source>The drive of this folder isn&apos;t read-only.</source>
+        <translation>[Thé drîvé õf thîs fõldér îsñ&apos;t réàd-õñlý.]</translation>
+    </message>
+    <message>
+        <source>Photos and folders are on the server, not on this computer.</source>
+        <translation>[Phõtõs àñd fõldérs àré õñ thé sérvér, ñõt õñ thîs çõmpûtér.]</translation>
+    </message>
+    <message>
+        <source>Animated GIF</source>
+        <translation>[Àñîmàtéd GÎF]</translation>
+    </message>
+    <message>
+        <source>Animated WebP</source>
+        <translation>[Àñîmàtéd WébP]</translation>
+    </message>
+    <message>
+        <source>Animated PNG</source>
+        <translation>[Àñîmàtéd PÑG]</translation>
+    </message>
+    <message>
+        <source>Only the first picture is shown.</source>
+        <translation>[Õñlý thé fîrst pîçtûré îs shõwñ.]</translation>
+    </message>
+    <message>
+        <source>TIFF with several pages</source>
+        <translation>[TÎFF wîth sévéràl pàgés]</translation>
+    </message>
+    <message>
+        <source>PNG with 16 bits per colour</source>
+        <translation>[PÑG wîth 16 bîts pér çõlõûr]</translation>
+    </message>
+    <message>
+        <source>Shown with 8 bits per colour.</source>
+        <translation>[Shõwñ wîth 8 bîts pér çõlõûr.]</translation>
+    </message>
+    <message>
+        <source>TIFF with 16 bits per colour</source>
+        <translation>[TÎFF wîth 16 bîts pér çõlõûr]</translation>
+    </message>
+    <message>
+        <source>Checked shortly after the start.</source>
+        <translation>[Çhéçkéd shõrtlý àftér thé stàrt.]</translation>
+    </message>
+    <message>
+        <source>The drive didn&apos;t answer in time.</source>
+        <translation>[Thé drîvé dîdñ&apos;t àñswér îñ tîmé.]</translation>
+    </message>
+    <message>
+        <source>The part of Glancelot that reads photos didn&apos;t start.</source>
+        <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs dîdñ&apos;t stàrt.]</translation>
+    </message>
+    <message>
+        <source>The part of Glancelot that reads photos didn&apos;t answer in time.</source>
+        <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs dîdñ&apos;t àñswér îñ tîmé.]</translation>
+    </message>
+    <message>
+        <source>The part of Glancelot that reads photos gave no usable answer.</source>
+        <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs gàvé ñõ ûsàblé àñswér.]</translation>
+    </message>
+    <message>
+        <source>Photo formats</source>
+        <translation>[Phõtõ fõrmàts]</translation>
+    </message>
+    <message>
+        <source>Folders don&apos;t list these files.</source>
+        <translation>[Fõldérs dõñ&apos;t lîst thésé fîlés.]</translation>
+    </message>
+    <message>
+        <source>This installation has no reader for these files.</source>
+        <translation>[Thîs îñstàllàtîõñ hàs ñõ réàdér fõr thésé fîlés.]</translation>
+    </message>
+    <message>
+        <source>Camera RAW</source>
+        <translation>[Çàmérà RÀW]</translation>
+    </message>
+    <message>
+        <source>RAW files show their embedded preview.</source>
+        <translation>[RÀW fîlés shõw théîr émbéddéd prévîéw.]</translation>
+    </message>
+    <message>
+        <source>Qt version of the photo reader</source>
+        <translation>[Qt vérsîõñ õf thé phõtõ réàdér]</translation>
+    </message>
+    <message>
+        <source>Colours of this photo</source>
+        <translation>[Çõlõûrs õf thîs phõtõ]</translation>
+    </message>
+    <message>
+        <source>Converted from its colour profile</source>
+        <translation>[Çõñvértéd frõm îts çõlõûr prõfîlé]</translation>
+    </message>
+    <message>
+        <source>It has no colour profile, so sRGB is assumed</source>
+        <translation>[Ît hàs ñõ çõlõûr prõfîlé, sõ sRGB îs àssûméd]</translation>
+    </message>
+    <message>
+        <source>Bits per colour in this photo</source>
+        <translation>[Bîts pér çõlõûr îñ thîs phõtõ]</translation>
+    </message>
+    <message>
+        <source>Glancelot doesn&apos;t read this yet.</source>
+        <translation>[Glàñçélõt dõésñ&apos;t réàd thîs ýét.]</translation>
+    </message>
+    <message>
+        <source>Colours on screen</source>
+        <translation>[Çõlõûrs õñ sçrééñ]</translation>
+    </message>
+    <message>
+        <source>sRGB, 8 bits per colour</source>
+        <translation>[sRGB, 8 bîts pér çõlõûr]</translation>
+    </message>
+    <message>
+        <source>Colour profiles in photos</source>
+        <translation>[Çõlõûr prõfîlés îñ phõtõs]</translation>
+    </message>
+    <message>
+        <source>Colours matched to the monitor</source>
+        <translation>[Çõlõûrs màtçhéd tõ thé mõñîtõr]</translation>
+    </message>
+    <message>
+        <source>The main window shows sRGB and doesn&apos;t use the monitor&apos;s colour profile.</source>
+        <translation>[Thé màîñ wîñdõw shõws sRGB àñd dõésñ&apos;t ûsé thé mõñîtõr&apos;s çõlõûr prõfîlé.]</translation>
+    </message>
+    <message>
+        <source>Colours matched in a presentation</source>
+        <translation>[Çõlõûrs màtçhéd îñ à préséñtàtîõñ]</translation>
+    </message>
+    <message>
+        <source>Uses the monitor&apos;s profile: %1</source>
+        <translation>[Ûsés thé mõñîtõr&apos;s prõfîlé: %1]</translation>
+    </message>
+    <message>
+        <source>The monitor&apos;s colour profile is being read.</source>
+        <translation>[Thé mõñîtõr&apos;s çõlõûr prõfîlé îs béîñg réàd.]</translation>
+    </message>
+    <message>
+        <source>Shown in sRGB, because the monitor&apos;s colour profile couldn&apos;t be used.</source>
+        <translation>[Shõwñ îñ sRGB, béçàûsé thé mõñîtõr&apos;s çõlõûr prõfîlé çõûldñ&apos;t bé ûséd.]</translation>
+    </message>
+    <message>
+        <source>Known once a presentation is open.</source>
+        <translation>[Kñõwñ õñçé à préséñtàtîõñ îs õpéñ.]</translation>
+    </message>
+    <message>
+        <source>HDR</source>
+        <translation>[HDR]</translation>
+    </message>
+    <message>
+        <source>HDR photos are shown in the normal range.</source>
+        <translation>[HDR phõtõs àré shõwñ îñ thé ñõrmàl ràñgé.]</translation>
+    </message>
+    <message>
+        <source>How exact the monitor&apos;s colours are</source>
+        <translation>[Hõw éxàçt thé mõñîtõr&apos;s çõlõûrs àré]</translation>
+    </message>
+    <message>
+        <source>Only a measurement at the monitor can tell.</source>
+        <translation>[Õñlý à méàsûréméñt àt thé mõñîtõr çàñ téll.]</translation>
+    </message>
+    <message>
+        <source>The system doesn&apos;t say.</source>
+        <translation>[Thé sýstém dõésñ&apos;t sàý.]</translation>
+    </message>
+    <message>
+        <source>Graphics</source>
+        <translation>[Gràphîçs]</translation>
+    </message>
+    <message>
+        <source>Glancelot draws without a graphics card. Large photos can feel slow.</source>
+        <translation>[Glàñçélõt dràws wîthõût à gràphîçs çàrd. Làrgé phõtõs çàñ féél slõw.]</translation>
+    </message>
+    <message>
+        <source>Reference window</source>
+        <translation>[Référéñçé wîñdõw]</translation>
+    </message>
+    <message>
+        <source>The reference window couldn&apos;t open on this display system.</source>
+        <translation>[Thé référéñçé wîñdõw çõûldñ&apos;t õpéñ õñ thîs dîsplàý sýstém.]</translation>
+    </message>
+    <message>
+        <source>This display system shows one window at a time.</source>
+        <translation>[Thîs dîsplàý sýstém shõws õñé wîñdõw àt à tîmé.]</translation>
+    </message>
+    <message>
+        <source>Opens on the same remote desktop. It can&apos;t be moved to another monitor.</source>
+        <translation>[Õpéñs õñ thé sàmé rémõté désktõp. Ît çàñ&apos;t bé mõvéd tõ àñõthér mõñîtõr.]</translation>
+    </message>
+    <message>
+        <source>Your compositor decides where it opens.</source>
+        <translation>[Ýõûr çõmpõsîtõr déçîdés whéré ît õpéñs.]</translation>
+    </message>
+    <message>
+        <source>Monitor %1</source>
+        <translation>[Mõñîtõr %1]</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>[%1 (%2)]</translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation>[Sçàlé]</translation>
+    </message>
+    <message>
+        <source>%1 percent</source>
+        <translation>[%1 pérçéñt]</translation>
+    </message>
+    <message>
+        <source>Refresh rate</source>
+        <translation>[Réfrésh ràté]</translation>
+    </message>
+    <message>
+        <source>%1 Hz</source>
+        <translation>[%1 Hz]</translation>
+    </message>
+    <message>
+        <source>Colour depth</source>
+        <translation>[Çõlõûr dépth]</translation>
+    </message>
+    <message>
+        <source>%1 bits per pixel</source>
+        <translation>[%1 bîts pér pîxél]</translation>
+    </message>
+    <message>
+        <source>Colour space</source>
+        <translation>[Çõlõûr spàçé]</translation>
+    </message>
+    <message>
+        <source>Colour profile</source>
+        <translation>[Çõlõûr prõfîlé]</translation>
+    </message>
+    <message>
+        <source>Glancelot found none that it can read.</source>
+        <translation>[Glàñçélõt fõûñd ñõñé thàt ît çàñ réàd.]</translation>
+    </message>
+    <message>
+        <source>Glancelot couldn&apos;t check this folder.</source>
+        <translation>[Glàñçélõt çõûldñ&apos;t çhéçk thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>This folder can&apos;t be found any more.</source>
+        <translation>[Thîs fõldér çàñ&apos;t bé fõûñd àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>Folder can be opened</source>
+        <translation>[Fõldér çàñ bé õpéñéd]</translation>
+    </message>
+    <message>
+        <source>Read-only drive</source>
+        <translation>[Réàd-õñlý drîvé]</translation>
+    </message>
+    <message>
+        <source>This folder is on a read-only drive. Its photos can&apos;t be renamed, moved or deleted.</source>
+        <translation>[Thîs fõldér îs õñ à réàd-õñlý drîvé. Îts phõtõs çàñ&apos;t bé réñàméd, mõvéd õr délétéd.]</translation>
+    </message>
+    <message>
+        <source>SSD</source>
+        <translation>[SSD]</translation>
+    </message>
+    <message>
+        <source>Hard disk</source>
+        <translation>[Hàrd dîsk]</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>[Ñétwõrk]</translation>
+    </message>
+    <message>
+        <source>Kind of drive</source>
+        <translation>[Kîñd õf drîvé]</translation>
+    </message>
+    <message>
+        <source>Photos are on a server</source>
+        <translation>[Phõtõs àré õñ à sérvér]</translation>
+    </message>
+    <message>
+        <source>Paths are on the server, not this computer.</source>
+        <translation>[Pàths àré õñ thé sérvér, ñõt thîs çõmpûtér.]</translation>
+    </message>
+</context>
+<context>
+    <name>CapabilityPage</name>
+    <message>
+        <source>Yes</source>
+        <translation>[Ýés]</translation>
+    </message>
+    <message>
+        <source>Partly</source>
+        <translation>[Pàrtlý]</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>[Ñõ]</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>[Ûñkñõwñ]</translation>
+    </message>
+    <message>
+        <source>%1: %2. %3</source>
+        <translation>[%1: %2. %3]</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>[%1: %2]</translation>
+    </message>
+    <message>
+        <source>Photo formats</source>
+        <translation>[Phõtõ fõrmàts]</translation>
+    </message>
+    <message>
+        <source>Not checked yet.</source>
+        <translation>[Ñõt çhéçkéd ýét.]</translation>
+    </message>
+    <message>
+        <source>Colours</source>
+        <translation>[Çõlõûrs]</translation>
+    </message>
+    <message>
+        <source>Display</source>
+        <translation>[Dîsplàý]</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>[Õpéñ fõldér]</translation>
     </message>
 </context>
 </TS>

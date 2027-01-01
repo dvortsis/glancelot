@@ -6,6 +6,7 @@
 #include "monitor_customization_topology.hpp"
 #include "settings_retry.hpp"
 #include "startup_window_geometry.hpp"
+#include "window_placement.hpp"
 #include "presentation_window.hpp"
 #include "image_canvas.hpp"
 #include <QGuiApplication>
@@ -35,7 +36,7 @@ QJsonObject mergeFields(QJsonObject current,const QJsonObject& patch) {
 QScreen* screenFor(const QString& id) {
     for(auto* s:QGuiApplication::screens())if(DisplayManager::computeDisplayId(s)==id)return s;return nullptr;
 }
-bool canPosition() {return !QGuiApplication::platformName().startsWith("wayland");}
+bool canPosition() {return detail::canPositionWindows();}
 QRect reachable(QRect preferred,QScreen* target,QSize minimum={320,240}) {
     if(target&&!QGuiApplication::screens().contains(target))target=nullptr;
     if(!target)target=QGuiApplication::primaryScreen();

@@ -25,6 +25,7 @@ UiDialog {
         { id: "viewing", label: qsTr("Viewing"), icon: "eye" },
         { id: "browsing", label: qsTr("Browsing"), icon: "folder" },
         { id: "controls", label: qsTr("Controls"), icon: "keyboard" },
+        { id: "capabilities", label: qsTr("Capabilities"), icon: "computer" }, // D2
         { id: "about", label: qsTr("About"), icon: "info" }
     ]
     readonly property int sectionIndex: Math.max(0, sections.findIndex(item => item.id === section))
@@ -141,6 +142,7 @@ UiDialog {
             }
             return false
         }
+        if (secId === "capabilities") return capabilityPage.anyMatch(q)
         if (secId === "about") {
             return aboutPage.anyMatch()
                 || rowMatches("Settings management", "Export import backup reset")
@@ -924,6 +926,11 @@ UiDialog {
                         onClicked: resetConfirm.ask("shortcuts")
                     }
                 }
+            }
+
+            Page {
+                heading: qsTr("Capabilities")
+                CapabilityPage { id: capabilityPage; settings: dialog; capabilities: dialog.host.capabilityModel; query: settingsSearch.text } // D2
             }
 
             Page {

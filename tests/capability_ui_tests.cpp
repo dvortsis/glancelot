@@ -1,0 +1,323 @@
+// D2 (docs/contracts/CAPABILITY.md): Settings > Capabilities, the lines of the metadata inspector and the check of the reference window,
+// through the shipped Main.qml with the real service and the real decoder. Monitors, the drive and the display system are made up.
+// With GLANCELOT_CAPABILITY_SHOTS set, pictures go to the log as text.
+#include "ui_test_support.hpp"
+#include "capability_service.hpp"
+#include <QAccessible>
+#include <QBuffer>
+#include <QColorSpace>
+#include <QDirIterator>
+#include <QSignalSpy>
+#include <cstdio>
+
+using namespace glancelot;
+
+namespace {
+constexpr int kWait = 15000;
+const char* const kGroups[] = {"decoder", "colour", "display", "source"};
+
+struct Facts { // what the made-up machine says
+    std::atomic_int readOnly{-1}; // -1: couldn't tell
+    SecondaryWindowFacts windows{true, true, false};
+    QList<DisplayInfo> displays;
+    Facts() {
+        for (const char* name : {"U2720Q", "XB271HU"}) {
+            DisplayInfo info; info.id = QString("ID-") + name; info.name = name; info.model = name; info.colorSpace = displays.isEmpty() ? "Display P3" : "Unknown";
+            displays.append(info);
+        }
+    }
+};
+struct App : Harness {
+    Facts facts;
+    std::unique_ptr<CapabilityService> service;
+    App() {
+        CapabilityService::Options options;
+        options.askAfterStartMs = 0; options.askAfterPhotoMs = 0;
+        options.lookAtSource = [this](const QString&) {
+            detail::SourceFacts found; found.reach = detail::SourceFacts::Reach::Here; found.storage = StorageDeviceType::Ssd;
+            if (facts.readOnly >= 0) found.readOnly = facts.readOnly == 1;
+            return found;
+        };
+        options.windowFacts = [this] { return facts.windows; };
+        options.displays = [this] { return facts.displays; };
+        service = std::make_unique<CapabilityService>(viewer, options);
+        engine.rootContext()->setContextProperty("capabilities", service.get());
+        if (window) { service->setWindow(window); service->setScreenScope("ID-U2720Q"); }
+    }
+    ~App() { engine.rootContext()->setContextProperty("capabilities", static_cast<QObject*>(nullptr)); service.reset(); }
+    bool decoderAnswered() { return QTest::qWaitFor([&] { return service->support("decoder.jpeg.still") == "supported"; }, kWait); }
+};
+
+QObject* settings(Harness& h) { return h.object("settingsDialog"); }
+QQuickItem* item(Harness& h, const QString& name) { return named(h.window, name); }
+bool shown(Harness& h, const QString& name) { auto* found = item(h, name); return found && found->isVisible(); }
+QString textOf(Harness& h, const QString& name) { auto* found = item(h, name); return found ? found->property("text").toString() : QString("(not there)"); }
+bool openPage(Harness& h) {
+    QMetaObject::invokeMethod(settings(h), "openSection", Q_ARG(QVariant, QString("capabilities")), Q_ARG(QVariant, false));
+    return QTest::qWaitFor([&] { // open, and laid out for the size that the window has now
+        const auto* page = item(h, "capabilityPage");
+        return settings(h)->property("opened").toBool() && page && page->isVisible() && page->width() > 0
+            && settings(h)->property("width").toInt() == std::min(800, h.window->width() - 32) && page->width() < settings(h)->property("width").toReal();
+    }, kWait);
+}
+QQuickItem* scroller(QQuickItem* from) {
+    for (QQuickItem* at = from->parentItem(); at; at = at->parentItem()) if (at->property("contentY").isValid()) return at;
+    return nullptr;
+}
+bool inside(QQuickItem* what) {
+    const QRectF box = what->mapRectToItem(scroller(what), QRectF(0, 0, what->width(), what->height()));
+    return box.top() >= -0.5 && (box.bottom() <= scroller(what)->height() + 0.5 || box.height() > scroller(what)->height());
+}
+QList<QQuickItem*> visibleItems(QQuickItem* root) {
+    QList<QQuickItem*> found, pending{root};
+    while (!pending.isEmpty()) {
+        auto* at = pending.takeFirst();
+        if (!at->isVisible()) continue;
+        found << at; pending << at->childItems();
+    }
+    return found;
+}
+QList<QQuickItem*> rows(Harness& h, const QString& group = {}) { // from top to bottom
+    QList<QQuickItem*> found;
+    auto* root = group.isEmpty() ? item(h, "capabilityPage") : item(h, "capabilityGroup-" + group);
+    for (auto* at : root ? visibleItems(root) : QList<QQuickItem*>()) if (at->objectName().startsWith("capabilityRow-")) found << at;
+    std::sort(found.begin(), found.end(), [](QQuickItem* a, QQuickItem* b) { return a->mapToScene(QPointF()).y() < b->mapToScene(QPointF()).y(); });
+    return found;
+}
+QString spoken(QQuickItem* what) { auto* access = QAccessible::queryAccessibleInterface(what); return access ? access->text(QAccessible::Name) : QString(); }
+// Text that can't be read to its end, lies past the edge, or lies over another one.
+QStringList cutOff(QQuickItem* root) {
+    QStringList problems; QList<std::pair<QRectF, QString>> places;
+    for (auto* at : visibleItems(root)) {
+        const QString text = at->property("text").toString();
+        if (!at->inherits("QQuickText") || text.isEmpty()) continue;
+        const QRectF box = at->mapRectToItem(root, QRectF(0, 0, at->width(), at->height()));
+        if (at->property("truncated").toBool()) problems << "elided: " + text;
+        if (at->property("contentWidth").toReal() > at->width() + 1) problems << "wider than its place: " + text;
+        if (at->property("contentHeight").toReal() > at->height() + 1) problems << "higher than its place: " + text;
+        if (box.left() < -0.5 || box.right() > root->width() + 0.5) problems << "past the edge: " + text;
+        for (const auto& [other, what] : places) if (const QRectF both = other.intersected(box); both.width() > 1 && both.height() > 1) problems << "over another: " + text + " / " + what;
+        places.append({box, text});
+    }
+    return problems;
+}
+void shot(Harness& h, const QString& name) {
+    if (qEnvironmentVariableIsEmpty("GLANCELOT_CAPABILITY_SHOTS")) return;
+    QTest::qWait(300); // sleep-ok: only for pictures, past the colour transitions
+    QByteArray png; QBuffer buffer(&png); buffer.open(QIODevice::WriteOnly); h.window->grabWindow().save(&buffer, "PNG");
+    const QByteArray text = png.toBase64();
+    std::printf("\nSHOT %s\n", qPrintable(name));
+    for (qsizetype i = 0; i < text.size(); i += 3000) std::printf("PNG:%s\n", text.mid(i, 3000).constData());
+    std::printf("SHOTEND\n"); std::fflush(stdout);
+}
+bool showInspector(Harness& h) {
+    h.layout.setVisible("metadata", true); h.viewer.setMetadataVisible(true);
+    return QTest::qWaitFor([&] { auto* pane = item(h, "metadataHud"); return pane && pane->isVisible() && pane->width() >= 200; }, kWait);
+}
+QQuickWindow* reference(Harness& h) { return h.window->findChild<QQuickWindow*>("referenceWindow"); }
+QString notice(Harness& h) { return h.object("deleteFlow")->property("noticeText").toString(); }
+} // namespace
+
+class CapabilityUiTests final : public QObject {
+    Q_OBJECT
+    std::unique_ptr<QTemporaryDir> config;
+private slots:
+    void initTestCase() {
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        QQuickStyle::setStyle("Basic");
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+        QAccessible::setActive(true);
+    }
+    void init() {
+        config = std::make_unique<QTemporaryDir>(); QVERIFY(config->isValid()); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8());
+        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(CapabilityPage|MetadataHud)\\.qml:.*[Bb]inding loop"));
+    }
+
+    void settingsListAllFourSections() {
+        App h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        QVERIFY(h.decoderAnswered()); QVERIFY(openPage(h));
+        for (const char* group : kGroups) {
+            QVERIFY2(shown(h, QString("capabilityGroup-") + group), group);
+            QTRY_COMPARE_WITH_TIMEOUT(rows(h, group).size(), h.service->section(group).size(), kWait);
+            QVERIFY(QString(group) == "source" || rows(h, group).size() > 2);
+        }
+        QCOMPARE(textOf(h, "capabilitySummary-decoder"), h.service->decoderSummary()); QVERIFY(textOf(h, "capabilitySummary-decoder").startsWith("Opens "));
+        QCOMPARE(textOf(h, "capabilitySummary-colour"), QString("Colours are shown in sRGB.")); QCOMPARE(textOf(h, "capabilitySummary-source"), QString("No folder is open."));
+        // Each row says its state in words, on screen and to a screen reader.
+        const auto row = [&](const char* id) { return item(h, QString("capabilityRow-") + id); };
+        for (const auto& [id, says] : {std::pair{"decoder.png.still", "PNG: Yes"}, {"decoder.png.animated", "Animated PNG: No. Only the first picture is shown."},
+                 {"decoder.raw", "Camera RAW: Partly. RAW files show their embedded preview."}, {"colour.physical", "How exact the monitor's colours are: Unknown. Only a measurement at the monitor can tell."},
+                 {"display.ID-U2720Q.colorSpace", "Colour space (U2720Q): Display P3"}, {"display.ID-XB271HU.colorSpace", "Colour space (XB271HU): Unknown. The system doesn't say."}}) {
+            QVERIFY2(row(id), id); QCOMPARE(spoken(row(id)), QString(says));
+            QString seen; for (auto* at : visibleItems(row(id))) if (at->objectName() == "capabilityAnswer") seen = at->property("text").toString();
+            QVERIFY2(!seen.isEmpty() && QString(says).contains(": " + seen), qPrintable(seen));
+        }
+    }
+    // Before the decoder has answered, and in a program without the model.
+    void whatIsNotKnownYetSaysSo() {
+        Harness plain; QVERIFY(plain.window); plain.window->resize(1180, 780); QVERIFY(activate(plain)); QVERIFY(openPage(plain));
+        for (const char* group : kGroups) QCOMPARE(textOf(plain, QString("capabilitySummary-") + group), QString("Not checked yet."));
+        QVERIFY(rows(plain).isEmpty());
+    }
+    void noFixedClaimIsLeft() {
+        int files = 0;
+        for (const char* folder : {"ui", "src"})
+            for (QDirIterator it(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/") + folder, {"*.qml", "*.cpp", "*.hpp"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+                QFile file(it.next()); QVERIFY(file.open(QIODevice::ReadOnly)); const QString text = QString::fromUtf8(file.readAll()); ++files;
+                for (const char* claim : {"SDR in sRGB", "display profile not yet managed"}) QVERIFY2(!text.contains(claim, Qt::CaseInsensitive), qPrintable(file.fileName()));
+            }
+        QVERIFY(files > 50);
+    }
+    void theKeyboardReachesEveryLine() {
+        Media media(1, QSize(64, 48)); App h; QVERIFY(h.window); QVERIFY(h.decoderAnswered()); QVERIFY(openFolder(h, media));
+        for (const qreal scale : {1.0, 2.0}) {
+            h.window->resize(540, 360); h.viewer.setTextScale(scale); QVERIFY(activate(h)); QVERIFY(openPage(h));
+            QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && h.window->activeFocusItem()->property("text").toString() == "Capabilities", kWait);
+            for (const char* group : kGroups) {
+                const auto expected = rows(h, group); QVERIFY(expected.size() > 1);
+                const auto here = [&] { return expected.contains(h.window->activeFocusItem()); };
+                for (int i = 0; i < 3 && !here(); ++i) QTest::keyClick(h.window, Qt::Key_Tab); // over the sections that follow in the list
+                QVERIFY2(here(), group);
+                for (qsizetype i = 0; i < expected.size() && h.window->activeFocusItem() != expected[0]; ++i) QTest::keyClick(h.window, Qt::Key_Up); // Tab comes back to the line left last
+                for (qsizetype i = 0; i < expected.size(); ++i) {
+                    if (i) QTest::keyClick(h.window, Qt::Key_Down);
+                    auto* focus = h.window->activeFocusItem();
+                    QVERIFY2(focus == expected[i], qPrintable(QString("%1 %2: %3").arg(group).arg(i).arg(focus ? focus->objectName() : QString("nothing"))));
+                    QTRY_VERIFY2_WITH_TIMEOUT(inside(expected[i]), qPrintable(expected[i]->objectName()), kWait);
+                    QVERIFY(!spoken(expected[i]).isEmpty());
+                }
+                QTest::keyClick(h.window, Qt::Key_Down); QVERIFY(h.window->activeFocusItem() == expected.last()); // the end
+                QTest::keyClick(h.window, Qt::Key_Up); QVERIFY(h.window->activeFocusItem() == expected[expected.size() - 2]);
+            }
+            QVERIFY(QMetaObject::invokeMethod(settings(h), "close")); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen"), kWait);
+        }
+    }
+    void aNewFactKeepsTheFocus() {
+        App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h)); QVERIFY(h.decoderAnswered()); QVERIFY(openPage(h));
+        auto* row = item(h, "capabilityRow-display.ID-XB271HU.refresh"); QVERIFY(row); row->forceActiveFocus(Qt::TabFocusReason);
+        h.facts.displays[1].refreshRate = 144; emit h.viewer.displayManager()->displaysChanged();
+        QTRY_COMPARE_WITH_TIMEOUT(spoken(row), QString("Refresh rate (XB271HU): 144 Hz"), kWait);
+        QVERIFY(row->hasActiveFocus());
+    }
+    void theSearchFindsALine() {
+        App h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h)); QVERIFY(h.decoderAnswered()); QVERIFY(openPage(h));
+        auto* search = item(h, "settingsSearch"); QVERIFY(search);
+        const auto matches = [&] { QVariant result; QMetaObject::invokeMethod(settings(h), "sectionMatches", Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, QString("capabilities"))); return result.toBool(); };
+        const auto show = [&](const char* query) { search->setProperty("text", QString(query)); settings(h)->setProperty("section", "capabilities"); };
+        const auto all = rows(h).size();
+        show("camera raw"); QVERIFY(matches());
+        QTRY_COMPARE_WITH_TIMEOUT(rows(h).size(), 1, kWait); QCOMPARE(rows(h).first()->objectName(), QString("capabilityRow-decoder.raw"));
+        QVERIFY(!shown(h, "capabilityGroup-display"));
+        for (const char* query : {"capabilities", "Capab", "cpb"}) { show(query); QVERIFY2(matches(), query); QTRY_COMPARE_WITH_TIMEOUT(rows(h).size(), all, kWait); } // the last one: letters in order
+        for (const char* query : {"refresh", "HDR", "webp", "open folder", "sRGB"}) { show(query); QVERIFY2(matches(), query); QTRY_VERIFY2_WITH_TIMEOUT(!visibleItems(item(h, "capabilityPage")).isEmpty(), query, kWait); }
+        show("wheel zoom"); QVERIFY(!matches());
+    }
+    void nothingIsCutOff_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("rtl");
+        for (const QSize size : {QSize(1280, 800), QSize(540, 360)}) for (const qreal scale : {1.0, 2.0}) for (const char* mode : {"dark", "light"})
+            QTest::addRow("%dx%d-%d-%s", size.width(), size.height(), int(scale * 100), mode) << size << scale << QString(mode) << false;
+        QTest::newRow("1280x800-100-light-rtl") << QSize(1280, 800) << 1.0 << QString("light") << true;
+        QTest::newRow("540x360-200-dark-rtl") << QSize(540, 360) << 2.0 << QString("dark") << true;
+    }
+    void nothingIsCutOff() {
+        QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(QString, mode); QFETCH(bool, rtl);
+        static std::unique_ptr<QTemporaryDir> kept; static std::unique_ptr<Media> media; static std::unique_ptr<App> shared;
+        const QString name = QString::fromLatin1(QTest::currentDataTag());
+        const auto done = qScopeGuard([&] {
+            QGuiApplication::setLayoutDirection(Qt::LeftToRight);
+            if (name == "540x360-200-dark-rtl" || QTest::currentTestFailed()) { shared.reset(); media.reset(); kept.reset(); }
+        });
+        if (!shared) {
+            kept = std::move(config); media = std::make_unique<Media>(1, QSize(1200, 800)); shared = std::make_unique<App>(); QVERIFY(shared->window);
+            shared->facts.readOnly = 1; QVERIFY(activate(*shared)); QVERIFY(openFolder(*shared, *media)); QVERIFY(shared->decoderAnswered());
+            QTRY_COMPARE_WITH_TIMEOUT(shared->service->sourceReadOnly(), QString("yes"), kWait);
+        }
+        App& h = *shared;
+        QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        h.window->resize(size); h.theme.setMode(mode); h.viewer.setTextScale(scale);
+        if (size.width() >= 720) { // a smaller window has no room for the inspector beside the photo
+            QVERIFY(showInspector(h));
+            QTRY_VERIFY_WITH_TIMEOUT(shown(h, "metadataShownAs") && shown(h, "metadataReadOnly"), kWait);
+            QTRY_VERIFY2_WITH_TIMEOUT(cutOff(item(h, "metadataShownAs")).isEmpty(), qPrintable(cutOff(item(h, "metadataShownAs")).join('\n')), kWait);
+            shot(h, "inspector-" + name);
+            h.viewer.setMetadataVisible(false); h.layout.setVisible("metadata", false);
+        }
+        QVERIFY(openPage(h));
+        auto* page = item(h, "capabilityPage");
+        QTRY_VERIFY2_WITH_TIMEOUT(cutOff(page).isEmpty(), qPrintable(cutOff(page).join('\n')), kWait);
+        auto* wide = item(h, "capabilityRow-decoder.raw"); QVERIFY(wide);
+        QQuickItem* answer = nullptr; for (auto* at : visibleItems(wide)) if (at->objectName() == "capabilityAnswer") answer = at;
+        QVERIFY(answer);
+        const qreal middle = answer->mapToItem(wide, QPointF(answer->width() / 2, 0)).x(); // at the end of the line, or under its name at the start
+        const bool atTheEnd = !page->property("narrow").toBool();
+        QVERIFY2((middle > wide->width() / 2) == (atTheEnd != rtl), qPrintable(QString("%1 of %2").arg(middle).arg(wide->width())));
+        auto* flick = scroller(page); const qreal more = std::max(0.0, flick->property("contentHeight").toReal() - flick->height());
+        flick->setProperty("contentY", 0); shot(h, "settings-" + name + "-1");
+        if (more > 0) { flick->setProperty("contentY", std::min(more, flick->height())); shot(h, "settings-" + name + "-2"); flick->setProperty("contentY", more); shot(h, "settings-" + name + "-3"); }
+        QVERIFY(QMetaObject::invokeMethod(settings(h), "close")); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen"), kWait);
+    }
+
+    void theInspectorSaysHowThePhotoIsShown() {
+        Media media(2, QSize(64, 48));
+        { QImage tagged(64, 48, QImage::Format_RGB32); tagged.fill(Qt::red); tagged.setColorSpace(QColorSpace(QColorSpace::DisplayP3)); QVERIFY(tagged.save(media.path(1))); }
+        App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h)); QVERIFY(showInspector(h));
+        QVERIFY(!shown(h, "metadataShownAs")); // no photo yet
+        QVERIFY(openFolder(h, media));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "metadataShownAs"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "metadataDetail"), QString("Shown in full detail."), kWait);
+        QCOMPARE(textOf(h, "metadataColours"), QString("It has no colour profile, so sRGB is assumed. Colours are shown in sRGB."));
+        QCOMPARE(textOf(h, "metadataBitDepth"), QString("Bits per colour: unknown"));
+        h.viewer.next();
+        QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "metadataColours"), QString("Converted from its colour profile. Colours are shown in sRGB."), kWait);
+    }
+    void readOnlyIsShownOnlyWhenItIsSure() {
+        Media media(1, QSize(64, 48)); App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h)); QVERIFY(showInspector(h)); QVERIFY(openFolder(h, media));
+        auto& scheduler = IoScheduler::instance();
+        for (const auto& [fact, says] : {std::pair{-1, "unknown"}, {0, "no"}, {1, "yes"}, {-1, "unknown"}}) {
+            h.facts.readOnly = fact; emit scheduler.profileChanged(scheduler.profile()); // look again
+            QTRY_COMPARE_WITH_TIMEOUT(h.service->sourceReadOnly(), QString(says), kWait);
+            QTRY_COMPARE_WITH_TIMEOUT(shown(h, "metadataReadOnly"), fact == 1, kWait);
+        }
+    }
+
+    // ---- the reference window
+
+    void noSecondWindowNoPin() {
+        Media media(1, QSize(64, 48)); App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+        h.facts.windows.multipleWindows = false; emit h.viewer.displayManager()->displaysChanged();
+        QCOMPARE(h.service->referenceWindow(), QString("unsupported"));
+        const auto bytes = h.viewer.displayManager()->retainedImageBytes(); const auto key = h.viewer.image().cacheKey(); const auto mode = h.viewer.displayManager()->presentationModeString();
+        QSignalSpy pinned(&h.viewer, &ViewerController::referenceChanged);
+        h.viewer.trigger("reference-pin");
+        QTRY_COMPARE_WITH_TIMEOUT(notice(h), QString("This display system can't show a second window, so the reference photo can't open."), kWait);
+        QCOMPARE(pinned.count(), 0); QVERIFY(h.viewer.referenceName().isEmpty()); QVERIFY(!reference(h)->isVisible());
+        QCOMPARE(h.viewer.displayManager()->retainedImageBytes(), bytes); QCOMPARE(h.viewer.image().cacheKey(), key); QCOMPARE(h.viewer.displayManager()->presentationModeString(), mode);
+        h.facts.windows.multipleWindows = true; emit h.viewer.displayManager()->displaysChanged(); // and it does open where it can
+        h.viewer.trigger("reference-pin"); QTRY_VERIFY_WITH_TIMEOUT(reference(h)->isVisible(), kWait);
+    }
+    void aWindowThatNeverAppearsIsGivenUp() {
+        Media media(1, QSize(64, 48)); App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+        const auto bytes = h.viewer.displayManager()->retainedImageBytes(); const auto key = h.viewer.image().cacheKey();
+        auto* window = reference(h); QVERIFY(window); int hidden = 0;
+        const auto hide = connect(window, &QWindow::visibleChanged, this, [&](bool visible) { if (visible) { ++hidden; window->setVisible(false); } }, Qt::QueuedConnection);
+        h.viewer.trigger("reference-pin"); QCOMPARE(h.viewer.referenceName(), QString("p1.png")); // pinned
+        QTRY_VERIFY_WITH_TIMEOUT(hidden > 0 && window->visibility() == QWindow::Hidden, kWait); QCOMPARE(h.viewer.referenceName(), QString("p1.png")); // and nobody sees it
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.referenceName().isEmpty(), kWait);
+        QCOMPARE(notice(h), QString("The reference window couldn't open on this display system."));
+        QCOMPARE(h.service->referenceWindow(), QString("unsupported")); QCOMPARE(h.viewer.displayManager()->retainedImageBytes(), bytes); QCOMPARE(h.viewer.image().cacheKey(), key);
+        emit h.viewer.displayManager()->displaysChanged(); QCOMPARE(h.service->referenceWindow(), QString("unsupported"));
+        disconnect(hide);
+    }
+    void aWindowThatIsThereStays() {
+        Media media(1, QSize(64, 48)); App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+        h.viewer.trigger("reference-pin"); QTRY_VERIFY_WITH_TIMEOUT(reference(h)->isVisible(), kWait);
+        QObject* timer = nullptr; for (QObject* child : reference(h)->findChildren<QObject*>()) if (child->inherits("QQmlTimer") && child->property("interval").toInt() == kReferenceWindowExposeDeadlineMs) timer = child;
+        QVERIFY(timer); QTRY_VERIFY_WITH_TIMEOUT(!timer->property("running").toBool(), kWait); // the check has been made
+        QCOMPARE(h.viewer.referenceName(), QString("p1.png")); QVERIFY(reference(h)->isVisible()); QCOMPARE(h.service->referenceWindow(), QString("supported"));
+    }
+};
+QTEST_MAIN(CapabilityUiTests)
+#include "capability_ui_tests.moc"

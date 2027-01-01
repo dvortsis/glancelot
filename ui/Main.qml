@@ -380,6 +380,7 @@ ApplicationWindow {
     }
     // MONITOR-CUSTOM-01: migrate existing visual items; never duplicate models/decoders.
     readonly property var monitor: typeof monitorCustomization !== "undefined" ? monitorCustomization : null
+    readonly property var capabilityModel: typeof capabilities !== "undefined" ? capabilities : null // D2
     property var detachedHosts: ({})
     property double monitorGeneration: 0
     readonly property var inputFocusItem: {
@@ -893,6 +894,10 @@ ApplicationWindow {
         else if (id === "combined-orientation") toggleOrientation()
         // F040
         else if (id === "reference-pin") {
+            if (capabilityModel && capabilityModel.referenceWindow === "unsupported") { // D2
+                deleteFlow.showNotice(qsTr("This display system can't show a second window, so the reference photo can't open."), "alert")
+                return
+            }
             // A decoded photo that is still refused hit the image budget; the status says what stayed and what to free.
             if (!viewer.pinReference())
                 deleteFlow.showNotice(viewer.imageReady ? viewer.status : qsTr("Open a photo first to pin it as a reference."), viewer.imageReady ? "alert" : "info")
@@ -2263,6 +2268,7 @@ ApplicationWindow {
         width: app.paneRect("metadata").width; height: app.paneRect("metadata").height
         visible: width > 0 && height > 0
         model: viewer.metadataModel
+        capabilities: app.capabilityModel
         onCloseRequested: app.closeInspector()
     }
     DeleteFlow { // DELETE-01 confirmation, progress, notice and results
@@ -2505,6 +2511,18 @@ ApplicationWindow {
     LayoutMirroring.enabled: rtl
     LayoutMirroring.childrenInherit: true
         onClosing: viewer.clearReference()
+        // D2: a display system can promise more than one window and then not show this one. Without this, a photo that nobody sees
+        // would keep its memory.
+        Timer {
+            interval: app.capabilityModel ? app.capabilityModel.referenceWindowDeadline || 2000 : 2000
+            running: viewer.referenceName.length > 0
+            onTriggered: {
+                if (!viewer.referenceName.length || referenceWindow.visibility !== Window.Hidden) return
+                viewer.clearReference()
+                if (app.capabilityModel) app.capabilityModel.referenceWindowFailed()
+                deleteFlow.showNotice(qsTr("The reference window couldn't open on this display system."), "alert")
+            }
+        }
         // The budget released the reference for a newer frame: the one notice says so and how to reopen it.
         Connections {
             target: viewer.displayManager
