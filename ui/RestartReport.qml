@@ -176,12 +176,12 @@ Item {
             otherContent: qsTr("It isn't certain that this is the version that was recorded, so look at it first.") })[stay.reason] || qsTr("That didn't work.")
         switch (stay.code) {
         case "changed": return qsTr("It has changed since it was listed.")
-        case "noTrash": return fill(qsTr("The %1 didn't take the first files of this folder, so the others weren't tried. Its drive may not have one."), [trashName])
+        case "noTrash": return fill(qsTr("The %1 didn't take the first files, so the others weren't tried. Try again, or move a file by itself."), [trashName])
         case "notTrashed": return fill(({
             pathTooLong: qsTr("Its path is too long for the %1."),
             link: qsTr("Its folder can't be read, or is reached through a link."),
             unsupportedPath: qsTr("A name in its path ends in a dot or a space."),
-            notChecked: qsTr("It couldn't be checked.") })[stay.reason] || qsTr("It couldn't be moved to the %1. Its drive may not have one."), [trashName])
+            notChecked: qsTr("It couldn't be checked.") })[stay.reason] || qsTr("The %1 didn't take it. Try again, or move it by itself."), [trashName])
         }
         return resultText({ name: "", type: "file" }, { ok: false, action: "trashAll", code: stay.code })
     }
@@ -409,13 +409,14 @@ Item {
         return gone > 0 ? text + " " + fill(qsTr("No longer in the list: %1."), [number(gone)]) : text
     }
     function goneOf(result) {
+        if (service.state === "partly") return 0 // the list leaves something out just now, and says so
         const listed = new Set(Array.from(service.kept).map(row => row.mark))
         return Array.from(result.stayed).filter(stay => !listed.has(stay.mark)).length
     }
     function stopMoving() { // the button can't be used after that
         focusCurrent()
         service.stopMoving()
-        statusCaption.Accessible.announce(qsTr("Stopping after this file…"))
+        movingBar.Accessible.announce(qsTr("Stopping after this file…")) // the text beside it is ignored now
     }
     function rowNow(row) {
         const now = Array.from(service.kept).concat(Array.from(service.unclear)).find(each => each.operation === row.operation && each.type === row.type && each.index === row.index)

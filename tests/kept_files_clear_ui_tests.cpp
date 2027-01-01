@@ -348,7 +348,7 @@ private slots:
         fake->kept = rows(3, "/photos/trip", "a");
         fake->answer(2, 0, {stay("a0.xmp", "stays", "noSidecar"), stay("a1.xmp", "stays", "noSidecar"), stay("a2.xmp", "notTrashed")});
         QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), "Moved to the " + bin() + ": 2. Not moved: 3. The list says why.", kWait);
-        const QString needed = "The current file can't be read in full, so this earlier version may still be needed.", none = "It couldn't be moved to the " + bin() + ". Its drive may not have one.";
+        const QString needed = "The current file can't be read in full, so this earlier version may still be needed.", none = "The " + bin() + " didn't take it. Try again, or move it by itself.";
         QTRY_VERIFY_WITH_TIMEOUT(group("/photos/trip"), kWait);
         QCOMPARE(group("/photos/trip")->property("text").toString(), "/photos/trip\nNot moved: 2. " + needed + "\nNot moved: 1. " + none);
         current()->forceActiveFocus(Qt::TabFocusReason);
@@ -369,18 +369,20 @@ private slots:
     }
     // A file that is gone by then has no row that could say why, so the result counts it by itself.
     void whatIsGoneIsCountedByItself_data() {
-        QTest::addColumn<int>("listed"); QTest::addColumn<int>("notTried"); QTest::addColumn<QString>("said");
-        QTest::newRow("only-gone") << 0 << 0 << QString("Moved to the %1: 1. No longer in the list: 2.");
-        QTest::newRow("one-listed") << 1 << 0 << QString("Moved to the %1: 1. Not moved: 1. The list says why. No longer in the list: 2.");
-        QTest::newRow("stopped") << 1 << 3 << QString("Stopped. Moved to the %1: 1. Not moved: 4. No longer in the list: 2.");
+        QTest::addColumn<int>("listed"); QTest::addColumn<int>("notTried"); QTest::addColumn<QString>("said"); QTest::addColumn<bool>("partly");
+        QTest::newRow("only-gone") << 0 << 0 << QString("Moved to the %1: 1. No longer in the list: 2.") << false;
+        QTest::newRow("one-listed") << 1 << 0 << QString("Moved to the %1: 1. Not moved: 1. The list says why. No longer in the list: 2.") << false;
+        QTest::newRow("stopped") << 1 << 3 << QString("Stopped. Moved to the %1: 1. Not moved: 4. No longer in the list: 2.") << false;
+        QTest::newRow("not-known-now") << 0 << 0 << QString("Moved to the %1: 1. Not moved: 2. The list says why.") << true;
     }
     void whatIsGoneIsCountedByItself() {
-        QFETCH(int, listed); QFETCH(int, notTried); QFETCH(QString, said);
+        QFETCH(int, listed); QFETCH(int, notTried); QFETCH(QString, said); QFETCH(bool, partly);
         openWith(rows(7, "/photos/trip", "a") + rows(1, "/photos/home", "b"));
         start("/photos/trip");
         QVariantList stayed{stay("a5.xmp", "changed"), stay("a6.xmp", "conflict")};
         if (listed > 0) stayed << stay("a0.xmp", "notTrashed");
         fake->kept = rows(listed + notTried, "/photos/trip", "a") + rows(1, "/photos/home", "b");
+        if (partly) fake->state = "partly";                     // a record is in use, so its files have no rows for the moment
         fake->answer(1, notTried, stayed);
         QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), said.arg(bin()), kWait);
         QVERIFY(flow()->property("statusBad").toBool());     // it isn't known why, so it doesn't look like a success

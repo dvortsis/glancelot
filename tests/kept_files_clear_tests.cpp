@@ -349,6 +349,7 @@ private slots:
         QTest::addColumn<QString>("until");
         QTest::newRow("the others are through") << QString("others");
         QTest::newRow("later") << QString("later");
+        QTest::newRow("a file changes meanwhile") << QString("changed");
         QTest::newRow("cancelled") << QString("cancelled");
     }
     void whatIsInUseGetsASecondTurn() {
@@ -363,13 +364,28 @@ private slots:
         const QVariantMap first = r.rowOf(order.at(0));
         FileLock other(QDir(rig.journalDir()).filePath("op-" + first["operation"].toString().rightJustified(16, QLatin1Char('0')) + ".lock"));
         QVERIFY(other.acquire(0));
+        std::atomic_bool changed{false};
         r.trash->after = [&](int n) {
-            if (until == "others" && n == 2) other.release();
+            if (until == "changed" && n == 2) changed = rewrite(order.at(0), bytesOf(order.at(0)).replace("earlier", "another"));
+            if ((until == "others" || until == "changed") && n == 2) other.release();
             if (until == "cancelled" && n == 2) QMetaObject::invokeMethod(&r.service, [&] { r.service.stopMoving(); }, Qt::BlockingQueuedConnection);
         };
         const QVariantMap result = r.answer(r.service.moveAllToTrash(marks));
+        if (until == "changed") {                                           // everything is looked at again at the second turn
+            QVERIFY(changed);
+            QCOMPARE(result["moved"].toInt(), 3);
+            QCOMPARE(r.trash->asked.load(), 3);
+            QCOMPARE(result["stayed"].toList().size(), 1);
+            QCOMPARE(result["stayed"].toList().at(0).toMap()["reason"].toString(), QString("otherContent"));
+            QVERIFY(QFile::exists(order.at(0)) && !QFile::exists(order.at(1)));
+            return;
+        }
         QCOMPARE(result["moved"].toInt(), until == "others" ? 4 : 2);
         QCOMPARE(r.trash->asked.load(), until == "others" ? 4 : 2);
+        if (until == "later") {                                             // so a file without a row isn't a file that is gone
+            QCOMPARE(r.service.state(), QString("partly"));
+            QVERIFY(r.paths(rig.photos()).isEmpty());
+        }
         QCOMPARE(result["notTried"].toInt(), until == "cancelled" ? 2 : 0);
         QCOMPARE(result["stayed"].toList().size(), until == "later" ? 2 : 0);
         for (const QVariant& each : result["stayed"].toList()) QCOMPARE(each.toMap()["code"].toString(), QString("busy"));
@@ -380,31 +396,69 @@ private slots:
             QCOMPARE(r.answer(r.service.moveAllToTrash(r.marks(rig.photos())))["moved"].toInt(), 2);
         }
     }
-    // Hundreds of files aren't tried where the trash takes none. One that goes shows that there is a trash, so then each one is tried.
+    // Neither Cancel nor closing waits for the second turn.
+    void theWaitForTheSecondTurnCanBeEnded_data() {
+        QTest::addColumn<bool>("closes");
+        QTest::newRow("cancel") << false;
+        QTest::newRow("closing") << true;
+    }
+    void theWaitForTheSecondTurnCanBeEnded() {
+        QFETCH(bool, closes);
+        Rig rig;
+        QCOMPARE(rig.unconfirmed(1, rig.photos()).size(), 1);
+        QCOMPARE(rig.unconfirmed(1, rig.photos()).size(), 1);
+        auto r = std::make_unique<Report>(rig);
+        QVERIFY(r->check());
+        const QStringList order = r->paths(rig.photos());
+        QCOMPARE(order.size(), 2);
+        FileLock other(QDir(rig.journalDir()).filePath("op-" + r->rowOf(order.at(0))["operation"].toString().rightJustified(16, QLatin1Char('0')) + ".lock"));
+        QVERIFY(other.acquire(0));
+        const auto trash = r->trash;
+        const int before = RestartReport::inUseWaitMs.exchange(10 * kWait);     // far longer than anything here waits for it
+        const auto back = qScopeGuard([before] { RestartReport::inUseWaitMs = before; });
+        const quint64 id = r->service.moveAllToTrash(r->marks(rig.photos()));
+        QVERIFY(id != 0);
+        QTRY_COMPARE_WITH_TIMEOUT(r->service.movingDone(), 1, kWait);           // all that is left is the one in use
+        if (closes) {
+            r.reset();
+            QTRY_COMPARE_WITH_TIMEOUT(RestartReport::jobsForTesting.load(), 0, kWait);
+        } else {
+            r->service.stopMoving();
+            const QVariantMap result = r->answer(id);
+            QCOMPARE(result["moved"].toInt(), 1);
+            QCOMPARE(result["notTried"].toInt(), 1);
+        }
+        QCOMPARE(trash->asked.load(), 1);
+        QVERIFY(QFile::exists(order.at(0)));
+    }
+    // Hundreds of files aren't tried where the trash takes none. One that goes shows that it takes some, so then each one is tried.
     void withoutATrashItEndsSoon_data() {
-        QTest::addColumn<bool>("oneGoes");
-        QTest::newRow("none goes") << false;
-        QTest::newRow("the first one goes") << true;
+        QTest::addColumn<int>("files"); QTest::addColumn<int>("goes"); QTest::addColumn<int>("asked"); QTest::addColumn<QString>("code");
+        QTest::newRow("none goes") << 8 << -1 << RestartReport::kTrashTries + 1 << QString("noTrash");
+        QTest::newRow("the first one goes") << 8 << 0 << 8 << QString("notTrashed");
+        QTest::newRow("the last one goes") << 8 << 7 << 8 << QString("notTrashed");
+        QTest::newRow("three, and there are no others") << 3 << -1 << 3 << QString("notTrashed");
+        QTest::newRow("four, and there are no others") << 4 << -1 << 4 << QString("notTrashed");
     }
     void withoutATrashItEndsSoon() {
-        QFETCH(bool, oneGoes);
+        QFETCH(int, files); QFETCH(int, goes); QFETCH(int, asked); QFETCH(QString, code);
         Rig rig;
         const QString other = rig.photos() + "/trip";
         QVERIFY(QDir().mkpath(other));
-        QCOMPARE(rig.unconfirmed(8, rig.photos()).size(), 8);
+        QCOMPARE(rig.unconfirmed(files, rig.photos()).size(), files);
         QCOMPARE(rig.unconfirmed(1, other).size(), 1);                     // another folder can be on another drive
         Report r(rig);
         QVERIFY(r.check());
         const QStringList order = r.paths(rig.photos());
-        QCOMPARE(order.size(), 8);
-        for (const QString& path : order.sliced(oneGoes ? 1 : 0)) r.trash->refused << QFileInfo(path).fileName();
+        QCOMPARE(order.size(), files);
+        for (int i = 0; i < files; ++i) if (i != goes) r.trash->refused << QFileInfo(order.at(i)).fileName();
         const QVariantMap result = r.answer(r.service.moveAllToTrash(r.marks(rig.photos()) + r.marks(other)));
-        QCOMPARE(r.trash->asked.load(), (oneGoes ? 8 : RestartReport::kTrashTries) + 1);
-        QCOMPARE(result["moved"].toInt(), oneGoes ? 2 : 1);
+        QCOMPARE(r.trash->asked.load(), asked + 1);
+        QCOMPARE(result["moved"].toInt(), goes < 0 ? 1 : 2);
         QCOMPARE(result["notTried"].toInt(), 0);
-        QCOMPARE(result["stayed"].toList().size(), oneGoes ? 7 : 8);
-        for (const QVariant& each : result["stayed"].toList()) QCOMPARE(each.toMap()["code"].toString(), QString(oneGoes ? "notTrashed" : "noTrash"));
-        for (const QString& path : order.sliced(oneGoes ? 1 : 0)) QVERIFY(QFile::exists(path));
+        QCOMPARE(result["stayed"].toList().size(), goes < 0 ? files : files - 1);
+        for (const QVariant& each : result["stayed"].toList()) QCOMPARE(each.toMap()["code"].toString(), code);
+        for (int i = 0; i < files; ++i) QCOMPARE(QFile::exists(order.at(i)), i != goes);
         QVERIFY(r.paths(other).isEmpty());
     }
     void cancelStopsAfterTheFileItIsAt() {

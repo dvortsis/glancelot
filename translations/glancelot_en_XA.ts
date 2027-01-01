@@ -4161,8 +4161,8 @@
         <translation>[Ît hàs çhàñgéd sîñçé ît wàs lîstéd.]</translation>
     </message>
     <message>
-        <source>The %1 didn&apos;t take the first files of this folder, so the others weren&apos;t tried. Its drive may not have one.</source>
-        <translation>[Thé %1 dîdñ&apos;t tàké thé fîrst fîlés õf thîs fõldér, sõ thé õthérs wéréñ&apos;t trîéd. Îts drîvé màý ñõt hàvé õñé.]</translation>
+        <source>The %1 didn&apos;t take the first files, so the others weren&apos;t tried. Try again, or move a file by itself.</source>
+        <translation>[Thé %1 dîdñ&apos;t tàké thé fîrst fîlés, sõ thé õthérs wéréñ&apos;t trîéd. Trý àgàîñ, õr mõvé à fîlé bý îtsélf.]</translation>
     </message>
     <message>
         <source>Its path is too long for the %1.</source>
@@ -4181,8 +4181,8 @@
         <translation>[Ît çõûldñ&apos;t bé çhéçkéd.]</translation>
     </message>
     <message>
-        <source>It couldn&apos;t be moved to the %1. Its drive may not have one.</source>
-        <translation>[Ît çõûldñ&apos;t bé mõvéd tõ thé %1. Îts drîvé màý ñõt hàvé õñé.]</translation>
+        <source>The %1 didn&apos;t take it. Try again, or move it by itself.</source>
+        <translation>[Thé %1 dîdñ&apos;t tàké ît. Trý àgàîñ, õr mõvé ît bý îtsélf.]</translation>
     </message>
     <message>
         <source>1 earlier version in “%1”</source>
