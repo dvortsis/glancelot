@@ -14,6 +14,9 @@ inline QString memory(int panes) {
 inline QString gone() {
     return QCoreApplication::translate("Compare", "This photo is no longer available. Check that it still exists, that its drive is connected and that you have permission to open it.");
 }
+inline QString noAnswer() {
+    return QCoreApplication::translate("Compare", "Glancelot is still waiting for a drive that isn't answering. Check that the drive is connected, then try again.");
+}
 inline QString tooLarge(int panes) {
     return panes > 2
         ? QCoreApplication::translate("Compare", "This photo is too large to compare with three others, where each can have 16 megapixels. Compare two photos, which can have 32 each, or open it on its own.")

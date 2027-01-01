@@ -334,6 +334,10 @@
         <source>Glancelot can&apos;t open this photo. It has more than 67 megapixels, or a side longer than 32,768 pixels.</source>
         <translation>[Glàñçélõt çàñ&apos;t õpéñ thîs phõtõ. Ît hàs mõré thàñ 67 mégàpîxéls, õr à sîdé lõñgér thàñ 32,768 pîxéls.]</translation>
     </message>
+    <message>
+        <source>Glancelot is still waiting for a drive that isn&apos;t answering. Check that the drive is connected, then try again.</source>
+        <translation>[Glàñçélõt îs stîll wàîtîñg fõr à drîvé thàt îsñ&apos;t àñswérîñg. Çhéçk thàt thé drîvé îs çõññéçtéd, théñ trý àgàîñ.]</translation>
+    </message>
 </context>
 <context>
     <name>CompareFlow</name>
