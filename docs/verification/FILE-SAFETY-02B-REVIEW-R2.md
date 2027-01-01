@@ -1,6 +1,13 @@
 # FILE-SAFETY-02 review, part b, second round: PR 170
 
-**Verdict: APPROVED** for the code at `2b0572e8ebdcc320255300dc2f3f95c677c77917`, by reading. It counts only once the build and the test runs on that code are green.
+**Current verdict: CHANGES REQUIRED** for the code at `2bddcf64eedd686014bee76a1eec4bdc115ecb52`, because of one new Windows test that can't pass. See "Last round" at the end.
+
+| Round | Code | Verdict, by reading |
+| --- | --- | --- |
+| Second | `2b0572e8ebdcc320255300dc2f3f95c677c77917` | APPROVED, on condition of green build and test runs |
+| Last | `2bddcf64eedd686014bee76a1eec4bdc115ecb52` | CHANGES REQUIRED: one test, nothing in the program |
+
+Everything up to "Last round" is about the second round.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet and didn't do its first review.
 - **Reviewed:** `git diff 0ea54b04934b99b73da255b00cba0b693c35fc5d 2b0572e8ebdcc320255300dc2f3f95c677c77917`, commit by commit: `576be9c1` (import and key scan), `b355a657` (long target paths) and `2b0572e8` (links and server folders in a move). The handoff is the one at `528a0d2f`. The code before that has its own review, `FILE-SAFETY-02B-REVIEW.md`.
@@ -78,3 +85,66 @@ None.
 - A real DFS or NFS folder.
 - How Windows answers when a whole network share is looked up as if it were a folder. If it can't tell, a move of a whole share is refused, and a copy works.
 - The messages on a screen with the largest text.
+
+# Last round
+
+**Verdict: CHANGES REQUIRED** for `2bddcf64eedd686014bee76a1eec4bdc115ecb52`, by reading. One new test fails on Windows each time. I found nothing in the program that has to change before a merge. The fix is mechanical, so a look at its diff is enough.
+
+- **Reviewed:** `git diff 2b0572e8ebdcc320255300dc2f3f95c677c77917 2bddcf64eedd686014bee76a1eec4bdc115ecb52`: `bc7b4c72` (names and sidecars), `f2071442` (message about layouts), `e819993f` (long temporary name), `31bff01c` and `2bddcf64` (the look at the folder before each thing in it, and `ui/TransferFlow.qml`). `1395279c` after it changes only the handoff.
+- **How:** by reading only, by the same reviewer as the second round. Nothing was built or run. The logs of the Linux build, tests and fault run for this code were still empty.
+
+## Blocking
+
+**B-1. `copyingWithALongTemporaryName` can't pass** (`tests/long_paths_tests.cpp`, line 652, both rows, Windows only).
+
+- The test notes the longest temporary name that a fault point reports, and then wants it to be longer than 260. In a copy that succeeds, no fault point reports that name: reading and writing report the target (`writePath` is `destPath` unless it overwrites), `RemovePartial` is skipped once the copy has its name, and `RenameClosed` comes only when the open file couldn't be renamed. So `longest` stays 0.
+- What happens: nothing to anyone's files. The Windows gate goes red. A Linux run doesn't show it, because the test is compiled only on Windows. The two faults for this test (T12w and T12cw) also fail without their fault, so they prove nothing yet, and the run `ok_folder` is red.
+- Smallest fix: leave out the measuring and check the length itself, `QVERIFY(copy_safety::temporaryPathFor(made).size() > 260);`. It is 267 here. That keeps the ordinary way, the rename of the open file, under test. A further row in which `RenameOpen` returns true would also cover the rename after closing.
+
+## Not blocking
+
+**L-1. After a folder was replaced partway, the person isn't told why or what to do** (`ui/TransferFlow.qml`, `failureText`).
+
+- For `Incomplete: Changed`, `Unreadable`, `LinkKept` and `LinkUnknown` the result says only "Not everything in this folder was moved." The line that the rest is still where it was is now left out, and nothing takes its place.
+- Smallest fix: one sentence for these four, for example "Not everything in this folder was moved, because the folder was replaced or couldn't be checked. Check both folders before you delete anything." It changes the four new rows of `whatCouldNotBeCheckedIsSaid` and `translations/glancelot_en_XA.ts`. Worth doing with B-1, since a push is needed anyway.
+
+**L-2. A folder that is gone is said to be left in place** (`src/app/copy_move_service.cpp`, `whyAnother`).
+
+- When the folder is proven to be gone before anything of it was moved, the result says "It changed after you confirmed, so it was left in place.", and below the list "Files that weren't transferred are still where they were." Neither is known then. The words were the same before this round.
+- Smallest fix: return "Missing: it no longer exists." for `Condition::Gone`, add `Missing` to the codes after `Incomplete:` in `originalUncertain`, and change the row "by nothing, while it is listed".
+- A folder that another one replaced before anything was moved also still gets the line below the list. `originalUncertain` can't tell it from a changed file, whose original is there. A code of its own would solve both.
+
+**L-3. The journal doesn't say why the rest stayed** (`src/app/copy_move_service.cpp`, the end of a batch).
+
+- Files that were recorded ahead and then stay are closed as cancelled when the batch ends, so nothing is left open and the next start reports nothing. Their reason is empty, because `stopWhy` is.
+- Smallest fix, if the history is to say it: close them with the reason where the loop ends.
+
+## The notes of the second round
+
+| Note | Now |
+| --- | --- |
+| N-1, N-3 | Not part of this diff, unchanged |
+| N-2 | Resolved, with a test row |
+| N-4 | Resolved: a drive that is gone is "Unreadable", with two test rows. For a folder that is gone see L-2 |
+| N-5 | The test is there, but can't pass: B-1 |
+| N-6 | Resolved, with a test for the length and for the number |
+
+## What I checked
+
+| Question | Result |
+| --- | --- |
+| Names chosen again | Each pass starts from what is in the destination, so a name of an item that stays isn't kept reserved, and no name is given out twice. Numbers are as before when nothing stays. It ends, because each further pass has fewer items |
+| A sidecar and its photos | When a photo can't go, for its length, for want of a number or because the sidecar's own name is too long, all of its group stays, and so does a sidecar of another group that may belong to it. In a move only. A copy takes both, as decided. I found no combination in which a sidecar goes alone or is left without being named |
+| A target that exists | Found and shown as before, for the names that are left at the end |
+| The look before each thing | It comes after the pause and after the journal was written. When the folder isn't the same one any more, or is a link, or can't be looked up, nothing more of it is touched |
+| The new folder | Removed only when this move made it and it is empty. Otherwise it stays, and the result says "Incomplete" |
+| The line below the list | Left out as soon as one result is uncertain. In a mixture that is careful and never untrue. An inner folder that stopped gets a row of its own, and the one around it says only that it is incomplete |
+| UI skills | `application-interface-design` and `design-review` applied to the text and to the order of the results. Colors, spacing, focus and icons are unchanged. By the source only |
+| Tests | Apart from B-1, each new row can pass and can fail for its own reason. No fixed waits, deadlines of at least 10 s, and files only in folders of their own |
+| Compile errors | None by eye, for GCC and MSVC |
+| Speed | A move to another drive looks at the folder once more for each thing in it, which is little beside the copy and its save |
+
+## Not verified in the last round
+
+- The build, every test and the fault runs, on Linux and on Windows.
+- The result dialog on a screen.
