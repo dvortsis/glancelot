@@ -2,6 +2,7 @@
 // Private core helper (not a public contract): the one link/reparse-point policy shared by traversal
 // (navigation.cpp) and the mixed directory listing (directory_listing.cpp).
 #include "system_path.hpp"
+#include <cstdint>
 #include <filesystem>
 #include <stop_token>
 #include <system_error>
@@ -13,7 +14,22 @@
 #endif
 
 namespace glancelot::detail {
+// Whether the tag of a marked file or folder (a Windows reparse point) says that it is only a name for something elsewhere, as a
+// symbolic link, a junction or a mounted folder is. What a cloud service keeps is marked too, but holds its contents itself.
+constexpr bool tagLeadsElsewhere(std::uint32_t tag) { return (tag & 0x20000000u) != 0; }
 #ifdef _WIN32
+static_assert(tagLeadsElsewhere(IO_REPARSE_TAG_SYMLINK) && tagLeadsElsewhere(IO_REPARSE_TAG_MOUNT_POINT) && !tagLeadsElsewhere(IO_REPARSE_TAG_CLOUD));
+inline bool leadsElsewhere(const WIN32_FIND_DATAW& entry) {
+    return (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && tagLeadsElsewhere(entry.dwReserved0);
+}
+// False too when it can't be read.
+inline bool leadsElsewhere(const std::filesystem::path& path) {
+    WIN32_FIND_DATAW data{};
+    const HANDLE find = FindFirstFileExW(systemPath(path).c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
+    if (find == INVALID_HANDLE_VALUE) return false;
+    FindClose(find);
+    return leadsElsewhere(data);
+}
 // The content isn't on this computer, as sync programs and archives mark it: reading the file, or opening it, may fetch it.
 inline bool contentIsRemote(DWORD attributes) {
     return (attributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)) != 0;

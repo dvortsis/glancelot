@@ -386,6 +386,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
   include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
+  include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

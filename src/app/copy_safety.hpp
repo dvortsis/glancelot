@@ -194,6 +194,8 @@ enum class FaultPoint {
     ReplaceUnsupported,  // Windows: ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
     ReplacePartial,      // the target has its backup name, and the replacement did not get the target's (Windows error 1177)
     RestoreBackup,       // moving that backup back to the target name fails too
+    LastLook,    // a copy's last look at its source, after the last read (bytes = bytes read); true makes the source's state unknown
+    ReadAgain,   // before each read when a source is compared with its copy (bytes = compared so far); true makes that read fail
 };
 using FaultHook = std::function<bool(FaultPoint point, const QString& path, qint64 bytes)>;
 void setFaultHookForTesting(FaultHook hook);
@@ -204,6 +206,14 @@ using NoFileIndexHook = bool (*)(const QString& path);
 inline std::atomic<NoFileIndexHook> noFileIndexHookForTesting{nullptr};
 inline bool reportsNoFileIndex(const QString& path) {
     const NoFileIndexHook hook = noFileIndexHookForTesting.load();
+    return hook && hook(path);
+}
+
+// Test-only: a hook that returns true for a path makes its volume look like one that keeps no change time, as FAT and exFAT.
+using NoChangeTimeHook = bool (*)(const QString& path);
+inline std::atomic<NoChangeTimeHook> noChangeTimeHookForTesting{nullptr};
+inline bool looksWithoutChangeTime(const QString& path) {
+    const NoChangeTimeHook hook = noChangeTimeHookForTesting.load();
     return hook && hook(path);
 }
 
