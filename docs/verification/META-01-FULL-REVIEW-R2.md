@@ -5,6 +5,8 @@
 | 1, PR 160 | `61a3783819efa721555698e88045ffd90663c23a` | **CHANGES REQUIRED** (B-1) |
 | 2, PR 161 | `aa7b3e72abb0cb76532349c3d9869931ebe6c027` | **CHANGES REQUIRED** (B-2, and B-1 through part 1) |
 
+These verdicts are for the heads above. The last section, "Confirmation", has those for the fixed heads.
+
 Both findings are small, and each needs a line or two and a test row. The six findings of the first round are fixed, except for one remainder of the first of them, which is B-1 here.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this and didn't write the first review.
@@ -113,9 +115,9 @@ Both blocking findings and all seven notes are fixed. I found no new blocking pr
 
 - The readers of EXIF, IPTC, Photoshop resources, XMP and colour profiles take a `CountedBlock` and stay within its size. Its constructor is private, and only `takeBlock` uses it. A PNG text is counted before its keyword is looked for.
 - The IPTC inside Photoshop resources, and the XMP inside a PNG text, are counted again when they are read again. The XML reader goes over its text a fixed number of times.
-- Each value in a directory is counted up to 8,192 bytes, whatever its type. That is the most that the code reads of one.
+- Each value in a directory is counted up to 8,192 bytes, whatever its type. The code reads about as much of one: at most ten bytes more, for a comment in two-byte characters.
 - Two things are limited in another way: the steps from one header to the next, which pass over one read at most, and the second part of a TIFF file, which isn't counted as a block although every value and block in it is.
-- The class can't stop someone from using a pointer from `TiffReader::at` directly. No code does that beyond the 8,192 bytes. So "a block that isn't counted doesn't compile" in the handoff is true for these readers, not for every possible line.
+- The class can't stop someone from using a pointer from `TiffReader::at` directly. No code does that beyond those 8 KiB. So "a block that isn't counted doesn't compile" in the handoff is true for these readers, not for every possible line.
 
 The budget of 1,048,576 bytes is not too tight for ordinary photos. Worked out from sizes that I assumed, not from files:
 
@@ -146,7 +148,7 @@ A profile of 1 MiB fits into neither read of 256 KiB. So it isn't read, it costs
 
 ### Not blocking
 
-1. `display_text.hpp:12-16` drops the usual hidden characters, but not all: U+115F, U+3164, U+FFA0 and U+E0100 to U+E01EF stay, and so does any number of tag letters behind a black flag. The comment at `:23` says that characters that can't be seen are dropped. Either name these as exceptions or drop them before the function is used for other names. Photos show no harm from it, because the text is only displayed.
+1. `display_text.hpp:12-16` drops the usual hidden characters, but not all: U+115F, U+3164, U+FFA0 and U+E0100 to U+E01EF stay, and so does any number of tag letters behind a black flag. The comment at `:23` says that characters that can't be seen are dropped. Either name these as exceptions or drop them before the function is used for other names. It does no harm here: the text is shown or copied, and never used as the name of a file.
 
 ### Still unverified
 
