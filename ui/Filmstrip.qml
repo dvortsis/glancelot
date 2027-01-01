@@ -8,8 +8,28 @@ Rectangle {
     id: strip
     property alias hovered: hover.hovered
     property int focusedCells: 0
-    // The HUD must stay open while the pointer is over the strip or one of its cells has keyboard focus.
-    readonly property bool keepOpen: hover.hovered || focusedCells > 0
+    // The HUD must stay open while the pointer is over the strip or one of its cells has keyboard focus, and while photos in it are
+    // chosen for a comparison: a choice that nobody sees would count for nothing. A strip that is switched off holds nothing open.
+    readonly property bool keepOpen: hover.hovered || focusedCells > 0 || menuPath.length > 0 || (visible && marked.length > 0)
+    // C3: the photos chosen for a comparison, with Ctrl+click or Ctrl+Space. The first one brings the open photo along.
+    property var marked: []
+    property string markedIn: "" // the folder
+    property string menuPath: "" // the photo whose menu is open
+    signal menuRequested(string path, Item cell, real x, real y)
+    function toggleMark(path) {
+        const next = marked.length ? marked.slice() : viewer.filePath.length && viewer.filePath !== path ? [viewer.filePath] : []
+        const at = next.indexOf(path)
+        if (at >= 0) next.splice(at, 1); else next.push(path)
+        marked = at >= 0 && next.length === 1 && next[0] === viewer.filePath ? [] : next // the open photo came along, and goes along
+    }
+    Connections { // another folder, or other photos in it
+        target: filmstrip
+        function onCountChanged() { strip.marked = [] }
+    }
+    Connections {
+        target: viewer
+        function onStateChanged() { if (viewer.directory !== strip.markedIn) { strip.markedIn = viewer.directory; strip.marked = [] } }
+    }
     readonly property int thumbEdge: 160
     // Short windows get a smaller strip so it leaves the photo visible (set by the host layout).
     property bool compact: false
@@ -92,20 +112,32 @@ Rectangle {
             height: strip.vertical ? (strip.compact ? 68 : 84) : ListView.view.height - 6
             padding: 2
             focusPolicy: Qt.StrongFocus
-            Accessible.name: name + (isCurrent ? ", current photo" : "")
+            readonly property bool chosen: strip.marked.indexOf(path) >= 0
+            Accessible.name: name + (isCurrent ? ", current photo" : "") + (chosen ? qsTr(", selected to compare") : "")
             readonly property bool previewFailed: thumb.status === Image.Error
             Accessible.description: previewFailed ? "Preview unavailable. Open this photo" : "Open this photo"
             ToolTip.visible: hovered
             ToolTip.delay: 600
             ToolTip.text: previewFailed ? name + " (preview unavailable)" : name
-            onClicked: { viewer.open(path); strip.itemActivated(path) }
+            onClicked: { strip.marked = []; viewer.open(path); strip.itemActivated(path) }
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) { if (!event.isAutoRepeat) strip.toggleMark(path); event.accepted = true }
+                else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) { strip.menuRequested(path, cell, width / 2, height / 2); event.accepted = true }
+            }
+            MouseArea { // everything else goes on to the cell
+                anchors.fill: parent
+                z: 1
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onPressed: mouse => { mouse.accepted = mouse.button === Qt.RightButton || !!(mouse.modifiers & Qt.ControlModifier) }
+                onClicked: mouse => { if (mouse.button === Qt.RightButton) strip.menuRequested(cell.path, cell, mouse.x, mouse.y); else strip.toggleMark(cell.path) }
+            }
             onActiveFocusChanged: strip.focusedCells += activeFocus ? 1 : -1
             Component.onDestruction: if (activeFocus) strip.focusedCells -= 1
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
             background: Rectangle {
                 radius: Theme.radiusControl
-                color: cell.hovered || cell.visualFocus ? Theme.hover : "transparent"
+                color: cell.chosen ? Theme.selection : cell.hovered || cell.visualFocus ? Theme.hover : "transparent"
                 // Current photo = inner primary ring; keyboard focus = outer text-colored ring (different geometry and color).
                 border.width: cell.isCurrent ? Theme.focusWidth : 0
                 border.color: Theme.primary
@@ -117,6 +149,15 @@ Rectangle {
                 }
             }
             contentItem: Item {
+                Rectangle { // chosen for a comparison
+                    objectName: "filmstripMark"
+                    z: 1
+                    visible: cell.chosen
+                    anchors { right: parent.right; top: parent.top; margins: Theme.gapXs }
+                    width: Theme.iconSize + Theme.gapXs; height: width; radius: Theme.radiusSmall
+                    color: Theme.primary
+                    UiIcon { anchors.centerIn: parent; name: "check"; color: Theme.textOnPrimary }
+                }
                 Rectangle { // reserved space while loading, so cells never jump
                     anchors.fill: parent; anchors.margins: 2; radius: Theme.radiusSmall
                     visible: thumb.status !== Image.Ready

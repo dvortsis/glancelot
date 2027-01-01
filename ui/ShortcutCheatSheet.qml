@@ -107,6 +107,23 @@ UiDialog {
             ]
         },
         {
+            name: qsTr("Compare photos"), // C3
+            icon: "split",
+            items: [
+                { id: "compare" },
+                { id: "compare-with-current" },
+                { id: "compare-pane-right" },
+                { id: "compare-pane-left" },
+                { id: "compare-next-photo" },
+                { id: "compare-previous-photo" },
+                { id: "compare-swap" },
+                { id: "compare-link" },
+                { id: "compare-open", nativeKeys: "Enter" },
+                { id: "compare-remove-pane", nativeKeys: "Delete" },
+                { id: "compare-close", nativeKeys: "Esc" }
+            ]
+        },
+        {
             name: "Help",
             icon: "info",
             items: [

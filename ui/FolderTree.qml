@@ -326,7 +326,7 @@ Rectangle {
                     }
                 }
                 Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Escape) { panel.dismissed(); event.accepted = true; return }
+                    if (event.key === Qt.Key_Escape) { if (!event.isAutoRepeat) panel.dismissed(); event.accepted = true; return }
                     if (currentIndex < 0 || currentIndex >= count) return
                     const row = currentIndex
                     const item = favoritesModel.get(row)
@@ -654,7 +654,7 @@ Rectangle {
             Keys.onUpPressed: currentIndex = Math.max(0, currentIndex - 1)
             Keys.onDownPressed: currentIndex = Math.min(count - 1, currentIndex + 1)
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Escape) { panel.dismissed(); event.accepted = true; return }
+                if (event.key === Qt.Key_Escape) { if (!event.isAutoRepeat) panel.dismissed(); event.accepted = true; return }
                 if (currentIndex < 0 || currentIndex >= count) return
                 const row = currentIndex
                 const cell = folderTree.rowInfo(row)

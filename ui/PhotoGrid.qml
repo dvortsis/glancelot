@@ -892,6 +892,7 @@ Rectangle {
             if (panel.keyAction(event).length) event.accepted = true
         }
         Keys.onPressed: event => {
+            if (event.key === Qt.Key_Escape && event.isAutoRepeat) { event.accepted = true; return } // one press is one step
             // A modifier alone has not done anything yet.
             if ([Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta].indexOf(event.key) < 0) panel.settleByUser()
             if ((event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_F) {
