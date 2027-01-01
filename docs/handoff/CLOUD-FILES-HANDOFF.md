@@ -2,8 +2,8 @@
 
 - **Branch:** `claude/cloud-files`, PR [dvortsis/glancelot#166](https://github.com/dvortsis/glancelot/pull/166) (draft), against `claude/file-safety-02`
 - **Exact base:** `7bf51f3e1c87f1949477334fb7d0fccbc740f58a`, the tip of PR 155, which is based on `lead/integrate-19`. **PR 155 lands first**
-- **Code tip:** `e9617eb5742efb2c09ebd63f2bbc38f6bac5c0df`. Later commits change only this document unless they say otherwise
-- **State:** neither compiled nor tested yet. Two Linux runs are queued, and the Windows runs are planned. See "Tests"
+- **Code tip:** `642ca52cdeb8587463e46d3873007a418f7abeee`. Later commits change only this document unless they say otherwise. The Linux runs have `e9617eb5`; after it only a test for Windows has changed
+- **State:** nothing has been compiled or tested yet. Two Linux runs are queued, and the Windows runs are planned. See "Tests"
 
 ## What a person sees
 
@@ -66,9 +66,9 @@ Who reads what, and where it is refused:
 - **Rest time 600 ms.** Longer than the usual delay before a held key repeats. 300 ms would download the first photo of each held run.
 - **No Windows thumbnail.** Asking Windows even for a cached one loads the sync program's shell extension into Glancelot. That isn't cheap or safe enough. The tile says "Online only".
 - **A process for the download,** not a thread. A blocked read can't be cancelled safely in a thread, and closing the app would wait for it.
-- **Delete is refused before the shell is asked.** According to Microsoft, such a file doesn't come into the Recycle Bin of this computer. This is the more careful side of the rule that is there. The alternative, letting the shell decide, could delete the file here and leave it only in the web recycle bin.
+- **Delete is refused before the shell is asked.** According to Microsoft, such a file doesn't come into the Recycle Bin of this computer. This is stricter than the lead's answer, which was that the file stays if the shell wouldn't recycle it. So no test here shows what the shell itself would do.
 - **F5 is a wish.** Known limit: F5 in the grid also downloads the photo that is open, if that one is only online.
-- **Steps of the slideshow** count as steps, so it downloads what it shows.
+- **Steps of the slideshow** count as steps, so it downloads what it shows. See the open questions.
 - **A photo that changed on disk** and whose new version is only online keeps its old picture, with the usual message.
 
 Known limits: the filmstrip shows such a photo by its name, as for a failed preview. In the grid's details mode only the tooltip and the screen reader text say "online only". A symbolic link to an online-only file isn't recognised as one.
@@ -99,11 +99,11 @@ Nothing has run yet, so there is no `ctest` output:
 |---|---|---|
 | Linux, main | 31 test programs | `cloud-e9617eb5.log`, queued |
 | Linux, faults | 16 faults that must fail, 2 controls that must pass | `cloud-e9617eb5-faults.log`, queued |
-| Windows, both | The same and 9 more faults | planned, in the lead's `win-cloud` folder |
+| Windows, both | The same, without one fault that only Linux has, and 8 more | planned, in the lead's `win-cloud` folder |
 
-**Fail-before evidence** comes from the faults run. Each fault takes one part of the packet away (`CF_FAULT`), in one build.
+**Fail-before evidence** comes from the faults run. Each fault takes one part of the packet away (`CF_FAULT`), in one build. A red fault counts only when its log shows that the intended check failed. A wrong name, a crash or a timeout is red too. No fault covers the tile's second request for a preview when the content has come (`askAgain`): the folder watcher asks again as well, so the test passes without it.
 
-**What the Windows test machine can show.** Not known until the run. `cloud_files_provider` registers a folder of the test's own with `CfRegisterSyncRoot` and makes placeholders in it. If Windows refuses that, seven tests are skipped with the error code, and the files with the `OFFLINE` mark remain. The provider unregisters the folder when its input ends, also when the test dies, and the next run clears what a power cut left.
+**What the Windows test machine can show.** Not known until the run. `cloud_files_provider` registers a folder of the test's own with `CfRegisterSyncRoot` and makes placeholders in it. If Windows refuses that, six tests are skipped with the error code, and the program still passes. **Look for SKIP lines in the results.** In that case the files with the `OFFLINE` mark remain. The provider unregisters the folder when its input ends, also when the test dies, and the next run clears what a power cut left.
 
 **What it can't show:** the real OneDrive. That is `docs/runbooks/ONEDRIVE.md`, ten steps for the user.
 
@@ -125,5 +125,5 @@ One slip of my own: commit `6c7874db` was pushed although `pr_guard.py` had foun
 
 ## Open questions for the lead
 
-1. A **folder** that holds online-only files and is moved to the Recycle Bin: I don't know what Windows does with the files inside. Only single files are refused here. Runbook step or a check of the folder's contents?
+1. The **slideshow** downloads each online-only photo that it reaches, although the app makes those steps. I recommend to keep that, because a person started it and wants to see the photos. The alternative is to pass over them.
 2. After PR 156: should a comparison pane download the photo that is put into it? I'd say yes, because a person chose it.
