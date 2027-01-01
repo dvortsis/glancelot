@@ -20,8 +20,8 @@
 //                                                document if it changed
 //            `photoStars`: stars that nobody asked for. They go along with a flag if the edit has no stars and the sidecar doesn't say
 //            any. `starsUnknown`: nobody could tell them, as in xmp::Edit, under the same condition. `hadStars`: it did before the
-//            edit, also 0 behind a rejection. `hadUnknown`: it was rejected, with `starsUnknown`. marks, has... and ...InDoubt say
-//            what holds after it
+//            edit, also 0 behind a rejection. `hadUnknown`: it was rejected, with `starsUnknown`; for a
+//            rejection, whether it was rejected at all. marks, has... and ...InDoubt say what holds after it
 //   any      -> {error} when the request can't be answered: "protocol", "request", "folder" or "folder-too-large"
 #include "../app/xmp_engine.hpp" // types only: the viewer doesn't link the engine
 #include <QByteArray>

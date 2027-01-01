@@ -41,6 +41,7 @@ QByteArray photoBytes(int rating = -100) {
 // A camera or a program has rejected it, and it has no sidecar.
 const QByteArray kRejected = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
                              "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"-1\"/></rdf:RDF></x:xmpmeta>";
+const QByteArray kPlainRaw = tiffBlock({}); // a RAW file without a rating
 QByteArray rejectedInside() { return jpeg(QSize(9, 9), xmpSegment(kRejected)); }
 // Each write stops before its first file until the gate lets it go on. The gate outlives the writes, and the rig takes the hook away.
 void holdWrites(QSemaphore& gate) {
@@ -369,7 +370,10 @@ private slots:
         sidecar::PhotoResult unread{a, sidecar::Code::Written}, read{b, sidecar::Code::Written};
         unread.marks = read.marks = xmp::Marks{};
         unread.starsUnread = true;
-        says({unread, read});
+        unread.sidecars << rig.file("a.xmp");
+        sidecar::PhotoResult half = unread;
+        half.photo = rig.file("a.CR2");
+        says({unread, half, read});                                      // the two halves are one photo
         QTRY_COMPARE_WITH_TIMEOUT(rig.notices.size(), 1, kWait);
         QVERIFY2(rig.notices[0].startsWith("Your mark for a.jpg is saved without stars,"), qPrintable(rig.notices[0]));
         unread.photo = c;
@@ -591,7 +595,7 @@ private slots:
         Rig rig;
         QStringList photos;
         for (const char* name : {"a.jpg", "b.jpg", "c.jpg"}) photos << rig.photo(name);
-        for (const char* name : {"a.CR2", "b.CR2"}) photos << rig.photo(name, "not really a photo");
+        for (const char* name : {"a.CR2", "b.CR2"}) photos << rig.photo(name, kPlainRaw);
         rig.install(); rig.start(); rig.open(photos[0]);
         rig.culling->setPaceForTesting({1, 1, 1});
         QStringList were;
@@ -687,7 +691,7 @@ private slots:
         Rig rig;                                                         // without a journal
         const QString first = photo == "rejected inside" ? rig.photo("IMG.jpg", rejectedInside()) : rig.photo("IMG.jpg");
         QStringList all{first};
-        if (photo.startsWith("pair")) all << rig.photo("IMG.CR2", "not really a photo");
+        if (photo.startsWith("pair")) all << rig.photo("IMG.CR2", kPlainRaw);
         if (photo == "pair with two sidecars") for (const char* name : {"IMG.xmp", "IMG.CR2.xmp"}) QVERIFY(writeBytes(rig.file(name), sample("lightroom-attributes")));
         rig.start(); rig.open(first);
         QTRY_COMPARE_WITH_TIMEOUT(rig.culling->total(), int(all.size()), kWait);
@@ -792,7 +796,7 @@ private slots:
         QTest::addColumn<int>("stars"); QTest::addColumn<bool>("picked");
         Exif four;
         four.rating = 4;
-        const QByteArray plain = photoBytes(), raw = "not really a photo", rated = tiffBlock(four);
+        const QByteArray plain = photoBytes(), raw = kPlainRaw, rated = tiffBlock(four);
         QTest::newRow("3 on the RAW, P on the JPEG") << raw << rejectedInside() << QStringList{"raw rate-3", "jpg flag-pick"} << 3 << true;
         QTest::newRow("3 on the RAW, saved, P on the JPEG") << raw << rejectedInside() << QStringList{"raw rate-3", "saved", "jpg flag-pick"} << 3 << true;
         QTest::newRow("3 on the RAW, to another folder and back, P on the JPEG") << raw << rejectedInside() << QStringList{"hold", "raw rate-3", "away", "jpg flag-pick"} << 3 << true;
@@ -839,7 +843,7 @@ private slots:
         QSemaphore reads{0}, writes{0};                                  // these outlive the service
         std::atomic_bool held{true};
         Rig rig;
-        const QString raw = rig.photo("IMG.CR2", "not really a photo"), jpg = rig.photo("IMG.jpg");
+        const QString raw = rig.photo("IMG.CR2", kPlainRaw), jpg = rig.photo("IMG.jpg");
         QVERIFY(writeBytes(rig.file("IMG.CR2.xmp"), sample("lightroom-attributes").replace("Red", "Blue")));
         rig.beforeRead = [&] { if (held) reads.tryAcquire(1, 4 * kWait); };
         rig.install(); rig.start();
@@ -866,7 +870,7 @@ private slots:
         QTest::addColumn<int>("rating"); QTest::addColumn<bool>("picked"); QTest::addColumn<QString>("label");
         Exif four;
         four.rating = 4;
-        const QByteArray plain = photoBytes(), raw = "not really a photo";
+        const QByteArray plain = photoBytes(), raw = kPlainRaw;
         const auto row = [](const char* name, const QByteArray& rawFile, const QByteArray& jpgFile, const QStringList& keys, int rating, bool picked, const char* label) {
             QTest::newRow(name) << rawFile << jpgFile << keys << rating << picked << QString(label);
         };
@@ -932,7 +936,7 @@ private slots:
     // P on the JPEG at the very moment when the 3 of its RAW file is saved. The JPEG has it already, without another look at the disk.
     void theOtherHalfComesWithTheResult() {
         Rig rig;
-        const QString raw = rig.photo("IMG.CR2", "not really a photo"), jpg = rig.photo("IMG.jpg", rejectedInside());
+        const QString raw = rig.photo("IMG.CR2", kPlainRaw), jpg = rig.photo("IMG.jpg", rejectedInside());
         rig.install(); rig.start(); rig.open(jpg);
         QTRY_VERIFY_WITH_TIMEOUT(rig.culling->total() == 2 && rig.culling->marksOf(jpg).value("rejected").toBool(), kWait);
         int done = 0;
@@ -952,7 +956,7 @@ private slots:
     void photosWithASidecarEachShareNothing() {
         QSemaphore gate{0};                                              // outlives the writes
         Rig rig;
-        const QString one = rig.photo("IMG.CR2", "not really a photo"), two = rig.photo("IMG.NEF", "not really a photo"), jpg = rig.photo("IMG.jpg", rejectedInside());
+        const QString one = rig.photo("IMG.CR2", kPlainRaw), two = rig.photo("IMG.NEF", kPlainRaw), jpg = rig.photo("IMG.jpg", rejectedInside());
         rig.install(); rig.start(); rig.open(jpg);
         QTRY_VERIFY_WITH_TIMEOUT(rig.culling->total() == 3 && rig.culling->marksOf(jpg).value("rejected").toBool(), kWait);
         const auto release = qScopeGuard([&] { gate.release(1000); });
@@ -1053,12 +1057,30 @@ private slots:
             result.photos.push_back(ended);
         }
         emit rig.service->finished(result);
-        QVERIFY(!rig.culling->marksOf(other).contains("rating"));        // the grid's own reading counts
-        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);          // and the open photo is looked at once more
+        QVERIFY(!rig.culling->marksOf(other).contains("rating"));        // the grid's own reading counts until then
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);          // the open photo is looked at once more
         QVERIFY(!rig.culling->marksOf(photo).value("rejected").toBool());
-        rig.open(other);
-        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(other), 3, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(other), 3, kWait);          // and the others, for the progress
         QVERIFY(rig.notices.isEmpty());
+    }
+    // The RAW file has 5 stars in a sidecar of its own. X and U on the JPEG leave them alone, and the two sidecars don't contradict each other.
+    void starsInTheRawsOwnSidecarStayClear() {
+        Rig rig;
+        const QString raw = rig.photo("IMG.CR2", kPlainRaw), jpg = rig.photo("IMG.jpg");
+        const QByteArray five = QByteArray(kRejected).replace("-1", "5");
+        QVERIFY(writeBytes(rig.file("IMG.CR2.xmp"), five));
+        rig.install(); rig.start(); rig.open(raw);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->total() == 2 && rig.rating(raw) == 5, kWait);
+        for (const char* key : {"flag-reject", "flag-none"}) {
+            QCOMPARE(rig.culling->mark(key, {jpg}), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        }
+        QCOMPARE(contentOf(rig.file("IMG.CR2.xmp")), five);
+        QVERIFY(contentOf(rig.file("IMG.xmp")).contains("pick=\"0\"") && !contentOf(rig.file("IMG.xmp")).contains("Rating"));
+        const QVariantMap bar = rig.culling->shown();
+        QCOMPARE(bar.value("path").toString(), raw);
+        QCOMPARE(bar.value("rating", -100).toInt(), 5);
+        QVERIFY(!bar.value("conflicting").toBool() && !bar.value("rejected").toBool());
     }
     // A label says nothing about the stars that a camera or a program wrote into the photo.
     void aLabelLeavesTheStarsInsideThePhoto() {
@@ -1078,7 +1100,7 @@ private slots:
     void photosWithOneSidecarShareTheMark() {
         Rig rig;
         rig.install();
-        const QString jpg = rig.photo("IMG.jpg"), raw = rig.photo("IMG.CR2", "not really a photo");
+        const QString jpg = rig.photo("IMG.jpg"), raw = rig.photo("IMG.CR2", kPlainRaw);
         QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
         rig.start();
         QSignalSpy stale(rig.culling.get(), &CullingController::ratingsStale);

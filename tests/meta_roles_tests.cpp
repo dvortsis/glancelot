@@ -212,6 +212,61 @@ private slots:
         QVERIFY(writeFile(path, bytes.leftJustified(MetaKeys::kMaxReadBytes, '\0') + jpeg(QSize(7, 7), exifSegment({.date = "2001:01:01 00:00:00"}))));
         QVERIFY(bytes.size() > MetaKeys::kMaxReadBytes || readMetaKeys(path, {}) == one);
     }
+    // Whether "no rating" means that there is none. Whoever writes a rating beside the photo relies on it.
+    void whetherTheRatingIsKnown_data() {
+        QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<bool>("known"); QTest::addColumn<int>("rating"); // -100: none
+        const auto row = [](const char* name, const QByteArray& bytes, bool known, int rating = -100) { QTest::newRow(name) << bytes << known << rating; };
+        const QSize size(400, 300);
+        Exif rated, odd, dated;
+        rated.rating = 3; odd.rating = 99; dated.date = "2026:03:01 10:00:00";
+        const QByteArray filler = segment(0xE2, QByteArray(50 * 1024, 'x')), five = "<x xmp:Rating=\"5\"/>";
+        const auto chunk = [](const QByteArray& type, const QByteArray& data) { Writer w{false, {}}; w.number(quint32(data.size()), 4); return w.out + type + data + QByteArray(4, '\0'); };
+        const auto png = [&](const QByteArray& chunks) { return QByteArray("\x89PNG\r\n\x1A\n", 8) + chunk("IHDR", QByteArray("\0\0\1\x90\0\0\1\x2C\x08\2\0\0\0", 13)) + chunks + chunk("IEND", {}); };
+        const auto part = [](const QByteArray& type, const QByteArray& data) { Writer w; w.number(quint32(data.size()), 4); return type + w.out + data + QByteArray(data.size() % 2, '\0'); };
+        const auto webp = [&](const QByteArray& parts) { Writer w; w.number(quint32(parts.size() + 4), 4); return "RIFF" + w.out + "WEBP" + parts; };
+        const auto text = [](const QByteArray& packet) { return QByteArray("XML:com.adobe.xmp\0\0\0\0\0", 22) + packet; };
+        row("JPEG, none", jpeg(size, exifSegment(dated) + xmpSegment("<x/>")), true);
+        row("JPEG, EXIF", jpeg(size, exifSegment(rated)), true, 3);
+        row("JPEG, XMP, and the frame past the limit", jpeg(size, xmpSegment(five) + filler + filler), true, 5);
+        row("TIFF, none", tiffBlock(dated), true);
+        row("TIFF, EXIF", tiffBlock(rated), true, 3);
+        row("TIFF, its Exif directory behind the limit", directory({{0x0100, 400}, {0x8769, 70000}}, {}).leftJustified(80000, '\0'), true);
+        row("PNG, none", png(chunk("IDAT", "x")), true);
+        row("PNG, XMP behind the pixels", png(chunk("IDAT", "x") + chunk("iTXt", text(five))), true, 5);
+        row("WebP, none", webp(part("VP8L", "12345")), true);
+        row("WebP, XMP behind the pixels", webp(part("VP8L", "12345") + part("XMP ", five)), true, 5);
+
+        row("CR3", QByteArray("\0\0\0\x18" "ftypcrx \0\0\0\1crx isom", 24) + five, false);
+        row("RAF", "FUJIFILMCCD-RAW " + five, false);
+        row("ORF", QByteArray("IIRO\x08\0\0\0", 8) + five, false);
+        row("GIF", QByteArray("GIF89a\x90\1\x2C\1\0\0\0", 13) + five, false);
+        row("no picture", "hello, world", false);
+        row("JPEG, XMP behind the limit", jpeg(size, exifSegment(rated) + filler + filler + xmpSegment(five)), false, 3);
+        row("JPEG, the frame past the limit", jpeg(size, filler + filler), false);
+        row("JPEG, a long XMP packet in two parts", jpeg(size, xmpSegment("<x/>") + segment(0xE1, QByteArray("http://ns.adobe.com/xmp/extension/\0", 35) + five)), false);
+        row("JPEG, another prefix", jpeg(size, xmpSegment("<x xap:Rating=\"5\"/>")), false);
+        row("JPEG, no whole number", jpeg(size, xmpSegment("<x xmp:Rating=\"3.5\"/>")), false);
+        QByteArray wide;
+        for (const char c : five) wide += QByteArray(1, c) + '\0';
+        row("TIFF, XMP as UTF-16", directory({{0x0100, 400}, {0x02BC, quint32(five.size())}}, five).replace(five, wide.left(five.size())), false);
+        row("JPEG, EXIF 99", jpeg(size, exifSegment(odd)), false);
+        row("JPEG, a damaged one", QByteArray("\xFF\xD8\xFF\xD9", 4), false);
+        row("TIFF, only a percentage", directory({{0x0100, 400}, {0x4749, 80}}, {}), false);
+        row("TIFF, its directory behind the limit", QByteArray("II*\0\x70\x11\1\0", 8).leftJustified(80000, '\0'), false); // at 70000
+        row("PNG, XMP past the limit", png(chunk("IDAT", QByteArray(70 * 1024, 'x')) + chunk("iTXt", text(five))), false);
+        row("PNG, compressed XMP", png(chunk("iTXt", QByteArray("XML:com.adobe.xmp\0\1\0\0\0", 22) + "zzz")), false);
+        row("PNG, as ImageMagick's text", png(chunk("zTXt", QByteArray("Raw profile type xmp\0\0", 22) + "zzz")), false);
+        row("WebP, XMP past the limit", webp(part("VP8L", QByteArray(70 * 1024, 'x')) + part("XMP ", five)), false);
+    }
+    void whetherTheRatingIsKnown() {
+        QFETCH(QByteArray, bytes); QFETCH(bool, known); QFETCH(int, rating);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("photo.jpg");
+        QVERIFY(writeFile(path, bytes));
+        const auto keys = readMetaKeys(path, {});
+        QCOMPARE(keys.ratingKnown, known);
+        QCOMPARE(int(keys.rating.value_or(-100)), rating);
+    }
     void everyCutOfAHeaderIsSafe() {
         Exif exif; exif.date = "2026:03:01 10:00:00"; exif.offset = "+01:00"; exif.subsecond = "123"; exif.rating = 3; exif.orientation = 6;
         const QByteArray whole = jpeg(QSize(40, 30), exifSegment(exif) + xmpSegment("<x xmp:Rating=\"5\"/>"));
@@ -236,7 +291,7 @@ private slots:
         }
         gate.onRead({});
     }
-    void aMissingFileFails() { QCOMPARE(int(readMetaKeys("/no/such/photo.jpg", {}).state), int(MetaState::Failed)); }
+    void aMissingFileFails() { const auto keys = readMetaKeys("/no/such/photo.jpg", {}); QCOMPARE(int(keys.state), int(MetaState::Failed)); QVERIFY(!keys.ratingKnown); }
 
     // ---- The cache
     void theCacheIsBoundedAndKnowsItsRevision() {

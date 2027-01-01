@@ -228,7 +228,7 @@ inline int run() {
             said["refusal"] = xmp::refusalName(result.refusal);
             said["changed"] = result.changed;
             said["hadStars"] = hadStars;
-            said["hadUnknown"] = before.starsUnknown;
+            said["hadUnknown"] = before.starsUnknown || (edit->flag == xmp::Flag::Reject && before.marks.flag == xmp::Flag::Reject);
             said["bytes"] = qint64(body.size());
             if (!answer(said, *id, body)) return 1;
         } else {

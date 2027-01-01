@@ -166,9 +166,9 @@ QString say(const std::vector<Told>& parts) {
         return text;
     }
     if (about == About::NoStars)
-        return others <= 0 ? QCoreApplication::translate("Culling", "Your mark for %1 is saved without stars, because Glancelot can't read all of its files now. If it had stars, set them again.").arg(first)
-             : others == 1 ? QCoreApplication::translate("Culling", "Your marks for %1 and 1 other photo are saved without stars, because Glancelot can't read all of their files now. If they had stars, set them again.").arg(first)
-                           : QCoreApplication::translate("Culling", "Your marks for %1 and %2 other photos are saved without stars, because Glancelot can't read all of their files now. If they had stars, set them again.").arg(first, number);
+        return others <= 0 ? QCoreApplication::translate("Culling", "Your mark for %1 is saved without stars, because Glancelot can't read the stars in all of its files. If it had stars, set them again.").arg(first)
+             : others == 1 ? QCoreApplication::translate("Culling", "Your marks for %1 and 1 other photo are saved without stars, because Glancelot can't read the stars in all of their files. If they had stars, set them again.").arg(first)
+                           : QCoreApplication::translate("Culling", "Your marks for %1 and %2 other photos are saved without stars, because Glancelot can't read the stars in all of their files. If they had stars, set them again.").arg(first, number);
     QString names = files.join(QStringLiteral(", "));
     if (const qsizetype more = kept.size() - files.size(); more > 0) names += QLatin1Char(' ') + QCoreApplication::translate("Culling", "and %L1 more").arg(more);
     if (about == About::KeptOver)
@@ -338,7 +338,7 @@ struct CullingController::Private {
     int lastTold{};
     QString leaving;                            // the photo that keyboard advance has already left, while its picture still shows
     QString shownKey;
-    bool insideAgain{};                         // the shown photo's sidecar says nothing about its rating any more
+    std::vector<std::pair<QString, QString>> insideAgain; // their sidecars say nothing about the rating any more
     QVariantMap shownMarks;
     QSet<quint64> keysDown;                     // by scan code, or by key code with kNoScanCode
     bool leftover{};                            // the key of the last press was down already
@@ -504,7 +504,7 @@ struct CullingController::Private {
         if (decided() || doubtful) photo.inside.reset();
         if (!decided() && doubtful) {           // it counts again. The grid's rows read it themselves
             photo.insideKnown = false;
-            insideAgain = insideAgain || keyFor(photo.path) == shownKey;
+            insideAgain.emplace_back(keyFor(photo.path), photo.path);
         }
         const QStringList& files = said.sidecars;
         const QString name = nameOf(photo.path) + QStringLiteral(".xmp");
@@ -596,7 +596,7 @@ struct CullingController::Private {
         reads.erase(read);
         bool stale = false;
         for (const auto& said : marks) stale = takeRow(said, asked.at, asked.changedOnDisk) || stale;
-        if (std::exchange(insideAgain, false)) lookAtShown();
+        lookInside(std::exchange(insideAgain, {}));
         if (id == asking) { asking = 0; planAsking(); }
         if (stale) emit q->ratingsStale();
         announce();
@@ -622,10 +622,6 @@ struct CullingController::Private {
         });
     }
 
-    void lookAtShown() {
-        if (const auto shown = photos.constFind(shownKey); shown != photos.constEnd() && !shown->insideKnown) lookInside({{shownKey, shown->path}});
-    }
-
     // ---- the folder
     bool listedOrderHolds(const std::vector<fs::path>& files) const {
         return files.size() == fileCount && (files.empty()
@@ -643,7 +639,7 @@ struct CullingController::Private {
         sidecarsDone = insideDone = false;
         // The files may be others now. What was read counts until it is read again, but the grid's own reading is newer.
         for (Photo& photo : photos) photo.insideKnown = false;
-        lookAtShown();
+        if (const auto shown = photos.constFind(shownKey); shown != photos.constEnd()) lookInside({{shownKey, shown->path}});
         folder = std::make_shared<Folder>();
         folder->id = ++lastFolder;
         folder->files = files;
@@ -933,11 +929,12 @@ struct CullingController::Private {
             if (landed) {
                 know(photo, *one.marks, one, true);
                 saved.insert(key);
+                const bool otherHalf = std::any_of(one.sidecars.begin(), one.sidecars.end(), [&files](const QString& file) { return files.contains(file); });
                 for (const QString& file : one.sidecars) files.insert(file);
                 unread.remove(key);
                 if (one.code == Code::WrittenOverEdit) keep(over, key, one);
                 if (one.code == Code::WrittenNotChecked) keep(unchecked, key, one);
-                if (one.starsUnread) { noStars.photos.push_back({key, one.photo}); tellSoon(); }
+                if (one.starsUnread && !otherHalf) { noStars.photos.push_back({key, one.photo}); tellSoon(); } // a pair is one photo
             } else {
                 if (one.code != Code::Missing && one.code != Code::BadPath && one.code != Code::Cancelled) again << photo.path;
                 if (one.code != Code::Cancelled && !sidecar::landed(one.code)) fail({key, one.photo, -1, done.mark, done.kinds.asked}, one.code, result.why, one.help);
@@ -970,7 +967,7 @@ struct CullingController::Private {
         // The marks are saved, and the drive isn't well. The service says it once for each folder, so it stays until it has been read.
         if (!result.note.isEmpty()) emit q->notice(result.note, true, true);
         readAgain(again);
-        if (std::exchange(insideAgain, false)) lookAtShown();
+        lookInside(std::exchange(insideAgain, {}));
         if (!saved.isEmpty() || !result.halves.empty()) emit q->ratingsStale();
         written(!noHelper && !unreadable);      // neither is a sign of a drive that works
         // pendingChanged() follows at once and tells the views.

@@ -16,6 +16,7 @@ if(BUILD_TESTING)
   glancelot_test_labels(culling_controller LABELS native process)
 
   # In the shipped Main.qml: the keys, the culling bar and the grid. And apart from them, what takes time in a folder of 20,000 photos.
+  set(culling_large_ui_functions allOfThemAreTakenBack portionsAreWrittenWhileTheGridShows)
   foreach(culling_ui IN ITEMS culling_ui culling_large_ui)
     qt_add_executable(${culling_ui}_tests tests/${culling_ui}_tests.cpp tests/culling_ui_support.hpp tests/meta_roles_test_support.hpp
       ${GLANCELOT_VIEWER_SOURCES}
@@ -42,12 +43,14 @@ if(BUILD_TESTING)
       FILES src/render/image.vert src/render/image.frag)
     glancelot_attach_monitor_customization(${culling_ui}_tests)
     add_dependencies(${culling_ui}_tests glancelot-decoder)
-    add_test(NAME ${culling_ui} COMMAND ${culling_ui}_tests -o "${CMAKE_CURRENT_BINARY_DIR}/${culling_ui}-results.txt,txt" -o -,txt)
+    add_test(NAME ${culling_ui} COMMAND ${culling_ui}_tests ${${culling_ui}_functions} -o "${CMAKE_CURRENT_BINARY_DIR}/${culling_ui}-results.txt,txt" -o -,txt)
     set_tests_properties(${culling_ui} PROPERTIES
       ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
     glancelot_test_labels(${culling_ui} LABELS ui process)
   endforeach()
-  # Its waits for slow drives together, for Qt Test (a function) and for CTest. It ends as soon as all is written.
-  set_tests_properties(culling_large_ui PROPERTIES TIMEOUT 1000
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QTEST_FUNCTION_TIMEOUT=900000")
+  # The same program, apart: 2,000 pairs are rejected and picked. Each of the two entries stays under about 200 s.
+  add_test(NAME culling_pairs_ui COMMAND culling_large_ui_tests rejectedPairsGetTheirStarsBack
+    -o "${CMAKE_CURRENT_BINARY_DIR}/culling_pairs_ui-results.txt,txt" -o -,txt)
+  set_tests_properties(culling_pairs_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
+  glancelot_test_labels(culling_pairs_ui LABELS ui process)
 endif()

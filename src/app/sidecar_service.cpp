@@ -293,19 +293,22 @@ bool synced(QFile& file) {
 #endif
 }
 
-// The rating inside a photo, 0 for none and -1 for a rejection. Empty when it can't be read now: its drive is away, another program has it
-// locked, or its content is only online and isn't fetched for this.
-std::optional<int> ratingIn(const QString& path, const std::stop_token& stop) {
-    if (isRemote(path)) return std::nullopt;
+// The rating inside a photo, 0 for none and -1 for a rejection. Empty when nobody can tell: its format isn't searched, it is damaged, or
+// it can't be read now, which `away` says: its drive is gone, another program has it locked, or its content is only online and isn't
+// fetched for this.
+struct Inside { std::optional<int> rating{}; bool away{}; };
+Inside insideOf(const QString& path, const std::stop_token& stop) {
+    if (isRemote(path)) return {{}, true};
     for (int attempt = 0; attempt < 2; ++attempt) {
         const MetaKeys keys = readMetaKeys(path, stop);
-        if (keys.state != MetaState::Failed) return int(keys.rating.value_or(0));
+        if (keys.ratingKnown) return {int(keys.rating.value_or(0))};
+        if (keys.state != MetaState::Failed) return {};
         QFile file;                                 // damaged, or can't be read?
-        if (!detail::openSharedRead(file, path)) return std::nullopt;
+        if (!detail::openSharedRead(file, path)) return {{}, true};
         const qint64 wanted = std::min(file.size(), MetaKeys::kMaxReadBytes);
-        if (file.read(wanted).size() < wanted) return std::nullopt;
+        if (file.read(wanted).size() < wanted) return {{}, true};
     }
-    return 0;                                       // damaged twice, so it has no rating that anyone could read
+    return {};
 }
 // False when it was stopped.
 bool pauseFor(int ms, const std::stop_token& stop) {
@@ -771,15 +774,15 @@ private:
             }
             if (rejects && there.stars == 0) {
                 if (there.sidecarUnknown) return none(there.workerFailed ? session_.failure() : Code::Unreadable, QStringLiteral("another sidecar"));
-                if (there.photoUnknown && !there.photoKnown && !unknown) // one photo is enough, and so is a rejection that is there already
+                if (there.photoAway && !there.photoHere && !unknown) // one photo is enough, and so is a rejection that is there already
                     return none(Code::Unreadable, QStringLiteral("photo"), QCoreApplication::translate("Sidecar", "Glancelot can't read this photo now, so it can't tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again."));
             }
-            // What can't be read never counts as 0 stars. A rejection says then that they aren't known, and its end takes the rating out.
+            // Where nobody can tell, it never counts as 0 stars. A rejection says then that they aren't known, and its end takes the rating out.
             // Only a rejection inside a file needs a number to end, and the person is told.
             const bool certain = !there.sidecarUnknown && !there.photoUnknown && !there.halfUnknown;
             const bool number = there.stars > 0 ? rejects || unknown || there.rejected : there.rejected && !rejects;
             if (number) request["photoStars"] = there.stars;
-            else if (there.stars == 0 && !certain && (rejects || unknown)) request["starsUnknown"] = true;
+            else if (there.stars == 0 && (!certain || there.starsElsewhere) && (rejects || unknown)) request["starsUnknown"] = true;
             targets_[index].starsUnread = number && there.stars == 0 && !certain;
             if (number || request.contains("starsUnknown")) answer = session_.ask(request, document, &item.bytes, session_.options().deadlineMs);
         }
@@ -809,16 +812,23 @@ private:
     // What the photos of this sidecar show, which says no stars itself: the stars that one of them has in another sidecar, also behind a
     // rejection, or else inside. And whether one of them is rejected only inside. What this write did to its other sidecars by now
     // changes nothing, because a rejection keeps their stars. With `onlyStars`, the first stars end the search.
-    struct There { int stars{}; bool rejected{}, photoKnown{}, photoUnknown{}, halfUnknown{}, sidecarUnknown{}, workerFailed{}; };
+    struct There {
+        int stars{};
+        bool rejected{};
+        bool photoHere{}, photoAway{};              // of the photos that were passed, one could be read, and one couldn't
+        bool photoUnknown{}, halfUnknown{};         // nobody can tell what is inside one of them, or about the other half
+        bool starsElsewhere{};                      // the other half has stars in a sidecar of its own, so a 0 here would contradict them
+        bool sidecarUnknown{}, workerFailed{};
+    };
     There starsThere(std::size_t index, bool onlyStars) {
         const Target& target = targets_[index];
         There there;
         const auto lookInside = [&](const QString& photo, bool& unknown) {
-            const auto rating = ratingIn(photo, session_.stop());
-            unknown = unknown || !rating;
-            there.photoKnown = there.photoKnown || (rating && &unknown == &there.photoUnknown);
-            there.rejected = there.rejected || (rating && *rating < 0);
-            if (there.stars == 0) there.stars = std::max(0, rating.value_or(0));
+            const Inside inside = insideOf(photo, session_.stop());
+            unknown = unknown || !inside.rating;
+            there.rejected = there.rejected || inside.rating.value_or(0) < 0;
+            if (there.stars == 0) there.stars = std::max(0, inside.rating.value_or(0));
+            return !inside.away;
         };
         const auto saysStars = [](const Said& said) { return said.hasStars && !said.starsUnknown; };
         for (const bool first : {true, false}) {                    // the photos that show what this sidecar says come first
@@ -836,17 +846,24 @@ private:
                     return true;
                 });
                 if (!known) { there.sidecarUnknown = true; there.workerFailed = there.workerFailed || session_.failed(); continue; }
-                if (!now.hasStars && hidden == 0) lookInside(result_.photos[std::size_t(photo)].photo, there.photoUnknown);
+                if (!now.hasStars && hidden == 0) (lookInside(result_.photos[std::size_t(photo)].photo, there.photoUnknown) ? there.photoHere : there.photoAway) = true;
                 else if (there.stars == 0) there.stars = now.hasStars ? starsOf(now) : hidden;
                 if (onlyStars && there.stars > 0) return there;
             }
-            // The other half counts with what is inside it, unless it has stars in a sidecar of its own: those stay there.
+            // The other half counts with what is inside it, unless it has a sidecar of its own with stars, which stay there, or one that
+            // can't be read.
             if (!target.half) continue;
             QStringList own = target.half->sidecars;
             own.removeAll(target.path);
             if (own.isEmpty() != first) continue;
-            if (std::any_of(own.begin(), own.end(), [&](const QString& path) { const auto said = saidBy(session_, path); return said && saysStars(*said); })) continue;
-            lookInside(target.half->photo, there.halfUnknown);
+            bool inside = true;
+            for (const QString& path : std::as_const(own)) {
+                const auto said = saidBy(session_, path);
+                there.halfUnknown = there.halfUnknown || !said;
+                there.starsElsewhere = there.starsElsewhere || (said && saysStars(*said));
+                inside = inside && said && !saysStars(*said);
+            }
+            if (inside) lookInside(target.half->photo, there.halfUnknown);
             if (onlyStars && there.stars > 0) return there;
         }
         return there;

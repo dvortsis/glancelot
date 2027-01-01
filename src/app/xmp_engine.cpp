@@ -436,7 +436,7 @@ private:
         if (open_ != NoProperty) insideProperty();
         else if (inDescription_ && depth_ == rdf_ + 2) {
             startProperty();
-            joinText((open_ == Good || open_ == Kept) && !separates(text_, tag_.begin));
+            joinText((open_ == Good || open_ == Kept || open_ == Rating) && !separates(text_, tag_.begin));
         } else if (inRdf_ && depth_ == rdf_ + 1 && isRdf(QLatin1StringView("Description"))) startDescription();
         else if (depth_ == 1 && (xml_.name() == QLatin1StringView("xmpmeta") || xml_.name() == QLatin1StringView("xapmeta"))) meta_ = xml_.namespaceUri() == kMetaUri;
         else if ((depth_ == 1 || (depth_ == 2 && meta_)) && isRdf(QLatin1StringView("RDF"))) {

@@ -53,7 +53,7 @@ struct PhotoResult {
     bool hasStars{}, hasFlag{}, hasLabel{};                // about `marks`, as in PhotoMarks
     bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{};    // the same
     QString help{};              // for the user, translated: what helps when the code alone doesn't say it. Mostly empty
-    bool starsUnread{};          // `marks` has 0 stars because a rejection inside a file had to end, and the other half couldn't be read
+    bool starsUnread{};          // `marks` has 0 stars because a rejection inside a file had to end, and nobody can tell the other half's stars
 };
 struct PhotoMarks {
     QString photo;

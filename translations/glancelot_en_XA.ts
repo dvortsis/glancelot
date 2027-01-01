@@ -4994,16 +4994,16 @@
         <translation>[Thé séssîõñ dîdñ&apos;t éñd, béçàûsé sõmé ràtîñgs çõûldñ&apos;t bé sàvéd. Çlõsé thé ñõtîçé àbõût thém, théñ éñd ît àgàîñ.]</translation>
     </message>
     <message>
-        <source>Your mark for %1 is saved without stars, because Glancelot can&apos;t read all of its files now. If it had stars, set them again.</source>
-        <translation>[Ýõûr màrk fõr %1 îs sàvéd wîthõût stàrs, béçàûsé Glàñçélõt çàñ&apos;t réàd àll õf îts fîlés ñõw. Îf ît hàd stàrs, sét thém àgàîñ.]</translation>
+        <source>Your mark for %1 is saved without stars, because Glancelot can&apos;t read the stars in all of its files. If it had stars, set them again.</source>
+        <translation>[Ýõûr màrk fõr %1 îs sàvéd wîthõût stàrs, béçàûsé Glàñçélõt çàñ&apos;t réàd thé stàrs îñ àll õf îts fîlés. Îf ît hàd stàrs, sét thém àgàîñ.]</translation>
     </message>
     <message>
-        <source>Your marks for %1 and 1 other photo are saved without stars, because Glancelot can&apos;t read all of their files now. If they had stars, set them again.</source>
-        <translation>[Ýõûr màrks fõr %1 àñd 1 õthér phõtõ àré sàvéd wîthõût stàrs, béçàûsé Glàñçélõt çàñ&apos;t réàd àll õf théîr fîlés ñõw. Îf théý hàd stàrs, sét thém àgàîñ.]</translation>
+        <source>Your marks for %1 and 1 other photo are saved without stars, because Glancelot can&apos;t read the stars in all of their files. If they had stars, set them again.</source>
+        <translation>[Ýõûr màrks fõr %1 àñd 1 õthér phõtõ àré sàvéd wîthõût stàrs, béçàûsé Glàñçélõt çàñ&apos;t réàd thé stàrs îñ àll õf théîr fîlés. Îf théý hàd stàrs, sét thém àgàîñ.]</translation>
     </message>
     <message>
-        <source>Your marks for %1 and %2 other photos are saved without stars, because Glancelot can&apos;t read all of their files now. If they had stars, set them again.</source>
-        <translation>[Ýõûr màrks fõr %1 àñd %2 õthér phõtõs àré sàvéd wîthõût stàrs, béçàûsé Glàñçélõt çàñ&apos;t réàd àll õf théîr fîlés ñõw. Îf théý hàd stàrs, sét thém àgàîñ.]</translation>
+        <source>Your marks for %1 and %2 other photos are saved without stars, because Glancelot can&apos;t read the stars in all of their files. If they had stars, set them again.</source>
+        <translation>[Ýõûr màrks fõr %1 àñd %2 õthér phõtõs àré sàvéd wîthõût stàrs, béçàûsé Glàñçélõt çàñ&apos;t réàd thé stàrs îñ àll õf théîr fîlés. Îf théý hàd stàrs, sét thém àgàîñ.]</translation>
     </message>
 </context>
 <context>

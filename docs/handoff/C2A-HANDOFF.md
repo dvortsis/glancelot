@@ -7,7 +7,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
 | To see only this part | `git diff a9751920 HEAD` |
-| State | The code is complete. Four reviews have read it: `C2A-REVIEW.md` at `710584af`, `C2A-REVIEW-R2.md` at `903546d4`, `C2A-REVIEW-R3.md` at `296b6c05` and `C2A-REVIEW-R4.md` at `8fe25ffa` (in `docs/verification/`, on `claude/review-c2a`, `-r2`, `-r3` and `-r4`). What they asked for is in the sections named after them. `0a27fa2a` is built and its 16 programs pass on Linux. **Nothing after that has ever been built**, and the runs are in "Runs". Never built on Windows |
+| State | The code is complete. Five reviews have read it: `C2A-REVIEW.md` at `710584af`, `C2A-REVIEW-R2.md` at `903546d4`, `C2A-REVIEW-R3.md` at `296b6c05`, `C2A-REVIEW-R4.md` at `8fe25ffa` and `C2A-REVIEW-R5.md` at `1531198f` (in `docs/verification/`, on `claude/review-c2a`, `-r2`, `-r3`, `-r4` and `-r5`). What they asked for is in the sections named after them. `0a27fa2a` is built and its 16 programs pass on Linux. **Nothing after that has ever been built**, and the runs are in "Runs". Never built on Windows |
 
 ## After the first review
 
@@ -25,6 +25,29 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Only one of two writes finds room | Replaced since: a selection is taken as a whole or refused as a whole |
 | 20,000 photos | `mark()`, `finished()` and `pendingChanged()` made the key of each path up to five times and the stem once more. Now once each, and the stem comes from the folder's list, which a worker makes. Two tests measure it, see "Large selections" |
 | `ui/SettingsDialog.qml` | is in the table of files outside the grant |
+
+## After the fifth review
+
+`git diff 1531198f HEAD` has all of it.
+
+**The point.** The service asked the header reader for a rating, and "none found" counted as "there are none", also where nobody had looked. So X and U on a CR3 with 4 stars inside left a 0 in the sidecar.
+
+**Now** `MetaKeys` has `ratingKnown`. It is false by default, and true only if the XMP packet has a rating, or if every place that can hold one was read to its end: for a JPEG up to its frame, for a PNG up to its end, for a WebP the whole file, for a TIFF the main directory and its packet. It is false for a format that isn't searched, past the first 64 KiB, for a damaged file, and where something looks like a rating that can't be read: another prefix, 3.5, UTF-16, a second packet, compressed XMP, only a percentage. The state plays no part. Without it, the service does what it does for a file that can't be read: the rejection keeps -1, and U or P takes the rating out. Two things differ. X isn't refused, and nothing is told, because nothing is lost.
+
+| Point | What changed |
+| --- | --- |
+| Blocking | as above; `whetherTheRatingIsKnown`, `whatNobodyLooksIntoIsNoZero`. The tests use a real TIFF block for a RAW file without a rating |
+| 1. The other half's own sidecar can't be read | The stars aren't known then, and the look inside that half is left out |
+| 2. 5 in the RAW file's own sidecar, X and U on the JPEG | The shared sidecar says "not known", and no rating at the end. So the two don't contradict each other, and the bar shows 5 without the sign: `starsInTheRawsOwnSidecarStayClear` |
+| 3. X where the sidecar rejects without a rating | It is saved, also if the photo can't be read |
+| 4. `nearLimit()` | A rating that stands between two long texts counts as removable |
+| 5. A late look inside | See "Known limits" |
+| 6. Progress after a rating was taken out | The photos are read again in the background, and not only the open one |
+| 7. A pair in the notice | One photo |
+| 8. `culling_large_ui` | Two entries in CTest, each with the program's own functions: `culling_large_ui` for the folder of 19,500 photos, `culling_pairs_ui` for the 2,000 pairs. Each step with the pairs may take 80 s. The times are printed also if it isn't done by then, with the number of files written. Whether both stay under 200 s, the first run has to show |
+| 9. Point 3 of the fourth round | See "Known limits" |
+
+**When PR 149 (RAW-DATES) and this branch meet** in `src/app/metadata_keys.cpp`: its `readRawDate()` makes CR3, RAF, ORF and RW2 `Ready`, and doesn't look for a rating. So `found.searched` must stay false there, as it does without another line. Both sides change `readTiff()` and `parseHeader()`. After the merge, `whetherTheRatingIsKnown` shows it, with its rows for CR3, RAF and ORF.
 
 ## After the fourth review
 
@@ -55,12 +78,13 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 
 | Lines | 8fe25ffa | now |
 | --- | --- | --- |
-| `culling_controller.cpp` | 1406 | 1366 |
-| `sidecar_service.cpp` | 1215 | 1287 |
+| `culling_controller.cpp` | 1406 | 1363 |
+| `sidecar_service.cpp` | 1215 | 1304 |
 | `sidecar_service.hpp` | 147 | 156 |
 | `sidecar_protocol.hpp` | 112 | 116 |
 | `sidecar_server.hpp` | 221 | 241 |
 | `xmp_engine.cpp` | 1216 | 1225 |
+| `metadata_keys.cpp` | 992 | 1007 |
 
 **More than mechanical:** `prepare()`, `starsThere()`, `findTargets()` and `finish()` in the service; `resolve()` and `rewrite` in the worker (the protocol is version 4); `planOf()` and `stateOf()` in the engine; `effective()`, `otherHalf()`, `know()`, `finished()` and `mark()` in the controller.
 
@@ -69,10 +93,10 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 - Another program's rating of -1 doesn't say which stars it hides, so the photos are looked at then. The engine says so with the new field `ReadResult::starsUnknown`.
 - **X when a file can't be read** (the lead's decision): it is saved, so that the JPEG files of a folder whose RAW files are only online can be culled. But "not known" never becomes 0. The rejection says so: `glancelot:RatingBeforeReject="-1"`. A kept 0 is written only if everything could be read and there are no stars.
 - **U or P after that**, also on another program's -1: both halves are looked at again. Stars that are found are written, and 0 if everything could be read and there are none. If something still can't be read, `xmp:Rating` is taken out of the sidecar, with the other marks of the rejection. So no program finds a rejection any more, every other field stays, and what is inside the files shows again.
-- **Only if a half that could be read is rejected inside**, a number is needed to end that, and it is 0. `PhotoResult::starsUnread` says so, and the person gets one line that stays until it is closed: "Your mark for … is saved without stars, because Glancelot can't read all of its files now. If it had stars, set them again." Several photos join in one notice.
+- **Only if a half that could be read is rejected inside**, a number is needed to end that, and it is 0. `PhotoResult::starsUnread` says so, and the person gets one line that stays until it is closed: "Your mark for … is saved without stars, because Glancelot can't read the stars in all of its files. If it had stars, set them again." Several photos join in one notice, and the two halves of a pair are one photo there.
 - Why -1 and not simply no kept number: `RatingBeforeReject` also says that the rejection is ours. Without it, our rejection would look like another program's, and C1B's promise would break that it is over as soon as another program rates the photo (`xmpDM:pick="-1"` alone rejects). Our engine has read any value outside 0 to 5 as "ours, 0 stars" from the start, so an older build reads the new value as 0. No release has it.
 - X on a RAW file and its JPEG together is saved if one of them can be read; it was refused before if either couldn't. Nothing that can be read is refused on account of the other. If none of the photos that were passed can be read, X is refused as before, with the same text, unless the sidecar rejects the photo already. That is C1B's decision 18, which now holds only for that case.
-- After a rating was taken out, the controller no longer trusts what it knew about the inside of that photo: it looks again at the one that is open, and the grid's rows read theirs (`know()`, `lookAtShown()`).
+- After a rating was taken out, the controller no longer trusts what it knew about the inside of that photo and reads it again in the background, for what shows and for the progress (`know()`, `insideAgain`).
 - Stars that the other half has in a sidecar of its own stay there.
 - A 3 that fails on its own is told as lost, and a pick after it doesn't carry it. The pick says what was pressed.
 
@@ -243,6 +267,8 @@ The behaviour of Windows in the last row comes from its documentation and Qt's s
 | `src/app/viewer_controller.cpp`, `reconcileObservation` | every written sidecar made the watcher drop the decoded photos and list the folder again. If only `.xmp` files or our own temporary files differ, the controller reads those sidecars instead |
 | `src/app/sidecar_service.{cpp,hpp}`, `src/worker/sidecar_protocol.hpp`, `src/worker/sidecar_server.hpp`, `tests/sidecar_write_tests.cpp`, `docs/contracts/ASSET-GROUP.md` | C1B's files, granted by the lead after the fourth review. `Options::beforeReadForTesting` lets a test hold the reads back |
 | `src/app/xmp_engine.{cpp,hpp}`, `tests/xmp_engine_tests.cpp` | C1A's engine, granted by the lead for this branch: `ReadResult::starsUnknown`, `Edit::starsUnknown` and the kept value -1, see "After the fourth review" |
+| `src/app/metadata_keys.{cpp,hpp}`, `tests/meta_roles_tests.cpp` | granted by the lead: `MetaKeys::ratingKnown`, see "After the fifth review" |
+| `docs/contracts/META-ROLES.md` | the new field in the struct that it shows |
 | `docs/DEP-DECISIONS.md`, `docs/handoff/C1A-HANDOFF.md` | one sentence each about the kept value -1, which they describe |
 | `src/app/binding_validation.hpp` | the migration of the old key |
 | `src/app/settings_policy.cpp`, `settings_file.cpp` | the new setting's type, and "Reset browsing" |
@@ -312,9 +338,13 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `aDriveThatDoesntAnswerIsNoticed`, `theEndOfTheSessionIsPutOff`, `lostMarksAreToldBeforeTheSessionEnds` (all rows but the last), `nothingHoldsTheSessionUpOnceTheAppCloses` | only the first question gets a no |
 | `starsThatNobodyAskedFor` and `whatIsWrittenDoesntDependOnWhatWasRead`, the rows with 4 inside the RAW and a key on the JPEG | the service doesn't look at the other half (ways 3 and 4) |
 | `starsThatNobodyAskedFor`, both rows with another program's rejection | its -1 counts like one without stars |
-| `whatCantBeReadIsNoZero`, `starsThatNobodyCouldTell`, `aRejectionWithoutKnownStars` | "not known" is written as 0, or the end of the rejection writes 0 instead of taking the rating out (two changes in the engine); the service takes everything for readable; X on a pair is refused when one file can't be read |
+| `whatCantBeReadIsNoZero`, `starsThatNobodyCouldTell`, `aRejectionWithoutKnownStars` | "not known" is written as 0, or the end of the rejection writes 0 instead of taking the rating out (two changes in the engine); the service takes everything for known; X is refused where nobody can tell |
+| `whetherTheRatingIsKnown` | every rating counts as known |
+| `whatNobodyLooksIntoIsNoZero` | the service takes everything for known; X is refused where nobody can tell |
+| `starsInTheRawsOwnSidecarStayClear`, the row with 5 in the RAW's own | stars elsewhere don't count, so a 0 is written |
+| `everyRejectionCanBeLifted`, "texts that would join where the rating is" | the rating doesn't count as removable |
+| `starsThatCouldntBeReadAreTold`, the count | each half counts |
 | `whatIsInsideShowsAgain` | what was known before stays after the rating was taken out |
-| `starsThatCouldntBeReadAreTold` | the notice isn't told |
 | `aPickWaitsForTheStarsThatAreBeingSaved` | a pick doesn't wait for the other sidecar, and with the change above it then brings a 0 |
 | `theOtherHalfComesWithTheResult`, `theLastKeyWinsForAPair`, `photosWithOneSidecarShareTheMark` | the other half's marks in the result aren't used |
 | `aLabelIsOnlyTakenFromWhoHasIt` | two photos count as a pair before their sidecars are known |
@@ -369,7 +399,7 @@ All on Linux, offscreen, with the software renderer, on the commit named. Up to 
 | 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
 | 841c011d | patches A and B | see "Fail-before changes" |
 | 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches. The branch builds by itself | 16 of 16 pass |
-| the head | the same 16 programs, `culling_large_ui`, `xmp_engine` and `path_writes` | queued, no result yet |
+| the head | the same 16 programs, `culling_large_ui`, `culling_pairs_ui`, `meta_roles`, `xmp_engine` and `path_writes` | queued, no result yet |
 | the head | the joined patch, label `mut-joined` | queued, no result yet |
 | the head | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
@@ -407,7 +437,11 @@ Missing: the full offscreen suite, and everything on Windows.
 ## Known limits
 
 - When another program saves a sidecar after a mark of ours, and the watcher doesn't report it, its marks show only when the folder is opened again (point 3 of the fourth review).
-- A rejection whose stars weren't known, ended while a file still can't be read: the sidecar has no rating then, and the photo counts as not reviewed after U until its file can be read.
+- A rejection whose stars weren't known, ended while nobody can tell them: the sidecar has no rating then, and the photo counts as not reviewed after U. For CR3, RAF, ORF, RW2, HEIC and AVIF that is always so, unless the person gives stars.
+- A rating that a camera writes only into its maker note isn't found by the header reader, and counts as none. Which cameras do that wasn't checked.
+- If the JPEG is rejected inside and the RAW file has stars in its own sidecar, P on the JPEG needs a 0 in the shared one. The bar shows the sign for a contradiction at the RAW file then.
+- A look inside a photo that began before U can answer after it, with another program's old rejection. The photo then shows as rejected until it is read again. The file is right.
+- What another program saves later can stay hidden in the display until the next read (point 3 of the fourth review).
 - A sidecar that another program deletes takes the watcher's normal way, with a new listing.
 - A new `.xmp` file appears as a row of its own in the grid only at the next refresh.
 - After a mark, the folder's time of change is newer than the known order, so the background listing of STEP-WITHOUT-LISTING runs once more, at the next step or the watcher's next report. Nobody waits for it: it takes at most half of the time, and nobody hears of it when the photos are the same. The grid isn't listed again.

@@ -752,6 +752,7 @@ private slots:
         row("texts that would join", described(both, text + "<xmpDM:good>false</xmpDM:good>" + text), Refusal::ValueTooLong);
         const QByteArray part(400 * 1024, ' '), good = "<xmpDM:good>false</xmpDM:good>";
         row("three texts that would join", described(both, part + good + part + "<glancelot:RatingBeforeReject>4</glancelot:RatingBeforeReject>" + part), Refusal::ValueTooLong);
+        row("texts that would join where the rating is", described(all + " xmpDM:pick=\"-1\"", text + "<xmp:Rating>-1</xmp:Rating>" + text), Refusal::ValueTooLong);
         row("texts with an element between them", described(both, text + good + "<a/>" + text), Refusal::None);
         row("texts with an element that stays", described(both, text + "\r" + good + text), Refusal::None);
         row("shorter ones", described(both, text + "<xmpDM:good>false</xmpDM:good>"), Refusal::None);
@@ -807,8 +808,10 @@ private slots:
         QCOMPARE(result.marks.flag, reason == Refusal::None ? Flag::Reject : Flag::None);
         QCOMPARE(result.conflicting, reason != Refusal::None);
         int refused = 0;
-        // Between them, the first two write and remove whatever any of these does. The others only cost time with a large file.
-        QList<Edit> edits{Edit{3, Flag::Pick, {}}, flag(Flag::None)};
+        // Between them, the first three write and remove whatever any of these does. The others only cost time with a large file.
+        Edit unknown = flag(Flag::None);
+        unknown.starsUnknown = true;
+        QList<Edit> edits{Edit{3, Flag::Pick, {}}, flag(Flag::None), unknown};
         if (document.size() < 200000) edits << stars(0) << flag(Flag::Pick);
         for (const Edit& edit : edits) {
             const RewriteResult lifted = rewrite(document, edit);
@@ -880,7 +883,10 @@ private slots:
             const ReadResult result = read(document);
             if (result.refusal != Refusal::None) { ++tooFar; continue; }
             const bool marked = document.contains("-1");
-            const auto both = [&](const QByteArray& d) { return rewrite(d, stars(5)).refusal == Refusal::None && rewrite(d, flag(Flag::None)).refusal == Refusal::None; };
+            Edit unknown = flag(Flag::None);             // it takes the rating out as well
+            unknown.starsUnknown = true;
+            const auto both = [&](const QByteArray& d) {
+                return rewrite(d, stars(5)).refusal == Refusal::None && rewrite(d, flag(Flag::None)).refusal == Refusal::None && rewrite(d, unknown).refusal == Refusal::None; };
             if (result.marks.flag == Flag::Reject) {
                 ++rejected;
                 QCOMPARE(result.editRefusal, Refusal::None);
