@@ -2382,7 +2382,7 @@ tasks:
     state_note: "Merged December 25, 2026 in batch 13 (0b60bfa) (docs/verification/INTEGRATE-13/README.md)."
   - id: ICO-FOLLOWUP
     title: "Damaged icon files give an error"
-    state: "ready"
+    state: "implementing"
     wave: 5
     owner: "track"
     depends: ["FMT-ICO"]

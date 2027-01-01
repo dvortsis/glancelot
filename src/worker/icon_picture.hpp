@@ -25,14 +25,28 @@ struct IconHeader {
     qint64 area() const { return qint64(size.width()) * size.height(); }
 };
 
-// Nothing if the bytes don't say how large the picture is.
+// Whether a PNG file starts with a whole header. Its checksum covers the kind of the chunk and its 13 bytes, but not the
+// length in front of them. The caller has made sure that there are IconHeader::kBytes bytes.
+inline bool pngHeaderIsWhole(const QByteArray& bytes) {
+    const auto big = [&](qsizetype at) { return qFromBigEndian<quint32>(bytes.constData() + at); };
+    if (big(8) != 13 || bytes.mid(12, 4) != "IHDR") return false;
+    quint32 sum = 0xFFFFFFFF;
+    for (qsizetype at = 12; at < 29; ++at) {
+        sum ^= uchar(bytes[at]);
+        for (int bit = 0; bit < 8; ++bit) sum = (sum >> 1) ^ (sum & 1 ? 0xEDB88320u : 0u);
+    }
+    return ~sum == big(29);
+}
+
+// Nothing if the bytes don't say how large the picture is, or if the header of a PNG file is damaged: then its size can be
+// anything. A bitmap has no checksum.
 inline std::optional<IconHeader> iconHeader(const QByteArray& bytes) {
     if (bytes.size() < IconHeader::kBytes) return std::nullopt;
     const auto little = [&](qsizetype at) { return qFromLittleEndian<quint32>(bytes.constData() + at); };
     const auto big = [&](qsizetype at) { return qFromBigEndian<quint32>(bytes.constData() + at); };
     IconHeader header;
     if (bytes.startsWith("\x89PNG\r\n\x1A\n")) {
-        if (bytes.mid(12, 4) != "IHDR" || big(16) > 0x7FFFFFFF || big(20) > 0x7FFFFFFF) return std::nullopt;
+        if (!pngHeaderIsWhole(bytes) || big(16) > 0x7FFFFFFF || big(20) > 0x7FFFFFFF) return std::nullopt;
         const int kind = uchar(bytes[25]), samples = kind == 2 ? 3 : kind == 4 ? 2 : kind == 6 ? 4 : 1;
         header = {QSize(int(big(16)), int(big(20))), uchar(bytes[24]) * samples, true, true};
     } else {
@@ -65,8 +79,9 @@ inline QByteArray withoutExif(const QByteArray& png) {
 
 // The largest picture of an icon file; of two with the same size, the one with more colours. What counts is what the
 // pictures say, because the file's directory can be wrong and ends at 256. Nothing if that picture is damaged, for a
-// smaller one in its place would look like the photo, but blurred; and nothing if a picture doesn't say its size, for it
-// could be the largest. The file can change at any time, so the chosen picture is read once and only that copy counts.
+// smaller one in its place would look like the photo, but blurred; and nothing if a picture doesn't say its size or its
+// header is damaged, for it could be the largest. The file can change at any time, so the chosen picture is read once and
+// only that copy counts.
 inline std::optional<IconPicture> largestIconPicture(QIODevice& source) {
     constexpr qint64 kEntry = 16, kMostEntries = 1024, kMost = qint64(16) << 20; // 2048 by 2048 pixels, not compressed
     // All of these bytes or none.

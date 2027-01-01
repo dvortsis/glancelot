@@ -398,6 +398,19 @@ private slots:
         QCOMPARE(QSize(fit.probe["sourceWidth"].toInt(),fit.probe["sourceHeight"].toInt()),largest.size());
     }
 
+    // What the viewer does with an icon that is larger than its view: the first step, raised once its size is known.
+    void aLargeIconIsRaisedToFullDetail_data() { QTest::addColumn<int>("kind");QTest::newRow("icon")<<1;QTest::newRow("cursor")<<2; }
+    void aLargeIconIsRaisedToFullDetail() {
+        QFETCH(int,kind);QTemporaryDir dir;const auto path=dir.filePath(kind==1?"photo.ico":"photo.cur");
+        const QImage largest=photo(QSize(1600,1200));QVERIFY(saveIcon(path,largest,kind));
+        const auto raised=decodeWith({"--tier","fit","--edge","1024",path},"full");
+        QCOMPARE(raised.probe.value("tier").toString(),QString("fit"));
+        QCOMPARE(QSize(raised.probe["width"].toInt(),raised.probe["height"].toInt()),QSize(1024,768));
+        QVERIFY2(!raised.pixels.isNull(),qPrintable(raised.last.value("error").toString()));
+        QCOMPARE(raised.last.value("tier").toString(),QString("full"));QCOMPARE(raised.last.value("final").toBool(),true);
+        QCOMPARE(raised.pixels,largest.convertToFormat(QImage::Format_RGBA8888));
+    }
+
     void aPhotoOverTheLimitGetsNoTier() {
         QByteArray bytes;QBuffer buffer(&bytes);buffer.open(QIODevice::WriteOnly);
         QImage tiny(10,10,QImage::Format_RGB32);tiny.fill(Qt::red);QVERIFY(tiny.save(&buffer,"BMP"));
