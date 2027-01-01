@@ -775,20 +775,29 @@ private slots:
     void stepsGoOnWhileANewOrderIsRead() {
         const Folder folder;
         const QTemporaryDir config; const ConfigDir scope(config.path());
-        ReadGate gate(false, 2, 600000);
+        // C2A: the culling bar wants the rating of each photo that opens, and reads it before the order's turn. It finds them here, and
+        // so only the order reads.
+        std::vector<MetaFile> shown;
+        for (int i = 1; i <= 4; ++i) {
+            const QString path = folder.dir.filePath(QString("p%1.jpg").arg(i));
+            const fs::directory_entry entry(native(path));
+            shown.push_back({path, directory_scan::keyFor(path), entry.file_size(), std::int64_t(entry.last_write_time().time_since_epoch().count())});
+        }
+        QVERIFY(loadMetaKeys(shown, MetaPass::Folder, {}, [](const QString&) {}));
+        ReadGate gate(false, 1, 600000);
         ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.size() == 6, kWait);
         viewer.setSortKey("captured"); QVERIFY(viewer.status().contains("date taken"));
         for (int i = 2; i <= 4; ++i) { viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.filePath().endsWith(QString("p%1.jpg").arg(i)), kWait); }
         QCOMPARE(namesOf(viewer.snapshot().files), kByName); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
-        gate.allow(2); // the first order: p2, p1, then what is unread
-        const QStringList partial{"p2.jpg", "p1.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"};
-        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), partial, kWait); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
-        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.filePath().endsWith("p5.jpg"), kWait);
+        gate.allow(1); // the first order: what is known by date, then p5, which has none, and p6, which is unread
+        const QStringList partial{"p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg", "p6.jpg"};
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), partial, kWait); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 2, kWait);
+        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.filePath().endsWith("p3.jpg"), kWait);
         QCOMPARE(namesOf(viewer.snapshot().files), partial);
         gate.open(); // and the whole one, with nothing asked for
         QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), kByDate, kWait);
-        QVERIFY(viewer.filePath().endsWith("p5.jpg")); QCOMPARE(gate.reads(), 6);
+        QVERIFY(viewer.filePath().endsWith("p3.jpg")); QCOMPARE(gate.reads(), 2);
     }
     void theStatusSaysWhenTheOrderIsWhole() {
         const Folder folder;

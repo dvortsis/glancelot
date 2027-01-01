@@ -625,7 +625,7 @@ private slots:
         } else for (int i = 0; i < 8; ++i) {
             const QString sidecar = rig.file(QString("p%1.xmp").arg(i, 2, 10, QLatin1Char('0')));
             QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));
-            QVERIFY(QFile::setPermissions(sidecar, QFile::Permissions{}));
+            QVERIFY(QFile::setPermissions(sidecar, QFile::WriteOwner | QFile::WriteUser)); // one without any right counts as write-protected
             if (QFile file(sidecar); file.open(QIODevice::ReadOnly)) QSKIP("this account or system can read every file");
         }
         QSignalSpy finished(rig.service.get(), &SidecarService::finished);
@@ -899,7 +899,7 @@ private slots:
         QCOMPARE(rig.culling->mark("rate-1", {other}), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && rig.culling->progressKnown() && !rig.culling->counting(), kWait);
         if (jpgFile == rejectedInside()) QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(jpg).value("rejected").toBool(), kWait);
-        if (!rawFile.startsWith("not")) QTRY_COMPARE_WITH_TIMEOUT(rig.rating(raw), 4, kWait);
+        if (rawFile != kPlainRaw) QTRY_COMPARE_WITH_TIMEOUT(rig.rating(raw), 4, kWait);
         const auto release = qScopeGuard([&] { gate.release(1000); });
         holdWrites(gate);
         for (const QString& key : std::as_const(keys)) {

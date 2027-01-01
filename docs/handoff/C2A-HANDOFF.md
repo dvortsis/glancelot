@@ -44,7 +44,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | 5. A late look inside | See "Known limits" |
 | 6. Progress after a rating was taken out | The photos are read again in the background, and not only the open one |
 | 7. A pair in the notice | One photo |
-| 8. `culling_large_ui` | Two entries in CTest, each with the program's own functions: `culling_large_ui` for the folder of 19,500 photos, `culling_pairs_ui` for the 2,000 pairs. Each step with the pairs may take 80 s. The times are printed also if it isn't done by then, with the number of files written. Whether both stay under 200 s, the first run has to show |
+| 8. `culling_large_ui` | Two entries in CTest, each with the program's own functions: `culling_large_ui` for the folder of 19,500 photos, `culling_pairs_ui` for the 2,000 pairs. Each step with the pairs may take 80 s. The times are printed also if it isn't done by then, with the number of files written. In the first run they took 9 and 97 s |
 | 9. Point 3 of the fourth round | See "Known limits" |
 
 **When PR 149 (RAW-DATES) and this branch meet** in `src/app/metadata_keys.cpp`: its `readRawDate()` makes CR3, RAF, ORF and RW2 `Ready`, and doesn't look for a rating. So `found.searched` must stay false there, as it does without another line. Both sides change `readTiff()` and `parseHeader()`. After the merge, `whetherTheRatingIsKnown` shows it, with its rows for CR3, RAF and ORF.
@@ -180,7 +180,7 @@ There is one place for each view, and each asks at the moment of the key press:
 
 ## Large selections
 
-Measured by `twentyThousandPhotosAreMarkedQuickly` in `culling_controller` (the controller and the service alone) and by `culling_large_ui` (19,500 photos, a key press in the grid). Both print their times and fail only at several seconds. **No result yet**, see "Runs". Over about 100 ms on the GUI thread, the walk has to be split or moved.
+Measured by `twentyThousandPhotosAreMarkedQuickly` in `culling_controller` (the controller and the service alone) and by `culling_large_ui` (19,500 photos, a key press in the grid). Both print their times and fail only at several seconds. On Linux both pass; **the times themselves come with the next run**, because a test that passes doesn't show its output there. Over about 100 ms on the GUI thread, the walk has to be split or moved.
 
 ## The merges of C1B and main
 
@@ -280,7 +280,7 @@ The behaviour of Windows in the last row comes from its documentation and Qt's s
 | `tests/rating_badge_ui_tests.cpp` | the details list has the badge now; the controller reads headers and asks sidecars, see "Red tests" |
 | `ui/ShortcutCheatSheet.qml` (note under "Rating & Sorting") | says how to find a name that begins with a rating key |
 | `tests/shortcuts_help_tests.cpp`, `tests/perf_enum_ui_tests.cpp` | the sheet has 14 more rows; a test typed 2 on a photo to search for a name |
-| `tests/meta_roles_tests.cpp` | two tests count header reads, and the controller reads the one of the photo that is shown |
+| `tests/meta_roles_tests.cpp` | three tests count header reads, and the controller reads the one of the photo that is shown |
 | `docs/F040-PLAN.md` | names the old key |
 | `ui/DeleteFlow.qml` | the notice ends above the culling bar instead of covering it; `restateNotice()` changes or closes a joined notice when a part of it no longer holds (second review, point 8) |
 | `docs/runbooks/windows-integration.md`, `README.md` there | the sign-out as a check for the user (asked for by the lead) |
@@ -399,7 +399,8 @@ All on Linux, offscreen, with the software renderer, on the commit named. Up to 
 | 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
 | 841c011d | patches A and B | see "Fail-before changes" |
 | 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches. The branch builds by itself | 16 of 16 pass |
-| the head | the same 16 programs, `culling_large_ui`, `culling_pairs_ui`, `meta_roles`, `xmp_engine` and `path_writes` | queued, no result yet |
+| 26a1ed9c | the same 16 programs, `culling_large_ui`, `culling_pairs_ui`, `meta_roles`, `xmp_engine` and `path_writes`: the first build since 0a27fa2a | 18 of 21 pass, among them `sidecar_write`, `culling_ui` (43 s), `culling_large_ui` (9 s) and `culling_pairs_ui` (97 s). Red: `culling_controller` (time limit), `xmp_engine` and `meta_roles`, all three because of the tests, see below |
+| the head | only tests have changed since 26a1ed9c: the three red programs and the two measurements, with their output | queued, no result yet |
 | the head | the joined patch, label `mut-joined` | queued, no result yet |
 | the head | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
@@ -414,6 +415,10 @@ Missing: the full offscreen suite, and everything on Windows.
 - `everyLabelIsTheRegistrysOwn` in `shortcuts_help` counts the rows of the sheet (39, now 53), and `escapeFromTypeAheadReturnsToTheSameFile` in `perf_enum_ui` typed 2 on rows that count as photos. They are other files now. Looking for the changed keys in the tests' key presses wasn't enough: also look for counts of commands.
 - `aTileShowsOnlyItsOwnPhotosRating` in `rating_badge_ui`: its photos exist only in the cache, and the controller's overlay made each rating wait for a question about a sidecar. The test takes the overlay away after creating the window. This also corrects what this handoff said before: only two of its tests set their own overlay.
 - `theStatusSaysWhenTheOrderIsWhole` and `theWholeOrderKeepsALaterStatus` in `meta_roles`: the test lets two headers through its gate, and the controller took the first one for the photo that is shown. The order now needs one read less, and the test waits for the controller's read first.
+- `theLastKeyWinsForAPair` in `culling_controller`: it waited for 4 stars wherever the RAW file's bytes didn't begin with "not", and the fifth review gave the RAW files without a rating real TIFF bytes. Seven rows waited 30 s each, and the program ran into its limit. A test compares its data with a named constant, not with how the bytes happen to begin; whoever changes shared test data looks for code that recognises it.
+- `onlyAFolderThatIsGoneEndsTheRest`, "some sidecars can't be read": a new row, here in its first run. Its files had no rights at all, and the service sees first that such a file is write-protected. They can be written but not read now. To test one cause, take away only the right that it is about.
+- `starsThatNobodyCouldTell`, "darktable's", in `xmp_engine`: also a first run. The file has no namespace for a pick, so P adds its declaration, which the comparison counts as a difference, as it should. The row now compares after U, and after P only where the declaration is there already.
+- `stepsGoOnWhileANewOrderIsRead` in `meta_roles`: the cause of the two tests above once more. This one had passed by luck: it depended on who took the second read, the order or the culling bar. The bar now finds its photos in the cache, and only the order reads. After one such find, look at every test that uses the same gate, also those that pass.
 - `quickKeysMarkThePhotoThatWasShown` stayed green without the check that it was meant for, because the stand-in for the viewer always stepped at once. It now also steps late, as the real one does.
 - Patch B in one run: `theSettingIsInBrowsing` failed as wanted and left Settings open. Every later test then failed, or passed, because of that: a dialog takes the keys. The tests close Settings after a failure now (`cleanup()`), and the changes for the later tests are in the joined patch. A change that makes a test fail has to be looked at line by line: the right test can fail for the wrong reason.
 
@@ -430,7 +435,7 @@ Missing: the full offscreen suite, and everything on Windows.
 - The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours.
 - The look with real GPU rendering. The pictures come from the software renderer, with a stand-in for the photo.
 - The tile of a photo that isn't open and hasn't been read yet, at the moment when U or P ends its rejection (`knownRating` in `ui/PhotoGrid.qml`): the controller's part is tested, the line in QML is only read.
-- The cost of X, P and U on a large selection: where the sidecar says no stars, the service reads the headers of both halves, on its own thread. `culling_large_ui` measures it with 2,000 pairs. No result yet.
+- The cost of X, P and U on a large selection: where the sidecar says no stars, the service reads the headers of both halves, on its own thread. `culling_pairs_ui` measures it with 2,000 pairs. It passes, in 97 s for the whole program; the single times come with the next run.
 - The rows of `whatCantBeReadIsNoZero` close a file by its permissions on Linux. An administrator reads it all the same, so they are skipped for one. Whether a file that is only online behaves like a closed one hasn't been tried with a real cloud drive; the service asks for its state before it opens it, as C1B does.
 - Screen readers; a drive that is slow or disconnects; folders of tens of thousands of photos (nothing was measured).
 
@@ -454,7 +459,7 @@ A mark needs no listing of the folder at all: what the service wrote itself can'
 
 ## Next steps
 
-1. Read the three runs of the head: take over the times for 20,000 photos and the real time of `culling_ui`, fill in the output of the joined patch, and look at the pictures.
+1. Read the three runs of the head: take over the times for 20,000 photos and for the pairs, fill in the output of the joined patch, and look at the pictures.
 2. Lead: the full offscreen suite, and the first Windows build with the plan that the lead has: the programs above, two faults that only Windows shows (the watcher, and paths that differ in case), and real key presses and the question at log-off on the machine's desktop.
 3. Mark the pull request ready, fresh review.
 
