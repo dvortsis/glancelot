@@ -290,7 +290,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("restartMoveAllDialog"), kWait);
         QVERIFY(fake->asked.isEmpty());
         fake->set(rows(3, "/photos/trip", "a"));
-        start("/photos/trip");
+        QTRY_VERIFY_WITH_TIMEOUT(all("/photos/trip"), kWait);
+        press(all("/photos/trip"));
+        QTRY_VERIFY_WITH_TIMEOUT(opened("restartMoveAllDialog") && focused("restartMoveAllCancel"), kWait);
+        fake->set(rows(5, "/photos/trip", "a"));
+        press(item("restartMoveAllConfirm"));
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("restartMoveAllDialog"), kWait);
         QCOMPARE(fake->asked, (QList<QStringList>{{markOf("a0.xmp"), markOf("a1.xmp"), markOf("a2.xmp")}}));
         QVERIFY(fake->single.isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(current()->hasActiveFocus(), kWait);
