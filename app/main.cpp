@@ -26,6 +26,7 @@
 #include "settings_maintenance.hpp"
 #include "presentation_window.hpp"
 #include "restart_report.hpp"
+#include "sidecar_service.hpp"
 #include "build_info.hpp"
 #include "diagnostics.hpp"
 #include <QGuiApplication>
@@ -282,6 +283,7 @@ int main(int argc,char** argv) {
     QObject::connect(viewer.copyMoveService(),&glancelot::CopyMoveService::batchFinished,&restartReport,[&]{restartReport.refresh();});
     QObject::connect(viewer.mutationService(),&glancelot::MutationService::renameFinished,&restartReport,[&]{restartReport.refresh();});
     QObject::connect(viewer.mutationService(),&glancelot::MutationService::folderFinished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.sidecarService(),&glancelot::SidecarService::finished,&restartReport,[&]{restartReport.refresh();});
     FavoritesModel favorites;
     favorites.setCurrentDirectory(viewer.directory());
     QObject::connect(&viewer,&ViewerController::stateChanged,&favorites,[&]{favorites.setCurrentDirectory(viewer.directory());});
