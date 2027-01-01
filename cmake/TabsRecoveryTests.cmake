@@ -19,7 +19,8 @@ set_tests_properties(tabs_recovery PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offsc
 glancelot_test_labels(tabs_recovery LABELS process) # EN-03: starts glancelot-decoder
 # CLOSE-CLEAN-SLOW: the same program with every write of settings.json two seconds slower. These functions close while
 # writes are due; the two first ones failed in a gate on a slow disk. To run the whole file that way, set the variable by hand.
-add_test(NAME tabs_recovery_slow COMMAND tabs_recovery_tests -o -,txt
+add_test(NAME tabs_recovery_slow COMMAND tabs_recovery_tests
+  -o "${CMAKE_CURRENT_BINARY_DIR}/tabs_recovery_slow-results.txt,txt" -o -,txt
   "automaticMoveDuringAPendingSwitchNeverSettlesIt:removal followed" retryReopensTheTargetWhenItsFolderReturns
   closingDuringATabSwitchKeepsEveryTabsLocation tabChangeWithoutNavigationIsSavedBeforeTheSessionCleans)
 set_tests_properties(tabs_recovery_slow PROPERTIES TIMEOUT 240

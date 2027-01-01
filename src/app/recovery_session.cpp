@@ -102,7 +102,7 @@ void Session::run(const std::shared_ptr<State>& state) {
             if(attempt>=Retries) {
                 // While the window is open, the next position makes up for this one. Nothing comes after a close, so it
                 // waits for another window's write as long as the close may take. A write that fails gets less: a full
-                // disk stays full. No attempt starts that, going by the one before, would end after the wait.
+                // disk stays full. From here on no attempt starts that, going by the one before, would end after the wait.
                 if(!state->snapshot.closing||!state->snapshot.begun||Clock::now()+RetryPause+took>=state->closeBy)break;
                 if(result.status.code!=Code::Busy&&attempt>=ClosingRetries)break;
             }

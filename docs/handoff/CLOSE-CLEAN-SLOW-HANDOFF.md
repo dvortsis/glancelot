@@ -18,9 +18,9 @@ On `main` no screen shows the "crash" yet: only tests read `priorDirty`. What a 
 ## What the change does
 
 - Closing waits for the last save up to ten seconds, and not longer than the save takes. The window is gone by then. The wait comes last, so stopping the decoders and the folder scans runs at the same time.
-- While it waits, the save goes on trying for as long as another window writes.
+- While it waits, the save goes on trying for as long as another window writes. This holds for a window whose session has begun. One whose session could not begin, because another window was writing at that moment too, still gets 0.4 s, as on `main`. Its last position can be lost, but nothing marks it as a crash, because it never wrote that it was open.
 - A position that could not be saved while the window was open is tried once more.
-- A write that fails, as on a full disk, is tried for a second instead of 0.4 s, and then closing ends. No attempt starts that, going by the length of the one before, would end after the wait.
+- A write that fails, as on a full disk, is tried for a second instead of 0.4 s, and then closing ends. From the tenth attempt on, a try that would probably end after the wait, going by the length of the one before, isn't started. The first nine are made in any case; one that ends too late is refused, because the slot is given back by then.
 - As before, a session is marked as ended only after its newest position is on disk. A write that hangs past the ten seconds, or a process that is killed, still reads as a crash.
 
 ## Decisions taken
@@ -54,6 +54,7 @@ Queued, not run yet.
 ## Not verified
 
 - Nothing ran on Windows.
+- A very small gap, left as it is: if closing begins after a save gave up, but before its result is noted, the position isn't tried again. The close then reads as a crash, as on `main`. `failingWritesAreGivenUpBeforeTheLimit` would count nine attempts then and fail.
 - A real slow disk, and a sign-out during a save. The tests delay the write inside the program.
 
 ## Open questions for the lead
