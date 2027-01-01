@@ -697,7 +697,7 @@ void RestartReport::announcementShown() {
     const quint64 request = ++d->newest;
     d->run([opener = d->opener, shared = d->shared, lines = *std::exchange(d->toRemember, std::nullopt), cancel = d->stop.get_token()] {
         writeMarks(opener->directory(), lines);
-        return Private::lookNow(*opener, *shared, cancel, {false, 0});
+        return Private::lookNow(*opener, *shared, cancel, {false, {}});
     }, [this, request](Private::Looked looked) { d->take(std::move(looked), request); });
 }
 QString RestartReport::state() const { return d->state; }
