@@ -624,6 +624,36 @@ private slots:
             QCOMPARE(pathtest::read(fits ? target + (folder ? "/Album/" : "/") + photo : file), std::optional<QByteArray>("mine"));
         }
     }
+    // A short name fits where the longer, temporary name of its copy has more than 260 characters.
+    void copyingWithALongTemporaryName_data() {
+        QTest::addColumn<bool>("move");
+        QTest::newRow("copy") << false;
+        QTest::newRow("move to another drive") << true;
+    }
+    void copyingWithALongTemporaryName() {
+        QFETCH(bool, move);
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString target = deepen(root.path(), 250), photo = root.path("a.png"), made = target + "/a.png";
+        QVERIFY(!target.isEmpty() && pathtest::write(photo, "mine"));
+        CopyMoveService service;
+        QSignalSpy finished(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
+        quint64 id = 0;
+        QCOMPARE(reasonOf(transferPlan(service, {photo}, target, move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy, &id)), QString());
+        std::atomic<qsizetype> longest{0};
+        copy_safety::setFaultHookForTesting([&](copy_safety::FaultPoint point, const QString& path, qint64) {
+            if (copy_safety::isTemporaryName(QFileInfo(path).fileName())) longest = (std::max)(longest.load(), path.size());
+            return point == copy_safety::FaultPoint::BeforeRename; // as between two drives
+        });
+        const auto clear = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY2(items.value(0).value(2).toBool(), qPrintable(items.value(0).value(3).toString()));
+        QCOMPARE(items[0][3].toString(), QString());
+        QVERIFY(longest > 260);
+        QCOMPARE(pathtest::read(made), std::optional<QByteArray>("mine"));
+        QCOMPARE(pathtest::exists(photo), !move);
+        QCOMPARE(QDir(target).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot), QStringList{"a.png"});
+    }
     // Nor may a new name make a path that long.
     void renamingToALongPath() {
         pathtest::Folder root; QVERIFY(root.valid());
