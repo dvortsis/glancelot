@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <optional>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -131,6 +132,25 @@ inline QJsonObject resolveAll(const QJsonObject& request, Listing& listing) {
     return {{"photos", found}, {"caseSensitive", listing.caseSensitive}};
 }
 
+// What a document says. The engine knows whether it contradicts itself, but not about which mark. An edit of the label alone and one of
+// the rating alone show it: what still contradicts itself after one of them is about the other. An edit that is refused shows nothing.
+inline QJsonObject saidBy(const QByteArray& document, const xmp::ReadResult& read) {
+    if (!read.conflicting) return protocol::fromRead(read, false, false);
+    const auto stays = [&document](const xmp::Edit& edit) {
+        const xmp::RewriteResult tried = xmp::rewrite(document, edit);
+        return tried.refusal == xmp::Refusal::None ? std::optional(xmp::read(tried.bytes).conflicting) : std::nullopt;
+    };
+    xmp::Edit label, rating;
+    label.label = QString();
+    rating.stars = read.marks.stars;
+    rating.flag = xmp::Flag::None;
+    const auto withoutLabel = stays(label), withoutRating = stays(rating);
+    const bool ratingInDoubt = withoutLabel.value_or(true);
+    const bool labelInDoubt = withoutRating.value_or(withoutLabel != std::optional(true)); // no, if it is known to be about the rating
+    const bool neither = !ratingInDoubt && !labelInDoubt; // then it can't tell
+    return protocol::fromRead(read, ratingInDoubt || neither, labelInDoubt || neither);
+}
+
 inline bool readLine(QByteArray& line) {
     line.clear();
     for (int c = 0; (c = std::getc(stdin)) != EOF;) {
@@ -168,19 +188,29 @@ inline int run() {
             if (!answer(resolveAll(request, listing), *id)) return 1;
         } else if (op == QLatin1String("read")) {
             const xmp::ReadResult read = xmp::read(document);
-            if (!answer({{"refusal", xmp::refusalName(read.refusal)}, {"marks", protocol::fromMarks(read.marks)}, {"hasStars", read.hasStars},
-                       {"hasFlag", read.hasFlag}, {"hasLabel", read.hasLabel}}, *id)) return 1;
+            QJsonObject said = saidBy(document, read);
+            said["refusal"] = xmp::refusalName(read.refusal);
+            if (!answer(said, *id)) return 1;
         } else if (op == QLatin1String("rewrite")) {
             auto edit = protocol::toEdit(request);
             if (!edit) { answer({{"error", "request"}}, *id); return 2; }
+            const bool hadStars = xmp::read(document).hasStars;
             // Otherwise the end of the rejection would write 0 stars, which hides the ones inside the photo.
             const auto photoStars = protocol::whole(request.value("photoStars"), 1, 5);
-            if (photoStars && edit->flag == xmp::Flag::Reject && !edit->stars && !xmp::read(document).hasStars) edit->stars = int(*photoStars);
+            if (photoStars && edit->flag == xmp::Flag::Reject && !edit->stars && !hadStars) edit->stars = int(*photoStars);
             const xmp::RewriteResult result = xmp::rewrite(document, *edit);
             const QByteArray body = result.refusal == xmp::Refusal::None && result.changed ? result.bytes : QByteArray();
             if (body.size() > protocol::kMaxBodyBytes) return 2;
-            if (!answer({{"refusal", xmp::refusalName(result.refusal)}, {"changed", result.changed}, {"marks", protocol::fromMarks(result.after)},
-                       {"bytes", qint64(body.size())}}, *id, body)) return 1;
+            QJsonObject said;
+            if (result.refusal == xmp::Refusal::None) {
+                const QByteArray& now = body.isEmpty() ? document : body;
+                said = saidBy(now, xmp::read(now));
+            }
+            said["refusal"] = xmp::refusalName(result.refusal);
+            said["changed"] = result.changed;
+            said["hadStars"] = hadStars;
+            said["bytes"] = qint64(body.size());
+            if (!answer(said, *id, body)) return 1;
         } else {
             answer({{"error", "request"}}, *id);
             return 2;

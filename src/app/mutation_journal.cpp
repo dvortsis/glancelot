@@ -1,10 +1,15 @@
 #include "mutation_journal.hpp"
 #include "copy_safety.hpp"
 #include "operation_journal_internal.hpp"
+#include "../core/system_path.hpp"
+#include <QElapsedTimer>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QStorageInfo>
+#include <QThread>
 #include <algorithm>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace glancelot::mutation_journal {
@@ -34,7 +39,7 @@ public:
         if (status.code == journal::Code::Ok) sealed_.insert(index);
         return status;
     }
-    bool replaceInPlace(const journal::ItemIntent& intent, QString* error, bool* originalDisplaced) override {
+    bool replaceInPlace(const journal::ItemIntent& intent, QString* error, bool* originalDisplaced, const std::stop_token& stop) override {
         if (originalDisplaced) *originalDisplaced = false;
         const auto recorded = std::find_if(batch_.begin(), batch_.end(), [&](const journal::ItemIntent& i) { return i.index == intent.index; });
         const bool same = recorded != batch_.end() && recorded->target == intent.target && recorded->partialPath == intent.partialPath
@@ -43,11 +48,16 @@ public:
             if (error) *error = QStringLiteral("the item isn't sealed, so its file isn't replaced");
             return false;
         }
-        return mutation_journal::replaceInPlace(*operation_, *recorded, error, originalDisplaced);
+        int patience = (std::min)(patience_, copy_safety::patienceMs.load());
+        const int before = patience;
+        const bool replaced = mutation_journal::replaceInPlace(*operation_, *recorded, error, originalDisplaced, stop, &patience);
+        patience_ -= before - patience;
+        return replaced;
     }
 private:
     std::vector<journal::ItemIntent> batch_;                // the last one that became durable
     std::set<quint32> sealed_;                              // of that batch, and not replaced yet
+    int patience_{5 * copy_safety::patienceMs.load()};      // for a folder where every file is in use
     std::shared_ptr<journal::OperationJournal> journal_;    // outlives the operation
     std::unique_ptr<journal::Operation> operation_;
 };
@@ -81,15 +91,59 @@ private:
     QString directory_;
 };
 }
-bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error, bool* originalDisplaced) {
+namespace {
+// Another program has the file open and doesn't let it be renamed. Only Windows knows this.
+bool heldOpen([[maybe_unused]] const QString& path) {
+#ifdef Q_OS_WIN
+    const HANDLE handle = CreateFileW(glancelot::detail::systemPath(assets::detail::nativePath(path)).c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) { const DWORD code = GetLastError(); return code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION; }
+    CloseHandle(handle);
+#endif
+    return false;
+}
+}
+bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error, bool* originalDisplaced, const std::stop_token& stop, int* patience) {
     // Nothing had the name when it was recorded. What another program put there since isn't ours to replace.
     if (intent.backupPath.isEmpty()) return copy_safety::placeNewFile(intent.partialPath, intent.target, error);
-    QString why;
-    const bool replaced = copy_safety::replaceFileAtomically(intent.partialPath, intent.target, &why, originalDisplaced, intent.backupPath);
+    const int most = patience ? *patience : copy_safety::patienceMs.load();
+    QElapsedTimer waited;
+    unsigned long pause = 5;
+    const auto waits = [&] {
+        if (!waited.isValid()) waited.start();
+        const qint64 left = most - waited.elapsed();
+        if (left <= 0 || stop.stop_requested()) return false;
+        QThread::msleep((std::min)(pause, (unsigned long)(left)));
+        pause = (std::min)(pause * 2, 100ul);
+        return true;
+    };
+    const auto counted = qScopeGuard([&] { if (patience && waited.isValid()) *patience = int((std::max<qint64>)(0, most - waited.elapsed())); });
+    QString why, first;                      // `first`: why it is tried once more, which says more than what comes of that
+    bool replaced = false, away = false;
+    bool again = true;                       // one more attempt, for a file that was closed before heldOpen() could ask
+    for (;;) {
+        why.clear();
+        away = false;
+        replaced = copy_safety::replaceFileAtomically(intent.partialPath, intent.target, &why, &away, intent.backupPath);
+        if (replaced || away) break;
+        if (heldOpen(intent.target) || heldOpen(intent.partialPath)) {
+            if (!waits()) break;
+            again = true;
+        } else if (std::exchange(again, false)) {
+            first = why;
+        } else {
+            why = first;
+            break;
+        }
+        // Whoever had it open may have saved it. So it is tried again only while it is the file that was sealed.
+        if (!isStill(intent.source)) break;
+    }
     if (error) *error = why;
+    if (originalDisplaced) *originalDisplaced = away;
     if (!replaced) return false;
     if (!why.isEmpty()) return true; // the drive didn't save the new file, so the original stays where it is
-    (void)operation.removeBackup(intent.index); // a file it leaves is another program's version, which recordOutcomes records as held
+    // A file that this leaves is recorded as held by recordOutcomes.
+    while (operation.removeBackup(intent.index).code == journal::Code::Busy && waits()) {}
     return true;
 }
 std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal, const QString& directory) {

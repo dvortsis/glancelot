@@ -419,11 +419,11 @@ void ThumbnailTests::sameCountReplacementAndReorderKeepListing() {
     model.sync(snapshot);
     QSignalSpy reset(&model,&QAbstractItemModel::modelReset);
     QSignalSpy count(&model,&FilmstripModel::countChanged);
-    snapshot.files[0]="photos/replaced.png";
+    snapshot.files={"photos/replaced.png","photos/b.png","photos/c.png"};
     model.sync(snapshot);
     QCOMPARE(model.count(),3); QCOMPARE(model.pathAt(0),QString("photos/replaced.png"));
     QCOMPARE(model.currentRow(),1); QCOMPARE(reset.count(),1); QCOMPARE(count.count(),0);
-    std::swap(snapshot.files[0],snapshot.files[1]);
+    snapshot.files={"photos/b.png","photos/replaced.png","photos/c.png"};
     model.sync(snapshot);
     QCOMPARE(model.count(),3); QCOMPARE(model.currentRow(),0); QCOMPARE(reset.count(),2);
     QCOMPARE(model.pathAt(1),QString("photos/replaced.png"));

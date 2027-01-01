@@ -1,5 +1,6 @@
 #include "glancelot/selection_export.hpp"
 #include "system_path.hpp"
+#include "read_target.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -424,7 +425,7 @@ ExportResult exportSelection(const ExportRequest& request, std::stop_token cance
         // Revalidation
         if (request.revalidate) {
             std::error_code snapEc;
-            auto currentSnap = snapshotTarget(item.path, snapEc);
+            auto currentSnap = detail::readTarget(item.path, snapEc);
             if (!currentSnap.has_value()) {
                 result.skipped.push_back({item.path, ExportSkip::Missing});
                 continue;

@@ -10,10 +10,14 @@
 //   resolve  {folder, photos:[name], again}   -> {photos:[{missing} | {existing:[name], create:name, ambiguous}], caseSensitive}
 //            `again`: the folder's last listing still counts, if this process has it: made for the same operation, or a moment ago for
 //            another read, whose answer the viewer then checks. A write always starts with a new listing
-//   read     {bytes} + document               -> {refusal, marks, hasStars, hasFlag, hasLabel}
+//   read     {bytes} + document               -> {refusal, marks, hasStars, hasFlag, hasLabel, ratingInDoubt, labelInDoubt}
+//            has...: the sidecar says something about it. ...InDoubt: it says two things about it that can't both be true. Stars and
+//            flag go together there, because a rejection is a rating
 //   rewrite  {bytes, stars, flag, label, photoStars} + document
-//                                             -> {refusal, changed, marks, bytes} + the new document if it changed
-//            `photoStars`: the stars inside the photo, kept with a rejection when the sidecar has none of its own
+//                                             -> {refusal, changed, hadStars, bytes, and the rest as for `read`} + the new document
+//                                                if it changed
+//            `photoStars`: the stars inside the photo, kept with a rejection when the sidecar has none of its own. `hadStars`: it had
+//            some before the edit. marks, has... and ...InDoubt say what holds after it
 //   any      -> {error} when the request can't be answered: "protocol", "request", "folder" or "folder-too-large"
 #include "../app/xmp_engine.hpp" // types only: the viewer doesn't link the engine
 #include <QByteArray>
@@ -24,7 +28,7 @@
 #include <optional>
 
 namespace glancelot::detail::sidecar_protocol {
-inline constexpr int kVersion = 1;                              // raise it with every change to a message
+inline constexpr int kVersion = 3;                              // raise it with every change to a message
 inline constexpr char kArgument[] = "--sidecar-server";
 inline constexpr int kMaxPhotos = 128;                          // in one resolve
 inline constexpr int kMaxSidecars = 8;                          // of one photo; more only by odd spellings of one name
@@ -74,6 +78,12 @@ inline std::optional<xmp::Marks> toMarks(const QJsonValue& value) {
     marks.label = xmp::Label(*label);
     marks.labelText = *words;
     return marks;
+}
+
+// What a sidecar says, without its refusal.
+inline QJsonObject fromRead(const xmp::ReadResult& read, bool ratingInDoubt, bool labelInDoubt) {
+    return {{"marks", fromMarks(read.marks)}, {"hasStars", read.hasStars}, {"hasFlag", read.hasFlag}, {"hasLabel", read.hasLabel},
+            {"ratingInDoubt", ratingInDoubt}, {"labelInDoubt", labelInDoubt}};
 }
 
 inline void putEdit(QJsonObject& request, const xmp::Edit& edit) {

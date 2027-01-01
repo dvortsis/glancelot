@@ -136,6 +136,9 @@ private slots:
         shelf.rating = [](int i) { return std::array{5, 4, -1, 2, 0, -1, 1, 0}[std::size_t(i % 8)]; }; shelf.link = [](int i) { return i % 2 == 1; };
         shelf.install(dir);
         Harness h; QVERIFY(showGrid(h, dir.path(), 80));
+        // The photos exist only in the grid, so the viewer can't open one. The test says which is current, and the viewer, which has
+        // none, must not take that back when it reports its state (it lists a new folder once more after a few seconds).
+        QVERIFY(QObject::disconnect(&h.viewer, &ViewerController::stateChanged, &h.fileGrid, nullptr));
         auto* panel = h.object("photoGrid");
         int checked = 0, word = 0, eye = 0, none = 0, beside = 0, under = 0, underPlain = 0, alone = 0, nowhere = 0, shortened = 0; qreal narrowest = 1000, lowest = 1000;
         const auto restore = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
@@ -153,7 +156,12 @@ private slots:
                 grid->setProperty("contentY", grid->property("originY").toReal() + current / columns * grid->property("cellHeight").toReal());
                 QCoreApplication::processEvents(); h.window->grabWindow();
                 const auto ready = [&] { auto* own = tile(h, dir.filePath(Shelf::name(current))); auto* image = own ? within(own, "gridThumb" + QString::number(current)) : nullptr; return image && own->property("isCurrent").toBool() && image->property("status").toInt() == 1; };
-                QTRY_VERIFY_WITH_TIMEOUT(ready(), kWait); // its preview has come, so none comes during the checks
+                const auto waiting = [&] {
+                    auto* own = tile(h, dir.filePath(Shelf::name(current))); auto* image = own ? within(own, "gridThumb" + QString::number(current)) : nullptr;
+                    return QString("tile %1 of size %2, window %3 x %4, text %5 %%6%7: %8").arg(current).arg(bucket).arg(size.width()).arg(size.height()).arg(scale * 100).arg(contrast ? ", high contrast" : "", mirrored ? ", right to left" : "",
+                        !own ? QString("no tile") : !image ? QString("no preview item") : QString("current %1, preview status %2, failed %3").arg(own->property("isCurrent").toBool()).arg(image->property("status").toInt()).arg(own->property("previewFailed").toBool()));
+                };
+                QTRY_VERIFY2_WITH_TIMEOUT(ready(), qPrintable(waiting()), kWait); // its preview has come, so none comes during the checks
                 auto* cell = tile(h, dir.filePath(Shelf::name(current))); QVERIFY(cell);
                 auto* thumb = within(cell, "gridThumb" + QString::number(current)); QVERIFY(thumb);
                 const QRectF photo = place(thumb), frame = photo.adjusted(-0.01, -0.01, 0.01, 0.01); narrowest = std::min(narrowest, photo.width()); lowest = std::min(lowest, photo.height());

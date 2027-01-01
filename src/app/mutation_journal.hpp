@@ -3,6 +3,7 @@
 // The services see only the two small interfaces below, so a target that compiles a service doesn't need the journal's sources.
 // Nothing is recorded until a journal is installed; tests that don't install one never write to a journal.
 #include "glancelot/operation_journal.hpp"
+#include "../core/read_target.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
 #include <QCoreApplication>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <memory>
 #include <mutex>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -28,8 +30,11 @@ struct Record {
     virtual QString preimagePathFor([[maybe_unused]] quint32 index) const { return {}; }
     virtual journal::Status seal([[maybe_unused]] quint32 index) { return {journal::Code::Unwritable, cannotSeal()}; }
     // The free function below, for this record. False, with nothing touched, unless seal(intent.index) returned Ok since the last
-    // intents(), the item has no outcome yet, and `intent` names the same files as the recorded one. One seal allows one attempt.
-    virtual bool replaceInPlace([[maybe_unused]] const journal::ItemIntent& intent, QString* error, bool* originalDisplaced) {
+    // intents(), the item has no outcome yet, and `intent` names the same files as the recorded one. One seal allows one call.
+    // After a request of `stop` it waits for no other program any more. Together the files that a record replaces wait five times
+    // patienceMs. A new file waits patienceMs of its own, also after that request.
+    virtual bool replaceInPlace([[maybe_unused]] const journal::ItemIntent& intent, QString* error, bool* originalDisplaced,
+                                [[maybe_unused]] const std::stop_token& stop = {}) {
         if (originalDisplaced) *originalDisplaced = false;
         if (error) *error = cannotSeal();
         return false;
@@ -117,13 +122,24 @@ inline quint64 pathBytes(const QString& path) { return quint64(path.toUtf8().siz
 inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
     return {assets::detail::displayPath(target.path), target.kind, target.link, target.identity, qint64(target.bytes), target.modified};
 }
+// Whether `file` is still what a snapshot says, by its kind, identity, size and time. Reads no content.
+inline bool isStill(const journal::TargetSnapshot& file) {
+    std::error_code error;
+    const auto now = glancelot::detail::readTarget(assets::detail::nativePath(file.path), error); // also at a very long path
+    return now && now->kind == file.kind && now->link == file.link && now->identity == file.identity && qint64(now->bytes) == file.bytes && now->modified == file.modified;
+}
 
 // The replace step of an in-place write, after sealPreimage (contract, protocol step 7). What the replace moved aside goes only after
 // the replace succeeded: after a failure, the held file may be the only copy of the original, whatever has its name by then.
 // Without a backup name the target is a new file: when something has its name by now, this fails and nothing is replaced.
 // Record the item's outcome next, whatever this returns. True with a text in `error`: the new content is in place, but the drive reported
 // an error when it was told to save it. What was moved aside stays then. Don't record that as Done.
-bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr);
+// Another program, such as a virus scanner, may have a file open for a moment. This waits for it, also for the new copy, `patience`
+// milliseconds at most, which it counts down (copy_safety::patienceMs without it), and only while the target is the file that was
+// sealed. After success, a file at the backup name is one that couldn't be removed: another program's version, or the original that is
+// still in use. Its content tells which.
+bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr,
+                    const std::stop_token& stop = {}, int* patience = nullptr);
 
 // One operation as a service records it. Worker thread only. The order is the contract's: intents are durable before their items
 // run, and outcomes follow, at the latest with the next batch.

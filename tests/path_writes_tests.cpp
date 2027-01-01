@@ -20,6 +20,7 @@ constexpr auto kOwnFolder = "a fixed name in the app's own settings or diagnosti
 constexpr auto kAskedByTransfer = "processItem refuses such a target, and such an original of a move, before it gets here";
 constexpr auto kOwnTemporary = "TemporaryCopy's own file, beside a target that processItem asked about";
 constexpr auto kRecorded = "the path comes from a record. recordIntents takes such a path only as the source of a copy, which recovery only reads";
+constexpr auto kRecordedFirst = "photoPath asks about the photo, and recordIntents refuses such a target and temporary copy before it gets here";
 constexpr auto kJournalFolder = "a fixed name in the journal's own folder";
 const Reasoned kReasoned[] = {
     {"app/main.cpp", "", 4, "report and screenshot options; startup_intent.cpp refuses such an output path"},
@@ -49,6 +50,7 @@ const Reasoned kReasoned[] = {
     {"src/app/file_lock.hpp", "", 2, "a lock file beside the settings, a window's state or a journal record"},
     {"src/app/file_operation_service.cpp", "DeleteItem(item.p, sink)", 1, "isTarget has just compared the item with what was checked"},
     {"src/app/file_operation_service.cpp", "if (file.moveToTrash())", 1, "not on Windows"},
+    {"src/app/mutation_journal.cpp", "CreateFileW(glancelot::detail::systemPath(", 1, "heldOpen opens and closes it to learn whether another program has it; nothing changes"},
     {"src/app/mutation_service.cpp", "::open(target.constData(), O_CREAT", 1, "not on Windows"},
     {"src/app/mutation_service.cpp", "::rename(source.constData(), target.constData())", 1, "not on Windows"},
     {"src/app/mutation_service.cpp", "::unlink(target.constData())", 1, "not on Windows"},
@@ -66,6 +68,8 @@ const Reasoned kReasoned[] = {
     {"src/app/settings_file.cpp", "", 4, kOwnFolder},
     {"src/app/settings_recovery.cpp", "QDir().mkpath(directory)", 1, kOwnFolder},
     {"src/app/settings_restore.cpp", "", 1, kOwnFolder},
+    {"src/app/sidecar_service.cpp", "partial.open(QIODevice::WriteOnly", 1, kRecordedFirst},
+    {"src/app/sidecar_service.cpp", "QFile::remove(intent.partialPath);", 1, kRecordedFirst},
     {"src/app/viewer_controller.cpp", "file.open(QIODevice::Append)", 1, "a trace file that a developer names in the environment"},
     {"src/app/window_slot.cpp", "", 4, kOwnFolder},
 };
@@ -73,16 +77,16 @@ const Reasoned kReasoned[] = {
 // One line that opens for writing, makes, renames, changes or removes something by its path.
 const QRegularExpression& writes() {
     static const QRegularExpression pattern(QStringLiteral(
-        R"(\bQSaveFile \w+[({]|\b(QTemporaryFile|QTemporaryDir|QLockFile|QSettings)\b)"
+        R"(\bQSaveFile \w+[({]|\b(QImageWriter|QTemporaryFile|QTemporaryDir|QLockFile|QSettings)\b)"
         R"(|\b(QIODevice|QIODeviceBase|QFile|QFileDevice)::(WriteOnly|ReadWrite|Append|Truncate)\b)"
         R"(|\bQFile::(remove|rename|copy|link|moveToTrash|setPermissions)\()"
-        R"(|(\.|->)(mkpath|mkdir|rmdir|rmpath|removeRecursively|moveToTrash|setFileTime|setPermissions|rename|DeleteItem)\(|(?<!\bd)(\.|->)save\()" // d->save() keeps settings
+        R"(|(\.|->)(mkpath|mkdir|rmdir|rmpath|removeRecursively|moveToTrash|setFileTime|setPermissions|rename|(Delete|Move|Copy|Rename|New)Items?)\(|(?<!\bd)(\.|->)save\()" // d->save() keeps settings
         R"(|(\.|->)remove\(\)|\bQDir\([^)]*\)\.remove\()"
         R"(|\b(fs|filesystem)::(remove|remove_all|rename|copy|copy_file|copy_symlink|create_\w+|resize_file|permissions)\()"
         R"(|\b(ofstream|fstream|fopen|_wfopen|freopen)\b)"
         R"(|\b(MoveFile|ReplaceFile|CopyFile|DeleteFile|CreateDirectory|RemoveDirectory|CreateHardLink|CreateSymbolicLink|SetFileAttributes)\w*\()"
         R"(|\bSetFile(InformationByHandle|Time)\(|\bSHFileOperation)"
-        R"(|(?<!\w)::rename\(|renameat2\(|\bSYS_renameat2,|\bunlink(at)?\(|(?<![\w.>])(rmdir|mkdir)\(|\bO_CREAT\b)"
+        R"(|(?<!\w)::rename\(|renameat2\(|\bSYS_renameat2,|\bunlink(at)?\(|\b_w?(remove|unlink|rename|rmdir|mkdir)\(|(?<![\w.>])(rmdir|mkdir)\(|\bO_CREAT\b)"
         R"(|\bCreateFile[W2]\(.*(\bGENERIC_WRITE\b|\bGENERIC_ALL\b|\bDELETE\b|\bFILE_(APPEND|WRITE)_\w+))"));
     return pattern;
 }
@@ -96,18 +100,27 @@ QList<Place> placesIn(const QString& source) {
     static const QRegularExpression type(QStringLiteral(R"(^(struct|class) )"));
     QList<Place> found;
     const QStringList lines = source.split('\n');
+    // Such a line is a function of its own, so its question speaks for nothing below it.
+    static const QRegularExpression step(QStringLiteral(R"(^(if|else|for|while|switch|return)\b|^\})"));
     bool asked = false, inType = false;
+    int askedAt = 0; // the indent of the question
     for (int i = 0; i < lines.size(); ++i) {
         const QString line = code(lines[i]);
-        // In this code base a function ends with a brace in the first column, or is one line. In a class one question can't
+        // In this code base a function ends with a brace further out than its lines, or is one line. In a class one question can't
         // speak for all its functions, so every place there needs a reason.
         const bool top = !lines[i].isEmpty() && !lines[i][0].isSpace();
         if (top && type.match(line).hasMatch() && !line.endsWith(';')) inType = true;
-        if (asks.match(line).hasMatch()) asked = true;
+        int indent = 0;
+        while (indent < lines[i].size() && lines[i][indent].isSpace()) ++indent;
+        const bool asksHere = asks.match(line).hasMatch(), before = asked;
+        if (asksHere) { askedAt = asked ? std::min(askedAt, indent) : indent; asked = true; }
         QString call = line;
         if (line.contains(QLatin1String("CreateFile")))
             for (int next = i + 1; !call.contains(';') && next < lines.size() && next < i + 5; ++next) call += code(lines[next]);
         if (!line.startsWith(QLatin1String("#include")) && writes().match(call).hasMatch()) found.append({i + 1, call, asked && !inType});
+        if (asksHere && line.endsWith('}') && !step.match(line).hasMatch()) asked = before;
+        // An indented function ends too: what closes further out than the question ends its block, and the question with it.
+        if (line.startsWith('}') && indent < askedAt) asked = false;
         if (top && line.endsWith('}')) asked = inType = false;
         if (top && line.startsWith('}')) asked = inType = false;
     }
@@ -124,7 +137,9 @@ private slots:
                                  "QFile::rename(a, b);", "QFile::copy(a, b);", "file.remove();", "QDir().mkpath(path);", "dir.removeRecursively();",
                                  "std::filesystem::remove_all(path);", "fs::rename(a, b);", "fs::copy_file(a, b);", "std::ofstream out(path);",
                                  "MoveFileExW(a, b, 0);", "DeleteFileW(a);", "image.save(path);", "const HANDLE h = CreateFileW(p, GENERIC_WRITE, 0);",
-                                 "const HANDLE h = CreateFileW(p,\n    GENERIC_READ | DELETE, 0);", "operation->DeleteItem(item, sink);"})
+                                 "const HANDLE h = CreateFileW(p,\n    GENERIC_READ | DELETE, 0);", "operation->DeleteItem(item, sink);",
+                                 "QImageWriter writer(path);", "operation->MoveItem(item, folder, name, sink);", "operation->CopyItem(item, folder, name, sink);",
+                                 "operation->RenameItem(item, name, sink);", "_wremove(a);", "_wrename(a, b);"})
             QTest::newRow(line) << QString(line);
     }
     void sees() {
@@ -139,10 +154,15 @@ private slots:
         QVERIFY(!placesIn("void g() {\n    name_guard::ambiguous({path});\n}\nvoid f() {\n    " + line + "\n}\n")[0].asks);
         QVERIFY(!placesIn("bool g() { return name_guard::ambiguous({path}); }\nvoid f() {\n    " + line + "\n}\n")[0].asks);
         QVERIFY(!placesIn("void f() {\n    " + line + "\n    name_guard::ambiguous({path});\n}\n")[0].asks);
+        // The same for functions that are indented.
+        QVERIFY(!placesIn("namespace n {\n    void g() {\n        name_guard::ambiguous({path});\n    }\n    void f() {\n        " + line + "\n    }\n}\n")[0].asks);
+        QVERIFY(!placesIn("namespace n {\n    bool g() { return name_guard::ambiguous({path}); }\n    void f() {\n        " + line + "\n    }\n}\n")[0].asks);
+        QVERIFY(placesIn("namespace n {\n    void f() {\n        if (name_guard::ambiguous({path})) { return; }\n        " + line + "\n    }\n}\n")[0].asks);
         QVERIFY(!placesIn("struct S {\n    void g() { name_guard::ambiguous({path}); }\n    void f() {\n    " + line + "\n    }\n};\n")[0].asks);
     }
     void ignores() {
         QVERIFY(placesIn("#include <QSaveFile>\n// QFile::remove(path)\nhash.remove(key);\nfile.open(QIODevice::ReadOnly);\n"
+                         "HRESULT PreMoveItem(DWORD flags) override { return S_OK; }\n"
                          "CreateFileW(p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, 0);\nint n = std::rename;\n").isEmpty());
     }
     void everyPlaceAsksOrHasAReason() {

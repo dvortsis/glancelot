@@ -2,8 +2,10 @@
 // EN-11: read-only opens of original media by in-process readers (metadata,
 // animation frames), with the decoder worker's share mode.
 #include "../core/system_path.hpp"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QString>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -39,5 +41,23 @@ inline bool openSharedRead(QFile& file, const QString& path) {
 #endif
     file.setFileName(path);
     return file.open(QIODevice::ReadOnly);
+}
+// What tells whether a photo is there and has changed since. Follows links, as opening does.
+struct FileStamp {
+    bool file{}; // there, and not a folder
+    qint64 size{};
+    QDateTime modified;
+    bool operator==(const FileStamp&) const = default;
+};
+inline FileStamp fileStamp(const QString& path) {
+#ifdef Q_OS_WIN
+    if (hasAmbiguousPart(path.toStdWString())) { // QFileInfo would answer for the neighbour
+        QFile file;
+        if (!openSharedRead(file, path)) return {};
+        return {true, file.size(), file.fileTime(QFileDevice::FileModificationTime)};
+    }
+#endif
+    const QFileInfo info(path);
+    return {info.isFile(), info.size(), info.lastModified()};
 }
 }

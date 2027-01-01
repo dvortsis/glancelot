@@ -152,6 +152,8 @@ static const std::vector<Command> registry {
     {"label-red","Add or remove the red label","6",false,"workspace"}, {"label-yellow","Add or remove the yellow label","7",false,"workspace"},
     {"label-green","Add or remove the green label","8",false,"workspace"}, {"label-blue","Add or remove the blue label","9",false,"workspace"},
     {"next-unreviewed","Go to the next unreviewed photo","N",false,"workspace"},
+    // ABOUT-PAGE
+    {"about","About Glancelot","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
 };
     return {registry.data(),registry.size()};
