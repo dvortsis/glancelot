@@ -3,7 +3,7 @@
 - **Branch:** `claude/e4-recovery`, PR [#159](https://github.com/dvortsis/glancelot/pull/159). The tip is the head of the PR.
 - **Base:** `07f691a4e9c0ef6ba869a141d84db09a093d46e9`, the head of `claude/d2-capability` (PR 158). Nothing else is stacked in between.
 - **Reviews:** `docs/verification/E4-REVIEW.md` on `claude/review-e4` (at `8db99fd4`) and `docs/verification/E4-REVIEW-R2.md` on `claude/review-e4-r2` (at `991ede51`), both CHANGES REQUIRED. The second one is answered in `991ede51..HEAD` (see "After the second review").
-- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `c50240e1f8c0410054442196341ce03f308b65a6`. The commits after it change only this document. Their output follows here.
+- **Runs:** the first one on the Linux machine, at `c50240e1f8c0410054442196341ce03f308b65a6`, compiled everything and passed 34 of 38 CTest tests (see "The first run"). What it found is answered in `a334fe7887bbe9c3c060314df07d8e683479c361`, and **that commit hasn't been compiled or run yet**. Three runs of it wait. The commits after it change only this document.
 
 ## What a person sees
 
@@ -76,8 +76,8 @@ Checked with `git merge-tree` on January 1, 2027.
 `git diff --name-only 07f691a4..HEAD`. In the row, in the task or granted by the lead during the work: `CMakeLists.txt` (one line), `app/main.cpp` (the history's connections, now one line), `cmake/RecoveryUxTests.cmake`, `cmake/ViewerSources.cmake`, `docs/WORK-QUEUE.yaml` (own row), `include/glancelot/viewer_controller.hpp` (`recovery`), `src/app/recovery_ux.*`, `src/app/folder_history.cpp`, `src/app/viewer_controller.cpp`, `tests/recovery_ux_ui_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/Main.qml`, `ui/RecoveryState.qml`. `include/glancelot/folder_history.hpp` is unchanged. Outside the grant:
 
 - `src/app/drive_look.hpp`: `folder_history.cpp` also compiles in a test program without the viewer, so it can't use `recovery_ux.hpp`.
-- `src/app/folder_history_press.hpp`, ten lines: Back's number at the press. The alternative is a signal in the frozen `folder_history.hpp`.
-- `ui/PhotoGrid.qml`, two lines: Esc in the grid cancels the open move before a filter, a search or a selection.
+- `src/app/folder_history_press.hpp`, ten lines, granted by the lead afterwards: Back's number at the press. The alternative is a signal in the frozen `folder_history.hpp`.
+- `ui/PhotoGrid.qml`, two lines, granted by the lead afterwards: Esc in the grid cancels the open move before a filter, a search or a selection.
 - `src/app/folder_history_wiring.hpp`: the handler that was in `app/main.cpp`, so that the tests use the same one.
 - `ui/FolderTree.qml`, three lines: "Opening folder…" follows the 600 ms rule too, or the list jumps at every tab switch.
 - `tests/folder_history_tests.cpp`, one test: the answer of Back comes through the event loop, and the history moves only when the view has arrived.
@@ -92,9 +92,9 @@ Checked with `git merge-tree` on January 1, 2027.
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Targeted tests | `e4-c50240e1.log` | waits |
-| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-c50240e1-shots.log` | waits |
-| 42 faults and the control | `e4-c50240e1-faults.log` | waits |
+| Targeted tests | `e4-a334fe78.log` | waits |
+| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-a334fe78-shots.log` | waits |
+| 46 faults and the control | `e4-a334fe78-faults.log` | waits |
 | Windows, plain and faults | the lead's plan | not started |
 
 ## After the review
@@ -122,8 +122,35 @@ Checked with `git merge-tree` on January 1, 2027.
 | 2 | `theSlideshowWaitsForAMove`. |
 | 3 | `theCursorWaitsForAMove`. |
 | 4 | `openFolder()` is a move like the others, with the same messages. |
-| Notes B, C, D, E, I, J and the skip place | Done: `twoQuickPressesOfBackGoTwoSteps`, `aQuickBackPassesAShareThatIsAway`, "Back, taken back" with the button, `escapeInTheGridCancelsTheMoveFirst`. D (a photo that is renamed or deleted while Back waits) has no test of its own. |
+| Notes B, C, D, E, I, J and the skip place | Done: `twoQuickPressesOfBackGoTwoSteps`, `aQuickBackPassesAShareThatIsAway`, "Back, taken back" with the button, `escapeInTheGridCancelsTheMoveFirst`. D (a photo that is renamed or deleted while Back waits) is in `aPhotoThatChangesMeanwhile`. |
 | Notes A, F, G and H | Not done, see "Limits". |
+
+## The first run
+
+`e4-c50240e1.log`, Linux:
+
+```
+91% tests passed, 3 tests failed out of 32
+83% tests passed, 1 tests failed out of 6
+FAIL!  : RecoveryUxUiTests::everyMoveAfterEveryOther() (4 of 213)
+FAIL!  : FSWatchTests::failedSourceAndRefreshPreserveWidenedRoot()
+FAIL!  : RecoveryUxUiTests::aPhotoStaysWhenItsFolderIsLost()
+FAIL!  : RecoveryUxUiTests::anEmptyFolderSaysItsName()
+FAIL!  : RecoveryUxUiTests::aMoveThatWaitsLeavesEverythingAsItWas(a click, cancelled)
+FAIL!  : RecoveryUxUiTests::theCursorWaitsForAMove()
+FAIL!  : CapabilityUiTests::theKeyboardReachesEveryLine()
+FAIL!  : CapabilityUiTests::aRawPhotoSaysThatItIsAPreview()
+```
+
+| Failure | Cause | Now |
+| --- | --- | --- |
+| 4 of 213 cases of the table: a tab whose photo is gone, overtaken by another folder | **A fault in the app.** Between the arrival and the opening of the new photo, the view reported once more with the tab's photo that was only being tried. The history noted its folder as visited, so Back led to a place that had never been on screen. | That report is left out. Opening the photo sends one at once. |
+| `failedSourceAndRefresh…` | **A fault of this packet.** F5 on a failed photo only opened it again. If the file is gone, F5 goes on to the next photo, as before this packet. | Try again and F5 open the photo at once, and the watcher then says whether it is still there. |
+| `aPhotoStays…`, `a click, cancelled`, `theCursorWaits…` | The tests: they looked before the photo was read again, asked for the list and not for its row, and picked in the grid before it had placed its cursor (`acted-before-the-grid-settled`). | Changed. |
+| `anEmptyFolder…` | Probably the test: the second press came right after a change of view, before the button had its place. | `press()` waits until the place is still, and the message names what has the keys. |
+| Both of `capability_ui` | Not known. They are new tests of D2 (PR 158) that had never run, not even there, and this packet doesn't change them. The run of D2 itself tells. | Nothing |
+
+New: `aPhotoThatChangesMeanwhile` (renamed or deleted, while Back or a click waits) and `aClickInTheSidePanelIsAMove` (a real click in the tree and in the favourites: cancelled, arrives, fails).
 
 ## Limits and what is unverified
 
