@@ -5,8 +5,8 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
-| Exact base | `65bf2ecf`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts. That branch has `main` at `5bcb9bdf` in it |
-| To see only this part | `git diff 65bf2ecf HEAD` |
+| Exact base | `a7c0a1b1`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts. That branch has `main` at `5bcb9bdf` in it |
+| To see only this part | `git diff a7c0a1b1 HEAD` |
 | Reviewed before | `B2-SLIM-B3-REVIEW.md`, `-R2.md` and `-R3.md`, all CHANGES REQUIRED, and `-R4.md`: APPROVED at `41816af0` by reading, and one test to correct at `9d4f6212`. `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `aac42e8c` by reading with a last wish, which is confirmed at `266a9711` |
 | New since that review | The commits after `266a9711`, without the merge of PR 126: `longPath()` gives way to `detail::systemPath()` in `src/app/operation_journal.cpp` (`6fffddc6`), and one more check in `anOriginalOnADriveWithAnotherNumber` (`e30d9f4f`) |
 | State | See "Where this stands" |
@@ -226,7 +226,7 @@ Two tests found faults in the first version of this part, and failed until they 
 
 ## Grant check
 
-`git diff --name-only 65bf2ecf HEAD`:
+`git diff --name-only a7c0a1b1 HEAD`:
 
 ```
 cmake/OperationJournalTests.cmake
