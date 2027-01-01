@@ -1,6 +1,8 @@
 #include "glancelot/folder_history.hpp"
 #include <QDir>
 #include <QFileInfo>
+#include <QTimer>
+#include "drive_look.hpp"
 
 namespace {
 QString normalizePath(const QString& path) {
@@ -26,8 +28,67 @@ struct FolderHistory::Private {
     std::optional<FolderHistoryEntry> current;
     int maxCapacity{50};
     bool navigating{false};
+    // E4: the history moves as soon as Back or Forward knows its folder, but the view gets there later, or never if the folder can't
+    // be opened after all. Until it does, this is how things were, and a visit of any other folder goes on from here.
+    struct Before { QList<FolderHistoryEntry> backStack, forwardStack; FolderHistoryEntry current; };
+    std::optional<Before> before;
+    // Back and Forward ask the drive whether a folder is still there, away from the GUI thread. A drive that doesn't answer in time
+    // isn't passed over: the view goes there and says that it waits.
+    static constexpr int kAnswerMs = 1000, kMostAsks = 8;
+    bool asking{false}, askingBack{false};
+    int more{0};          // presses in the same direction since
+    quint64 serial{0};
+    int running{0};
+    QTimer patience;
 
-    explicit Private(FolderHistory* parent) : q(parent) {}
+    explicit Private(FolderHistory* parent) : q(parent) {
+        patience.setSingleShot(true); patience.setInterval(kAnswerMs);
+        QObject::connect(&patience, &QTimer::timeout, q, [this] { arrive(0); });
+    }
+
+    bool go(bool back) {
+        if (asking) {
+            if (back == askingBack) ++more; else if (more > 0) --more; else stopAsking();
+            return true;
+        }
+        const auto& stack = back ? backStack : forwardStack;
+        if (stack.isEmpty()) { emitChanges(false, false, false); return false; }
+        asking = true; askingBack = back; ++serial;
+        patience.start();
+        if (running >= kMostAsks) return true; // they hang; this one is decided by the time alone
+        QStringList folders; // the nearest first
+        for (auto at = stack.crbegin(); at != stack.crend(); ++at) folders << at->directory;
+        ++running;
+        glancelot::drive_look::ask(q, [folders] { // how many of them are gone before the first that is there
+            for (int gone = 0; gone < folders.size(); ++gone) {
+                if (!QDir::isAbsolutePath(folders[gone])) return gone;
+                glancelot::drive_look::before(folders[gone]);
+                if (QDir(folders[gone]).exists()) return gone;
+            }
+            return int(folders.size());
+        }, [this, asked = serial](int gone) { --running; if (asking && asked == serial) arrive(gone); });
+        return true;
+    }
+    void stopAsking() { asking = false; more = 0; patience.stop(); }
+    void arrive(int gone) {
+        const bool back = askingBack; const int next = more;
+        stopAsking();
+        auto& from = back ? backStack : forwardStack;
+        auto& to = back ? forwardStack : backStack;
+        const bool hadOther = !to.isEmpty(); const QString was = q->currentDirectory();
+        for (; gone > 0 && !from.isEmpty(); --gone) from.removeLast();
+        if (from.isEmpty()) { emitChanges(back, !back, false); return; }
+        if (current && !(navigating && before)) before = Before{backStack, forwardStack, *current};
+        if (current) {
+            to.append(*current);
+            while (to.size() > maxCapacity) to.removeFirst();
+        }
+        const FolderHistoryEntry target = from.takeLast();
+        current = target; navigating = true;
+        emitChanges(back || !hadOther, !back || !hadOther, q->currentDirectory() != was);
+        emit q->navigationRequested(target.directory, target.filePath, target.selectedPath, target.scrollPosition);
+        if (next > 0 && !asking && go(back)) more = next - 1;
+    }
 
     void emitChanges(bool backChanged, bool forwardChanged, bool currentChanged) {
         if (backChanged) emit q->canGoBackChanged();
@@ -99,13 +160,23 @@ void FolderHistory::recordVisit(const QString& directory,
 
     if (d->navigating) {
         if (d->current.has_value() && pathsEqual(d->current->directory, normalizedDir)) {
-            d->navigating = false;
+            d->navigating = false; d->before.reset();
             if (!filePath.isEmpty()) d->current->filePath = filePath;
             if (!selectedPath.isEmpty()) d->current->selectedPath = selectedPath;
             if (scrollPosition >= 0) d->current->scrollPosition = scrollPosition;
             return;
         }
+        if (d->before && pathsEqual(d->before->current.directory, normalizedDir)) { // the view is still where it was
+            if (!filePath.isEmpty()) d->before->current.filePath = filePath;
+            if (!selectedPath.isEmpty()) d->before->current.selectedPath = selectedPath;
+            if (scrollPosition >= 0) d->before->current.scrollPosition = scrollPosition;
+            return;
+        }
         d->navigating = false;
+        if (d->before) { // it never got there, and now somebody went elsewhere
+            d->backStack = d->before->backStack; d->forwardStack = d->before->forwardStack; d->current = d->before->current;
+            d->before.reset();
+        }
     }
 
     if (d->current.has_value() && pathsEqual(d->current->directory, normalizedDir)) {
@@ -116,6 +187,7 @@ void FolderHistory::recordVisit(const QString& directory,
         return;
     }
 
+    d->stopAsking(); // E4: somebody went elsewhere meanwhile
     if (d->current.has_value()) {
         d->backStack.append(*d->current);
         while (d->backStack.size() > d->maxCapacity) {
@@ -198,7 +270,7 @@ void FolderHistory::clear() {
     d->backStack.clear();
     d->forwardStack.clear();
     d->current.reset();
-    d->navigating = false;
+    d->navigating = false; d->before.reset(); d->stopAsking();
 
     d->emitChanges(prevCanBack, prevCanForward, prevHasCurrent);
 }
@@ -240,58 +312,14 @@ void FolderHistory::reconcileRenamedPath(const QString& oldPath, const QString& 
     if (d->current.has_value()) {
         reconcile(*d->current);
     }
+    if (d->before) {
+        for (auto& entry : d->before->backStack) reconcile(entry);
+        for (auto& entry : d->before->forwardStack) reconcile(entry);
+        reconcile(d->before->current);
+    }
     emit historyChanged();
     emit currentDirectoryChanged();
 }
 
-bool FolderHistory::navigateBack() {
-    while (!d->backStack.isEmpty()) {
-        const FolderHistoryEntry candidate = d->backStack.takeLast();
-        // Stale / inaccessible directory check: verify existence if absolute path
-        const bool exists = QDir::isAbsolutePath(candidate.directory) ? QDir(candidate.directory).exists() : true;
-        if (exists) {
-            const bool prevCanForward = canGoForward();
-            const QString prevCurrentDir = currentDirectory();
-            if (d->current.has_value()) {
-                d->forwardStack.append(*d->current);
-                while (d->forwardStack.size() > d->maxCapacity) {
-                    d->forwardStack.removeFirst();
-                }
-            }
-            d->current = candidate;
-            d->navigating = true;
-            d->emitChanges(true, canGoForward() != prevCanForward, currentDirectory() != prevCurrentDir);
-            emit navigationRequested(candidate.directory, candidate.filePath, candidate.selectedPath, candidate.scrollPosition);
-            return true;
-        }
-        // Stale entry skipped; continue through stack
-    }
-    d->emitChanges(canGoBack(), canGoForward(), false);
-    return false;
-}
-
-bool FolderHistory::navigateForward() {
-    while (!d->forwardStack.isEmpty()) {
-        const FolderHistoryEntry candidate = d->forwardStack.takeLast();
-        const bool exists = QDir::isAbsolutePath(candidate.directory) ? QDir(candidate.directory).exists() : true;
-        if (exists) {
-            const bool prevCanBack = canGoBack();
-            const QString prevCurrentDir = currentDirectory();
-            if (d->current.has_value()) {
-                d->backStack.append(*d->current);
-                while (d->backStack.size() > d->maxCapacity) {
-                    d->backStack.removeFirst();
-                }
-            }
-            d->current = candidate;
-            d->navigating = true;
-            d->emitChanges(canGoBack() != prevCanBack, true, currentDirectory() != prevCurrentDir);
-            emit navigationRequested(candidate.directory, candidate.filePath, candidate.selectedPath, candidate.scrollPosition);
-            return true;
-        }
-        // Stale entry skipped; continue through stack
-    }
-    d->emitChanges(canGoBack(), canGoForward(), false);
-    return false;
-}
-
+bool FolderHistory::navigateBack() { return d->go(true); }
+bool FolderHistory::navigateForward() { return d->go(false); }

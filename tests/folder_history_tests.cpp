@@ -218,7 +218,7 @@ void FolderHistoryTests::missingDirectoryRecovery() {
     QSignalSpy navSpy(&history, &FolderHistory::navigationRequested);
     bool ok = history.navigateBack();
     QVERIFY(ok);
-    QCOMPARE(navSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(navSpy.count(), 1, 10000); // the drive is asked away from this thread
     QCOMPARE(navSpy.first().at(0).toString(), QDir::cleanPath(dir1));
     QCOMPARE(history.currentDirectory(), QDir::cleanPath(dir1));
 }

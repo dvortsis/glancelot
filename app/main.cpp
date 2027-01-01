@@ -13,6 +13,7 @@
 #include "glancelot/folder_history.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "file_grid_wiring.hpp"
+#include "recovery_ux.hpp"
 #include "metadata_keys.hpp"
 #include "file_operation_wiring.hpp"
 #include "viewer_context.hpp"
@@ -293,8 +294,13 @@ int main(int argc,char** argv) {
     });
     QObject::connect(&folderHistory, &FolderHistory::navigationRequested, &viewer, [&](const QString& directory, const QString& filePath, const QString& selectedPath, int scroll) {
         Q_UNUSED(selectedPath); Q_UNUSED(scroll);
-        if (!filePath.isEmpty() && QFileInfo::exists(filePath)) viewer.open(filePath);
-        else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
+        // E4: the drive is asked away from this thread. If it takes its time, the folder opens, which says that it waits.
+        const auto go = [&viewer, directory, filePath](bool there) {
+            if (there) viewer.open(filePath);
+            else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
+        };
+        if (filePath.isEmpty()) go(false);
+        else if (auto* recovery = qobject_cast<glancelot::RecoveryUx*>(viewer.recovery())) recovery->look(filePath, go, glancelot::RecoveryUx::kPatienceMs);
     });
     glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
     QQmlApplicationEngine engine;
