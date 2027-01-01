@@ -1786,15 +1786,17 @@ tasks:
     state_note: "Lead, December 30, 2026: 1.0, keyboard access. Small; it can go together with KEY-REPEAT-PAN or B3-FOLLOWUPS. COPY-DURABLE solves it for the button of a notice."
   - id: EXPORT-QUESTION-TIMING
     title: "A question that appears during an export takes no press in its first moment"
-    state: "ready"
+    state: "implementing"
+    branch: "claude/export-question-timing"
+    pr: 142
     wave: 4
     owner: "track"
     depends: []
     requirements: ["SYS-06", "UX-11"]
-    outcome: "When the export dialog asks a question while it works, a click or key press that was meant for the button before it has no effect. After a short moment the question's buttons work as usual."
+    outcome: "When the export dialog asks a question while it works, a click or key press that was meant for the button before it has no effect. After a short moment the question's buttons work as usual. The same holds for what comes up when an export ends, fails or is cancelled."
     acceptance: "A UI test presses at the same place right when the question appears, which does nothing, and again later, which answers it; the first part fails on the base. Fresh review and a full gate."
     granted_files: ["ui/ExportDialog.qml", "ui/UiDialog.qml (only if the guard belongs in the frame)", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md."
+    state_note: "Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md. The lead added the end and the failure of an export on December 31, 2026, and allowed tests/export_ui_tests.cpp and tests/dialog_frame_ui_tests.cpp for the waits that this needs."
   - id: OPEN-BEFORE-THUMBNAILS
     title: "The photo the user opens goes before thumbnail work"
     state: "planned"
