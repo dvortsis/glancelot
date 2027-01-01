@@ -725,7 +725,7 @@ private slots:
     void aDriveThatDoesntAnswerLetsTheWindowClose() {
         Photos media(1); QVERIFY(openPhotos(media));
         QSemaphore gate{0};
-        const auto calm = qScopeGuard([this] { journal::detail::setHookForTesting({}); culling->setStalledAfterForTesting(20000); });
+        const auto calm = qScopeGuard([this] { journal::detail::setHookForTesting({}); culling->setStalledAfterForTesting(60000); });
         const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
         journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
             if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
@@ -744,6 +744,49 @@ private slots:
         gate.release(1000);
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
         QCOMPARE(inFile(media.path(0)), 5); QVERIFY(media.untouched());
+        h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window));
+        QTRY_VERIFY_WITH_TIMEOUT(!h->object("savingMarks")->property("visible").toBool(), kWait);
+    }
+    // The system wanted to end the session, the drive doesn't answer, and the person told the system to stay. The app still waits for the
+    // marks, and the window can be closed all the same. "Before" is a close that came before the drive counted as gone.
+    void aDriveThatDoesntAnswerDoesntTrapTheWindow_data() { QTest::addColumn<bool>("before"); QTest::newRow("closed before") << true; QTest::newRow("closed after") << false; }
+    void aDriveThatDoesntAnswerDoesntTrapTheWindow() {
+        QFETCH(bool, before);
+        Photos media(1); QVERIFY(openPhotos(media));
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([this] { journal::detail::setHookForTesting({}); culling->setStalledAfterForTesting(60000); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
+        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
+            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
+            return false;
+        });
+        culling->setStalledAfterForTesting(before ? 3000 : 100);       // the window asks after a second
+        press(Qt::Key_3);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait); QVERIFY(culling->saving());
+        bool tried = false, stayed = false, asked = false, left = false;
+        QDeadlineTimer limit(2 * kWait);
+        QTimer meanwhile;
+        connect(&meanwhile, &QTimer::timeout, this, [&] {
+            if (limit.hasExpired()) { meanwhile.stop(); gate.release(1000); return; }
+            if (!tried) {
+                if (!before && !culling->stalled()) return;
+                tried = culling->sessionEnding();
+                h->window->close();
+                stayed = h->window->isVisible();
+                return;
+            }
+            if (!h->object("savingMarks")->property("opened").toBool()) return;
+            asked = culling->stalled();
+            meanwhile.stop();
+            h->window->close();
+            left = !h->window->isVisible();
+            gate.release(1000);
+        });
+        meanwhile.start(10);
+        culling->finishForSessionEnd();
+        QVERIFY(tried); QVERIFY(stayed); QVERIFY(asked); QVERIFY(left);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
+        QCOMPARE(inFile(media.path(0)), 3); QVERIFY(media.untouched());
         h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window));
         QTRY_VERIFY_WITH_TIMEOUT(!h->object("savingMarks")->property("visible").toBool(), kWait);
     }

@@ -5,8 +5,9 @@ import Glancelot
 
 // C2A: closing the window while marks are still being written. Usually they are done before anyone notices, so the window waits a
 // moment without a word. Only on a slow drive does it say what it waits for, and for how many photos. It closes by itself; a mark that
-// couldn't be saved keeps it open, so that the notice can be read. When the drive doesn't answer, closing once more is enough. While the system ends the session, nothing is asked: the
-// controller holds that up itself.
+// couldn't be saved keeps it open, so that the notice can be read. When the drive doesn't answer, closing once more is enough. While the
+// system ends the session, nothing is asked, because the controller holds that up itself. Only when the drive doesn't answer does the
+// window ask then too: the person may have told the system to stay, and wants to close only this app.
 Item {
     id: flow
     required property var host
@@ -34,17 +35,21 @@ Item {
             dialog.close()
             if (!flow.wentWrong) flow.host.close()
         }
-        function onStalledChanged() { if (dialog.opened && viewer.culling.stalled) body.Accessible.announce(dialog.message) }
+        function onStalledChanged() {
+            if (!viewer.culling.stalled) return
+            if (dialog.opened) body.Accessible.announce(dialog.message); else if (flow.waiting && !patience.running) flow.ask()
+        }
+    }
+    function ask() {
+        if (viewer.culling.sessionEnding && !viewer.culling.stalled) return
+        if (host.visibility === Window.Minimized) host.visibility = shownAs // so that it can be seen
+        dialog.open()
     }
     Timer {
         id: patience
         objectName: "savingMarksPatience"
         interval: 1000
-        onTriggered: {
-            if (viewer.culling.sessionEnding) return
-            if (flow.host.visibility === Window.Minimized) flow.host.visibility = flow.shownAs // so that it can be seen
-            dialog.open()
-        }
+        onTriggered: flow.ask()
     }
     UiDialog {
         id: dialog

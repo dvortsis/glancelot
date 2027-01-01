@@ -33,8 +33,7 @@ class CullingController final : public QObject {
     // Marks are still being written, or a failure of them isn't told yet. For closing the window.
     Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
     Q_PROPERTY(int unsaved READ unsaved NOTIFY unsavedChanged)              // the photos of those marks
-    // No write has finished for 20 s, and half a second more for each photo of the largest one, but never more than a minute: the drive
-    // may be gone. A large selection on a slow drive can take that long too.
+    // Nothing has been finished for a minute, not even a portion of a large selection: the drive is very slow, or gone.
     Q_PROPERTY(bool stalled READ stalled NOTIFY stalledChanged)
     Q_PROPERTY(bool sessionEnding READ sessionEnding NOTIFY sessionEndingChanged) // finishForSessionEnd() is waiting
 public:
@@ -88,11 +87,12 @@ public:
     // Asks the service's reader for the rating of every photo whose keys are read (metadata_keys.hpp). Where the sidecar can't be read at
     // that moment, as while another program saves it, it is asked for again, and ratingsStale() follows.
     void installOverlay();
-    // The system ends the session: returns when the marks are saved, or the drive doesn't answer (`stalled`). The window stays alive
-    // meanwhile, and nobody is asked anything. How long that may take is up to the system, which shows on Windows what it waits for. It
-    // runs by itself on commitDataRequest().
+    // The system ends the session: returns when the marks are saved, however long that takes, or when the app quits. The window stays
+    // alive meanwhile, and nobody is asked anything. Windows shows what it waits for, with a button to go on anyway; elsewhere the session
+    // manager decides. It runs by itself on commitDataRequest().
     Q_INVOKABLE void finishForSessionEnd();
-    void setStalledAfterForTesting(int ms, int mostMs = 60000);
+    void setStalledAfterForTesting(int ms);
+    void setPortionForTesting(int photos, int mostHeld = 100000); // before the first mark
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override; // of the application: which keys are down
 signals:

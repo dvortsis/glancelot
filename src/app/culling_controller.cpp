@@ -8,6 +8,7 @@
 #include "settings_retry.hpp"
 #include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -18,6 +19,7 @@
 #include <QWindow>
 #include <algorithm>
 #include <atomic>
+#include <deque>
 #include <iterator>
 #include <mutex>
 #include <stop_token>
@@ -39,12 +41,16 @@ constexpr int kInsideBatch = 64;                  // photos whose headers are re
 constexpr int kFewPhotos = 16;
 constexpr int kFolderMs = 300;                    // the first photo of a folder shows before its marks are read
 constexpr int kFailureMs = 250;                   // failures this close together are one notice
+constexpr int kFailureAgainMs = 2000;             // and while more of a large selection is written, the notice changes no faster than this
 constexpr int kLookingMs = 600;                   // how long a search goes on before it says so
 constexpr int kAskAgainMs = 500, kAskAgainMostMs = 30000; // for a sidecar that can't be read now; the wait doubles
 constexpr int kAsks = 8;                          // about a minute and a half. A save takes no longer
-constexpr int kStalledMs = 20000;                 // longer than the service waits for its worker, so what ends by itself isn't called stalled
-constexpr int kStalledPhotoMs = 500;              // one write for a large selection says nothing until all its photos are done,
-constexpr int kStalledMostMs = 60000;             // and nobody waits longer than this for a word
+// The service says nothing about a write until all its photos are done. So a large selection goes to it in portions: the first marks are
+// safe early, and each portion that ends is a sign that the drive works.
+constexpr int kPortion = 200;
+constexpr int kAhead = 3;                         // portions that the service has at once, so that it never waits for the next one
+constexpr int kMostHeld = 100000;                 // photos that wait here. A single command is always taken
+constexpr int kStalledMs = 60000;                 // without such a sign. The service gives up on its worker long before
 constexpr std::size_t kReasons = 3;               // different reasons that one notice gives
 constexpr int kKeptNames = 5;                     // files that one notice names
 constexpr quint64 kNoScanCode = quint64(1) << 32;
@@ -220,7 +226,8 @@ struct CullingController::Private {
     };
     struct Read { quint64 at{}; bool changedOnDisk{}; };
     struct Search { QString fromPath, from, current; int at{}; };
-    struct Sent { xmp::Edit edit{}; QStringList photos{}; };
+    struct Sent { quint64 command{}; QStringList photos{}; };                    // the service has it
+    struct Held { quint64 id{}, command{}; int part{}; QStringList photos{}; xmp::Edit edit{}; }; // it follows when there is room
     struct Unread { QString path; int asked{}; QDeadlineTimer due{}; };
 
     CullingController* q;
@@ -242,11 +249,18 @@ struct CullingController::Private {
     int reviewed{}, revision{};
     QHash<quint64, Read> reads;
     QHash<quint64, Sent> sent;
+    std::deque<Held> held;                      // oldest first. Nothing goes to the service past these, so the order of the marks stays
+    QHash<QString, std::vector<std::pair<quint64, xmp::Edit>>> heldEdits; // the same by photo, oldest first
+    QStringList lastPaths;                      // the photos of the last command in `held`
+    quint64 lastHeld{}, lastCommand{};
+    qsizetype heldPhotos{};
+    bool handing{};                             // what the service says about a change is no news: the mark shows already
     QHash<QString, Unread> unread;              // by key: a sidecar is there and couldn't be read. The photo shows without it for now
     quint64 asking{};                           // the read that asks for some of them again
     QTimer folderTimer, failureTimer, lookingTimer, askTimer, stallTimer;
     std::optional<Search> search;
-    Told failure;                               // the marks that were taken back and not told of yet
+    Told failure, over{About::KeptOver}, unchecked{About::KeptUnchecked}; // what isn't told yet
+    QElapsedTimer toldAt;                       // the last time
     Code lastCode{};                            // of the last one, for its reason
     QString lastWhy, lastHelp;
     std::vector<Told> told;                     // what a notice may still show
@@ -257,7 +271,7 @@ struct CullingController::Private {
     QSet<quint64> keysDown;                     // by scan code, or by key code with kNoScanCode
     bool leftover{};                            // the key of the last press was down already
     bool advanceOn{}, saving{}, stalled{}, sessionEnding{}, queueClosed{};
-    int stalledMs{kStalledMs}, stalledMostMs{kStalledMostMs};
+    int stalledMs{kStalledMs}, portion{kPortion}, mostHeld{kMostHeld};
 
     Private(CullingController* owner, SidecarService& writes, Viewer hooks) : q(owner), service(writes), viewer(std::move(hooks)) {
         link->receiver = owner;
@@ -265,7 +279,6 @@ struct CullingController::Private {
         photoPool->setMaxThreadCount(2);
         for (QTimer* timer : {&folderTimer, &failureTimer, &lookingTimer, &askTimer, &stallTimer}) timer->setSingleShot(true);
         folderTimer.setInterval(kFolderMs);
-        failureTimer.setInterval(kFailureMs);
         lookingTimer.setInterval(kLookingMs);
         QObject::connect(&folderTimer, &QTimer::timeout, owner, [this] { startFolder(); });
         QObject::connect(&failureTimer, &QTimer::timeout, owner, [this] { reportFailures(); });
@@ -306,6 +319,13 @@ struct CullingController::Private {
         }
         return *found;
     }
+    // All that isn't written yet, in the order of the keys.
+    std::optional<xmp::Edit> pendingEdit(const QString& path) const {
+        auto edit = service.pendingEdit(path);
+        if (const auto own = heldEdits.constFind(path); own != heldEdits.constEnd())
+            for (const auto& one : *own) edit = edit ? sidecar::combined(*edit, one.second) : one.second;
+        return edit;
+    }
     // What the user sees: the sidecar, else the rating inside the photo, with what isn't written yet on top.
     xmp::Marks effective(const Photo& photo) const {
         xmp::Marks marks = photo.marks;
@@ -317,7 +337,7 @@ struct CullingController::Private {
             if (*photo.inside > 0) marks.stars = *photo.inside;
             else if (*photo.inside < 0 && !photo.hasFlag) marks.flag = xmp::Flag::Reject;
         }
-        if (const auto edit = service.pendingEdit(photo.path)) marks = sidecar::preview(marks, *edit);
+        if (const auto edit = pendingEdit(photo.path)) marks = sidecar::preview(marks, *edit);
         return marks;
     }
     bool isReviewed(const Photo& photo) const {
@@ -471,7 +491,7 @@ struct CullingController::Private {
         folderPool->start([this, link = link, folder = folder, read = service.reader(), current] { readFolder(this, link, *folder, folder, read, current); });
     }
     void leaveFolder() {
-        photos.removeIf([this](QHash<QString, Photo>::iterator photo) { return photo.key() != shownKey && !service.pendingEdit(photo->path); });
+        photos.removeIf([this](QHash<QString, Photo>::iterator photo) { return photo.key() != shownKey && !pendingEdit(photo->path); });
         for (Photo& photo : photos) photo.counted = false;
         if (folder) folder->stop.request_stop();
         folder.reset();
@@ -582,17 +602,76 @@ struct CullingController::Private {
     }
 
     // ---- writing
+    void hold(const QStringList& paths, const xmp::Edit& edit) {
+        // Another key for the same selection changes the portions that are still here, as the service does with a single photo's.
+        const bool again = !held.empty() && paths == lastPaths;
+        if (!again) {
+            ++lastCommand;
+            lastPaths = paths;
+        }
+        for (int part = 0; qsizetype(part) * portion < paths.size(); ++part) {
+            const auto known = !again ? held.end()
+                : std::find_if(held.begin(), held.end(), [&](const Held& one) { return one.command == lastCommand && one.part == part; });
+            if (known != held.end()) {
+                known->edit = sidecar::combined(known->edit, edit);
+                for (const QString& path : std::as_const(known->photos)) heldEdits[path].back().second = known->edit; // no later command has one
+                continue;
+            }
+            held.push_back({++lastHeld, lastCommand, part, paths.mid(qsizetype(part) * portion, portion), edit});
+            for (const QString& path : std::as_const(held.back().photos)) heldEdits[path].emplace_back(lastHeld, edit);
+            heldPhotos += held.back().photos.size();
+        }
+    }
+    void letGo(const Held& one) {
+        for (const QString& path : one.photos) {
+            const auto edits = heldEdits.find(path);
+            if (edits == heldEdits.end()) continue;
+            std::erase_if(*edits, [&one](const auto& edit) { return edit.first == one.id; });
+            if (edits->empty()) heldEdits.erase(edits);
+        }
+        heldPhotos -= one.photos.size();
+    }
+    // These marks won't be written, so the photos show what they had.
+    void takeBack(const Held& one, Code code, const QString& why, const QString& help) {
+        letGo(one);
+        for (const QString& path : one.photos) {
+            const QString key = keyFor(path);
+            fail(key, path, code, why, help);
+            recount(key, entry(key, path));
+        }
+    }
+    // Gives the service as much as it should have. Each write that ends calls it again.
+    void handOver() {
+        if (queueClosed) return;
+        qsizetype open = 0;
+        for (const auto& write : std::as_const(sent)) open += write.photos.size();
+        const bool before = std::exchange(handing, true);
+        while (!held.empty() && (open == 0 || open + held.front().photos.size() <= qsizetype(kAhead) * portion)) {
+            const quint64 id = service.write(held.front().photos, held.front().edit);
+            if (id == 0 && open > 0) break;     // there is room when one of them has ended
+            const Held one = std::move(held.front());
+            held.pop_front();
+            if (id == 0) {
+                takeBack(one, Code::Cancelled, {}, QCoreApplication::translate("Culling", "Too many changes are waiting to be saved. Try again in a moment."));
+                continue;
+            }
+            letGo(one);
+            sent[id] = {one.command, one.photos};
+            open += one.photos.size();
+        }
+        handing = before;
+    }
     void finished(const sidecar::WriteResult& result) {
-        sent.remove(result.id);
+        const quint64 command = sent.take(result.id).command;
         const quint64 now = ++link->clock;
         QStringList again;
         QSet<QString> written;
         bool landed = false;
-        Told over{About::KeptOver}, unchecked{About::KeptUnchecked};
-        const auto keep = [](Told& about, const QString& key, const sidecar::PhotoResult& one) {
+        const auto keep = [this](Told& about, const QString& key, const sidecar::PhotoResult& one) {
             if (about.keys.isEmpty()) about.first = nameOf(one.photo);
             about.keys << key;
             about.kept << nameOf(one.detail);
+            tellSoon();
         };
         for (const auto& one : result.photos) {
             const QString key = keyFor(one.photo);
@@ -618,8 +697,19 @@ struct CullingController::Private {
             }
             recount(key, photo);
         }
-        tell(std::move(over));
-        tell(std::move(unchecked));
+        // Nothing of this portion could be tried, because the helper program doesn't answer or nothing can be recorded. The rest of the
+        // command would only wait for the same, each portion as long as this one.
+        const auto& last = result.photos;
+        const bool hopeless = !last.empty() && (last.front().code == Code::WorkerFailed || last.front().code == Code::Unrecorded)
+            && std::all_of(last.begin(), last.end(), [&last](const sidecar::PhotoResult& one) { return one.code == last.front().code; });
+        if (hopeless && command != 0) {
+            std::vector<Held> rest;
+            const auto from = std::stable_partition(held.begin(), held.end(), [command](const Held& one) { return one.command != command; });
+            std::move(from, held.end(), std::back_inserter(rest));
+            held.erase(from, held.end());
+            for (const Held& one : rest) takeBack(one, last.front().code, result.why, last.front().help);
+        }
+        handOver();
         // The marks are saved, and the drive isn't well. The service says it once for each folder, so it stays until it has been read.
         if (!result.note.isEmpty()) emit q->notice(result.note, true, true);
         // A RAW file and its JPEG usually share a sidecar. What it says for the other one depends on that one's own files, so it is asked.
@@ -641,27 +731,31 @@ struct CullingController::Private {
         readAgain(again);
         if (landed) emit q->ratingsStale();
         emit q->unsavedChanged();
-        watchWrites(true);
+        watchWrites(!hopeless || last.front().code != Code::WorkerFailed); // a helper that doesn't answer is no sign of a drive that works
+        if (sent.isEmpty() && untold()) failureTimer.start(kFailureMs);
         followSaving();
         // pendingChanged() follows at once and tells the views.
     }
     // A write began, or one finished: `progress`.
     void watchWrites(bool progress) {
-        if (!progress && (stalled || stallTimer.isActive())) return;
+        const bool open = service.writesPending();
+        if (open && !progress && (stalled || stallTimer.isActive())) return;
         stallTimer.stop();
-        if (service.writesPending()) {
-            qsizetype most = 0;
-            for (const auto& write : std::as_const(sent)) most = std::max(most, write.photos.size());
-            stallTimer.start(std::min(stalledMs + int(most) * kStalledPhotoMs, std::max(stalledMs, stalledMostMs)));
-        }
+        if (open) stallTimer.start(stalledMs);
         if (!std::exchange(stalled, false)) return;
         emit q->stalledChanged();
     }
     void followSaving() {
-        const bool now = !queueClosed && (service.writesPending() || !failure.keys.isEmpty());
+        const bool now = !queueClosed && (service.writesPending() || !held.empty() || untold());
         if (now == saving) return;
         saving = now;
         emit q->savingChanged();
+    }
+    bool untold() const { return !failure.keys.isEmpty() || !over.keys.isEmpty() || !unchecked.keys.isEmpty(); }
+    void tellSoon() {
+        if (failureTimer.isActive()) return;
+        const bool more = !sent.isEmpty() && toldAt.isValid() && toldAt.elapsed() < kFailureAgainMs;
+        failureTimer.start(more ? kFailureAgainMs : kFailureMs);
     }
     void tell(Told part) {
         if (part.keys.isEmpty()) return;
@@ -682,7 +776,7 @@ struct CullingController::Private {
             lastWhy = why;
             lastHelp = help;
         }
-        if (!failureTimer.isActive()) failureTimer.start();
+        tellSoon();
     }
     static QString remedy(Code code, const QString& why, const QString& help) {
         if (!help.isEmpty()) return help;
@@ -700,8 +794,9 @@ struct CullingController::Private {
         }
     }
     void reportFailures() {
-        if (failure.keys.isEmpty()) return;
-        tell(std::exchange(failure, Told{}));
+        if (!untold()) return;
+        toldAt.start();
+        for (Told* part : {&over, &unchecked, &failure}) tell(std::exchange(*part, Told{part->about}));
         followSaving();
     }
 
@@ -755,6 +850,7 @@ CullingController::CullingController(SidecarService& service, Viewer viewer, QOb
     connect(&service, &SidecarService::marksRead, this, [this](quint64 id, const std::vector<sidecar::PhotoMarks>& marks) { d->sidecarsRead(id, marks); });
     connect(&service, &SidecarService::finished, this, [this](const sidecar::WriteResult& result) { d->finished(result); });
     connect(&service, &SidecarService::pendingChanged, this, [this](const QStringList& paths) {
+        if (d->handing) return;
         for (const QString& path : paths) {
             const QString key = keyFor(path);
             d->recount(key, d->entry(key, path));
@@ -783,15 +879,16 @@ bool CullingController::progressKnown() const { return d->engaged && d->listing 
 bool CullingController::counting() const { return d->engaged && !d->insideDone; }
 bool CullingController::saving() const { return d->saving; }
 bool CullingController::stalled() const { return d->stalled; }
-void CullingController::setStalledAfterForTesting(int ms, int mostMs) { d->stalledMs = ms; d->stalledMostMs = mostMs; }
+void CullingController::setStalledAfterForTesting(int ms) { d->stalledMs = ms; }
+void CullingController::setPortionForTesting(int photos, int mostHeld) { d->portion = photos; d->mostHeld = mostHeld; }
 bool CullingController::sessionEnding() const { return d->sessionEnding; }
 int CullingController::unsaved() const {
-    QSet<QString> photos;
-    for (const auto& write : std::as_const(d->sent)) for (const QString& path : write.photos) photos.insert(path);
-    return int(photos.size());
+    QSet<QString> photos;                       // that the service has, and nothing waits for them here
+    for (const auto& write : std::as_const(d->sent)) for (const QString& path : write.photos) if (!d->heldEdits.contains(path)) photos.insert(path);
+    return int(photos.size() + d->heldEdits.size());
 }
 void CullingController::finishForSessionEnd() {
-    if (!d->saving || d->stalled || d->sessionEnding) return;
+    if (!d->saving || d->sessionEnding) return;
     d->sessionEnding = true;
     emit sessionEndingChanged();
 #ifdef Q_OS_WIN
@@ -803,9 +900,9 @@ void CullingController::finishForSessionEnd() {
     const QString reason = QCoreApplication::translate("Culling", "Saving your marks…");
     if (window) ShutdownBlockReasonCreate(window, reinterpret_cast<const wchar_t*>(reason.utf16()));
 #endif
-    QEventLoop loop;                            // the writes report to this thread
+    // However long it takes: only the person, or the system for them, decides that the marks aren't worth the wait.
+    QEventLoop loop;                            // the writes report to this thread. Closing the window ends it too, through quit()
     connect(this, &CullingController::savingChanged, &loop, [this, &loop] { if (!d->saving) loop.quit(); });
-    connect(this, &CullingController::stalledChanged, &loop, [this, &loop] { if (d->stalled) loop.quit(); }); // or no one could sign out
     loop.exec();
 #ifdef Q_OS_WIN
     if (window) ShutdownBlockReasonDestroy(window);
@@ -852,7 +949,7 @@ QVariantMap CullingController::marksOf(const QString& path) const {
                        {QStringLiteral("labelInitial"), QString()}, {QStringLiteral("labelId"), QString()}, {QStringLiteral("conflicting"), false}};
     if (found == d->photos.constEnd()) return result;
     const xmp::Marks marks = d->effective(*found);
-    const auto edit = d->service.pendingEdit(found->path);
+    const auto edit = d->pendingEdit(found->path);
     const bool rejected = marks.flag == xmp::Flag::Reject;
     result[QStringLiteral("picked")] = marks.flag == xmp::Flag::Pick;
     result[QStringLiteral("rejected")] = rejected;
@@ -893,6 +990,13 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
         return 0;
     }
     d->engage();
+    // All of it or nothing, so that the selection doesn't get the mark in some places only.
+    if (d->heldPhotos > 0 && d->heldPhotos + photos.size() > d->mostHeld) {
+        const QString tooMany = QCoreApplication::translate("Culling", "Too many changes are waiting to be saved. Try again in a moment.");
+        for (const QString& path : photos) d->fail(keyFor(path), path, Code::Cancelled, {}, tooMany);
+        d->followSaving();
+        return 0;
+    }
     std::vector<QString> keys;
     keys.reserve(std::size_t(photos.size()));
     for (const QString& path : photos) {
@@ -913,27 +1017,19 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
     }
     // Known before the write ends, the rating inside keeps showing while the grid reads its row again.
     if (inside.size() <= kFewPhotos) d->lookInside(std::move(inside));
-    QStringList queued;
-    const auto write = [&](const QStringList& paths, const xmp::Edit& change) {
-        if (paths.isEmpty()) return;
-        if (const quint64 id = d->service.write(paths, change)) {
-            d->sent[id] = {sidecar::combined(d->sent.value(id).edit, change), paths};
-            queued << paths;
-            return;
-        }
-        const QString tooMany = QCoreApplication::translate("Culling", "Too many changes are waiting to be saved. Try again in a moment.");
-        for (const QString& path : paths) d->fail(keyFor(path), path, Code::Cancelled, {}, tooMany);
-    };
-    write(plain, *edit);
+    if (!plain.isEmpty()) d->hold(plain, *edit);
     xmp::Edit withStars = *edit;
     if (!withStars.stars) withStars.stars = 0;
-    write(overruled, withStars);
+    if (!overruled.isEmpty()) d->hold(overruled, withStars);
+    d->handOver();
+    for (const QString& key : keys) d->recount(key, *d->photos.find(key));
+    d->announce();
     emit unsavedChanged();
     d->watchWrites(false);
     d->followSaving();
-    if (queued.isEmpty()) return 0;
+    if (!d->service.writesPending()) return 0;  // it takes no more, because the app is closing
     const bool adds = edit->label ? !edit->label->isEmpty() : edit->stars ? *edit->stars > 0 : *edit->flag != xmp::Flag::None;
-    emit marked(describe(command, *edit), queued.size() == photos.size() ? photos.front() : queued.front(), int(queued.size()));
+    emit marked(describe(command, *edit), photos.front(), int(photos.size()));
     return adds && d->advanceOn ? 2 : 1;
 }
 bool CullingController::markShown(const QString& command, bool mayAdvance) {

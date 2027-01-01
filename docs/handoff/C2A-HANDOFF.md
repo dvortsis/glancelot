@@ -7,11 +7,11 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `a975192021264ee4a99c8c4a6308ca20db447ac2`, merged as `fd9e2125`, with `main` at `f4e12ffd` in it. Before that `fb6ebf7e`, merged as `1f99bb32`, and `9c1f896e` |
 | To see only this part | `git diff a9751920 HEAD` |
-| State | The code is complete. The first review (`docs/verification/C2A-REVIEW.md` on `claude/review-c2a`) read `710584af` and asked for three changes; they and its smaller points are in `9b571464`, see "After the first review". `0a27fa2a`, the code that the review read, is built and its 16 programs pass on Linux; the changes after the review are queued, see "Runs". Never built on Windows |
+| State | The code is complete. The first review (`docs/verification/C2A-REVIEW.md` on `claude/review-c2a`) read `710584af` and asked for three changes; they and its smaller points are in `9b571464`, see "After the first review". After that the lead asked for two more, see "Waiting without a limit, and portions". `0a27fa2a`, the code that the review read, is built and its 16 programs pass on Linux; the changes after the review are queued, see "Runs". Never built on Windows |
 
 ## After the first review
 
-`git diff 710584af 9b571464` has all of it.
+`git diff 710584af 9b571464` has all of it; two rows were replaced by what follows this table.
 
 | Point | What changed |
 | --- | --- |
@@ -19,12 +19,30 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | 2. `theNextUnreviewed` can't pass on Windows | `QFileInfo(path).fileName()`. No other place in the new tests cuts a path at a slash |
 | 3. Of several lost marks only the last is named | New signal `told(id, text, about)`. The notice stays until it is closed, later ones join it through `DeleteFlow.joinNotice()`, and `toldSince(id)` gives the text for all of them: how many photos, each counted once, and up to three different reasons with a photo's name. Only the new one is spoken |
 | "Another program saved…" | The same way: one notice each for "saved over" and "not checked", with up to five of the kept files' names and the number of the others |
-| The wait for a large selection | 20 s and half a second for each photo, but at most 60 s since the last write ended. The service reports no progress within one write, so a large selection on a slow drive can also take longer than that. The dialog therefore says "The drive is very slow or isn't answering", which is true for both. It closes nothing by itself. At the end of a session the app stops holding the system up then, and what wasn't written is lost |
+| The wait for a large selection | Replaced since, see "Waiting without a limit, and portions" |
 | The advice for contradicting marks | The sign in the bar is a button now: Tab reaches it, the text shows beside it then, and a press or a tap puts it where the notices are. The same for a label of another program. When the sign goes, the keyboard goes back to the photo |
 | `onlySidecars` and the photo's own change | The sidecars are read, and if the photo on screen has changed as well, the usual way goes on |
-| Only one of two writes finds room | The mark holds for the photos that were queued, and the notice names the others |
+| Only one of two writes finds room | Replaced since: a selection is taken as a whole or refused as a whole |
 | 20,000 photos | `mark()`, `finished()` and `pendingChanged()` made the key of each path up to five times and the stem once more. Now once each, and the stem comes from the folder's list, which a worker makes. Two tests measure it, see "Large selections" |
 | `ui/SettingsDialog.qml` | is in the table of files outside the grant |
+
+## Waiting without a limit, and portions
+
+Asked for by the lead after `d2f5c964`: a wait with a fixed end isn't fair to a drive that is slow and healthy.
+
+**Sign-out and shutdown.** `finishForSessionEnd()` waits as long as marks are open. Windows shows the reason and its own button to go on anyway. Nothing in the code speaks against it, but one thing had to change: the person can also tell Windows to stay. The app then still waits, with a window that can be used, and closing that window did nothing, because nothing is asked while a session ends. When nothing has been finished for a minute, the window asks now too, and a second close ends the app and the wait.
+
+**Large selections.** `SidecarService` tells only that a whole write has finished, and its interface is frozen. So the controller gives it portions of 200 photos, and each one that ends counts as progress. The first marks are safe early.
+
+- At most three portions are with the service, so that it never waits for the next one; the others wait in the controller (`held`). They aren't handed over all at once because the service can't take a write back and joins only with its last one.
+- All photos show the mark at once, and the count in the dialog has all of them. Nothing overtakes what waits, so the last mark on a photo wins, also for a RAW file and its JPEG in different portions.
+- The same selection again, as when 4 follows 3, changes the portions that still wait. Only the up to three that have gone already are written twice.
+- When the helper program doesn't answer for a whole portion, or nothing can be recorded, the rest of that command is taken back with it. Otherwise each portion would wait for the same answer, half a minute each. That is what the service did within one write.
+- Failures of several portions are one notice: the first after 250 ms, and while more is being written it changes at most every two seconds. "Another program saved…" goes the same way.
+- A selection that finds no room (100,000 photos wait already) is refused as a whole, with the notice.
+- "The drive is very slow or isn't answering" shows when nothing has finished for 60 s, for a single photo too. A helper that gave up doesn't count as progress.
+
+**What it costs.** Each portion is an operation of its own in the journal, which keeps the last 200. A mark for 20,000 photos takes 100 of them, where it took one before, and one for more than 40,000 pushes out all older ones, its own first ones included. Interrupted operations and those that hold a file are never removed, so nothing that recovery needs is lost; it is history for 1.1. Each portion also lists the folder once. Neither has been measured.
 
 ## Where a mark gets its photo (for C3)
 
@@ -112,8 +130,8 @@ Please look at `keyEvent()`, `isLeftover()` and `eventFilter()` in `src/app/cull
 | The main window closes (its button, Alt+F4, Quit) | It stays as it is for a second. Then a dialog, built like the one for files that are being moved, gives the number of photos left, and counts down. "Keep Glancelot open" has the focus. "Close anyway" says that the marks may be lost: the service still writes for five seconds and drops the rest. When all is saved, the window closes by itself |
 | The reference window or a window with a pane closes | It doesn't wait: the main window is still there and the writes go on |
 | A write fails | The window stays, with the notice about the photos. The next close goes through |
-| The drive doesn't answer | No write has finished for 20 s, and half a second more for each photo of the largest one, at most 60 s in all: the dialog says "The drive is very slow or isn't answering", and a second close goes through, as it does while files are being moved. It never closes by itself then, because that would lose marks without a word |
-| Sign-out, restart or shutdown | Nothing is asked. The app holds the system up until the marks are saved, and tells Windows why ("Saving your marks…", `ShutdownBlockReasonCreate`). Windows shows its own screen after about five seconds and lets the user go on anyway. Then the app is ended: marks that weren't written are lost, no sidecar is left half-written, and the journal settles the write that was running at the next start. When the drive doesn't answer, the app stops holding it up after the same 20 to 60 s. A forced shutdown or a power cut doesn't wait. On Linux, the session manager decides how long it waits |
+| The drive doesn't answer | Nothing has finished for 60 s, not even a portion of a large selection: the dialog says "The drive is very slow or isn't answering", and a second close goes through, as it does while files are being moved. It never closes by itself then, because that would lose marks without a word |
+| Sign-out, restart or shutdown | Nothing is asked. The app holds the system up until the marks are saved, and tells Windows why ("Saving your marks…", `ShutdownBlockReasonCreate`). Windows shows its own screen after about five seconds and lets the user go on anyway. Then the app is ended: marks that weren't written are lost, no sidecar is left half-written, and the journal settles the write that was running at the next start. There is no limit: only the person ends the wait. If they tell Windows to stay and the drive doesn't answer, the window can still be closed, see the row above. A forced shutdown or a power cut doesn't wait. On Linux, the session manager decides how long it waits |
 
 The behaviour of Windows in the last row comes from its documentation and was never seen running.
 
@@ -185,7 +203,12 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | --- | --- |
 | `aMarkShowsAtOnceAndIsWritten` | four stars show only once they are written |
 | `aSavedMarkStaysWhenTheDriveReportsAnError` | the service's note isn't shown |
-| `aDriveThatDoesntAnswerIsNoticed` | the end of the session waits on after the drive stopped answering |
+| `aDriveThatDoesntAnswerIsNoticed` | the end of the session stops waiting when the drive doesn't answer |
+| `aDriveThatDoesntAnswerDoesntTrapTheWindow`, "closed before" | the window doesn't ask when the drive stops answering after the close |
+| `theFirstPortionsAreSafeEarly`, `aHelperThatGivesUpIsNoSign` | a portion that ends is no sign of progress |
+| `aLaterMarkWinsOverPortions` | the same selection again is written as a whole again |
+| `portionsThatCannotBeWrittenAreTakenBackTogether` | the other portions are tried |
+| `aFullServiceIsAskedAgain` | a portion is taken back as soon as the service is full |
 | `aKeyOnTheCanvasMarksThePhoto` | the bar ignores U |
 | `aButtonKeepsItsKeys` | the shortcut takes the key |
 | `aHeldKeyMarksNothingWithoutItsModifier`, all five rows | a key that is down already counts as a new press |
@@ -198,15 +221,14 @@ The joined patch, on `culling_controller`, `culling_ui` and `rating_badge_ui`. *
 | `closingWaitsForTheMarks`, "Quit, and it closes by itself" | the command ends the app itself |
 | `aDriveThatDoesntAnswerLetsTheWindowClose` | a second close waits as well |
 | `closingTheReferenceWindowDoesntWait` | that window waits too |
-| `closeAnywaySaysHowManyPhotos` | the count is always 1 |
+| `closeAnywaySaysHowManyPhotos` | two photos count as 1 |
 | the details list in `rating_badge_ui` | it has no badge |
 | `theMarksStayWithThePhotos`, the rows for the tree and the favorites | the keys act there too |
 | `theMarksStayWithThePhotos`, the rows for the address and the name filter | a text field doesn't keep its keys |
 | `theFilmstripTakesTheMarksToo` | the keys do nothing there |
 | `eachMarkThatWasTakenBackIsAccountedFor`, `laterFailuresJoinTheFirst` | the joined text is about the first failure only |
 | `whatIsToldNamesReasonsAndFiles` | one file is named instead of five |
-| `aMarkThatFindsRoomForSomePhotosSaysWhich` | nothing counts as marked when a part found no room |
-| `aLargeSelectionDoesntHideADriveThatIsGone` | the wait has no upper limit |
+| `aSelectionThatFindsNoRoomIsRefusedAsAWhole` | there is always room |
 | `theConflictSignWorksWithTheKeyboard` | the text shows under the pointer only |
 | `aChangedPhotoIsNoticedBesideASidecar`, "the photo too" | the changed photo isn't looked at |
 
@@ -225,9 +247,9 @@ All on Linux, offscreen, with the software renderer, on the commit named. Up to 
 | 841c011d | the merged code: the new programs, `sidecar_write`, `command_routing`, `folder_grid`, `meta_roles_ui`, `rating_badge_ui`, `shortcuts_help`, `translation_coverage_ui`, `perf_enum_ui`, `input_ui`, `step_without_listing` | 12 of 12 pass |
 | 841c011d | patches A and B | see "Fail-before changes" |
 | 0a27fa2a | the merged code: the 12 programs above with `restart_report_ui`, `lasting_notice_ui`, `asset_group_ui` and `command_handlers_ui`, which the merge touches. The branch builds by itself | 16 of 16 pass |
-| the head after the first review | the same 16 programs | queued, no result yet |
-| the head after the first review | the joined patch, label `mut-joined` | queued, no result yet |
-| the head after the first review | the pictures, label `shots`. It ends red by design | queued, no result yet |
+| the head with the portions | the same 16 programs | queued, no result yet |
+| the head with the portions | the joined patch, label `mut-joined` | queued, no result yet |
+| the head with the portions | the pictures, label `shots`. It ends red by design | queued, no result yet |
 
 Missing: the full offscreen suite, and everything on Windows.
 
@@ -271,7 +293,7 @@ A mark needs no listing of the folder at all: what the service wrote itself can'
 
 ## Next steps
 
-1. Read the three runs of the head after the first review: take over the times for 20,000 photos, fill in the output of the joined patch, and look at the pictures.
+1. Read the three runs of the head with the portions: take over the times for 20,000 photos, fill in the output of the joined patch, and look at the pictures.
 2. Lead: the full offscreen suite, and the first Windows build with the plan that the lead has: the programs above, two faults that only Windows shows (the watcher, and paths that differ in case), and real key presses and the question at log-off on the machine's desktop.
 3. Mark the pull request ready, fresh review.
 
