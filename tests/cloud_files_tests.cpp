@@ -361,7 +361,8 @@ private slots:
         ThumbnailService thumbnails(cloud_test::realDecoder());
         QSignalSpy ready(&thumbnails, &ThumbnailService::ready), failed(&thumbnails, &ThumbnailService::failed);
         QVERIFY(thumbnails.request(place.path(1), 64, thumbnails.epoch()));
-        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, kWait); QCOMPARE(failed[0][1].toString(), QString(detail::kOnlineOnly)); QCOMPARE(ready.count(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, kWait);
+        QCOMPARE(failed[0][1].toString(), QString(detail::kOnlineOnly)); QCOMPARE(ready.count(), 0);
         QCOMPARE(detail::readMetadata(place.path(1), {}).fileSize, QFileInfo(place.path(1)).size());
         QVERIFY(setOffline(place.path(1), false));
         QVERIFY(thumbnails.request(place.path(1), 64, thumbnails.epoch()));
