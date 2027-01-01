@@ -47,7 +47,11 @@ RUN set -eu; v="$(/build/glancelot --version)"; printf '%s\n' "$v"; field() { pr
 # Three tests at a time, then the ones that measure time alone (docs/TESTING.md). The script renames these folders before it
 # empties them, and overlayfs refuses to rename a folder of an earlier step (EXDEV): so this same step makes them anew.
 RUN set -eu; for d in test-home Testing; do if [ -e "/build/$d" ]; then cp -a "/build/$d" "/build/$d.new"; rm -rf "/build/$d"; mv "/build/$d.new" "/build/$d"; fi; done; \
-    QT_QPA_PLATFORM=offscreen python3 scripts/ci/ctest_report.py run --build-dir /build -- --output-on-failure
+    QT_QPA_PLATFORM=offscreen python3 scripts/ci/measure_runs.py --build-dir /build --out /measure --runs 5 || true
+# MEASUREMENT, never merged: five runs with this one build. A red run doesn't fail the step, so that the results can be
+# copied out; the workflow reads result.txt.
+FROM scratch AS measure
+COPY --from=build /measure /
 
 # What the runtime image takes from Qt: without the unused plugin, and with the TIFF plugin of this build and its SBOM.
 # All of it happens here, before the copy, so no layer of the image holds the replaced files.

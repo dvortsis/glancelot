@@ -1,28 +1,14 @@
-# Full integration gate on the two gate machines (self-hosted runners in virtual machines of their own): the Windows part
-# and the Linux part (docker build). The machines need not be on at the same time: `part` starts one of them alone.
-# Cloud sessions request a gate by pushing a branch named gate/<name>; results come back as this run's
-# status plus the uploaded logs. Never add pull_request triggers: the repository is public, and pull
-# request workflows would run untrusted code on this runner.
 name: windows-gate
-on:
-  push:
-    branches: ['gate/**']
+# MEASUREMENT of several tests at a time (PARALLEL-TESTS). Not a gate, never merged: no status may name a run of this file.
+run-name: "MEASUREMENT, not a gate: ${{ inputs.part }}"
+on: # no push trigger: pushing the branch starts nothing
   workflow_dispatch:
     inputs:
-      docker:
-        description: Linux docker build gate (auto asks scripts/ci/gate_scope.py; always for a release)
-        type: choice
-        options: [auto, always, never]
-        default: auto
-      hosted:
-        description: Also run the advisory gate on a GitHub-hosted Windows machine (about an hour)
-        type: boolean
-        default: false
       part:
-        description: Which machine runs its part; a full gate needs both on the same commit, in one run or two
+        description: Which machine measures
         type: choice
-        options: [both, windows, linux]
-        default: both
+        options: [windows, linux]
+        default: linux
 permissions:
   contents: read
 concurrency:
@@ -30,77 +16,12 @@ concurrency:
   group: windows-gate-${{ github.ref }}-${{ inputs.part || 'both' }}
   cancel-in-progress: false
 jobs:
-  # Advisory fast check on a GitHub-hosted Windows VM (free for public repositories). No GPU (WARP),
-  # shared 4-vCPU timing and possibly no full desktop, so it never replaces the authoritative gate below.
-  hosted:
-    name: hosted-windows (advisory)
-    if: ${{ inputs.hosted == true }} # off by default: the pull request's own viewer job covers the same head
-    runs-on: windows-2022
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - name: Windows native fixture hold
-        run: |
-          git merge-base --is-ancestor 334065e HEAD
-          if ($LASTEXITCODE) { throw 'The gated commit must contain merge 334065e' }
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: '3.12'
-      - name: Cache Qt 6.8.3 msvc2022_64
-        id: qt-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: C:\Qt
-          key: qt-6.8.3-win64_msvc2022_64-qtbase-qtdeclarative-qtshadertools-qtimageformats-aqt3.3.0
-      - name: Install Qt (same archives as the Dockerfile)
-        if: steps.qt-cache.outputs.cache-hit != 'true'
-        run: |
-          python -m pip install --disable-pip-version-check aqtinstall==3.3.0
-          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt -m qtshadertools qtimageformats --archives qtbase qtdeclarative qtshadertools qtimageformats
-          if ($LASTEXITCODE) { throw 'Qt install failed' }
-      - name: Cache the TIFF plugin's source archives
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: C:\glancelot-sources
-          key: tiff-sources-gate-${{ hashFiles('cmake/TiffSources.cmake') }}
-      - name: Build and test
-        env:
-          GLANCELOT_SOURCE_CACHE: C:\glancelot-sources
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $logs = Join-Path $env:RUNNER_TEMP 'gate-logs'; New-Item -ItemType Directory -Force $logs | Out-Null
-          "GATE_LOGS=$logs" >> $env:GITHUB_ENV
-          try { & ./scripts/build.ps1 -BuildDir build-hosted -QtRoot C:\Qt\6.8.3\msvc2022_64 -Test -TestJobs 2 -CtestArgs @('--output-junit', 'ctest-junit.xml') *>&1 | Tee-Object -FilePath (Join-Path $logs 'hosted-windows.log'); $ok = $true }
-          catch { "$_" | Tee-Object -Append -FilePath (Join-Path $logs 'hosted-windows.log'); $ok = $false }
-          Copy-Item -ErrorAction SilentlyContinue build-hosted/Testing/Temporary/LastTest.log (Join-Path $logs 'hosted-LastTest.log')
-          Copy-Item -ErrorAction SilentlyContinue build-hosted/ctest-junit.xml (Join-Path $logs 'hosted-ctest-junit.xml')
-          $results = Join-Path $logs 'hosted-results'; New-Item -ItemType Directory -Force $results | Out-Null
-          Copy-Item -ErrorAction SilentlyContinue build-hosted/*results*.txt $results
-          $summary = @("## Hosted Windows (advisory) for ``${{ github.ref_name }}`` at ``${{ github.sha }}``", '', "Result: $(if ($ok) {'PASS'} else {'FAIL'})", '', '```')
-          $summary += Select-String -Path (Join-Path $logs 'hosted-windows.log') -Pattern 'tests passed|tests failed|\*\*\*Failed|\*\*\*Timeout|Test +#\d+: .*(Failed|Timeout)' | ForEach-Object { $_.Line.Trim() }
-          $summary += '```', ''
-          $summary -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-          python scripts/ci/ctest_report.py --build-dir build-hosted --title 'Hosted Windows tests'
-          if (-not $ok) { throw 'Hosted Windows build/test failed' }
-      - name: Upload logs
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: hosted-windows-logs-${{ github.run_id }}
-          path: ${{ env.GATE_LOGS }}
-          if-no-files-found: ignore
-
   gate:
-    name: lead-windows-gate (authoritative)
+    name: measure-windows (not a gate)
     if: ${{ inputs.part != 'linux' }}
     # The label of the Windows gate machine. The owner's own PC has another one and gets no gates.
     runs-on: [self-hosted, windows, glancelot-gate-vm]
-    timeout-minutes: 240
+    timeout-minutes: 420
     env:
       GATE_SHA: ${{ github.sha }}
       GATE_REF: ${{ github.ref_name }}
@@ -155,7 +76,7 @@ jobs:
           "GATE_QT=$qt" >> $env:GITHUB_ENV
           # The TIFF plugin's source archives, kept outside the checkout, which is cleaned for every run.
           "GLANCELOT_SOURCE_CACHE=$(Join-Path $env:RUNNER_TOOL_CACHE 'glancelot-sources')" >> $env:GITHUB_ENV
-      - name: Full Windows gate under the machine gate lock
+      - name: One build, then the suite five times, under the machine gate lock
         run: |
           $ErrorActionPreference = 'Stop'
           $logs = Join-Path $env:RUNNER_TEMP 'gate-logs'; New-Item -ItemType Directory -Force $logs | Out-Null
@@ -176,42 +97,33 @@ jobs:
           # build slot and gate on this machine.
           & ./scripts/gate-lock.ps1 -Branch "ci/$env:GATE_REF" -Run {
               $start = Get-Date
-              try { & ./scripts/build.ps1 -BuildDir build-ci -QtRoot $env:GATE_QT -Test -CtestArgs @('--output-junit', 'ctest-junit.xml') *>&1 | Tee-Object -FilePath (Join-Path $logs 'windows-gate.log'); $result.windows = $true }
-              catch { "$_" | Tee-Object -Append -FilePath (Join-Path $logs 'windows-gate.log'); $result.windows = $false }
-              $result.windowsSeconds = [int]((Get-Date) - $start).TotalSeconds
+              # build.ps1 leaves the compiler and Qt in this process's environment, as it does for the gate's own tests.
+              & ./scripts/build.ps1 -BuildDir build-ci -QtRoot $env:GATE_QT *>&1 | Tee-Object -FilePath (Join-Path $logs 'build.log') | Select-Object -Last 5
+              $result.buildSeconds = [int]((Get-Date) - $start).TotalSeconds
+              "Build: $($result.buildSeconds) s"
+              & ./scripts/performance-cores.ps1 -Run { & python scripts/ci/measure_runs.py --build-dir build-ci --out (Join-Path $logs 'measure') --runs 5 }
           }
-          Copy-Item -ErrorAction SilentlyContinue build-ci/Testing/Temporary/LastTest.log (Join-Path $logs 'windows-LastTest.log')
-          Copy-Item -ErrorAction SilentlyContinue build-ci/ctest-junit.xml (Join-Path $logs 'windows-ctest-junit.xml')
-          # QTest writes its failure details to the per-test results files; LastTest.log shows no QTest output here.
-          $results = Join-Path $logs 'windows-results'; New-Item -ItemType Directory -Force $results | Out-Null
-          Copy-Item -ErrorAction SilentlyContinue build-ci/*results*.txt $results
-          $summary = @("## Gate for ``$env:GATE_REF`` at ``$env:GATE_SHA``", '',
-              "- Windows ``scripts/build.ps1 -Test``: $(if ($result.windows) {'PASS'} else {'FAIL'}) ($($result.windowsSeconds)s)")
-          $summary += '- Docker build gate: the linux-gate job, in this run or in one with part=linux on the same commit'
-          $summary += '', '```'
-          $summary += Select-String -Path (Join-Path $logs 'windows-gate.log') -Pattern 'tests passed|tests failed|\*\*\*Failed|\*\*\*Timeout|Test +#\d+: .*(Failed|Timeout)' | ForEach-Object { $_.Line.Trim() }
-          $summary += '```', ''
-          $summary -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-          python scripts/ci/ctest_report.py --build-dir build-ci --title 'Gate tests'
-          if (-not $result.windows) { throw 'Windows gate failed' }
-      - name: Upload gate logs
+          $file = Join-Path $logs 'measure/result.txt'
+          $text = if (Test-Path -LiteralPath $file) { (Get-Content -Raw -LiteralPath $file).Trim() } else { 'RED: the measurement did not end' }
+          "## Measurement, not a gate`n`nBuild: $($result.buildSeconds) s. $text" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if (-not $text.StartsWith('GREEN')) { throw $text }
+      - name: Upload the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: gate-logs-${{ github.run_id }}
+          name: measure-windows-${{ github.run_id }}
           path: ${{ env.GATE_LOGS }}
           if-no-files-found: ignore
 
   # The Docker part, on the Linux gate machine.
   # A failure here fails the run. Setup: docs/CI-GATE-LINUX-VM.md.
   linux-gate:
-    name: lead-linux-gate (authoritative)
+    name: measure-linux (not a gate)
     if: ${{ inputs.part != 'windows' }}
     runs-on: [self-hosted, linux, glancelot-gate-linux]
-    timeout-minutes: 180
+    timeout-minutes: 300
     env:
       GATE_SHA: ${{ github.sha }}
-      DOCKER_MODE: ${{ inputs.docker || 'auto' }}
     defaults:
       run:
         shell: bash
@@ -220,32 +132,20 @@ jobs:
         with:
           fetch-depth: 0
           clean: true
-      # docs/decisions/2026-12-22-docker-gate-scope.md. A script that fails to answer means Docker runs.
-      - name: Does this gate need Docker?
-        run: |
-          run=true; reasons="docker input: $DOCKER_MODE"
-          if [ "$DOCKER_MODE" = never ]; then run=false; fi
-          if [ "$DOCKER_MODE" = auto ]; then
-            if reasons="$(python3 scripts/ci/gate_scope.py --base origin/main --head "$GATE_SHA")" \
-              && [ "$(printf '%s\n' "$reasons" | head -n 1 | tr -d '\r')" = docker=false ]; then run=false; fi
-          fi
-          echo "RUN_DOCKER=$run" >> "$GITHUB_ENV"
-          printf '## Docker part: %s\n\n%s\n' "$([ "$run" = true ] && echo runs || echo 'not run')" "$reasons" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Docker build gate
-        if: env.RUN_DOCKER == 'true'
+      - name: One build, then the suite five times, in the image's build stage
         run: |
           logs="$RUNNER_TEMP/gate-logs"; rm -rf -- "$logs"; mkdir -p "$logs"; echo "GATE_LOGS=$logs" >> "$GITHUB_ENV"
-          image="glancelot-browser:ci-$GITHUB_RUN_ID"; start=$SECONDS; result=PASS
-          # Never take the build stage, tests included, from the cache of an earlier build of the same files.
-          docker build --progress=plain --no-cache-filter build -t "$image" . 2>&1 | tee "$logs/docker-gate.log" || result=FAIL
-          echo "- Docker build gate at \`$GATE_SHA\`: $result ($((SECONDS - start))s)" >> "$GITHUB_STEP_SUMMARY"
-          docker image rm --force "$image" > /dev/null 2>&1 || true
+          start=$SECONDS; result='RED: the measurement did not end'
+          # As the gate: the build stage never comes from the cache. The stage `measure` holds only the results.
+          docker build --progress=plain --no-cache-filter build --target measure --output "type=local,dest=$logs/measure" . 2>&1 | tee "$logs/docker.log" || true
+          [ -f "$logs/measure/result.txt" ] && result="$(cat "$logs/measure/result.txt")"
+          printf '## Measurement, not a gate\n\nAll: %s s. %s\n' "$((SECONDS - start))" "$result" | tee -a "$GITHUB_STEP_SUMMARY"
           docker builder prune --force --reserved-space 40GB > /dev/null || echo '::warning::Could not trim the build cache'
-          [ "$result" = PASS ]
-      - name: Upload gate logs
+          case "$result" in GREEN*) ;; *) echo "::error::$result"; exit 1;; esac
+      - name: Upload the results
         if: always() && env.GATE_LOGS != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: gate-logs-linux-${{ github.run_id }}
+          name: measure-linux-${{ github.run_id }}
           path: ${{ env.GATE_LOGS }}
           if-no-files-found: ignore
