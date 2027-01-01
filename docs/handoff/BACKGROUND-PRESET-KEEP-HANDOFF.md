@@ -18,7 +18,7 @@ The backdrop was a value of the canvas alone. The command (B) changed `ImageCanv
 
 ## Decisions taken
 
-- **The file follows a quarter of a second after the last step,** because a person steps through several backdrops in a row and each write goes to the disk from the interface thread. Closing writes a choice that still waits.
+- **The file follows a quarter of a second after the last step,** because a person steps through several backdrops in a row and each write goes to the disk from the interface thread. Closing writes a choice that still waits, and drops an earlier one that waited for the file, so the last one wins.
 - **The checkerboard comes back with white around the photo,** as when one steps to it. Only the colour is not enough to restore it.
 - **Any `#rrggbb` is accepted,** so the custom colour planned for 1.1 needs no new format. The command goes on from such a colour with dark gray.
 - **A small class of its own (`src/app/canvas_backdrop.hpp`)** instead of a property of the viewer: the viewer's header is a shared contract, and another packet changes it now. The alternative is a `viewer.backdrop` property; moving it there later changes one line in `ui/Main.qml`.
@@ -45,11 +45,15 @@ No text changed, so `translations/glancelot_en_XA.ts` stays as it is.
 
 ## Failure cases covered
 
-Values that are no colour (a number, a list, a name, a short or a wrong hex value); a window that closes before the choice was written; two windows; a reset and an import while a choice waits.
+Values that are no colour (a number, a list, a name, a short or a wrong hex value); a window that closes before the choice was written; two windows; another window that holds the file; a reset and an import while a choice waits.
 
 ## Test output
 
 Queued, not run yet.
+
+## Design skills
+
+`application-interface-design` was read after the change, for a focused adjustment: one mark on an existing settings row. The mark is the dot of `SettingRow` that the other rows use, with its own name for a screen reader. No text, layout or colour is new, so the other skills don't apply.
 
 ## Not verified
 

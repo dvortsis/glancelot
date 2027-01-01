@@ -1,6 +1,9 @@
 #include "ui_test_support.hpp"
+#include "file_lock.hpp"
 #include "settings_policy.hpp"
+#include "settings_retry.hpp"
 #include <QJsonArray>
+#include <QQmlPropertyMap>
 
 // BACKGROUND-PRESET-KEEP (UX-07): the backdrop that the person picked is there again in the next window. What the canvas
 // shows is read from its colour and its checkerboard, never from the setting.
@@ -65,6 +68,17 @@ private slots:
             first.viewer.setWheelMode("zoom");
         }
         QCOMPARE(stored().value("wheel").toString(), QString("zoom"));
+        Harness next; QVERIFY(next.window); QCOMPARE(shown(next), kPresets[2]);
+    }
+    // Another window holds the file, so the first choice waits. The second one is made just before closing.
+    void theLastChoiceWinsOverOneThatStillWaits() {
+        {
+            Harness h; QVERIFY(h.window);
+            auto* kept = h.viewer.findChild<QQmlPropertyMap*>(); QVERIFY(kept);
+            FileLock other(config->filePath("settings.json.lock")); QVERIFY(other.acquire(kWait));
+            step(h); QTRY_VERIFY_WITH_TIMEOUT(glancelot::settings_detail::hasPendingSettings(kept, "backdrop"), kWait);
+            step(h); other.release();
+        }
         Harness next; QVERIFY(next.window); QCOMPARE(shown(next), kPresets[2]);
     }
     // All tabs of a window share it.

@@ -46,7 +46,10 @@ private:
         if (!validBackdrop(choice)) return;
         const auto edit = [choice](QJsonObject& settings) { settings[QStringLiteral("backdrop")] = choice; };
         const auto done = [](SettingsStatus status) { if (!status.ok()) qWarning("Glancelot: the canvas backdrop could not be saved"); };
-        if (closing) done(updateSettings(edit, true));
+        if (closing) {
+            settings_detail::cancelPendingSettings(this); // an earlier choice that still waits for the file would be written after this one
+            done(updateSettings(edit, true));
+        }
         else settings_detail::saveWithRetry(this, QStringLiteral("backdrop"), edit, done);
     }
     QTimer timer_;
