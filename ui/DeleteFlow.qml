@@ -37,6 +37,9 @@ Item {
     property int halves: 0               // that stay because of the other file of their pair
     property int settleId: 0
     property bool confirming: false
+    property bool slowAgain: false       // and the last reading takes a moment, so the dialog says what it does
+    onConfirmingChanged: if (!confirming) slowAgain = false
+    Timer { interval: 400; running: flow.confirming; onTriggered: flow.slowAgain = true }
     property string changedText: ""
     readonly property string leftOutText: {
         const some = (n, one, many) => n === 0 || n === undefined ? [] : [n === 1 ? one : many.arg(Number(n).toLocaleString(Qt.locale(), "f", 0))]
@@ -457,7 +460,7 @@ Item {
             Layout.fillHeight: true
             RowLayout { // planning: immediate feedback while the worker reads the items
                 objectName: "deletePlanning"
-                visible: flow.phase === "planning"
+                visible: flow.phase === "planning" || flow.slowAgain
                 spacing: Theme.gapSm
                 UiIcon { name: "spinner"; color: Theme.muted }
                 Label { textFormat: Text.PlainText; text: flow.markFilter.length ? qsTr("Reading the marks again…") : flow.settleId !== 0 ? qsTr("Waiting until your marks are saved…") : qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }

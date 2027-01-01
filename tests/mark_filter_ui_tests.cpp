@@ -87,6 +87,8 @@ private slots:
     }
     void init() {
         QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|MarkFilterMenu.qml|PhotoGrid.qml|ShownPhotos.qml|\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)"));
+        for (const char* name : {"deleteConfirmation", "transferConfirmation", "renameDialog"}) QMetaObject::invokeMethod(h->object(name), "close"); // after a failure
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
         if (flag(*h, "gridMode")) h->viewer.trigger("grid");
         h->viewer.clearFilter(); h->fileGrid.clearFilter(); culling->clearTags(); culling->setAdvance(false);
         clearNotices(); h->object("photoGrid")->setProperty("noticeText", "");
