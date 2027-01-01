@@ -107,3 +107,47 @@ No compile error was found, also not in the code for Windows, and nothing is lef
 - Everything on Windows: compiling, what its screen shows, whether it goes on once the reason is gone, and how it asks after "Sign out anyway".
 - The queued runs of this head, the joined fault patch, and all times.
 - The end of a session under a Linux desktop.
+
+# The fixes, `296b6c05..4c7e80f3`
+
+**Verdict: CHANGES REQUIRED** (one blocking point, small)
+
+| | |
+|---|---|
+| Reviewed head | `4c7e80f3ca21393c2fa7eb9b5b3ef2ea5cea661d` |
+| Scope | `git diff 296b6c05 4c7e80f3`: 12 files, +354 −92. By the same reader, reading only |
+
+Both blocking points from above are solved for a single photo. The first one is still open for a RAW file and its JPEG.
+
+## Blocking
+
+### A pick or U on one half of a pair can overwrite the stars that are waiting for the other half
+
+`mark()`, `src/app/culling_controller.cpp:1208-1212`. The stars that go along come from `pendingEdit(photo.path)`, which knows only this photo's own marks. A RAW file and its JPEG share `IMG.xmp`, so what waits for the other half goes to the same file.
+
+- **Scenario 1.** `IMG.CR2` has no sidecar, and `IMG.jpg` has Rating −1 inside. The person presses 3 on the RAW file, goes to the JPEG and presses P, or selects both and presses P, before the 3 is written and the JPEG has been read again. Nothing waits for the JPEG itself, so its pick brings a 0. The RAW file's 3 is written first and the 0 over it. Both photos end with a pick and 0 stars, and nothing says so.
+- **Scenario 2, new with this fix.** 3 on the JPEG, 5 on the RAW file, P on the JPEG, all of them waiting. The pick brings the JPEG's older 3, and it lands over the 5.
+
+It needs a JPEG that is rejected on the inside, its RAW file without a sidecar, and quick keys, so it is rare. Behind a large selection "quick" can be minutes.
+
+Needed: for such a photo, look at what waits for every photo that shares its stem (`listing->stems`), and take the stars that were asked for last. A test with a pair for each scenario. With the writes held, the file must end with the stars that were pressed last, and the pick.
+
+## Not blocking
+
+1. **The window can still stay open without a reason, for a pair.** The window waits to close, a mark for both halves fails, and a later one is saved for one half only. The other half is made up for when its sidecars have been read, a moment after saving has ended. `SavingMarks` decides before that, so the window stays open and the notice then goes. The next close works.
+2. **A lost "0" stays in the notice.** If 0 fails on its own and the pick that carried it is saved, the file says 0 and the notice still names the photo. It errs on the safe side.
+3. **Changing the reason.** `giveReason()` calls `ShutdownBlockReasonCreate` again on the same window, and takes the old reason away only if that fails. Microsoft's page doesn't say whether a second call replaces the text. Always removing the old one first would settle it. Otherwise step 7 of the runbook has to show it.
+
+## What was looked for
+
+- **Single photos and selections, any order of 0 to 5, P, X, U and labels.** Followed through the controller's queue, the service's joining and the edit of the file, for photos with and without a rejection inside. 3 P, 3 X P, 3 U, 3 X U, P 3, X 3, 3 0 P and 3 P 5 end as the last keys say, whether they are joined or written one by one. Labels don't touch the rest. A selection whose photos wait for different stars becomes one command for each number, and the order between commands stays.
+- **Kinds.** What a command asks for is what the notice names when it fails. What it makes up for is right in each pair of marks: stars, a pick and U make up for a lost rejection, a rejection makes up for a lost pick or U and not for stars, and the added 0 makes up for no stars. Only an older mark is made up for.
+- **The other half of a pair.** It is made up for only if it has been read after the write and all of its sidecars were in that write. A newer mark that was lost stays.
+- **A sign-out that stays held up.** No way was found. `putOff` ends with the closing of the notice, with the last lost mark that is made up for, when saving ends without a loss, and when the app quits. A notice that goes because nothing is left needs no callback, because `makeUpFor()` has looked already. One that is joined, restated or covered by a short text keeps its callback. A change of tab or folder touches neither the notice nor the list. A loss from before the question holds nothing up.
+- **The callback.** It comes once for each closing by the person, after the notice has gone, with the last id that the notice has. Notices of other kinds and those of `RenameFlow` have none and behave as before.
+- **A notice that vanishes too early.** None was found.
+- **Closing.** Apart from point 1, the condition in `SavingMarks.qml` is right. If the person closes the notice while the window waits, the window closes when saving ends.
+- **The tests.** Each row of `whatMakesUpForALostMark`, `aPickKeepsTheStarsThatWait` and `lostMarksAreToldBeforeTheSessionEnds` tests what it names. In "the other half has a sidecar of its own too" the wait can end with an earlier answer, so that row could pass too early, but it can't fail wrongly. Waits are 15 s or more, and there are no fixed sleeps. `culling_large_ui` now stays below CTest's limit with its own waits.
+- **The other points from above** are done, in the code, the handoff and the runbook.
+
+No compile error was found, and `git merge-tree` shows no conflict with `main`. Unverified as before: everything on Windows, and all runs of this head.
