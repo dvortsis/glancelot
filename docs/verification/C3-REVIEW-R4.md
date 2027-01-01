@@ -206,3 +206,76 @@ None found by reading, for GCC and MSVC. The new includes, the class with the st
 ## Unverified
 
 Everything that needs a build or a run, as above.
+
+# Second confirmation
+
+| Part | Reviewed | Verdict |
+|---|---|---|
+| 1, `claude/c3` (PR 156) | `git diff ed502fea c5994feb3bd3467f54389042f6d835ff58affcd1` | **CHANGES REQUIRED**: R4-1 is solved. One of the removals goes too far: `numbersChange` has to come back |
+| 2, `claude/c3-view` (PR 157) | `620aadf3..15b1981738a651db232dce889afb67d75c579b85` | **APPROVED** for the merge only. `09c0d9c8` had no conflict, its code is line for line that of part 1, and after it only the handoff changed. It waits for part 1 |
+
+Same reviewer, by reading, and with the new code, table and stories in the Python copy. Nothing of the app was built or run. Line numbers are those of `c5994feb`.
+
+## Blocking: R4-3, a photo under the name of another one on a FAT card in Linux
+
+`isUnchanged` (`compare_follow.cpp:26`) ignores the file number wherever there is a time of change. It takes for granted that this time tells two files apart. On FAT under Linux it doesn't. The kernel's `vfat` fills it from the time of the contents, in steps of two seconds, and a rename leaves the file's own time alone (Linux 6.8, `fs/fat/inode.c` and `fs/fat/namei_vfat.c`). There only the number tells two photos of a burst apart, if they have the same size, time and creation time. Uncompressed raw files can have that.
+
+`a` and `b` are such photos, both are compared, and the worker has proven both:
+
+| Another program | Right | `c5994feb` |
+|---|---|---|
+| Lets them change places | `a>b b>a` | `a b`: **both show the other one's photo** |
+| Moves the numbers up: `b` to `c`, `a` to `b` | `a>b b>c` | `a>b b`: **the second pane says `b` and shows `c`** |
+| Moves `a` over `b` | `a>b`, and the other pane says that its photo is gone | `a>b b`: **the second pane shows a photo that is gone** |
+
+It lasts, because the pane takes the other file's number and writes a new proof with it (`:118`). A command on that name takes a photo that nobody sees. At `ed502fea` all three were right: a number that another file had before made the numbers count.
+
+My first confirmation said that two files never share name, size and all times where there is a time of change. That was wrong for this drive.
+
+Fix: take `numbersChange` and `same` back as they were at `ed502fea`, and keep what is new, the condition on the time of change:
+
+```cpp
+bool sameButNumber(Revision a, const Revision& b) {
+    if (!a.changed) return false;
+    a.object = b.object;
+    return a == b;
+}
+```
+
+In the copy, all 124 rows pass with it, the three cases above are right, and 3,000 stories for each of the seven drives end as they do now.
+
+To add: rows for the three cases, with a system whose time of change is the time of the contents and whose creation times are equal. The handoff says that FAT keeps no time of change. That holds for Windows only.
+
+Left after that, and not blocking: if the listing before was cut and didn't have the other photo, its number still looks new. That was so at `ed502fea` too, and it needs photos that are alike in everything. One sentence in the limits is enough.
+
+## The questions
+
+**1. `fileRead` keeps the expected file without a proof.** Right. If the worker found another photo, the next listing that is newer than the picture doesn't fit the expected file, and the pane reads again. No wrong photo lasted in the stories. In rare cases on FAT, when another program and the app both rename within the same seconds, the pane can go on with another photo than the one that was chosen. Name and picture agree then.
+
+**2. `unplaced` is gone.** Right. A picture with a proof that fits no listing is read once more, and then the pane is quiet.
+
+**3. Changing numbers and no time of change.** Yes: the panes go blank and read again at every listing, and a photo that takes longer than the time between two listings may never appear. No wrong photo comes of it, and the handoff names it. I know of no such drive. To ignore the number there as well would be worse: on FAT in Windows it is often all that tells two photos of a burst apart. Not blocking. Whether an exFAT card in Windows keeps its numbers is unverified. Comparing two photos on one for ten seconds would show it: they must not blink.
+
+**4. "fat: the worker finds the photo of another pane".** `a>b* b>d*`, then `b d`, is right, and better than my `b!`. The second pane was to show file 2. That is called `d` now, and the pane reads it there.
+
+**5. The test.** All 78 `row` lines, 124 rows, pass in the copy. So do the 200 stories for each of the seven drives, `followed` and `readOther` included. The tests can fail:
+
+| Taken back | Rows that fail | Stories that fail |
+|---|---|---|
+| The proof for a new name | 4, all on FAT | 3 of 200 on FAT |
+| `fileRead` as at `ed502fea` | 2, both on FAT | None |
+| Ignoring the number | 4, all with changing numbers | 183 of 200 with changing numbers |
+
+With 20,000 stories for each drive, only FAT had any that fail: 10, the first with seed 843. In the two that I read, another file with the same number and creation time takes the old name just after the app has renamed a photo. The pane waits for up to two more listings then, as after every rename by the app. Without the checks in between, 10,000 stories for each drive end right. That is not blocking, but with more than 842 seeds the test would fail on FAT.
+
+## Not blocking: one sentence of the handoff
+
+"Where the worker can prove nothing, the panes read again after a listing that failed" no longer holds. Now that the expected file is kept, such a pane reads at most once more, and a drive where every second listing fails doesn't make it blink. The sentence fits drives with changing numbers instead: there a proof never fits, and a pane reads again after each listing that failed.
+
+## Compile errors
+
+None found by reading, for GCC and MSVC.
+
+## Unverified
+
+Everything that needs a build or a run, and a real FAT card in Linux. What its time of change does is from the kernel's source.
