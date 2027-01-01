@@ -3,14 +3,14 @@
 - **Branch:** `claude/d2-capability`, PR [#158](https://github.com/dvortsis/glancelot/pull/158). The tip is the head of the PR.
 - **Base:** `a38fd11a52b24b78d94f6531a0075d61f3372e5c`, the head of `lead/integrate-19`. Nothing else is stacked in between.
 - **Contract:** `docs/contracts/CAPABILITY.md` and `include/glancelot/capability_model.hpp`. The header is unchanged. In the document the lead granted two sentences: where the sources are listed, and what the status says.
-- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `a8e63be9f21eb250b26716615fa6c899c80a0c12`; the commits after it change only this document. Their output follows here.
+- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `55c80995e8393f5b9ea35be08192338f6a36d3ca`; the commits after it change only this document. Their output follows here.
 
 ## What a person sees
 
 - **Settings > Capabilities** has four parts: photo formats, colours, display, open folder. Each has one sentence, such as "Colours are shown in sRGB.", and lines below it. A line says Yes, Partly, No or Unknown, or the fact itself, such as "60 Hz". A reason follows where there is one.
 - **The metadata inspector** says how the photo is shown ("Shown in full detail."), where its colours come from, and "Bits per colour: unknown". "Read-only drive: this photo can't be renamed, moved or deleted." shows only when that is certain.
 - **The reference window:** if the display system can't show a second window, the command says so and pins nothing. If the window hasn't appeared after two seconds, the pin is given up and a notice says so.
-- **The status** begins with "RAW preview" as long as a RAW file is shown, with or without a colour profile and from the cache too. A later message, such as "Copied path to clipboard.", comes after it and doesn't take its place.
+- **"RAW preview"** stands in the photo's status as long as a RAW file is on screen, with or without a colour profile and from the cache too. A later message, such as "Copied path to clipboard.", comes after it and doesn't take its place. It fades with the other bars. In the Both view the bar says it, unless the cursor is on a folder or on another file. The grid, Settings and the notices don't say it.
 - **Otherwise the status** says nothing when a photo shows as expected. The words "Embedded profile converted to sRGB", "Untagged source assumed sRGB" and "Cached", each with "display profile not yet managed", are gone. Only for a photo in CMYK without a usable profile does it say "CMYK without a colour profile; colours may differ."
 - **The EXIF line "Color Space"** in the inspector says "Not calibrated" for the value 65535, and "Adobe RGB" only when the interoperability index says so.
 
@@ -44,7 +44,9 @@
 | WBMP is "Partly": "Folders don't list these files." | The decoder opens it, and folders leave it out. |
 | The protocol version of the decoder stays | The mode is new, and no old message changed. An older decoder answers with an error, which gives "unknown". |
 | The worker tells of CMYK in the `color` field that it already sends, with a text that both sides share (`kPlainInk`) | No new field and no new protocol version. It sees the format before the conversion, so it costs nothing. |
-| "RAW preview" is a part of `ViewerController::status()` before the message, like "Safe mode" | As a message of its own it would be gone after the first sort or copy. Screen readers hear no more often of the status than before. |
+| "RAW preview" is put before the message in `ui/Main.qml`, from `imageReady` and `imageTier` | It is about the photo on screen. As a part of `ViewerController::status()` the grid and the notices said it too; as a message of its own it would be gone after the first sort or copy. |
+| Only the tier "preview" counts | The decoder refuses it for every file that isn't RAW, and the cache keeps the tier that the decoder named. A JPEG photo that is shown through a smaller step is in the tier "fit". |
+| In the Both view it also stands before "Selected: 1 item" | The cursor nearly always selects its file there, so the message alone would rarely show it. |
 | `IoScheduler::instance()` is never destroyed | A thread that hangs on a drive can come back while the program ends. A check before the call would leave a gap between the check and the call. `src/app/io_scheduler.cpp` belongs to E1B, whose branch merges without a conflict. |
 | For a document the inspector says "First page: …" | The decoder tells only of the colours of the first page. |
 | Of the decoder's texts only that one reaches the status | A broken profile can't be told from a missing one (see "Limits"), and a warning for every photo without a profile would be noise. |
@@ -56,7 +58,7 @@
 Checked with `git merge-tree` against the branches on January 1, 2027. No conflict with PR 153 (E1B), 155, 149, 144, 143 and 156 (C3). PR 149 and 24 also change `src/app/metadata_parser.cpp`, in other places. The others meet in lines that both sides add:
 
 - PR 131 (C1B) and those stacked on it, 134, 148 and 154: `src/worker/main.cpp`. C1B conflicts with the base there too, without this change.
-- PR 134 (C2A) and 157 (C3-VIEW): `translations/glancelot_en_XA.ts`.
+- PR 134 (C2A) and 157 (C3-VIEW): `translations/glancelot_en_XA.ts`, and `visible` of `statusToast` in `ui/Main.qml`. There, take their version and replace `viewer.status.length > 0` in it by `(viewer.status.length > 0 || app.rawPreviewShown)`.
 - PR 147 (E5-REQ): `src/app/viewer_context.hpp` and the translations. PR 150: `src/app/viewer_context.hpp`.
 - PR 141: the include lines in `CMakeLists.txt`.
 - PR 12, 24, 27 and 140 conflict too, but they already do with the base. PR 24 and 27 add to the same lists in `cmake/ViewerSources.cmake` and `CMakeLists.txt`.
@@ -67,7 +69,7 @@ Checked with `git merge-tree` against the branches on January 1, 2027. No confli
 
 - New files of this packet that the row doesn't name: `src/app/capability_probes.*`, `src/app/capability_service.*`, `src/app/window_placement.hpp`, `src/worker/capabilities.hpp`, `ui/CapabilityPage.qml`. The brief asks for the worker mode in a file of its own.
 - `src/app/display_manager.cpp`, `src/app/monitor_customization.cpp`: one line each, for the one rule in `src/app/window_placement.hpp` that the contract asks for.
-- `ui/Main.qml`: the `reference-pin` handler, the `referenceWindow` block (both named in the contract), one property and one line at `MetadataHud`.
+- `ui/Main.qml`: the `reference-pin` handler, the `referenceWindow` block (both named in the contract), one property and one line at `MetadataHud`. Granted for the review: `rawPreviewShown`, `withRawPreview` and their use in `statusToast` and `gridSummary`, which also got its `objectName`.
 - `ui/SettingsDialog.qml`: the entry in the list of sections, the page, and one line in the search.
 - Granted by the lead on January 1, 2027: the default of `bitDepth` in `include/glancelot/metadata_model.hpp`, the two sentences in `docs/contracts/CAPABILITY.md`, the lines in `docs/SUPPORTED-CAPABILITIES.md`, EXIF's colour space in `src/app/metadata_parser.cpp`.
 - For the review: the function `instance()` in `src/app/io_scheduler.cpp`.
@@ -115,7 +117,9 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 | C | the worker doesn't notice CMYK without a profile | `onlyAColourProblemIsInTheStatus`, `format_fixtures` (4 rows) |
 | D | the status says "Cached" again | `onlyAColourProblemIsInTheStatus` |
 | E, F | a late answer leads to no new question; to a new one each time | `aDriveThatWakesUpIsAskedOnceMore`, `aDriveThatIsAlwaysLateIsNotAskedForEver` |
-| H | nothing says that a RAW file is shown through its preview | `aRawFileAlwaysSaysThatItIsAPreview` |
+| H | nothing says that a RAW file is shown through its preview | `aRawPhotoSaysThatItIsAPreview` |
+| O, P | the grid says it too; the Both view says it while the cursor is on a folder | the same |
+| Q, R | the notice of a refused shortcut says it; the bar of the Both view doesn't | the same |
 | I | the question to the drive waits for a free place without end | `thumbnailsDoNotKeepTheDriveWaiting` |
 | J | the search for colour profiles has no end | `theSearchForProfilesEnds` |
 | K | the scheduler is destroyed at the end of the program | `theSchedulerOutlivesEveryThread` |
@@ -128,9 +132,9 @@ One build holds all faults (`faults.patch`, not in the repository). `D2_FAULT` s
 
 | Run | Log | Result |
 | --- | --- | --- |
-| Both new programs and 30 existing tests | `d2-a8e63be9.log` | queued |
-| Pictures of the page and the inspector | `d2-a8e63be9-shots.log` | queued |
-| The faults above, and the rows that must pass | `d2-a8e63be9-faults.log` | queued |
+| Both new programs and 30 existing tests | `d2-55c80995.log` | queued |
+| Pictures of the page and the inspector | `d2-55c80995-shots.log` | queued |
+| The faults above, and the rows that must pass | `d2-55c80995-faults.log` | queued |
 
 ## Failure and cancellation cases covered
 
@@ -138,11 +142,11 @@ A decoder that hangs, is missing, ends with an error, says nonsense, says too mu
 
 ## Review
 
-`docs/verification/D2-REVIEW.md` on `claude/review-d2` read `ffee9629`. B-1, B-2, D-1, N-1 and N-3 to N-7 are done. N-2 stays as the contract says: the folder is looked at again only when it changes.
+`docs/verification/D2-REVIEW.md` on `claude/review-d2` read `ffee9629`. B-1, B-2, D-1, N-1 and N-3 to N-7 are done. N-2 stays as the contract says: the folder is looked at again only when it changes. The second round, at `d2f61589`, found B-3 (two tests expected an answer from the cache after `open()`, which never uses it) and B-4 ("RAW preview" in the grid and in notices). Both are done in `55c80995`.
 
 ## Limits
 
-- The grid's bar shows the same status as the photo view, so it says "RAW preview" too while a RAW file is open behind it.
+- If the photo is in a window of its own while the grid fills the main window, nothing says "RAW preview" there. The inspector does.
 - On later pages of a document, the status and the inspector still speak of the first page's colours.
 - A photo in red, green and blue with a broken profile counts as one without a profile: Qt gives the same answer for both. So nothing is said about it.
 - A JPEG photo that says Adobe RGB only in its EXIF data, without a profile, is still shown as sRGB, as before this packet, and looks a little dull. The inspector shows both facts.
