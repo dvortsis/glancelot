@@ -1,0 +1,59 @@
+********* Start testing of AboutPageUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : AboutPageUiTests::initTestCase()
+QWARN  : AboutPageUiTests::thePageSaysWhatThisIs() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : AboutPageUiTests::thePageSaysWhatThisIs() No QRhi found for window 0x1968782f770, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::thePageSaysWhatThisIs() No QRhi found for window 0x1968782f770, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::thePageSaysWhatThisIs()
+QWARN  : AboutPageUiTests::nothingOpensWithoutAClick() No QRhi found for window 0x1968b67f1a0, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::nothingOpensWithoutAClick() No QRhi found for window 0x1968b67f1a0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::nothingOpensWithoutAClick()
+QWARN  : AboutPageUiTests::eachLinkOpensItsAddress() No QRhi found for window 0x196884795f0, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::eachLinkOpensItsAddress() No QRhi found for window 0x196884795f0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::eachLinkOpensItsAddress()
+QWARN  : AboutPageUiTests::aBrowserThatDoesNotOpenLeavesTheAddress() No QRhi found for window 0x19687332cb0, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::aBrowserThatDoesNotOpenLeavesTheAddress() No QRhi found for window 0x19687332cb0, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::aBrowserThatDoesNotOpenLeavesTheAddress() No QRhi found for window 0x19687332cb0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::aBrowserThatDoesNotOpenLeavesTheAddress()
+QWARN  : AboutPageUiTests::theCopiedDetailsNameTheBuildAndNobody() No QRhi found for window 0x19688477af0, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::theCopiedDetailsNameTheBuildAndNobody() No QRhi found for window 0x19688477af0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::theCopiedDetailsNameTheBuildAndNobody()
+QWARN  : AboutPageUiTests::theLicensesAreCompleteAndReadable() No QRhi found for window 0x19688479bf0, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::theLicensesAreCompleteAndReadable() No QRhi found for window 0x19688479bf0, QQuickRhiItem will not be functional
+QINFO  : AboutPageUiTests::theLicensesAreCompleteAndReadable() LICENSE: shown after 26 ms
+QINFO  : AboutPageUiTests::theLicensesAreCompleteAndReadable() THIRD_PARTY_NOTICES.md: shown after 9 ms
+QWARN  : AboutPageUiTests::theLicensesAreCompleteAndReadable() No QRhi found for window 0x19688479bf0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::theLicensesAreCompleteAndReadable()
+QWARN  : AboutPageUiTests::theKeyboardReachesEverythingInSight() No QRhi found for window 0x19689f81b80, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::theKeyboardReachesEverythingInSight() No QRhi found for window 0x19689f81b80, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::theKeyboardReachesEverythingInSight()
+QWARN  : AboutPageUiTests::aHeldKeyOpensOnePage() No QRhi found for window 0x1968d52fc80, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::aHeldKeyOpensOnePage() No QRhi found for window 0x1968d52fc80, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::aHeldKeyOpensOnePage()
+QWARN  : AboutPageUiTests::theCommandOpensThePage() No QRhi found for window 0x1968847a2f0, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::theCommandOpensThePage() No QRhi found for window 0x1968847a2f0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::theCommandOpensThePage()
+QWARN  : AboutPageUiTests::theSearchFindsIt() No QRhi found for window 0x19688825c20, QQuickRhiItem will not be functional
+QWARN  : AboutPageUiTests::theSearchFindsIt() No QRhi found for window 0x19688825c20, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::theSearchFindsIt()
+QWARN  : AboutPageUiTests::nothingIsCutOff(1280x800-100-dark) No QRhi found for window 0x19687335cb0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::nothingIsCutOff(1280x800-100-dark)
+PASS   : AboutPageUiTests::nothingIsCutOff(1280x800-100-light)
+QWARN  : AboutPageUiTests::nothingIsCutOff(1280x800-200-dark) No QRhi found for window 0x19687335cb0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::nothingIsCutOff(1280x800-200-dark)
+PASS   : AboutPageUiTests::nothingIsCutOff(1280x800-200-light)
+QWARN  : AboutPageUiTests::nothingIsCutOff(540x360-100-dark) No QRhi found for window 0x19687335cb0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::nothingIsCutOff(540x360-100-dark)
+PASS   : AboutPageUiTests::nothingIsCutOff(540x360-100-light)
+PASS   : AboutPageUiTests::nothingIsCutOff(540x360-200-dark)
+PASS   : AboutPageUiTests::nothingIsCutOff(540x360-200-light)
+QWARN  : AboutPageUiTests::nothingIsCutOff(1280x800-100-dark-terracotta) No QRhi found for window 0x19687335cb0, QQuickRhiItem will not be functional
+PASS   : AboutPageUiTests::nothingIsCutOff(1280x800-100-dark-terracotta)
+PASS   : AboutPageUiTests::nothingIsCutOff(1280x800-100-light-terracotta)
+PASS   : AboutPageUiTests::nothingIsCutOff(1280x800-100-dark-high-contrast)
+PASS   : AboutPageUiTests::nothingIsCutOff(1280x800-100-light-high-contrast)
+PASS   : AboutPageUiTests::everyTextIsInThePseudoLocale()
+PASS   : AboutPageUiTests::cleanupTestCase()
+Totals: 25 passed, 0 failed, 0 skipped, 0 blacklisted, 30467ms
+********* Finished testing of AboutPageUiTests *********

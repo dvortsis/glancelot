@@ -463,6 +463,7 @@ private slots:
     void releaseRemovesOnlyTheProvenOriginal_data();
     void releaseRemovesOnlyTheProvenOriginal();
     void releaseKeepsARecordThatCanBeUndone();
+    void releaseKeepsARecordWithAnotherCopy();
     void pruningNeverTrustsTheIndex();
     void anotherProgramsEditSurvivesTheReplace_data();
     void anotherProgramsEditSurvivesTheReplace();
@@ -3470,6 +3471,38 @@ void OperationJournalTests::releaseKeepsARecordThatCanBeUndone() {
     QCOMPARE(listed[0].undoAvailable, std::uint32_t(UndoCapability::TrashCopy));
     QCOMPARE(bytesOf(kept.preimagePath), kOld);
     QCOMPARE(journal->releaseBackup(id, 1, sum).code, Code::Conflict);
+}
+
+// Two sidecars in one operation, and the drive confirmed neither. Only the first still holds its original. What the second one was before is
+// only in the record's own copy.
+void OperationJournalTests::releaseKeepsARecordWithAnotherCopy() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = 2;
+    auto operation = journal->begin(header, nullptr);
+    QVERIFY(operation);
+    const OperationId id = operation->id();
+    QVERIFY(writeBytes(rig.file("b.xmp"), "rating=2 of the other one"));
+    const ItemIntent first = plan("sidecar", rig.media(), *operation), second = sidecarIntent(rig.file("b.xmp"), *operation, 1);
+    QCOMPARE(operation->recordIntents({first, second}).code, Code::Ok);
+    QVERIFY(writeBytes(first.partialPath, kNew));
+    for (const ItemIntent& i : {first, second}) {
+        QCOMPARE(operation->sealPreimage(i.index).code, Code::Ok);
+        QVERIFY(QFile::rename(i.target, i.backupPath) && QFile::rename(i.partialPath, i.target));
+    }
+    QCOMPARE(operation->removeBackup(1).code, Code::Ok);
+    QCOMPARE(operation->recordOutcomes({{0, Outcome::Failed, {}, {}, {}, 0, {}}, {1, Outcome::Failed, {}, {}, {}, 0, {}}}).code, Code::Ok);
+    QCOMPARE(operation->setState(State::Completed).code, Code::Ok);
+    operation.reset();
+    QCOMPARE(journal->releaseBackup(id, 0, QCryptographicHash::hash(kNew, QCryptographicHash::Sha256).toHex()).code, Code::Ok);
+    QVERIFY(!QFile::exists(first.backupPath));
+    QCOMPARE(bytesOf(second.preimagePath), QByteArray("rating=2 of the other one"));
+    QVERIFY(lists(*journal, id.value));
+    detail::limits().retained = 0;
+    QVERIFY(complete(*journal));
+    QVERIFY(!lists(*journal, id.value));                                        // it goes with the history
+    QVERIFY(!QFile::exists(second.preimagePath));
 }
 
 // The index says that a record is finished, and the record itself says that it holds an original. Only the record counts.

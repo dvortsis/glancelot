@@ -51,6 +51,7 @@ public:
     Q_INVOKABLE quint64 discard(const QString& operation, int copies, int openCopies, bool acceptUnreadable) {
         return called({"discard", operation, QString::number(copies), QString::number(openCopies), acceptUnreadable ? "accepted" : "safe"});
     }
+    Q_INVOKABLE quint64 showInFolder(const QString& path) { return called({"show", path}); }
     Q_INVOKABLE QUrl suggestedCopy(const QString& original, const QString&, const QString&) const { return QUrl::fromLocalFile(original); }
 
     void set(const QVariantList& rows) { kept = rows; emit keptChanged(); }
@@ -65,6 +66,7 @@ signals:
     void busyChanged();
     void announced(const QVariantMap& report);
     void finished(quint64 id, const QVariantMap& result);
+    void shown(quint64 id, bool opened);
     void journalFull();
 private:
     quint64 called(const QStringList& what) { calls << what.join('|'); return refuses ? 0 : ++last; }
@@ -682,11 +684,67 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(currentName(), QString("a.xmp"), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(buttons(), QStringList{"save"}, kWait);
     }
+    // The viewer isn't asked, because its message would stand behind this window.
+    void aFileThatCannotBeShownIsNamed_data() {
+        QTest::addColumn<bool>("gone");
+        QTest::newRow("the row is still there") << false;
+        QTest::newRow("the row is gone meanwhile") << true;
+    }
     void aFileThatCannotBeShownIsNamed() {
-        openWith({row("file", "free", "a.jpg")});
+        QFETCH(bool, gone);
+        const QVariantMap first = row("file", "free", "a.jpg"), second = row("file", "free", "b.jpg");
+        openWith({first, second});
         QTRY_VERIFY_WITH_TIMEOUT(button("show"), kWait);
         press("restart-show");
-        QTRY_VERIFY2_WITH_TIMEOUT(text("restartStatusText").startsWith("“.held-a.jpg” couldn't be shown."), qPrintable(text("restartStatusText")), kWait);
+        QCOMPARE(fake->calls, QStringList({"show|/photos/.held-a.jpg"}));
+        const QString before = h->viewer.status();
+        QVERIFY2(text("restartStatusText").isEmpty(), qPrintable(text("restartStatusText")));
+        QVERIFY(button("putBack") && button("putBack")->isEnabled());   // nothing waits for the answer
+        if (gone) {
+            fake->set({second});
+            QTRY_COMPARE_WITH_TIMEOUT(currentName(), QString("b.jpg"), kWait);
+        }
+        const Announcements listening;
+        emit fake->shown(fake->last, false);
+        const QString says = "“.held-a.jpg” couldn't be shown. It may be gone, or its folder can't be opened.";
+        QTRY_COMPARE_WITH_TIMEOUT(text("restartStatusText"), says, kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(heard.contains(says), qPrintable(heard.join('|')), kWait);
+        QCOMPARE(h->viewer.status(), before);
+    }
+    void aLateAnswerFromTheFileManagerIsNoNews_data() {
+        QTest::addColumn<QString>("then");
+        for (const char* then : {"shown", "closed", "reopened", "repeated", "acted"}) QTest::newRow(then) << QString(then);
+    }
+    void aLateAnswerFromTheFileManagerIsNoNews() {
+        QFETCH(QString, then);
+        openWith({row("file", "free", "a.jpg"), row("file", "free", "b.jpg")});
+        QTRY_VERIFY_WITH_TIMEOUT(button("show"), kWait);
+        press("restart-show");
+        QCOMPARE(fake->calls.size(), 1);
+        const quint64 asked = fake->last;
+        if (then == "closed" || then == "reopened") {
+            press("restartClose");
+            QTRY_VERIFY_WITH_TIMEOUT(!isOpen(), kWait);
+            if (then == "reopened") openByCommand();
+        } else if (then == "repeated") {
+            press("restart-show");
+            QCOMPARE(fake->calls.size(), 2);
+        } else if (then == "acted") {
+            press("restart-putBack");
+            fake->answer({{"ok", true}, {"code", "ok"}});
+            QTRY_VERIFY2_WITH_TIMEOUT(text("restartStatusText").contains("has its own name again"), qPrintable(text("restartStatusText")), kWait);
+        }
+        const QString said = text("restartStatusText"), notice = text("deleteNotice");
+        const Announcements listening;
+        emit fake->shown(asked, then == "shown");
+        QCoreApplication::processEvents();
+        QCOMPARE(text("restartStatusText"), said);
+        QCOMPARE(text("deleteNotice"), notice);
+        QVERIFY2(heard.filter("couldn't be shown").isEmpty(), qPrintable(heard.join('|')));
+        if (then == "repeated") {                       // the newest one's answer is
+            emit fake->shown(fake->last, false);
+            QTRY_VERIFY2_WITH_TIMEOUT(text("restartStatusText").contains("couldn't be shown"), qPrintable(text("restartStatusText")), kWait);
+        }
     }
     void theActionNamesTheRow() {
         const QVariantMap first = row("file", "free", "a.jpg"), second = row("file", "occupied", "b.jpg");

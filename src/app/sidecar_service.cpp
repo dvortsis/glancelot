@@ -92,25 +92,42 @@ using Clock = std::chrono::steady_clock;
 QString xmpName(const QString& photo) { return photo + QStringLiteral(".xmp"); }
 QString stemName(const QString& photo) { return assets::detail::splitAssetName(photo, assets::SidecarStyle::None).stem + QStringLiteral(".xmp"); }
 
-// What the writes remember about drives that didn't confirm one, for as long as the service lives. Only the writing thread uses it.
+// What the writes of this service know of each other, for as long as the service lives. Only the writing thread uses it.
 struct Kept {
-    using Copy = mutation_journal::KeptCopy;
-    QHash<QString, std::vector<Copy>> copies{};     // by sidecar: what is kept of it. Mostly one, the last state that the drive confirmed
-    QHash<QString, QByteArray> own{};               // by sidecar: the checksum of what this service wrote there last, if it isn't confirmed
+    // The writes of one sidecar since the last one that the drive confirmed, as long as nothing came between them: the one file that was
+    // kept, and the file that was put in place last. Nothing of it is ever looked for. What an earlier run of the app, another window or
+    // another spelling of the folder left is the person's, in the window for kept files.
+    struct Chain {
+        journal::OperationId operation{};           // and the item, whose record names the kept file
+        quint32 index{};
+        journal::TargetSnapshot copy{};             // the kept file
+        journal::TargetSnapshot last{};             // the file in place
+        QByteArray content{};                       // and the checksum of what it says
+    };
+    QHash<QString, Chain> chains{};                 // by the sidecar's exact path
     QSet<QString> told{};                           // folders that the user has read about
-    QSet<quint64> seen{};                           // operations of the journal that were searched for copies
-    bool searched{};
 
-    // The sidecar's exact path decides. Another spelling costs one more copy; a wrong match would cost the only one.
-    bool hasCopy(const QString& sidecar) const {
-        const auto known = copies.constFind(sidecar);
-        return known != copies.constEnd() && std::any_of(known->begin(), known->end(), [](const Copy& copy) { return copy_safety::presenceOf(copy.path) != copy_safety::Presence::Gone; });
+    // Ends the chain of this sidecar, and returns it if the file that is being replaced is the last one of it.
+    std::optional<Chain> end(const QString& sidecar, const journal::TargetSnapshot& replaced, const QByteArray& content) {
+        const auto at = chains.constFind(sidecar);
+        if (at == chains.constEnd()) return std::nullopt;
+        std::optional<Chain> chain(*at);
+        chains.erase(at);
+        if (chain->content != content) return std::nullopt;
+        if (!isSame(chain->last, replaced)) return std::nullopt;
+        return chain;
     }
-    void search(const mutation_journal::Record& record) {
-        searched = true;
-        for (Copy& copy : record.keptCopies(seen)) copies[copy.sidecar].push_back(std::move(copy));
+    // One and the same file, not changed since. Not on a drive without lasting file numbers, where nobody can tell.
+    static bool isSame(const journal::TargetSnapshot& a, const journal::TargetSnapshot& b) {
+        return a.kind == TargetKind::File && b.kind == TargetKind::File && !a.link && !b.link && a.identity.file != 0
+            && a.identity == b.identity && a.bytes == b.bytes && a.modified == b.modified;
     }
 };
+std::optional<journal::TargetSnapshot> snapshotAt(const QString& path) {
+    std::error_code error;
+    const auto file = detail::readTarget(assets::detail::nativePath(path), error);
+    return file ? std::optional(mutation_journal::snapshotOf(*file)) : std::nullopt;
+}
 
 // ---- the worker process ----------------------------------------------------------------------------------------------
 // Belongs to one thread, which has no event loop: every step waits for the process itself.
@@ -581,8 +598,7 @@ public:
         // Without all outcomes the record stays open, and the next start finds out from the disk what happened.
         if (record_ && !lost_)
             record_->finish(refused_ ? journal::State::Failed : session_.stop().stop_requested() ? journal::State::Cancelled : journal::State::Completed);
-        if (record_) kept_.seen.insert(record_->id().value);   // what it keeps is known already
-        if (record_ && !lost_ && !session_.stop().stop_requested()) release();
+        if (record_ && !lost_) release();
         for (std::size_t i = 0; i < result_.photos.size(); ++i) {
             PhotoResult& photo = result_.photos[i];
             PhotoMarks now;                         // what a read would say
@@ -842,6 +858,7 @@ private:
             if (!kept) return fail(Code::Failed, journal::Outcome::Failed, QStringLiteral("the copy in the journal can't be read"));
             if (hashOf(*kept) != item.readHash) return fail(Code::Changed, journal::Outcome::Changed, QStringLiteral("the content changed after it was read"));
         }
+        const auto written = snapshotAt(intent.partialPath);
         QString why;
         bool displaced = false;
         const bool replaced = record_->replaceInPlace(intent, &why, &displaced, session_.stop());
@@ -852,30 +869,44 @@ private:
             return fail(taken ? Code::Changed : Code::Failed, taken ? journal::Outcome::Changed : journal::Outcome::Failed, why);
         }
         made = false;                               // it has the sidecar's name now
+        const auto now = snapshotAt(intent.target);
         // For a new file only an error that is reported now gives a text.
         const QString folder = QFileInfo(intent.target).absolutePath();
         const bool failing = (!why.isEmpty() || !exists) && copy_safety::isInUnsavedFolder(folder);
         const bool confirmed = why.isEmpty() && !failing;
         if (failing && why.isEmpty()) why = QStringLiteral("the drive reported an error for this folder earlier");
-        std::error_code error;
         // A file that is still held is another program's version only if it says something else. The original can be left there too, while
         // another program has it open; the journal remembers it.
         const auto isHeld = [&] { return exists && copy_safety::presenceOf(intent.backupPath) != copy_safety::Presence::Gone; };
         bool held = isHeld();
         Code code = confirmed ? Code::Written : Code::Unconfirmed;
+        const auto aside = held ? snapshotAt(intent.backupPath) : std::nullopt;
         if (held) {
-            const auto file = detail::readTarget(assets::detail::nativePath(intent.backupPath), error);
             const auto content = contentOf(intent.backupPath);
-            if (content ? hashOf(*content) != item.readHash : file && qint64(file->bytes) != intent.source.bytes) code = Code::WrittenOverEdit;
+            if (content ? hashOf(*content) != item.readHash : aside && aside->bytes != intent.source.bytes) code = Code::WrittenOverEdit;
             else if (!content) code = Code::WrittenNotChecked;
         }
-        if (!confirmed && held && code != Code::WrittenOverEdit) {
-            if (!isLastConfirmed(item)) { record_->removeHeld(intent, session_.stop()); held = isHeld(); }
-            if (!held) code = Code::Unconfirmed;
-            if (held) kept_.copies[intent.target].push_back({record_->id(), intent.index, intent.target, intent.backupPath});
+        // Only the chain of this service's own writes can show that a file is no longer needed. In doubt it stays: one more copy, never one
+        // too few.
+        auto chain = kept_.end(intent.target, intent.source, item.readHash);
+        if (confirmed) {
+            if (chain && code == Code::Written) released_.push_back({chain->operation, chain->index, hashOf(item.bytes)});
+        } else {
+            if (chain && held && code != Code::WrittenOverEdit && aside && Kept::isSame(*aside, chain->last) && untouched(chain->copy)) {
+                record_->removeHeld(intent, session_.stop()); // the drive didn't confirm this one either, and an earlier one is kept
+                held = isHeld();
+                if (!held) code = Code::Unconfirmed;
+            } else {
+                chain.reset();
+                if (aside) chain = Kept::Chain{record_->id(), intent.index, *aside};
+            }
+            // It goes on only if the file in place is the one that was written.
+            if (chain && written && now && Kept::isSame(*written, *now)) {
+                chain->last = *now;
+                chain->content = hashOf(item.bytes);
+                kept_.chains.insert(intent.target, *chain);
+            }
         }
-        if (confirmed) { kept_.own.remove(intent.target); confirmed_.push_back({intent.target, hashOf(item.bytes)}); }
-        else kept_.own.insert(intent.target, hashOf(item.bytes));
         if (failing && result_.note.isEmpty() && !kept_.told.contains(folder)) {
             kept_.told.insert(folder);
             result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(QDir::toNativeSeparators(folder));
@@ -883,7 +914,6 @@ private:
         targets_[item.target].said = item.said;
         settle(item.target, code, code == Code::Unconfirmed ? why : held ? intent.backupPath : QString());
         if (!confirmed) return journal::ItemOutcome{intent.index, journal::Outcome::Failed, {}, {}, {}, 0, why};
-        const auto now = detail::readTarget(assets::detail::nativePath(intent.target), error);
         journal::ItemOutcome outcome;
         outcome.index = intent.index;
         outcome.outcome = journal::Outcome::Done;
@@ -891,21 +921,15 @@ private:
         outcome.undo = std::uint32_t(exists ? journal::UndoCapability::RestorePreimage : journal::UndoCapability::TrashCopy);
         return outcome;
     }
-    // Whether what this write moved aside is a state that the drive has confirmed and that no earlier copy stands for.
-    bool isLastConfirmed(const Item& item) {
-        const QString& sidecar = item.intent.target;
-        if (kept_.own.value(sidecar) == item.readHash || kept_.hasCopy(sidecar)) return false;
-        if (!std::exchange(searched_, true)) kept_.search(*record_);    // another window may have kept one, or an earlier run of the app
-        return !kept_.hasCopy(sidecar);
+    static bool untouched(const journal::TargetSnapshot& copy) {
+        const auto now = snapshotAt(copy.path);
+        return now && Kept::isSame(copy, *now);
     }
-    // The copies of sidecars that are safely on the drive now. What can't go yet is tried again after the next write of the same sidecar.
+    // The kept files that this write made superfluous. One that can't go now stays for the person, in the window for kept files.
     void release() {
-        if (!confirmed_.empty() && !kept_.searched) kept_.search(*record_);
-        for (const auto& [sidecar, hash] : confirmed_) {
-            const auto known = kept_.copies.find(sidecar);
-            if (known == kept_.copies.end()) continue;
-            std::erase_if(*known, [&, sum = hash.toHex()](const mutation_journal::KeptCopy& copy) { return record_->release(copy, sum).code == journal::Code::Ok; });
-            if (known->empty()) kept_.copies.erase(known);
+        for (const Released& one : released_) {
+            if (session_.stop().stop_requested()) return;
+            (void)record_->release(one.operation, one.index, one.content.toHex());
         }
     }
 
@@ -927,8 +951,8 @@ private:
     quint32 next_{};
     bool refused_{};                                // the journal takes no more, so nothing more is written
     bool lost_{};                                   // an outcome is missing in the record
-    std::vector<std::pair<QString, QByteArray>> confirmed_; // sidecars that the drive has, with the checksum of their content
-    bool searched_{};                               // the journal was searched for copies in this write
+    struct Released { journal::OperationId operation{}; quint32 index{}; QByteArray content{}; };
+    std::vector<Released> released_;                // kept files of earlier writes, with the checksum of what the drive has now instead
 };
 
 // ---- the two threads -------------------------------------------------------------------------------------------------
