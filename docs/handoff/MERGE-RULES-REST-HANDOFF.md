@@ -4,10 +4,25 @@
 | --- | --- |
 | Branch | `lead/merge-rules`, PR 146 (draft), not stacked |
 | Exact base | `d3abeefe07cc42a3851c252973946f5dd9123d32` (`main`) |
-| Code tip | `db1a781d8dd9668d99a87957e24a6541c9910828` |
-| To review | `git diff d3abeefe..db1a781d`. The commit after it has only this file |
+| Code tip | `4ebcd6d6eb0ba22a2a833b00570e0b879947ab30` |
+| To review | Everything: `git diff d3abeefe..4ebcd6d6`. The fixes after the review of `63c000fc`: `git diff 63c000fc..4ebcd6d6`. The commit after it has only this file |
 
 **For the lead first:** this PR changes `.dockerignore` and `scripts/ci/gate_scope.py`, so it isn't a tooling-only PR. It needs the full gate, with Docker.
+
+## After the review
+
+`docs/verification/MERGE-RULES-REST-REVIEW.md` on `claude/review-merge-rules` (`eb113b56`) asked for changes.
+
+| Point | Change |
+| --- | --- |
+| 1, blocking: no answer passes as "only documents" | `gate_scope.py --code` first prints `judged=<number of lines>`. `lead-merge.ps1` stops unless the exit code is 0 and the number is the one it sent. With a wrapper like the reviewer's, which doesn't pass on the input, it now ends with "gate_scope.py could not tell code from documents" |
+| 2, GitHub doesn't answer | `packet_commits.py --prs` ends with 2 then, unless it already found something (1) |
+| 3, own task | If a queue row names the branch, the ID of that row is its own task, even if no commit has it |
+| 4, several IDs in one `Task:` line | Every ID counts |
+| 5, sentence in `AGENTS.md` | Replaced |
+| The rule's lists | They are complete and ignore case. A self-test fails when a listed file no longer exists |
+
+The old and the new rule were compared on all 8,215 paths that were ever in Git. Nothing that counted as code before counts as a document now.
 
 ## What changed
 
@@ -16,7 +31,7 @@
    - For the gate's scope, every change of the two files asks for Docker. Before, only deleting them did.
    - `README.md` is as before: only deleting or moving it is code.
 2. **Docker input.** `.dockerignore` names `.claude/skills` and `.agents/skills`, not the folders above them.
-3. **New `scripts/ci/packet_commits.py <branch>`.** It groups the commits that `origin/main` lacks by their `Task:` line. Exit code 0: only the branch's own task. 1: also other tasks, commits without a task or, with `--prs`, another open pull request. 2: it could not tell. `--prs` names the open pull requests of the other tasks, and those whose newest commit is on the branch, also within one task. It costs one `gh pr list`. It changes nothing and doesn't fetch. `AGENTS.md` has the one sentence about it.
+3. **New `scripts/ci/packet_commits.py <branch>`.** It groups the commits that `origin/main` lacks by their `Task:` line. Exit code 0: only the branch's own task. 1: also other tasks, commits without a task or, with `--prs`, another open pull request. 2: it could not tell, also when GitHub doesn't answer. `--prs` names the open pull requests of the other tasks, and those whose newest commit is on the branch, also within one task. It costs one `gh pr list`. It changes nothing and doesn't fetch. `AGENTS.md` has the one sentence about it.
 4. **Skills need a real review.** `lead-merge.ps1` refuses a waived `fresh-review` on a PR that changes `.claude/skills` or `.agents/skills`, as it does for code.
 5. **Texts.** The sentence in `AGENTS.md`, "Merging", and an amendment in `docs/decisions/2026-12-22-docker-gate-scope.md` say what counts now. The entry of this packet under `slot_holds` is gone.
 
@@ -66,6 +81,23 @@ Ran 65 tests in 20.112s
 FAILED (failures=2)
 ```
 
+The tests of the third round, on `63c000fc`:
+
+```text
+FAIL: test_a_rule_that_does_not_answer_stops_the_check (__main__.MergeScript.test_a_rule_that_does_not_answer_stops_the_check)
+AssertionError: 'REFUSED: gate_scope.py could not tell code from documents' not found in 'PR 1 meets the merge gate at 1111111111111111111111111111111111111111. Nothing was merged.\n' : $global:LASTEXITCODE = 0
+FAIL: test_every_id_of_a_line_counts (__main__.PacketCommits.test_every_id_of_a_line_counts)
+AssertionError: Tuples differ: (1, 1) != (0, 0)
+FAIL: test_pull_requests_are_optional (__main__.PacketCommits.test_pull_requests_are_optional)
+AssertionError: 2 != 0 : without GitHub it can't tell
+FAIL: test_the_row_of_the_branch_counts_before_its_name (__main__.PacketCommits.test_the_row_of_the_branch_counts_before_its_name)
+AssertionError: Tuples differ: (1, True) != (0, False)
+Ran 68 tests in 23.970s
+FAILED (failures=4)
+```
+
+`test_the_lists_of_documents` fails there too. `test_every_listed_document_exists` can't run there, because one list is new; it fails when a listed name is changed to a file that doesn't exist. `test_a_rule_that_does_not_answer_stops_the_check` fails when either the exit code or the number is no longer checked.
+
 These new tests of the first round also pass on the old scripts. They guard what must stay the same: `test_docs_and_tooling_need_no_gate`, `test_code_needs_the_gate`, `test_docs_on_main_need_no_new_gate`, `test_license_texts_do_not_count_toward_the_size` and `test_no_image_copies_them`.
 
 `packet_commits.py` is new, so its first 7 tests were run against broken copies of it:
@@ -84,10 +116,10 @@ These new tests of the first round also pass on the old scripts. They guard what
 
 ```text
 $ python scripts/ci/test_pr_guard.py
-Ran 65 tests in 21.397s
+Ran 68 tests in 27.974s
 OK
 $ python scripts/ci/test_gate_scope.py
-Ran 13 tests in 2.426s
+Ran 15 tests in 2.413s
 OK
 $ python scripts/ci/packet_commits.py claude/c2a --prs      (last lines; exit code 1)
 claude/c2a also brings C1B, commits: 31, PR 131
@@ -108,7 +140,7 @@ No app code changed, so there is no `ctest` run.
 
 ## Files
 
-`.dockerignore`, `AGENTS.md` (two sentences), `docs/decisions/2026-12-22-docker-gate-scope.md`, `scripts/lead-merge.ps1`, `scripts/ci/gate_scope.py`, `scripts/ci/pr_guard.py`, `scripts/ci/packet_commits.py`, `scripts/ci/test_gate_scope.py`, `scripts/ci/test_pr_guard.py`, this file, and the packet's row and hold in the queue. All are granted, some of them by the lead after the first round. `docs/CI-GATE-RUNNER.md` doesn't name the rule, so it is unchanged.
+`.dockerignore`, `AGENTS.md` (three sentences), `docs/decisions/2026-12-22-docker-gate-scope.md`, `scripts/lead-merge.ps1`, `scripts/ci/gate_scope.py`, `scripts/ci/pr_guard.py`, `scripts/ci/packet_commits.py`, `scripts/ci/test_gate_scope.py`, `scripts/ci/test_pr_guard.py`, this file, and the packet's row and hold in the queue. All are granted, some of them by the lead after the first and second round. `docs/CI-GATE-RUNNER.md` doesn't name the rule, so it is unchanged.
 
 ## Decisions taken
 
@@ -123,7 +155,7 @@ No app code changed, so there is no `ctest` run.
 
 ## Open questions for the lead
 
-`AGENTS.md`, "Merging", says that the merge script refuses a waived `fresh-review` "on a PR that changes code". That is still true, but it now does so for skills too. Proposed: "on a PR that changes code or the shared skills, `scripts/lead-merge.ps1` refuses a waived `fresh-review`, and on one that changes code also a `local-gate` whose description names neither `docs/verification/` nor a run URL".
+`AGENTS.md`, "Merging", names three documents that count as code, and the lists now have more. Proposed, after that sentence: "The full lists are in `scripts/ci/gate_scope.py`."
 
 ## Not verified
 
