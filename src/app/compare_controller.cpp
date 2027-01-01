@@ -125,6 +125,7 @@ bool CompareController::start(const QStringList& paths) {
     for (const auto& path : paths)
         if (!path.isEmpty() && std::none_of(files.begin(), files.end(), [&](const QString& known) { return sameFile(known, path); })) files << path;
     if (files.size() < 2 || files.size() > kMaxComparePanes) return false;
+    if (m_viewer.stays && !m_viewer.stays()) return false;
     const auto open = m_viewer.path();
     for (int i = 0; i < files.size(); ++i) {
         if (open.isEmpty() || !sameFile(files[i], open)) continue;

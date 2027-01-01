@@ -41,6 +41,8 @@ public:
     struct Viewer {
         std::function<QString()> path;                                // the photo that is open; empty: none
         std::function<QString()> folder;
+        // A comparison begins: a folder that is still asked for isn't wanted any more. False: a tab is on its way, and nothing of it is here yet.
+        std::function<bool()> stays;
         std::function<bool()> loading;                                // that photo is on its way
         std::function<PhotoImage()> photo;                            // as it is shown
         std::function<quint64()> generation;

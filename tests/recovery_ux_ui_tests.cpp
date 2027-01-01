@@ -520,16 +520,27 @@ private slots:
         QVERIFY(h.history.navigateBack()); QVERIFY(opened(h, b.path("p3.png"))); STANDS("b", "p3.png", "a", 1, "c", 1);
         QVERIFY(h.history.navigateForward()); QVERIFY(opened(h, c.path("p1.png"))); STANDS("c", "p1.png", "b", 2, "-", 0);
     }
-    // C3: a comparison is no move of its own, and a folder that is waited for changes no pane before it is there.
-    void aComparisonWaitsForNothing_data() { QTest::addColumn<QString>("end"); for (const char* end : {"arrives", "fails", "cancelled"}) QTest::newRow(end) << end; }
-    void aComparisonWaitsForNothing() {
-        QFETCH(QString, end); App& h = *app; Folder a("a"), b("share/b"); QVERIFY(a.good("p2.png")); QVERIFY(start(a)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+    // C3: the person's newest wish counts. A comparison overtakes a folder that was asked for before it. One that is asked for meanwhile
+    // ends it on arrival, and changes no pane until then.
+    void aFolderAndAComparison_data() {
+        QTest::addColumn<QString>("end"); QTest::newRow("asked for before") << "overtaken";
+        for (const char* end : {"arrives", "fails", "cancelled"}) QTest::addRow("asked for meanwhile, %s", end) << end;
+    }
+    void aFolderAndAComparison() {
+        QFETCH(QString, end); const bool before = end == "overtaken"; App& h = *app; Folder a("a"), b("share/b"); QVERIFY(a.good("p2.png")); QVERIFY(start(a)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
         const auto panes = [&] { QStringList all; for (const auto& one : h.viewer.compare()->property("candidates").toList()) if (const auto pane = one.toMap(); pane["state"] != "empty") all << pane["name"].toString() + ' ' + pane["state"].toString(); return all; };
         const QStringList both{"p1.png ready", "p2.png ready"};
-        Hold hold(b.root); h.viewer.navigateDirectory(b.root); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+        Hold hold(b.root); const auto ask = [&] { h.viewer.navigateDirectory(b.root); return QTest::qWaitFor([&] { return hold.state->asked > 0; }, kWait) && h.viewer.directoryPending(); };
+        if (before) QVERIFY(ask());
         QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({a.path("p1.png"), a.path("p2.png")})));
         QTRY_COMPARE_WITH_TIMEOUT(panes(), both, kWait); QVERIFY(flag(h, "comparing"));
-        QVERIFY(h.viewer.directoryPending()); // it is still waited for, and the window says so and how to stop that
+        if (before) {
+            QVERIFY(!h.viewer.directoryPending()); QVERIFY(!shown(h, "statusToast")); QVERIFY(answersTooLate(hold));
+            QVERIFY(flag(h, "comparing")); QCOMPARE(panes(), both);
+            QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing"), kWait);
+            QVERIFY(opened(h, a.path("p1.png"))); QCOMPARE(h.viewer.fileCount(), 3); return;
+        }
+        QVERIFY(ask()); // it is still waited for, and the window says so and how to stop that
         QTRY_VERIFY2_WITH_TIMEOUT(shown(h, "statusToast") && textOf(h, "statusText") == "Opening b… Press Esc to cancel.", qPrintable(textOf(h, "statusText")), kWait);
         if (end == "arrives") { // then that folder is what the person wanted to see
             hold.release(); QVERIFY(opened(h, b.path("p1.png"))); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing"), kWait); return;
@@ -543,6 +554,15 @@ private slots:
         QVERIFY(flag(h, "comparing")); QCOMPARE(panes(), both); QVERIFY(!shown(h, "statusToast"));
         QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "comparing"), kWait);
         QVERIFY(h.viewer.isCurrentImage(a.path("p1.png")) && h.viewer.imageReady());
+    }
+    // A tab on its way has nothing on screen yet, so there is nothing to compare, as there is nothing to step from.
+    void aTabOnItsWayIsNotHeldUpByAComparison() {
+        App& h = *app; Folder a("a"), b("b"); QVERIFY(start(a)); QVERIFY(h.viewer.newTab()); h.viewer.open(b.path("p1.png")); QVERIFY(opened(h, b.path("p1.png")));
+        h.object("deleteFlow")->setProperty("noticeText", "");
+        QVERIFY(h.viewer.activateTab(0)); QVERIFY(h.viewer.directoryPending()); // no events from here on, so it can't arrive
+        QMetaObject::invokeMethod(h.object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({b.path("p1.png"), b.path("p3.png")})));
+        QVERIFY(!flag(h, "comparing")); QVERIFY2(h.object("deleteFlow")->property("noticeText").toString().contains("can't be compared now"), qPrintable(h.object("deleteFlow")->property("noticeText").toString()));
+        QVERIFY(opened(h, a.path("p1.png"))); QCOMPARE(h.viewer.activeTab(), 0); QVERIFY(!flag(h, "comparing"));
     }
     // What is wrong with the open photo is no matter of those that are compared. It is said again when they go.
     void nothingIsSaidOfTheOpenPhotoBesideOthers_data() { QTest::addColumn<bool>("changed"); QTest::newRow("it didn't open") << false; QTest::newRow("it can't be read again") << true; }

@@ -250,6 +250,7 @@ struct ViewerController::Private {
         glancelot::CompareController::Viewer viewer;
         viewer.path=[this]{return path;};
         viewer.folder=[this]{return q->directory();};
+        viewer.stays=[this]{return staysHere();};
         viewer.loading=[this]{return loading;};
         viewer.photo=[this]{return imageReady?photo():glancelot::PhotoImage{};};
         viewer.generation=[this]{return generation;};
@@ -468,6 +469,16 @@ struct ViewerController::Private {
         explicitPositionIntent=true;
         noteUserMove(Move::Kind::Step);listAgain();
         emit q->stateChanged();
+    }
+    // C3: a comparison is newer than a folder that was asked for before it, so that folder doesn't arrive any more. It can also begin in the
+    // grid with no photo open. Like a step, it can't overtake a tab. One that is asked for during the comparison is the newer one again.
+    bool staysHere() {
+        if(!recoveryUx.moving())return true;
+        if(away())return false;
+        explicitPositionIntent=true;
+        noteUserMove(Move::Kind::Step);listAgain();
+        emit q->stateChanged();
+        return true;
     }
     // Why that search can't start: the list is still the previous tab's, or not the one of the folder that the photo is in. What it found
     // there would take the place of this tab's own, and the grid shows the photo's folder already. Empty if it can start.
