@@ -45,7 +45,7 @@ Fix: only drop files whose folder is that of the photo that the opening shows. T
 
 `tests/single_instance_tests.cpp` 637-650.
 
-`ended()` needs exit code 0. With `--quit-after` the app ends with `viewer.loading() ? 3 : 0`. Two of the three runs open a photo and quit after 100 ms, in which the decoder process has to start, read and answer. The third can resume the photo of the first. On a slow machine the test fails with exit code 3, which has nothing to do with the router. The other tests that start the app with a photo give it 800 ms to 8 s.
+`ended()` needs exit code 0. With `--quit-after` the app ends with `viewer.loading() ? 3 : 0`. Two of the three runs open a photo and quit after 100 ms, in which the decoder process has to start, read and answer. The third can resume the photo of the first. On a slow machine the test fails with exit code 3, which has nothing to do with the router. The other tests that start the app with a photo give it 2.5 to 8 s.
 
 Fix: accept 0 and 3 here, because only `arrivals == 0` matters, or wait for the end of the process alone.
 
