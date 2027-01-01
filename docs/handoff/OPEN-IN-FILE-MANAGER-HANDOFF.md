@@ -8,7 +8,8 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Base | `f58efe452957bd4f4b99822809d0f51bf7fff3ab` (batch 17). `main` at `5bcb9bdf` is merged in |
 | Diff | `git diff origin/main...claude/open-in-file-manager` |
 | Reviewed | `7a988531`, CHANGES REQUIRED (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW.md` on `claude/review-open-in-file-manager`); `8828eea1`, APPROVED by reading (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW-R2.md` on `claude/review-open-in-file-manager-r2`); `85000189`, CHANGES REQUIRED (last section of the same document) |
-| Code tip | the runs on it are still to come, see "Tests" |
+| Tested | `e1f833b0` on Linux, and on Windows within batch 18 (PR 139, `c2220012` and `2fe28c8e`) |
+| After that | `6a00972a` (one Linux line removed) and the batch's test fix. Neither has run on this branch; the gate of the next batch covers them |
 
 ## What the person notices
 
@@ -49,7 +50,7 @@ One request runs and the newest one waits; the one it replaces is cancelled. A r
 | --- | --- | --- |
 | R-1: upper and lower case | The path is compared exactly; anything else is left to `equivalent()`, which asks the drive | `otherSpellings` |
 | R-2: `desktop.ini` close to the length limit | Read in the form without a limit | `aClassCloseToTheLimit` |
-| R-3: a very long path accepts both answers | The printing run shows which one comes | |
+| R-3: a very long path accepts both answers | The printing run shows that Windows opens the right item at every length tried, up to 406 characters. The test still accepts a refusal, because another drive may have no short names | `aVeryLongPath` |
 | R-4: a file that has gone, at a very long path | Not changed: the answer is only yes or no, so the message names the length, which is true as well | |
 | From the lead | `UICLSID` counts as a class too, for the folder that is opened | `nothingIsFollowedOrStarted` |
 | F-1 and F-2, on `85000189` | The folder above a selected file is no longer looked at: the shell's item is the file that was asked for, and a photo isn't refused because of its folder. A name counts as a class only if a whole class ID follows, so a folder `Trip.{2019}` opens | `unusualNames`, `onlyTheItemThatWasAskedFor` |
@@ -69,7 +70,70 @@ One request runs and the newest one waits; the one it replaces is cancelled. A r
 
 ## Tests
 
-Not run yet: the first run waits in the line of the Linux test machine. The numbers follow here.
+**Linux, `e1f833b0`** with the lead's `include` line:
+
+```text
+1/6 Test  #77: handed_paths .....................   Passed    0.02 sec
+2/6 Test  #82: platform_terminal_launch .........   Passed    0.02 sec
+3/6 Test  #19: platform_integration .............   Passed    1.04 sec
+4/6 Test #107: open_in_file_manager_ui ..........   Passed    1.24 sec
+5/6 Test  #84: diagnostics_folder_ui ............   Passed   14.09 sec
+6/6 Test  #50: translation_coverage_ui ..........   Passed   21.30 sec
+100% tests passed, 0 tests failed out of 6
+1/1 Test #12: folder_grid ......................   Passed  206.26 sec
+100% tests passed, 0 tests failed out of 1
+```
+
+**Windows, batch 18**, run by the lead. The first run is `c2220012`, the last line `2fe28c8e`. The batch's other tests are left out here:
+
+```text
+ 1/13 Test  #12: folder_grid ......................   Passed  363.37 sec
+ 2/13 Test  #19: platform_integration .............***Failed    4.19 sec
+ 4/13 Test  #50: translation_coverage_ui ..........   Passed   35.46 sec
+ 5/13 Test  #78: handed_paths .....................   Passed    2.85 sec
+ 7/13 Test  #84: platform_terminal_launch .........   Passed    2.85 sec
+ 8/13 Test  #86: diagnostics_folder_ui ............   Passed   37.30 sec
+13/13 Test #111: open_in_file_manager_ui ..........   Passed    3.84 sec
+1/1 Test #19: platform_integration .............   Passed    3.11 sec
+```
+
+The red one: 57 of 59 passed, and `aVeryLongPath` failed for the folder and the file. Cause: from 260 characters on, the shell may answer with short names (`XXXXXX~1`), and the test compared the spelling. The right item was opened. The test now asks the drive whether it is the same item, and 59 of 59 pass. Lesson: compare files with `std::filesystem::equivalent`, not by the text of their paths, when the path comes from the system.
+
+### Shown to fail
+
+Each row takes one part of the change away. The control run without a fault passed.
+
+| Taken away (Linux, `e1f833b0`) | Red test |
+| --- | --- |
+| The check for another photo, another folder, a newer request (three faults) | `aLateFailureIsNoNews`, the row of that name |
+| Silence after a success | `successNeedsNoMessage` |
+| The message after a failure; the worker (two faults) | `theWindowGoesOnAndHearsOfAFailure` |
+| Giving up on a request that hangs | `aDriveThatHangsHoldsNobodyUpForever` |
+| The newest request replaces the waiting one | `theNewestRequestTakesTheWaitingOnesPlace` |
+| The limit for threads left behind | `theThreadsThatHangAreCounted` |
+| Ending the program without waiting | `theProgramEndsWhileADriveHangs` |
+| A refused request counts as the newest | `aRefusalIsTheNewestNews` |
+| The URL; its full encoding (two faults) | `unusualNames`, `pathsWithSpacesAndUnicodeValidation` and others |
+| The check that the item exists | `revealInvalidOrMissingPathReturnsFalse` |
+| `revealInFileManagerAndWait` | `theWaitingWayDoesTheSame` |
+
+A 16th fault, without the check for `//` at the start of a path, stayed green. The check never did anything, because the path is made absolute and clean before. `6a00972a` removes it and keeps the test `twoSlashesAtTheStartAreNoComputer`. That test hasn't been shown to fail: the fault for it, a path that isn't cleaned, was written but not run.
+
+| Taken away (Windows, `c2220012`) | Red test |
+| --- | --- |
+| The shell call for folders | `revealOpensAFolder`, `unusualNames` |
+| A failure is reported; no second way is tried (two faults) | `aFailureIsReportedAndNothingElseIsTried` |
+| The look at the kind of item; at a folder's class; at `UICLSID` (three faults) | `nothingIsFollowedOrStarted` |
+| The class "Folder" in the call | `revealOpensAFolder` |
+| The right kind of apartment | `revealSelectsAFile`, `revealOpensAFolder` |
+| The apartment is given back | `theCallersApartmentIsKept` |
+| The call itself (two faults) | `revealSelectsAFile`, `unusualNames`, `nothingIsFollowedOrStarted` |
+| The comparison with the item that was asked for | `onlyTheItemThatWasAskedFor` |
+| A name counts only with a whole class ID | `unusualNames` |
+| `desktop.ini` read in the form without a limit | `aClassCloseToTheLimit` |
+| `equivalent()` for another spelling | `otherSpellings` |
+
+All 15 failed as they must. The new comparison in `aVeryLongPath` has no fault of its own.
 
 ## Grant check
 
@@ -92,7 +156,9 @@ One text is new, and `translations/glancelot_en_XA.ts` has it.
 
 ## Unverified
 
-- **Windows, all of it.** Nothing was compiled there. A plan with the plain run, a run with the changes that must fail, and one that prints how the shell sees unusual items is with the lead.
-- **Real windows.** Tests use stand-ins. By hand: a folder and a file whose names contain commas, the Desktop folder itself, a drive, a folder on a share, a link to a folder; and whether the new window comes to the front.
-- **Long paths.** The disk is asked in the form that has no limit, but the shell gets the ordinary path. From about 260 characters on, the shell is expected to refuse it, and then the message says that the path is too long. The printing run shows where that begins.
+- **The last two commits** have not been built or run on this branch, see the table at the top.
+- **Real windows.** Tests use stand-ins for the last call. By hand: a folder and a file whose names contain commas, the Desktop folder itself, a drive, a folder on a share, a link to a folder, a folder whose `desktop.ini` has a `UICLSID`; and whether the new window comes to the front.
+- **Long paths.** The shell found the right item at up to 406 characters, on a drive that has short names. On a drive without them it may refuse, and then the message says that the path is too long.
 - **Linux desktops.** `xdg-open` was a stand-in. Its exit code isn't looked at, as before.
+
+What the shell said about the other items in the printing run fits the code: the Desktop and Documents folders, a drive, a share and a folder on it open as themselves, and links are called links. A folder that Windows shows in another place is refused.
