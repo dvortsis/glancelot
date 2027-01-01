@@ -53,7 +53,7 @@ ApplicationWindow {
     // indicator; every other state covers the canvas so a stale photo is never presented as the cursor's item.
     readonly property string previewState: {
         if (!combinedMode) return openFailed ? "failed" : ""
-        const follow = previewFollowsCursor && paneAvailable("grid")
+        const follow = previewFollowsCursor && paneAvailable("grid") && !cursorWaits()
         if (follow) {
             if (viewer.recovery.asking && viewer.recovery.waitingFolder.length) return "loading-folder" // E4: what is on screen stays until the next folder is there
             if (fileGrid.directory.length === 0) return "no-folder"
@@ -110,7 +110,7 @@ ApplicationWindow {
     // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
     // ("loading") keeps the message, so it does not blink.
     readonly property bool changedShown: changedUnread && paneAvailable("preview") && (previewState === "" || (previewState === "loading" && pathKey(previewSubject) === pathKey(changedPath)))
-    readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
+    readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 && !cursorWaits() ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
     // What a file command acts on when the preview is the target: the item the preview shows or names, never the photo opened
@@ -190,6 +190,17 @@ ApplicationWindow {
         const row = fileGrid.cursorRow
         return combinedMode && previewFollowsCursor && paneAvailable("grid") && !viewer.directoryPending && row >= 0
             && row < fileGrid.count && fileGrid.kindAt(row) === "image" ? fileGrid.pathAt(row) : ""
+    }
+    // E4: while a move of the person is open, the cursor opens nothing. Until that has ended the preview shows the photo that is open and
+    // says so; commands act on that one.
+    function cursorWaits() {
+        const row = fileGrid.cursorRow
+        return viewer.recovery.moving && viewer.filePath.length > 0 && row >= 0 && row < fileGrid.count && fileGrid.kindAt(row) === "image"
+            && pathKey(fileGrid.pathAt(row)) !== pathKey(viewer.filePath)
+    }
+    Connections {
+        target: viewer.recovery
+        function onStayed() { if (viewer.filePath.length > 0) Qt.callLater(app.schedulePreview) }
     }
     // Also a photo whose changed file can't be read: its picture is still there, and opening it again would drop it.
     function previewHolds(path) { return pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady || viewer.imageWidth > 0) }
@@ -1417,10 +1428,11 @@ ApplicationWindow {
                 const row = rows.length > 0 ? rows[viewer.activeTab] : undefined
                 return row && row.unavailable ? row : null
             }
-            readonly property bool unavailable: unavailableTab !== null
+            readonly property bool waits: viewer.recovery.asking && viewer.recovery.waitingFolder.length > 0
+            readonly property bool unavailable: unavailableTab !== null && !waits
             // E4. "quiet": a folder has just been asked for, and this says nothing for a moment. "waiting": its drive takes its time.
             // "empty": a folder without photos.
-            readonly property string mode: unavailable ? "unavailable" : viewer.recovery.asking && viewer.recovery.waitingFolder.length ? "waiting"
+            readonly property string mode: waits ? "waiting" : unavailable ? "unavailable"
                 : viewer.directory.length > 0 && viewer.filePath.length === 0 ? "empty" : viewer.recovery.asking ? "quiet" : "welcome"
             readonly property bool named: mode !== "quiet" && mode !== "welcome" // it is about a folder
             readonly property string folderPath: unavailable ? unavailableTab.folder : mode === "waiting" ? viewer.recovery.waitingFolder : viewer.directory
@@ -1533,7 +1545,7 @@ ApplicationWindow {
                     ignoreKeyRepeat: true
                     // Space is a command on the photo; it must not take the press from the button that has the keys.
                     Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                    readonly property bool retrying: emptyState.unavailable && viewer.directoryPending
+                    readonly property bool retrying: emptyState.unavailable && viewer.directoryPending && !viewer.recovery.asking // not for another folder
                     onVisibleChanged: if (!visible && activeFocus) Qt.callLater(app.keepKeys)
                     text: retrying ? qsTr("Trying again…") : emptyState.unavailable ? qsTr("Retry") : emptyState.mode === "empty" ? qsTr("Open folder") : emptyState.compactContent ? qsTr("Open") : qsTr("Open a photo")
                     Accessible.name: retrying ? text : emptyState.unavailable ? qsTr("Retry this tab's folder") : emptyState.mode === "empty" ? text : qsTr("Open a photo")

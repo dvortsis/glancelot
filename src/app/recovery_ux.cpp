@@ -4,13 +4,11 @@
 #include "../core/photo_extensions.hpp"
 #include <QCoreApplication>
 #include <QFileInfo>
-#include <algorithm>
-#include <utility>
 
 namespace glancelot {
 RecoveryUx::RecoveryUx(QObject* parent) : QObject(parent) {
     m_patience.setSingleShot(true);
-    connect(&m_patience, &QTimer::timeout, this, [this] { m_waited = true; emit changed(); });
+    connect(&m_patience, &QTimer::timeout, this, [this] { m_move.told = true; emit changed(); });
 }
 
 void RecoveryUx::set(const Facts& facts) {
@@ -19,27 +17,41 @@ void RecoveryUx::set(const Facts& facts) {
     emit changed();
 }
 
-void RecoveryUx::begin(bool open, const QString& folder) {
-    const bool told = m_moving || open;
-    ++m_move; m_moving = open; m_waited = false; m_folder.clear(); m_patience.stop(); m_since.start();
-    forget();
-    if (open && !folder.isEmpty()) { m_folder = folder; m_patience.start(kPatienceMs); }
+void RecoveryUx::begin(Move::Kind kind, const QString& folder, const QString& photo) {
+    end(End::Overtaken);
+    Move next;
+    next.number = m_move.number + 1; next.kind = kind; next.folder = folder; next.photo = photo;
+    if (kind != Move::Kind::Photo && kind != Move::Kind::Step) next.phase = Move::Phase::Press;
+    m_move = next; m_since.start();
+    if (moving()) {
+        int patience = kPatienceMs;
+#ifdef GLANCELOT_FS_WATCH_TESTING
+        if (drive_look::testPatienceMs > 0) patience = drive_look::testPatienceMs;
+#endif
+        m_patience.start(patience);
+    }
     emit began();
-    if (told) emit changed();
+    if (moving()) emit changed();
 }
 
-void RecoveryUx::waitFor(const QString& folder) {
-    if (!m_moving || m_folder == folder) return;
-    m_folder = folder;
-    if (!m_waited && !m_patience.isActive()) m_patience.start(int(std::max<qint64>(0, kPatienceMs - m_since.elapsed())));
+void RecoveryUx::aim(const QString& folder, const QString& photo) {
+    m_move.folder = folder; m_move.photo = photo;
     emit changed();
 }
 
-void RecoveryUx::end(quint64 move) {
-    if (!m_moving || move != m_move) return;
-    m_moving = m_waited = false; m_folder.clear(); m_patience.stop();
+void RecoveryUx::lists(quint64 job) {
+    if (!moving()) return;
+    m_move.phase = Move::Phase::Lists; m_move.job = job;
     emit changed();
-    emit ended();
+}
+
+bool RecoveryUx::end(End how) {
+    if (!moving()) return false;
+    m_move.phase = Move::Phase::Over; m_move.told = false; m_patience.stop();
+    emit ended(how);
+    emit changed();
+    if (how != End::Arrived) emit stayed();
+    return true;
 }
 
 QString RecoveryUx::lostFolderText() {
@@ -56,23 +68,19 @@ QString RecoveryUx::formatItemOf(const QString& file) {
     return {};
 }
 
-void RecoveryUx::look(const QString& file, std::function<void(bool)> answer) {
-    ++m_serial;
-    m_file = file; m_answer = std::move(answer); m_asked.start();
-    if (m_running < kMostLooks) ask(); else m_queued = true;
+void RecoveryUx::ask() {
+    if (!moving()) return;
+    m_move.phase = Move::Phase::Asks; m_move.asked = false;
+    if (m_running < kMostLooks) question(); // otherwise when one of them has been answered
 }
 
-void RecoveryUx::ask() {
-    m_queued = false; ++m_running;
-    drive_look::ask(this, [file = m_file] { drive_look::before(file); return int(detail::fileStamp(file).file); },
-        [this, serial = m_serial](int there) {
+void RecoveryUx::question() {
+    m_move.asked = true; ++m_running;
+    drive_look::ask(this, [file = m_move.photo] { drive_look::before(file); return int(detail::fileStamp(file).file); },
+        [this, number = m_move.number, file = m_move.photo](int there) {
             --m_running;
-            if (serial == m_serial) reply(there != 0);
-            if (m_queued && looking()) ask();
+            if (number == m_move.number && file == m_move.photo && m_move.phase == Move::Phase::Asks) emit answered(there != 0);
+            else if (m_move.phase == Move::Phase::Asks && !m_move.asked) question();
         });
 }
-
-void RecoveryUx::reply(bool there) { if (m_answer) std::exchange(m_answer, nullptr)(there); }
-void RecoveryUx::found(const QString& file) { if (file == m_file) reply(true); }
-void RecoveryUx::forget() { m_answer = nullptr; m_queued = false; }
 }

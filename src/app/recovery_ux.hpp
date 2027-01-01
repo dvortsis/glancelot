@@ -1,13 +1,11 @@
 #pragma once
-// E4 (F061, NAV-08): what the view needs to offer the right next step when a photo, a folder or a drive can't be opened, which move of
-// the person is the newest, and the one way to ask a drive about a photo without the window waiting for the answer. The controller owns
-// it and fills it (`viewer.recovery`).
+// E4 (F061, NAV-08): what the view needs to offer the right next step when a photo, a folder or a drive can't be opened, and the record
+// of the person's newest move. The controller owns it and fills it (`viewer.recovery`).
 // The words are the view's. A photo that is only online will be one more fact here (CLOUD-FILES).
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QTimer>
-#include <functional>
 
 namespace glancelot {
 class RecoveryUx final : public QObject {
@@ -24,12 +22,14 @@ class RecoveryUx final : public QObject {
     Q_PROPERTY(QString lostFolderText READ lostFolderText CONSTANT)
     // The folder of an unavailable tab is there but can't be read.
     Q_PROPERTY(bool folderDenied READ folderDenied NOTIFY changed)
-    // `waitingFolder`: the folder that the newest move asks for, once that takes long enough to say so. `asking`: nothing is shown meanwhile.
+    // `moving`: the newest move hasn't ended. `waitingFolder`: the folder that it asks for, once that takes long enough to say so.
+    // `asking`: nothing is shown meanwhile.
+    Q_PROPERTY(bool moving READ moving NOTIFY changed)
     Q_PROPERTY(bool asking READ asking NOTIFY changed)
     Q_PROPERTY(QString waitingFolder READ waitingFolder NOTIFY changed)
 public:
     struct Facts {
-        bool retryHelps{}, folderLost{}, folderDenied{}, blank{}; // `blank`: no photo is on screen
+        bool retryHelps{}, folderLost{}, folderDenied{}, blank{}; // `blank`: nothing is on screen that the open move leaves there
         QString skip, formatItem;
         bool operator==(const Facts&) const = default;
     };
@@ -43,47 +43,58 @@ public:
     bool folderLost() const { return m_facts.folderLost; }
     static QString lostFolderText();
     bool folderDenied() const { return m_facts.folderDenied; }
-    bool asking() const { return m_facts.blank && m_moving && !m_folder.isEmpty(); }
-    QString waitingFolder() const { return m_waited ? m_folder : QString(); }
+    bool asking() const { return m_facts.blank && moving(); }
     void set(const Facts& facts);
     static QString formatItemOf(const QString& file);
 
     // The one rule for moves. Whatever the person does to go somewhere (a folder, Back, Forward, a tab, a link, a drop, a step) is a
-    // request with a number, and only the newest may change the view. One that needs a drive stays open until the view has arrived, or
-    // it has failed. The next one overtakes it. What the app does by itself is no move, and doesn't get in the way of one.
-    quint64 move() const { return m_move; }
-    bool moving() const { return m_moving; }
-    void begin(bool open, const QString& folder = {});
-    void waitFor(const QString& folder); // what the open move waits for, if that is known only now; its time counts from begin()
-    void end(quint64 move);              // nothing, if that isn't the newest any more
-    void visit(const QString& folder, const QString& photo) { emit visitWanted(folder, photo); } // Back and Forward
-
-    // Asks whether `file` is there, and gives the answer on this thread, however long that takes: no answer yet isn't a no. Only the
-    // newest question counts; another one, a new move or forget() drops the one before.
-    void look(const QString& file, std::function<void(bool)> answer);
-    void found(const QString& file); // it has been read, so it is there
-    void forget();
-    bool looking() const { return bool(m_answer); }
-    qint64 lookingFor() const { return looking() ? m_asked.elapsed() : 0; } // ms
+    // request with a number, given at the press, and only the newest may change the view. One that needs a drive is open until the view
+    // has arrived, it has failed, it is cancelled, or the next one overtakes it. Nothing on screen and nothing that is remembered
+    // changes before it arrives. What the app does by itself is no move: it waits while one is open.
+    struct Move {
+        enum class Kind { None, Photo, Step, Folder, Search, History, Tab, LastFolder }; // Search: the first photo in or below a folder
+        // Press: where to isn't sure yet. Asks: whether `photo` is still there. Lists: the folder, by the job `job`.
+        enum class Phase { Over, Press, Asks, Lists };
+        quint64 number{};
+        Kind kind{};
+        Phase phase{};
+        QString folder, photo;
+        quint64 job{};                  // of a step too, although that is never open
+        bool told{}, asked{};           // the view says that it waits; the drive is being asked about `photo`
+        bool own() const { return kind == Kind::Tab || kind == Kind::LastFolder; } // it goes to the tab's own place
+    };
+    enum class End { Arrived, Failed, Cancelled, Overtaken };
+    const Move& newest() const { return m_move; }
+    bool moving() const { return m_move.phase != Move::Phase::Over; }
+    bool isListedBy(quint64 job) const { return m_move.phase == Move::Phase::Lists && m_move.job == job; }
+    qint64 age() const { return m_since.elapsed(); } // ms since the newest move began
+    // A photo of a tab says itself that it is being opened.
+    QString waitingFolder() const { return m_move.told && (m_move.kind != Move::Kind::Tab || m_move.phase == Move::Phase::Lists) ? m_move.folder : QString(); }
+    void begin(Move::Kind kind, const QString& folder = {}, const QString& photo = {}); // a photo and a step are never open
+    void aim(const QString& folder, const QString& photo);                              // where the open move goes is known now
+    void lists(quint64 job);                                                            // its folder is being listed
+    void steps(quint64 job) { if (m_move.kind == Move::Kind::Step) m_move.job = job; }
+    bool end(End how);                                                                  // the only way an open move ends; false: none is open
+    // Asks whether the photo of the open move is there. `answered` comes on this thread, however long that takes: no answer yet isn't a no.
+    void ask();
+    void found(const QString& file) { if (m_move.phase == Move::Phase::Asks && file == m_move.photo) emit answered(true); } // it has been read
+    // Back and Forward: the press, and then where it goes.
+    void press(const QString& folder) { emit pressed(folder); }
+    void visit(const QString& folder, const QString& photo) { emit visitWanted(folder, photo); }
 signals:
     void changed();
-    void began(); // right at the start of a move, before the view changes
-    void ended(); // the newest move has arrived, or it won't
+    void began(); // at the press, before the view changes
+    void ended(glancelot::RecoveryUx::End how);
+    void stayed(); // it has ended, and the view is where it was
+    void answered(bool there);
+    void pressed(const QString& folder);
     void visitWanted(const QString& folder, const QString& photo);
 private:
-    void ask();
-    void reply(bool there);
+    void question();
     Facts m_facts;
-    quint64 m_move{};
-    bool m_moving{}, m_waited{};
-    QString m_folder;
+    Move m_move;
     QTimer m_patience;
-    QElapsedTimer m_since; // the newest move began
-    QString m_file;
-    std::function<void(bool)> m_answer;
-    QElapsedTimer m_asked;
-    quint64 m_serial{};
-    int m_running{};
-    bool m_queued{};
+    QElapsedTimer m_since;
+    int m_running{}; // questions that haven't been answered
 };
 }

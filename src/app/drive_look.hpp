@@ -14,6 +14,7 @@ namespace glancelot::drive_look {
 // Called on the thread that asks, right before it does. A test holds or records it there. Set it while nothing asks.
 inline std::function<void(const QString&)> testHook;
 inline int testStuckMs{}; // until a folder job that hangs is passed; 0: as in the app
+inline int testPatienceMs{}; // until Back goes on without an answer, and until the view says that it waits; 0: as in the app
 #endif
 inline void before([[maybe_unused]] const QString& path) {
 #ifdef GLANCELOT_FS_WATCH_TESTING

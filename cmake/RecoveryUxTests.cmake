@@ -29,4 +29,8 @@ if(BUILD_TESTING)
   add_test(NAME recovery_ux COMMAND recovery_ux_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/recovery_ux-results.txt,txt" -o -,txt)
   set_tests_properties(recovery_ux PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
   glancelot_test_labels(recovery_ux LABELS ui process)
+  # Every kind of move while another one waits, about 200 cases in one window.
+  add_test(NAME recovery_moves COMMAND recovery_ux_ui_tests everyMoveAfterEveryOther -o "${CMAKE_CURRENT_BINARY_DIR}/recovery_moves-results.txt,txt" -o -,txt)
+  set_tests_properties(recovery_moves PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
+  glancelot_test_labels(recovery_moves LABELS ui process)
 endif()

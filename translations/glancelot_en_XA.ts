@@ -3440,6 +3440,14 @@
         <source>Glancelot can&apos;t reach %1. Check that its drive or network share is connected, then try again.</source>
         <translation>[Glàñçélõt çàñ&apos;t réàçh %1. Çhéçk thàt îts drîvé õr ñétwõrk shàré îs çõññéçtéd, théñ trý àgàîñ.]</translation>
     </message>
+    <message>
+        <source>That folder</source>
+        <translation>[Thàt fõldér]</translation>
+    </message>
+    <message>
+        <source>%1 cannot be read. Check that it still exists and that you may open it.</source>
+        <translation>[%1 çàññõt bé réàd. Çhéçk thàt ît stîll éxîsts àñd thàt ýõû màý õpéñ ît.]</translation>
+    </message>
 </context>
 <context>
     <name>Theme</name>

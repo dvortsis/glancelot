@@ -101,6 +101,25 @@ bool answersTooLate(const Hold& hold) {
     QTest::qWait(400); // sleep-ok: nothing may happen now
     return true;
 }
+// Two drives, `one` and `two` below `root`, and whether each of them answers. For as long as it lives.
+struct Drives {
+    struct State { std::atomic_bool held[2]{false, false}; std::atomic_int asked[2]{0, 0}, inside{0}; };
+    std::shared_ptr<State> state = std::make_shared<State>();
+    explicit Drives(const QString& root) {
+        drive_look::testHook = [state = state, root](const QString& path) {
+            const QString at = QDir::fromNativeSeparators(path);
+            const int drive = at.startsWith(root + "/one/") ? 0 : at.startsWith(root + "/two/") ? 1 : -1;
+            if (drive < 0) return;
+            ++state->inside; ++state->asked[drive];
+            while (state->held[drive]) QThread::msleep(1); // sleep-ok: a drive that doesn't answer, on its own thread
+            --state->inside;
+        };
+    }
+    void hold() const { for (int i : {0, 1}) { state->asked[i] = 0; state->held[i] = true; } }
+    void answer(int drive) const { state->held[drive] = false; }
+    bool quiet() const { answer(0); answer(1); return QTest::qWaitFor([&] { return state->inside == 0; }, kWait); }
+    ~Drives() { (void)quiet(); drive_look::testHook = nullptr; }
+};
 // Empty when all that is shown can be read and pressed: inside the photo pane, clear of the bars and of each other.
 QString layoutProblem(Harness& h, bool both) {
     QList<std::pair<QString, QRectF>> places;
@@ -338,6 +357,11 @@ private slots:
         }
         QTRY_COMPARE_WITH_TIMEOUT(told.size(), 1, 10000); QVERIFY(h.viewer.closeTab(1)); QVERIFY(opened(h, first.path("p1.png"))); QVERIFY(h.viewer.tabs().isEmpty());
     }
+    void aQuickNextAfterATabSwitchCounts() {
+        App& h = *app; Folder first, second; QVERIFY(first.good("p2.png")); QVERIFY(start(first)); QVERIFY(h.viewer.newTab()); QVERIFY(start(second, "p3.png"));
+        QVERIFY(h.viewer.activateTab(0)); h.viewer.next(); QVERIFY(opened(h, first.path("p2.png")));
+        QTRY_COMPARE_WITH_TIMEOUT(h.viewer.tabs().first().toMap()["image"].toString(), first.path("p2.png"), 10000); QCOMPARE(h.viewer.tabs().last().toMap()["image"].toString(), second.path("p3.png"));
+    }
     void backDoesNotWaitForTheDrive() {
         Folder a("a"), b("b"), c("c"), d("d"); FolderHistory history; QSignalSpy asked(&history, &FolderHistory::navigationRequested);
         for (const auto* folder : {&a, &b, &c}) history.recordVisit(folder->root);
@@ -346,10 +370,12 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(asked.size(), 1, 10000); QVERIFY(hold.state->held); QCOMPARE(asked.last().first().toString(), b.root); // it goes there without the answer
             // The view isn't there yet. What it says about the photo that is still shown changes nothing about the request.
             history.updateCurrent(c.path("p3.png"));
-            QCOMPARE(history.currentDirectory(), c.root); QCOMPARE(history.backDirectory(), b.root); QCOMPARE(history.backCount(), 2); QVERIFY(!history.canGoForward());
+            QCOMPARE(history.currentDirectory(), c.root); QCOMPARE(history.backDirectory(), b.root); QCOMPARE(history.backCount(), 2); QCOMPARE(history.forwardCount(), 0);
+            QVERIFY(history.canGoForward()); // it takes the Back back
         }
         // It doesn't get there. The same folder can be tried again.
         history.recordVisit(c.root, c.path("p1.png")); QCOMPARE(history.currentDirectory(), c.root); QCOMPARE(history.backDirectory(), b.root); QVERIFY(!history.canGoForward());
+        QVERIFY(history.navigateBack()); QVERIFY(history.navigateForward()); QVERIFY(!history.canGoForward()); QCOMPARE(history.backCount(), 2);
         // And then another folder is opened: the order goes on from where it was.
         history.recordVisit(d.root); QCOMPARE(history.currentDirectory(), d.root); QCOMPARE(history.backDirectory(), c.root); QCOMPARE(history.backCount(), 3);
         // Two presses go two folders back, and one that is gone is passed over.
@@ -414,7 +440,11 @@ private slots:
                 QCoreApplication::processEvents(); item(h, "folderList")->forceActiveFocus(Qt::MouseFocusReason);
                 QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("folderList"), 10000);
             }
-            if (end == "cancelled") QTest::keyClick(h.window, Qt::Key_Escape); else QVERIFY(h.history.navigateForward()); // Forward takes the Back back
+            if (end == "cancelled") QTest::keyClick(h.window, Qt::Key_Escape);
+            else { // the Forward button takes the Back back
+                h.viewer.setTreeVisible(true); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "historyForward") && item(h, "historyForward")->isEnabled(), 10000);
+                QCoreApplication::processEvents(); press(h, "historyForward");
+            }
             QTRY_VERIFY_WITH_TIMEOUT(atRest(), kWait); QVERIFY(hold.state->held); QVERIFY(textOf(h, "statusText") != waiting); QVERIFY(answersTooLate(hold));
         }
         QVERIFY(h.viewer.imageReady()); STANDS("c", "p1.png", "b", 2, "-", 0);
@@ -429,8 +459,239 @@ private slots:
         QVERIFY(h.history.navigateBack()); QVERIFY(h.history.navigateBack()); QVERIFY(opened(h, a.path("p3.png"))); STANDS("a", "p3.png", "-", 0, "b", 2);
         QVERIFY(h.history.navigateForward()); QVERIFY(h.history.navigateForward()); QVERIFY(opened(h, c.path("p1.png"))); STANDS("c", "p1.png", "b", 2, "-", 0);
         // Back, and Next before the history even knows whether the folder is there.
-        Hold hold; QVERIFY(h.history.navigateBack()); h.viewer.next(); QVERIFY(failed(h, c.path("p2.png"))); QVERIFY(hold.state->held);
+        Hold hold; QVERIFY(h.history.navigateBack()); QVERIFY(h.viewer.directoryPending()); h.viewer.next(); QVERIFY(failed(h, c.path("p2.png"))); QVERIFY(hold.state->held);
         QVERIFY(answersTooLate(hold)); STANDS("c", "p2.png", "b", 2, "-", 0);
+    }
+    // The first of them goes to a share that is away. It is a step all the same.
+    void aQuickBackPassesAShareThatIsAway() {
+        App& h = *app; Folder a("a"), c("c"); QVERIFY(start(a, "p3.png")); h.history.clear(); h.history.recordVisit(a.root, a.path("p3.png"));
+        h.history.recordVisit(a.dir.filePath("away/b"), a.dir.filePath("away/b/p1.png")); QVERIFY(start(c)); STANDS("c", "p1.png", "b", 2, "-", 0);
+        QVERIFY(h.history.navigateBack()); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.status().startsWith("Glancelot can't reach b.") && !h.viewer.directoryPending() && !h.viewer.navigating(), kWait);
+        STANDS("c", "p1.png", "b", 2, "-", 0);
+        QVERIFY(h.history.navigateBack()); QVERIFY(h.history.navigateBack()); QVERIFY(opened(h, a.path("p3.png"))); STANDS("a", "p3.png", "-", 0, "b", 2);
+    }
+    // Every kind of move while another one of every kind is waiting for its drive, and every way that the newer one can end. What has to
+    // come of it follows from one rule: the newest move that arrives decides, and otherwise nothing has happened. A tab that hasn't
+    // arrived has nothing to show, and says so.
+    void everyMoveAfterEveryOther() {
+        if (!QCoreApplication::arguments().contains("everyMoveAfterEveryOther")) QSKIP("It takes its time, so it is a test of its own: recovery_moves");
+        drive_look::testStuckMs = 60; drive_look::testPatienceMs = 30;
+        const auto asInTheApp = qScopeGuard([] { drive_look::testStuckMs = drive_look::testPatienceMs = 0; });
+        QTemporaryDir made; QVERIFY(made.isValid()); const QString root = QDir::cleanPath(made.filePath("all"));
+        const auto fill = [](const QString& folder) {
+            static const QByteArray photo = [] { QImage image(64, 48, QImage::Format_RGB32); image.fill(Qt::darkCyan); QByteArray bytes; QBuffer buffer(&bytes); buffer.open(QIODevice::WriteOnly); image.save(&buffer, "PNG"); return bytes; }();
+            bool good = QDir().mkpath(folder);
+            for (const char* name : {"p1.png", "p2.png"}) { QFile file(folder + '/' + name); good = good && file.open(QIODevice::WriteOnly) && file.write(photo) == photo.size(); }
+            return good;
+        };
+        const QString origin = root + "/c", start = origin + "/p1.png";
+        for (const QString& folder : {origin, root + "/photo"}) QVERIFY(fill(folder));
+        for (const char* drive : {"/one/", "/two/"}) for (const char* name : {"click", "address", "back", "forward"}) QVERIFY(fill(root + drive + name));
+        Drives drives(root); App h; QVERIFY(h.window); QVERIFY(activate(h));
+        auto* moves = qobject_cast<RecoveryUx*>(h.viewer.recovery()); QVERIFY(moves);
+
+        struct Target { QString kind, folder, photo; int tab{-1}; bool tabs() const { return kind.startsWith("tab"); } };
+        struct Want { bool open{}, unavailable{}, anyPhoto{}; int tab{}; QString photo; QStringList visits, saved; int at{}; }; // `photo`: the whole path
+        const auto leaf = [](const QString& path) { return path.isEmpty() ? QString("-") : QFileInfo(QDir::fromNativeSeparators(path)).fileName(); };
+        const auto wanted = [&](const Want& want) {
+            QStringList parts{want.open ? "open" : "over", QString("tab %1 of %2").arg(want.tab).arg(want.saved.size())};
+            if (want.saved.size() > 1) parts << want.saved.join(", ");
+            parts << QString("history %1, back %2 (%3), forward %4 (%5)").arg(leaf(want.visits[want.at])).arg(want.at ? leaf(want.visits[want.at - 1]) : "-").arg(want.at).arg(want.at + 1 < want.visits.size() ? leaf(want.visits[want.at + 1]) : "-").arg(want.visits.size() - want.at - 1);
+            if (want.unavailable) parts << "Retry*, Open a photo" << "grid -";
+            else if (!want.anyPhoto) parts << want.photo << QString("path bar, tree, grid: %1 %1 %1").arg(leaf(QFileInfo(want.photo).path()));
+            return parts.join("\n  ");
+        };
+        const auto found = [&](const Want& want) {
+            QStringList saved; for (const auto& row : h.viewer.tabs()) { const auto tab = row.toMap(); saved << leaf(tab["folder"].toString()) + '/' + QFileInfo(tab["image"].toString()).fileName(); }
+            const int count = std::max(1, int(saved.size()));
+            QStringList parts{h.viewer.directoryPending() ? "open" : "over", QString("tab %1 of %2").arg(h.viewer.activeTab()).arg(count)};
+            if (count > 1) parts << saved.join(", ");
+            parts << QString("history %1, back %2 (%3), forward %4 (%5)").arg(leaf(h.history.currentDirectory()), leaf(h.history.backDirectory())).arg(h.history.backCount()).arg(leaf(h.history.forwardDirectory())).arg(h.history.forwardCount());
+            if (want.unavailable) parts << buttons(h) << "grid " + leaf(h.fileGrid.directory());
+            else if (!want.anyPhoto) parts << QDir::fromNativeSeparators(h.viewer.filePath()) + (h.viewer.imageReady() && !h.viewer.loading() ? "" : " (not shown)")
+                << QString("path bar, tree, grid: %1 %2 %3").arg(leaf(textOf(h, "folderAddress")), leaf(h.folders.pathAt(h.folders.currentRow())), leaf(h.fileGrid.directory()));
+            return parts.join("\n  ");
+        };
+        const auto comes = [&](const Want& want) { return QTest::qWaitFor([&] { return found(want) == wanted(want); }, kWait) ? QString() : "is: " + found(want) + "\n not: " + wanted(want); };
+
+        int cell = 0, cells = 0; QStringList problems;
+        // A tab that has been somewhere. Its folder is filled, or gone with its share, while another tab is shown.
+        const auto makeTab = [&](const QString& kind, const QString& drive, bool gone) {
+            const QString share = QString("%1/%2/%3%4").arg(root, drive, gone ? "away" : "share").arg(++cell), folder = share + "/tab" + QString::number(cell);
+            Target target{kind, folder, folder + "/p1.png", 1};
+            const QString photo = kind == "tab, photo" ? folder + "/p9.png" : QString();
+            bool good = QDir().mkpath(folder) && (photo.isEmpty() || QFile::copy(start, photo)) && h.viewer.newTab();
+            if (photo.isEmpty()) { h.viewer.navigateDirectory(folder); good = good && QTest::qWaitFor([&] { return !h.viewer.directoryPending() && !h.viewer.navigating() && h.viewer.filePath().isEmpty() && leaf(h.viewer.directory()) == leaf(folder); }, kWait); }
+            else { h.viewer.open(photo); good = good && opened(h, photo); }
+            good = good && h.viewer.activateTab(0) && opened(h, start) && QTest::qWaitFor([&] { return !h.viewer.directoryPending(); }, kWait);
+            if (gone) good = good && share.startsWith(root + '/') && QTest::qWaitFor([&] { return !QFileInfo::exists(share) || QDir(share).removeRecursively(); }, kWait);
+            else good = good && fill(folder) && (photo.isEmpty() || QFile::remove(photo));
+            return good ? target : Target{};
+        };
+        const auto begin = [&](const Target& target) {
+            if (target.kind == "click") h.viewer.openFolder(target.folder);
+            else if (target.kind == "address") h.viewer.navigateDirectory(target.folder);
+            else if (target.kind == "Back") h.history.navigateBack();
+            else if (target.kind == "Forward") h.history.navigateForward();
+            else if (target.tabs()) h.viewer.activateTab(target.tab);
+            else if (target.kind == "a photo") h.viewer.open(target.photo);
+            else if (target.kind == "Next") h.viewer.next();
+            else if (target.kind == "the app itself") h.viewer.reconcileRenamedPath(start, start); // the photo is opened again
+        };
+        const QStringList firsts{"click", "address", "Back", "Forward", "tab, photo", "tab, folder", "click from a tab that is away"};
+        const QStringList seconds{"", "the app itself", "click", "address", "Back", "Forward", "tab, folder", "a photo", "Next"};
+        const auto run = [&](const QString& one, const QString& two, const QString& end) {
+            const bool away = one.endsWith("away"), alone = two.isEmpty() || two == "the app itself" || (two == "Next" && (away || one.startsWith("tab"))); // nothing in that tab to step from
+            const bool undone = (one == "Back" && two == "Forward") || (one == "Forward" && two == "Back"), atOnce = two == "a photo" || (two == "Next" && !alone);
+            if (((undone || atOnce) && end != "arrives") || problems.size() > 4) return; // there is only one end
+            const QString name = QString("%1, then %2: %3").arg(one, two.isEmpty() ? "nothing" : two, end);
+            const auto wrong = [&](const QString& when, const QString& what) { if (!what.isEmpty()) problems << name + ", " + when + "\n " + what; return !what.isEmpty(); };
+            ++cells;
+            // Everything is where it began: one tab at c/p1.png, two folders before it in the history and two after it.
+            if (!drives.quiet()) { problems << name + ": the drives are still asked"; return; }
+            h.viewer.open(start); bool ready = opened(h, start) && !h.viewer.directoryPending();
+            while (h.viewer.tabs().size() > 1) ready = h.viewer.closeTab(h.viewer.activeTab() ? 0 : 1) && ready;
+            const auto folderOf = [&](const QString& kind, const QString& drive, bool bad) { return QString("%1/%2/%3%4").arg(root, drive, bad ? "away/" : "", kind.toLower()); };
+            const bool bad = end == "fails";
+            Target first{one, folderOf(one, "one", bad && alone)}, second{two, folderOf(two, "two", bad)}, lost;
+            if (away) first = {"click", folderOf("click", "one", bad && alone)};
+            first.photo = first.folder + (one == "Back" ? "/p2.png" : "/p1.png"); second.photo = second.folder + (two == "Back" ? "/p2.png" : "/p1.png"); // Back remembers a photo
+            if (two == "a photo") second.photo = (second.folder = root + "/photo") + "/p1.png";
+            if (two == "Next") second.photo = (second.folder = origin) + "/p2.png";
+            if (ready && second.tabs()) { second = makeTab(two, "two", bad); ready = second.tabs(); }
+            if (ready && first.tabs()) { first = makeTab(one, "one", bad && alone); ready = first.tabs(); if (second.tabs()) second.tab = 2; }
+            if (ready && away) {
+                lost = makeTab("tab, folder", "three", true); if (second.tabs()) second.tab = 2;
+                ready = lost.tabs() && h.viewer.activateTab(1) && QTest::qWaitFor([&] { return !h.viewer.directoryPending() && buttons(h) == "Retry*, Open a photo"; }, kWait);
+            }
+            if (!ready) { problems << name + ": it can't begin. " + h.viewer.status(); return; }
+            Want want; want.at = 2;
+            const auto visit = [&](const Target& target, const char* kind, const char* drive) { return target.kind == kind ? target.folder : QString("%1/%2/%3").arg(root, drive, QString(kind).toLower()); };
+            // The nearest one is the first move's, and the one behind it the second's.
+            const bool nearBack = one == "Back" || two != "Back", nearForward = one == "Forward" || two != "Forward";
+            want.visits = {visit(nearBack ? second : first, "Back", nearBack ? "two" : "one"), visit(nearBack ? first : second, "Back", nearBack ? "one" : "two"), origin,
+                           visit(nearForward ? first : second, "Forward", nearForward ? "one" : "two"), visit(nearForward ? second : first, "Forward", nearForward ? "two" : "one")};
+            h.history.clear();
+            for (const QString& folder : std::as_const(want.visits)) h.history.recordVisit(folder, folder == origin ? start : folder.endsWith("back") ? folder + "/p2.png" : QString());
+            h.history.goBack(); h.history.goBack();
+            want.photo = start; want.unavailable = away; want.tab = away ? 1 : 0; want.saved = {"c/p1.png"};
+            const auto keeps = [&](const Target& target) { if (target.tabs()) want.saved << leaf(target.folder) + (target.kind == "tab, photo" ? "/p9.png" : "/"); };
+            keeps(away ? lost : first); keeps(second);
+            if (wrong("before it", comes(want))) { return; }
+            drives.hold();
+            const auto asked = [&](const Target& target, int drive) {
+                begin(target);
+                return QTest::qWaitFor([&] { return drives.state->asked[drive] > 0 && moves->newest().phase != RecoveryUx::Move::Phase::Press && (!target.tabs() || h.viewer.activeTab() == target.tab); }, kWait);
+            };
+            bool waits = true, unarrived = away; // the tab has nothing of its own to show
+            if (!asked(first, 0)) { problems << name + ": the first one doesn't ask"; return; }
+            if (first.tabs()) { want.tab = 1; unarrived = true; want.anyPhoto = first.kind == "tab, photo"; } // that photo is tried at once
+            want.open = true; want.unavailable = false; want.anyPhoto = want.anyPhoto || away;
+            if (wrong("while the first waits", comes(want))) return;
+            Target newest = first; int drive = 0;
+            if (alone) begin(second);
+            else if (undone || atOnce) { begin(second); newest = second; waits = false; }
+            else if (!asked(second, 1)) { problems << name + ": the second one doesn't ask"; return; }
+            else { newest = second; drive = 1; if (second.tabs()) { want.tab = second.tab; unarrived = true; } }
+            if (waits && wrong("while it waits", comes(want))) return;
+            const bool never = waits && end == "never answers";
+            if (never) h.viewer.open(start); // and the person goes on with something else
+            else if (waits && end == "cancelled") h.viewer.cancelDirectoryNavigation();
+            else if (waits) drives.answer(drive);
+            want.open = want.anyPhoto = false;
+            if (never) { unarrived = false; if (want.saved.size() > 1) want.saved[want.tab] = "c/p1.png"; }
+            else if (!undone && end == "arrives") {
+                want.photo = newest.photo; unarrived = false;
+                if (want.saved.size() > 1) want.saved[want.tab] = leaf(newest.folder) + "/p1.png";
+                if (newest.kind == "Back") want.at -= one == "Back" && two == "Back" ? 2 : 1;
+                else if (newest.kind == "Forward") want.at += one == "Forward" && two == "Forward" ? 2 : 1;
+                else if (newest.kind != "Next") { want.visits = want.visits.mid(0, want.at + 1) << newest.folder; ++want.at; }
+                if (want.saved.size() > 1 && newest.kind == "Back") want.saved[want.tab] = "back/p2.png";
+            }
+            want.unavailable = unarrived;
+            if (wrong("at the end", comes(want))) return;
+            // The other drive answers now, and nobody wants to know.
+            if (!drives.quiet()) { problems << name + ": the drives are still asked"; return; }
+            QTest::qWait(20); // sleep-ok: nothing may happen now
+            if (wrong("after the late answer", comes(want))) return;
+            if (!want.unavailable || end != "cancelled" || (away && !second.tabs())) return;
+            // It is no dead end: Retry goes to the tab's own place.
+            const Target& own = second.tabs() ? second : first;
+            h.viewer.trigger("refresh"); want.unavailable = false; want.photo = own.photo; want.saved[want.tab] = leaf(own.folder) + "/p1.png";
+            want.visits = want.visits.mid(0, want.at + 1) << own.folder; ++want.at;
+            (void)wrong("after Retry", comes(want));
+        };
+        QElapsedTimer clock; clock.start();
+        for (const QString& one : firsts) for (const QString& two : seconds) for (const QString& end : QStringList{"arrives", "fails", "cancelled", "never answers"}) run(one, two, end);
+        qInfo("%d cases in %lld ms", cells, static_cast<long long>(clock.elapsed()));
+        QVERIFY2(problems.isEmpty(), qPrintable(QString("%1 of %2\n").arg(problems.size()).arg(cells) + problems.join('\n')));
+        QCOMPARE(cells, 213);
+    }
+    // A tab, or the last folder at the start, that hasn't arrived keeps its place and its Retry, whatever else is tried and doesn't arrive.
+    // That is also what is saved.
+    void aPlaceThatHasNotArrivedIsKept_data() { QTest::addColumn<bool>("start"); QTest::newRow("a tab") << false; QTest::newRow("the last folder") << true; }
+    void aPlaceThatHasNotArrivedIsKept() {
+        QFETCH(bool, start); Folder a("a"), later("later"); for (const char* name : {"p1.png", "p2.png", "p3.png"}) QVERIFY(QFile::remove(later.path(name)));
+        QVERIFY(updateSettings([&](QJsonObject& root) { root["windows"] = QJsonObject{{"9", QJsonObject{{"folder", later.root}, {"image", QString()}}}}; }).ok());
+        {
+            App h; QVERIFY(h.window); QVERIFY(activate(h)); h.viewer.setWindowSlot(9);
+            if (!start) {
+                h.viewer.open(a.path("p1.png")); QVERIFY(opened(h, a.path("p1.png"))); QVERIFY(h.viewer.newTab()); h.viewer.navigateDirectory(later.root);
+                QTRY_VERIFY_WITH_TIMEOUT(h.viewer.filePath().isEmpty() && !h.viewer.directoryPending() && !h.viewer.navigating(), kWait);
+                QVERIFY(h.viewer.activateTab(0)); QVERIFY(opened(h, a.path("p1.png")));
+            }
+            QVERIFY(later.good("p1.png")); Hold hold(later.root);
+            if (start) h.viewer.restoreWindow(); else QVERIFY(h.viewer.activateTab(1));
+            QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+            h.viewer.navigateDirectory(a.dir.filePath("away/x")); // it takes over, and there is no such drive
+            QTRY_COMPARE_WITH_TIMEOUT(buttons(h), QString("Retry*, Open a photo"), kWait); QCOMPARE(textOf(h, "tabUnavailableTitle"), QString("later is unavailable"));
+            QVERIFY(h.viewer.filePath().isEmpty()); QVERIFY(hold.state->held);
+            h.viewer.next(); h.viewer.nextFolder(); h.viewer.openFolder(a.dir.filePath("away/y"));
+            QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.directoryPending() && h.viewer.status().contains("can't reach y"), kWait);
+            QCOMPARE(buttons(h), QString("Retry*, Open a photo")); QCOMPARE(h.viewer.tabs().last().toMap()["folder"].toString(), later.root);
+        }
+        QJsonObject settings; QVERIFY(readSettings(settings).ok()); const auto saved = settings["windows"].toObject()["9"].toObject();
+        QCOMPARE(saved["folder"].toString(), later.root); QCOMPARE(saved["image"].toString(), QString());
+        App h; QVERIFY(h.window); QVERIFY(activate(h)); h.viewer.setWindowSlot(9); h.viewer.restoreWindow(); QVERIFY(opened(h, later.path("p1.png")));
+    }
+    void theSlideshowWaitsForAMove() {
+        App& h = *app; Folder a("a"), c("c"); QVERIFY(c.good("p2.png")); QVERIFY(start(a, "p3.png")); h.history.clear(); h.history.recordVisit(a.root, a.path("p3.png")); QVERIFY(start(c));
+        STANDS("c", "p1.png", "a", 1, "-", 0); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        const auto pace = h.window->property("slideshowSeconds"); const auto back = qScopeGuard([&] { QMetaObject::invokeMethod(h.window, "stopSlideshow"); h.window->setProperty("slideshowSeconds", pace); });
+        h.window->setProperty("slideshowSeconds", 60); QVERIFY(QMetaObject::invokeMethod(h.window, "startSlideshow")); QVERIFY(flag(h, "slideshowOn"));
+        QVERIFY(QMetaObject::invokeMethod(h.window, "slideshowStep")); QVERIFY(opened(h, c.path("p2.png"))); // its tick
+        QTRY_VERIFY_WITH_TIMEOUT(h.window->property("slideshowStepFrom").toString().isEmpty(), 10000); QVERIFY(flag(h, "slideshowOn"));
+        Hold hold(a.root); QVERIFY(h.history.navigateBack()); QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.recovery()->property("waitingFolder").toString().isEmpty(), kWait);
+        for (int i = 0; i < 3; ++i) { QVERIFY(QMetaObject::invokeMethod(h.window, "slideshowStep")); QCoreApplication::processEvents(); }
+        QVERIFY(h.viewer.directoryPending()); STANDS("c", "p2.png", "a", 1, "-", 0);
+        hold.release(); QVERIFY(opened(h, a.path("p3.png"))); STANDS("a", "p3.png", "-", 0, "c", 1);
+    }
+    // In the Both view the cursor goes on while a folder is asked for, but the photo beside it stays, and is the one that is named.
+    void theCursorWaitsForAMove() {
+        App& h = *app; Folder a("a"), c("c"); QVERIFY(c.good("p2.png")); QVERIFY(start(a, "p3.png")); h.history.clear(); h.history.recordVisit(a.root, a.path("p3.png")); QVERIFY(start(c));
+        h.viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && h.fileGrid.rowOf(c.path("p3.png")) >= 0, kWait);
+        const auto cursorTo = [&](const QString& name) { return QMetaObject::invokeMethod(item(h, "photoGrid"), "select", Q_ARG(QVariant, h.fileGrid.rowOf(c.path(name))), Q_ARG(QVariant, int(DirectoryEntryModel::Replace))); };
+        QVERIFY(cursorTo("p2.png")); QVERIFY(opened(h, c.path("p2.png"))); // as it is without a move
+        Hold hold(a.root); QVERIFY(h.history.navigateBack()); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+        QVERIFY(cursorTo("p3.png")); QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.pathAt(h.fileGrid.cursorRow()), c.path("p3.png"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.recovery()->property("waitingFolder").toString().isEmpty(), kWait); // well past the time that the cursor takes
+        QVERIFY(h.viewer.isCurrentImage(c.path("p2.png"))); QVERIFY(h.viewer.directoryPending());
+        QCOMPARE(h.window->property("previewState").toString(), QString()); QCOMPARE(h.window->property("previewItem").toString(), h.viewer.filePath());
+        QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(opened(h, c.path("p3.png"))); QVERIFY(hold.state->held); // now it follows the cursor again
+        QCOMPARE(h.window->property("previewItem").toString(), h.viewer.filePath()); QCOMPARE(h.history.currentDirectory(), c.root);
+    }
+    // In the grid Escape also ends a filter, a search and a selection. The folder that is waited for goes first, as the message says.
+    void escapeInTheGridCancelsTheMoveFirst_data() { QTest::addColumn<QString>("what"); for (const char* what : {"filter", "search"}) QTest::newRow(what) << what; }
+    void escapeInTheGridCancelsTheMoveFirst() {
+        QFETCH(QString, what); App& h = *app; Folder a("a"), c("c"); QVERIFY(start(c));
+        h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && h.fileGrid.rowOf(c.path("p3.png")) >= 0, kWait);
+        QMetaObject::invokeMethod(item(h, "photoGrid"), "focusGrid"); QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("photoGridView"), 10000);
+        if (what == "filter") h.fileGrid.setFilter("p", false); else item(h, "photoGrid")->setProperty("searchQuery", "p");
+        const auto there = [&] { return what == "filter" ? h.fileGrid.hasFilter() : !item(h, "photoGrid")->property("searchQuery").toString().isEmpty(); };
+        QVERIFY(there()); Hold hold(a.root); h.viewer.openFolder(a.root); // as a click in the folder tree
+        QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "gridSummary"), QString("Opening a… Press Esc to cancel."), kWait);
+        QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(!h.viewer.directoryPending()); QVERIFY(there()); QVERIFY(hold.state->held);
+        QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(!there()); QVERIFY(flag(h, "gridMode")); QCOMPARE(h.viewer.directory(), c.root);
     }
     // A photo whose share is back opens by itself, but not over somebody who is on the way to another folder.
     void aShareThatComesBackWaitsForTheNewerMove_data() {
