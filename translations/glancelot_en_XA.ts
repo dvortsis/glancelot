@@ -730,6 +730,46 @@
 <context>
     <name>FileOpeningSettings</name>
     <message>
+        <source>Open photos from Explorer with Glancelot</source>
+        <translation>[Õpéñ phõtõs frõm Éxplõrér wîth Glàñçélõt]</translation>
+    </message>
+    <message>
+        <source>Open photos from the file manager with Glancelot</source>
+        <translation>[Õpéñ phõtõs frõm thé fîlé màñàgér wîth Glàñçélõt]</translation>
+    </message>
+    <message>
+        <source>Adds Glancelot to “Open with” for photos and to the menu of folders. Your default apps stay as they are.</source>
+        <translation>[Àdds Glàñçélõt tõ “Õpéñ wîth” fõr phõtõs àñd tõ thé méñû õf fõldérs. Ýõûr défàûlt àpps stàý às théý àré.]</translation>
+    </message>
+    <message>
+        <source>Adds Glancelot to the apps that your file manager offers for photos.</source>
+        <translation>[Àdds Glàñçélõt tõ thé àpps thàt ýõûr fîlé màñàgér õfférs fõr phõtõs.]</translation>
+    </message>
+    <message>
+        <source>Another copy of Glancelot opens them now.</source>
+        <translation>[Àñõthér çõpý õf Glàñçélõt õpéñs thém ñõw.]</translation>
+    </message>
+    <message>
+        <source>The entry is out of date, because Glancelot has moved or changed.</source>
+        <translation>[Thé éñtrý îs õût õf dàté, béçàûsé Glàñçélõt hàs mõvéd õr çhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>Use this copy</source>
+        <translation>[Ûsé thîs çõpý]</translation>
+    </message>
+    <message>
+        <source>Update entry</source>
+        <translation>[Ûpdàté éñtrý]</translation>
+    </message>
+    <message>
+        <source>The entry couldn&apos;t be changed completely. Try again.</source>
+        <translation>[Thé éñtrý çõûldñ&apos;t bé çhàñgéd çõmplétélý. Trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Choose default apps in Windows…</source>
+        <translation>[Çhõõsé défàûlt àpps îñ Wîñdõws…]</translation>
+    </message>
+    <message>
         <source>Open photos in a new window</source>
         <translation>[Õpéñ phõtõs îñ à ñéw wîñdõw]</translation>
     </message>
@@ -740,6 +780,25 @@
     <message>
         <source>This couldn&apos;t be saved, so nothing has changed. Check that the settings folder can be written to, then try again.</source>
         <translation>[Thîs çõûldñ&apos;t bé sàvéd, sõ ñõthîñg hàs çhàñgéd. Çhéçk thàt thé séttîñgs fõldér çàñ bé wrîttéñ tõ, théñ trý àgàîñ.]</translation>
+    </message>
+</context>
+<context>
+    <name>Associations</name>
+    <message>
+        <source>Camera RAW photo</source>
+        <translation>[Çàmérà RÀW phõtõ]</translation>
+    </message>
+    <message>
+        <source>%1 photo</source>
+        <translation>[%1 phõtõ]</translation>
+    </message>
+    <message>
+        <source>Open in Glancelot</source>
+        <translation>[Õpéñ îñ Glàñçélõt]</translation>
+    </message>
+    <message>
+        <source>Photo viewer</source>
+        <translation>[Phõtõ vîéwér]</translation>
     </message>
 </context>
 <context>

@@ -8,14 +8,75 @@ ColumnLayout {
     id: page
     required property var settings // the settings dialog: rowMatches()
     required property var opening  // FileOpening; null where nothing can be opened from outside
-    readonly property bool anyMatch: opening !== null && newWindow.matches
+    required property var associations // FileAssociations; null where there is no file manager
+    readonly property bool anyMatch: (opening !== null && newWindow.matches) || offered.matches
+    readonly property string entry: associations !== null ? associations.state : ""
     spacing: Theme.gapSm
     visible: anyMatch
     Layout.fillWidth: true
     // Another window may have changed it since.
     Connections {
         target: page.settings
-        function onAboutToShow() { if (page.opening) page.opening.refresh() }
+        function onAboutToShow() {
+            if (page.opening) page.opening.refresh()
+            if (page.associations) page.associations.refresh()
+        }
+    }
+    component Problem: Label {
+        textFormat: Text.PlainText
+        color: Theme.danger
+        font.pixelSize: Theme.textSmall
+        wrapMode: Text.Wrap
+        Layout.fillWidth: true
+        Accessible.role: Accessible.AlertMessage
+    }
+    UiSwitch {
+        id: offered
+        objectName: "offerInFileManager"
+        Layout.fillWidth: true
+        readonly property bool windows: Qt.platform.os === "windows"
+        text: windows ? qsTr("Open photos from Explorer with Glancelot") : qsTr("Open photos from the file manager with Glancelot")
+        description: windows ? qsTr("Adds Glancelot to “Open with” for photos and to the menu of folders. Your default apps stay as they are.")
+                             : qsTr("Adds Glancelot to the apps that your file manager offers for photos.")
+        readonly property bool matches: page.associations !== null && page.settings.rowMatches(text, description)
+        visible: matches
+        enabled: page.entry !== "" && !page.associations.busy
+        modified: checked
+        checked: page.entry !== "" && page.entry !== "off"
+        onToggled: {
+            page.associations.setOn(checked)
+            checked = Qt.binding(() => page.entry !== "" && page.entry !== "off")
+        }
+    }
+    Label {
+        objectName: "fileManagerEntryNote"
+        textFormat: Text.PlainText
+        visible: offered.matches && (page.entry === "outdated" || page.entry === "other")
+        text: page.entry === "other" ? qsTr("Another copy of Glancelot opens them now.") : qsTr("The entry is out of date, because Glancelot has moved or changed.")
+        color: Theme.text
+        font.pixelSize: Theme.textSmall
+        wrapMode: Text.Wrap
+        Layout.fillWidth: true
+    }
+    UiButton {
+        objectName: "updateFileManagerEntry"
+        visible: offered.matches && (page.entry === "outdated" || page.entry === "other")
+        enabled: offered.enabled
+        text: page.entry === "other" ? qsTr("Use this copy") : qsTr("Update entry")
+        variant: "outline"
+        onClicked: page.associations.setOn(true)
+    }
+    Problem {
+        objectName: "fileManagerEntryFailed"
+        visible: offered.matches && page.associations !== null && page.associations.failed
+        text: qsTr("The entry couldn't be changed completely. Try again.")
+    }
+    UiButton {
+        objectName: "chooseDefaultApps"
+        visible: offered.matches && offered.windows && page.entry === "on"
+        text: qsTr("Choose default apps in Windows…")
+        variant: "outline"
+        onClicked: page.associations.openDefaultApps()
     }
     UiSwitch {
         id: newWindow
@@ -32,15 +93,9 @@ ColumnLayout {
             checked = Qt.binding(() => page.opening !== null && page.opening.newWindow) // a click ends the binding, and a change that can't be saved goes back
         }
     }
-    Label {
+    Problem {
         objectName: "openInNewWindowNotSaved"
-        textFormat: Text.PlainText
         visible: newWindow.visible && page.opening !== null && page.opening.notSaved
         text: qsTr("This couldn't be saved, so nothing has changed. Check that the settings folder can be written to, then try again.")
-        color: Theme.danger
-        font.pixelSize: Theme.textSmall
-        wrapMode: Text.Wrap
-        Layout.fillWidth: true
-        Accessible.role: Accessible.AlertMessage
     }
 }

@@ -2,6 +2,8 @@
 // Main.qml. Handing over between processes is in single_instance_tests.cpp; here the other process is a thread.
 // With GLANCELOT_FILE_OPENING_SHOTS set, pictures go to the log as text.
 #include "ui_test_support.hpp"
+#include "association_scratch.hpp"
+#include "file_associations.hpp"
 #include "file_opening.hpp"
 #include "glancelot/settings_file.hpp"
 #include "instance_router.hpp"
@@ -11,6 +13,7 @@
 #include <cstdio>
 #include <thread>
 
+using glancelot::FileAssociations;
 using glancelot::FileOpening;
 using glancelot::InstanceRouter;
 using glancelot::OpenRequests;
@@ -41,10 +44,11 @@ bool click(Harness& h, const QString& name) {
     return true;
 }
 // Settings > Browsing with `opening` behind the rows, as app/main.cpp gives it to the window.
-bool openSettings(Harness& h, FileOpening& opening) {
+bool openSettings(Harness& h, FileOpening& opening, FileAssociations* associations = nullptr) {
     QMetaObject::invokeMethod(h.object("settingsDialog"), "openSection", Q_ARG(QVariant, QString("browsing")), Q_ARG(QVariant, false));
     if (!QTest::qWaitFor([&] { return h.object("settingsDialog")->property("opened").toBool() && item(h, "fileOpeningSettings"); }, kWait)) return false;
     item(h, "fileOpeningSettings")->setProperty("opening", QVariant::fromValue<QObject*>(&opening));
+    if (associations) { item(h, "fileOpeningSettings")->setProperty("associations", QVariant::fromValue<QObject*>(associations)); associations->refresh(); }
     return QTest::qWaitFor([&] { return shown(h, "openInNewWindow") && item(h, "openInNewWindow")->width() > 100; }, kWait);
 }
 void shot(Harness& h, const QString& name) {
@@ -218,6 +222,80 @@ private slots:
         QVERIFY(click(h, "openInNewWindow"));
         QTRY_VERIFY_WITH_TIMEOUT(checked(h) && !shown(h, "openInNewWindowNotSaved"), kWait);
         QVERIFY(FileOpening::newWindowWanted());
+    }
+    void theEntryFollowsItsSwitch() {
+        namespace entry = glancelot::shell_associations;
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        const QString program = QDir::toNativeSeparators(config->filePath("glancelot"));
+        FileAssociations associations(scratch.place(), program);
+        QVERIFY(openSettings(h, opening, &associations));
+        const auto on = [&] { return item(h, "offerInFileManager")->property("checked").toBool(); };
+        const auto known = [&] { return item(h, "offerInFileManager")->isEnabled(); };
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "offerInFileManager") && known(), kWait);
+        QVERIFY(!on() && scratch.contents().size() <= 1); // looking changes nothing
+        QVERIFY(!shown(h, "chooseDefaultApps") && !shown(h, "updateFileManagerEntry"));
+        QVERIFY(click(h, "offerInFileManager"));
+        QTRY_COMPARE_WITH_TIMEOUT(associations.state(), QString("on"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(on() && known(), kWait);
+        QCOMPARE(entry::state(scratch.place(), program), entry::State::On);
+        QVERIFY(!shown(h, "fileManagerEntryFailed"));
+        QCOMPARE(shown(h, "chooseDefaultApps"), QSysInfo::productType() == "windows");
+        shot(h, "entry-on");
+        // The page of Windows is only opened, and only by a click.
+        QList<QUrl> pages;
+        FileAssociations::opener() = [&](const QUrl& page) { pages << page; return true; };
+        const auto restores = qScopeGuard([] { FileAssociations::opener() = nullptr; });
+        if (shown(h, "chooseDefaultApps")) {
+            QVERIFY(click(h, "chooseDefaultApps"));
+            QTRY_COMPARE_WITH_TIMEOUT(pages.size(), 1, kWait);
+            QVERIFY(pages.first().toString().startsWith("ms-settings:defaultapps"));
+        }
+        QVERIFY(click(h, "offerInFileManager"));
+        QTRY_COMPARE_WITH_TIMEOUT(associations.state(), QString("off"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!on(), kWait);
+        QVERIFY(scratch.contents().size() <= 1); // on Windows the key that the test has made itself
+    }
+    void anEntryOfAnotherPlaceIsBroughtUpToDate() {
+        namespace entry = glancelot::shell_associations;
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        const QString program = QDir::toNativeSeparators(config->filePath("glancelot"));
+        QVERIFY(entry::add(scratch.place(), QDir::toNativeSeparators(config->filePath("moved/glancelot"))));
+        FileAssociations associations(scratch.place(), program);
+        QVERIFY(openSettings(h, opening, &associations));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "updateFileManagerEntry") && shown(h, "fileManagerEntryNote"), kWait);
+        QCOMPARE(associations.state(), QString("outdated"));
+        shot(h, "entry-outdated");
+        QVERIFY(click(h, "updateFileManagerEntry"));
+        QTRY_COMPARE_WITH_TIMEOUT(associations.state(), QString("on"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "updateFileManagerEntry") && !shown(h, "fileManagerEntryNote"), kWait);
+        QCOMPARE(entry::state(scratch.place(), program), entry::State::On);
+    }
+    void aFailedEntrySaysSo() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        const AssociationScratch scratch;
+        if (!scratch.valid()) QSKIP(qPrintable("UNVERIFIED: " + scratch.problem()));
+        auto place = scratch.place();
+#ifdef Q_OS_WIN
+        place.base += '\\' + QString(300, 'x'); // a name that Windows doesn't allow
+#else
+        QFile file(config->filePath("data")); // a file where the folder should be
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        place.base = file.fileName();
+#endif
+        FileAssociations associations(place, QDir::toNativeSeparators(config->filePath("glancelot")));
+        QVERIFY(openSettings(h, opening, &associations));
+        QTRY_VERIFY_WITH_TIMEOUT(item(h, "offerInFileManager")->isEnabled(), kWait);
+        QVERIFY(click(h, "offerInFileManager"));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "fileManagerEntryFailed"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!item(h, "offerInFileManager")->property("checked").toBool(), kWait);
     }
     void theSearchFindsIt() {
         Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
