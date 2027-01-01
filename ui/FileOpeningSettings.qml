@@ -42,10 +42,10 @@ ColumnLayout {
         visible: matches
         enabled: page.entry !== "" && !page.associations.busy
         modified: checked
-        checked: page.entry !== "" && page.entry !== "off"
+        checked: page.associations !== null && page.associations.on
         onToggled: {
             page.associations.setOn(checked)
-            checked = Qt.binding(() => page.entry !== "" && page.entry !== "off")
+            checked = Qt.binding(() => page.associations !== null && page.associations.on)
         }
     }
     Label {

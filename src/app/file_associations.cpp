@@ -28,6 +28,7 @@ void FileAssociations::setOn(bool on) { run(on ? Step::Add : Step::Remove); }
 
 void FileAssociations::run(Step step) {
     if (m_thread) return; // the switch is off limits until then
+    if (step != Step::Look) m_on = step == Step::Add;
     struct Found { shell_associations::State state{}; bool ok{true}; };
     const auto found = std::make_shared<Found>();
     QThread* thread = QThread::create([found, step, place = m_place, program = m_program] {
@@ -39,6 +40,7 @@ void FileAssociations::run(Step step) {
     connect(thread, &QThread::finished, this, [this, found, step] {
         m_thread.clear();
         m_state = word(found->state);
+        m_on = found->state != shell_associations::State::Off;
         if (step != Step::Look) m_failed = !found->ok;
         emit changed();
     });

@@ -12,6 +12,7 @@ namespace glancelot {
 class FileAssociations final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString state READ state NOTIFY changed) // "" (not known yet), "off", "on", "outdated", "other"
+    Q_PROPERTY(bool on READ on NOTIFY changed) // also an entry that needs an update; while a change runs, what it is to be
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool failed READ failed NOTIFY changed) // the last change; `state` says what there is now
 public:
@@ -19,6 +20,7 @@ public:
                               QObject* parent = nullptr);
     ~FileAssociations() override;
     QString state() const { return m_state; }
+    bool on() const { return m_on; }
     bool busy() const { return !m_thread.isNull(); }
     bool failed() const { return m_failed; }
     Q_INVOKABLE void refresh();
@@ -34,6 +36,6 @@ private:
     shell_associations::Place m_place;
     QString m_program, m_state;
     QPointer<QThread> m_thread;
-    bool m_failed{};
+    bool m_on{}, m_failed{};
 };
 }
