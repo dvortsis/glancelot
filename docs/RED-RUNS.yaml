@@ -419,3 +419,91 @@ causes:
     lesson: "In a QML handler for one key, set event.accepted = false on each path that does nothing. Test that Tab reaches a new control in every view."
     fix: "Tab goes on from the photo, and from the folder path when there is no suggestion."
     fixed_in: "6a04fc17"
+
+  - id: starting-photo-near-the-end
+    match: "StepWithoutListingTests::aStepListsNothing: \\((shuffle|modified-reversed)\\) Compared lists differ"
+    example: "test StepWithoutListingTests::aStepListsNothing: (modified-reversed) Compared lists differ at index 0."
+    cause: "The test steps two photos forward and two back, and expects to be where it began. A shuffle or an order by time of change had put its starting photo at place 59 of 60, so the second step went nowhere."
+    lesson: "When an order depends on chance or on file times, ask where the photo stands and step away from the nearer end, or start in the middle by number."
+    fix: "Batch 18: the test steps back first when it starts near the end."
+    fixed_in: "a8f8000a"
+
+  - id: shell-answers-with-short-names
+    match: "PlatformIntegrationTests::aVeryLongPath: .*\\.endsWith\\(QDir::toNativeSeparators"
+    example: "test PlatformIntegrationTests::aVeryLongPath: (file) '(file?capture.shell.children.value(0):capture.execute.folder).endsWith(QDir::toNativeSeparators(item).right(150))' returned FALSE. ()"
+    cause: "From 260 characters on, the Windows shell answers with short names (8.3). The test compared the end of the text. The red-run tool sees only 'platform_integration: Failed' for it, because the log of that targeted run puts a number before each line."
+    lesson: "To check that two paths mean the same file, ask the drive, not the spelling."
+    fix: "Batch 18: the test compares the files."
+    fixed_in: "2fe28c8e"
+
+  - id: second-list-left-open
+    match: "OperationJournalUiTests::whatStoppedByItselfIsShownBeforeTheWindowGoes: \\(no longer recorded\\) Compared values are not the same"
+    example: "test OperationJournalUiTests::whatStoppedByItselfIsShownBeforeTheWindowGoes: (no longer recorded) Compared values are not the same"
+    cause: "The step opens two lists of results, and the test closed only one. The notice that it waited for comes up after both."
+    lesson: "Close every dialog that a step opens before looking for what comes after it."
+    fix: "The test closes both lists."
+    fixed_in: "ac400e00"
+
+  - id: panel-takes-the-keyboard-late
+    match: "RestartReportUiTests::theNoticeFitsBesideAPanel: \\(the folder tree, .*opened\\(\\) && focused\\(.restartClose.\\)"
+    example: "test RestartReportUiTests::theNoticeFitsBesideAPanel: (the folder tree, 100 %) 'opened() && focused(\"restartClose\")' returned FALSE. ()"
+    cause: "The folder tree takes the keyboard one turn of the event loop after it appears. That came between the press and the release of the test's key, so the button never saw a whole key press."
+    lesson: "After showing a panel that takes the keyboard, wait until it has it. Press keys only after that."
+    fix: "The test waits for the folder tree's focus."
+    fixed_in: "613deb19"
+
+  - id: focus-set-before-the-view-took-it
+    match: "LastingNoticeUiTests::escapeClosesTheNoticeOnly: .*notice->isVisible\\(\\) && close->hasActiveFocus\\(\\)"
+    example: "test LastingNoticeUiTests::escapeClosesTheNoticeOnly: (in the grid) 'notice->isVisible() && close->hasActiveFocus()' returned FALSE. ()"
+    cause: "A view takes the focus a little after the command that shows it. The test had given the focus to the notice's button before that, and lost it again."
+    lesson: "Let the window finish what a command began before the test sets the focus."
+    fix: "The helper that changes the view lets the event loop run once more."
+    fixed_in: "65bf2ecf"
+
+  - id: dialog-gives-its-own-focus-late
+    match: "CullingUiTests::theSettingIsInBrowsing: 'culling->advance\\(\\)' returned FALSE"
+    example: "test CullingUiTests::theSettingIsInBrowsing: 'culling->advance()' returned FALSE. ()"
+    cause: "Settings gives the focus to its list of sections a moment after it opens, so the test's Space went there and not to the switch."
+    lesson: "Wait for a dialog's own first focus before giving the focus to something else in it."
+    fix: "The test waits until the list of sections has the focus."
+    fixed_in: "440bb677"
+
+  - id: number-of-commands-in-a-test
+    match: "ShortcutsHelpTests::everyLabelIsTheRegistrysOwn: Compared values are not the same"
+    example: "test ShortcutsHelpTests::everyLabelIsTheRegistrysOwn: Compared values are not the same"
+    cause: "The test counts the rows of the shortcut sheet, and a packet had added commands."
+    lesson: "A packet that adds a command also looks for tests that count commands, not only for tests that press its keys."
+    fix: "The test has the new number."
+    fixed_in: "f05c3c3a"
+
+  - id: typed-a-key-that-is-a-command-now
+    match: "PerfEnumUiTests::escapeFromTypeAheadReturnsToTheSameFile: .*property\\(.searchQuery.\\)"
+    example: "test PerfEnumUiTests::escapeFromTypeAheadReturnsToTheSameFile: 'f.photoGrid()->property(\"searchQuery\").toString() == \"2\"' returned FALSE. ()"
+    cause: "The test typed 2 in the grid to search for a name. With the cursor on a photo, 2 is a rating now."
+    lesson: "When a plain key becomes a command, search all tests for that key, also where it is typed as text."
+    fix: "The test types on files that aren't photos."
+    fixed_in: "f05c3c3a"
+
+  - id: another-reader-in-a-test-that-counts
+    match: "RatingBadgeUiTests::noTileReadsAFile: Compared values are not the same"
+    example: "test RatingBadgeUiTests::noTileReadsAFile: Compared values are not the same"
+    cause: "The test counts how often a file is read, to show that tiles read none. A new part of the viewer reads photos too, for the progress of the folder and for the photo that is open."
+    lesson: "A test that counts reads names everyone who may read. Wait until the others are done, then count."
+    fix: "The test opens a photo without stars and waits for the viewer's own reads."
+    fixed_in: "f05c3c3a"
+
+  - id: another-reader-at-the-gate
+    match: "MetaRolesTests::(theStatusSaysWhenTheOrderIsWhole|theWholeOrderKeepsALaterStatus): .*viewer\\.navigating\\(\\).*p2\\.jpg"
+    example: "test MetaRolesTests::theStatusSaysWhenTheOrderIsWhole: '!viewer.navigating() && viewer.snapshot().files.front().filename() == \"p2.jpg\"' returned FALSE. ()"
+    cause: "The test lets a fixed number of reads through. A new part of the viewer used up one of them, so the order never got what it waited for."
+    lesson: "A gate that lets a number of reads through first waits for the reads that aren't its subject."
+    fix: "The test waits for the viewer's own read and lets one fewer through."
+    fixed_in: "083b9af0"
+
+  - id: made-up-photos-and-a-real-service
+    match: "RatingBadgeUiTests::aTileShowsOnlyItsOwnPhotosRating: Compared values are not the same"
+    example: "test RatingBadgeUiTests::aTileShowsOnlyItsOwnPhotosRating: Compared values are not the same"
+    cause: "The photos of this test exist only in a cache. The viewer asks for the sidecar of each photo now, so every rating waited for an answer."
+    lesson: "When a test makes up its photos, switch off every service that would ask the drive about them."
+    fix: "The test takes that service away after it has made the window."
+    fixed_in: "083b9af0"
