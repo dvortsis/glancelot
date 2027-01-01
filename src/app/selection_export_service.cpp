@@ -1,6 +1,7 @@
 #include "selection_export_service.hpp"
 #include "../core/read_target.hpp"
 #include "../core/system_path.hpp"
+#include "glancelot/seen_files.hpp"
 #include "name_guard.hpp"
 #include <QCoreApplication>
 #include <QDir>
@@ -9,6 +10,7 @@
 #include <QStandardPaths>
 #include <QVariantList>
 #include <QtQml/qqml.h>
+#include "../core/same_file.hpp"
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
@@ -58,6 +60,8 @@ QString reasonName(ExportSkip reason) {
     case ExportSkip::Duplicate: return QStringLiteral("duplicate");
     case ExportSkip::OutsideRoot: return QStringLiteral("outsideRoot");
     case ExportSkip::Unrepresentable: return QStringLiteral("unrepresentable");
+    case ExportSkip::AnotherFile: return QStringLiteral("anotherFile");
+    case ExportSkip::ChangedSinceSeen: return QStringLiteral("changedSinceSeen");
     }
     return QStringLiteral("missing");
 }
@@ -151,15 +155,15 @@ void SelectionExportService::workerDone() {
     }
 }
 
-quint64 SelectionExportService::prepare(const QStringList& paths) {
+quint64 SelectionExportService::prepare(const QStringList& paths, const QVariant& seen) {
     const quint64 id = ++d->lastId;
     d->snapshot.reset();
     const std::size_t limit = d->maxItems;
-    auto job = [this, id, paths, limit](std::stop_token cancel) {
+    auto job = [this, id, paths, limit, expected = SeenFiles::from(seen)](std::stop_token cancel) {
         auto snapshot = std::make_shared<Snapshot>();
         QVariantMap summary{{"status", "ready"}, {"maxItems", qulonglong(limit)}};
         try {
-            int files = 0, folders = 0;
+            int files = 0, folders = 0, notSeen = 0;
             if (std::size_t(paths.size()) > limit) {
                 summary["status"] = "tooMany";
             } else {
@@ -171,6 +175,11 @@ quint64 SelectionExportService::prepare(const QStringList& paths) {
                     std::error_code error;
                     const auto target = glancelot::detail::readTarget(path, error);
                     if (!target || error) { snapshot->skipped.push_back({path, ExportSkip::Missing}); continue; }
+                    if (const auto match = glancelot::detail::matchSeen(expected.find(text), *target); match != glancelot::detail::SeenMatch::Same) {
+                        snapshot->skipped.push_back({path, match == glancelot::detail::SeenMatch::Other ? ExportSkip::AnotherFile : ExportSkip::ChangedSinceSeen});
+                        ++notSeen;
+                        continue;
+                    }
                     ExportItem item;
                     item.path = target->path;
                     item.kind = target->kind;
@@ -184,7 +193,8 @@ quint64 SelectionExportService::prepare(const QStringList& paths) {
             summary["total"] = paths.size();
             summary["files"] = files;
             summary["folders"] = folders;
-            summary["unavailable"] = qulonglong(snapshot->skipped.size());
+            summary["unavailable"] = qulonglong(snapshot->skipped.size() - std::size_t(notSeen));
+            summary["notSeen"] = notSeen;
         } catch (const std::exception& failure) {
             snapshot->items.clear();
             summary["status"] = "error";

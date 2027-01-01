@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QImage>
 #include <QStringList>
+#include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
@@ -143,6 +144,10 @@ public:
     // F002: asynchronous, cancellable folder-name completion for the typed path. Emits pathCompletions(text, names) for the
     // newest request only; names are child folders of the typed scope whose names start with the last segment (at most 20).
     Q_INVOKABLE void completePath(const QString& text);
+    // For a command that acts on the photo on screen: which file its picture was read from, as a SeenFiles (glancelot/seen_files.hpp).
+    // For other files, and while that photo has no picture here or its new version can't be shown: what `others` says, which is the
+    // grid's answer, else the last look at the folder. Ask when the command begins.
+    Q_INVOKABLE QVariant seenFiles(const QVariant& others = {}) const;
     Q_INVOKABLE bool copyFilePath(const QStringList& paths = QStringList());
     Q_INVOKABLE bool copyFileUrls(const QStringList& paths = QStringList());
     Q_INVOKABLE bool copyImageBitmap();

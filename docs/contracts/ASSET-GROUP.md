@@ -62,6 +62,7 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 - `companionsNotListed`: the count of companions past the listed ones;
 - `companionsIncomplete`: true when `kExpandBudgetMs` ran out or a parent folder couldn't be read. A cancel instead returns `Expansion::cancelled` (see "Failure and cancellation");
 - `name`: the file name shown on each `companions` row, and on the transfer summary's `collisions`, `targets` and `rejected` rows.
+- `sidecars`: on a `rejected` row of a delete or a move, the names of the sidecars that stay with that file, in one text. Missing when there are none.
 
 ## Rules
 

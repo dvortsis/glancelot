@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
@@ -61,7 +62,9 @@ public:
     Q_INVOKABLE QVariantMap renamePath(const QString& sourcePath, const QString& newName);
 
     // scope: "file" | "asset". Summary: renames [{from, to}], collisions, excluded. Asset scope returns a refusal until B2 lands.
-    Q_INVOKABLE quint64 planRename(const QString& sourcePath, const QString& newName, const QString& scope);
+    // seen: a SeenFiles (glancelot/seen_files.hpp) of the file the person saw under this path, or nothing. Another file by now isn't
+    // renamed: the summary then has `error`.
+    Q_INVOKABLE quint64 planRename(const QString& sourcePath, const QString& newName, const QString& scope, const QVariant& seen = {});
     Q_INVOKABLE bool confirmRename(quint64 id);
 
     // Creates a new folder named `folderName` inside `parentDirectory`.

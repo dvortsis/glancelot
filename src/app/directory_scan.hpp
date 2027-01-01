@@ -24,6 +24,7 @@
 #include <numeric>
 #include <optional>
 #include <stop_token>
+#include <utility>
 #include <vector>
 
 namespace directory_scan {
@@ -62,8 +63,8 @@ inline QString keyFor(const QString& path) {
 #endif
     return key;
 }
-inline qint64 modifiedMs(const glancelot::FileMeta& meta) {
-    if (!meta.known) return -1;
+// From the file clock's epoch to the system's.
+inline std::chrono::seconds fileEpoch() {
     using namespace std::chrono;
     // Portable conversion (no clock_cast/to_sys, which older standard libraries lack). The two clocks' epochs lie whole
     // seconds apart, so rounding their distance once gives one file time the same value every time.
@@ -75,7 +76,11 @@ inline qint64 modifiedMs(const glancelot::FileMeta& meta) {
                 return round<seconds>(duration<double>(before.time_since_epoch()) - duration<double>(file));
         }
     }();
-    return (floor<milliseconds>(fs::file_time_type::duration(meta.modified)) + epochs).count();
+    return epochs;
+}
+inline qint64 modifiedMs(const glancelot::FileMeta& meta) {
+    if (!meta.known) return -1;
+    return (std::chrono::floor<std::chrono::milliseconds>(fs::file_time_type::duration(meta.modified)) + fileEpoch()).count();
 }
 
 struct Row {
@@ -103,6 +108,42 @@ inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) 
     return row;
 }
 
+// What a listing read with the names: kind, size and modified time, for a command on a row that shows no picture. It never changes, so
+// a command and a tick can hold on to it, and no file is opened for it.
+class RowFacts {
+public:
+    // `index`: the row of each key. Made here if it is left out.
+    explicit RowFacts(const std::vector<Row>& rows, QHash<QString, int> index = {}) : index_(std::move(index)) {
+        if (index_.isEmpty()) for (std::size_t i = 0; i < rows.size(); ++i) index_.insert(rows[i].key, int(i));
+        facts_.reserve(rows.size());
+        for (const auto& row : rows) facts_.push_back({row.size, row.stamp, row.kind == glancelot::EntryKind::Folder, row.link});
+    }
+    // Unknown if the listing has no such name or couldn't read its size.
+    glancelot::SeenFile find(const QString& key) const {
+        const int row = index_.value(key, -1);
+        if (row < 0 || std::size_t(row) >= facts_.size()) return {};
+        const Fact& fact = facts_[std::size_t(row)];
+        glancelot::SeenFile file;
+        file.folder = fact.folder; file.link = fact.link; file.known = fact.folder || fact.link || fact.size >= 0;
+        file.bytes = std::uintmax_t(std::max<qint64>(0, fact.size));
+#ifdef Q_OS_WIN
+        file.modified = fact.stamp; // the same ticks
+#else
+        if (!fact.link) // else it is the time of what the link leads to
+            file.modified = std::chrono::duration_cast<std::chrono::nanoseconds>(fs::file_time_type::duration(fact.stamp) + fileEpoch()).count();
+#endif
+        return file;
+    }
+    // Whether a row says the same of its file as `other`, as far as both know.
+    static bool agree(const glancelot::SeenFile& a, const glancelot::SeenFile& b) {
+        return a.known && b.known && a.folder == b.folder && a.link == b.link && ((a.folder && !a.link) || glancelot::detail::sameContents(a, b));
+    }
+private:
+    struct Fact { qint64 size, stamp; bool folder, link; };
+    QHash<QString, int> index_;
+    std::vector<Fact> facts_;
+};
+
 // Built entirely on the worker: strings, keys and the key->row index. The GUI thread only swaps it in.
 struct Listing {
     std::vector<Row> rows;
@@ -111,6 +152,8 @@ struct Listing {
     bool rowsPublished{};   // the rows already went out as the definitive batch; this result carries only identities
     qsizetype rowCount{};
     fs_watch::Snapshot identities;
+    std::shared_ptr<const RowFacts> facts;                     // of `rows`, and handed over with them
+    std::vector<std::pair<QString, glancelot::SeenFile>> changed; // by key: what Request::shown had, where `facts` says something else
     QHash<QString, QString> renamed;
     bool renamedDirectory{};
 };
@@ -356,6 +399,7 @@ struct Request {
     Tuning tuning;
     Enumerator enumerator;   // empty: the real filesystem
     std::function<void(std::stop_token)> beforeProbes; // empty outside perf_enum tests
+    std::shared_ptr<const RowFacts> shown; // the listing on screen, or the last one that was
 };
 #ifdef GLANCELOT_PERF_ENUM_TESTING
 // Copied at model construction; only the perf_enum_tests executable compiles this.
@@ -467,12 +511,18 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
     // complete rename baseline and only adds avoidable native I/O and memory.
     const auto minimumIdentityCost = fs_watch::entryBytes(base);
     if (entries.size() > fs_watch::IdentityByteBudget / minimumIdentityCost) result.identities.complete = false;
+    result.facts = std::make_shared<const RowFacts>(result.rows, result.index);
+    if (request.shown) for (const auto& row : result.rows) {
+        const auto was = request.shown->find(row.key);
+        if (was.known && !RowFacts::agree(was, result.facts->find(row.key))) result.changed.emplace_back(row.key, was);
+    }
 
     std::vector<Row> probing; // what the probes below still need after the rows have been handed over
     if (arrivals) {
         Listing definitive;
         definitive.truncated = result.truncated; definitive.rowCount = result.rowCount; definitive.sortPartial = result.sortPartial;
         if (result.identities.complete) probing = result.rows;
+        definitive.facts = std::move(result.facts); definitive.changed = std::move(result.changed);
         definitive.rows = std::move(result.rows); definitive.index = std::move(result.index);
         result.rows = {}; result.index = {};
         Batch batch;
@@ -498,9 +548,10 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
         fs_watch::probe(nativePath(request.directory)) == directoryEntryRevision;
     const auto directoryIdentity = directoryEntryRevision.identity();
     const auto& prior = request.prior;
+    const auto lasting = [&] { return fs_watch::numbersLast(request.directory); };
     result.renamedDirectory = keyFor(prior.directory) != keyFor(request.directory) && !directoryIdentity.isEmpty() &&
-        directoryIdentity == prior.entryRevision.identity() &&
-        fs_watch::directoryProbe(nativePath(prior.directory)).identity() != directoryIdentity;
+        fs_watch::renamedItem(prior.entryRevision, directoryEntryRevision, lasting) &&
+        !fs_watch::renamedItem(fs_watch::directoryProbe(nativePath(prior.directory)), directoryEntryRevision, lasting);
     if (keyFor(prior.directory) == keyFor(request.directory) || result.renamedDirectory)
         result.renamed = fs_watch::renames(prior, result.identities);
     return result;
