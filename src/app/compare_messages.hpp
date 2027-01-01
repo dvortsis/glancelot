@@ -11,6 +11,9 @@ inline QString memory(int panes) {
         ? QCoreApplication::translate("Compare", "There isn't enough free memory for this photo beside the others. Remove another photo or close other programs, then try again. Two photos need less than four.")
         : QCoreApplication::translate("Compare", "There isn't enough free memory for this photo beside the other one. Close other programs, then try again.");
 }
+inline QString gone() {
+    return QCoreApplication::translate("Compare", "This photo is no longer available. Check that it still exists, that its drive is connected and that you have permission to open it.");
+}
 inline QString tooLarge(int panes) {
     return panes > 2
         ? QCoreApplication::translate("Compare", "This photo is too large to compare with three others, where each can have 16 megapixels. Compare two photos, which can have 32 each, or open it on its own.")
