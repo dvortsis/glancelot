@@ -115,6 +115,8 @@ A plan for the Windows machine is with the lead.
 ## Not verified
 
 - Everything that needs a build: no compiler has seen this code.
+- **Part 1 alone.** The queued runs build both parts together. Part 1 lands first, so it needs a build of its own before PR 160 is marked ready.
+- **The fuzz target.** No queued run builds `metadata_fuzz`, and the hosted `fuzz-smoke` is skipped for now.
 - **Files of real cameras: none was read.** The RAW layouts come from public descriptions. Sample files are needed before the release.
 - A screen reader. Names and roles are set and tested as properties only.
 - How the list looks. The lead looks at the pictures.
