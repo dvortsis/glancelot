@@ -322,6 +322,10 @@
         <source>it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it</source>
         <translation>[ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Õpéñ ît fîrst, õr délété ît wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
     </message>
+    <message>
+        <source>“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it</source>
+        <translation>[“%1” îñ ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Dõwñlõàd sûçh fîlés fîrst, õr délété thé fõldér wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
+    </message>
 </context>
 <context>
     <name>DeleteFlow</name>
@@ -400,6 +404,10 @@
     <message>
         <source>Close this message</source>
         <translation>[Çlõsé thîs méssàgé]</translation>
+    </message>
+    <message>
+        <source>Glancelot first checks that everything in a folder is on this computer. This can take a while for a large folder.</source>
+        <translation>[Glàñçélõt fîrst çhéçks thàt évérýthîñg îñ à fõldér îs õñ thîs çõmpûtér. Thîs çàñ tàké à whîlé fõr à làrgé fõldér.]</translation>
     </message>
 </context>
 <context>

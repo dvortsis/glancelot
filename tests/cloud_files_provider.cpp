@@ -1,6 +1,6 @@
 // CLOUD-FILES: a small sync program for cloud_files_tests, Windows only. It makes a folder of the test's own a sync root, puts one
-// placeholder in it for each file of a content folder, and hands the content over when somebody reads a placeholder. Facts of the
-// Cloud Files API: cfapi.h and learn.microsoft.com/windows/win32/cfapi.
+// placeholder in it for each file of a content folder and of the folder "Album" in that, and hands the content over when somebody
+// reads a placeholder. Facts of the Cloud Files API: cfapi.h and learn.microsoft.com/windows/win32/cfapi.
 //   cloud_files_provider <root> <content>   "ready" or the reason, then a line for each request: "fetch <name>", "cancel <name>"
 //   cloud_files_provider --clean <home>     unregisters and deletes what an earlier run has left in the marked folder <home>
 // On its input: "mode give" (the start), "mode hold", "mode offline", "ping". Each is answered with "done". The end of the input
@@ -87,6 +87,26 @@ bool isTestHome(const fs::path& home) {
     std::error_code error;
     return home.is_absolute() && home.filename() == L"glancelot-cloud-files-test" && fs::is_regular_file(home / L"glancelot-test-folder", error);
 }
+// One file or folder of the content, by its path in there, which is also its identity.
+HRESULT place(const fs::path& root, const fs::path& item) {
+    WIN32_FILE_ATTRIBUTE_DATA facts{};
+    if (!GetFileAttributesExW((content / item).c_str(), GetFileExInfoStandard, &facts)) return HRESULT_FROM_WIN32(GetLastError());
+    const bool folder = (facts.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    const std::wstring name = item.filename().native();
+    const std::wstring& identity = item.native();
+    CF_PLACEHOLDER_CREATE_INFO made{};
+    made.RelativeFileName = name.c_str();
+    if (!folder) { made.FsMetadata.FileSize.LowPart = facts.nFileSizeLow; made.FsMetadata.FileSize.HighPart = LONG(facts.nFileSizeHigh); }
+    auto& basic = made.FsMetadata.BasicInfo;
+    basic.FileAttributes = folder ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+    basic.LastWriteTime.LowPart = facts.ftLastWriteTime.dwLowDateTime; basic.LastWriteTime.HighPart = LONG(facts.ftLastWriteTime.dwHighDateTime);
+    basic.CreationTime = basic.LastAccessTime = basic.ChangeTime = basic.LastWriteTime;
+    made.FileIdentity = identity.c_str(); made.FileIdentityLength = DWORD(identity.size() * sizeof(wchar_t));
+    made.Flags = folder ? CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC | CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION : CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC;
+    DWORD done = 0;
+    const HRESULT result = CfCreatePlaceholders((root / item).parent_path().c_str(), &made, 1, CF_CREATE_FLAG_NONE, &done);
+    return FAILED(result) ? result : made.Result;
+}
 int clean(const fs::path& home) {
     std::error_code error;
     if (!fs::exists(home, error)) return 0;
@@ -96,7 +116,12 @@ int clean(const fs::path& home) {
     for (const auto& run : runs) {
         const auto root = run / L"Photos";
         CfUnregisterSyncRoot(root.c_str()); // fails if it isn't one any more
-        for (const auto& entry : fs::directory_iterator(root, error)) if (entry.path().parent_path() == root) DeleteFileW(entry.path().c_str());
+        for (const auto& folder : {root / L"Album", root}) {
+            std::vector<fs::path> files;
+            for (const auto& entry : fs::directory_iterator(folder, error)) if (entry.path().parent_path() == folder) files.push_back(entry.path());
+            for (const auto& file : files) DeleteFileW(file.c_str());
+            if (folder != root) RemoveDirectoryW(folder.c_str());
+        }
         RemoveDirectoryW(root.c_str()); RemoveDirectoryW(run.c_str());
     }
     return 0;
@@ -129,25 +154,15 @@ int wmain(int argc, wchar_t** argv) {
 
     std::error_code error;
     for (const auto& entry : fs::directory_iterator(content, error)) {
-        const auto name = entry.path().filename().native();
-        WIN32_FILE_ATTRIBUTE_DATA facts{};
-        if (!GetFileAttributesExW(entry.path().c_str(), GetFileExInfoStandard, &facts)) { result = HRESULT_FROM_WIN32(GetLastError()); break; }
-        CF_PLACEHOLDER_CREATE_INFO made{};
-        made.RelativeFileName = name.c_str();
-        made.FsMetadata.FileSize.LowPart = facts.nFileSizeLow; made.FsMetadata.FileSize.HighPart = LONG(facts.nFileSizeHigh);
-        auto& basic = made.FsMetadata.BasicInfo;
-        basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-        basic.LastWriteTime.LowPart = facts.ftLastWriteTime.dwLowDateTime; basic.LastWriteTime.HighPart = LONG(facts.ftLastWriteTime.dwHighDateTime);
-        basic.CreationTime = basic.LastAccessTime = basic.ChangeTime = basic.LastWriteTime;
-        made.FileIdentity = name.c_str(); made.FileIdentityLength = DWORD(name.size() * sizeof(wchar_t));
-        made.Flags = CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC;
-        DWORD done = 0;
-        result = CfCreatePlaceholders(root.c_str(), &made, 1, CF_CREATE_FLAG_NONE, &done);
-        if (SUCCEEDED(result)) result = made.Result;
-        if (FAILED(result)) break;
+        if (!entry.is_directory(error)) result = place(root, entry.path().filename());
+        if (FAILED(result)) { CfDisconnectSyncRoot(connection); return failed("CfCreatePlaceholders", result); }
     }
-    if (FAILED(result)) { CfDisconnectSyncRoot(connection); return failed("CfCreatePlaceholders", result); }
+    // Only one test needs the folder, so the others go on without it.
+    const fs::path album = L"Album";
+    if (fs::is_directory(content / album, error)) result = place(root, album);
+    for (const auto& entry : fs::directory_iterator(content / album, error)) if (SUCCEEDED(result)) result = place(root, album / entry.path().filename());
     say("ready");
+    if (FAILED(result)) failed("Album", result);
 
     for (std::string line; std::getline(std::cin, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();

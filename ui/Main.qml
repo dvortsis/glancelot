@@ -791,9 +791,11 @@ ApplicationWindow {
     }
     function stopSlideshow() { slideshowOn = false; slideshowTimer.stop(); slideshowSkipTimer.stop() }
     function setSlideshowSeconds(seconds) { slideshowSeconds = Math.max(1, Math.min(60, seconds)); if (slideshowOn) slideshowTimer.restart() }
-    function slideshowStep() {
+    function slideshowStep() { slideshowGo(false) }
+    // `late`: the photo is still being downloaded, and the slideshow has waited for it long enough. The step ends the download.
+    function slideshowGo(late) {
         // A step of its own that is still running (listing a big folder, walking many folders) is not a dead end: wait for it.
-        if (!slideshowOn || viewer.loading || viewer.navigating || app.modalOpen) return
+        if (!slideshowOn || (viewer.loading && !late) || viewer.navigating || app.modalOpen) return
         // No folder-size check here: under "continue" the slideshow legitimately passes through folders with one photo.
         // The failure bound is flat under "continue" and "stop" (it must not depend on the folder the step landed in) and
         // is one full pass of a short folder only when the slideshow loops that folder.
@@ -847,6 +849,13 @@ ApplicationWindow {
         interval: app.slideshowSeconds * 1000
         repeat: true
         onTriggered: if (!slideshowSkipTimer.running) app.slideshowStep()
+    }
+    Timer { // the time of the slide and a little more
+        objectName: "slideshowDownloadTimer"
+        interval: app.slideshowSeconds * 1000 + 3000
+        repeat: true
+        running: app.slideshowOn && app.fetching
+        onTriggered: app.slideshowGo(true)
     }
     Timer {
         id: slideshowSkipTimer

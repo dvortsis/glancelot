@@ -250,6 +250,17 @@ journal::Outcome journalOutcome(DeleteOutcome outcome) {
     default: return journal::Outcome::Failed;
     }
 }
+// A folder stays when a file in it is only online, and that file is named in the words that a photo by itself gets.
+std::vector<DeleteResult> moveAll(const DeletionPlan& plan, TrashBackend& backend, std::stop_token cancel, const std::function<void(std::size_t, std::size_t)>& progress) {
+    auto results = executeDeletion(plan, backend, cancel, progress);
+    const QString mark = QString::fromLatin1(glancelot::detail::kOnlineInside);
+    for (DeleteResult& result : results) {
+        const QString message = QString::fromStdString(result.message);
+        if (result.outcome == DeleteOutcome::Failed && message.startsWith(mark))
+            result.message = QCoreApplication::translate("Delete","“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it").arg(message.mid(mark.size())).toStdString();
+    }
+    return results;
+}
 // Trashes the plan, and records it when there is a journal: each batch is durable before its first item is touched.
 Execution execute(const DeletionPlan& plan, TrashBackend& backend, std::stop_token cancel, bool mayRunUnrecorded, const QString& origin,
                   const QString& scope, const std::function<void(std::size_t, std::size_t)>& progress) {
@@ -259,7 +270,7 @@ Execution execute(const DeletionPlan& plan, TrashBackend& backend, std::stop_tok
     for (const MutationTarget& target : plan.targets) header.totalPathBytes += mutation_journal::pathBytes(displayPath(target.path));
     Recording recording;
     if (recording.begin(header) == Recording::Begin::Failed && !mayRunUnrecorded) return {{}, recording.why()};
-    if (!recording.on()) return {executeDeletion(plan, backend, cancel, progress), {}};
+    if (!recording.on()) return {moveAll(plan, backend, cancel, progress), {}};
     Execution out;
     const std::size_t total = plan.targets.size();
     out.results.reserve(total);
@@ -276,7 +287,7 @@ Execution execute(const DeletionPlan& plan, TrashBackend& backend, std::stop_tok
             for (std::size_t i = from; i < total; ++i) out.results.push_back({plan.targets[i].path, DeleteOutcome::Cancelled, why});
             break;
         }
-        for (DeleteResult& result : executeDeletion(batch, backend, cancel, [&](std::size_t done, std::size_t) { if (progress) progress(from + done, total); })) {
+        for (DeleteResult& result : moveAll(batch, backend, cancel, [&](std::size_t done, std::size_t) { if (progress) progress(from + done, total); })) {
             journal::ItemOutcome outcome;
             outcome.outcome = journalOutcome(result.outcome);
             outcome.trashToken = QString::fromStdString(result.trashToken); // undo stays None until restoring by token exists (1.1)

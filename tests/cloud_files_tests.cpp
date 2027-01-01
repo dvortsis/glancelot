@@ -7,6 +7,7 @@
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/directory_listing.hpp"
+#include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/thumbnail_service.hpp"
@@ -16,11 +17,17 @@
 #include "online_fetch.hpp"
 #include "platform_trash.hpp"
 #include "../src/core/link_policy.hpp"
+#include "../src/core/read_target.hpp"
 #include <QGuiApplication>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QtTest>
+#include <atomic>
 #include <memory>
+#ifdef Q_OS_WIN
+#include "cloud_files_shell_delete.hpp"
+#endif
 
 using namespace glancelot;
 using cloud_test::Place;
@@ -69,11 +76,17 @@ QString phase(const QList<QJsonObject>& said) { return said.isEmpty() ? "nothing
 // Any program may set this mark, and Windows then fetches nothing. The file stays an ordinary one.
 bool setOffline(const QString& path, bool on) { return SetFileAttributesW(native(path).c_str(), on ? FILE_ATTRIBUTE_OFFLINE : FILE_ATTRIBUTE_NORMAL); }
 
+struct Bin final : TrashBackend { // takes nothing away
+    std::atomic<int>& calls;
+    explicit Bin(std::atomic<int>& count) : calls(count) {}
+    DeleteResult moveToTrash(const MutationTarget& target) override { ++calls; return {target.path, DeleteOutcome::Trashed, {}}; }
+};
+
 // A folder of the test's own that a sync program of the test manages. All of it is inside one marked folder in the system's folder
 // for temporary files. The program unregisters it when its input ends, also when this process dies, and the next run clears what
 // is left after a power cut.
 struct SyncedFolder {
-    QString home = QDir::tempPath() + "/glancelot-cloud-files-test", root, problem;
+    QString home = cloud_test::syncHome(), root, problem;
     QTemporaryDir content; // what is "online"
     QProcess provider;
     QStringList said;
@@ -83,6 +96,7 @@ struct SyncedFolder {
         root = home + QString("/%1/Photos").arg(QCoreApplication::applicationPid());
         if (!QDir().mkpath(root) || !cloud_test::put(home + "/glancelot-test-folder", "made by cloud_files_tests")) { problem = "no folder"; return; }
         int seed = 0;
+        if (!QDir(content.path()).mkpath("Album")) { problem = "no folder"; return; }
         for (const auto& name : names) {
             QImage image(QSize(120, 90), QImage::Format_RGB32); image.fill(QColor::fromHsv(++seed * 30 % 360, 200, 200));
             if (!image.save(content.filePath(name), "PNG")) { problem = "no photo"; return; }
@@ -117,7 +131,7 @@ class CloudFilesTests : public QObject {
 #ifdef Q_OS_WIN
     std::unique_ptr<SyncedFolder> synced; // for all cases that need one; each has photos of its own
     bool sync() {
-        if (!synced) synced = std::make_unique<SyncedFolder>(QStringList{"browse1.png", "browse2.png", "browse3.png", "open.png", "stop.png", "fail.png", "copy.png", "move.png", "trash.png"});
+        if (!synced) synced = std::make_unique<SyncedFolder>(QStringList{"browse1.png", "browse2.png", "browse3.png", "open.png", "stop.png", "fail.png", "copy.png", "move.png", "trash.png", "shell.png", "Album/inside.png"});
         return synced->problem.isEmpty();
     }
 #define NEED_SYNC_ROOT if (!sync()) QSKIP(qPrintable("This system doesn't let a test manage a folder as a sync program: " + synced->problem))
@@ -440,15 +454,49 @@ private slots:
         QCOMPARE(place.fetches(), QStringList{"p1.png"}); QVERIFY(detail::isOnlineOnly(native(place.path(1))));
     }
 
+    // ---- A folder goes to the Recycle Bin only when everything in it is on this computer
+    void aFolderIsLookedThroughBeforeItGoes_data() {
+        QTest::addColumn<QString>("online"); QTest::addColumn<QString>("meanwhile"); QTest::addColumn<QString>("outcome"); QTest::addColumn<QString>("says");
+        QTest::newRow("everything is here") << "" << "" << "trashed" << "";
+        QTest::newRow("online at the top") << "z.png" << "" << "failed" << "“z.png” in it is only online";
+        QTest::newRow("online deep down") << "deep/deeper/c.png" << "" << "failed" << "“deep\\deeper\\c.png” in it is only online";
+        QTest::newRow("stopped") << "" << "stop" << "cancelled" << "";
+        QTest::newRow("a part can't be read") << "" << "close" << "failed" << "not everything in it could be checked";
+    }
+    void aFolderIsLookedThroughBeforeItGoes() {
+        QFETCH(QString, online); QFETCH(QString, meanwhile); QFETCH(QString, outcome); QFETCH(QString, says);
+        const QTemporaryDir dir; const QDir album(dir.filePath("album")); QVERIFY(QDir().mkpath(album.filePath("deep/deeper")));
+        const QStringList files{"a.png", "deep/b.png", "deep/deeper/c.png", "z.png"};
+        for (const auto& file : files) QVERIFY(cloud_test::put(album.filePath(file), "1"));
+        if (!online.isEmpty()) QVERIFY(setOffline(album.filePath(online), true));
+        std::atomic<int> calls{0};
+        FileOperationService service(std::make_unique<Bin>(calls));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const auto id = service.plan({album.path()}, "folders");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        static QSemaphore came, go; // the look has come to the innermost folder, and may go on
+        const auto restore = qScopeGuard([] { detail::folderHookForTesting = nullptr; });
+        if (meanwhile == "stop") detail::folderHookForTesting = [](const std::filesystem::path& folder) { if (folder.filename() == L"deeper") { came.release(); (void)go.tryAcquire(1, kWait); } return false; };
+        if (meanwhile == "close") detail::folderHookForTesting = [](const std::filesystem::path& folder) { return folder.filename() == L"deeper"; };
+        QVERIFY(service.confirm(id));
+        if (meanwhile == "stop") { const bool there = came.tryAcquire(1, kWait); service.cancel(id); go.release(); QVERIFY(there); }
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        const auto row = finished[0][1].toList().value(0).toMap(); const QString message = row["message"].toString();
+        QVERIFY2(row["outcome"].toString() == outcome, qPrintable(row["outcome"].toString() + ": " + message));
+        QVERIFY2(says.isEmpty() ? message.isEmpty() : message.startsWith(says), qPrintable(message));
+        QCOMPARE(calls.load(), outcome == "trashed" ? 1 : 0); // otherwise the shell never hears of the folder
+        for (const auto& file : files) QVERIFY(QFileInfo::exists(album.filePath(file)));
+    }
+
     // ---- Files that a real sync program keeps online
     void browsingASyncedFolderDownloadsNothing() {
         NEED_SYNC_ROOT;
         const auto first = synced->path("browse1.png");
         QVERIFY(detail::isOnlineOnly(native(first))); QVERIFY(!detail::isLink(native(first)) && !detail::isLink(native(synced->root)));
         Navigator steps; std::error_code error;
-        QVERIFY(steps.open(native(first), error)); QCOMPARE(int(steps.snapshot().files.size()), 9);
+        QVERIFY(steps.open(native(first), error)); QCOMPARE(int(steps.snapshot().files.size()), 10);
         for (int i = 0; i < 3; ++i) QVERIFY(steps.step(1).has_value());
-        for (const auto& entry : listDirectory(native(synced->root), SortSpec{}).entries) { QVERIFY(!entry.link && entry.kind == EntryKind::Image); QVERIFY(entry.meta.remote); }
+        for (const auto& entry : listDirectory(native(synced->root), SortSpec{}).entries) { if (entry.kind == EntryKind::Folder) { QVERIFY(!entry.link); continue; } QVERIFY(!entry.link && entry.kind == EntryKind::Image); QVERIFY(entry.meta.remote); }
         ThumbnailService thumbnails(cloud_test::realDecoder()); QSignalSpy failed(&thumbnails, &ThumbnailService::failed);
         for (int i = 1; i <= 3; ++i) { const auto file = synced->path(QString("browse%1.png").arg(i)); QVERIFY(thumbnails.request(file, 64, thumbnails.epoch())); QVERIFY(detail::readMetadata(file, {}).fileSize > 0); }
         QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 3, kWait); thumbnails.shutdown();
@@ -509,12 +557,36 @@ private slots:
         const auto result = platform_trash::make()->moveToTrash(*target);
         QVERIFY(result.outcome != DeleteOutcome::Trashed); QVERIFY(QString::fromStdString(result.message).contains("only online"));
         QVERIFY(QFileInfo::exists(synced->path("trash.png"))); QVERIFY(synced->fetched("trash.png").isEmpty());
+        if (!QFileInfo::exists(synced->path("Album/inside.png"))) return; // whatTheShellDoesByItself says why
+        std::atomic<int> calls{0}; Bin bin(calls);
+        const auto folder = executeDeletion(planDeletion({native(synced->path("Album"))}), bin); QCOMPARE(int(folder.size()), 1);
+        QCOMPARE(QString::fromStdString(folder[0].message), QString(detail::kOnlineInside) + "inside.png"); QCOMPARE(calls.load(), 0);
+        QVERIFY(synced->fetched("Album").isEmpty());
+    }
+    // It only reports, so that the refusal above can be judged. The shell may put both into the Recycle Bin of this machine.
+    void whatTheShellDoesByItself() {
+        NEED_SYNC_ROOT;
+        (void)synced->fetched(); // and with it what the provider has said about the folder
+        for (const QString name : {"shell.png", "Album"}) {
+            const QString path = synced->path(name); QString answer = "it isn't there to be tried: " + synced->said.filter("Album: ").join(", ");
+            if (QFileInfo::exists(name == "Album" ? path + "/inside.png" : path)) {
+                QProcess shell; shell.start(QCoreApplication::applicationFilePath(), {"--shell-delete", path});
+                if (shell.waitForFinished(60000)) answer = QString::fromUtf8(shell.readAllStandardOutput()).trimmed();
+                else { shell.kill(); shell.waitForFinished(kWait); answer = "no answer in a minute, as when it asks somebody"; }
+                answer += QFileInfo::exists(path) ? "; it is still in its folder" : "; it has left its folder";
+                answer += synced->fetched(name).isEmpty() ? "; nothing was downloaded" : "; its content was downloaded";
+            }
+            qInfo("SHELL-ONLINE-ONLY: %s: %s", name == "Album" ? "a folder with such a file" : "a file", qPrintable(answer));
+        }
     }
 #endif
 };
 int main(int argc, char** argv) {
     CLOUD_WORKER(argc, argv);
     detail::showOnlineOnlyFiles(); // as both programs do
+#ifdef Q_OS_WIN
+    if (argc == 3 && qstrcmp(argv[1], "--shell-delete") == 0) { QCoreApplication app(argc, argv); return cloud_test::shellDelete(app.arguments().last()); }
+#endif
     QGuiApplication app(argc, argv);
     CloudFilesTests tests;
     return QTest::qExec(&tests, argc, argv);

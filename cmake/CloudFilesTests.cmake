@@ -1,7 +1,7 @@
 # CLOUD-FILES: files that a sync program manages, with a worker that plays its part, and on Windows with a sync root of the test's own.
 include_guard(GLOBAL)
 if(BUILD_TESTING)
-  qt_add_executable(cloud_files_tests tests/cloud_files_tests.cpp tests/cloud_files_test_support.hpp
+  qt_add_executable(cloud_files_tests tests/cloud_files_tests.cpp tests/cloud_files_test_support.hpp tests/cloud_files_shell_delete.hpp
     ${GLANCELOT_VIEWER_SOURCES}
     src/app/thumbnail_service.cpp include/glancelot/thumbnail_service.hpp
     src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp

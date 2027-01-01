@@ -109,6 +109,8 @@ Item {
     }
     readonly property var targets: summary ? summary.targets : []
     readonly property var rejected: summary ? summary.rejected : []
+    // CLOUD-FILES: Windows gets a folder only after a look at everything in it, which takes a while in a large one.
+    readonly property bool looksInside: Qt.platform.os === "windows" && targets.some(t => t.kind === "folder")
     // Companions are named in their own list below, each with its state, so they aren't named twice.
     readonly property var namedTargets: {
         const listed = {}
@@ -152,7 +154,7 @@ Item {
         if (!fileOperations.confirm(id)) { closeConfirm(); showNotice("That list is out of date. Select the items again.", "alert"); return }
         executionId = id; planId = 0
         total = targets.length; done = 0
-        if (total > 1) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
+        if (total > 1 || looksInside) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
         else { phase = ""; confirmDialog.close() }
     }
     function cancelOrStop() {
@@ -474,6 +476,7 @@ Item {
                 Layout.fillWidth: true
                 ProgressBar {
                     id: bar
+                    visible: flow.total > 1
                     Layout.fillWidth: true
                     from: 0; to: Math.max(1, flow.total); value: flow.done
                     Accessible.name: "Processed " + flow.done + " of " + flow.total
@@ -484,13 +487,19 @@ Item {
                     }
                 }
                 Label {
+                    visible: flow.total > 1
                     textFormat: Text.PlainText
                     text: flow.stopping ? "Stopping after the current item…" : "Processed " + flow.done.toLocaleString(Qt.locale(), "f", 0) + " of " + flow.total.toLocaleString(Qt.locale(), "f", 0)
                     color: Theme.text
                     font.pixelSize: Theme.textBody
                     font.features: { "tnum": 1 }
                 }
-                Caption { text: "Items already moved stay in the " + flow.trashName + "." }
+                Caption {
+                    objectName: "deleteChecking"
+                    visible: flow.looksInside
+                    text: qsTr("Glancelot first checks that everything in a folder is on this computer. This can take a while for a large folder.")
+                }
+                Caption { visible: flow.total > 1; text: "Items already moved stay in the " + flow.trashName + "." }
             }
           }
         }

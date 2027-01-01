@@ -4,6 +4,7 @@
 #include "cloud_files_test_support.hpp"
 #include "online_fetch.hpp"
 #include "../src/core/link_policy.hpp"
+#include "../src/core/read_target.hpp"
 #include <QAccessible>
 #include <atomic>
 
@@ -141,7 +142,51 @@ private slots:
         if (where == "grid") { QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "gridScope"), kWait); } // the next one is the usual one
         place.mode({}); h.viewer.trigger("refresh"); VERIFY_SHOWS(h, place.path(2));
     }
+    // A person who starts a slideshow wants its photos, so it downloads them, one at a time. It doesn't stand still for one.
+    void theSlideshowGoesOnWithoutAPhotoThatDoesNotCome_data() {
+        QTest::addColumn<QByteArray>("mode");
+        QTest::newRow("it takes too long") << QByteArray("hold"); QTest::newRow("it fails") << QByteArray("connection");
+    }
+    void theSlideshowGoesOnWithoutAPhotoThatDoesNotCome() {
+        QFETCH(QByteArray, mode);
+        Place place(3); place.away(2); place.mode(mode);
+        const cloud_test::HookScope hooks(place.hooks); Harness h; QVERIFY(h.window);
+        h.window->resize(1180, 780); h.viewer.setFilmstripVisible(false); h.viewer.setBoundaryMode("stop");
+        h.viewer.open(place.path(1)); VERIFY_SHOWS(h, place.path(1));
+        QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        QVERIFY(activate(h)); focusCanvas(h);
+        QVERIFY(QMetaObject::invokeMethod(h.window, "setSlideshowSeconds", Q_ARG(QVariant, 1)));
+        h.viewer.trigger("slideshow"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "slideshowOn"), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.isCurrentImage(place.path(2)) && !place.fetches().isEmpty(), qPrintable(now(h)), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.isCurrentImage(place.path(3)) && h.viewer.imageReady(), qPrintable(now(h)), kWait);
+        QCOMPARE(place.fetches(), QStringList{"p2.png"}); QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
+    }
 #ifdef Q_OS_WIN
+    void aFolderIsCheckedInSightOfThePerson() {
+        const Place place(1); const QDir album(place.media.filePath("album"));
+        QVERIFY(QDir().mkpath(album.filePath("deep")) && cloud_test::put(album.filePath("deep/a.png"), "1"));
+        struct Bin final : glancelot::TrashBackend { // takes nothing away
+            glancelot::DeleteResult moveToTrash(const glancelot::MutationTarget& target) override { return {target.path, glancelot::DeleteOutcome::Trashed, {}}; }
+        };
+        Harness h(std::make_unique<Bin>()); QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
+        QObject* flow = h.object("deleteFlow"); QVERIFY(flow);
+        QVERIFY(QMetaObject::invokeMethod(flow, "request", Q_ARG(QVariant, QStringList{album.path()}), Q_ARG(QVariant, QString("command")), Q_ARG(QVariant, QString())));
+        QTRY_COMPARE_WITH_TIMEOUT(flow->property("phase").toString(), QString("confirm"), kWait);
+        static QSemaphore came, go;
+        const auto restore = qScopeGuard([] { go.release(); glancelot::detail::folderHookForTesting = nullptr; });
+        glancelot::detail::folderHookForTesting = [](const std::filesystem::path& folder) { if (folder.filename() == L"deep") { came.release(); (void)go.tryAcquire(1, kWait); } return false; };
+        QVERIFY(QMetaObject::invokeMethod(flow, "confirmPlan"));
+        QTRY_VERIFY_WITH_TIMEOUT(came.tryAcquire(), kWait); // the look goes on, and the window still answers
+        QQuickItem *words = nullptr, *stop = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((words = named(h.window, "deleteChecking")) && words->isVisible() && words->property("text").toString().contains("first checks"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT((stop = named(h.window, "deleteCancel")) && stop->hasActiveFocus() && stop->property("text").toString() == "Stop", kWait);
+        QTest::keyClick(h.window, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(flow->property("stopping").toBool(), kWait);
+        go.release();
+        QTRY_COMPARE_WITH_TIMEOUT(flow->property("phase").toString(), QString(), kWait);
+        const auto failures = flow->property("failures").toList(); QCOMPARE(failures.size(), 1);
+        QCOMPARE(failures[0].toMap()["outcome"].toString(), QString("cancelled")); QCOMPARE(flow->property("movedCount").toInt(), 0);
+    }
     void aTileSaysThatItsPhotoIsOnline() {
         Place place(2);
         const auto mark = [&](bool on) { return SetFileAttributesW(QDir::toNativeSeparators(place.path(2)).toStdWString().c_str(), on ? FILE_ATTRIBUTE_OFFLINE : FILE_ATTRIBUTE_NORMAL) != 0; };
