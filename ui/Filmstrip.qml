@@ -8,8 +8,9 @@ Rectangle {
     id: strip
     property alias hovered: hover.hovered
     property int focusedCells: 0
-    // The HUD must stay open while the pointer is over the strip or one of its cells has keyboard focus.
-    readonly property bool keepOpen: hover.hovered || focusedCells > 0 || menuPath.length > 0
+    // The HUD must stay open while the pointer is over the strip or one of its cells has keyboard focus, and while photos in it are
+    // chosen for a comparison: a choice that nobody sees would count for nothing. A strip that is switched off holds nothing open.
+    readonly property bool keepOpen: hover.hovered || focusedCells > 0 || menuPath.length > 0 || (visible && marked.length > 0)
     // C3: the photos chosen for a comparison, with Ctrl+click or Ctrl+Space. The first one brings the open photo along.
     property var marked: []
     property string markedIn: "" // the folder

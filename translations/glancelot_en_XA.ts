@@ -393,6 +393,10 @@
         <source>This is the last photo. Press Esc to close the comparison, or Enter to open the photo.</source>
         <translation>[Thîs îs thé làst phõtõ. Préss Ésç tõ çlõsé thé çõmpàrîsõñ, õr Éñtér tõ õpéñ thé phõtõ.]</translation>
     </message>
+    <message>
+        <source>These photos can&apos;t be compared now. Select them again.</source>
+        <translation>[Thésé phõtõs çàñ&apos;t bé çõmpàréd ñõw. Séléçt thém àgàîñ.]</translation>
+    </message>
 </context>
 <context>
     <name>CompareView</name>

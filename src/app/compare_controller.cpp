@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QPointer>
+#include <QUrl>
 #include <algorithm>
 #include <memory>
 #include <optional>
@@ -172,6 +173,19 @@ bool CompareController::step(int direction) {
         });
     });
     return !next.isEmpty() && m_session->replaceActive(next);
+}
+bool CompareController::place(const QString& file) {
+    const QUrl url(file);
+    const auto open = m_viewer.path();
+    if (!isOpen() || open.isEmpty() || !sameFile(url.isLocalFile() ? url.toLocalFile() : file, open)) return false;
+    const auto rows = candidates();
+    for (int pane = 0; pane < rows.size(); ++pane) {
+        const auto shown = rows[pane].toMap().value("path").toString();
+        if (shown.isEmpty() || !sameFile(shown, open)) continue;
+        setActivePane(pane);
+        return true;
+    }
+    return m_session->replaceActive(open);
 }
 
 int CompareController::photoCount() const {

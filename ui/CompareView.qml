@@ -22,8 +22,6 @@ Rectangle {
     }
     readonly property real captionHeight: Math.max(Theme.rowHeight, Math.ceil(captionSize.height) + 2 * Theme.gapXs)
     color: Theme.background
-    Accessible.role: Accessible.Pane
-    Accessible.name: qsTr("Photos side by side")
     FontMetrics { id: captionSize; font.pixelSize: Theme.textSmall; font.family: Theme.fontFamily }
 
     // One photo has all of the room, two stand beside each other (in a tall window one above the other), three and four in two rows.
@@ -59,6 +57,7 @@ Rectangle {
             view.heard = viewer.status
             view.said = viewer.status
             saidTimer.restart()
+            if (view.said.length) statusLabel.Accessible.announce(view.said)
         }
     }
     Timer { id: saidTimer; interval: 5000; onTriggered: view.said = "" }
@@ -75,6 +74,7 @@ Rectangle {
             anchors { fill: parent; leftMargin: Theme.gapMd; rightMargin: Theme.gapMd }
             spacing: Theme.gapXs
             Label {
+                id: statusLabel
                 textFormat: Text.PlainText
                 objectName: "compareStatus"
                 Layout.fillWidth: true
@@ -109,6 +109,8 @@ Rectangle {
     Item {
         id: panes
         anchors { left: parent.left; right: parent.right; top: bar.bottom; bottom: parent.bottom }
+        Accessible.role: Accessible.List
+        Accessible.name: qsTr("Photos side by side")
         Repeater {
             id: repeater
             model: view.most
@@ -128,8 +130,10 @@ Rectangle {
                 color: Theme.background
                 activeFocusOnTab: true
                 onActiveFocusChanged: if (activeFocus) view.session.activePane = index
-                Accessible.role: Accessible.Graphic
+                Accessible.role: Accessible.ListItem // only an item of a list can be "selected" for a screen reader
                 Accessible.focusable: true
+                Accessible.selectable: true
+                Accessible.selected: current
                 Accessible.name: view.host.fillText(qsTr("Photo %1 of %2: %3"), [place + 1, view.taken.length, row.name])
                 Accessible.description: trouble.length ? trouble : condition === "loading" ? qsTr("Loading…") : row.scaled ? qsTr("Scaled: shown with fewer pixels than the photo has") : ""
                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }

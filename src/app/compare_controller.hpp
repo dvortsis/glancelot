@@ -84,6 +84,9 @@ public:
     Q_INVOKABLE void swap(int a, int b);
     // Puts the next (1) or previous (-1) photo of the folder that isn't shown yet in the active pane. False if there is none.
     Q_INVOKABLE bool step(int direction);
+    // The photo that the viewer has open, dropped here (a path or a file URL): it goes into the active pane, or its pane becomes the
+    // active one if it has one. False: it is another file, or nothing is compared.
+    Q_INVOKABLE bool place(const QString& file);
     Q_INVOKABLE void command(const QString& command) { if (isOpen()) m_surface.viewportCommand(command); }   // ICompareSurface's
     Q_INVOKABLE void attach(int pane, QObject* canvas) { m_surface.attach(pane, canvas); }
 

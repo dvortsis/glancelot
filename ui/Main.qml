@@ -562,7 +562,7 @@ ApplicationWindow {
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
     }
     readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
-    function focusContent() { if (comparing) { compareFlow.focusPane(); return } const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
+    function focusContent() { if (comparing) { if (!active) requestActivate(); compareFlow.focusPane(); return } const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
     function focusBack() {
         const item = treeFocusItem
@@ -572,6 +572,7 @@ ApplicationWindow {
         item.forceActiveFocus(Qt.PopupFocusReason)
     }
     function showCanvas() {
+        if (comparing) viewer.compare.end()
         if (combinedMode) { focusPane("preview"); wakeHud(); return }
         gridMode = false; canvas.forceActiveFocus(); wakeHud()
     }
@@ -625,7 +626,7 @@ ApplicationWindow {
     function scopeAllows(id) {
         if (commandBlockedReason(id).length || needsPicture(id)) return false
         const scope = scopeOf(id)
-        if (scope === "compare") return comparing && keysHost === "" && focusRegion !== "tree"
+        if (scope === "compare") return comparing && focusRegion !== "tree" // in the info panel's own window too
         if (comparing && id.indexOf("animation-") === 0) return false // the other keys that can't work say why (CompareFlow)
         // A pane's commands act only while that pane owns keys: a tree that has focus keeps the canvas and grid keys quiet.
         if (scope === "canvas") return !gridScope && focusRegion !== "tree"
@@ -965,7 +966,7 @@ ApplicationWindow {
             onActivated: {
                 const id = app.resolveKey(app.keyTable.firsts[modelData])
                 if (id.length === 0) return
-                if (app.commandInfo[id].steps.length === 2) app.beginChord(modelData); else app.pressKey(id)
+                if (app.commandInfo[id].steps.length === 2 && app.commandInfo[id].steps[0] === modelData) app.beginChord(modelData); else app.pressKey(id)
             }
         }
     }
@@ -983,6 +984,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
+        autoRepeat: false // one press is one step
         // Text fields own Escape (the address field reverts, then leaves arrangement itself).
         enabled: app.controllerOwnsKeys && !app.modalOpen && !app.editingText
         onActivated: app.escapeContent()
@@ -1818,7 +1820,7 @@ ApplicationWindow {
     DropArea {
         anchors.fill: parent
         onEntered: drag => { drag.accepted = drag.hasUrls }
-        onDropped: drop => { if (drop.hasUrls && drop.urls.length) { viewer.open(drop.urls[0].toString()); app.showCanvas(); drop.acceptProposedAction() } }
+        onDropped: drop => { if (drop.hasUrls && drop.urls.length) { const file = drop.urls[0].toString(); if (viewer.compare.place(file)) app.focusContent(); else { viewer.open(file); app.showCanvas() } drop.acceptProposedAction() } }
         Rectangle { anchors.fill: parent; visible: parent.containsDrag; color: Qt.alpha(Theme.primary, 0.15); border.width: Theme.focusWidth; border.color: Theme.primary }
     }
     Rectangle {

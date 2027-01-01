@@ -24,8 +24,7 @@ Item {
     readonly property var steps: ({ "next": 1, "previous": -1 }) // the selected pane's photo
     // They take the file of the selected pane: some here in takes(), the others through Main's previewItem and the export's targets().
     readonly property var onFile: ["copy-path", "copy-file", "copy-image", "reveal-in-file-manager", "rename", "cut-selection", "copy-selection",
-        "delete-selection", "delete-current-file", "export-selection",
-        "rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5", "flag-pick", "flag-reject", "flag-none", "label-red", "label-yellow", "label-green", "label-blue"] // C2A
+        "delete-selection", "delete-current-file", "export-selection"]
     // They are about no photo, or they leave the comparison for another view, folder or tab.
     readonly property var asAlways: ["open", "palette", "settings", "fullscreen", "background", "exact-pixels", "grid", "frameless", "tree", "sort", "sort-reverse", "layout-lock", "layout-reset",
         "layout-preset-next", "view-preview", "view-grid", "view-combined", "combined-orientation", "open-terminal", "refresh", "add-to-favorites", "navigate-back",
@@ -42,7 +41,10 @@ Item {
         "grid-zoom-reset", "grid-open", "grid-up", "grid-select-all", "view-details", "filter", "toggle-metadata", "animation-toggle-play-pause", "animation-next-frame",
         "animation-previous-frame", "animation-speed-up", "animation-speed-down", "animation-toggle-loop", "reference-pin", "slideshow", "slideshow-slower", "slideshow-faster",
         "zoom-lock", "navigator", "monitor-enable", "pane-detach-grid", "pane-redock-grid", "pane-freeze-grid", "pane-detach-preview", "pane-redock-preview", "pane-freeze-preview",
-        "pane-detach-metadata", "pane-redock-metadata", "pane-freeze-metadata", "presentation-toggle", "presentation-mirror", "presentation-pin", "presentation-compare", "next-unreviewed"]
+        "pane-detach-metadata", "pane-redock-metadata", "pane-freeze-metadata", "presentation-toggle", "presentation-mirror", "presentation-pin", "presentation-compare", "next-unreviewed",
+        // C2A's marks. They move to onFile together with what makes them mean the selected photo (docs/handoff/C3-HANDOFF.md, "Joining
+        // C2A"). Without that they would mark the open photo and say nothing; starsWaitUntilTheyMeanTheSelectedPhoto guards it.
+        "rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5", "flag-pick", "flag-reject", "flag-none", "label-red", "label-yellow", "label-green", "label-blue"]
     function useOf(id) {
         return onPanes[id] !== undefined || zooms[id] !== undefined || steps[id] !== undefined ? "panes" : onFile.indexOf(id) >= 0 ? "file"
             : asAlways.indexOf(id) >= 0 ? "always" : notNow.indexOf(id) >= 0 ? "not" : ""
@@ -62,18 +64,28 @@ Item {
     function takes(id) {
         const reason = blockedReason(id)
         if (reason.length) { notices.showNotice(reason, "info"); return true }
-        const pane = canvasAt(session.activePane)
+        const pane = shownCanvas()
         if (onPanes[id] !== undefined) session.command(onPanes[id])
         else if (zooms[id] !== undefined) { if (pane) pane.zoomTo(zooms[id]) }
         else if (steps[id] !== undefined) step(steps[id])
-        else if (id === "copy-path") viewer.copyFilePath([session.activePath])
-        else if (id === "copy-file") viewer.copyFileUrls([session.activePath])
+        else if (id === "copy-path" || id === "copy-file") copy(id)
         else if (id === "reveal-in-file-manager") viewer.revealInFileManager(session.activePath)
         else return false
         return true
     }
     function canvasAt(pane) { const item = view ? view.paneAt(pane) : null; return item ? item.photo : null }
-    function hold(key) { const pane = canvasAt(session.activePane); if (pane) pane.beginHold(pane.width / 2, pane.height / 2, key) }
+    function copy(id) {
+        if (view) view.heard = "" // a second copy gives the same answer, and is told again
+        if (id === "copy-path") viewer.copyFilePath([session.activePath]); else viewer.copyFileUrls([session.activePath])
+    }
+    // The selected photo's. While all move together and it isn't shown, another one's: the rest follow that as well.
+    function shownCanvas() {
+        const shown = pane => session.candidates.length > pane && session.candidates[pane].state === "ready"
+        if (shown(session.activePane)) return canvasAt(session.activePane)
+        const other = session.linked && view ? view.taken.filter(shown) : []
+        return other.length ? canvasAt(other[0]) : null
+    }
+    function hold(key) { const pane = shownCanvas(); if (pane) pane.beginHold(pane.width / 2, pane.height / 2, key) }
     readonly property string selectedName: host.comparing && session.candidates.length > session.activePane ? session.candidates[session.activePane].name : ""
 
     // ---- choosing photos ----
@@ -107,12 +119,18 @@ Item {
     function begin(paths) {
         if (host.isDetached("grid") || host.isDetached("preview")) { say(qsTr("Put the grid and the preview back into this window to compare photos.")); return }
         host.stopSlideshow()
+        host.layoutEditing = false
         photoCanvas.endLoupe()
         kept = { path: viewer.filePath, view: photoCanvas.viewState() }
         strip.marked = []
         paneLayout.setContentMode(paths.length === 2 ? "compare2" : "compare4") // the view is there when this returns
         if (view) session.paneEdge = view.paneEdge(paths.length)
-        if (!view || !session.start(paths)) { kept = null; paneLayout.exitCompare(); return }
+        if (!view || !session.start(paths)) {
+            kept = null
+            paneLayout.exitCompare()
+            say(qsTr("These photos can't be compared now. Select them again."))
+            return
+        }
         host.wakeHud()
         Qt.callLater(host.focusContent)
     }
@@ -132,8 +150,9 @@ Item {
     function openAlone(pane) {
         const row = session.candidates[pane]
         if (!row || row.path.length === 0) return
+        const there = viewer.isCurrentImage(row.path) // it comes back as it was, and nothing is decoded again
         session.end()
-        viewer.open(row.path)
+        if (!there) viewer.open(row.path)
         host.showCanvas()
     }
     function enter(pane) { // Enter, and the button under a message
