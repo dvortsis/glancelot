@@ -1128,7 +1128,6 @@ ApplicationWindow {
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
         }
-        LeftOutPhoto { id: leftOutPhoto; view: canvas; z: 21 }
         AnimationBar {
             id: animationBar
             anchors.horizontalCenter: canvas.horizontalCenter
@@ -1137,6 +1136,7 @@ ApplicationWindow {
             z: 20
             visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode
         }
+        LeftOutPhoto { id: leftOutPhoto; view: canvas; z: 21 }
         MouseArea {
             id: interaction
             objectName: "canvasPointer"
