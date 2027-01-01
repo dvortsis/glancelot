@@ -760,3 +760,43 @@ causes:
     lesson: "After one such find, look at every test that uses the same gate, also at those that pass."
     fix: "The bar finds its photos in the cache, so only the order reads."
     fixed_in: "3b84c58d"
+
+  - id: listed-photos-never-written
+    match: "AssetGroupTests::companionSummaryIsBounded: 'asset\\[.*included"
+    example: "test AssetGroupTests::companionSummaryIsBounded: 'asset[\"companions\"].toList()[0].toMap()[\"included\"].toBool()' returned FALSE. ()"
+    cause: "The test listed 400 photos that it never wrote. Since FILE-SAFETY-02 a companion file that isn't there is shown as staying. The packet changed asset_group.cpp, but its runs left out the asset_group program."
+    lesson: "Run every test program that compiles a file you changed, not only those with your packet's name."
+    fix: "The test writes the photos."
+    fixed_in: "3ebd8e7f"
+
+  - id: overlapping-matches-counted
+    match: "XmpEngineTests::starsThatNobodyCouldTell: \\(darktable's\\) Compared values"
+    example: "test XmpEngineTests::starsThatNobodyCouldTell: (darktable's) Compared values are not the same"
+    cause: "QString::count() with a regular expression counts overlapping matches, so a pattern that begins with white space matched once for each space of the indentation."
+    lesson: "Don't let a pattern that is counted begin with something that repeats. Anchor it, for example with (?<!\\s)."
+    fix: "The pattern begins at the first space."
+    fixed_in: "3ebd8e7f"
+
+  - id: question-left-open-in-a-closed-window
+    match: "CullingUiTests::theWindowIsSavedBeforeTheMarks: Compared values"
+    example: "test CullingUiTests::theWindowIsSavedBeforeTheMarks: Compared values are not the same"
+    cause: "'Close anyway' closed the window but left its question open in it. The next test showed the window again, and the question took its key. A small fault in the app that nobody could meet."
+    lesson: "A test that closes a window checks that nothing stays open in it."
+    fix: "ui/SavingMarks.qml closes its question in this case too, and the test before checks it."
+    fixed_in: "166bcaee"
+
+  - id: chosen-only-in-the-model
+    match: "ShownFileIdentityUiTests::thePreviewBesideTheGrid: .*another tile.*inPhase"
+    example: "test ShownFileIdentityUiTests::thePreviewBesideTheGrid: (delete-selection, another tile) 'inPhase(flow, \"confirm\")' returned FALSE. ()"
+    cause: "The test selected a tile only in the model. The grid still followed the opened photo, so the command rightly had no target."
+    lesson: "Choose a tile in a test as a click or a key does, through the grid, not through its model."
+    fix: "The test uses the grid's own select()."
+    fixed_in: "166bcaee"
+
+  - id: made-up-key-not-from-the-system
+    match: "InputLayoutUiTests::altGrTypesAndRunsNothing: Compared values"
+    example: "test InputLayoutUiTests::altGrTypesAndRunsNothing: Compared values are not the same"
+    cause: "The test's key press wasn't marked as coming from the system. Qt Quick then asks for shortcuts a second time, without the keys that Windows reported, and AltGr looked like Ctrl+Alt."
+    lesson: "Send a made-up key press as a spontaneous event, as the system does, and compare it once with a real one on the desktop."
+    fix: "The test sends spontaneous events."
+    fixed_in: "91870ec1"
