@@ -1,3 +1,4 @@
+#include "culling_controller.hpp"
 #include "ui_test_support.hpp"
 #include "meta_roles_test_support.hpp"
 #include "directory_scan.hpp"
@@ -227,10 +228,14 @@ private slots:
     }
     void noTileReadsAFile() {
         QTemporaryDir dir;
-        for (int i = 0; i < 400; ++i) QVERIFY(writeFile(dir.filePath(Shelf::name(i)), rated(1 + i % 5)));
+        // The photo that opens has no stars: a folder whose photos count as reviewed has all its headers read, for the progress.
+        for (int i = 0; i < 400; ++i) QVERIFY(writeFile(dir.filePath(Shelf::name(i)), rated(i ? 1 + i % 5 : 0)));
         ReadGate gate;
         Harness h; QVERIFY(showGrid(h, dir.path(), 400));
         QTRY_COMPARE_WITH_TIMEOUT(shown(tile(h, dir.filePath(Shelf::name(2)))), 3, kWait);
+        // The culling bar's own look at the folder and at the photo that is open, whose rating it then knows.
+        const auto* culling = qobject_cast<glancelot::CullingController*>(h.viewer.culling()); QVERIFY(culling);
+        QTRY_VERIFY_WITH_TIMEOUT(culling->total() == 400 && culling->marksOf(h.viewer.filePath()).contains("rating"), kWait);
         // Hold back the view's own request, forget everything, and make every tile of the folder.
         auto* timer = requestTimer(h); QVERIFY(timer);
         QTRY_VERIFY_WITH_TIMEOUT(!timer->property("running").toBool(), kWait);
@@ -256,7 +261,8 @@ private slots:
         shelf.rating = [](int i) { return i % 7 == 6 ? -1 : i % 7; }; // also photos without one
         shelf.link = [](int i) { return i % 5 == 3; };
         shelf.install(dir);
-        Harness h; QVERIFY(showGrid(h, dir.path(), shelf.photos));
+        Harness h; glancelot::setRatingOverlay({}); // made-up photos have no sidecars to ask for
+        QVERIFY(showGrid(h, dir.path(), shelf.photos));
         const auto wrong = [&] {
             for (auto* cell : tiles(h)) {
                 const auto path = cell->property("path").toString(); const int own = shelf.rating(Shelf::number(path));
@@ -315,12 +321,13 @@ private slots:
             auto* cell = tile(h, dir.filePath(Shelf::name(2))); QCOMPARE(shown(cell), value == 2 ? 2 : 0);
             QCOMPARE(spoken(cell).contains("Rated") || spoken(cell).contains("Rejected"), value == 2);
         }
-        // The rows of the details list have no badge. Their names say the rating.
+        // The rows of the details list have the badge too (C2A: a key shows there what it did). Their names say the rating.
         panel->setProperty("details", true); QTRY_VERIFY_WITH_TIMEOUT(panel->property("detailsLayout").toBool(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!tiles(h).isEmpty() && !within(tiles(h).first(), "gridTypeBadge"), kWait);
         int rejected = 0, starred = 0;
         for (auto* cell : tiles(h)) {
-            const int own = shelf.rating(Shelf::number(cell->property("path").toString())); rejected += own < 0; starred += own > 0; QVERIFY(!badge(cell));
+            const int own = shelf.rating(Shelf::number(cell->property("path").toString())); rejected += own < 0; starred += own > 0; QCOMPARE(badge(cell) ? badge(cell)->property("rating").toInt() : 0, own);
+            if (own) QVERIFY(QQmlProperty(badge(cell), "Accessible.ignored", qmlContext(badge(cell))).read().toBool()); // the row says it already
             QVERIFY2(spoken(cell).contains("Rejected") == (own < 0) && spoken(cell).contains(QString("Rated %1 of 5").arg(own)) == (own > 0), qPrintable(spoken(cell)));
         }
         QVERIFY(rejected > 0 && starred > 0);

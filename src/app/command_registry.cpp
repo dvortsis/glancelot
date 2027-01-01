@@ -12,7 +12,7 @@ static const std::vector<Command> registry {
     {"next-folder","Next folder","PgDown",false,"canvas"}, {"previous-folder","Previous folder","PgUp",false,"canvas"},
     {"palette","Find a command","Ctrl+Shift+P"}, {"settings","Settings","Ctrl+,"},
     {"fullscreen","Toggle fullscreen","F11"}, {"fit","Fit image (shrink only)","F",false,"canvas"},
-    {"actual","Actual size (physical 1:1)","1",false,"canvas"}, {"zoom-in","Zoom in","+",true,"canvas"}, {"zoom-out","Zoom out","-",true,"canvas"},
+    {"actual","Actual size (physical 1:1)","Ctrl+1",false,"canvas"}, {"zoom-in","Zoom in","+",true,"canvas"}, {"zoom-out","Zoom out","-",true,"canvas"},
     {"rotate","Rotate view clockwise","R",false,"canvas"}, {"background","Cycle canvas background","B",false,"canvas"},
     {"grid","Toggle folder grid","G"}, {"frameless","Toggle window frame","Ctrl+F11"}, {"filmstrip","Toggle filmstrip","T",false,"canvas"}, {"tree","Toggle folder tree","Ctrl+B"}, {"sort","Cycle file sort (name, modified, size, shuffle)","S"}, {"sort-reverse","Reverse file sort direction","Shift+S"},
     // Layout commands start unbound so existing users' shortcuts never collide.
@@ -144,6 +144,14 @@ static const std::vector<Command> registry {
     {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
     // B2-SLIM-B
     {"kept-files","Show files kept after an interruption","",false,"global"},
+    // C2A (META-05): rating and sorting. They act on the photo on the canvas or on the grid's selection.
+    {"rate-1","Rate 1 star","1",false,"workspace"}, {"rate-2","Rate 2 stars","2",false,"workspace"}, {"rate-3","Rate 3 stars","3",false,"workspace"},
+    {"rate-4","Rate 4 stars","4",false,"workspace"}, {"rate-5","Rate 5 stars","5",false,"workspace"}, {"rate-0","Remove the stars","0",false,"workspace"},
+    {"flag-pick","Mark as pick","P",false,"workspace"}, {"flag-reject","Mark as rejected","X",false,"workspace"},
+    {"flag-none","Remove pick or rejection","U",false,"workspace"},
+    {"label-red","Add or remove the red label","6",false,"workspace"}, {"label-yellow","Add or remove the yellow label","7",false,"workspace"},
+    {"label-green","Add or remove the green label","8",false,"workspace"}, {"label-blue","Add or remove the blue label","9",false,"workspace"},
+    {"next-unreviewed","Go to the next unreviewed photo","N",false,"workspace"},
     // ABOUT-PAGE
     {"about","About Glancelot","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
@@ -151,7 +159,8 @@ static const std::vector<Command> registry {
     return {registry.data(),registry.size()};
 }
 
-BindingResolution resolveCommandBindings(const QJsonObject& stored) {
+BindingResolution resolveCommandBindings(const QJsonObject& saved) {
+    const auto stored=bindings::migratedBindings(saved);
     using bindings::bindingsCollide;
     const auto registry=commandRegistry();
     QJsonObject defaultBindings;

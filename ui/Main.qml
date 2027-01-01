@@ -465,6 +465,7 @@ ApplicationWindow {
     }
     onClosing: close => {
         if(!transferFlow.mayClose()) { close.accepted=false; return } // files are being moved: ask first
+        if(!savingMarks.mayClose()) { close.accepted=false; return } // C2A
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -512,7 +513,7 @@ ApplicationWindow {
     function paneState(id) { return workspace._state[id] }
 
     readonly property bool editingText: inputFocusItem !== null && typeof inputFocusItem.selectAll === "function" && typeof inputFocusItem.text === "string"
-    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
+    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || savingMarks.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
     property real pointerX: width / 2
     property real pointerY: height / 2
     property real wheelRemainder: 0
@@ -626,6 +627,8 @@ ApplicationWindow {
         if (scope === "canvas") return !gridScope && focusRegion !== "tree"
         if (scope === "grid") return gridScope && paneAvailable("grid") && focusRegion !== "tree"
         if (scope === "tree") return focusRegion === "tree" && treePanel.visible
+        // C2A: the marks are for the canvas and the grid alike. Whoever types a folder's name in the tree rates nothing by that.
+        if (id === "next-unreviewed" || viewer.culling.isMark(id)) return focusRegion !== "tree"
         return true
     }
     // Explicit routes (toolbar, command search, menus) are looser than keys only in the combined view, where a canvas
@@ -660,13 +663,18 @@ ApplicationWindow {
         }
         return { firsts: firsts, seconds: seconds }
     }
+    // Space and Enter press the button that the keyboard has gone to, whatever command has such a key. Buttons take no other key, and one
+    // that was only clicked leaves these to the photo too.
+    readonly property bool onButton: !!inputFocusItem && inputFocusItem.visualFocus === true && typeof inputFocusItem.toggle === "function"
+    function pressesButton(step) { return onButton && (step === "Space" || step === "Return" || step === "Enter") }
     // The command a key reaches right now ("" when none): scope-allowed candidates, narrowest scope first. With
     // `firstStep`, only chords that started with it. Two scopes that are never active together may share a key.
     function resolveKey(ids, firstStep) {
         let best = "", rank = 99
         for (const id of ids) {
             const info = commandInfo[id]
-            if (!info || (firstStep !== undefined && (info.steps.length !== 2 || info.steps[0] !== firstStep)) || !scopeAllows(id)) continue
+            if (!info || (firstStep !== undefined && (info.steps.length !== 2 || info.steps[0] !== firstStep)) || !scopeAllows(id)
+                || pressesButton(info.steps[firstStep === undefined ? 0 : 1])) continue
             const value = scopeRank[info.scope] === undefined ? 4 : scopeRank[info.scope]
             if (value < rank) { best = id; rank = value }
         }
@@ -711,6 +719,7 @@ ApplicationWindow {
     // A key reached its command. Holds start here and end when the key is released (see ImageCanvas::beginHold).
     function pressKey(id) {
         chordCancel()
+        if (viewer.culling.isLeftover(id)) return // C2A: the rest of a key that was held with Ctrl or Shift rates nothing
         const info = commandInfo[id]
         if (info && info.hold) startHold(info); else invoke(id)
     }
@@ -989,7 +998,7 @@ ApplicationWindow {
         interval: 2400
         running: true
         onTriggered: {
-            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen)
+            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen && !cullingBar.inUse)
                 app.hudVisible = false
             else restart()
         }
@@ -1337,6 +1346,22 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+        CullingBar { // C2A: above whatever else is at the bottom of the photo
+            id: cullingBar
+            readonly property bool detached: app.isDetached("preview")
+            readonly property var clear: app.combinedMode || detached ? app.paneRect("preview") : app.workspace._clear
+            readonly property real clearRight: navigatorPanel.visible ? Math.min(clear.x + clear.width, navigatorPanel.x) : clear.x + clear.width
+            readonly property real clearBottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)
+            host: app
+            area: Qt.rect(clear.x, clear.y, Math.max(0, clearRight - clear.x), Math.max(0, clearBottom - clear.y))
+            allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && app.paneAvailable("preview")
+            pointed: interaction.containsMouse
+            z: 20
+            onNoticeRequested: (text, kind, keep, group) => {
+                if (group) deleteFlow.joinNotice(text, kind, group); else if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind)
+            }
+            onNoticeRestated: (group, say) => deleteFlow.restateNotice(group, say)
         }
         ChangedPhotoNotice {
             id: changedNotice
@@ -2274,6 +2299,7 @@ ApplicationWindow {
         onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
         z: 25
+        noticeBottom: cullingBar.detached ? Infinity : cullingBar.noticeFloor
         onFlowClosed: Qt.callLater(() => { if (!app.modalOpen) app.focusContent() }) // the results of a paste may open now
     }
     RenameFlow { // RENAME-01 (F018) in-browser rename and new folder dialogs
@@ -2303,6 +2329,13 @@ ApplicationWindow {
         onNoticeRequested: text => { // a refusal, or that copies couldn't be confirmed, which stays
             if (text === unconfirmedText) deleteFlow.keepNotice(text, "info"); else deleteFlow.showNotice(text, "info")
         }
+    }
+    SavingMarks { // C2A: the window waits for marks that are being written
+        id: savingMarks
+        host: app
+        shownAs: transferFlow.shownAs
+        anchors.fill: parent
+        onClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
     }
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
@@ -2465,7 +2498,7 @@ ApplicationWindow {
         // In the combined view only a renderer failure shows here, over the preview; the status bar carries the rest.
         readonly property var area: app.combinedMode ? app.paneRect("preview") : app.workspace._clear
         x: area.x+(area.width-width)/2
-        y: area.y+area.height-height-Theme.gapLg
+        y: (cullingBar.shown && !cullingBar.detached ? cullingBar.y-Theme.gapSm : area.y+area.height-Theme.gapLg)-height
         width: Math.max(0,Math.min(area.width-2*Theme.gapMd,statusText.implicitWidth+2*Theme.gapLg))
         height: statusText.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard
@@ -2477,8 +2510,10 @@ ApplicationWindow {
         readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
-        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
-                 || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
+        // C2A: what a key did, or a notice above the bar, has this place meanwhile. Above a high bar in a low window there is none.
+        readonly property bool stepsAside: canvas.rendererError.length === 0 && !cullingBar.detached && (cullingBar.saying || (cullingBar.shown && (deleteFlow.shownNotice.length > 0 || y < area.y)))
+        visible: !stepsAside && ((app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
+                 || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint))))
         Label {
             textFormat: Text.PlainText
             id: statusText
@@ -2523,10 +2558,16 @@ ApplicationWindow {
             background: "#191919"
             focus: true
             Accessible.name: qsTr("Reference photo %1").arg(viewer.referenceName)
+            // The main window's keys work here too. These are for the reference, and a mark would go to a photo that isn't this one.
+            Keys.onShortcutOverride: event => {
+                const ids = app.keyTable.firsts[viewer.keyStep(event.key, event.modifiers)] || []
+                event.accepted = event.key === Qt.Key_Escape || (event.key === Qt.Key_F && !(event.modifiers & Qt.ControlModifier)) || (event.key === Qt.Key_1 && !!(event.modifiers & Qt.ControlModifier))
+                                 || ids.some(id => viewer.culling.isMark(id))
+            }
             Keys.onEscapePressed: viewer.clearReference()
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_F) { fit("shrink"); event.accepted = true }
-                else if (event.key === Qt.Key_1) { actualSize(); event.accepted = true }
+                if (event.key === Qt.Key_F && !(event.modifiers & Qt.ControlModifier)) { fit("shrink"); event.accepted = true }
+                else if (event.key === Qt.Key_1 && (event.modifiers & Qt.ControlModifier)) { actualSize(); event.accepted = true }
             }
         }
         // A refused GPU texture admission is reported here instead of leaving a blank view; the main window is unaffected.

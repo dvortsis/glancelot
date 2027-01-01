@@ -54,6 +54,7 @@ struct Found {
     int orientation{1};
     std::optional<std::int8_t> exifRating, xmpRating;
     bool recognised{}, damaged{}, stopped{};
+    bool searched{}, hidden{};               // for a rating: everything was gone through to the end; but something there couldn't be read
 };
 
 // `count` digits at `at`, or -1.
@@ -112,13 +113,16 @@ void readXmp(const Bytes& packet, Found& found) {
         const int value = rest.trimmed().toInt(&ok);
         if (ok) found.xmpRating = ratingFrom(value);
     }
+    // With another prefix, a value that is no whole number, or as UTF-16
+    found.hidden = found.hidden || (!found.xmpRating && (text.contains("Rating") || text.contains(QByteArrayView("R\0a\0t", 5))));
 }
 // One EXIF or TIFF block. `whole` is false if the read limit cut it, and then what is out of reach is unknown, not damaged.
 // `picture`: the block is the file itself, so its size tags are the picture's. Inside another format they are often out of date.
 void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
     if (tiff.startsWith("II*\0", 4)) tiff.little = true;
-    else if (!tiff.startsWith("MM\0*", 4)) return;
-    const auto outOfReach = [&] { found.damaged = found.damaged || whole; };
+    else if (!tiff.startsWith("MM\0*", 4)) { found.hidden = true; return; }
+    bool inExif = false;              // the ratings are in the main directory
+    const auto outOfReach = [&] { found.damaged = found.damaged || whole; found.hidden = found.hidden || !inExif; };
     // Where an entry's value is: in the entry itself if it fits there.
     const auto value = [&](qint64 entry, int unit) {
         const qint64 count = qint64(tiff.u32(entry + 4)) * unit;
@@ -135,11 +139,13 @@ void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
     std::optional<std::int64_t> captured;
     int subsecond = 0;
     // Two directories at most, so a cycle cannot loop: the main one, and the Exif directory it names.
-    for (const bool inExif : {false, true}) {
+    for (const bool second : {false, true}) {
+        inExif = second;
         const qint64 directory = inExif ? exif : main;
         if (inExif && directory == 0) break;
         if (inExif && directory == main) { found.damaged = true; break; }
         if (!tiff.has(directory, 2)) { outOfReach(); break; }
+        found.hidden = found.hidden || (!inExif && tiff.u16(directory) > kMaxEntries);
         for (int i = 0, count = std::min<int>(tiff.u16(directory), kMaxEntries); i < count; ++i) {
             // Not for an ordinary header: that is done at once, and what has been read is kept.
             if (i % 256 == 255 && found.stop.stop_requested()) { found.stopped = true; return; }
@@ -150,8 +156,9 @@ void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
                 if (picture && tag == 0x0100) found.width = number(entry);
                 else if (picture && tag == 0x0101) found.height = number(entry);
                 else if (tag == 0x0112) found.orientation = int(number(entry));
-                else if (tag == 0x02BC) { if (!std::exchange(xmpRead, true)) readXmp(value(entry, 1), found); }
-                else if (tag == 0x4746 && tiff.u16(entry + 2) == 3) found.exifRating = ratingFrom(std::int16_t(tiff.u16(entry + 8)));
+                else if (tag == 0x02BC) { if (!std::exchange(xmpRead, true)) readXmp(value(entry, 1), found); else found.hidden = true; }
+                else if (tag == 0x4746 && tiff.u16(entry + 2) == 3) { found.exifRating = ratingFrom(std::int16_t(tiff.u16(entry + 8))); found.hidden = found.hidden || !found.exifRating; }
+                else if (tag == 0x4746 || (tag == 0x4749 && !found.exifRating)) found.hidden = true; // of another type, or only as a percentage
                 else if (tag == 0x8769) exif = tiff.u32(entry + 8);
             } else {
                 if (tag == 0x9003) captured = wallClock(value(entry, 1));
@@ -182,8 +189,10 @@ void readJpeg(const Bytes& file, qint64 fileSize, Found& found) {
         const Bytes payload = file.part(at + 4, whole ? length - 2 : file.size - at - 4);
         if (marker == 0xE1 && payload.startsWith("Exif\0\0", 6)) readTiff(payload.part(6, payload.size - 6), whole, false, found);
         else if (marker == 0xE1 && payload.startsWith("http://ns.adobe.com/xap/1.0/\0", 29)) readXmp(payload.part(29, payload.size - 29), found);
+        else if (marker == 0xE1) found.hidden = true; // such as the rest of a long XMP packet
         else if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC && payload.has(0, 5)) {
             found.height = payload.number(1, 2, false); found.width = payload.number(3, 2, false);
+            found.searched = true;
             return; // metadata comes before the frame
         }
         at += 2 + length;
@@ -203,16 +212,19 @@ void readPng(const Bytes& file, qint64 fileSize, Found& found) {
         if (type.startsWith("IHDR", 4)) { found.width = payload.number(0, 4, false); found.height = payload.number(4, 4, false); }
         else if (type.startsWith("eXIf", 4)) readTiff(payload, whole, false, found);
         else if (type.startsWith("iTXt", 4) && payload.startsWith("XML:com.adobe.xmp\0\0", 19)) readXmp(payload, found); // uncompressed
-        else if (type.startsWith("IEND", 4)) return;
+        else if (payload.startsWith("XML:com.adobe.xmp", 17) || payload.startsWith("Raw profile type ", 17)) found.hidden = true; // ImageMagick's text
+        else if (type.startsWith("IEND", 4)) { found.searched = true; return; }
         at += length + 4;
     }
 }
 void readWebp(const Bytes& file, qint64 fileSize, Found& found) {
+    bool all = file.size == fileSize;
     for (qint64 at = 12; file.has(at, 8);) {
         const Bytes type = file.part(at, 4);
         const qint64 length = file.number(at + 4, 4, true);
         at += 8;
         const bool whole = file.has(at, length);
+        all = all && whole;
         if (type.startsWith("EXIF", 4) && length > fileSize - at) { found.damaged = true; return; }
         const Bytes payload = file.part(at, whole ? length : file.size - at);
         if (type.startsWith("VP8X", 4) && payload.has(0, 10)) { found.width = payload.number(4, 3, true) + 1; found.height = payload.number(7, 3, true) + 1; }
@@ -224,6 +236,7 @@ void readWebp(const Bytes& file, qint64 fileSize, Found& found) {
         else if (type.startsWith("XMP ", 4)) readXmp(payload, found);
         at += length + length % 2;
     }
+    found.searched = all;
 }
 MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::stop_token cancel) {
     const Bytes file{reinterpret_cast<const uchar*>(header.constData()), header.size()};
@@ -235,6 +248,7 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::s
     else if (file.startsWith("RIFF", 4) && file.part(8, 4).startsWith("WEBP", 4)) readWebp(file, fileSize, found);
     else if (file.startsWith("II*\0", 4) || file.startsWith("MM\0*", 4)) {
         readTiff(file, header.size() == fileSize, true, found);
+        found.searched = true;
         if (raw) { // the main directory of a RAW file often describes a small preview
             const QSize photo = detail::rawPhotoSize(header);
             found.width = photo.isValid() ? photo.width() : 0; found.height = photo.isValid() ? photo.height() : 0;
@@ -258,6 +272,7 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::s
         keys.pixelHeight = turned ? found.width : found.height;
     }
     keys.rating = found.xmpRating ? found.xmpRating : found.exifRating;
+    keys.ratingKnown = found.xmpRating || (found.searched && !found.hidden);
     if (!keys.captureTime) keys.captureOffsetMinutes.reset();
     keys.state = keys.captureTime || keys.pixelWidth || keys.rating ? MetaState::Ready : MetaState::Unavailable;
     return keys;

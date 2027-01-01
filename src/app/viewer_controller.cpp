@@ -27,6 +27,7 @@
 #include "../core/sort_keys.hpp"
 #include "metadata_keys.hpp"
 #include "sidecar_service.hpp" // C1B
+#include "culling_controller.hpp" // C2A
 #include "glancelot/settings_file.hpp"
 #include "settings_retry.hpp"
 #include "glancelot/platform_integration.hpp"
@@ -383,7 +384,18 @@ struct ViewerController::Private {
     glancelot::AnimationController animationController;
     glancelot::MutationService mutationService;
     glancelot::CopyMoveService copyMoveService;
+    // C2A: made before the sidecar service, so it runs before the service's own, which waits for the marks when the app quits. A drive that
+    // hangs takes seconds of that, and the end of a session may not wait so long.
+    const QMetaObject::Connection savesBeforeTheMarks=QObject::connect(qApp,&QCoreApplication::aboutToQuit,q,[this]{writePosition(true);});
     glancelot::SidecarService sidecarService; // C1B
+    glancelot::CullingController culling{sidecarService,{ // C2A
+        [this]{return !image.isNull()?shownPath:loading?QString{}:path;}, // a photo that didn't open can still be rejected
+        [this]{return path;},
+        [this]{return !q->navigating();},
+        [this]{q->next();},
+        [this]{return displayPath(nav.snapshot().directory);},
+        [this]()->const std::vector<std::filesystem::path>&{return nav.snapshot().files;},
+        [this](const QString& name){return !filter.isActive()||filter.matches(name);}}};
     QPointer<QObject> restartReport;
     glancelot::DisplayManager displayManager;
 
@@ -1050,6 +1062,25 @@ struct ViewerController::Private {
             return QCoreApplication::translate("Status","This photo is damaged or incomplete. Try another copy of the file.");
         return unexpectedReason();
     }
+    // C2A: the sidecars that differ, if nothing else does. A mark writes one, and that is no reason to list the folder and read the
+    // photos again. No value also when a sidecar is gone.
+    static std::optional<QStringList> onlySidecars(const fs_watch::Snapshot& before,const fs_watch::Snapshot& after) {
+        const auto passing=[](const QString& entry) { // the names of copy_safety's temporary and kept files
+            const auto name=QStringView(entry).mid(entry.lastIndexOf('/')+1);
+            return name.size()==16&&(name.startsWith(QLatin1String(".~gl"))||name.startsWith(QLatin1String(".~gb")))&&name.endsWith(QLatin1String(".tmp"));
+        };
+        const auto sidecar=[](const QString& entry) { return entry.endsWith(QLatin1String(".xmp"),Qt::CaseInsensitive); };
+        for(auto it=before.entries.cbegin();it!=before.entries.cend();++it)
+            if(!after.entries.contains(it.key())&&!passing(it.key()))return std::nullopt;
+        QStringList changed;
+        for(auto it=after.entries.cbegin();it!=after.entries.cend();++it) {
+            const auto old=before.entries.constFind(it.key());
+            if((old!=before.entries.cend()&&*old==*it)||passing(it.key()))continue;
+            if(!sidecar(it.key()))return std::nullopt;
+            changed<<it->path;
+        }
+        return changed;
+    }
     static QString unexpectedReason() { return QCoreApplication::translate("Status","Something went wrong while opening this photo. Open it again, or choose another photo."); }
     static QString memoryReason() { return QCoreApplication::translate("Status","There isn't enough free memory to open this photo. Close other programs, and it will open by itself."); }
     static QString stoppedReason() { return QCoreApplication::translate("Status","This photo could not be opened, because the decoder stopped. The file may be damaged. Try another copy of the file."); }
@@ -1102,6 +1133,13 @@ struct ViewerController::Private {
         if(!value.before&&!value.forced&&!value.fileEvent)return;
         const bool changed=value.before&&value.before->entries!=current.entries;
         if(!changed&&!value.fileEvent&&!value.forced)return;
+        if(changed&&!value.fileEvent&&!value.forced)
+            if(const auto sidecars=onlySidecars(*value.before,current)) {
+                culling.sidecarsChanged(*sidecars);
+                // The photo itself can have changed between its opening and the first look at the folder, which both lists have then.
+                const auto shown=current.entries.constFind(fs_watch::key(path));
+                if(path.isEmpty()||shown==current.entries.cend()||!value.imageBefore.known||value.imageBefore==shown->revision)return;
+            }
         orderDoubt=fs_watch::key(value.directory); // checkOrder() follows
         cache.clear();notifyCacheChanged();emit q->filesInvalidated();
         if(removedCovers(path)||removedCovers(path.isEmpty()?value.directory:QString{}))return;
@@ -1972,7 +2010,14 @@ struct ViewerController::Private {
     }
 };
 
-ViewerController::ViewerController(QObject* parent):QObject(parent),d((glancelot::resource::configureProcessLedger(),std::make_unique<Private>(this))){} // E1: ledger budget construction first
+ViewerController::ViewerController(QObject* parent):QObject(parent),d((glancelot::resource::configureProcessLedger(),std::make_unique<Private>(this))){ // E1: ledger budget construction first
+    auto* culling=&d->culling; // C2A
+    connect(this,&ViewerController::stateChanged,culling,&glancelot::CullingController::follow);
+    connect(this,&ViewerController::imageChanged,culling,&glancelot::CullingController::follow);
+    connect(this,&ViewerController::filesInvalidated,culling,&glancelot::CullingController::folderChanged);
+    connect(this,&ViewerController::configurationReloaded,culling,&glancelot::CullingController::loadSettings);
+    culling->installOverlay();
+}
 ViewerController::~ViewerController()=default; // ~Private flushes the pending window position
 int ViewerController::windowSlot() const{return d->slot;}
 void ViewerController::setWindowSlot(int slot){
@@ -2483,7 +2528,7 @@ void ViewerController::trigger(const QString& id){
     else if(id=="animation-speed-up") { d->animationController.setSpeed(d->animationController.speed() * 1.5); emit viewCommand(id); }
     else if(id=="animation-speed-down") { d->animationController.setSpeed(d->animationController.speed() / 1.5); emit viewCommand(id); }
     else if(id=="animation-toggle-loop") { d->animationController.setLoop(!d->animationController.isLoop()); emit viewCommand(id); }
-    else if(id=="quit")QCoreApplication::quit();
+    else if(id=="quit"){if(receivers(SIGNAL(viewCommand(QString)))==0)QCoreApplication::quit();else emit viewCommand(id);} // C2A: the window closes as by its button, and may wait
     else if(id=="copy-path") {
         if(receivers(SIGNAL(viewCommand(QString))) == 0) copyFilePath();
         emit viewCommand(id);
@@ -2519,7 +2564,7 @@ bool ViewerController::setBinding(const QString& id,const QString& sequence){
     pending->merged=before;pending->merged[id]=normalized;
     settings_detail::saveWithRetry(this,"bindings/"+id,[pending,id,normalized,parsed](QJsonObject& object) {
         auto& merged=pending->merged;auto& conflict=pending->conflict;conflict.clear();
-        auto stored=object.value("bindings").toObject();
+        auto stored=glancelot::bindings::migratedBindings(object.value("bindings").toObject());
         const auto persisted=glancelot::resolveCommandBindings(stored);
         if(persisted.valid)pending->rollback=persisted.effective.value(id);
         // Validate the effective map while holding the writer lock: another window may have
@@ -2962,6 +3007,8 @@ glancelot::CopyMoveService* ViewerController::copyMoveService() const {
 glancelot::SidecarService* ViewerController::sidecarService() const {
     return &d->sidecarService;
 }
+
+QObject* ViewerController::culling() const { return &d->culling; }
 
 QObject* ViewerController::restartReport() const { return d->restartReport; }
 void ViewerController::setRestartReport(QObject* report) {

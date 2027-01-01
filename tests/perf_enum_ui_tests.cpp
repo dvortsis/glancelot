@@ -950,7 +950,9 @@ private slots:
         }
     }
     void escapeFromTypeAheadReturnsToTheSameFile() {
-        ArrivalFixture f; QVERIFY(f.start()); QVERIFY(f.readyForInput());
+        ArrivalFixture f;
+        f.customName = [](int i) { return i == 2500 ? QString("p1.png") : QString("f%1.dat").arg(kRows - i, 5, 10, QChar('0')); }; // on a photo, 2 is a rating
+        QVERIFY(f.start()); QVERIFY(f.readyForInput());
         f.view()->forceActiveFocus();
         QTRY_VERIFY_WITH_TIMEOUT(f.view()->hasActiveFocus(), 10000);
         for (int i = 0; i < 3; ++i) QTest::keyClick(f.h->window, Qt::Key_Right);

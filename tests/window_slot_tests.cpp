@@ -267,15 +267,15 @@ void WindowSlotTests::conflictingEditsFromDifferentWindowsAreRejected() {
     QTemporaryDir config; QVERIFY(config.isValid());
     qputenv("GLANCELOT_CONFIG_DIR",config.path().toUtf8());
     ViewerController first, second;
-    QVERIFY(first.setBinding("rotate","X"));
-    QVERIFY(!second.setBinding("fit","X"));
+    QVERIFY(first.setBinding("rotate","V"));
+    QVERIFY(!second.setBinding("fit","V"));
     QCOMPARE(second.bindingFor("fit"),QString("F"));
     QVERIFY(second.status().contains("another window"));
     ViewerController reopened;
-    QCOMPARE(reopened.bindingFor("rotate"),QString("X"));
+    QCOMPARE(reopened.bindingFor("rotate"),QString("V"));
     QCOMPARE(reopened.bindingFor("fit"),QString("F"));
     QVERIFY(second.setBinding("fit","Y"));
-    QCOMPARE(second.bindingFor("rotate"),QString("X"));
+    QCOMPARE(second.bindingFor("rotate"),QString("V"));
 }
 
 void WindowSlotTests::contendedPositionSaveRetriesWithoutBlocking() {
@@ -589,14 +589,14 @@ void WindowSlotTests::windowsEditingDifferentPreferencesDoNotRevertEachOther() {
     first.setWheelMode("zoom");
     second.setBoundaryMode("stop");
     QVERIFY(first.setBinding("rotate", "Y"));
-    QVERIFY(second.setBinding("fit", "X"));
+    QVERIFY(second.setBinding("fit", "V"));
     first.setFilmstripVisible(false);
     second.setTreePinned(true);
     const auto root = settingsOf(config.path());
     QCOMPARE(root.value("wheel").toString(), QString("zoom"));
     QCOMPARE(root.value("boundary").toString(), QString("stop"));
     QCOMPARE(root.value("bindings").toObject().value("rotate").toString(), QString("Y"));
-    QCOMPARE(root.value("bindings").toObject().value("fit").toString(), QString("X"));
+    QCOMPARE(root.value("bindings").toObject().value("fit").toString(), QString("V"));
     QVERIFY(!root.value("filmstrip").toBool(true));
     QVERIFY(root.value("treePinned").toBool());
 }

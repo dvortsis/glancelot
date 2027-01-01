@@ -68,7 +68,7 @@ inline assets::Role roleOf(const fs::path& photo, bool caseSensitive) {
     return assets::Role::Other;
 }
 
-inline QJsonObject resolve(const Listing& listing, const QString& photo) {
+inline QJsonObject resolve(const Listing& listing, const QString& photo, bool withHalf) {
     const fs::path folder = assets::detail::nativePath(listing.folder), path = folder / assets::detail::nativePath(photo);
     const QString name = photo.toCaseFolded(), stem = stemOf(name);
     // What can matter: the files that share the photo's stem, a sidecar with the photo's whole name, and a file whose name is the stem,
@@ -100,7 +100,8 @@ inline QJsonObject resolve(const Listing& listing, const QString& photo) {
     assets::Member member;
     member.path = path;
     member.role = roleOf(path, listing.caseSensitive);
-    auto choice = xmp::sidecarsOf(member, assets::groupListing(folder, files, listing.caseSensitive, 0), false);
+    const auto grouping = assets::groupListing(folder, files, listing.caseSensitive, 0);
+    const auto choice = xmp::sidecarsOf(member, grouping, false);
     // `incomplete` says that the grouping can't know, for example about a GIF or a full group. The listing does.
     QStringList existing;
     for (const fs::path& sidecar : choice.existing) existing << assets::detail::displayPath(sidecar.filename());
@@ -111,7 +112,23 @@ inline QJsonObject resolve(const Listing& listing, const QString& photo) {
         if (const auto* taken = onDisk(create)) { existing << taken->text; create.clear(); }
     }
     if (existing.size() > protocol::kMaxSidecars) return {{"error", "too-many-sidecars"}};
-    return {{"existing", QJsonArray::fromStringList(existing)}, {"create", create}, {"ambiguous", choice.ambiguous}};
+    QJsonObject found{{"existing", QJsonArray::fromStringList(existing)}, {"create", create}, {"ambiguous", choice.ambiguous}};
+    const auto shared = [&stem](const QString& sidecar) { return stemOf(sidecar.toCaseFolded()) == stem; };
+    if (!withHalf || !(shared(create) || std::any_of(existing.begin(), existing.end(), shared))) return found;
+    // The photo has IMG.xmp, or will have it, so its group is a clear one: at most one RAW file and one picture.
+    for (const assets::Group& group : grouping.groups) {
+        QString half;
+        bool here = false;
+        for (const assets::Member& one : group.members) {
+            if (one.role != assets::Role::Raw && one.role != assets::Role::Rendered) continue;
+            const QString text = assets::detail::displayPath(one.path.filename());
+            if (listing.caseSensitive ? text == photo : text.toCaseFolded() == name) here = true;
+            else half = text;
+        }
+        if (!here || half.isEmpty()) continue;
+        if (const QJsonObject other = resolve(listing, half, false); other.contains("existing")) found["half"] = QJsonObject{{"name", half}, {"existing", other.value("existing")}};
+    }
+    return found;
 }
 
 inline QJsonObject resolveAll(const QJsonObject& request, Listing& listing) {
@@ -128,7 +145,7 @@ inline QJsonObject resolveAll(const QJsonObject& request, Listing& listing) {
         if (const char* why = list(*folder, photos.first(), listing)) { listing = {}; return {{"error", why}}; }
     }
     QJsonArray found;
-    for (const QString& photo : photos) found.append(resolve(listing, photo));
+    for (const QString& photo : photos) found.append(resolve(listing, photo, request.value("halves").toBool()));
     return {{"photos", found}, {"caseSensitive", listing.caseSensitive}};
 }
 
@@ -194,10 +211,12 @@ inline int run() {
         } else if (op == QLatin1String("rewrite")) {
             auto edit = protocol::toEdit(request);
             if (!edit) { answer({{"error", "request"}}, *id); return 2; }
-            const bool hadStars = xmp::read(document).hasStars;
-            // Otherwise the end of the rejection would write 0 stars, which hides the ones inside the photo.
-            const auto photoStars = protocol::whole(request.value("photoStars"), 1, 5);
-            if (photoStars && edit->flag == xmp::Flag::Reject && !edit->stars && !hadStars) edit->stars = int(*photoStars);
+            const xmp::ReadResult before = xmp::read(document);
+            const bool hadStars = before.hasStars && !before.starsUnknown;
+            // Otherwise the end of a rejection would write 0 stars, which hides the ones inside the photo, or a rejection there would stay.
+            const auto photoStars = protocol::whole(request.value("photoStars"), 0, 5);
+            if (photoStars && edit->flag && !edit->stars && !hadStars) edit->stars = int(*photoStars);
+            edit->starsUnknown = request.value("starsUnknown").toBool();
             const xmp::RewriteResult result = xmp::rewrite(document, *edit);
             const QByteArray body = result.refusal == xmp::Refusal::None && result.changed ? result.bytes : QByteArray();
             if (body.size() > protocol::kMaxBodyBytes) return 2;
@@ -209,6 +228,7 @@ inline int run() {
             said["refusal"] = xmp::refusalName(result.refusal);
             said["changed"] = result.changed;
             said["hadStars"] = hadStars;
+            said["hadUnknown"] = before.starsUnknown || (edit->flag == xmp::Flag::Reject && before.marks.flag == xmp::Flag::Reject);
             said["bytes"] = qint64(body.size());
             if (!answer(said, *id, body)) return 1;
         } else {

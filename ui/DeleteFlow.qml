@@ -43,6 +43,7 @@ Item {
     property int movedCount: 0
     property var failures: []
     property string noticeText: ""
+    property real noticeBottom: Infinity // C2A: the top of what else is at the bottom of the photo
     // "info" (nothing happened, and why), "alert" (something went wrong), "warning" (it was done, with a word about it) or "success"
     property string noticeKind: "info"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
@@ -206,13 +207,17 @@ Item {
     }
     // One of several that differ only in a name, such as ten new folders. The next one joins the first, so that nobody closes ten of them.
     // `group`: { id, name, say(names, whole) }, where say() puts all of them into one text, for the screen or, with the whole names, for a
-    // screen reader. `text` is about the new one only, and is what is spoken now.
+    // screen reader. `text` is about the new one only, and is what is spoken now. closed(names), if there is one, is for the person's closing.
     function joinNotice(text, kind, group) {
         const at = keptNotices.findIndex(n => n.group === group.id)
         const names = (at < 0 ? [] : keptNotices[at].names).concat([group.name])
-        const one = { text: group.say(names, false), spoken: group.say(names, true), kind: kind, group: group.id, names: names }
+        const one = { text: group.say(names, false), spoken: group.say(names, true), kind: kind, group: group.id, names: names, closed: group.closed }
         keptNotices = at < 0 ? keptNotices.concat([one]) : keptNotices.map((n, i) => i === at ? one : n)
         noticeLabel.Accessible.announce(text)
+    }
+    // What a joined one says has changed without a new one. With nothing left to say, it goes.
+    function restateNotice(group, say) {
+        keptNotices = keptNotices.map(n => n.group === group ? Object.assign({}, n, { text: say(n.names, false), spoken: say(n.names, true) }) : n).filter(n => n.text.length > 0)
     }
     // One that leads somewhere. `offer`: { id, text, kind, button, spokenButton, chosen(), closed() }. closed() is only for the person's own
     // closing. There is one of each id.
@@ -224,11 +229,11 @@ Item {
     function withdrawNotice(id) { keptNotices = keptNotices.filter(n => !n.offer || n.offer.id !== id) }
     function closeNotice() { // the one on screen
         if (noticeText.length > 0) { noticeText = ""; noticeTimer.stop(); return }
-        const offer = keptOffer
+        const offer = keptOffer, one = keptNotices[0]
         if (noticeOffer.activeFocus && keptNotices.length > 1) noticeClose.forceActiveFocus(Qt.TabFocusReason) // the next one may have no such button
         keptNotices = keptNotices.slice(1)
         if (keptNotice.length > 0) noticeLabel.Accessible.announce(spokenNotice)
-        if (offer) offer.closed()
+        if (offer) offer.closed(); else if (one && one.closed) one.closed(one.names)
     }
     // The keys that press its buttons or close it do nothing else then, also where one is a shortcut, as Space is at a photo.
     function pressesNotice(event) {
@@ -593,7 +598,7 @@ Item {
         readonly property string text: flow.shownNotice
         readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
         readonly property bool raised: flow.noticeFloor !== null && flow.noticeFloor.visible
-        readonly property real lowest: area.y + area.height - Theme.gapXxl
+        readonly property real lowest: Math.min(area.y + area.height - Theme.gapXxl, flow.noticeBottom - Theme.gapSm)
         readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
         readonly property bool hasOffer: flow.keptOffer !== null && (flow.noticeText.length === 0 || noticeOffer.activeFocus)
         readonly property bool hasClose: flow.keptNotice.length > 0 // also under a short text, so that it doesn't go while it has the keyboard
