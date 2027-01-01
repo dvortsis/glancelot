@@ -1,7 +1,7 @@
 #include "glancelot/metadata_parser.hpp"
 #include "metadata_payload.hpp"
-#include "metadata_raw_date.hpp"
 #include "metadata_text.hpp"
+#include "metadata_raw_date.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
@@ -719,8 +719,10 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
     }
 }
 
-// False if it is no TIFF block. `rest`: what else is known of the file, if the block is the file itself.
-bool parseTiffPayload(const CountedBlock& block, MetadataRecord& record, ParseWork& work, const detail::FileRest& rest = {}) {
+// False if it is no TIFF block. `rest`: what else is known of the file, if the block is the file itself. `directory`: what its first
+// directory is. `ownMark`: a RAW format that has a mark of its own where TIFF has 42.
+bool parseTiffPayload(const CountedBlock& block, MetadataRecord& record, ParseWork& work, const detail::FileRest& rest = {},
+                      const QString& directory = QStringLiteral("IFD0"), bool ownMark = false) {
     const uchar* const data = block.data();
     const qint64 size = block.size();
     if (size < 8) return false;
@@ -740,14 +742,14 @@ bool parseTiffPayload(const CountedBlock& block, MetadataRecord& record, ParseWo
     }
 
     const quint16 magic = tiff.u16(2);
-    if (magic != 42 && magic != 0x002A) return false;
+    if (magic != 42 && !ownMark) return false;
 
     const quint32 firstIfd = tiff.u32(4);
     work.visited.clear();
     work.blocks.clear();
     work.uncalibrated = work.adobeRgb = false;
     work.colorSpaceRow = -1;
-    parseTiffIFD(tiff, firstIfd, record, work, 0);
+    parseTiffIFD(tiff, firstIfd, record, work, 0, directory);
     return true;
 }
 
@@ -1041,6 +1043,75 @@ void settle(MetadataRecord& record, ParseWork& work) {
 
 } // namespace
 
+static void parseBlocks(const QByteArray& headerBytes, MetadataRecord& record, const detail::FileRest& rest, ParseWork& work);
+
+// CR3, RAF, ORF and RW2: the same blocks as in other photos, in places of their own. metadata_raw_date.hpp finds them, and decides which
+// date counts. What they say of the size and the orientation is about the small picture beside the photo, so it isn't used.
+static void parseCameraRaw(const QByteArray& header, qint64 fileSize, const detail::RawDate& date, MetadataRecord& record, ParseWork& work) {
+    using namespace detail::raw_date;
+    const Block file{reinterpret_cast<const uchar*>(header.constData()), header.size(), std::max<qint64>(fileSize, header.size()), header.startsWith('I')};
+    detail::RawDate found = date; // collects the damage
+    const auto tiff = [&](const Block& block, const QString& directory, bool ownMark) {
+        if (block.length == 0) return;
+        const auto counted = takeBlock(record, work, block.data, block.here);
+        if (!counted || parseTiffPayload(*counted, record, work, {block.length, {}, 0}, directory, ownMark)) return;
+        (block.here < std::min<qint64>(block.length, 8) ? record.leftOut : record.damaged) = true;
+    };
+    const auto jpeg = [&](qint64 at, qint64 size) { // a whole photo, which is read like one
+        const Block picture = file.part(at, std::min(size, file.length - at));
+        if (picture.startsWith(QByteArrayView("\xFF\xD8", 2)))
+            parseBlocks(QByteArray::fromRawData(reinterpret_cast<const char*>(picture.data), qsizetype(picture.here)), record, {picture.length, {}, 0}, work);
+        else if (picture.here < std::min<qint64>(picture.length, 2)) record.unseen = true;
+    };
+    // Whether all of a box was read, or the search for it ended where the read does.
+    const auto note = [&](const Block& box) {
+        if (box.length == 0 && file.here < file.length) record.unseen = true;
+        if (box.here < box.length) record.leftOut = true;
+    };
+    const auto xmp = [&](const Block& block) {
+        if (block.length == 0 || block.here < block.length) return;
+        if (const auto counted = takeBlock(record, work, block.data, block.length)) parseXmpPayload(*counted, record, work);
+    };
+    if (file.startsWith("FUJIFILMCCD-RAW ")) {
+        jpeg(file.number(84, 4, false), file.number(88, 4, false));
+    } else if (file.part(4, 8).startsWith("ftypcrx ")) {
+        const Block camera = canonBox(file, found);
+        note(camera);
+        tiff(findBox(camera, "CMT1", {}, found), QStringLiteral("IFD0"), false);
+        tiff(findBox(camera, "CMT2", {}, found), QStringLiteral("Exif"), false);
+        tiff(findBox(camera, "CMT4", {}, found), QStringLiteral("GPS"), false);
+        constexpr char id[] = "\xBE\x7A\xCF\xCB\x97\xA9\x42\xE8\x9C\x71\x99\x94\x91\xE3\xAF\xAC";
+        const Block packet = findBox(file, "uuid", QByteArrayView(id, 16), found); // behind Canon's, in every file of the camera
+        note(packet);
+        xmp(packet);
+    } else if (file.startsWith(QByteArrayView("IIU\0", 4))) {
+        const Links links = mainDirectory(file, file.u32(4), found);
+        jpeg(links.jpeg, links.jpegSize);
+        const qint64 directory = file.u32(4);
+        if (record.rawTagCounts[std::size_t(RawTag::Block::Exif)] == 0) tiff(file, QStringLiteral("IFD0"), true); // the JPEG's block is the fuller one
+        else for (int i = 0, count = std::min<int>(file.u16(directory), kMaxEntries); i < count; ++i) { // but XMP is only here
+            const qint64 entry = directory + 2 + qint64(i) * 12, at = file.u32(entry + 8), size = file.u32(entry + 4);
+            if (file.u16(entry) != kXmpTag) continue;
+            if (!file.inside(at, size)) record.damaged = true;
+            else if (const Block packet = file.part(at, size); size > 0) { note(packet); xmp(packet); }
+        }
+    } else {
+        tiff(file, QStringLiteral("IFD0"), true); // ORF
+    }
+    record.known = true;
+    // The file may have its details where nobody looked, for example if its header leads to no picture.
+    if (record.rawTags.isEmpty() && file.here < file.length) record.unseen = true;
+    if (found.damaged) record.damaged = true;
+
+    const QLatin1StringView dateKey("Exif.Photo.DateTimeOriginal");
+    record.items.removeIf([&](const MetadataItem& item) { return item.key == dateKey || item.key == QLatin1StringView("Exif.Image.Orientation"); });
+    setRecordOrientation(record, 1);
+    record.dateTimeOriginal = QString::fromUtf8(date.text).trimmed();
+    record.dateOffset = QString::fromUtf8(date.offset).trimmed();
+    if (!record.dateTimeOriginal.isEmpty())
+        record.items.append(MetadataItem{QString(dateKey), QStringLiteral("Date Captured"), record.dateTimeOriginal, record.dateTimeOriginal, QStringLiteral("Summary")});
+}
+
 QSize detail::rawPhotoSize(const QByteArray& header) { return rawSizeOf(header); }
 
 static void parseBlocks(const QByteArray& headerBytes, MetadataRecord& record, const detail::FileRest& rest, ParseWork& work) {
@@ -1054,7 +1125,9 @@ static void parseBlocks(const QByteArray& headerBytes, MetadataRecord& record, c
         if (const auto tiff = take(data, size); tiff && !parseTiffPayload(*tiff, record, work)) record.damaged = true;
     };
 
-    if (rawSize >= 4) {
+    if (const auto date = rawDate(headerBytes, rest.fileSize)) {
+        parseCameraRaw(headerBytes, rest.fileSize, *date, record, work);
+    } else if (rawSize >= 4) {
         record.known = true;
         // Format Dispatch
         if (raw[0] == 0xFF && raw[1] == 0xD8) {
@@ -1340,11 +1413,6 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
         record.storedWidth = record.displayWidth = photo.width();
         record.storedHeight = record.displayHeight = photo.height();
         setRecordOrientation(record, record.orientationCode); // turns the display size
-        // CR3, RAF, ORF and RW2, which the reader above doesn't know: the date taken, as it is written there.
-        if (const auto date = detail::rawDate(headerBytes, record.fileSize); date && !date->text.trimmed().isEmpty()) {
-            record.dateTimeOriginal = QString::fromUtf8(date->text).trimmed();
-            record.items.append(MetadataItem{QStringLiteral("Exif.Photo.DateTimeOriginal"), QStringLiteral("Date Captured"), record.dateTimeOriginal, record.dateTimeOriginal, QStringLiteral("Summary")});
-        }
     }
 
     // Append primary summary tags if not already present

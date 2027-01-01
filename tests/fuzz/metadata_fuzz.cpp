@@ -4,8 +4,8 @@
 //   metadata_fuzz -max_len=65536 -max_total_time=600 corpus/
 #include "glancelot/metadata_model.hpp"
 #include "metadata_payload.hpp"
-#include "metadata_raw_date.hpp"
 #include <QBuffer>
+#include "metadata_raw_date.hpp"
 #include <QByteArray>
 #include <cstddef>
 #include <cstdint>

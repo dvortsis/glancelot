@@ -147,12 +147,14 @@ inline Block findBox(const Block& parent, QByteArrayView type, QByteArrayView id
     }
     return {};
 }
-// ISO base media boxes, big-endian. Canon's uuid box in moov has the camera's Exif directory as a TIFF block of its own.
-inline RawDate cr3Date(const Block& file) {
+// ISO base media boxes, big-endian. Canon's uuid box in moov has the camera's directories, each as a TIFF block of its own.
+inline Block canonBox(const Block& file, RawDate& date) {
     constexpr char canon[] = "\x85\xC0\xB6\x87\x82\x0F\x11\xE0\x81\x11\xF4\xCE\x46\x2B\x6A\x48";
+    return findBox(findBox(file, "moov", {}, date), "uuid", QByteArrayView(canon, 16), date);
+}
+inline RawDate cr3Date(const Block& file) {
     RawDate date;
-    const Block movie = findBox(file, "moov", {}, date);
-    const Block camera = findBox(movie, "uuid", QByteArrayView(canon, 16), date);
+    const Block camera = canonBox(file, date);
     const Block exif = findBox(camera, "CMT2", {}, date);
     return date.damaged ? date : embeddedDate(exif, true);
 }
