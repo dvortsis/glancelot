@@ -18,7 +18,6 @@ namespace glancelot {
 using detail::DecodeClient;
 using detail::DecodeFailure;
 using detail::DecodeLadder;
-using compare_follow::isProven;
 using compare_follow::wasReadFrom;
 namespace {
 constexpr int kRoomWaitMs = 15000;       // other reads end, or are stopped, long before that
@@ -296,7 +295,11 @@ void CompareController::ask(int pane, const QString& path, const fs_watch::Revis
     if (const auto job = m_jobs.find(m_newest); job != m_jobs.end() && job->pane == pane) { job->file = file; job->readAgain = readAgain; }
 }
 void CompareController::lose(int pane, const fs_watch::Revision& file) {
-    for (auto job = m_jobs.cbegin(); job != m_jobs.cend(); ++job) if (job->lost && paneOf(job.key()) == pane) return;
+    for (auto job = m_jobs.begin(); job != m_jobs.end(); ++job) {
+        if (!job->lost || paneOf(job.key()) != pane) continue;
+        if (file.known) job->file = file;
+        return;
+    }
     const auto path = candidates().value(pane).toMap().value("path").toString();
     if (path.isEmpty() || !m_session->setCandidate(pane, path)) return;
     if (const auto job = m_jobs.find(m_newest); job != m_jobs.end()) { job->file = file; job->lost = true; }
@@ -400,8 +403,8 @@ void CompareController::give(quint64 generation, const QImage& pixels, const QSi
     if (!before.isNull() && (contents.isEmpty() || contents != before.sourceToken)) ++job->revision;
     job->photo = PhotoImage(pixels, source, generation, job->revision, tier);
     job->photo.sourceToken = contents;
-    if (isProven(contents) && !wasReadFrom(contents, job->file)) job->file = {};   // the next listing says which one it is
     const bool had = std::exchange(job->shown, true);
+    job->file = compare_follow::fileRead(contents, job->file, !had);
     job->wantsDetail = false;
     if (m_blocked == generation) { m_blocked = 0; m_roomTimer.stop(); }
     const int pane = paneOf(generation);

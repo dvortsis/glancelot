@@ -1277,6 +1277,7 @@ private slots:
         QCOMPARE(desk.canvases[1]->image().pixelColor(5, 5), QColor("blue"));
         QVERIFY(write(desk.path("new.tmp"), "yellow") && QFile::remove(desk.path("b.jpg")) && QFile::rename(desk.path("new.tmp"), desk.path("b.jpg")));
         if (fs_watch::probeSourceToken(desk.path("b.jpg")).isEmpty()) return;   // here the worker can't prove what it read
+        QVERIFY(!desk.listed);
         *listed = true;
         QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.canvases[1]->image().pixelColor(5, 5) == QColor("yellow") && desk.settled(), qPrintable(desk.all()), kDeadline);
         QCOMPARE(desk.decoded.count("b.jpg"), qsizetype(2));
