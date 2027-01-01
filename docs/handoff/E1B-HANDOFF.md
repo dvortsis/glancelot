@@ -99,6 +99,14 @@ A red entry alone proves little. For each fault the function and the line that f
 
 Changed on purpose: `processLedgerEnforcesTodaysCeilings` now expects the 64 MiB of the thumbnails to be taken from the start.
 
+### Red in the joined run of batch 21 (`432590a8`)
+
+`aStepNeverWaitsForLookahead` failed at its second step, into the next folder. Its first step, in the folder, had worked while the search for the next folder hung.
+
+- **Cause:** the test, not the app. Steps cover only the folder of the photo that was opened, until that range is made wider ("Navigation now covers ..."). The test never did that, so the second step ended at the edge of the folder, as it does without any search. The run was the first time that this test ran at all.
+- **Now:** the test widens the range first, and each of the two steps is a row of its own. Fault 36 must fail in both.
+- **Lesson:** a test that steps into the next folder first widens the range with `raiseRoot()`. When a step doesn't arrive, print the viewer's message: it names the edge of the folder.
+
 ## Failure and cancellation cases
 
 Memory short before and during work; a limit that shrinks while jobs run; memory released while another thread asks, 100 rounds; a receiver that destroys the ledger; shutdown with jobs under way; a hanging search for the next folder; cgroup v1, v2, both, `max`, unreadable, negative, over 64 bits, and a path that leaves the mount.
