@@ -213,6 +213,7 @@ struct ViewerController::Private {
     static constexpr int kEndingWaitMs=5000;
     qint64 endingBytes{},probedBytes{}; // the shares of the stopped decoders; what the photo books
     std::function<void()> afterEnding;
+    std::shared_ptr<glancelot::detail::IoJobLease> waitingPlace; // meanwhile. No bytes, but no large thumbnail takes the room
     QTimer endingWait{q};
     QMetaObject::Connection detailWake; // full detail waits for other jobs
     std::optional<fs_watch::Revision> observedFile; // the current file as the watcher last saw it; no value until it reports
@@ -845,17 +846,17 @@ struct ViewerController::Private {
         return limit<=0||others<=0||others+booked<=limit;
     }
     bool roomForProbed(qint64 returning=0) const { return roomFor(probedBytes,returning); }
-    // Whether only another large job can be in the way of the photo that was refused. Those end soon, or give way to it.
-    bool besideSmallJobs() const {
-        const qint64 limit=IoScheduler::instance().memoryLimit();
-        return limit>0&&probedBytes<=limit-glancelot::detail::kRoomForSmallJobs;
-    }
     // A decode of the photo on screen runs, or waits for memory. Nothing else may start in its place.
     bool decoding() const { return decodeClient.active()||afterEnding; }
     // The decode that waits is over: its photo was left, or is being decoded again.
-    void stopWaiting() { endingWait.stop();afterEnding={}; }
+    void stopWaiting() { endingWait.stop();afterEnding={};waitingPlace.reset(); }
     // Something has ended: the photo that waits is decoded if it has room now.
-    void endWaiting() { if(afterEnding&&roomForProbed()){endingWait.stop();std::exchange(afterEnding,{})();} }
+    void endWaiting() {
+        if(!afterEnding||!roomForProbed())return;
+        endingWait.stop();
+        const auto place=std::move(waitingPlace); // until the decoder has one of its own
+        std::exchange(afterEnding,{})();
+    }
     // Stops a decoder. Every stop goes through here, so that the shares that come back are known.
     void retire(glancelot::detail::DecodeClient& client,std::function<void()> released={}) {
         const qint64 share=client.active()?client.admitted():0;
@@ -880,6 +881,7 @@ struct ViewerController::Private {
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
         decodeStart.stop();
         stopWaiting();
+        QObject::disconnect(detailWake); // a call that is on its way ends nothing of the next photo
         quietDecode=rereading=false;refinementPending=false;detailRefused=detailRetrying=false;detailRetry.stop();
         if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::Dropped; // moved on: the next status says so
         earlyFull.reset();earlyStep.reset();forgetEarly();
@@ -1708,6 +1710,7 @@ struct ViewerController::Private {
             if(refine&&failure==DecodeFailure::Admission){refineWhenAdmitted();return;} // no limit and no message: a first step is shown
             const auto wait=[&] {
                 afterEnding=[this,file,token,fresh,step]{decode(file,token,fresh,step);};
+                waitingPlace=glancelot::detail::admitIoJob(JobPriority::Foreground,0,file);
                 endingWait.start();
                 retire(decodeClient);
             };
@@ -1722,7 +1725,7 @@ struct ViewerController::Private {
                 return;
             }
             if(refine){endRefinement(memory?noMemoryForFull():noFull(),memory);return;}
-            if(failure==DecodeFailure::Admission&&besideSmallJobs()){wait();return;}
+            if(failure==DecodeFailure::Admission){wait();return;} // only another large job can be in its way. Those end soon, or give way
             if(scaled&&!memory&&failure!=DecodeFailure::ProtocolMismatch&&scaledOnly!=token){continueInFull(Step::FullInstead);return;}
             switch(failure) {
             case DecodeFailure::WorkerError: fail(workerReason(detail),true,workerCanPass(detail)); return;

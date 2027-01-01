@@ -13,14 +13,14 @@ struct IoJobLease {
     quint64 id{};
     ~IoJobLease(){if(id)IoScheduler::instance().release(id);}
 };
-// Stays free for small jobs beside a photo whose codec keeps much of its file, so that a thumbnail or a read of tags doesn't
-// keep that photo waiting. Two such photos still don't fit together.
+// Stays free for small jobs beside a large photo, so that a thumbnail or a read of tags doesn't keep that photo waiting. Two
+// large photos still don't fit together.
 inline constexpr qint64 kRoomForSmallJobs=16LL*1024*1024;
-// What a decode books of the memory that all reads share: its picture, and as much of what the codec keeps as leaves that room.
+// What a decode books of the memory that all reads share: its picture and what the codec keeps, but never that room.
 // Whether the PC has the memory for all of it is asked before (DecodeClient::memoryAllowance).
 inline qint64 bookedBytes(qint64 bytes,qint64 held) {
     const qint64 limit=IoScheduler::instance().memoryLimit();
-    return limit<=0?bytes+held:bytes+(std::min)(held,(std::max)(qint64(0),limit-kRoomForSmallJobs-bytes));
+    return limit<=kRoomForSmallJobs?bytes+held:(std::min)(bytes+held,limit-kRoomForSmallJobs);
 }
 inline std::shared_ptr<IoJobLease> admitIoJob(JobPriority priority,qint64 bytes,const QString& path) {
     const auto id=allocateIoJobId();if(!id)return {};
