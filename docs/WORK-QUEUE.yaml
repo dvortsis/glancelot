@@ -2040,7 +2040,9 @@ tasks:
     title: Minification quality at fit, and the nearest or bicubic upscale switch
     requirements: [VIEW-05, VIEW-07]
     owner: lead
-    state: ready
+    state: implementing
+    branch: "claude/view-05-07"
+    pr: 141
     state_note: "No D1 dependency (audit F-107, B-06): the fix lives in the canvas. The experiment comes first and sizes the packet. First owner of src/render/image_canvas.cpp in Wave 4. Not checked when this row was written: how the canvas is exercised under the offscreen gate; a Direct3D 11 result is a recorded local run in the handoff, not a gate test. Specialist A says the packet needs E1, because the mip chain adds a third to texture memory; specialist B says it can start now. The lead's decision: the experiment starts now, and the packet's change to texture admission lands after PR 26 (E1). The M5 parts of the two requirement rows (alternative filters, Lanczos upscale) are not in this packet; the rows' wording is with the user (A-02)."
     depends: []
     wave: 4

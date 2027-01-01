@@ -910,6 +910,8 @@ ApplicationWindow {
         else if (id === "zoom-400") canvas.zoomTo(4)
         else if (id === "zoom-lock") { canvas.zoomLock = !canvas.zoomLock; wakeHud() }
         else if (id === "navigator") navigatorOn = !navigatorOn
+        // VIEW-07: at actual size and below nothing on screen changes, so the notice says what the key did.
+        else if (id === "exact-pixels") { viewer.exactPixels = !viewer.exactPixels; deleteFlow.showNotice(viewer.exactPixels ? qsTr("Enlarged photos show exact pixels.") : qsTr("Enlarged photos are smooth."), "info") }
         // INPUT-02
         else if (id === "hold-actual") canvas.actualSize() // reached without its key: nothing to release, so just show 1:1
         else if (id === "copy-image") {
@@ -1068,6 +1070,7 @@ ApplicationWindow {
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
             image: viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo
             background: "#191919" // photo backdrop, deliberately independent of the interface palette
+            nearest: viewer.exactPixels
             focus: !app.gridMode
             visible: app.paneAvailable("preview")
             // Keyboard route into the auto-hiding filmstrip: Tab wakes the HUD and focuses the current photo's cell.
@@ -2490,6 +2493,7 @@ ApplicationWindow {
             // not at the next pin (Qt otherwise keeps a hidden window's scene graph).
             releaseWhenHidden: true
             background: "#191919"
+            nearest: viewer.exactPixels
             focus: true
             Accessible.name: qsTr("Reference photo %1").arg(viewer.referenceName)
             Keys.onEscapePressed: viewer.clearReference()

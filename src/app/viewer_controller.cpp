@@ -135,6 +135,7 @@ struct ViewerController::Private {
     qreal textScale{1.0};
     bool reducedMotion{false};
     bool highContrast{false}, largeTargets{false};
+    bool exactPixels{false};
     quint64 generation{}, navigationGeneration{};
     Navigator nav;
     glancelot::FilterSpec filter;
@@ -763,6 +764,7 @@ struct ViewerController::Private {
         else reducedMotion = false;
         highContrast = object.value("highContrast").toBool(false);
         largeTargets = object.value("largeTargets").toBool(false);
+        exactPixels = object.value("nearest").toBool(false);
         if (object.value("storageProfile").isString()) {
             storageProfile = object.value("storageProfile").toString();
             IoScheduler::instance().setProfile(parseStorageProfile(storageProfile));
@@ -787,6 +789,7 @@ struct ViewerController::Private {
             else if(name=="reducedMotion")values[name]=reducedMotion;
             else if(name=="highContrast")values[name]=highContrast;
             else if(name=="largeTargets")values[name]=largeTargets;
+            else if(name=="nearest")values[name]=exactPixels;
             else if(name=="storageProfile")values[name]=storageProfile;
         }
         const auto deferred=std::make_shared<bool>(false);
@@ -2738,6 +2741,13 @@ void ViewerController::setSortKey(const QString& key){
 void ViewerController::setSortDescending(bool descending){auto next=d->sortSpec;next.descending=descending;d->changeSort(next);}
 void ViewerController::setBoundaryMode(const QString& value){if(value!="continue"&&value!="stop"&&value!="loop")return;d->boundary=value;d->nav.setBoundary(boundaryValue(value));if(!d->save({"boundary"}))d->status=QCoreApplication::translate("Status","Boundary mode changed; settings could not be saved.");emit stateChanged();}
 void ViewerController::setWheelMode(const QString& value){if(value!="navigate"&&value!="zoom"&&value!="pan")return;d->wheel=value;if(!d->save({"wheel"}))d->status=QCoreApplication::translate("Status","Wheel behavior changed; settings could not be saved.");emit stateChanged();}
+bool ViewerController::exactPixels() const { return d->exactPixels; }
+void ViewerController::setExactPixels(bool on) {
+    if (on == d->exactPixels) return;
+    d->exactPixels = on;
+    if (!d->save({"nearest"})) d->status = QCoreApplication::translate("Status", "Pixel display changed for this session; settings could not be saved.");
+    emit stateChanged();
+}
 qreal ViewerController::textScale() const { return d->textScale; }
 void ViewerController::setTextScale(qreal scale) {
     const qreal clamped = std::clamp(scale, 0.75, 2.0);

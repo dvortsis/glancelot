@@ -135,6 +135,7 @@ Result merge(const QJsonObject& current,const QJsonObject& source,Selection sele
         for(const auto* modifier:{"ctrl","shift","alt"})
             add({"wheelModifiers",QLatin1String(modifier)},[](const QJsonValue& v){return choice(v,{"navigate","zoom","pan","pan-horizontal"});});
     }
+    if(enabled(GlobalSection::Viewing))add({"nearest"},boolean);
     if(enabled(GlobalSection::Browsing)) {
         for(const auto* key:{"filmstrip","tree","treePinned"})add({QLatin1String(key)},boolean);
         add({"sort","key"},[](const QJsonValue& v){return choice(v,{"name","modified","size","shuffle","captured","dimensions"});});

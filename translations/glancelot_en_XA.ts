@@ -1128,6 +1128,14 @@
         <translation>[Làýõût: %1]</translation>
     </message>
     <message>
+        <source>Enlarged photos show exact pixels.</source>
+        <translation>[Éñlàrgéd phõtõs shõw éxàçt pîxéls.]</translation>
+    </message>
+    <message>
+        <source>Enlarged photos are smooth.</source>
+        <translation>[Éñlàrgéd phõtõs àré smõõth.]</translation>
+    </message>
+    <message>
         <source>Photo canvas</source>
         <translation>[Phõtõ çàñvàs]</translation>
     </message>
@@ -2308,12 +2316,12 @@
         <translation>[Ñéxt bàçkdrõp]</translation>
     </message>
     <message>
-        <source>Nearest-neighbour sampling</source>
-        <translation>[Ñéàrést-ñéîghbõûr sàmplîñg]</translation>
+        <source>Exact pixels when enlarged</source>
+        <translation>[Éxàçt pîxéls whéñ éñlàrgéd]</translation>
     </message>
     <message>
-        <source>Shows individual pixels sharply when zoomed in.</source>
-        <translation>[Shõws îñdîvîdûàl pîxéls shàrplý whéñ zõõméd îñ.]</translation>
+        <source>Shows each pixel as a sharp square. Otherwise enlarged photos are smooth.</source>
+        <translation>[Shõws éàçh pîxél às à shàrp sqûàré. Õthérwîsé éñlàrgéd phõtõs àré smõõth.]</translation>
     </message>
     <message>
         <source>Frameless window</source>
@@ -3103,6 +3111,10 @@
     <message>
         <source>Wheel behavior changed; settings could not be saved.</source>
         <translation>[Whéél béhàvîõr çhàñgéd; séttîñgs çõûld ñõt bé sàvéd.]</translation>
+    </message>
+    <message>
+        <source>Pixel display changed for this session; settings could not be saved.</source>
+        <translation>[Pîxél dîsplàý çhàñgéd fõr thîs séssîõñ; séttîñgs çõûld ñõt bé sàvéd.]</translation>
     </message>
     <message>
         <source>Already used by “%1”. Clear that shortcut first, or choose another key.</source>
