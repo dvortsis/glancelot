@@ -732,28 +732,45 @@ private slots:
             QCOMPARE(said(summary).refused, refused);
         }
     }
-    // A companion stays with a photo that stays. A sidecar that was asked for itself goes, as every file that was asked for.
-    void aSidecarThatWasSelectedItself_data() {
+    // A delete or a move leaves the sidecar of a refused photo where it is and names it with the photo, also if the sidecar was selected
+    // itself. Only a photo that the same command refuses holds it back. A copy parts nothing and takes it.
+    void aSelectedSidecarOfAPhotoThatStays_data() {
         QTest::addColumn<QString>("command");
-        for (const char* command : {"delete", "move", "copy"}) QTest::newRow(command) << command;
+        QTest::addColumn<QString>("scope");
+        QTest::addColumn<QString>("what");
+        for (const char* command : {"delete", "move", "copy"}) for (const char* scope : {"file", "asset"})
+            for (const char* what : {"both selected", "both selected, in another spelling", "alone", "its photo is gone", "a folder with such a name"})
+                QTest::addRow("%s, %s, %s", command, scope, what) << command << scope << what;
     }
-    void aSidecarThatWasSelectedItself() {
+    void aSelectedSidecarOfAPhotoThatStays() {
         QFETCH(QString, command);
+        QFETCH(QString, scope);
+        QFETCH(QString, what);
         Place place;
-        QVERIFY(place.make({"b.jpg", "b.xmp"}));
-        const QStringList paths{place.file("b.jpg"), place.file("b.xmp")};
-        const QVariant seen = listedNow(paths);
-        QVERIFY(place.happen("another photo") && writeBytes(paths[1], "written since then"));
+        QVERIFY(place.make({"b.jpg"}));
+        const QString photo = place.file("b.jpg"), sidecar = place.file("b.xmp");
+        QVERIFY(what == "a folder with such a name" ? QDir().mkdir(sidecar) : writeBytes(sidecar, "as it was listed"));
+        const QVariant seen = listedNow({photo, sidecar});
+        const bool gone = what == "its photo is gone", alone = what == "alone", folder = what == "a folder with such a name";
+        QVERIFY(gone ? QFile::remove(photo) : place.happen("another photo"));
+        if (!folder) QVERIFY(writeBytes(sidecar, "written since then"));
+        QStringList paths{sidecar};
+        if (!alone) paths.prepend(photo);
+        if (what.endsWith("spelling")) for (QString& path : paths) path.replace("/photos/", "/photos/../photos/");
+        // Alone, the scope "asset" brings the photo along, and then the command refuses it as well.
+        const bool refused = !gone && (!alone || scope == "asset"), stays = refused && !folder && command != "copy";
         QVariantMap summary;
         if (command == "delete") {
             FileOperationService service(std::make_unique<FakeTrash>(place.bin));
-            summary = awaitMap(&service, &FileOperationService::planReady, [&] { return service.planScoped(paths, "grid", "asset", seen); });
+            summary = awaitMap(&service, &FileOperationService::planReady, [&] { return service.planScoped(paths, "grid", scope, seen); });
         } else {
             CopyMoveService service;
-            summary = awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return service.planTransfer(paths, place.to, command == "move" ? Mode::Move : Mode::Copy, "asset", seen); });
+            summary = awaitMap(&service, &CopyMoveService::transferPlanReady, [&] { return service.planTransfer(paths, place.to, command == "move" ? Mode::Move : Mode::Copy, scope, seen); });
         }
-        QCOMPARE(said(summary).planned, QStringList{"b.xmp"});
-        QCOMPARE(said(summary).refused, (QMap<QString, QString>{{"b.jpg", "changedSinceSeen"}}));
+        QCOMPARE(said(summary).planned, stays ? QStringList() : QStringList{"b.xmp"});
+        QCOMPARE(said(summary).refused, refused || gone ? (QMap<QString, QString>{{"b.jpg", gone ? "missing" : "changedSinceSeen"}}) : (QMap<QString, QString>()));
+        QCOMPARE(int(summary["rejected"].toList().size()), refused || gone ? 1 : 0); // named once
+        QCOMPARE(summary["rejected"].toList().value(0).toMap()["sidecars"].toString(), stays ? QString("b.xmp") : QString());
     }
     // A newer question ends the one that is still being prepared, also while it asks what was seen.
     void aPlanThatIsStopped() {

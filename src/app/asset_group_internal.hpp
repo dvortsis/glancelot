@@ -65,8 +65,7 @@ AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar);
 inline bool goesByName(const Planned& planned) { return planned.companion && planned.member.role == Role::Sidecar; }
 // The same for a sidecar that was asked for itself: a mark writes it, and the grid doesn't list the folder again for that, so what it
 // says of the file may be older. `seen` is what was seen under the name of `now`. Only a file that holds its contents itself goes by
-// its name, not a link or a folder. A question of its own, because goesByName() also says which sidecars stay with a photo that stays,
-// and one that was asked for itself goes. Worker only: it may look at the file.
+// its name, not a link or a folder. Worker only: it may look at the file.
 bool requestedByName(const SeenFile& seen, const MutationTarget& now);
 bool namedAsSidecar(const std::filesystem::path& path); // by the name alone; no look at the file
 
@@ -76,7 +75,9 @@ bool namedAsSidecar(const std::filesystem::path& path); // by the name alone; no
 void addCompanionSummary(QVariantMap& summary, const Expansion& expansion, Scope scope);
 
 // The sidecars that a delete or a move leaves in place: one stays when any photo that it may belong to stays. IMG.xmp may belong to
-// every photo called IMG, and IMG.CR2.xmp to IMG.CR2. Case never tells them apart, so in doubt a sidecar stays.
+// every photo called IMG, and IMG.CR2.xmp to IMG.CR2. Case never tells them apart, so in doubt a sidecar stays. That is so for one that
+// was asked for itself too: who selects everything means the photo with all that belongs to it. Only a photo that the same command
+// refuses holds a sidecar back, so one that is asked for alone goes, and so does one whose photo is gone.
 class LeftInPlace {
 public:
     void photo(const std::filesystem::path& path);   // it stays; anything but a photo or a motion video is ignored
