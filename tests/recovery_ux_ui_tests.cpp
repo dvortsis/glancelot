@@ -373,6 +373,39 @@ private slots:
         QVERIFY(h.viewer.activateTab(0)); h.viewer.next(); QVERIFY(opened(h, first.path("p2.png")));
         QTRY_COMPARE_WITH_TIMEOUT(h.viewer.tabs().first().toMap()["image"].toString(), first.path("p2.png"), 10000); QCOMPARE(h.viewer.tabs().last().toMap()["image"].toString(), second.path("p3.png"));
     }
+    // The damaged photo of a tab, tried again before the drive has answered anything: neither the button nor Next is dead after that.
+    void tryAgainOnTheWayIsNoDeadEnd() {
+        drive_look::testStuckMs = 60000; const auto asInTheApp = qScopeGuard([] { drive_look::testStuckMs = 0; }); // folder work that hangs isn't passed
+        App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
+        Folder first, second, slow;
+        const auto failedOnTheWay = [&] { // and its folder isn't listed yet, or there would be a photo to skip to
+            return QTest::qWaitFor([&] { return h.viewer.isCurrentImage(first.path("p2.png")) && !h.viewer.loading() && !h.viewer.imageReady() && textOf(h, "recoveryRetry") == "Try again" && shown(h, "recoveryRetry"); }, kWait)
+                && h.viewer.directoryPending() && !shown(h, "recoverySkip");
+        };
+        for (const bool button : {true, false}) {
+            h.viewer.open(first.path("p2.png")); QVERIFY(failed(h, first.path("p2.png"))); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "recoverySkip"), kWait);
+            QVERIFY(h.viewer.newTab()); h.viewer.open(second.path("p1.png")); QVERIFY(opened(h, second.path("p1.png")));
+            {
+                Hold hold; h.viewer.navigateDirectory(slow.root); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+                QVERIFY(h.viewer.activateTab(0)); QVERIFY(failedOnTheWay());
+                press(h, "recoveryRetry"); QVERIFY(failedOnTheWay()); QVERIFY(hold.state->held);
+                if (!button) h.viewer.next(); // it is remembered
+            }
+            if (button) { QTRY_VERIFY_WITH_TIMEOUT(shown(h, "recoverySkip"), kWait); press(h, "recoverySkip"); }
+            QVERIFY2(opened(h, first.path("p3.png")), qPrintable(h.viewer.filePath()));
+            QTRY_COMPARE_WITH_TIMEOUT(h.viewer.tabs().first().toMap()["image"].toString(), first.path("p3.png"), 10000); QCOMPARE(h.viewer.tabs().last().toMap()["image"].toString(), second.path("p1.png"));
+            QVERIFY(h.viewer.closeTab(1));
+        }
+    }
+    // While the folder of a tab is waited for, the failed photo of the tab before is still on screen. F5 asks for the folder again.
+    void tryAgainOnTheWayMeansTheTab() {
+        App& h = *app; Folder folder; QVERIFY(h.viewer.newTab()); QVERIFY(start(folder)); h.viewer.open(folder.path("p2.png")); QVERIFY(failed(h, folder.path("p2.png")));
+        Hold hold(rest->filePath("Nothing yet")); QVERIFY(h.viewer.activateTab(0)); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+        QVERIFY(h.viewer.isCurrentImage(folder.path("p2.png"))); h.viewer.trigger("refresh");
+        QVERIFY(h.viewer.directoryPending()); QVERIFY(!h.viewer.loading()); hold.release();
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.filePath().isEmpty() && !h.viewer.directoryPending() && !h.viewer.navigating(), kWait); QCOMPARE(h.viewer.directory(), rest->filePath("Nothing yet"));
+        QCOMPARE(h.viewer.tabs().last().toMap()["image"].toString(), folder.path("p2.png"));
+    }
     void backDoesNotWaitForTheDrive() {
         Folder a("a"), b("b"), c("c"), d("d"); FolderHistory history; QSignalSpy asked(&history, &FolderHistory::navigationRequested);
         for (const auto* folder : {&a, &b, &c}) history.recordVisit(folder->root);
@@ -769,6 +802,37 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(textOf(h, "gridSummary"), QString("Opening a… Press Esc to cancel."), kWait);
         QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(!h.viewer.directoryPending()); QVERIFY(there()); QVERIFY(hold.state->held);
         QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(!there()); QVERIFY(flag(h, "gridMode")); QCOMPARE(h.viewer.directory(), c.root);
+    }
+    // In these views the status bar says what is waited for. Where it has no room or is hidden, a message over the view does, and it is
+    // never said twice.
+    void theWaitingMessageIsNeverMissing_data() { QTest::addColumn<QString>("flagName"); QTest::newRow("grid") << "gridMode"; QTest::newRow("both") << "combinedMode"; }
+    void theWaitingMessageIsNeverMissing() {
+        QFETCH(QString, flagName); App& h = *app; const QString view = QTest::currentDataTag(), says = "Opening a… Press Esc to cancel."; Folder a("a"), c("c"); QVERIFY(start(c));
+        const auto back = qScopeGuard([&] { h.window->setProperty("focusMode", false); });
+        h.viewer.trigger(view == "grid" ? "view-grid" : "view-combined"); QTRY_VERIFY_WITH_TIMEOUT(h.window->property(qPrintable(flagName)).toBool() && gridAtRest(h), kWait);
+        QMetaObject::invokeMethod(item(h, "photoGrid"), "focusGrid"); QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("photoGridView"), 10000);
+        const auto bar = [&] { return shown(h, "gridSummary") && textOf(h, "gridSummary") == says && !item(h, "gridSummary")->property("truncated").toBool(); };
+        const auto message = [&] {
+            if (!shown(h, "statusToast") || textOf(h, "statusText") != says) return false;
+            const QRectF box = place(item(h, "statusToast")), text = place(item(h, "statusText"));
+            return QRectF(0, 0, h.window->width(), h.window->height()).contains(box) && box.contains(text) && !(shown(h, "topBar") && place(item(h, "topBar")).intersects(box))
+                && item(h, "statusText")->height() + 0.5 >= item(h, "statusText")->property("contentHeight").toReal();
+        };
+        const auto where = [&] { return QString("bar %1, message %2, toast '%3'").arg(bar()).arg(message()).arg(shown(h, "statusToast") ? textOf(h, "statusText") : QString()); };
+        const auto once = [&] { return shown(h, "statusToast") ? message() && !bar() : bar(); };
+        QVERIFY(!shown(h, "statusToast"));
+        Hold hold(a.root); h.viewer.navigateDirectory(a.root);
+        QTRY_VERIFY2_WITH_TIMEOUT(once(), qPrintable(where()), kWait); if (view == "grid") QVERIFY2(bar(), qPrintable(where()));
+        h.window->setProperty("focusMode", true); QTRY_VERIFY2_WITH_TIMEOUT(message() && !shown(h, "gridSummary"), qPrintable(where()), 10000); shot(h, "waiting-" + view + "-no-bars");
+        h.window->setProperty("focusMode", false); QTRY_VERIFY2_WITH_TIMEOUT(once(), qPrintable(where()), 10000);
+        for (const QSize size : {QSize(680, 600), QSize(540, 360)}) for (const qreal scale : {1.0, 2.0}) {
+            h.viewer.setTextScale(scale); h.window->resize(size);
+            QTRY_VERIFY2_WITH_TIMEOUT(h.window->size() == size && message() && !shown(h, "gridSummary"), qPrintable(QString("%1 at %2: ").arg(size.width()).arg(scale) + where()), 10000);
+            shot(h, QString("waiting-%1-%2-%3").arg(view).arg(size.width()).arg(int(scale * 100)));
+        }
+        QVERIFY(h.viewer.directoryPending()); QVERIFY(h.viewer.isCurrentImage(c.path("p1.png")));
+        QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(!h.viewer.directoryPending()); QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "statusToast"), 10000);
+        QVERIFY(hold.state->held); QVERIFY(h.window->property(qPrintable(flagName)).toBool()); QVERIFY(h.viewer.isCurrentImage(c.path("p1.png")));
     }
     // A photo whose share is back opens by itself, but not over somebody who is on the way to another folder.
     void aShareThatComesBackWaitsForTheNewerMove_data() {

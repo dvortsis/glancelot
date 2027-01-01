@@ -1331,6 +1331,9 @@ struct ViewerController::Private {
     }
     // Retry on a photo that failed. It doesn't wait for the watcher, which may hang on that very drive.
     void retryFailed() {
+        // A tab that hasn't arrived is on its way until that move ends. So the whole way is tried again: a move of another kind would
+        // leave it without an end, and what is on screen may be the previous tab's photo.
+        if(away()){goToTarget();return;}
         const AutomaticMove automatic(this);
         recoveryUx.begin(Move::Kind::Photo);
         glancelot::refreshSortKeys(q->directory());

@@ -2575,8 +2575,12 @@ ApplicationWindow {
     }
     Rectangle { // status toast, centred on the part of the canvas no panel covers
         objectName: "statusToast"
-        // In the combined view only a renderer failure shows here, over the preview; the status bar carries the rest.
-        readonly property var area: app.combinedMode ? app.paneRect("preview") : app.workspace._clear
+        // In the grid and the combined view the status bar carries the status. Two things show here: a renderer failure, over the
+        // preview, and a folder that is waited for (E4) when the bar has no room for that message or is hidden.
+        readonly property bool paned: app.gridMode || app.combinedMode
+        readonly property string rendererFault: app.gridMode || (app.combinedMode && !app.paneAvailable("preview")) ? "" : canvas.rendererError
+        readonly property bool inBar: paned && gridSummary.visible && !gridSummary.truncated
+        readonly property var area: app.combinedMode && rendererFault.length > 0 ? app.paneRect("preview") : app.workspace._clear
         x: area.x+(area.width-width)/2
         y: area.y+area.height-height-Theme.gapLg
         width: Math.max(0,Math.min(area.width-2*Theme.gapMd,statusText.implicitWidth+2*Theme.gapLg))
@@ -2584,15 +2588,15 @@ ApplicationWindow {
         radius: Theme.radiusCard
         color: Theme.surface
         border.width: Theme.borderWidth
-        border.color: canvas.rendererError ? Theme.danger : Theme.border
+        border.color: rendererFault.length > 0 ? Theme.danger : Theme.border
         // Only the controller's default "how to begin" hint is suppressed while the empty state says the same thing.
         // Every other status, including settings-load errors present at start-up, still shows (tested).
         readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
             || (recoveryState.lost && (viewer.status === viewer.directoryError || viewer.status === viewer.recovery.lostFolderText)) || (emptyState.visible && emptyState.mode === "empty" && viewer.status === "No supported images in this folder.") // E4
-        readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 && !emptyState.visible // E4: also when the bars are hidden
-        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || waiting || canvas.rendererError.length > 0
+        readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 && !emptyState.visible && !inBar // E4: also when the bars are hidden
+        visible: rendererFault.length > 0 || waiting || !paned && (viewer.loading
                  || ((viewer.status.length > 0 || app.rawPreviewShown) && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
         Label {
             textFormat: Text.PlainText
@@ -2600,8 +2604,8 @@ ApplicationWindow {
             objectName: "statusText"
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
-            text: canvas.rendererError || (parent.waiting ? app.waitingText() : app.withRawPreview(viewer.status))
-            color: canvas.rendererError ? Theme.danger : Theme.text
+            text: parent.rendererFault || (parent.waiting ? app.waitingText() : app.withRawPreview(viewer.status))
+            color: parent.rendererFault.length > 0 ? Theme.danger : Theme.text
             wrapMode: Text.Wrap
             font.pixelSize: Theme.textSmall
             Accessible.role: Accessible.AlertMessage
