@@ -1866,7 +1866,10 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         std::vector<fs::path> rest;
         for (const auto& item : expansion.included) if (!item.companion && !refused.contains(item.member.path)) rest.push_back(item.member.path);
         plan = buildTransferPlan(rest, destination, mode, scope, seen, cancel);
-        if (!plan.cancelled) plan.summary.insert(QStringLiteral("rejected"), refusals + plan.summary.value(QStringLiteral("rejected")).toList());
+        if (plan.cancelled) return plan;
+        const QVariantList again = plan.summary.value(QStringLiteral("rejected")).toList(); // also one that is a companion of what is left
+        erase_if(refusals, [&](const QVariant& refusal) { return again.contains(refusal); });
+        plan.summary.insert(QStringLiteral("rejected"), refusals + again);
         return plan;
     }
 

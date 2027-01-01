@@ -8,7 +8,7 @@
 //  * Creation time. On Windows a file that takes a name given up in the last 15 seconds gets the creation time of the file that had
 //    the name, also when it is renamed to it. So it never proves anything there without the number. Elsewhere it belongs to the file.
 //  * Change time. Every write and every rename moves it. 0: the volume has none.
-//  * Size and modified time. Two photos of a burst can share both.
+//  * Size and modified time. A hint, no proof.
 //
 // So: the number decides where it is worth something, and an edited photo is then still the same photo. Where it is worth nothing,
 // size and modified time decide, and edited can't be told from replaced. Without anything to compare, the command goes on as before.

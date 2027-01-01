@@ -1,0 +1,218 @@
+// SHOWN-FILE-IDENTITY through the shipped ui/Main.qml, with the real decoder: each command carries the files that its pane showed when
+// it began, and says so when a name belongs to another one by now. Generated photos in a folder of the test's own, and a fake trash.
+#include "fs_monitor.hpp"
+#include "glancelot/seen_files.hpp"
+#include "selection_export_service.hpp" // registers the QML type of the export dialog
+#include "ui_test_support.hpp"
+#include <QSignalSpy>
+
+using namespace glancelot;
+namespace {
+constexpr int kWait = 20000;
+struct FakeTrash final : TrashBackend {
+    QString bin;
+    explicit FakeTrash(QString folder) : bin(std::move(folder)) {}
+    DeleteResult moveToTrash(const MutationTarget& target) override {
+        const QString path = fs_watch::display(target.path), to = bin + '/' + QFileInfo(path).fileName();
+        return {target.path, QFile::rename(path, to) ? DeleteOutcome::Trashed : DeleteOutcome::Failed, {}, {}};
+    }
+};
+bool photo(const QString& path, int hue) {
+    QImage image(320, 200, QImage::Format_RGB32);
+    image.fill(QColor::fromHsv(hue, 120, 180));
+    return image.save(path, "JPG");
+}
+struct Album {
+    QTemporaryDir root;
+    QString photos{root.filePath("photos")}, away{root.filePath("away")}, to{root.filePath("to")};
+    QString file(const QString& name) const { return photos + '/' + name; }
+    bool make() const {
+        return root.isValid() && QDir().mkpath(photos) && QDir().mkpath(away) && QDir().mkpath(to) && photo(file("a.jpg"), 10) && photo(file("b.jpg"), 80)
+            && photo(file("c.jpg"), 150) && photo(away + "/other.jpg", 220);
+    }
+    bool anotherTakesTheName() const { return QFile::rename(file("b.jpg"), away + "/b.jpg") && QFile::rename(away + "/other.jpg", file("b.jpg")); }
+};
+// One window for all rows. While `deferred`, nothing that happens in a folder reaches it, as between two looks of the watcher.
+struct Window {
+    QTemporaryDir config, bin;
+    bool deferred{};
+    fs_watch::ControllerTestHooks hooks;
+    std::unique_ptr<Harness> h;
+    Window() {
+        qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        hooks.deferReconciliation = [this] { return deferred; };
+        fs_watch::controllerTestHooks = &hooks;
+        h = std::make_unique<Harness>(std::make_unique<FakeTrash>(bin.path()));
+        fs_watch::controllerTestHooks = nullptr;
+    }
+    ~Window() { h.reset(); qunsetenv("GLANCELOT_CONFIG_DIR"); }
+};
+QStringList names(const QVariant& rows) {
+    QStringList all;
+    for (const auto& row : rows.toList()) all << row.toMap()["name"].toString();
+    all.sort();
+    return all;
+}
+QString reasonOf(const QVariant& rows) { return rows.toList().value(0).toMap()["reason"].toString(); }
+QStringList entries(const QString& folder) { return QDir(folder).entryList(QDir::Files, QDir::Name); }
+QString textIn(QQuickItem* root) {
+    QStringList texts;
+    QList<QQuickItem*> pending{root};
+    while (root && !pending.isEmpty()) {
+        QQuickItem* item = pending.takeFirst();
+        const QVariant text = item->property("text");
+        if (text.isValid() && item->isVisible()) texts << text.toString();
+        pending << item->childItems();
+    }
+    return texts.join(" | ");
+}
+}
+
+class ShownFileIdentityUiTests final : public QObject {
+    Q_OBJECT
+    std::unique_ptr<Window> window;
+    Harness& h() { return *window->h; }
+    bool show(const Album& album, bool grid) { // b.jpg, as the photo on screen or as the one selected tile
+        window->deferred = false;
+        h().viewer.trigger("view-preview");
+        h().viewer.open(album.file("b.jpg"));
+        const auto listed = [&] { return !h().fileGrid.loading() && h().fileGrid.count() == 3 && SeenFiles::from(h().fileGrid.seenFiles()).find(album.file("b.jpg")).known; };
+        if (!QTest::qWaitFor([&] { return h().viewer.isCurrentImage(album.file("b.jpg")) && h().viewer.imageReady() && !h().viewer.loading() && h().viewer.fileCount() == 3; }, kWait)) return false;
+        if (grid) {
+            h().viewer.trigger("grid");
+            if (!QTest::qWaitFor([&] { return flag(h(), "gridMode") && listed(); }, kWait)) return false;
+            h().fileGrid.select(h().fileGrid.rowOf(album.file("b.jpg")));
+        }
+        window->deferred = true;
+        return grid || (!flag(h(), "gridMode") && SeenFiles::from(h().viewer.seenFiles()).find(album.file("b.jpg")).known);
+    }
+    static QVariantMap summaryOf(QObject* flow) { return flow->property("summary").toMap(); }
+    bool inPhase(QObject* flow, const char* phase) { return QTest::qWaitFor([&] { return flow->property("phase").toString() == phase; }, kWait); }
+private slots:
+    void initTestCase() {
+        QQuickStyle::setStyle("Basic");
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+        window = std::make_unique<Window>();
+        QVERIFY(h().window);
+        h().window->resize(1180, 780);
+        QVERIFY(activate(h()));
+    }
+    void cleanupTestCase() { window.reset(); }
+
+    void eachCommand_data() {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<bool>("grid");
+        QTest::addColumn<bool>("another");
+        for (const char* command : {"delete-selection", "copy-selection", "cut-selection", "rename", "export-selection"})
+            for (const bool grid : {false, true}) for (const bool another : {false, true})
+                QTest::addRow("%s, %s, %s", command, grid ? "grid" : "photo", another ? "another photo" : "the same") << command << grid << another;
+    }
+    void eachCommand() {
+        QFETCH(QString, command);
+        QFETCH(bool, grid);
+        QFETCH(bool, another);
+        Album album;
+        QVERIFY(album.make());
+        QVERIFY(show(album, grid));
+        const QStringList none, one{"b.jpg"};
+        const bool marks = command == "cut-selection" || command == "copy-selection";
+        if (marks) h().viewer.trigger(command); // what was shown then counts, however much later it is pasted
+        if (another) QVERIFY(album.anotherTakesTheName());
+        if (marks) {
+            QObject* flow = h().object("transferFlow");
+            QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, album.to)));
+            if (another) {
+                QVERIFY(inPhase(flow, "confirm"));
+                QCOMPARE(names(summaryOf(flow)["targets"]), none);
+                QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), QString("anotherFile"));
+                QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "transferRejected")).contains("It's another photo by now."), kWait);
+                QVERIFY(QMetaObject::invokeMethod(h().object("transferConfirmation"), "close"));
+                QCOMPARE(entries(album.to), none);
+            } else {
+                QTRY_COMPARE_WITH_TIMEOUT(entries(album.to), one, kWait);
+                QTRY_VERIFY_WITH_TIMEOUT(flow->property("phase").toString().isEmpty() && !flow->property("awaitingBatch").toBool(), kWait);
+            }
+        } else if (command == "delete-selection") {
+            QObject* flow = h().object("deleteFlow");
+            h().viewer.trigger(command);
+            QVERIFY(inPhase(flow, "confirm"));
+            QCOMPARE(names(summaryOf(flow)["targets"]), another ? none : one);
+            QCOMPARE(reasonOf(summaryOf(flow)["rejected"]), another ? QString("anotherFile") : QString());
+            if (another) QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, "deleteRejected")).contains("It's another photo by now, so it stays in place."), kWait);
+            QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
+        } else if (command == "rename") {
+            QObject* flow = h().object("renameFlow");
+            h().viewer.trigger(command);
+            QTRY_VERIFY_WITH_TIMEOUT(h().object("renameDialog")->property("opened").toBool(), kWait);
+            named(h().window, "renameField")->setProperty("text", "new.jpg");
+            QVERIFY(QMetaObject::invokeMethod(flow, "executeRename", Q_ARG(QVariant, true)));
+            if (another) {
+                QTRY_VERIFY_WITH_TIMEOUT(flow->property("renameFailure").toString().startsWith("It's another photo by now"), kWait);
+                QVERIFY(QMetaObject::invokeMethod(h().object("renameDialog"), "close"));
+                QVERIFY(QFileInfo::exists(album.file("b.jpg")) && !QFileInfo::exists(album.file("new.jpg")));
+            } else {
+                QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(album.file("new.jpg")) && !h().object("renameDialog")->property("visible").toBool(), kWait);
+            }
+        } else {
+            h().viewer.trigger(command);
+            QObject* flow = h().object("exportFlow")->property("item").value<QObject*>();
+            QVERIFY(flow);
+            QTRY_VERIFY_WITH_TIMEOUT(flow->property("phase").toString() != "checking" && !summaryOf(flow).isEmpty(), kWait);
+            QCOMPARE(summaryOf(flow)["files"].toInt(), another ? 0 : 1);
+            QCOMPARE(summaryOf(flow)["notSeen"].toInt(), another ? 1 : 0);
+            QQuickItem* note = named(h().window, "exportNotSeen");
+            QVERIFY(note);
+            QTRY_COMPARE_WITH_TIMEOUT(note->isVisible(), another, kWait);
+            QVERIFY(QMetaObject::invokeMethod(flow->findChild<QObject*>("exportDialog"), "close"));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
+    }
+    void theOthersOfASelectionGoOn() {
+        Album album;
+        QVERIFY(album.make());
+        QVERIFY(show(album, true));
+        h().fileGrid.selectAll();
+        QVERIFY(album.anotherTakesTheName());
+        QFile other(album.file("b.jpg"));
+        QVERIFY(other.open(QIODevice::ReadOnly));
+        const QByteArray bytes = other.readAll();
+        other.close();
+        QObject* flow = h().object("deleteFlow");
+        h().viewer.trigger("delete-selection");
+        QVERIFY(inPhase(flow, "confirm"));
+        QCOMPARE(names(summaryOf(flow)["targets"]), (QStringList{"a.jpg", "c.jpg"}));
+        QCOMPARE(names(summaryOf(flow)["rejected"]), QStringList{"b.jpg"});
+        QVERIFY(QMetaObject::invokeMethod(flow, "confirmPlan"));
+        QTRY_COMPARE_WITH_TIMEOUT(entries(window->bin.path()), (QStringList{"a.jpg", "c.jpg"}), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!h().fileOperations.busy() && !flag(h(), "modalOpen"), kWait);
+        QVERIFY(other.open(QIODevice::ReadOnly));
+        QCOMPARE(other.readAll(), bytes);
+    }
+    // The question is open, and then another set of files is chosen in it: what was shown when it was asked still counts.
+    void anotherChoiceInTheSameQuestion() {
+        Album album;
+        QVERIFY(album.make());
+        QVERIFY(show(album, true));
+        QFile sidecar(album.file("b.xmp"));
+        QVERIFY(sidecar.open(QIODevice::WriteOnly) && sidecar.write("sidecar") == 7);
+        sidecar.close();
+        QObject* flow = h().object("deleteFlow");
+        h().viewer.trigger("delete-selection");
+        QVERIFY(inPhase(flow, "confirm"));
+        QCOMPARE(names(summaryOf(flow)["targets"]), QStringList{"b.jpg"});
+        QVERIFY(album.anotherTakesTheName());
+        QVERIFY(QMetaObject::invokeMethod(flow, "setScope", Q_ARG(QVariant, QString("asset"))));
+        QTRY_COMPARE_WITH_TIMEOUT(summaryOf(flow)["scope"].toString(), QString("asset"), kWait);
+        QCOMPARE(names(summaryOf(flow)["targets"]), QStringList());
+        QCOMPARE(names(summaryOf(flow)["rejected"]), QStringList{"b.jpg"});
+        QVERIFY(!named(h().window, "deleteConfirm")->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
+    }
+};
+
+QTEST_MAIN(ShownFileIdentityUiTests)
+#include "shown_file_identity_ui_tests.moc"

@@ -260,6 +260,8 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const
             }
         }
         if (refused.size() > before) continue;
+        // One that is a companion of what is left is in this plan's list already.
+        std::erase_if(refused, [&](const RejectedTarget& r) { return std::any_of(result.plan.rejected.begin(), result.plan.rejected.end(), [&](const RejectedTarget& again) { return again.path == r.path; }); });
         result.plan.rejected.insert(result.plan.rejected.begin(), refused.begin(), refused.end());
         return result;
     }
