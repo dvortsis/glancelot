@@ -133,7 +133,9 @@ A 16th fault, without the check for `//` at the start of a path, stayed green. T
 | `desktop.ini` read in the form without a limit | `aClassCloseToTheLimit` |
 | `equivalent()` for another spelling | `otherSpellings` |
 
-All 15 failed as they must. ### Not shown to fail
+All 15 failed as they must.
+
+### Not shown to fail
 
 These pass, but no fault was run for them: `theMessageSaysThatAPathIsTooLong`, `aViewerThatIsGoneHearsNothing`, `nothingToShowIsSaidAtOnce`, `twoSlashesAtTheStartAreNoComputer` (see above), the new comparison in `aVeryLongPath`, and the two changed lines in `tests/grid_ui_tests.cpp`.
 
