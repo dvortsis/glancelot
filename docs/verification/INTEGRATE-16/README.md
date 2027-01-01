@@ -1,6 +1,6 @@
 # Integration batch 16: gate evidence
 
-PR 124, head `7e9ba09533af4efa3c10fb0d035c2c09fc87b17e`. It carries PR 103 (DIALOG-FRAME), PR 106 (B2-SLIM-B, part 2) and PR 120 (GATE-MACHINES). It passed its full gate on December 30, 2026, but was **not merged by itself**: it lands with batch 17 in PR 135 (see [below](#why-it-was-not-merged-by-itself)).
+PR 124, head `7e9ba09533af4efa3c10fb0d035c2c09fc87b17e`. It carries PR 103 (DIALOG-FRAME), PR 106 (B2-SLIM-B, part 2) and PR 120 (GATE-MACHINES). It passed its full gate on December 30, 2026, but was **not merged by itself**: it landed with batch 17 in PR 135 (see [below](#why-it-was-not-merged-by-itself)).
 
 | Check | Result | Evidence |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The QTest files count 4777 test functions passed, 2 failed and 140 skipped. The 
 
 ## Why it was not merged by itself
 
-PRs 132 and 133 (CI tooling) were merged into `main` after the batch was cut. The head lacks them, so `scripts/lead-merge.ps1 -Check` refuses it. The check ran only after the gate. Batch 17 contains this head and the newer `main`, so one gate on PR 135 covers both.
+PRs 132 and 133 (CI tooling) were merged into `main` after the batch was cut. The head lacks them, so `scripts/lead-merge.ps1 -Check` refused it. The check ran only after the gate. [Batch 17](../INTEGRATE-17/README.md) contains this head and the newer `main`, so one gate on PR 135 covered both.
 
 ## The attempt before
 
@@ -25,7 +25,7 @@ PRs 132 and 133 (CI tooling) were merged into `main` after the batch was cut. Th
 | Part | Document |
 | --- | --- |
 | DIALOG-FRAME | [DIALOG-FRAME-REVIEW.md](../DIALOG-FRAME-REVIEW.md), [DIALOG-FRAME-REVIEW-R2.md](../DIALOG-FRAME-REVIEW-R2.md) |
-| B2-SLIM-B, part 2 | Approved; the review documents are filed after the merge |
+| B2-SLIM-B, part 2 | [Round 1](../B2-SLIM-B2-REVIEW.md), [2](../B2-SLIM-B2-REVIEW-R2.md), [3](../B2-SLIM-B2-REVIEW-R3.md), [4](../B2-SLIM-B2-REVIEW-R4.md) |
 | GATE-MACHINES | [GATE-MACHINES-REVIEW.md](../GATE-MACHINES-REVIEW.md) |
 
-One merge had a conflict, in the list of test includes in the root `CMakeLists.txt`; both lines were kept. The merges got no review of their own.
+One merge had a conflict, in the list of test includes in the root `CMakeLists.txt`; both lines were kept. [BATCH-17-MERGE-REVIEW.md](../BATCH-17-MERGE-REVIEW.md) covers it.
