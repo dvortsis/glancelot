@@ -1,6 +1,8 @@
 # C2A-C3-JOIN review (batch 24, PR 182)
 
-**Verdict: CHANGES REQUIRED.** One blocking point, with a small fix. Four points don't block.
+**Current verdict: APPROVED by reading** at `b00fbeb8b96931e3ff33b4dda50512256800ddf2`, if the runs named in "Second round" are as they should be. See that section at the end.
+
+**First round, at `45ff7e49`: CHANGES REQUIRED.** One blocking point, with a small fix. Four points don't block.
 
 ## Scope
 
@@ -68,3 +70,44 @@ The handoff already says so: the panel can be hidden for another reason. Check i
 - A Windows build, which nothing here has checked.
 
 A re-review needs only the fix diff.
+
+## Second round
+
+**Verdict: APPROVED by reading.** Nothing blocks. Nothing was compiled or run for this round either, so the approval counts only with the runs below.
+
+- Reviewed: the fix diff `45ff7e4962057aeec93ef0bb5bd2155adaf94059..da722727fad6d2fe52ddcd09572f6b2e24e5708f`.
+- Head: `b00fbeb8b96931e3ff33b4dda50512256800ddf2`. After `da722727` only `docs/handoff/C2A-C3-JOIN-HANDOFF.md` changes.
+
+### Point 1 is fixed
+
+- **`stepJob` can't stop newer work.** Every call of `submitNavigation()` takes a new `navigationGeneration`, and `counts()` is true only for the latest number. So as soon as a folder, a tab's photo, a history move, a search, a listing or a new sort order has a job, `counts(stepJob)` is false. `navigate()` is the only place that sets `stepJob`, right after it has submitted the step.
+- **A newer wish without a job yet:** a folder or history move that still waits for its drive is overtaken by the comparison anyway, which is the rule. A tab on its way is refused before anything is stopped. A folder from another instance has no job in the viewer until its drive has answered, and its own job then has a newer number.
+- **Keeping the number is right.** After Next folder and then Next, the newest move has no job, so the fix that the first round proposed would have missed that case.
+- **Listing:** a listing that runs isn't stopped. `listAgain()` starts none while one counts.
+- **A refused comparison** returns before it changes a move, a job or a waiting press.
+- **A tab that can't be reached** stays so, with its Retry, and the comparison still gets a number.
+
+### Point 2 is fixed
+
+- The limit uses the real width of the marks, which grows with the text, and the real width of the button. The name keeps at least 32 pixels times the text size. At 200 % the marks go earlier, and the name and the button stay.
+- The widths don't depend on the direction, and the row mirrors as a whole, so right to left is the same.
+- There is no binding loop: a `Row` leaves out children that are hidden themselves, but its implicit width doesn't change when the row itself is hidden. This is how Qt is understood to work; the rows "narrow" check it.
+
+### Point 3 is fixed
+
+Both objects still exist when `~Private` disconnects them.
+
+### Tests
+
+The new rows have no event loop between the older wish and the comparison, so the older wish can't arrive too early. The one fixed wait checks that nothing happens, and says so.
+
+### Notes that don't block
+
+1. "A comparison that is refused changes nothing" is true for navigation. But `begin()` in `ui/CompareFlow.qml:119` has by then stopped a slideshow, left layout editing and cleared the photos marked in the filmstrip. The notice asks the person to select them again. This is not new in the fix.
+2. `press()` has the gap that the handoff names: Back doesn't stop a folder step that runs when a second press waits behind it. `counts(stepJob)` would close it. It belongs in a row of its own.
+
+### What the approval depends on
+
+- **`b24-b00fbeb8.log`:** it compiles, and every test that the handoff lists under "Joined Linux run" is green. The ones that check this fix are `recovery_ux` (`aStepAndAComparison`, `aFolderAndAComparison`, `aTabOnItsWayIsNotHeldUpByAComparison`), `recovery_moves` (every move after every other), `file_opening_ui` (`aFolderHandedBeforeAComparisonDoesNotEndIt`), `culling_ui` (`theMarksFitThePanes`) and `compare_panes_ui`.
+- **`b24-b00fbeb8-faults.log`:** all 27 `b24_fault_*` are red in the function that the handoff names, and all 9 `b24_control_*` are green. For this fix: `waits`, `runs`, `behind`, `handed`, `dropped`, `older`, `tab`, `room` and `narrow`. If `failed` is green, its test proves nothing, but that doesn't block.
+- **Windows:** the full gate, as nothing has been compiled there.
