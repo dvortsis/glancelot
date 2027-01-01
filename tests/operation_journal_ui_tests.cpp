@@ -968,6 +968,10 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(isOpen("transferResults") && !isOpen("closeWhileWorking"), kWait);
         QVERIFY(h->window->isVisible());
         QVERIFY(textIn(item("transferFailures")).contains("could no longer record the change"));
+        // The window stays, so there is also what Stop left in place, and then the paste.
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("deleteResults"), kWait);
+        QCOMPARE(notice(), QString());
+        invoke(object("deleteResults"), "close");
         invoke(object("transferResults"), "close");
         QTRY_COMPARE_WITH_TIMEOUT(notice(), QString("What you pasted last wasn't copied."), kWait);
         QVERIFY(entriesIn(work + "/to").isEmpty());
