@@ -343,10 +343,12 @@ private slots:
         QVERIFY(!h.viewer.setBinding("next", "Escape")); // Settings shows this status beside the shortcut
         QVERIFY2(h.viewer.status().startsWith("That shortcut is invalid"), qPrintable(h.viewer.status()));
 
-        // The grid covers the photo. Its keys count once the listing is in, the cursor is on the photo and the grid has the keyboard.
-        const auto settled = [&] { return !h.fileGrid.loading() && h.fileGrid.count() == 4 && h.fileGrid.cursorRow() == h.fileGrid.rowOf(path("a.dng")) && item(h, "photoGridView")->hasActiveFocus(); };
-        const auto grid = [&] { return QString("loading %1, %2 rows, cursor %3, photo %4, keys %5").arg(h.fileGrid.loading()).arg(h.fileGrid.count()).arg(h.fileGrid.cursorRow())
-            .arg(h.fileGrid.rowOf(path("a.dng"))).arg(item(h, "photoGridView")->hasActiveFocus()); };
+        // The grid covers the photo. Its keys count once the listing is in, the cursor is on the photo, the grid has the
+        // keyboard, and it won't place the cursor once more: it lists the folder again for the Both view.
+        const auto settled = [&] { return !h.fileGrid.loading() && h.fileGrid.count() == 4 && h.fileGrid.cursorRow() == h.fileGrid.rowOf(path("a.dng")) && item(h, "photoGridView")->hasActiveFocus()
+            && !item(h, "photoGrid")->property("placeCursor").toBool(); };
+        const auto grid = [&] { return QString("loading %1, %2 rows, cursor %3, photo %4, keys %5, still to place %6").arg(h.fileGrid.loading()).arg(h.fileGrid.count()).arg(h.fileGrid.cursorRow())
+            .arg(h.fileGrid.rowOf(path("a.dng"))).arg(item(h, "photoGridView")->hasActiveFocus()).arg(item(h, "photoGrid")->property("placeCursor").toBool()); };
         h.viewer.trigger("view-grid"); QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "gridMode") && settled(), qPrintable(grid()), kWait);
         QVERIFY(h.viewer.imageReady() && h.viewer.imageTier() == "preview"); QVERIFY2(!bar().contains("RAW"), qPrintable(bar())); QCOMPARE(pill(), QString("(no pill)"));
 
