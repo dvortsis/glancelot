@@ -1057,12 +1057,16 @@ BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away) {
 OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token cancel) {
     ReconcileReport report;
     Core& core = *d->core;
-    for (const quint64 id : core.ids()) {
+    // One listing for all: one for each record takes longer with the square of their number.
+    Core::Folder folder = core.folder();
+    if (!folder.whole) { folder.records.clear(); for (const quint64 id : core.ids()) folder.records.push_back({id}); }
+    for (const Core::Folder::Record& listed : folder.records) {
         if (cancel.stop_requested()) break;
+        const quint64 id = listed.id;
         const Core::Entry e = core.entry(id);
         const bool pending = !e.summary.reconciled && (!terminal(e.summary.state) || e.unresolved > 0);
         if (e.health == Health::Empty || (e.health != Health::Corrupt && !pending && e.summary.heldBackups == 0 && e.summary.displaced == 0)) continue;
-        const auto owned = claim(core, id);
+        const auto owned = claim(core, id, &listed, &folder);
         if (!*owned) {                  // still running, another process is at it, or it can't be trusted
             // Nothing can be recorded now, and nobody runs it. A later start decides; until then its partials are kept like any other.
             if (owned->status.code == Code::Unwritable && owned->scan.health == Health::Good)
