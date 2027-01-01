@@ -145,6 +145,7 @@ struct TargetLimit {
     ~TargetLimit() { copy_safety::targetLimitForTesting = 0; }
 };
 constexpr int kNever = -1, kPaused = -2;
+enum When { BeforeListing, WhileListed, BeforeItsFolder, DuringAFile, BetweenFiles }; // a folder is replaced
 struct Place {
     QTemporaryDir root;
     QString from{root.filePath("from")}, to{root.filePath("to")};
@@ -289,36 +290,80 @@ private slots:
             if (move) QVERIFY(!tried);
         }
     }
-    // A move looks at the folder again once it knows what is in it.
+    // A move looks at the folder again once it knows what is in it, and before each thing that it takes out.
     void aFolderThatIsReplacedMeanwhile_data() {
-        QTest::addColumn<bool>("whileListed");
-        QTest::addColumn<bool>("link");
-        QTest::newRow("by a link, before it is listed") << false << true;
-#ifndef Q_OS_WIN // where a folder that is being listed can lose its name
-        QTest::newRow("by a link, while it is listed") << true << true;
-        QTest::newRow("by nothing, while it is listed") << true << false;
+        QTest::addColumn<int>("when");
+        QTest::addColumn<QString>("by"); // a link to another folder or back to itself, another folder, or nothing
+        QTest::addColumn<QString>("said");
+        QTest::addColumn<int>("moved");
+        const QString link = "LinkKept: a link to a folder is not moved file by file.", changed = "Changed: it changed while it was being moved, so it was left in place.";
+        const QString rest = "not everything in this folder was transferred.";
+        QTest::newRow("by a link, before it is listed") << int(BeforeListing) << "link" << link << 0;
+        QTest::newRow("by a link, before its new folder is made") << int(BeforeItsFolder) << "link" << link << 0;
+        QTest::newRow("by a folder, before its new folder is made") << int(BeforeItsFolder) << "folder" << changed << 0;
+        QTest::newRow("by a link, between two files") << int(BetweenFiles) << "link" << QString("Incomplete: Changed: " + rest) << 1;
+        QTest::newRow("by a folder, between two files") << int(BetweenFiles) << "folder" << QString("Incomplete: Changed: " + rest) << 1;
+#ifndef Q_OS_WIN // where a folder that is being listed, or whose file is open, can lose its name
+        QTest::newRow("by a link, while it is listed") << int(WhileListed) << "link" << link << 0;
+        QTest::newRow("by nothing, while it is listed") << int(WhileListed) << "nothing" << changed << 0;
+        QTest::newRow("by a link back to it, during a file") << int(DuringAFile) << "itself" << QString("Incomplete: LinkKept: " + rest) << 1;
 #endif
     }
     void aFolderThatIsReplacedMeanwhile() {
-        QFETCH(bool, whileListed);
-        QFETCH(bool, link);
+        QFETCH(int, when);
+        QFETCH(QString, by);
+        QFETCH(QString, said);
+        QFETCH(int, moved);
         Place place;
         const QString album = place.from + "/Album", away = place.from + "/Away", theirs = place.from + "/Theirs";
-        QVERIFY(place.make("Album/p.bin") && QDir().mkpath(theirs) && cstest::writeBytes(theirs + "/p.bin", "theirs"));
+        const QStringList names{"p.bin", "q.bin"};
+        QVERIFY(place.make("Album/p.bin") && cstest::writeBytes(album + "/q.bin", kBytes) && QDir().mkpath(theirs));
+        for (const QString& name : names) QVERIFY(cstest::writeBytes(theirs + '/' + name, "theirs"));
+        const bool link = by == "link" || by == "itself";
         const auto removeLink = qScopeGuard([&] { if (link) cstest::removeFolderAlias(album); });
-        bool tried = false, done = false;
+        bool tried = false, removing = false, done = false;
         const Ran ran = transfer(album, place.to, Mode::Move, [&](FaultPoint point, CopyMoveService&) {
             tried |= point == FaultPoint::BeforeRename;
-            if (tried && !done && faultPath == album && point == (whileListed ? FaultPoint::ListFolder : FaultPoint::ReadState))
-                done = QDir().rename(album, away) && (!link || cstest::makeFolderAlias(theirs, album));
+            removing |= point == FaultPoint::RemoveSource;
+            const bool here = faultPath == album;
+            const bool now = when == BeforeItsFolder ? point == FaultPoint::BeforeCreateFolder : when == DuringAFile ? point == FaultPoint::RemoveSource
+                : when == WhileListed ? point == FaultPoint::ListFolder && here : point == FaultPoint::ReadState && here && (when == BeforeListing || removing);
+            if (tried && !done && now)
+                done = QDir().rename(album, away) && (by == "nothing" || (link ? cstest::makeFolderAlias(by == "link" ? theirs : away, album) : QDir().rename(theirs, album)));
             return false;
         });
         QVERIFY(done);
-        QCOMPARE(ran.failures, QStringList{link ? "Album: LinkKept: a link to a folder is not moved file by file."
-                                                : "Album: Changed: it changed while it was being moved, so it was left in place."});
-        QCOMPARE(contents(theirs + "/p.bin"), QByteArray("theirs"));
-        QCOMPARE(contents(away + "/p.bin"), kBytes);
+        QCOMPARE(ran.failures, QStringList{"Album: " + said});
+        QCOMPARE(ran.warnings, QStringList{});
+        QCOMPARE(entriesIn(place.to), moved ? QStringList{"Album"} : QStringList{});
+        QCOMPARE(int(entriesIn(place.to + "/Album").size()), moved);
+        QCOMPARE(int(entriesIn(away).size()), 2 - moved);
+        for (const QString& name : names) {
+            QCOMPARE(contents((by == "folder" ? album : theirs) + '/' + name), QByteArray("theirs"));
+            QCOMPARE(contents((QFileInfo::exists(away + '/' + name) ? away : place.to + "/Album") + '/' + name), kBytes);
+        }
+    }
+    void aFolderThatCantBeLookedAtAgain_data() { // it didn't change, as far as anyone knows
+        QTest::addColumn<bool>("before");
+        QTest::newRow("its drive is gone once it is listed") << false;
+        QTest::newRow("nobody knows what it was before") << true;
+    }
+    void aFolderThatCantBeLookedAtAgain() {
+        QFETCH(bool, before);
+        Place place;
+        QVERIFY(place.make("Album/p.bin"));
+        bool tried = false, listed = false, asked = false;
+        const Ran ran = transfer(place.from + "/Album", place.to, Mode::Move, [&](FaultPoint point, CopyMoveService&) {
+            tried |= point == FaultPoint::BeforeRename;
+            listed |= tried && point == FaultPoint::ListFolder;
+            const bool unknown = tried && listed != before && point == FaultPoint::ReadState && faultPath.startsWith(place.from);
+            asked |= unknown;
+            return unknown;
+        });
+        QVERIFY(asked && listed);
+        QCOMPARE(ran.failures, QStringList{"Album: Unreadable: it couldn't be checked."});
         QCOMPARE(entriesIn(place.to), QStringList{});
+        QCOMPARE(contents(place.from + "/Album/p.bin"), kBytes);
     }
 #ifdef Q_OS_WIN
     void whatCantBeLookedUp() { // is said to be unknown, and only a move minds

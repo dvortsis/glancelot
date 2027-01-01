@@ -2504,14 +2504,15 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         constexpr qint64 ChunkSize = 64 * 1024;
         const auto buffer = std::make_unique<char[]>(ChunkSize); // not on the stack, which processItem's recursion shares
 
+        const auto waitWhilePaused = [&] {
+            while (state->paused.load() && !state->cancelled.load()) QThread::msleep(50);
+        };
         // Helper: recursive copy/move
         std::function<bool(const QString&, const QString&)> processItem;
         processItem = [&](const QString& src, const QString& dstDir) -> bool {
             if (state->cancelled.load() || !stopWhy.isEmpty()) return false;
 
-            while (state->paused.load() && !state->cancelled.load()) {
-                QThread::msleep(50);
-            }
+            waitWhilePaused();
             if (state->cancelled.load()) return false;
 
             QFileInfo srcInfo(src);
@@ -2574,10 +2575,13 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             // A copy doesn't follow a link inside a folder either, and the folder is copied without it. Only a link that was picked itself is.
             // What can't be told counts as a link.
             using copy_safety::Leads;
-            const auto keepLink = [&](Leads leads = Leads::Elsewhere) {
-                fail(leads == Leads::Unknown ? QStringLiteral("LinkUnknown: it couldn't be checked whether this folder is a link.")
+            const auto whyKept = [&](Leads leads) {
+                return leads == Leads::Unknown ? QStringLiteral("LinkUnknown: it couldn't be checked whether this folder is a link.")
                      : mode == TransferMode::Move ? QStringLiteral("LinkKept: a link to a folder is not moved file by file.")
-                                                  : QStringLiteral("LinkKept: a link inside a copied folder is not followed."));
+                                                  : QStringLiteral("LinkKept: a link inside a copied folder is not followed.");
+            };
+            const auto keepLink = [&](Leads leads = Leads::Elsewhere) {
+                fail(whyKept(leads));
                 return !entered.empty();
             };
             // The original, or what it links to, couldn't be reached or read. That says nothing about whether it is still there.
@@ -2698,12 +2702,18 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     const bool there = now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
                     return fail(there ? QStringLiteral("Cannot open source folder.") : unreadable);
                 }
-                // A move removes what it listed, so the folder is looked at again first: it must still be one, and no link.
-                if (mode == TransferMode::Move) {
-                    const QFileInfo now(src);
-                    if (const Leads leads = copy_safety::whereItLeads(now); leads != Leads::Nowhere) return keepLink(leads);
-                    if (!copy_safety::entersFolder(now)) return fail(sourceChanged);
-                }
+                // A move removes what it listed, so it looks at the folder again first, and before each thing in it: the folder must still
+                // be the same one, and no link. Empty: it is.
+                Leads leadsNow = Leads::Nowhere;
+                const auto whyAnother = [&]() -> QString {
+                    leadsNow = copy_safety::whereItLeads(QFileInfo(src));
+                    if (leadsNow != Leads::Nowhere) return whyKept(leadsNow);
+                    const auto now = copy_safety::conditionOf(src, sourceFolder);
+                    if (now == copy_safety::Condition::Unchanged) return {};
+                    return now == copy_safety::Condition::Unknown || !sourceFolder.item.known ? unreadable : sourceChanged;
+                };
+                if (mode == TransferMode::Move)
+                    if (const QString why = whyAnother(); !why.isEmpty()) return leadsNow == Leads::Nowhere ? fail(why) : keepLink(leadsNow);
 
                 // Create the destination folder. Like a file, it is created new or not at all, so a folder that took the
                 // name since the check above is never merged into; only Overwrite merges.
@@ -2737,9 +2747,16 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (entered.empty()) createdRoot = copy_safety::identify(destPath);
 
                 bool allChildrenOk = true;
+                QString another; // why the rest of this folder stays
                 entered.push_back(sourceId);
                 const auto child = [&](qsizetype i) { return std::pair(entries->at(i), clean(QDir(destPath).filePath(QFileInfo(entries->at(i)).fileName()))); };
                 for (qsizetype i = 0, recordedTo = 0; i < entries->size(); ++i) {
+                    waitWhilePaused(); // before the look, which would be an old one otherwise
+                    if (mode == TransferMode::Move && !state->cancelled.load() && stopWhy.isEmpty()) another = whyAnother();
+                    if (!another.isEmpty()) {
+                        allChildrenOk = false;
+                        break;
+                    }
                     if (i >= recordedTo) recordedTo = recordAhead(i, entries->size(), child);
                     if (!processItem(entries->at(i), destPath)) {
                         allChildrenOk = false;
@@ -2764,12 +2781,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // Without a stopWhy, this folder may still be one that nothing is moved into.
                 const QString why = mode == TransferMode::Move && !allChildrenOk && stopWhy.isEmpty() && copy_safety::isInUnsavedFolder(destPath) ? kFolderNotSaved : stopWhy;
                 const bool stopped = !allChildrenOk && !state->cancelled.load() && (why == cannotConfirm || why == kFolderNotSaved || why == kFolderNotChecked || why == notRecorded);
+                if (!another.isEmpty() && removeNewFolder()) return fail(another); // nothing of it was moved
                 if (stopped && removeNewFolder()) return fail(why == kFolderNotSaved ? kNotSaved : why == kFolderNotChecked ? notConfirmed : why == notRecorded ? notRecorded : cannotConfirm);
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).
                 // When something stopped the rest, the files in here that didn't run are not reported one by one, so this says why.
-                if (!allChildrenOk) return fail(QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stopped ? why.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ') : QString()));
+                const QString stop = another.isEmpty() && stopped ? why : another;
+                if (!allChildrenOk) return fail(QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stop.isEmpty() ? QString() : stop.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ')));
                 ++successfulCount;
                 QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message = warning.isEmpty() ? notice() : warning]() {
                     if (self) emit self->itemFinished(src, destPath, true, message);
