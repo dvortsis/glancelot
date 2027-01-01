@@ -54,8 +54,7 @@ ColumnLayout {
         function move(from, step) {
             const at = nextShown(from, step)
             if (at < 0) return false
-            current = at
-            list.itemAt(at).forceActiveFocus(Qt.TabFocusReason)
+            list.itemAt(at).forceActiveFocus(Qt.TabFocusReason) // that makes it current; a row can't stop being a tab stop while it has the focus
             return true
         }
         visible: named || finds(page.query)
@@ -101,8 +100,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 activeFocusOnTab: index === group.reached
                 onActiveFocusChanged: if (activeFocus) { group.current = index; page.settings.revealItem(entry) }
-                Keys.onUpPressed: event => event.accepted = group.move(index, -1)
-                Keys.onDownPressed: event => event.accepted = group.move(index, 1)
+                Keys.onUpPressed: event => event.accepted = page.settings.scrollThrough(entry, -1) || group.move(index, -1)
+                Keys.onDownPressed: event => event.accepted = page.settings.scrollThrough(entry, 1) || group.move(index, 1)
                 Accessible.role: Accessible.StaticText
                 Accessible.name: detail.length ? qsTr("%1: %2. %3").arg(row.label).arg(answer).arg(detail) : qsTr("%1: %2").arg(row.label).arg(answer)
                 Accessible.focusable: true

@@ -9,6 +9,7 @@
 #include <QDataStream>
 #include <QDirIterator>
 #include <QSignalSpy>
+#include <algorithm>
 #include <cstdio>
 
 using namespace glancelot;
@@ -206,16 +207,29 @@ private slots:
                 const auto here = [&] { return expected.contains(h.window->activeFocusItem()); };
                 for (int i = 0; i < 3 && !here(); ++i) QTest::keyClick(h.window, Qt::Key_Tab); // over the sections that follow in the list
                 QVERIFY2(here(), group);
-                for (qsizetype i = 0; i < expected.size() && h.window->activeFocusItem() != expected[0]; ++i) QTest::keyClick(h.window, Qt::Key_Up); // Tab comes back to the line left last
+                // One step, as a person reads: a line that is higher than the page is scrolled through to its end first.
+                const auto step = [&](Qt::Key key) {
+                    auto* from = h.window->activeFocusItem(); auto* flick = scroller(from); bool whole = false;
+                    for (int i = 0; i < 20 && h.window->activeFocusItem() == from; ++i) {
+                        const QRectF box = from->mapRectToItem(flick, QRectF(0, 0, from->width(), from->height())); const qreal at = flick->property("contentY").toReal();
+                        whole = key == Qt::Key_Down ? box.bottom() <= flick->height() + 1 : box.top() >= -1;
+                        QTest::keyClick(h.window, key);
+                        if (h.window->activeFocusItem() == from && flick->property("contentY").toReal() == at) break; // the end of the list
+                    }
+                    return whole;
+                };
+                for (qsizetype i = 0; i < expected.size() && h.window->activeFocusItem() != expected[0]; ++i) step(Qt::Key_Up); // Tab comes back to the line left last
                 for (qsizetype i = 0; i < expected.size(); ++i) {
-                    if (i) QTest::keyClick(h.window, Qt::Key_Down);
+                    if (i) QVERIFY2(step(Qt::Key_Down), qPrintable("left before its end was seen: " + expected[i - 1]->objectName()));
                     auto* focus = h.window->activeFocusItem();
                     QVERIFY2(focus == expected[i], qPrintable(QString("%1 %2: %3").arg(group).arg(i).arg(focus ? focus->objectName() : QString("nothing"))));
-                    QTRY_VERIFY2_WITH_TIMEOUT(inside(expected[i]), qPrintable(expected[i]->objectName()), kWait);
+                    QTRY_VERIFY2_WITH_TIMEOUT(inside(expected[i]), qPrintable(QString("%1 at %2 %: from %3, %4 high, in a page of %5").arg(expected[i]->objectName()).arg(100 * scale)
+                        .arg(expected[i]->mapToItem(scroller(expected[i]), QPointF()).y()).arg(expected[i]->height()).arg(scroller(expected[i])->height())), kWait);
+                    QVERIFY(std::count_if(expected.begin(), expected.end(), [](QQuickItem* row) { return row->activeFocusOnTab(); }) == 1); // Tab leaves the group
                     QVERIFY(!spoken(expected[i]).isEmpty());
                 }
-                QTest::keyClick(h.window, Qt::Key_Down); QVERIFY(h.window->activeFocusItem() == expected.last()); // the end
-                QTest::keyClick(h.window, Qt::Key_Up); QVERIFY(h.window->activeFocusItem() == expected[expected.size() - 2]);
+                step(Qt::Key_Down); QVERIFY(h.window->activeFocusItem() == expected.last()); // the end
+                step(Qt::Key_Up); QVERIFY(h.window->activeFocusItem() == expected[expected.size() - 2]);
             }
             QVERIFY(QMetaObject::invokeMethod(settings(h), "close")); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen"), kWait);
         }
@@ -329,14 +343,16 @@ private slots:
         QVERIFY(!h.viewer.setBinding("next", "Escape")); // Settings shows this status beside the shortcut
         QVERIFY2(h.viewer.status().startsWith("That shortcut is invalid"), qPrintable(h.viewer.status()));
 
-        // The grid covers the photo.
-        h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && h.fileGrid.count() == 4 && h.fileGrid.cursorRow() >= 0, kWait);
+        // The grid covers the photo. Its keys count once the listing is in, the cursor is on the photo and the grid has the keyboard.
+        const auto settled = [&] { return !h.fileGrid.loading() && h.fileGrid.count() == 4 && h.fileGrid.cursorRow() == h.fileGrid.rowOf(path("a.dng")) && item(h, "photoGridView")->hasActiveFocus(); };
+        const auto grid = [&] { return QString("loading %1, %2 rows, cursor %3, photo %4, keys %5").arg(h.fileGrid.loading()).arg(h.fileGrid.count()).arg(h.fileGrid.cursorRow())
+            .arg(h.fileGrid.rowOf(path("a.dng"))).arg(item(h, "photoGridView")->hasActiveFocus()); };
+        h.viewer.trigger("view-grid"); QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "gridMode") && settled(), qPrintable(grid()), kWait);
         QVERIFY(h.viewer.imageReady() && h.viewer.imageTier() == "preview"); QVERIFY2(!bar().contains("RAW"), qPrintable(bar())); QCOMPARE(pill(), QString("(no pill)"));
 
         // Both: only while the preview shows that photo.
-        h.viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode"), kWait);
+        h.viewer.trigger("view-combined"); QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "combinedMode") && settled(), qPrintable(grid()), kWait);
         const auto state = [&] { return h.window->property("previewState").toString(); };
-        QMetaObject::invokeMethod(item(h, "photoGrid"), "focusGrid"); QTRY_VERIFY_WITH_TIMEOUT(item(h, "photoGridView")->hasActiveFocus(), kWait);
         QTest::keyClick(h.window, Qt::Key_Home); QTRY_COMPARE_WITH_TIMEOUT(state(), QString("folder"), kWait);
         QVERIFY(h.viewer.imageReady()); QVERIFY2(!bar().contains("RAW"), qPrintable(bar()));
         QTest::keyClick(h.window, Qt::Key_Right); QTRY_VERIFY_WITH_TIMEOUT(shows("a.dng") && state().isEmpty(), kWait);
