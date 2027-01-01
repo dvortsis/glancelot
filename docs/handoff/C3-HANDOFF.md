@@ -1,8 +1,8 @@
 # C3 handoff
 
-- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `b91b53a60b207a3a133d9dfd4095071500da90d9`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `356f8d62c5f054f4dd280ea16fc4dd13325e1a24`; only this document follows it. This document covers both.
+- Two parts, because the whole is over 3,000 lines. Part 1: branch `claude/c3`, draft PR #156, tip `08e2a886fe69d6af2d604680ab8743eedcf9a10a`: session, decoding, memory. Part 2: branch `claude/c3-view`, draft PR #157, with that exact commit merged: the view, the commands, the keys. Its code tip is `08471c3bfd3365c3673f1bef6f7e0f6a375c6911`; only this document follows it. This document covers both.
 - Exact base of part 1: `756a911f30cf770a1b2a19fa1d91eb8fe55d6cac` (`claude/e1b` with batch 19).
-- Reviews: `docs/verification/C3-REVIEW.md` (part 1, at `bd9e802e`) and `docs/verification/C3-VIEW-REVIEW.md` (part 2, at `baa539ad`), both CHANGES REQUIRED, and all blocking points are fixed. Diffs for the second look: `bd9e802e..b91b53a6`, and for part 2 the merge `91c770f6` and its own fixes `91c770f6..356f8d62`. The merge had one conflict, solved by hand: the `Job` struct in `src/app/compare_controller.hpp` keeps the fields of both sides. See "After the reviews".
+- Reviews: part 1 `docs/verification/C3-REVIEW.md` (at `bd9e802e`) and `C3-REVIEW-R2.md` (at `b91b53a6`), part 2 `C3-VIEW-REVIEW.md` (at `baa539ad`) and `C3-VIEW-REVIEW-R2.md` (at `fa7cb954`). All four said CHANGES REQUIRED, and all blocking points are fixed. For the next look: part 1 `b91b53a6..08e2a886`, which is more than mechanical; part 2 its own fixes `4cacd52f..0f28567e`, which are small. The merge `4cacd52f` had one conflict, two include lines in `src/app/compare_controller.cpp` of which both stay; the merge `08471c3b` had none. See "After the reviews".
 - **Nothing has been compiled or run yet.** See "Tests". Windows: unverified.
 - The ui-design-skills were read before the view was designed (application-interface-design, layout, spacing, geometry, motion, design-review).
 
@@ -52,7 +52,10 @@ Until the join, the star, flag and label commands stand in `notNow`: they do not
 5. The marks show in the caption of each pane (`ui/CompareView.qml`, beside `compareTier`) with `viewer.culling.marksOf(pane.row.path)`, read again with `culling.revision`. The bar and its "what the key did" are behind the comparison, so without this a key has no visible effect. `cullingBar.allowed` gets `&& !app.comparing`.
 6. `ui/CompareFlow.qml`: the commands move from `notNow` to `onFile`. `next-unreviewed` stays, because it opens another photo.
 7. `scopeAllows` and `resolveKey` in `ui/Main.qml`: the lines for `compare` stay before C2A's. `actual` moves from 1 to Ctrl+1 there; the buttons here show the live key.
-8. Tests: 1 to 5 and 0 rate the selected photo, and the others keep their stars. The same with "go on after a mark" switched **on** and the open photo selected: the comparison stays. `tests/shortcuts_help_tests.cpp` counts 65 rows (40, 11 here, 14 there).
+8. `ui/CullingBar.qml`, `onUnreviewedFound` and `onNoneUnreviewed`: `&& !bar.host.comparing`. Otherwise a search for the next unreviewed photo that began before the comparison opens that photo and ends it.
+9. `ui/CullingBar.qml`, `feedback.wanted`: `&& !bar.host.comparing`. Otherwise "what the key did" appears behind the comparison after every mark and lifts the notices for 1.2 s.
+10. `marksOf()` doesn't know all marks: stars that are only inside a photo are known for the selected one, and sidecars are read for the open photo's folder only. So the marks of all compared photos are read when the comparison begins, also for photos that nobody has selected and for those from another folder. Test it with a rating inside a file.
+11. Tests: 1 to 5 and 0 rate the selected photo, and the others keep their stars. The same with "go on after a mark" switched **on** and the open photo selected: the comparison stays. `tests/shortcuts_help_tests.cpp` counts 65 rows (40, 11 here, 14 there).
 
 ## Where it meets other branches (`git merge-tree`, part 2)
 
@@ -66,45 +69,50 @@ After PR 147, try holding Z in a pane once: it uses the same `beginHold`. After 
 
 ## Tests
 
-Part 1, `compare_panes` (tests/compare_panes_tests.cpp): 47 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 34 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
+Part 1, `compare_panes` (tests/compare_panes_tests.cpp): 54 functions with a real ledger, a scripted worker and, for four 24 MP JPEGs, the real decoder. Part 2, `compare_panes_ui` (tests/compare_panes_ui_tests.cpp): 35 functions through the shipped `Main.qml` with the real decoder, one window, generated photos and a trash that only counts.
 
 | Run | Result |
 |---|---|
-| Linux, part 1, `c3-b91b53a6` | queued |
+| Linux, part 1, `c3-08e2a886` | queued |
 | Linux, part 2 at its head, with `folder_grid` and `fs_watch` too, `c3v-<head>` | queued |
 | Linux, faults and pictures in one build | prepared; queued behind the two |
 | Windows | prepared for the lead: plan of two steps |
 
-The two runs of the first round (`c3-bd9e802e`, `c3v-65689c79`) were taken out of the line before they began.
+The runs for earlier heads (`c3-bd9e802e`, `c3-b91b53a6`, `c3v-65689c79`, `c3v-fa7cb954`) were taken out of the line before they began.
 
 Fail-before: both programs are new and don't compile on the base. The faults run takes out one rule at a time, in the C++ and in the QML, each against the test that guards it. It includes the rules that the reviews brought.
 
 ## Failures and cancellation covered
 
 - A late picture for a photo that was replaced, swapped or removed; a removed photo whose decode runs.
-- No memory for the last pane; other reads that hold the memory; a photo beyond a pane's share, and beyond the decoder's limit; a damaged, missing or changing file; a worker that hangs or is missing.
-- A file that is renamed, moved, deleted here or by another program, or gone and back again while it is compared; a new name during a swap; two windows with the same photos; another photo, folder or tab; the window closing in the middle.
+- No memory for the last pane; other reads that hold the memory; a photo beyond a pane's share, and beyond the decoder's limit; a damaged, missing or changing file; a worker that hangs or is missing; a drive on which every worker hangs; the open photo's worker hanging while a pane waits for it.
+- A file that is renamed, moved, deleted here or by another program, or gone and back again while it is compared; files that get each other's names, in a chain or in a swap, with the open photo in it or not; another photo under the same name; a file that is still being written; all of it also while the viewer is busy; a new name during a swap; two windows with the same photos; another photo, folder or tab; the window closing in the middle.
 
 ## After the reviews
 
 Part 1, more than mechanical:
 
-- `folderChanged`: the viewer's watcher also tells the comparison what it saw. A photo that vanished says so in its pane, one that another program renamed keeps its pane, one that is back is read again.
+- `folderChanged`: a pane's name and its picture always belong to the same file. The worker's proof of what it read is matched with the watcher's listing, so nothing more is read. On every report all panes, the open photo's included, work out their answer from the same two listings, and only then they change. The file has one clear new name: the pane takes it and keeps its picture. Its contents changed, or the name means another file now: the pane reads again. Nothing is there, or the name now belongs to the photo of another pane: it says that the photo is gone. Reports count as soon as they arrive, also while the viewer is busy with a step.
+- `takeFromViewer` doesn't take the open photo's picture while the viewer doesn't know yet that its file has changed.
+- A photo that the app moves or renames is asked for again if its pane had no picture, also if the watcher was first and had called it gone.
 - `giveWay`: the open photo is never kept waiting by a pane's decode. Reading ahead stops while panes decode, and goes on afterwards.
-- A worker that can't be ended blocks at most its own pane, after 5 s.
+- A worker that can't be ended blocks at most its own pane, after 5 s. What it booked of the memory that all reads share is given back then. There are never more than two of them: further panes say that the drive isn't answering.
+- A pane that gave way looks every half second whether the open photo is there, so it goes on even if that one's worker never ends.
 - More detail that was refused for lack of memory is asked for again when there may be some.
 
 Part 2, more than mechanical:
 
 - The keys of a comparison work in the info panel's own window, and Alt+C there brings the keyboard to the photos.
 - Opening a photo from a pane, by dialog or by dropping it: what is open already isn't read again, and `showCanvas` ends a comparison.
-- Esc doesn't repeat any more while it is held, in no view. So it also takes one step at a time out of full screen or an arrangement.
+- Esc doesn't repeat any more while it is held, in no view, the grid and the folder tree included. So it also takes one step at a time out of full screen or an arrangement (confirmed by the lead).
+- Esc takes back a choice in the filmstrip first, before anything else.
+- A notice about a command that doesn't work now shows in the window where the person is, also in the info panel's own.
 - A pane is an item of a list for screen readers, because only such an item can be "selected" on Windows.
 - A shortcut of two keys for "remove this photo" leaves Delete and Backspace as they are (one condition in `Main.qml` and in `DetachedPaneHost.qml`).
 
 ## Grant check
 
-`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/SettingsDialog.qml` (one button goes through `invoke`), `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. The lead has confirmed `CMakeLists.txt`'s list of QML files, `ui/SettingsDialog.qml` and `tests/shortcuts_help_tests.cpp`. New, for the lead to confirm: `ui/DetachedPaneHost.qml`, two conditions in two lines, because the info panel's window has its own copy of the keys.
+`git diff --name-only 756a911f..` gives the files of the row, `tests/compare_panes_ui_tests.cpp` and what the lead granted: `cmake/ComparePanesTests.cmake`, `cmake/Phase2ContractTests.cmake`, `cmake/ViewerSources.cmake`, `CMakeLists.txt` (one include line; `CompareFlow.qml` and `CompareView.qml` in the list of QML files), `include/glancelot/pane_layout.hpp` (the contract's diff), `include/glancelot/viewer_controller.hpp` (the one property), `src/render/image_canvas.*`, `src/app/binding_validation.hpp`, `ui/Filmstrip.qml`, `ui/SettingsDialog.qml` (one button goes through `invoke`), `ui/ShortcutCheatSheet.qml`, `tests/shortcuts_help_tests.cpp` (the count), `translations/glancelot_en_XA.ts`, `docs/contracts/COMPARE-PANES.md` (the keyboard line), and this row of the queue. The lead has confirmed `CMakeLists.txt`'s list of QML files, `ui/SettingsDialog.qml`, `tests/shortcuts_help_tests.cpp`, `ui/DetachedPaneHost.qml`, and one line each for Esc in `ui/PhotoGrid.qml` and `ui/FolderTree.qml` (two places). `tests/fs_watch_decoder_fixture.cpp` is a test (it can now name the file's own revision and take the colour from the file). New, for the lead to confirm: `src/app/decode_client.hpp`, one line, `booked()`, without which nobody can give back what a hanging worker booked.
 
 ## Decisions taken
 
@@ -124,9 +132,11 @@ Part 2, more than mechanical:
 
 ## Limits
 
-- In a folder with more than 20,000 entries the watcher's list isn't complete. There a pane notices only at the next read that its photo is gone or renamed.
+- In a folder with more than 20,000 entries the watcher's list isn't complete. What it has still counts: a changed or replaced photo is read again. But that a photo is gone, or that one outside the list changed, shows only at the next read.
+- Where the system doesn't say which file is which (some network drives), a photo with a new name looks like one that is gone, and one that changed is read again.
 - Photos of the comparison that were moved out of the open folder aren't watched.
-- When another program saves a compared photo, its pane keeps the old picture until somebody zooms in or tries again. The same holds for the pane of the open photo.
+- When another program saves a compared photo, its pane reads it again and begins with the whole photo in view, not with the zoom from before.
+- If the open photo's own worker hangs after it has booked memory, the viewer doesn't give that back. Panes then wait up to 15 s and say that there isn't enough memory.
 - A program that saves by moving the old file away first can be seen halfway. The pane then follows the file that was moved, as the viewer does.
 - A pane waits up to 15 s for memory that other reads hold before it says so.
 - An info panel in its own window goes on showing the open photo, not the selected one.
@@ -135,7 +145,4 @@ Part 2, more than mechanical:
 
 ## Open questions for the lead
 
-Neither holds anything up.
-
-1. A held Esc no longer repeats in any view, also outside a comparison: one press is one step. Before, holding it went from full screen or an arrangement on to the next step. Is that right? Otherwise it can be limited to the moment after a comparison.
-2. `ui/DetachedPaneHost.qml` isn't in the grants (see "Grant check").
+None in this document. The grant for `src/app/decode_client.hpp` is open (see "Grant check").
