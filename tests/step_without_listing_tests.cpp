@@ -179,8 +179,9 @@ private slots:
         QElapsedTimer clock; clock.start();
         const auto start = where(viewer);
         QStringList there, back;
-        for (int i = 0; i < 2; ++i) { there << where(viewer); STEP(viewer, 1); }
-        for (int i = 0; i < 2; ++i) { STEP(viewer, -1); back.prepend(where(viewer)); }
+        const int away = viewer.currentIndex() + 2 <= viewer.fileCount() ? 1 : -1; // a shuffle can put the photo at the end
+        for (int i = 0; i < 2; ++i) { there << where(viewer); STEP(viewer, away); }
+        for (int i = 0; i < 2; ++i) { STEP(viewer, -away); back.prepend(where(viewer)); }
         QCOMPARE(there, back); QCOMPARE(where(viewer), start);
         QVERIFY(there[0] != there[1]);
         QCOMPARE(listings.take(), 0);
