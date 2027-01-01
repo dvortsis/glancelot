@@ -532,6 +532,7 @@ struct ViewerController::Private {
     struct MetadataJob {QString path;quint64 sourceGeneration{},revision{};glancelot::detail::PictureFacts facts;};
     bool metadataBusy{};
     std::optional<MetadataJob> pendingMetadata;
+    std::stop_source metadataStop; // of the read that is running
     glancelot::AnimationController animationController;
     glancelot::MutationService mutationService;
     glancelot::CopyMoveService copyMoveService;
@@ -557,7 +558,7 @@ struct ViewerController::Private {
         // The decoder has said whether there is more than one picture. cancel() has closed the animation before.
         if(shownPictures!=1||shownGeneration!=gen){animationController.load(targetPath, gen);if(gen!=generation)return;}
         const quint64 metaGen=++metadataGeneration;
-        pendingMetadata.reset();
+        pendingMetadata.reset();metadataStop.request_stop();
         if (targetPath.isEmpty()) {
             metadataModel.clear();
             return;
@@ -569,7 +570,7 @@ struct ViewerController::Private {
         startMetadata(std::move(job));
     }
     void startMetadata(MetadataJob job) {
-        metadataBusy=true;
+        metadataBusy=true;metadataStop=std::stop_source{};
         auto* future=new QFutureWatcher<MetadataRecord>(q);
         QObject::connect(future,&QFutureWatcher<MetadataRecord>::finished,q,[this,future,job] {
             auto record=future->future().takeResult();future->deleteLater();metadataBusy=false;
@@ -584,9 +585,9 @@ struct ViewerController::Private {
 #ifdef GLANCELOT_FS_WATCH_TESTING
         if(testHooks)beforeParse=testHooks->beforeMetadataParse;
 #endif
-        future->setFuture(QtConcurrent::run([job=std::move(job),beforeParse=std::move(beforeParse)] {
+        future->setFuture(QtConcurrent::run([job=std::move(job),beforeParse=std::move(beforeParse),stop=metadataStop.get_token()] {
             if(beforeParse)beforeParse(job.path);
-            return glancelot::detail::readMetadata(job.path,job.facts,job.revision);
+            return glancelot::detail::readMetadata(job.path,job.facts,job.revision,glancelot::detail::kMetadataReadBytes,stop);
         }));
     }
 
@@ -812,7 +813,7 @@ struct ViewerController::Private {
         QObject::connect(q,&ViewerController::stateChanged,q,[this]{ if(tabList.size()>1) emit q->tabsChanged(); });
     }
     ~Private() {
-        monitor.reset();writePosition(true);navigationStop.request_stop();sortKeyStop.request_stop();orderStop.request_stop();
+        monitor.reset();writePosition(true);navigationStop.request_stop();sortKeyStop.request_stop();orderStop.request_stop();metadataStop.request_stop();
 #ifndef Q_OS_WIN
         // A killed worker's segment is released when it has stopped (retireIoProcess). The event loop that would see that is
         // ending, so wait a moment here: a segment nobody removes outlives every process. Windows needs no wait: closing the
@@ -1060,7 +1061,7 @@ struct ViewerController::Private {
         notifyIoStatsChanged();
     }
     void cancel(std::uint8_t traceFlags = glancelot::perf::Cancelled) {
-        ++metadataGeneration;pendingMetadata.reset();metadataModel.clear();
+        ++metadataGeneration;pendingMetadata.reset();metadataStop.request_stop();metadataModel.clear();
         animationController.clear();
         cancelLookahead();
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
