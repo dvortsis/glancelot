@@ -593,6 +593,7 @@ void ImageCanvas::tellOthers() {
 }
 void ImageCanvas::tryPhotoAgain() { glancelot::render::GraphicsCard::card().tryPhoto(m_graphicsName); }
 bool ImageCanvas::windowIsBlind(QQuickWindow* window) { const auto* watch=glancelot::render::GraphicsWatch::of(window); return watch && watch->blind(); }
+void ImageCanvas::closingStops(QQuickWindow* window,const QString& sentence) { if (auto* watch=glancelot::render::GraphicsWatch::of(window)) watch->closingStops(sentence); }
 void ImageCanvas::askForDetail() {
     const auto ask=m_photo.moreDetail; // a copy: the answer may be another photo
     if (ask && m_zoom*sourceSize().width()>m_photo.pixels.width()+.5) ask();

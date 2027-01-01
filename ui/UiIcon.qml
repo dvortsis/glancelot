@@ -70,7 +70,8 @@ Item {
         }
     }
     // Loading is the one continuous motion in the UI; it runs only while the spinner is shown.
-    RotationAnimator on rotation {
+    // D3: no RotationAnimator. That one turns on the render thread, which would go on drawing in a window that is stopped.
+    RotationAnimation on rotation {
         running: icon.name === "spinner" && icon.visible
         from: 0; to: 360
         duration: 900

@@ -139,7 +139,8 @@ private:
     void askForFrames();
     void held();
     void say();
-    void tell(QPointer<GraphicsMessage>& message,GraphicsWatch* over,GraphicsMessage::Words words,std::function<void()> act,bool always=false);
+    void closeAll();
+    void tell(QPointer<GraphicsMessage>& message,GraphicsWatch* over,GraphicsMessage::Words words,std::function<void()> act,std::function<void()> leave={},bool always=false);
     std::vector<GraphicsWatch*> lostInView() const;
     QPalette colours() const;
 
@@ -171,6 +172,10 @@ public:
     bool lost() const { return m_lost; }
     bool blind() const { return (GraphicsCard::s_card && GraphicsCard::s_card->m_stopped) || ((m_lost || m_hopeless) && !m_alive); } // it can show nothing new
     GraphicsMessage* failure() const { return m_failure; }
+    // What closing this window would stop, as a sentence. The message says it while the window itself can't ask.
+    void closingStops(const QString& sentence) {
+        if (std::exchange(m_closingStops,sentence)!=sentence && GraphicsCard::open(GraphicsCard::message())) GraphicsCard::card().say();
+    }
     ~GraphicsWatch() override {
         delete m_failure;
         if (GraphicsCard::s_card) GraphicsCard::s_card->forget(this);
@@ -241,6 +246,7 @@ private:
     }
     QQuickWindow* const m_window;
     QPointer<GraphicsMessage> m_failure;                    // this window alone could not be made
+    QString m_closingStops;
     std::atomic<bool> m_alive, m_asked{};                   // there is a scene graph; the card waits for a frame of it
     std::atomic<int> m_generation{1};
     int m_seen{};                                           // the losses of the card that this window's device came after
@@ -317,7 +323,7 @@ inline void GraphicsCard::waited() {
 }
 // The user wants to go on. After too many losses that begins after the pause, and without any photo.
 inline void GraphicsCard::retry() {
-    if (m_stopped && pause()>0) { m_wait.start(200); say(); return; } // often enough for the seconds in the message
+    if (m_stopped && pause()>0) { m_wait.start(200); say(); return; } // often enough for the seconds on the button
     m_tries=0; m_said.clear();
     if (m_message) m_message->dismiss();
     if (std::exchange(m_stopped,false)) {
@@ -368,7 +374,7 @@ inline void GraphicsCard::failed(GraphicsWatch& window,const QString& reason) {
 inline void GraphicsCard::cannotShow(GraphicsWatch& window) {
     const auto title=QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding");
     if (neverWorked()) tell(window.m_failure,&window,{title,QCoreApplication::translate("GraphicsWatch","Glancelot can't show anything without it. Restart the computer, or install the newest driver of the graphics card, and then open Glancelot again."),
-        QCoreApplication::translate("GraphicsWatch","Close Glancelot")},[] { QCoreApplication::exit(1); },true);
+        QCoreApplication::translate("GraphicsWatch","Close Glancelot")},[] { QCoreApplication::exit(1); },{},true);
     // Panels and the presentation are new windows each time they open.
     else tell(window.m_failure,&window,{title,QCoreApplication::translate("GraphicsWatch","This window can't be shown. Close it, and open it again when the graphics card works."),
         QCoreApplication::translate("GraphicsWatch","Close the window")},[closing=QPointer<QQuickWindow>(window.m_window)] { if (closing) closing->close(); });
@@ -397,25 +403,35 @@ inline void GraphicsCard::say() {
     if (!over) return;                                      // the next window that is shown brings it
     GraphicsMessage::Words words{QCoreApplication::translate("GraphicsWatch","The graphics card isn't responding"),
         QCoreApplication::translate("GraphicsWatch","Glancelot can't show anything until it works again. Your photos are safe. If trying again doesn't help, restart the computer."),
-        QCoreApplication::translate("GraphicsWatch","Try again")};
-    std::function<void()> act=[] { auto& self=card(); self.m_said.clear(); self.retry(); };
-    QString says=words.text;
-    const bool pausing=m_stopped && m_wait.isActive();
-    if (pausing) {
-        says=QCoreApplication::translate("GraphicsWatch","Glancelot tries again in %1 s. A graphics card that keeps failing gets a pause first.");
-        words.text=says.arg((pause()+999)/1000);
-        words.action=QCoreApplication::translate("GraphicsWatch","Close Glancelot"); act=[] { QCoreApplication::quit(); };
-    } else if (others) says=words.text=QCoreApplication::translate("GraphicsWatch","“%1” can't be shown until it works again. The other windows go on working.").arg(over->m_window->title());
-    if (says==m_said) { if (open(m_message)) m_message->reword(words.text); return; }
-    qWarning("Glancelot: the graphics card isn't responding (loss %d, %d tries)",m_serial,m_tries);
-    m_said=says; m_teller=over;
-    if (m_message) m_message->dismiss();
-    tell(m_message,over,std::move(words),std::move(act));
-    if (pausing) m_message->ignoreDoubleClick();            // its button is where "Try again" was, and closes the app
+        QCoreApplication::translate("GraphicsWatch","Try again"),QCoreApplication::translate("GraphicsWatch","Try again in %1 s"),
+        QCoreApplication::translate("GraphicsWatch","Close Glancelot")};
+    if (m_stopped) words.text+=QLatin1Char(' ')+QCoreApplication::translate("GraphicsWatch","A graphics card that keeps failing gets a pause first.");
+    else if (others) {
+        words.text=QCoreApplication::translate("GraphicsWatch","“%1” can't be shown until it works again. The other windows go on working.").arg(over->m_window->title());
+        words.leave.clear();
+    }
+    const auto says=words.text;                             // without what may end while the message is open
+    for (const auto* window : m_windows) if (window->blind() && !window->m_closingStops.isEmpty()) words.text=says+QLatin1Char('\n')+window->m_closingStops;
+    if (says!=m_said) {
+        qWarning("Glancelot: the graphics card isn't responding (loss %d, %d tries)",m_serial,m_tries);
+        m_said=says; m_teller=over;
+        if (m_message) m_message->dismiss();
+        tell(m_message,over,words,[] { card().retry(); },[] { card().closeAll(); });
+    }
+    if (!open(m_message)) return;                           // the user closed it
+    m_message->reword(words.text);
+    m_message->wait(m_stopped && m_wait.isActive() ? int((pause()+999)/1000) : 0);
 }
-inline void GraphicsCard::tell(QPointer<GraphicsMessage>& message,GraphicsWatch* over,GraphicsMessage::Words words,std::function<void()> act,bool always) {
+// Like QCoreApplication::quit(), but the message stays when a window doesn't close yet: files that are being moved are stopped first.
+inline void GraphicsCard::closeAll() {
+    std::vector<QPointer<QQuickWindow>> all;
+    for (const bool first : {true,false}) for (const auto* window : m_windows) if (window->m_closingStops.isEmpty()!=first) all.emplace_back(window->m_window);
+    for (const auto& window : all) if (window && window->handle() && !window->close()) return;
+    QCoreApplication::quit();
+}
+inline void GraphicsCard::tell(QPointer<GraphicsMessage>& message,GraphicsWatch* over,GraphicsMessage::Words words,std::function<void()> act,std::function<void()> leave,bool always) {
     if (open(message)) return;
-    message=new GraphicsMessage(over->m_window,colours(),std::move(words),std::move(act),always);
+    message=new GraphicsMessage(over->m_window,colours(),std::move(words),std::move(act),std::move(leave),always);
     message->show(); message->requestActivate();
 }
 // Main.qml gives the palette of its window the colours of the theme. Without that window: the colours of the system.

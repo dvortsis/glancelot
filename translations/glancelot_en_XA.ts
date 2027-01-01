@@ -1487,6 +1487,22 @@
         <source>Wait until the photo is shown again.</source>
         <translation>[Wàît ûñtîl thé phõtõ îs shõwñ àgàîñ.]</translation>
     </message>
+    <message>
+        <source>The drive isn&apos;t answering. Closing now may leave an unfinished copy in the new folder.</source>
+        <translation>[Thé drîvé îsñ&apos;t àñswérîñg. Çlõsîñg ñõw màý léàvé àñ ûñfîñîshéd çõpý îñ thé ñéw fõldér.]</translation>
+    </message>
+    <message>
+        <source>Finishing the current step first.</source>
+        <translation>[Fîñîshîñg thé çûrréñt stép fîrst.]</translation>
+    </message>
+    <message>
+        <source>Files are still being copied. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg çõpîéd. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
+    <message>
+        <source>Files are still being moved. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg mõvéd. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -3774,12 +3790,16 @@
         <translation>[Çlõsé Glàñçélõt]</translation>
     </message>
     <message>
-        <source>Glancelot tries again in %1 s. A graphics card that keeps failing gets a pause first.</source>
-        <translation>[Glàñçélõt trîés àgàîñ îñ %1 s. À gràphîçs çàrd thàt kééps fàîlîñg géts à pàûsé fîrst.]</translation>
-    </message>
-    <message>
         <source>“%1” can&apos;t be shown until it works again. The other windows go on working.</source>
         <translation>[“%1” çàñ&apos;t bé shõwñ ûñtîl ît wõrks àgàîñ. Thé õthér wîñdõws gõ õñ wõrkîñg.]</translation>
+    </message>
+    <message>
+        <source>Try again in %1 s</source>
+        <translation>[Trý àgàîñ îñ %1 s]</translation>
+    </message>
+    <message>
+        <source>A graphics card that keeps failing gets a pause first.</source>
+        <translation>[À gràphîçs çàrd thàt kééps fàîlîñg géts à pàûsé fîrst.]</translation>
     </message>
 </context>
 <context>

@@ -67,6 +67,7 @@ public:
     bool photoWaiting() const;
     Q_INVOKABLE void tryPhotoAgain();
     Q_INVOKABLE static bool windowIsBlind(QQuickWindow* window); // nothing new can be shown, not even a question
+    Q_INVOKABLE static void closingStops(QQuickWindow* window, const QString& sentence); // for the message that is shown then
     // An output for others to look at: it shows no message, and the other canvases say what happened to its photo.
     void setSilent(bool silent) { m_silent=silent; }
     bool releaseWhenHidden() const { return m_releaseWhenHidden; }

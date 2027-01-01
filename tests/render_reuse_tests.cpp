@@ -9,6 +9,7 @@
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <private/qquickrendercontrol_p.h>
 #include <rhi/qrhi.h>
 #include <algorithm>
@@ -18,10 +19,12 @@
 #include <map>
 #include <memory>
 #include <vector>
+#include "copy_safety.hpp"
 #include "fs_monitor.hpp"
 #include "ui_test_support.hpp"
 #include "graphics_watch.hpp"
 #include "presentation_window.hpp"
+#include "glancelot/copy_move_service.hpp"
 #include "glancelot/resource_ledger.hpp"
 #ifdef Q_OS_LINUX
 #include <csignal>
@@ -205,6 +208,12 @@ struct Steps {
 };
 void minutePasses() { GraphicsCard::testNow += GraphicsCard::kMinute + 1; }
 bool activated(QWindow& window) { window.requestActivate(); return QTest::qWaitFor([&] { return window.isActive(); }, kWait); } // its items get keys
+// Four losses within a minute. The card comes back after the first three.
+bool stopCard(Shown& shown) {
+    for (int loss = 0; loss < 4; ++loss) if ((loss > 0 && !shown.comeBack()) || !shown.lose()) return false;
+    return GraphicsCard::card().stopped() && QTest::qWaitFor([] { return GraphicsCard::message() && GraphicsCard::message()->isExposed(); }, kWait);
+}
+void clickButton(GraphicsMessage* message, int which) { QTest::mouseClick(message, Qt::LeftButton, Qt::NoModifier, message->button(which).center().toPoint()); }
 int messages() {
     const auto all = QGuiApplication::topLevelWindows();
     return int(std::count_if(all.begin(), all.end(), [](const QWindow* window) { return window->objectName() == "graphicsMessage" && window->isVisible(); }));
@@ -507,10 +516,15 @@ private slots:
         QVERIFY(shown.lose()); QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message(), kWait);
         QPointer<GraphicsMessage> message = GraphicsCard::message(); const auto words = message->words();
         auto* dialog = message->accessibleRoot(); QVERIFY(dialog && dialog->isValid());
-        QCOMPARE(dialog->role(), QAccessible::Dialog); QCOMPARE(dialog->text(QAccessible::Name), words.title); QCOMPARE(dialog->childCount(), 2);
+        QCOMPARE(dialog->role(), QAccessible::Dialog); QCOMPARE(dialog->text(QAccessible::Name), words.title); QCOMPARE(dialog->childCount(), 3);
         auto* text = dialog->child(0); QCOMPARE(text->role(), QAccessible::StaticText); QCOMPARE(text->text(QAccessible::Name), words.text);
         auto* button = dialog->child(1); QCOMPARE(button->role(), QAccessible::Button); QCOMPARE(button->text(QAccessible::Name), words.action);
         QCOMPARE(button->parent(), dialog); QCOMPARE(dialog->indexOfChild(button), 1);
+        auto* leave = dialog->child(2); QCOMPARE(leave->role(), QAccessible::Button); QCOMPARE(leave->text(QAccessible::Name), QString("Close Glancelot"));
+        QVERIFY(dialog->rect().contains(leave->rect())); QVERIFY(!leave->rect().intersects(button->rect()));
+        QCOMPARE(dialog->focusChild(), button); QTest::keyClick(message.data(), Qt::Key_Tab); QCOMPARE(dialog->focusChild(), leave);
+        QTest::keyClick(message.data(), Qt::Key_Backtab); QCOMPARE(dialog->focusChild(), button);
+        QVERIFY(!button->state().disabled);
         QVERIFY(dialog->rect().contains(button->rect())); QCOMPARE(dialog->childAt(button->rect().center().x(), button->rect().center().y()), button);
         GraphicsCard::testFirstWait = 1000; // long enough to see that it tries
         QVERIFY(button->actionInterface()); button->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
@@ -533,7 +547,7 @@ private slots:
         QVERIFY(GraphicsCard::message()->words().text.contains("photos are safe"));
         two.window.setTitle("Second"); QVERIFY(one.comeBack());
         QCOMPARE(messages(), 1); // the other window still waits, and only that one
-        QVERIFY(GraphicsCard::message()->words().text.contains("Second")); QCOMPARE(GraphicsCard::message()->modality(), Qt::NonModal);
+        QVERIFY(GraphicsCard::message()->words().text.contains("Second")); QCOMPARE(GraphicsCard::message()->buttons(), 1); QCOMPARE(GraphicsCard::message()->modality(), Qt::NonModal);
         QVERIFY(two.comeBack()); QTRY_COMPARE_WITH_TIMEOUT(messages(), 0, kWait);
     }
     void aHiddenWindowWaits() {
@@ -593,11 +607,11 @@ private slots:
             two.window.show(); QTRY_VERIFY_WITH_TIMEOUT(two.window.isExposed(), kWait);
             two.canvas->update(); two.canvas->zoomTo(2); two.window.resize(kView.width() + 40, kView.height() + 20);
             QPointer<GraphicsMessage> message = card.message(); QVERIFY(message && message->words().text.contains("photos are safe"));
+            QCOMPARE(message->label(0), QString("Try again")); const QRectF button = message->button(1);
             QTest::keyClick(message.data(), Qt::Key_Return);                          // Try again, too early
-            QTRY_VERIFY_WITH_TIMEOUT(!message && card.message(), kWait);
-            QVERIFY(card.message()->words().text.contains("in 30 s")); QCOMPARE(card.message()->words().action, QString("Close Glancelot"));
-            message = card.message(); GraphicsCard::testNow += 12000;
-            QTRY_VERIFY_WITH_TIMEOUT(message && message->words().text.contains("in 18 s"), kWait); // the same message counts down
+            QCOMPARE(message->label(0), QString("Try again in 30 s")); QVERIFY(!message->available(0)); QCOMPARE(message->button(1), button);
+            GraphicsCard::testNow += 12000;
+            QTRY_VERIFY_WITH_TIMEOUT(message && message->label(0) == "Try again in 18 s", kWait); // the same message counts down
             QCOMPARE(messages(), 1); QCOMPARE(since.draws(), 0);
         }
         GraphicsCard::testNow += 18000; QTRY_VERIFY_WITH_TIMEOUT(!card.stopped() && messages() == 0, kWait); // by itself
@@ -699,31 +713,92 @@ private slots:
         emit plain.sceneGraphInitialized(); QTRY_VERIFY_WITH_TIMEOUT(!watch->failure(), kWait);
     }
     void glancelotClosesFromTheMessage_data() {
-        QTest::addColumn<bool>("first"); QTest::addColumn<int>("key");
-        QTest::newRow("no device at the start, button") << true << int(Qt::Key_Return);
-        QTest::newRow("no device at the start, Escape") << true << int(Qt::Key_Escape);
-        QTest::newRow("while the card gets its pause") << false << int(Qt::Key_Return);
+        QTest::addColumn<bool>("first"); QTest::addColumn<QList<int>>("keys");
+        QTest::newRow("no device at the start, button") << true << QList<int>{Qt::Key_Return};
+        QTest::newRow("no device at the start, Escape") << true << QList<int>{Qt::Key_Escape};
+        QTest::newRow("while the card gets its pause") << false << QList<int>{Qt::Key_Tab, Qt::Key_Return};
     }
     void glancelotClosesFromTheMessage() {
-        QFETCH(bool, first); QFETCH(int, key);
+        QFETCH(bool, first); QFETCH(QList<int>, keys);
         Shown shown; QVERIFY(shown.drawn());
         if (first) {
             GraphicsCard::testNeverWorked = true; emit shown.window.sceneGraphError(QQuickWindow::ContextNotAvailable, "played");
             QTRY_VERIFY_WITH_TIMEOUT(shown.watch()->failure(), kWait);
-        } else {
-            for (int loss = 0; loss < 4; ++loss) { if (loss > 0) QVERIFY(shown.comeBack()); QVERIFY(shown.lose()); }
-            QVERIFY(GraphicsCard::card().stopped() && GraphicsCard::message());
-            QTest::keyClick(GraphicsCard::message(), Qt::Key_Return); // Try again
-            QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message() && GraphicsCard::message()->words().action == "Close Glancelot", kWait);
-        }
+        } else { QVERIFY(stopCard(shown)); QTest::keyClick(GraphicsCard::message(), Qt::Key_Return); } // Try again
         auto* message = first ? shown.watch()->failure() : GraphicsCard::message();
-        auto* hints = QGuiApplication::styleHints(); const auto before = qScopeGuard([hints, usual = hints->mouseDoubleClickInterval()] { hints->setMouseDoubleClickInterval(usual); });
-        if (!first) { hints->setMouseDoubleClickInterval(kNever); QTest::keyClick(message, Qt::Key(key)); QVERIFY(message->isVisible()); } // the second half of a double press
-        hints->setMouseDoubleClickInterval(1);
-        QTimer press; connect(&press, &QTimer::timeout, message, [message, key] { QTest::keyClick(message, Qt::Key(key)); });
-        press.start(100);
+        QTimer::singleShot(0, message, [message, keys] { for (const int key : keys) QTest::keyClick(message, Qt::Key(key)); });
         QTimer::singleShot(kWait, &shown.window, [] { QCoreApplication::exit(99); });
         QCOMPARE(QCoreApplication::exec(), first ? 1 : 0);
+    }
+    // Who presses "Try again" twice, or goes on pressing it, doesn't close the app by that.
+    void nothingClosesDuringThePause() {
+        Shown shown; QVERIFY(shown.drawn()); QVERIFY(stopCard(shown));
+        const QPointer<GraphicsMessage> open = GraphicsCard::message(); auto* message = open.data();
+        QTimer::singleShot(0, message, [message] {
+            const QPoint at = message->button(0).center().toPoint();
+            QTest::mouseClick(message, Qt::LeftButton, Qt::NoModifier, at); QTest::mouseDClick(message, Qt::LeftButton, Qt::NoModifier, at);
+            for (const auto key : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) QTest::keyClick(message, key);
+            QTimer::singleShot(0, message, [] { QCoreApplication::exit(7); }); // unless something has ended it before
+        });
+        QTimer::singleShot(kWait, &shown.window, [] { QCoreApplication::exit(99); });
+        QCOMPARE(QCoreApplication::exec(), 7);
+        QVERIFY(open && message->isVisible() && shown.window.isVisible()); QCOMPARE(messages(), 1); QVERIFY(GraphicsCard::card().stopped());
+        QCOMPARE(message->chosen(), 0); auto* button = message->accessibleRoot()->child(1);
+        QVERIFY(button->state().disabled && button->state().focusable); QCOMPARE(button->text(QAccessible::Name), QString("Try again in 60 s"));
+        QVERIFY(message->available(1)); QVERIFY(!message->accessibleRoot()->child(2)->state().disabled);
+    }
+    // The question of the window can't be seen, so the message says what closing does, and closing asks nothing more. The files are
+    // generated, and both folders are inside one that the test made.
+    void closingWhileFilesAreMoved() {
+        QTemporaryDir config, root; QVERIFY(config.isValid() && root.isValid()); qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        const QString from = root.filePath("work/from"), to = root.filePath("work/to"), name = from + "/a.jpg"; const QByteArray bytes(300000, 'g');
+        QVERIFY(QDir().mkpath(from) && QDir().mkpath(to));
+        { QFile file(name); QVERIFY(file.open(QIODevice::WriteOnly)); QCOMPARE(file.write(bytes), qint64(bytes.size())); }
+        QSemaphore held, goOn; using glancelot::copy_safety::FaultPoint;
+        const auto noHook = qScopeGuard([] { glancelot::copy_safety::setFaultHookForTesting({}); });
+        glancelot::copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::AfterChunk) { held.release(); goOn.acquire(); goOn.release(); }
+            return point == FaultPoint::BeforeRename; // so that the move copies, as to another drive
+        });
+        Harness h; QVERIFY(h.window); const auto letGo = qScopeGuard([&] { goOn.release(); });
+        Shown other; QVERIFY(other.drawn()); QTRY_VERIFY_WITH_TIMEOUT(h.window->isExposed(), kWait);
+        auto* flow = h.object("transferFlow"); QVERIFY(flow);
+        QVERIFY(QMetaObject::invokeMethod(flow, "markCut", Q_ARG(QVariant, QVariant(QStringList{name}))));
+        QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, QVariant(to))));
+        QTRY_VERIFY_WITH_TIMEOUT(held.available() > 0, kWait);
+        QVERIFY(stopCard(other)); const QPointer<GraphicsMessage> message = GraphicsCard::message();
+        QTRY_VERIFY2_WITH_TIMEOUT(message && message->words().text.endsWith("Files are still being moved. Closing stops that safely."), qPrintable(message ? message->words().text : QString()), kWait);
+        QString phase, says; bool stays = false;
+        QTimer::singleShot(0, &other.window, [&] {
+            clickButton(message, 1); phase = flow->property("closePhase").toString();
+            stays = message && message->isVisible(); if (stays) says = message->words().text;
+            goOn.release();
+        });
+        connect(h.window, &QWindow::visibleChanged, &other.window, [](bool visible) { if (!visible) QCoreApplication::exit(7); });
+        QTimer::singleShot(kWait, &other.window, [] { QCoreApplication::exit(99); });
+        QCOMPARE(QCoreApplication::exec(), 7); // the window has closed by itself
+        QCOMPARE(phase, QString("stopping")); QVERIFY(stays); QVERIFY2(says.endsWith("Finishing the current step first."), qPrintable(says));
+        QVERIFY(!h.viewer.copyMoveService()->active());
+        QCOMPARE(QDir(to).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot), QStringList());
+        QFile file(name); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), bytes);
+    }
+    // A window that outlived the losses of another one has a device and could draw. Its spinner doesn't make it, until the card goes on.
+    void aSpinnerStandsStill() {
+        QTemporaryDir config; qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        const auto back = qScopeGuard([] { qunsetenv("GLANCELOT_CONFIG_DIR"); });
+        Harness h; QVERIFY(h.window); Shown other; QVERIFY(other.drawn()); QTRY_VERIFY_WITH_TIMEOUT(h.window->isExposed(), kWait);
+        QQmlComponent icon(&h.engine, QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/UiIcon.qml")));
+        const std::unique_ptr<QObject> made(icon.createWithInitialProperties({{"name", "spinner"}})); auto* spinner = qobject_cast<QQuickItem*>(made.get());
+        QVERIFY2(spinner, qPrintable(icon.errorString())); spinner->setParentItem(h.window->contentItem()); spinner->setZ(1000);
+        std::atomic<int> frames{0}; const auto counting = connect(h.window, &QQuickWindow::frameSwapped, this, [&] { ++frames; }, Qt::DirectConnection);
+        const auto stop = qScopeGuard([&] { disconnect(counting); });
+        QTRY_VERIFY_WITH_TIMEOUT(frames > 10, kWait);
+        QVERIFY(stopCard(other)); QVERIFY(h.window->isSceneGraphInitialized());
+        int last = -1; // a frame may be on its way
+        QVERIFY(QTest::qWaitFor([&] { const int now = frames; if (now == last) return true; last = now; QTest::qWait(500); return false; }, kWait)); // sleep-ok: one look at the frames every half second
+        minutePasses(); QTest::keyClick(GraphicsCard::message(), Qt::Key_Return); // Try again
+        QVERIFY(!GraphicsCard::card().stopped()); QTRY_VERIFY_WITH_TIMEOUT(frames > last + 10, kWait);
     }
 
     // The shipped window and the real decoder: a still photo draws nothing, steps of one size reuse everything, and a card that

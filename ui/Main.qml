@@ -458,7 +458,7 @@ ApplicationWindow {
         detachedHosts=hosts
     }
     onClosing: close => {
-        if(!transferFlow.mayClose()) { close.accepted=false; if(canvas.windowIsBlind(app)) transferFlow.stopAndClose(); return } // files are being moved: ask first, if the question can be seen
+        if(!transferFlow.mayClose()) { close.accepted=false; if(canvas.windowIsBlind(app) && transferFlow.closePhase !== "stopping") transferFlow.stopAndClose(); return } // files are being moved: ask first, if the question can be seen
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -2279,6 +2279,11 @@ ApplicationWindow {
         trashFlow: deleteFlow
         anchors.fill: parent
         z: 26
+        // D3: while nothing can be drawn, the message of the graphics card says this instead of the question.
+        readonly property string closingStops: !working ? "" : closePhase === "stopping"
+            ? (stopIsSlow ? qsTr("The drive isn't answering. Closing now may leave an unfinished copy in the new folder.") : qsTr("Finishing the current step first."))
+            : service && service.active && !resultIsMove ? qsTr("Files are still being copied. Closing stops that safely.") : qsTr("Files are still being moved. Closing stops that safely.")
+        onClosingStopsChanged: canvas.closingStops(app, closingStops)
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
         onNoticeRequested: text => deleteFlow.showNotice(text, "info") // TransferFlow sends only refusals here
     }
