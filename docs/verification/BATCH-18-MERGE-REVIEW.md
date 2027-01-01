@@ -1,6 +1,6 @@
 # Review of the merge in integration batch 18
 
-**Verdict for `c2220012` (PR 139, without C1B): APPROVED.** The first batch, `425e84b8` (PR 138), got CHANGES REQUIRED. That review follows below as history.
+**Verdict for `2fe28c8e` (PR 139, without C1B): APPROVED.** It is `c2220012`, approved before, with one test fix on top. The first batch, `425e84b8` (PR 138), got CHANGES REQUIRED. That review follows below as history.
 
 ## The rebuilt batch, `c2220012`
 
@@ -27,6 +27,8 @@
 The note about the window for kept files doesn't apply here, because that window isn't in this batch.
 
 **Not verified:** the build and every test, on Linux and on Windows, and a TIFF file with several pages at a very long path.
+
+**Test fix on top, `2fe28c8e300c278b0e54671a04854d1332ef841f`: APPROVED.** One commit, which changes only `aVeryLongPath` in `tests/platform_integration_tests.cpp`. The row now asks whether the shell got the same file, not the same spelling. It can still fail: another item, such as a neighbour or the folder above, is another file; an empty answer becomes a bare `\\?\`, which can't be opened; and on an error `equivalent` returns `false`. The checks of the number of calls are unchanged. As before, the row also passes when the answer is no, without a comparison. Checked by reading; the lead reports it red at `c2220012` and green at this head on the Windows gate machine.
 
 ---
 
