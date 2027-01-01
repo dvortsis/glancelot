@@ -55,7 +55,7 @@ Each has its own reason (`refusalName`), returns no bytes and never changes the 
 | Edit | Written |
 |---|---|
 | Stars 1 to 5, or 0 | `xmp:Rating`. Any rejection ends: `xmpDM:pick="0"`, `xmpDM:good` and `RatingBeforeReject` removed |
-| Reject | `xmp:Rating="-1"`, `xmpDM:pick="-1"`, `xmpDM:good="false"`, and the stars, or 0, in `glancelot:RatingBeforeReject` |
+| Reject | `xmp:Rating="-1"`, `xmpDM:pick="-1"`, `xmpDM:good="false"`, and the stars, or 0, in `glancelot:RatingBeforeReject`. Since C2A also -1 there, for stars that can't be read now; a pick or no flag then removes `xmp:Rating`, if they still can't |
 | Pick | `xmpDM:pick="1"`, `xmpDM:good="true"`; a rating of -1 becomes the kept stars, or 0 |
 | No flag | `xmpDM:pick="0"` where one exists, `xmpDM:good` removed; a rating of -1 becomes the kept stars, or 0 |
 | Label | `xmp:Label`, and `darktable:colorlabels` where that list has an entry |

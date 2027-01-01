@@ -593,11 +593,11 @@ void FolderTreeTests::treeSettingsPersistAndDoNotDisplaceBindings() {
         viewer.setTreePinned(true);
         viewer.trigger("tree"); QVERIFY(!viewer.treeVisible()); QCOMPARE(shown.size(), 1);
         viewer.trigger("tree");
-        QVERIFY(viewer.setBinding("fit", "X"));
+        QVERIFY(viewer.setBinding("fit", "V"));
     }
     ViewerController restored;
     QVERIFY(restored.treeVisible()); QVERIFY(restored.treePinned());
-    QCOMPARE(restored.bindingFor("fit"), QString("X"));
+    QCOMPARE(restored.bindingFor("fit"), QString("V"));
     // A user binding that already uses the new command's default key wins; the new command starts unassigned.
     QFile file(QDir(config.path()).filePath("settings.json"));
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));

@@ -72,6 +72,8 @@ struct ReadResult {
     Marks marks;
     // Whether the sidecar says anything about each mark. If not, metadata inside the photo may still apply.
     bool hasStars{}, hasFlag{}, hasLabel{};
+    bool starsUnknown{};       // a rejection that doesn't say which stars it hides: another program's rating of -1, or one of ours made
+                               // with Edit::starsUnknown. `marks` has none then
     bool conflicting{};        // the file holds one mark twice with different values, of which `marks` has the first,
                                // or marks that contradict each other about a rejection, which then doesn't count, or
                                // a rejection that rewrite() couldn't end, which doesn't count either, or two subjects
@@ -85,7 +87,7 @@ ReadResult read(const QByteArray& document, std::stop_token cancel = {});
 
 // What the user set. An unset member leaves that mark as it is, apart from these rules:
 //  - Reject is written as rating -1, the XMP convention, with the pick value that Lightroom reads. The stars go into a
-//    property of our own, RatingBeforeReject, which is always there (0 for none) and marks the rejection as ours.
+//    property of our own, RatingBeforeReject, which is always there (0 for none, -1 for not known) and marks the rejection as ours.
 //  - Pick or no flag ends any rejection and brings the stars back. Stars end it too, with the new value.
 //  - Once another program has changed or removed the rating, our rejection is over. The next write removes what is left of
 //    it. If the rating was removed, the stars from before the rejection count again, and that write puts them back.
@@ -97,6 +99,9 @@ struct Edit {
     std::optional<int> stars;
     std::optional<Flag> flag;
     std::optional<QString> label;    // empty clears it
+    // With a flag, without stars: the photo may have stars that can't be read now. If the sidecar doesn't say any either, Reject writes
+    // that they aren't known, and a pick or no flag ends a rejection by removing the rating, not with a 0.
+    bool starsUnknown{};
 };
 struct RewriteResult {
     Refusal refusal{Refusal::None};

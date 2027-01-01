@@ -34,6 +34,13 @@ inline bool scopesOverlap(const QString& left,const QString& right) {
 inline bool bindingsCollide(const QString& leftId,const QKeySequence& left,const QString& rightId,const QKeySequence& right) {
     return scopesOverlap(scopeOf(leftId),scopeOf(rightId)) && shortcutOverlap(left,right);
 }
+// C2A: 1 was actual size and is now one star. "Restore defaults" used to save every default, that one too, and it must not keep the
+// star's key from the user. A map that knows the star is newer, and what it says is the user's choice.
+inline QJsonObject migratedBindings(QJsonObject stored) {
+    if (!stored.contains(QStringLiteral("rate-1")) && stored.value(QStringLiteral("actual")).toString()==QLatin1String("1"))
+        stored.remove(QStringLiteral("actual"));
+    return stored;
+}
 inline bool usableBindings(const QJsonObject& bindings) {
     QList<std::pair<QString,QKeySequence>> seen;
     for (auto it=bindings.begin();it!=bindings.end();++it) {

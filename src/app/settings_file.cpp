@@ -481,6 +481,7 @@ bool resetSection(const QString& sectionName, QString* error) {
             root.remove(QStringLiteral("tree"));
             root.remove(QStringLiteral("treePinned"));
             root.remove(QStringLiteral("hiddenItems"));
+            root.remove(QStringLiteral("cullingAdvance"));
             root.remove(QStringLiteral("sort"));
         } else if (sec == QStringLiteral("panes")) {
             root.remove(QStringLiteral("layouts"));
@@ -502,6 +503,7 @@ bool resetSection(const QString& sectionName, QString* error) {
             root.remove(QStringLiteral("tree"));
             root.remove(QStringLiteral("treePinned"));
             root.remove(QStringLiteral("hiddenItems"));
+            root.remove(QStringLiteral("cullingAdvance"));
             root.remove(QStringLiteral("sort"));
             root.remove(QStringLiteral("layouts"));
             root.remove(QStringLiteral("bindings"));
