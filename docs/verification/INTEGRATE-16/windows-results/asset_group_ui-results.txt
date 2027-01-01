@@ -1,0 +1,135 @@
+********* Start testing of AssetGroupUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : AssetGroupUiTests::initTestCase()
+QWARN  : AssetGroupUiTests::deleteShowsCompanionsAndIsFileOnlyByDefault() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : AssetGroupUiTests::deleteShowsCompanionsAndIsFileOnlyByDefault() No QRhi found for window 0x14d52b61670, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::deleteShowsCompanionsAndIsFileOnlyByDefault()
+QWARN  : AssetGroupUiTests::choosingAssetTrashesWhatItShowsAndIsNotRemembered() No QRhi found for window 0x14d536c7ac0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::choosingAssetTrashesWhatItShowsAndIsNotRemembered()
+QWARN  : AssetGroupUiTests::confirmWaitsForTheNewPlan() No QRhi found for window 0x14d5647d290, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::confirmWaitsForTheNewPlan()
+QWARN  : AssetGroupUiTests::noCompanionsLeaveTheConfirmationAsItWas() No QRhi found for window 0x14d5647eb90, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::noCompanionsLeaveTheConfirmationAsItWas()
+QWARN  : AssetGroupUiTests::aCollisionIsExplainedInTheConfirmation() No QRhi found for window 0x14d5647f190, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aCollisionIsExplainedInTheConfirmation()
+QWARN  : AssetGroupUiTests::companionsThatCouldNotBeCheckedAreSaid() No QRhi found for window 0x14d5647f690, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::companionsThatCouldNotBeCheckedAreSaid()
+QWARN  : AssetGroupUiTests::pasteAsksFirstAndRunsNothingUntilConfirmed() No QRhi found for window 0x14d5647f690, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::pasteAsksFirstAndRunsNothingUntilConfirmed()
+QWARN  : AssetGroupUiTests::pasteOfAWholeAsset() No QRhi found for window 0x14d536c4bc0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::pasteOfAWholeAsset()
+QWARN  : AssetGroupUiTests::aCollisionTakesOneDecisionAndShowsTheNewNames() No QRhi found for window 0x14d536c51c0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aCollisionTakesOneDecisionAndShowsTheNewNames()
+QWARN  : AssetGroupUiTests::aMemberChangedAfterConfirmationIsReported() No QRhi found for window 0x14d536c56c0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aMemberChangedAfterConfirmationIsReported()
+QWARN  : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a failure and a warning) No QRhi found for window 0x14d536c5ec0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a failure and a warning)
+QWARN  : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a warning alone) No QRhi found for window 0x14d536c5ac0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a warning alone)
+QWARN  : AssetGroupUiTests::aCancelledFolderIsSummarisedAsPasted() No QRhi found for window 0x14d536c52c0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aCancelledFolderIsSummarisedAsPasted()
+QWARN  : AssetGroupUiTests::anUnreadableFolderIsNotCounted(copy) No QRhi found for window 0x14d53110390, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::anUnreadableFolderIsNotCounted(copy)
+QWARN  : AssetGroupUiTests::anUnreadableFolderIsNotCounted(move) No QRhi found for window 0x14d529701d0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::anUnreadableFolderIsNotCounted(move)
+QWARN  : AssetGroupUiTests::aLinkLeftBehindByAMoveIsSaid() No QRhi found for window 0x14d536c79c0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aLinkLeftBehindByAMoveIsSaid()
+QWARN  : AssetGroupUiTests::anUncheckedOriginalIsSaidWithItsCopysFolder() No QRhi found for window 0x14d529704d0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::anUncheckedOriginalIsSaidWithItsCopysFolder()
+QWARN  : AssetGroupUiTests::anOriginalThatIsGoneIsNotSaidToBeWhereItWas() No QRhi found for window 0x14d536c69c0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::anOriginalThatIsGoneIsNotSaidToBeWhereItWas()
+QWARN  : AssetGroupUiTests::namesWithTagsShowAsTyped() No QRhi found for window 0x14d52972fd0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::namesWithTagsShowAsTyped()
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(unreadable)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(copy unconfirmed)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(interrupted)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(interrupted, original gone)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(unfinished copy left, original unchecked)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(unfinished copy left, original there)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(last copy without a name)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(in use, removed)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(in use, left)
+PASS   : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(outdated copy left)
+PASS   : AssetGroupUiTests::theRootOfADriveHasOneSeparator()
+QWARN  : AssetGroupUiTests::aCancelCountsWhatNeverStarted(cancelled within the second file) No QRhi found for window 0x14d53110490, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aCancelCountsWhatNeverStarted(cancelled within the second file)
+QWARN  : AssetGroupUiTests::aCancelCountsWhatNeverStarted(cancelled after a kept original) No QRhi found for window 0x14d54148e40, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aCancelCountsWhatNeverStarted(cancelled after a kept original)
+QWARN  : AssetGroupUiTests::skippedItemsAreNotCounted() No QRhi found for window 0x14d53110290, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::skippedItemsAreNotCounted()
+QWARN  : AssetGroupUiTests::aFolderPastedIntoItselfIsRefused() No QRhi found for window 0x14d54148140, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aFolderPastedIntoItselfIsRefused()
+PASS   : AssetGroupUiTests::aCleanBatchNeedsNoSummary()
+QWARN  : AssetGroupUiTests::thePasteCommandGoesThroughTheConfirmation() No QRhi found for window 0x14d54146940, QQuickRhiItem will not be functional
+QWARN  : AssetGroupUiTests::thePasteCommandGoesThroughTheConfirmation() No QRhi found for window 0x14d54146940, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::thePasteCommandGoesThroughTheConfirmation()
+QWARN  : AssetGroupUiTests::aPlainPasteRunsWithNoDialog(copy) No QRhi found for window 0x14d52972ed0, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aPlainPasteRunsWithNoDialog(copy)
+QWARN  : AssetGroupUiTests::aPlainPasteRunsWithNoDialog(move) No QRhi found for window 0x14d54149d40, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aPlainPasteRunsWithNoDialog(move)
+QWARN  : AssetGroupUiTests::thePasteCommandRunsPlainFilesStraightThrough() No QRhi found for window 0x14d53111590, QQuickRhiItem will not be functional
+QWARN  : AssetGroupUiTests::thePasteCommandRunsPlainFilesStraightThrough() No QRhi found for window 0x14d53111590, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::thePasteCommandRunsPlainFilesStraightThrough()
+PASS   : AssetGroupUiTests::everythingToDecideIsSeen(plain)
+PASS   : AssetGroupUiTests::everythingToDecideIsSeen(listed companion)
+PASS   : AssetGroupUiTests::everythingToDecideIsSeen(companion past the list)
+PASS   : AssetGroupUiTests::everythingToDecideIsSeen(collision)
+PASS   : AssetGroupUiTests::everythingToDecideIsSeen(exclusion)
+PASS   : AssetGroupUiTests::everythingToDecideIsSeen(couldn't all be checked)
+PASS   : AssetGroupUiTests::everythingToDecideIsSeen(refused)
+PASS   : AssetGroupUiTests::everythingToDecideIsSeen(nothing to run)
+QWARN  : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(companion) No QRhi found for window 0x14d53112290, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(companion)
+QWARN  : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(collision) No QRhi found for window 0x14d54149340, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(collision)
+QWARN  : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(couldn't check) No QRhi found for window 0x14d53111e90, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(couldn't check)
+QWARN  : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(missing source) No QRhi found for window 0x14d54146540, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(missing source)
+QWARN  : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(missing destination) No QRhi found for window 0x14d53111e90, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aRealPlanWithSomethingToDecideShowsTheDialog(missing destination)
+QWARN  : AssetGroupUiTests::aSlowPlanShowsProgressThenRunsIfThereIsNothingToAsk() No QRhi found for window 0x14d54148740, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aSlowPlanShowsProgressThenRunsIfThereIsNothingToAsk()
+QWARN  : AssetGroupUiTests::aSlowPlanCanBeCancelled() No QRhi found for window 0x14d53111890, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aSlowPlanCanBeCancelled()
+QWARN  : AssetGroupUiTests::aNewerCutSurvivesTheMoveBeforeIt() No QRhi found for window 0x14d53112590, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aNewerCutSurvivesTheMoveBeforeIt()
+QWARN  : AssetGroupUiTests::aRefusedPasteThroughLeavesNoPlan() No QRhi found for window 0x14d54146640, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aRefusedPasteThroughLeavesNoPlan()
+QWARN  : AssetGroupUiTests::movingWithinOneFolderIsANoticeNotADialog() No QRhi found for window 0x14d53112090, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::movingWithinOneFolderIsANoticeNotADialog()
+QWARN  : AssetGroupUiTests::aCopyIntoItsOwnFolderDuplicatesWithNoDialog() No QRhi found for window 0x14d54149a40, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aCopyIntoItsOwnFolderDuplicatesWithNoDialog()
+QWARN  : AssetGroupUiTests::aCopyHereWithSomethingElseToDecideStillAsks(companion) No QRhi found for window 0x14d5310f190, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aCopyHereWithSomethingElseToDecideStillAsks(companion)
+QWARN  : AssetGroupUiTests::aCopyHereWithSomethingElseToDecideStillAsks(foreign collision) No QRhi found for window 0x14d54149d40, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aCopyHereWithSomethingElseToDecideStillAsks(foreign collision)
+QWARN  : AssetGroupUiTests::aMoveWithOnlySomeItemsAlreadyHereStillAsks() No QRhi found for window 0x14d5310fc90, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aMoveWithOnlySomeItemsAlreadyHereStillAsks()
+QWARN  : AssetGroupUiTests::theKeyboardWalksTheChoices(delete) No QRhi found for window 0x14d54147d40, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::theKeyboardWalksTheChoices(delete)
+QWARN  : AssetGroupUiTests::theKeyboardWalksTheChoices(copy) No QRhi found for window 0x14d53111690, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::theKeyboardWalksTheChoices(copy)
+QWARN  : AssetGroupUiTests::theKeyboardWalksTheChoices(move) No QRhi found for window 0x14d5310f990, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::theKeyboardWalksTheChoices(move)
+QWARN  : AssetGroupUiTests::theKeyboardWalksTheChoices(rename) No QRhi found for window 0x14d5310f890, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::theKeyboardWalksTheChoices(rename)
+QWARN  : AssetGroupUiTests::theKeyboardMakesTheCollisionChoice() No QRhi found for window 0x14d53111790, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::theKeyboardMakesTheCollisionChoice()
+QWARN  : AssetGroupUiTests::leftAndRightFollowTheLayoutDirection(left to right) No QRhi found for window 0x14d54147d40, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::leftAndRightFollowTheLayoutDirection(left to right)
+QWARN  : AssetGroupUiTests::leftAndRightFollowTheLayoutDirection(right to left) No QRhi found for window 0x14d53112390, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::leftAndRightFollowTheLayoutDirection(right to left)
+QWARN  : AssetGroupUiTests::aFocusedChoiceStaysInViewInAShortWindow() No QRhi found for window 0x14d53111690, QQuickRhiItem will not be functional
+QWARN  : AssetGroupUiTests::aFocusedChoiceStaysInViewInAShortWindow() No QRhi found for window 0x14d53111690, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::aFocusedChoiceStaysInViewInAShortWindow()
+QWARN  : AssetGroupUiTests::arrowsScrollALongCompanionList() No QRhi found for window 0x14d53112590, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::arrowsScrollALongCompanionList()
+QWARN  : AssetGroupUiTests::renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason() No QRhi found for window 0x14d54148040, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason()
+QWARN  : AssetGroupUiTests::renameWithNoCompanionsLooksAsItDid() No QRhi found for window 0x14d53112a90, QQuickRhiItem will not be functional
+PASS   : AssetGroupUiTests::renameWithNoCompanionsLooksAsItDid()
+PASS   : AssetGroupUiTests::cleanupTestCase()
+Totals: 74 passed, 0 failed, 0 skipped, 0 blacklisted, 121209ms
+********* Finished testing of AssetGroupUiTests *********

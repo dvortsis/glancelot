@@ -92,6 +92,43 @@ using Clock = std::chrono::steady_clock;
 QString xmpName(const QString& photo) { return photo + QStringLiteral(".xmp"); }
 QString stemName(const QString& photo) { return assets::detail::splitAssetName(photo, assets::SidecarStyle::None).stem + QStringLiteral(".xmp"); }
 
+// What the writes of this service know of each other, for as long as the service lives. Only the writing thread uses it.
+struct Kept {
+    // The writes of one sidecar since the last one that the drive confirmed, as long as nothing came between them: the one file that was
+    // kept, and the file that was put in place last. Nothing of it is ever looked for. What an earlier run of the app, another window or
+    // another spelling of the folder left is the person's, in the window for kept files.
+    struct Chain {
+        journal::OperationId operation{};           // and the item, whose record names the kept file
+        quint32 index{};
+        journal::TargetSnapshot copy{};             // the kept file
+        journal::TargetSnapshot last{};             // the file in place
+        QByteArray content{};                       // and the checksum of what it says
+    };
+    QHash<QString, Chain> chains{};                 // by the sidecar's exact path
+    QSet<QString> told{};                           // folders that the user has read about
+
+    // Ends the chain of this sidecar, and returns it if the file that is being replaced is the last one of it.
+    std::optional<Chain> end(const QString& sidecar, const journal::TargetSnapshot& replaced, const QByteArray& content) {
+        const auto at = chains.constFind(sidecar);
+        if (at == chains.constEnd()) return std::nullopt;
+        std::optional<Chain> chain(*at);
+        chains.erase(at);
+        if (chain->content != content) return std::nullopt;
+        if (!isSame(chain->last, replaced)) return std::nullopt;
+        return chain;
+    }
+    // One and the same file, not changed since. Not on a drive without lasting file numbers, where nobody can tell.
+    static bool isSame(const journal::TargetSnapshot& a, const journal::TargetSnapshot& b) {
+        return a.kind == TargetKind::File && b.kind == TargetKind::File && !a.link && !b.link && a.identity.file != 0
+            && a.identity == b.identity && a.bytes == b.bytes && a.modified == b.modified;
+    }
+};
+std::optional<journal::TargetSnapshot> snapshotAt(const QString& path) {
+    std::error_code error;
+    const auto file = detail::readTarget(assets::detail::nativePath(path), error);
+    return file ? std::optional(mutation_journal::snapshotOf(*file)) : std::nullopt;
+}
+
 // ---- the worker process ----------------------------------------------------------------------------------------------
 // Belongs to one thread, which has no event loop: every step waits for the process itself.
 class Worker {
@@ -512,7 +549,7 @@ void readAndAnswer(Session& session, const QStringList& photos, const std::funct
 // in batches; the order within a batch is the contract's (OPERATION-JOURNAL.md, protocol).
 class WriteRun {
 public:
-    WriteRun(Session& session, quint64 id, const QStringList& photos, const xmp::Edit& edit) : session_(session), edit_(edit) {
+    WriteRun(Session& session, Kept& kept, quint64 id, const QStringList& photos, const xmp::Edit& edit) : session_(session), kept_(kept), edit_(edit) {
         result_.id = id;
         result_.photos.reserve(std::size_t(photos.size()));
         for (const QString& photo : photos) result_.photos.push_back({photo});
@@ -561,6 +598,7 @@ public:
         // Without all outcomes the record stays open, and the next start finds out from the disk what happened.
         if (record_ && !lost_)
             record_->finish(refused_ ? journal::State::Failed : session_.stop().stop_requested() ? journal::State::Cancelled : journal::State::Completed);
+        if (record_ && !lost_) release();
         for (std::size_t i = 0; i < result_.photos.size(); ++i) {
             PhotoResult& photo = result_.photos[i];
             PhotoMarks now;                         // what a read would say
@@ -635,7 +673,7 @@ private:
     }
     // What became of one sidecar, for every photo it describes: the first failure, or what is most worth saying.
     void settle(std::size_t target, Code code, const QString& detail = {}, const QString& help = {}) {
-        const auto weight = [](Code one) { return one == Code::WrittenOverEdit ? 3 : one == Code::WrittenNotChecked ? 2 : one == Code::Written ? 1 : 0; };
+        const auto weight = [](Code one) { return one == Code::WrittenOverEdit ? 4 : one == Code::WrittenNotChecked ? 3 : one == Code::Unconfirmed ? 2 : one == Code::Written ? 1 : 0; };
         for (const int index : targets_[target].photos) {
             PhotoResult& photo = result_.photos[std::size_t(index)];
             if (!sidecar::landed(photo.code) || (sidecar::landed(code) && weight(code) <= weight(photo.code))) continue;
@@ -820,6 +858,7 @@ private:
             if (!kept) return fail(Code::Failed, journal::Outcome::Failed, QStringLiteral("the copy in the journal can't be read"));
             if (hashOf(*kept) != item.readHash) return fail(Code::Changed, journal::Outcome::Changed, QStringLiteral("the content changed after it was read"));
         }
+        const auto written = snapshotAt(intent.partialPath);
         QString why;
         bool displaced = false;
         const bool replaced = record_->replaceInPlace(intent, &why, &displaced, session_.stop());
@@ -830,21 +869,51 @@ private:
             return fail(taken ? Code::Changed : Code::Failed, taken ? journal::Outcome::Changed : journal::Outcome::Failed, why);
         }
         made = false;                               // it has the sidecar's name now
-        if (!why.isEmpty()) return fail(Code::Unconfirmed, journal::Outcome::Failed, why);
-        std::error_code error;
+        const auto now = snapshotAt(intent.target);
+        // For a new file only an error that is reported now gives a text.
+        const QString folder = QFileInfo(intent.target).absolutePath();
+        const bool failing = (!why.isEmpty() || !exists) && copy_safety::isInUnsavedFolder(folder);
+        const bool confirmed = why.isEmpty() && !failing;
+        if (failing && why.isEmpty()) why = QStringLiteral("the drive reported an error for this folder earlier");
         // A file that is still held is another program's version only if it says something else. The original can be left there too, while
         // another program has it open; the journal remembers it.
-        const bool held = exists && copy_safety::presenceOf(intent.backupPath) != copy_safety::Presence::Gone;
-        Code code = Code::Written;
+        const auto isHeld = [&] { return exists && copy_safety::presenceOf(intent.backupPath) != copy_safety::Presence::Gone; };
+        bool held = isHeld();
+        Code code = confirmed ? Code::Written : Code::Unconfirmed;
+        const auto aside = held ? snapshotAt(intent.backupPath) : std::nullopt;
         if (held) {
-            const auto file = detail::readTarget(assets::detail::nativePath(intent.backupPath), error);
             const auto content = contentOf(intent.backupPath);
-            if (content ? hashOf(*content) != item.readHash : file && qint64(file->bytes) != intent.source.bytes) code = Code::WrittenOverEdit;
+            if (content ? hashOf(*content) != item.readHash : aside && aside->bytes != intent.source.bytes) code = Code::WrittenOverEdit;
             else if (!content) code = Code::WrittenNotChecked;
         }
+        // Only the chain of this service's own writes can show that a file is no longer needed. In doubt it stays: one more copy, never one
+        // too few.
+        auto chain = kept_.end(intent.target, intent.source, item.readHash);
+        if (confirmed) {
+            if (chain && code == Code::Written) released_.push_back({chain->operation, chain->index, hashOf(item.bytes)});
+        } else {
+            if (chain && held && code != Code::WrittenOverEdit && aside && Kept::isSame(*aside, chain->last) && untouched(chain->copy)) {
+                record_->removeHeld(intent, session_.stop()); // the drive didn't confirm this one either, and an earlier one is kept
+                held = isHeld();
+                if (!held) code = Code::Unconfirmed;
+            } else {
+                chain.reset();
+                if (aside) chain = Kept::Chain{record_->id(), intent.index, *aside};
+            }
+            // It goes on only if the file in place is the one that was written.
+            if (chain && written && now && Kept::isSame(*written, *now)) {
+                chain->last = *now;
+                chain->content = hashOf(item.bytes);
+                kept_.chains.insert(intent.target, *chain);
+            }
+        }
+        if (failing && result_.note.isEmpty() && !kept_.told.contains(folder)) {
+            kept_.told.insert(folder);
+            result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(QDir::toNativeSeparators(folder));
+        }
         targets_[item.target].said = item.said;
-        settle(item.target, code, held ? intent.backupPath : QString());
-        const auto now = detail::readTarget(assets::detail::nativePath(intent.target), error);
+        settle(item.target, code, code == Code::Unconfirmed ? why : held ? intent.backupPath : QString());
+        if (!confirmed) return journal::ItemOutcome{intent.index, journal::Outcome::Failed, {}, {}, {}, 0, why};
         journal::ItemOutcome outcome;
         outcome.index = intent.index;
         outcome.outcome = journal::Outcome::Done;
@@ -852,8 +921,20 @@ private:
         outcome.undo = std::uint32_t(exists ? journal::UndoCapability::RestorePreimage : journal::UndoCapability::TrashCopy);
         return outcome;
     }
+    static bool untouched(const journal::TargetSnapshot& copy) {
+        const auto now = snapshotAt(copy.path);
+        return now && Kept::isSame(copy, *now);
+    }
+    // The kept files that this write made superfluous. One that can't go now stays for the person, in the window for kept files.
+    void release() {
+        for (const Released& one : released_) {
+            if (session_.stop().stop_requested()) return;
+            (void)record_->release(one.operation, one.index, one.content.toHex());
+        }
+    }
 
     Session& session_;
+    Kept& kept_;
     const xmp::Edit edit_;
     WriteResult result_;
     std::vector<std::vector<std::size_t>> own_;     // by photo: its targets, in its own order
@@ -870,6 +951,8 @@ private:
     quint32 next_{};
     bool refused_{};                                // the journal takes no more, so nothing more is written
     bool lost_{};                                   // an outcome is missing in the record
+    struct Released { journal::OperationId operation{}; quint32 index{}; QByteArray content{}; };
+    std::vector<Released> released_;                // kept files of earlier writes, with the checksum of what the drive has now instead
 };
 
 // ---- the two threads -------------------------------------------------------------------------------------------------
@@ -909,6 +992,7 @@ struct Started {
 };
 void serve(Lane& lane) {
     Worker worker(lane.options.program);
+    Kept kept;                                      // for all writes
     std::deque<Started> waiting;                    // writes that wait for another program's save, oldest first
     const auto done = [&lane](std::size_t photos) {
         const std::lock_guard lock(lane.mutex);
@@ -962,7 +1046,7 @@ void serve(Lane& lane) {
         }
         auto session = std::make_unique<Session>(worker, lane.options, *lane.replaced, lane.stop.get_token());
         if (work.write) {
-            auto run = std::make_unique<WriteRun>(*session, work.id, work.photos, work.edit);
+            auto run = std::make_unique<WriteRun>(*session, kept, work.id, work.photos, work.edit);
             const bool whole = run->begin();
             Started one{std::size_t(work.photos.size()), std::move(session), std::move(run)};
             if (whole) finish(std::move(one));

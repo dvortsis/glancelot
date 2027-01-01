@@ -105,7 +105,7 @@ signals:
     void marked(const QString& text, const QString& path, int count);
     void unreviewedFound(const QString& path, const QString& from);
     void noneUnreviewed(const QString& text);
-    void notice(const QString& text, bool alert);
+    void notice(const QString& text, bool alert, bool keep = false);
 private:
     struct Private;
     std::unique_ptr<Private> d;

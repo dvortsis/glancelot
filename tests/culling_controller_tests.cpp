@@ -284,6 +284,27 @@ private slots:
         QVERIFY2(rig.notices[0].contains("a.jpg and 2 other photos"), qPrintable(rig.notices[0]));
         for (const QString& photo : photos) QVERIFY(!rig.culling->marksOf(photo).value("picked").toBool());
     }
+    // The drive reports an error and the marks are saved all the same: they show, and the user reads about the drive once.
+    void aSavedMarkStaysWhenTheDriveReportsAnError() {
+        Rig rig;
+        const QString photo = rig.photo("a.jpg");
+        rig.install(); rig.start(); rig.open(photo);
+        QList<bool> stays;
+        connect(rig.culling.get(), &CullingController::notice, rig.culling.get(), [&stays](const QString&, bool, bool keep) { stays << keep; });
+        copy_safety::setFaultHookForTesting([media = rig.media()](FaultPoint point, const QString& path, qint64) {
+            return (point == FaultPoint::SyncName || point == FaultPoint::SyncFolder) && QDir::fromNativeSeparators(path).startsWith(media);
+        });
+        QVERIFY(rig.culling->markShown("rate-3"));
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QCOMPARE(rig.notices.size(), 1);
+        QVERIFY2(rig.notices[0].contains("Your change is saved, but the drive reported an error"), qPrintable(rig.notices[0]));
+        QCOMPARE(stays, QList<bool>{true});
+        QCOMPARE(rig.rating(photo), 3);
+        QCOMPARE(rig.written(photo), std::optional<std::int8_t>(3));
+        QVERIFY(rig.culling->markShown("rate-4"));
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QCOMPARE(rig.rating(photo), 4); QCOMPARE(rig.notices.size(), 1);
+    }
     // A drive that has gone holds up neither the closing window nor the end of the session for good.
     void aDriveThatDoesntAnswerIsNoticed() {
         QSemaphore gate{0};                                              // outlives the writes

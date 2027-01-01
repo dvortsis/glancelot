@@ -1,6 +1,6 @@
 // B1-FOLLOWUP: in the Both view, whatever opens a photo decides what the preview shows, and the grid's cursor goes to that photo.
 // So the name shown and the file a command takes stay the same, whichever way the photo was opened.
-// Runs the shipped ui/Main.qml on generated files; commands only mark or name files here, so nothing is moved.
+// Runs the shipped ui/Main.qml on generated files; commands only mark or name files here, so nothing is moved. Two tests copy a file inside of their own folder.
 #include "b1_followup_test_folder.hpp"
 #include "directory_scan.hpp"
 #include "glancelot/settings_file.hpp"
@@ -317,6 +317,41 @@ class B1FollowupOpenedUiTests final : public QObject {
         if (QTest::currentTestFailed()) return;
         QTRY_COMPARE_WITH_TIMEOUT(shown(h), leaf(other), kWait);
         QCOMPARE(taken(h), QStringList{leaf(other)});
+    }
+    // The folder tree in its own window, with the keys and its cursor on b, which isn't the folder that the main window shows. The main
+    // window keeps `first` as its own focused item.
+    static void treeInItsOwnWindow(Harness& h, TwoFolders& files, QQuickItem* first) {
+        QVERIFY(first);
+        h.viewer.setTreeVisible(true);
+        h.viewer.setTreePinned(true);
+        h.folders.browseComputer();
+        h.folders.sync(h.viewer.snapshot());
+        auto *tree = named(h.window, "folderTree"), *list = named(h.window, "folderList");
+        QVERIFY(tree && list);
+        int row = -1;
+        const auto findRow = [&] {
+            for (row = h.folders.rowCount() - 1; row >= 0; --row)
+                if (const QString path = h.folders.rowInfo(row).value("path").toString(); !path.isEmpty() && QFileInfo(path) == QFileInfo(files.path("b"))) return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && findRow(), kWait);
+        QVERIFY(h.monitor.detachPane("tree", h.viewer.displayManager()->displays().first().id));
+        QTRY_VERIFY_WITH_TIMEOUT(tree->window() && tree->window() != h.window, kWait);
+        mainHasTheKeys(h, first);
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(QMetaObject::invokeMethod(tree, "focusList"));
+        treeHasTheKeys(h, list);
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(findRow());
+        list->setProperty("currentIndex", row);
+        QCOMPARE(taken(h), QStringList{"b"});
+    }
+    static void mainHasTheKeys(Harness& h, QQuickItem* first) {
+        QTRY_VERIFY_WITH_TIMEOUT([&] { if (QGuiApplication::focusWindow() != h.window) h.window->requestActivate(); first->forceActiveFocus(Qt::TabFocusReason); return QGuiApplication::focusWindow() == h.window && first->hasActiveFocus(); }(), kWait);
+        QCoreApplication::processEvents(); // whatever comes after the change of windows
+    }
+    static void treeHasTheKeys(Harness& h, QQuickItem* list) { // its window is made active, as a click on its title does
+        QTRY_VERIFY_WITH_TIMEOUT([&] { if (QGuiApplication::focusWindow() != list->window()) list->window()->requestActivate(); return QGuiApplication::focusWindow() == list->window() && list->hasActiveFocus() && h.window->property("focusRegion").toString() == "tree"; }(), kWait);
     }
 private slots:
     void initTestCase() {
@@ -1108,6 +1143,97 @@ private slots:
         QVERIFY(flag(h, "gridScope"));
         QVERIFY(QMetaObject::invokeMethod(settings, "run", Q_ARG(QVariant, QString("cut-selection"))));
         QCOMPARE(leaf(h.object("transferFlow")->property("clipboardPaths").toStringList().value(0)), QString("notes.txt"));
+    }
+    // With the folder tree in its own window, the window that has the keys decides which item a command takes.
+    void theWindowWithTheKeysGivesTheTarget_data() {
+        QTest::addColumn<QString>("focused");
+        QTest::newRow("grid") << "photoGridView";
+        QTest::newRow("divider") << "contentSplitHandle"; // belongs to no pane
+        QTest::newRow("photo") << "canvas";
+    }
+    void theWindowWithTheKeysGivesTheTarget() {
+        QFETCH(QString, focused);
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        h.monitor.setControllerWindow(h.window);
+        startBoth(h, files.path("a/p2.png"));
+        if (QTest::currentTestFailed()) return;
+        QQuickItem *first = named(h.window, focused), *list = named(h.window, "folderList");
+        QVERIFY(list);
+        treeInItsOwnWindow(h, files, first);
+        if (QTest::currentTestFailed()) return;
+        for (int round = 0; round < 2; ++round) { // there, back, and there again
+            mainHasTheKeys(h, first);
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(taken(h), QStringList{"p2.png"});
+            if (round > 0) break;
+            treeHasTheKeys(h, list);
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(taken(h), QStringList{"b"});
+        }
+        // The question after the menu's "Move to" names what the menu named. Nobody answers it.
+        QObject *menu = h.object("gridContextMenu"), *trash = h.object("deleteFlow");
+        QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QQuickItem*>("photoGrid"), "contextAtCursor")); // the menu key
+        QTRY_VERIFY_WITH_TIMEOUT(menu->property("opened").toBool(), kWait);
+        QObject* row = menu->findChild<QObject*>("menuItem-delete-selection");
+        QVERIFY(row);
+        QVERIFY2(row->property("text").toString().contains("p2.png"), qPrintable(row->property("text").toString()));
+        QVERIFY(testFolder.allows(h));
+        QVERIFY(QMetaObject::invokeMethod(row, "triggered"));
+        QTRY_COMPARE_WITH_TIMEOUT(trash->property("phase").toString(), QString("confirm"), kWait);
+        const QStringList asked = trash->property("requestPaths").toStringList();
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(leaf(asked.first()), QString("p2.png"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+        QVERIFY(QMetaObject::invokeMethod(trash, "closeConfirm"));
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen") && !menu->property("visible").toBool(), kWait);
+        // Paste goes into the folder that the main window shows.
+        treeHasTheKeys(h, list);
+        if (QTest::currentTestFailed()) return;
+        mainHasTheKeys(h, first);
+        if (QTest::currentTestFailed()) return;
+        QObject* transfer = h.object("transferFlow");
+        QVERIFY(QMetaObject::invokeMethod(transfer, "markCopy", Q_ARG(QVariant, QStringList{files.path("c/readme.txt")})));
+        QVERIFY(testFolder.allows(h));
+        h.viewer.trigger("paste");
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(files.path("a/readme.txt")) && !transfer->property("awaitingBatch").toBool(), kWait);
+        QVERIFY(!QFile::exists(files.path("b/readme.txt")));
+        QVERIFY(QFile::exists(files.path("a/p2.png")));
+    }
+    // A command from the command search keeps its target, also with the folder tree in its own window.
+    void aCommandFromTheCommandSearchKeepsItsTarget_data() {
+        QTest::addColumn<QString>("command");
+        for (const char* command : {"cut-selection", "copy-selection", "rename", "new-folder", "paste"}) QTest::newRow(command) << command;
+    }
+    void aCommandFromTheCommandSearchKeepsItsTarget() {
+        QFETCH(QString, command);
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        h.monitor.setControllerWindow(h.window);
+        startBoth(h, files.path("a/p2.png"));
+        if (QTest::currentTestFailed()) return;
+        treeInItsOwnWindow(h, files, named(h.window, "photoGridView"));
+        if (QTest::currentTestFailed()) return;
+        auto *transfer = h.object("transferFlow"), *rename = h.object("renameFlow");
+        if (command == "paste") QVERIFY(QMetaObject::invokeMethod(transfer, "markCopy", Q_ARG(QVariant, QStringList{files.path("a/p2.png")})));
+        QObject* settings = h.object("settingsDialog");
+        QVERIFY(QMetaObject::invokeMethod(settings, "open"));
+        h.window->requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT(settings->property("opened").toBool() && QGuiApplication::focusWindow() == h.window, kWait);
+        QVERIFY(testFolder.allows(h));
+        QVERIFY(QMetaObject::invokeMethod(settings, "run", Q_ARG(QVariant, command)));
+        if (command == "paste") {
+            QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(files.path("b/p2.png")) && !transfer->property("awaitingBatch").toBool(), kWait);
+            QCOMPARE(QDir(files.path("a")).entryList(QStringList{"p2*"}, QDir::Files), QStringList{"p2.png"});
+        } else if (command == "rename") QCOMPARE(leaf(rename->property("renameTargetPath").toString()), QString("b"));
+        else if (command == "new-folder") QCOMPARE(leaf(rename->property("newFolderParentDir").toString()), QString("b"));
+        else {
+            const QStringList paths = transfer->property("clipboardPaths").toStringList();
+            QCOMPARE(paths.size(), 1);
+            QCOMPARE(leaf(paths.first()), QString("b"));
+        }
     }
     void theDetachedPhotoIsNoTargetForTheGrid() {
         TwoFolders files;

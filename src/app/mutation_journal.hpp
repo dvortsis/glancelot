@@ -39,6 +39,18 @@ struct Record {
         if (error) *error = cannotSeal();
         return false;
     }
+    // After a replaceInPlace() that returned true with a text, and before outcomes(): removes what the replace moved aside. Only for a file
+    // that the caller itself wrote, that the drive never confirmed, and for which an earlier one is kept. Operation::removeBackup with its
+    // proof, so another program's version stays (Conflict). It waits for other programs as replaceInPlace does, within the same limits.
+    virtual journal::Status removeHeld([[maybe_unused]] const journal::ItemIntent& intent, [[maybe_unused]] const std::stop_token& stop = {}) {
+        return {journal::Code::Unwritable, cannotSeal()};
+    }
+    // OperationJournal::releaseBackup, once a later write of the same sidecar was saved with content of this checksum (hex). It is here and
+    // not in Journal because a write that needs it has a record.
+    virtual journal::Status release([[maybe_unused]] journal::OperationId operation, [[maybe_unused]] quint32 index, [[maybe_unused]] const QByteArray& sha256) {
+        return {journal::Code::Unwritable, cannotSeal()};
+    }
+    virtual journal::OperationId id() const { return {}; }
     static QString cannotSeal() { return QStringLiteral("this record can't keep the earlier content of a file"); }
 };
 struct Journal {
@@ -132,8 +144,9 @@ inline bool isStill(const journal::TargetSnapshot& file) {
 // The replace step of an in-place write, after sealPreimage (contract, protocol step 7). What the replace moved aside goes only after
 // the replace succeeded: after a failure, the held file may be the only copy of the original, whatever has its name by then.
 // Without a backup name the target is a new file: when something has its name by now, this fails and nothing is replaced.
-// Record the item's outcome next, whatever this returns. True with a text in `error`: the new content is in place, but the drive reported
-// an error when it was told to save it. What was moved aside stays then. Don't record that as Done.
+// Record the item's outcome next, whatever this returns. True with a text in `error`: the new content is in place, but it can't
+// count as saved: the drive reported an error, now or before for that folder, or nobody could ask. What was moved aside stays then. Don't
+// record that as Done. Without a backup name nothing is moved aside, and only an error that is reported now gives a text.
 // Another program, such as a virus scanner, may have a file open for a moment. This waits for it, also for the new copy, `patience`
 // milliseconds at most, which it counts down (copy_safety::patienceMs without it), and only while the target is the file that was
 // sealed. After success, a file at the backup name is one that couldn't be removed: another program's version, or the original that is

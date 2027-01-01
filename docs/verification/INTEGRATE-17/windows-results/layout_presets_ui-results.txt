@@ -1,0 +1,57 @@
+********* Start testing of LayoutPresetsUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : LayoutPresetsUiTests::initTestCase()
+QWARN  : LayoutPresetsUiTests::navigatorFollowsDetachedPreview() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : LayoutPresetsUiTests::navigatorFollowsDetachedPreview() No QRhi found for window 0x196a2a1a210, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::navigatorFollowsDetachedPreview() No QRhi found for window 0x196a275f1f0, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::navigatorFollowsDetachedPreview()
+QWARN  : LayoutPresetsUiTests::settingsPresetRowObeysCanonicalLockAndFreeze() No QRhi found for window 0x196a34054f0, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::settingsPresetRowObeysCanonicalLockAndFreeze()
+QWARN  : LayoutPresetsUiTests::settingsPresetBlockReadsAtEveryWidth() No QRhi found for window 0x196a2a1a010, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::settingsPresetBlockReadsAtEveryWidth() No QRhi found for window 0x196a2a1a010, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::settingsPresetBlockReadsAtEveryWidth() No QRhi found for window 0x196a2a18410, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::settingsPresetBlockReadsAtEveryWidth()
+QWARN  : LayoutPresetsUiTests::presetCommandWaitsForDisplaySaveAndReportsOutcome() No QRhi found for window 0x196a4d8b690, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::presetCommandWaitsForDisplaySaveAndReportsOutcome()
+QWARN  : LayoutPresetsUiTests::presetRefusalsShowBesideTheirControls() No QRhi found for window 0x196a34033f0, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::presetRefusalsShowBesideTheirControls() No QRhi found for window 0x196a34033f0, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::presetRefusalsShowBesideTheirControls()
+QWARN  : LayoutPresetsUiTests::presetControlRowsShareTheColumnEdges() No QRhi found for window 0x196a4cab490, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::presetControlRowsShareTheColumnEdges() No QRhi found for window 0x196a4cab490, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::presetControlRowsShareTheColumnEdges() No QRhi found for window 0x196a4caa490, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::presetControlRowsShareTheColumnEdges()
+QWARN  : LayoutPresetsUiTests::identicalLaterLayoutMessageIsNotHiddenByAnEarlierRefusal() No QRhi found for window 0x196a4caaa90, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::identicalLaterLayoutMessageIsNotHiddenByAnEarlierRefusal()
+QWARN  : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%2) No QRhi found for window 0x196a4ca9090, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%2) No QRhi found for window 0x196a4ca9090, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%2)
+QWARN  : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%1) No QRhi found for window 0x196a3404ff0, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%1)
+QWARN  : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%3) No QRhi found for window 0x196a3e611c0, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%3) No QRhi found for window 0x196a3e611c0, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%3)
+QWARN  : LayoutPresetsUiTests::presetNamesAndPreviewFileNamesWithPlaceholderMarkersAreShownAsTyped() No QRhi found for window 0x196a38c4550, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::presetNamesAndPreviewFileNamesWithPlaceholderMarkersAreShownAsTyped() No QRhi found for window 0x196a3e606c0, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::presetNamesAndPreviewFileNamesWithPlaceholderMarkersAreShownAsTyped() No QRhi found for window 0x196a3e606c0, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::presetNamesAndPreviewFileNamesWithPlaceholderMarkersAreShownAsTyped()
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a38c6e50, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a38c6e50, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a38c6e50, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a38c6e50, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a38c6e50, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a3e5f2c0, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a3e5f2c0, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a3e5f2c0, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a3e5f2c0, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a3e5f2c0, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder() No QRhi found for window 0x196a3e5f2c0, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder()
+QWARN  : LayoutPresetsUiTests::presetCommandShowsOnlyItsOwnWriteOutcome() No QRhi found for window 0x196a38c3650, QQuickRhiItem will not be functional
+QWARN  : LayoutPresetsUiTests::presetCommandShowsOnlyItsOwnWriteOutcome() No QRhi found for window 0x196a3e5f9c0, QQuickRhiItem will not be functional
+PASS   : LayoutPresetsUiTests::presetCommandShowsOnlyItsOwnWriteOutcome()
+SKIP   : LayoutPresetsUiTests::settingsPresetEvidence() Set GLANCELOT_F049_UI_EVIDENCE to a directory to capture screenshots.
+<runner>\glancelot\glancelot\tests\layout_presets_ui_tests.cpp(404) : failure location
+PASS   : LayoutPresetsUiTests::cleanupTestCase()
+Totals: 15 passed, 0 failed, 1 skipped, 0 blacklisted, 43013ms
+********* Finished testing of LayoutPresetsUiTests *********

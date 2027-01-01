@@ -518,6 +518,19 @@ private slots:
         keyUp(Qt::Key_2, 0x03);
         QVERIFY(allWritten(media));
     }
+    // The marks are saved, and the drive reported an error: that stays until it is closed, above the bar.
+    void aWordAboutTheDriveStays() {
+        Photos media(1); QVERIFY(openPhotos(media));
+        auto* flow = h->object("deleteFlow");
+        const auto clear = qScopeGuard([flow] { flow->setProperty("keptNotices", QVariantList()); });
+        const QString text = "Your change is saved, but the drive reported an error.";
+        emit culling->notice(text, true, true);
+        QCOMPARE(flow->property("keptNotice").toString(), text); QCOMPARE(flow->property("keptKind").toString(), QString("warning"));
+        QCOMPARE(canvasNotice(), QString()); // not a short one, which would go by itself
+        auto* notice = part("deleteNotice"); auto* bar = part("cullingBar"); QVERIFY(notice && bar);
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible() && bar->isVisible() && place(notice).bottom() <= place(bar).top(), kWait);
+        QVERIFY(!part("statusToast")->isVisible());
+    }
     // A photo with two sidecars, of which only one has stars. They stay different behind a rejection, and that is no reason to hide it.
     void aRejectionShowsWithTwoSidecars() {
         Photos media(2);

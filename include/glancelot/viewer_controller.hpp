@@ -148,6 +148,7 @@ public:
     Q_INVOKABLE bool copyFileUrls(const QStringList& paths = QStringList());
     Q_INVOKABLE bool copyImageBitmap();
     Q_INVOKABLE void cancelDirectoryNavigation();
+    // Whether the request was taken. The disk and the system are asked by a worker; if it fails, `status` says so then.
     Q_INVOKABLE bool revealInFileManager(const QString& path = QString());
     Q_INVOKABLE bool openTerminal(const QString& directory = QString());
     qreal textScale() const; void setTextScale(qreal scale);

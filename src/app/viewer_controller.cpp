@@ -138,6 +138,7 @@ struct ViewerController::Private {
     bool reducedMotion{false};
     bool highContrast{false}, largeTargets{false};
     quint64 generation{}, navigationGeneration{};
+    quint64 revealRequest{};              // the newest "Reveal in File Manager"
     Navigator nav;
     glancelot::FilterSpec filter;
     QJsonObject bindings;
@@ -2255,6 +2256,7 @@ bool ViewerController::copyImageBitmap() {
     return true;
 }
 bool ViewerController::revealInFileManager(const QString& path) {
+    const auto request = ++d->revealRequest; // a refused one counts too: its message is the newest
     QString target = path;
     if (target.isEmpty()) {
         target = !d->path.isEmpty() ? d->path : directory();
@@ -2267,12 +2269,19 @@ bool ViewerController::revealInFileManager(const QString& path) {
         emit stateChanged();
         return false;
     }
-    const bool ok = glancelot::PlatformIntegration::revealInFileManager(target);
-    if (!ok) {
-        d->status = name_guard::ambiguous({target}) ? name_guard::text() : QCoreApplication::translate("Status","Could not open file manager.");
+    if (name_guard::ambiguous({target})) {
+        d->status = name_guard::text();
         emit stateChanged();
         return false;
     }
+    // The answer can take as long as the drive does. It is no news any more once another photo, folder or request is there.
+    glancelot::PlatformIntegration::revealInFileManager(target).then(this, [this, request, target, photo = d->path, folder = directory()](bool opened) {
+        if (opened || request != d->revealRequest || photo != d->path || folder != directory()) return;
+        d->status = glancelot::detail::tooLongForCommands(nativePath(target))
+            ? QCoreApplication::translate("Status","The path is too long for the file manager. Shorten the name of a folder above it, then try again.")
+            : QCoreApplication::translate("Status","Could not open file manager.");
+        emit stateChanged();
+    });
     return true;
 }
 bool ViewerController::openTerminal(const QString& directory) {

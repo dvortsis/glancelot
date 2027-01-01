@@ -1,8 +1,11 @@
 #pragma once
 #include <QString>
 #include <QtGlobal>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <functional>
+#include <optional>
 #include <stop_token>
 
 // COPY-SAFETY-01: Overwrite never destroys the existing target.
@@ -50,7 +53,8 @@ Presence presenceOf(const QString& path);
 // backupPathFor that nothing has. Whatever has the target's name at the moment of the replace is then kept there, on every
 // system, and it is the caller's to remove: another program may have saved the file after the caller last looked at it.
 // True with a text in `error`: the new file is in place, but the drive reported an error when it was told to save it, so the caller must
-// not report it as done. On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
+// not report it as done. With `backupPath` this also comes when it can't count as confirmed: the drive reported an error for that folder
+// before, or nobody could ask for another reason than a missing permission. On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
 // original under the backup name and it could not be moved back (with `backupPath`, POSIX too); `error` then names that file.
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error = nullptr,
                            bool* originalDisplaced = nullptr, const QString& backupPath = {});
@@ -79,25 +83,67 @@ inline std::atomic<int> patienceMs{2000};
 
 // How much a transfer writes before its first flush. Tests change it before a transfer starts.
 inline std::atomic<qint64> firstFlushBytes{1 << 20};
-// How much to write before the next flush, when writing and flushing the last `written` bytes took `ms` and `last` was the step. Cancel
-// and closing wait for a flush that is running, so this is what the drive takes in within about a tenth of a second, and at least 1 MB. A
-// stick whose fast part is full can be many times slower from one flush to the next. It only grows after a whole step, and at most to
-// twice that. The end of a file is less than a step: it can show that the drive is slower, but when it is short, most of the time is what
-// any flush takes, and it says nothing.
-inline qint64 nextFlushBytes(qint64 written, qint64 ms, qint64 last) {
-    constexpr qint64 least = 1 << 20, most = 32 << 20;
-    const bool wholeStep = written >= last;
-    if (!wholeStep && written < least && ms < 500) return last;
-    const qint64 worth = written * 100 / (ms > 0 ? ms : 1), limit = wholeStep ? 2 * last : last;
-    const qint64 wanted = worth < limit ? worth : limit;
-    return wanted < least ? least : wanted > most ? most : wanted;
-}
+// How much a transfer writes before its next flush. Cancel and closing wait for a flush that is running, so a step is what the drive takes
+// in within about a tenth of a second, between 1 and 32 MB. A flush also has a cost of its own, whatever its size: 0.1 s on some drives. Small
+// steps would mostly wait for that, so the step may take twice this cost longer, but aims at no more than a second in all. The cost shows
+// when two flushes of different sizes are compared. So a whole step is doubled now and then, unless it took long. A stick whose fast part
+// is full can be many times slower from one flush to the next, and then the step is small again at once.
+class FlushStep {
+public:
+    explicit FlushStep(qint64 first) : bytes_(first) {}
+    qint64 bytes() const { return bytes_; }
+    // Writing and flushing the last `written` bytes took `ms`. Less than a step is the end of a file.
+    void measured(qint64 written, qint64 ms) {
+        constexpr double least = 1 << 20, most = 32 << 20;
+        constexpr int slow = 500, tries = 4;
+        const bool whole = written >= bytes_;
+        if (!whole && written < (256 << 10) && ms < slow) return;       // most of it is what any flush takes, and it says nothing
+        const double bytes = double(written), took = double(ms > 0 ? ms : 1);
+        if (now_.bytes > 0 && std::abs(bytes - now_.bytes) > now_.bytes / 4) before_ = now_;
+        now_ = {bytes, took};
+        if (before_.bytes > 0 && std::abs(bytes - before_.bytes) > bytes / 4) {
+            const double perByte = (took - before_.took) / (bytes - before_.bytes);
+            const double fixed = std::clamp(took - perByte * bytes, 0.0, (std::min)(took, before_.took));
+            fixed_ = fixed_ ? *fixed_ + (fixed - *fixed_) * 0.3 : fixed;                // one uneven flush doesn't decide it
+        }
+        const double fixed = (std::min)(fixed_.value_or(0), took * 0.9);
+        const double aim = (std::max)(100.0, (std::min)(100 + 2 * fixed, 1000 - fixed));
+        double wanted = bytes * aim / (took - fixed);
+        if (whole && ms <= slow && wanted < 1.25 * double(bytes_) && ++waited_ >= tries) {
+            waited_ = 0;
+            wanted = 2.0 * double(bytes_);
+        }
+        wanted = (std::min)(wanted, double(bytes_) * (whole && ms <= slow ? 2 : 1));
+        if (ms <= slow || bytes < least) wanted = (std::max)(wanted, double(bytes_) / 2);
+        bytes_ = qint64(std::clamp(wanted, least, most));
+    }
+private:
+    struct Flush { double bytes{}, took{}; };
+    qint64 bytes_;
+    Flush before_, now_;            // the last two of clearly different sizes
+    std::optional<double> fixed_;   // the cost of any flush, in milliseconds, once two could be compared
+    int waited_{3};                 // whole steps since the last doubling; the first one is tried at once
+};
 
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
 bool createNewFolder(const QString& path);
 // Saves the names in `folder`, after something was created there. False only when the drive reported an error. Waits for the drive.
 // Windows has no such call, and nothing is done.
 bool saveNamesIn(const QString& folder);
+
+// The folders for which the drive reported an error in this run of the program, when it was told to save the names in them. What is in
+// one or below it doesn't count as confirmed until the program is started again. A folder is recognised by what it is on its drive, so
+// the way to it (a link, another mount) makes no difference, and by its path as long as the same drive is there. Only the drive's own
+// error counts, not a folder that can't be opened. For any thread but the GUI's: these look at the disk.
+// Whether `folder` is one of them, or is below one on the same drive. It need not exist yet.
+bool isInUnsavedFolder(const QString& folder);
+// Runs `flush`, which asks the drive about the names in `folder`, and remembers the folder when that returns true: the drive reported an
+// error. `known` tells whether it had done so before. For one folder, one question at a time: a second one waits for the first.
+void askAboutFolder(const QString& folder, const std::function<bool(bool known)>& flush);
+// More than this many aren't told apart: then every folder counts as one of them.
+inline constexpr int kMostUnsavedFolders = 1000;
+// Test-only: as after a new start of the program. Taking the fault hook away does the same.
+void forgetUnsavedFoldersForTesting();
 
 using Unnamed = std::function<QStringList(const QStringList& files, const std::stop_token& stop)>;
 // Removes leftover temporaries (isTemporaryName) in `directory` that are older than 24 hours, e.g. after a crash. Another window may
@@ -123,7 +169,9 @@ enum class FaultPoint {
     Sync,        // flush/fsync of a copy's contents, before it gets its name, and on the way through a large file (bytes = written so far);
                  // true makes it fail (simulates a full volume at flush)
     SyncFolder,  // the sync of a folder's entries, before a copy counts as done; true makes it fail
+    OpenFolder,  // POSIX: right before that, when the folder is opened; true makes it fail as if too many files were open
     SyncUnsupported, // inside each of these three (no path): true makes the drive have no such command
+    AnotherDrive, // reading what a folder is, to remember it or to look it up; true makes it one on another drive
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
     BeforeOpen,  // before a new (non-Overwrite) copy is started; returning true is ignored (use it to take the name)
     Place,       // before a finished copy takes its (non-Overwrite) name; true makes that fail (use it to take the name)

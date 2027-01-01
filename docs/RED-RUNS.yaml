@@ -317,3 +317,201 @@ causes:
     lesson: "Test a dialog by opening it right after a click into a pane or a change of view, and check that its field has the focus."
     fix: "PR 103: the dialog checks once more in the next turn."
     fixed_in: "e1457fb5"
+
+  - id: wait-that-takes-what-it-waits-for
+    match: "AssetGroupUiTests::.*gate->reached\\.tryAcquire\\(1\\).*returned FALSE"
+    example: "test AssetGroupUiTests::aNoticeThatStaysLeavesTheProgressFree: 'gate->reached.tryAcquire(1)' returned FALSE. ()"
+    cause: "QTRY_VERIFY looks at its condition once more after it became true. tryAcquire() had taken the semaphore the first time, so the second look failed and the test said the gate was never reached."
+    lesson: "A condition inside QTRY_* changes nothing. Wait for `available() > 0`, then take the semaphore on the next line."
+    fix: "The test waits first and takes the semaphore afterwards."
+    fixed_in: "6a04fc17"
+
+  - id: test-state-taken-back-by-its-owner
+    match: "RatingBadgeUiTests::theBadgeFitsEveryTile: 'ready\\(\\)' returned FALSE"
+    example: "test RatingBadgeUiTests::theBadgeFitsEveryTile: 'ready()' returned FALSE. (tile 3 of size 0, window 1200 x 440, text 175 %: current 0, preview status 1, failed 0)"
+    cause: "The test set the grid's current photo itself, while the viewer that owns it had another one. Another packet of the batch made the viewer report once more, which took the test's photo back."
+    lesson: "Set state through the object that owns it, or cut that connection in the test and say so there. Let a failed wait print each part of its condition."
+    fix: "The test keeps the viewer's report away from the grid."
+    fixed_in: "96c8ea1f"
+
+  - id: windows-only-line-not-compiled
+    match: "^compile long_paths_tests\\.cpp: C2039: 'at'"
+    example: "compile long_paths_tests.cpp: C2039: 'at': is not a member of 'glancelot::SharedFiles'"
+    cause: "Two packets fit together on Linux. A line that only Windows compiles used a function that the other packet's type doesn't have, and the full gate was the first to compile it."
+    lesson: "Before the full gate, build joined packets on Windows when one of them has code that only Windows compiles, and read such code against the other packets' interfaces."
+    fix: "The test reads the list the way it is offered. A targeted Windows build before the gate is now a rule in AGENTS.md."
+    fixed_in: "c1ac7a03"
+
+  - id: source-missing-from-a-link-list
+    match: "^link .*undefined reference to .*mutation_journal::isStill"
+    example: "link program: undefined reference to `glancelot::mutation_journal::isStill(glancelot::journal::TargetSnapshot const&)'"
+    cause: "A source file of the shared platform library began to use a function from a file that isn't in that library. Programs that link the library without that file, such as the decoder, no longer linked."
+    lesson: "When a library's source file uses a function from another file, check that every program with that library also has the other file (look for both names in CMakeLists.txt and cmake/), and build them all."
+    fix: "The function is in the header now."
+    fixed_in: "ffef7170"
+
+  - id: target-of-the-other-system
+    match: "^ninja: error: unknown target 'long_paths_ui_tests'"
+    example: "ninja: error: unknown target 'long_paths_ui_tests', did you mean 'long_paths_tests'?"
+    cause: "A targeted Linux run asked for a test program that is only defined on Windows, so nothing was built."
+    lesson: "Before naming targets for a run, check in cmake/ on which systems each one is defined."
+    fix: "The run was started again without it. red_runs.py doesn't read ninja's own errors yet, so this entry is only here for its lesson."
+
+  - id: file-time-from-another-clock
+    match: "SidecarWriteTests::aRatingOutOfRangeCountsAsNone: .*keys\\.has_value"
+    example: "test SidecarWriteTests::aRatingOutOfRangeCountsAsNone: (-1) 'keys.has_value()' returned FALSE. ()"
+    cause: "The test compared a file time that it had converted itself with the one from the folder listing. The two differ by system, so the file counted as changed."
+    lesson: "Take a file's time and size for a comparison from the same function that the app uses, never from a second one."
+    fix: "The test takes the time from the listing."
+    fixed_in: "fa897afe"
+
+  - id: right-to-left-measured-from-the-left
+    match: "RatingBadgeUiTests::theBadgeFitsEveryTile: 'whole == fits.*right to left"
+    example: "test RatingBadgeUiTests::theBadgeFitsEveryTile: 'whole == fits(said->implicitWidth(), said->implicitHeight())' returned FALSE. (tile 1 of size 1, window 540 x 360, text 100 %, high contrast 0, right to left: the word \"Viewing\" is missing)"
+    cause: "The room beside the badge was worked out from its x position, which is on the other side in a right-to-left layout. The first test used the same x and so agreed with the fault."
+    lesson: "Run each layout test right to left too. Work out the expected room from margins and widths, not from the x that the code under test uses."
+    fix: "The code measures from the badge's margin, and the test has a right-to-left pass."
+    fixed_in: "ddae1f6c"
+
+  - id: name-from-another-namespace
+    match: "^compile .*'OperationJournal' was not declared in this scope"
+    example: "compile culling_controller_tests.cpp: 'OperationJournal' was not declared in this scope; did you mean 'glancelot::journal::OperationJournal'?"
+    cause: "A test written without a compiler named a class without its namespace."
+    lesson: "Compile a new test before handing it over. Until then, take each type's full name from its header."
+    fix: "The test names the namespace."
+    fixed_in: "d5d281ea"
+
+  - id: rights-of-a-remote-session
+    match: "^FAIL: permission-denied folder is inaccessible$"
+    example: "FAIL: permission-denied folder is inaccessible"
+    cause: "A targeted Windows run was started in a remote administrator session. Its backup rights read past access lists, so files and folders that the tests had made unreadable could be read (directory_listing, and aMoveWithFailures in operation_journal_service)."
+    lesson: "Give a targeted run the same rights as the gate's runner. When only tests of refused access fail, look at the rights of the session first."
+    fix: "The script that starts targeted runs gives these rights up. red_runs.py doesn't read this line, which comes from a program without QTest, so this entry is only here for its lesson."
+
+  - id: hook-tied-to-an-order
+    match: "LongPathsTests::copyingOutAChangedFile: .*after the first look, with the same size and time"
+    example: "test LongPathsTests::copyingOutAChangedFile: (after the first look, with the same size and time) '!items.value(0).value(2).toBool()' returned FALSE. ()"
+    cause: "One packet keeps a folder's state between files and so looked at the folder before the file. A test of another packet changes the file at the look at the folder, which was then too early. They merged without a conflict."
+    lesson: "After a merge, also one without conflicts, run the tests of every packet that hooks into a function that the other packet changes."
+    fix: "A copy looks at the file first again, then at its folder."
+    fixed_in: "4b14e5ba"
+
+  - id: reference-into-a-plan-that-is-gone
+    match: "^test asset_group_ui: Exception"
+    example: "test asset_group_ui: Exception"
+    cause: "The signal for a finished plan handed out a reference to the plan that the service keeps. The first receiver withdrew the plan, and the next one read freed memory. Shown with an address sanitizer on Windows; the crash on Linux fits it."
+    lesson: "Emit a local copy when a receiver may change or discard the sender's state. Test it with a first receiver that does so and a second one that reads the argument."
+    fix: "All five plan signals carry a copy; aWithdrawnPlanCanStillBeRead checks it."
+    fixed_in: "4b8ed045"
+
+  - id: shortcut-takes-a-buttons-key
+    match: "RestartReportUiTests::closingTheNoticeCountsAsSeen: \\(its button\\)"
+    example: "test RestartReportUiTests::closingTheNoticeCountsAsSeen: (its button) Compared values are not the same"
+    cause: "Space is a shortcut for the whole window while a photo is open, so the focused button never got it. A fault in the app."
+    lesson: "A window-wide shortcut with a plain key takes that key from every button. Test a button's Space and Return with a photo open too, not only in the grid."
+    fix: "The button of the notice takes the key. The top bar's buttons are queue row BUTTON-SPACE."
+    fixed_in: "65bf2ecf"
+
+  - id: tab-stops-at-the-photo
+    match: "aNoticeThatAsksForSomethingStays: \\(view-preview\\) 'close->hasActiveFocus\\(\\)'"
+    example: "test AssetGroupUiTests::aNoticeThatAsksForSomethingStays: (view-preview) 'close->hasActiveFocus()' returned FALSE. ()"
+    cause: "Keys.onTabPressed takes the key unless it says otherwise, so without the filmstrip Tab did nothing on the photo. A fault in the app."
+    lesson: "In a QML handler for one key, set event.accepted = false on each path that does nothing. Test that Tab reaches a new control in every view."
+    fix: "Tab goes on from the photo, and from the folder path when there is no suggestion."
+    fixed_in: "6a04fc17"
+
+  - id: starting-photo-near-the-end
+    match: "StepWithoutListingTests::aStepListsNothing: \\((shuffle|modified-reversed)\\) Compared lists differ"
+    example: "test StepWithoutListingTests::aStepListsNothing: (modified-reversed) Compared lists differ at index 0."
+    cause: "The test steps two photos forward and two back, and expects to be where it began. A shuffle or an order by time of change had put its starting photo at place 59 of 60, so the second step went nowhere."
+    lesson: "When an order depends on chance or on file times, ask where the photo stands and step away from the nearer end, or start in the middle by number."
+    fix: "Batch 18: the test steps back first when it starts near the end."
+    fixed_in: "a8f8000a"
+
+  - id: shell-answers-with-short-names
+    match: "PlatformIntegrationTests::aVeryLongPath: .*\\.endsWith\\(QDir::toNativeSeparators"
+    example: "test PlatformIntegrationTests::aVeryLongPath: (file) '(file?capture.shell.children.value(0):capture.execute.folder).endsWith(QDir::toNativeSeparators(item).right(150))' returned FALSE. ()"
+    cause: "From 260 characters on, the Windows shell answers with short names (8.3). The test compared the end of the text. The red-run tool sees only 'platform_integration: Failed' for it, because the log of that targeted run puts a number before each line."
+    lesson: "To check that two paths mean the same file, ask the drive, not the spelling."
+    fix: "Batch 18: the test compares the files."
+    fixed_in: "2fe28c8e"
+
+  - id: second-list-left-open
+    match: "OperationJournalUiTests::whatStoppedByItselfIsShownBeforeTheWindowGoes: \\(no longer recorded\\) Compared values are not the same"
+    example: "test OperationJournalUiTests::whatStoppedByItselfIsShownBeforeTheWindowGoes: (no longer recorded) Compared values are not the same"
+    cause: "The step opens two lists of results, and the test closed only one. The notice that it waited for comes up after both."
+    lesson: "Close every dialog that a step opens before looking for what comes after it."
+    fix: "The test closes both lists."
+    fixed_in: "ac400e00"
+
+  - id: panel-takes-the-keyboard-late
+    match: "RestartReportUiTests::theNoticeFitsBesideAPanel: \\(the folder tree, .*opened\\(\\) && focused\\(.restartClose.\\)"
+    example: "test RestartReportUiTests::theNoticeFitsBesideAPanel: (the folder tree, 100 %) 'opened() && focused(\"restartClose\")' returned FALSE. ()"
+    cause: "The folder tree takes the keyboard one turn of the event loop after it appears. That came between the press and the release of the test's key, so the button never saw a whole key press."
+    lesson: "After showing a panel that takes the keyboard, wait until it has it. Press keys only after that."
+    fix: "The test waits for the folder tree's focus."
+    fixed_in: "613deb19"
+
+  - id: focus-set-before-the-view-took-it
+    match: "LastingNoticeUiTests::escapeClosesTheNoticeOnly: .*notice->isVisible\\(\\) && close->hasActiveFocus\\(\\)"
+    example: "test LastingNoticeUiTests::escapeClosesTheNoticeOnly: (in the grid) 'notice->isVisible() && close->hasActiveFocus()' returned FALSE. ()"
+    cause: "A view takes the focus a little after the command that shows it. The test had given the focus to the notice's button before that, and lost it again."
+    lesson: "Let the window finish what a command began before the test sets the focus."
+    fix: "The helper that changes the view lets the event loop run once more."
+    fixed_in: "65bf2ecf"
+
+  - id: dialog-gives-its-own-focus-late
+    match: "CullingUiTests::theSettingIsInBrowsing: 'culling->advance\\(\\)' returned FALSE"
+    example: "test CullingUiTests::theSettingIsInBrowsing: 'culling->advance()' returned FALSE. ()"
+    cause: "Settings gives the focus to its list of sections a moment after it opens, so the test's Space went there and not to the switch."
+    lesson: "Wait for a dialog's own first focus before giving the focus to something else in it."
+    fix: "The test waits until the list of sections has the focus."
+    fixed_in: "440bb677"
+
+  - id: number-of-commands-in-a-test
+    match: "ShortcutsHelpTests::everyLabelIsTheRegistrysOwn: Compared values are not the same"
+    example: "test ShortcutsHelpTests::everyLabelIsTheRegistrysOwn: Compared values are not the same"
+    cause: "The test counts the rows of the shortcut sheet, and a packet had added commands."
+    lesson: "A packet that adds a command also looks for tests that count commands, not only for tests that press its keys."
+    fix: "The test has the new number."
+    fixed_in: "f05c3c3a"
+
+  - id: typed-a-key-that-is-a-command-now
+    match: "PerfEnumUiTests::escapeFromTypeAheadReturnsToTheSameFile: .*property\\(.searchQuery.\\)"
+    example: "test PerfEnumUiTests::escapeFromTypeAheadReturnsToTheSameFile: 'f.photoGrid()->property(\"searchQuery\").toString() == \"2\"' returned FALSE. ()"
+    cause: "The test typed 2 in the grid to search for a name. With the cursor on a photo, 2 is a rating now."
+    lesson: "When a plain key becomes a command, search all tests for that key, also where it is typed as text."
+    fix: "The test types on files that aren't photos."
+    fixed_in: "f05c3c3a"
+
+  - id: another-reader-in-a-test-that-counts
+    match: "RatingBadgeUiTests::noTileReadsAFile: Compared values are not the same"
+    example: "test RatingBadgeUiTests::noTileReadsAFile: Compared values are not the same"
+    cause: "The test counts how often a file is read, to show that tiles read none. A new part of the viewer reads photos too, for the progress of the folder and for the photo that is open."
+    lesson: "A test that counts reads names everyone who may read. Wait until the others are done, then count."
+    fix: "The test opens a photo without stars and waits for the viewer's own reads."
+    fixed_in: "f05c3c3a"
+
+  - id: another-reader-at-the-gate
+    match: "MetaRolesTests::(theStatusSaysWhenTheOrderIsWhole|theWholeOrderKeepsALaterStatus): .*viewer\\.navigating\\(\\).*p2\\.jpg"
+    example: "test MetaRolesTests::theStatusSaysWhenTheOrderIsWhole: '!viewer.navigating() && viewer.snapshot().files.front().filename() == \"p2.jpg\"' returned FALSE. ()"
+    cause: "The test lets a fixed number of reads through. A new part of the viewer used up one of them, so the order never got what it waited for."
+    lesson: "A gate that lets a number of reads through first waits for the reads that aren't its subject."
+    fix: "The test waits for the viewer's own read and lets one fewer through."
+    fixed_in: "083b9af0"
+
+  - id: made-up-photos-and-a-real-service
+    match: "RatingBadgeUiTests::aTileShowsOnlyItsOwnPhotosRating: Compared values are not the same"
+    example: "test RatingBadgeUiTests::aTileShowsOnlyItsOwnPhotosRating: Compared values are not the same"
+    cause: "The photos of this test exist only in a cache. The viewer asks for the sidecar of each photo now, so every rating waited for an answer."
+    lesson: "When a test makes up its photos, switch off every service that would ask the drive about them."
+    fix: "The test takes that service away after it has made the window."
+    fixed_in: "083b9af0"
+
+  - id: helper-from-another-scope
+    match: "^compile decode_tier_tests\\.cpp: 'large' was not declared in this scope"
+    example: "compile decode_tier_tests.cpp: 'large' was not declared in this scope"
+    cause: "A test written without a compiler called a helper by its short name. The helper belongs to the class Bench. The whole list of tests was lost with the build."
+    lesson: "After adding a test by hand, look up where each helper is declared, or queue a run that only compiles before a long list of tests."
+    fix: "The test calls Bench::large()."
+    fixed_in: "45060176"

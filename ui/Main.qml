@@ -142,7 +142,10 @@ ApplicationWindow {
         const go = () => { if (!app.combinedMode) return; if (name === "grid") photoGrid.focusGrid(); else canvas.forceActiveFocus(Qt.TabFocusReason) }
         go(); Qt.callLater(go)
     }
-    function focusAfterPreview() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
+    // Tab in the Both view: photo, its message, a notice that stays, the divider, grid.
+    function focusAfterPreview() { if (isDetached("preview") || !deleteFlow.focusNotice(Qt.TabFocusReason)) focusAfterNotice() }
+    function focusAfterNotice() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
+    function focusBeforeNotice() { if (!changedNotice.focusText(Qt.BacktabFocusReason)) focusPane("preview") }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
             const host = Object.keys(detachedHosts).find(hostHasKeys)
@@ -151,6 +154,9 @@ ApplicationWindow {
             if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
             else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
+            else if (host) focusRegion = host === "preview" ? "canvas" : host // a button of that window
+            // Something in this window that belongs to no pane, such as the divider. The tree in its own window doesn't have the keys any more.
+            else if (!modalOpen && focusRegion === "tree" && isDetached("tree")) focusRegion = gridScope ? "grid" : "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
@@ -555,6 +561,14 @@ ApplicationWindow {
     }
     readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
     function focusContent() { const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
+    // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
+    function focusBack() {
+        const item = treeFocusItem
+        if (!treeHadKeys || !treePanel.visible || !item) { focusContent(); return }
+        focusRegion = "tree" // right already before the other window is active
+        focusDetachedPane("tree") // brings its own window to the front, if it has one
+        item.forceActiveFocus(Qt.PopupFocusReason)
+    }
     function showCanvas() {
         if (combinedMode) { focusPane("preview"); wakeHud(); return }
         gridMode = false; canvas.forceActiveFocus(); wakeHud()
@@ -571,6 +585,7 @@ ApplicationWindow {
     // tree still counts as the tree's.
     property string focusRegion: "canvas"
     property var treeFocusItem: null // what in the tree had the keys last
+    property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
     readonly property var scopeRank: ({ tree: 0, grid: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
     function commandBlockedReason(id) {
@@ -927,6 +942,7 @@ ApplicationWindow {
     }
     onActiveChanged: if (!active) { canvas.endLoupe(); chordCancel(); stopSlideshow() }
     onModalOpenChanged: {
+        if (modalOpen) treeHadKeys = focusRegion === "tree"
         if(modalOpen){canvas.endLoupe();chordCancel();stopSlideshow();if(!treePanel.modal)app.requestActivate()} // the alias dialog is in the window of its tree
         else if(pendingPaneFocus.length){const pane=pendingPaneFocus;pendingPaneFocus="";Qt.callLater(() => app.focusDetachedPane(pane))}
     }
@@ -1126,10 +1142,15 @@ ApplicationWindow {
                     app.hudVisible = true; hideHud.restart()
                     Qt.callLater(filmstripPanel.focusCurrent)
                     event.accepted = true
-                }
+                } else event.accepted = false // a handler for one key takes it unless it says otherwise; without the strip Tab goes on
             }
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
+        }
+        Binding {
+            target: viewer.animationController
+            property: "visible"
+            value: canvas.visible && canvas.Window.visibility !== Window.Hidden && canvas.Window.visibility !== Window.Minimized && Qt.application.state !== Qt.ApplicationSuspended
         }
         AnimationBar {
             id: animationBar
@@ -1335,7 +1356,7 @@ ApplicationWindow {
             allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && app.paneAvailable("preview")
             pointed: interaction.containsMouse
             z: 20
-            onNoticeRequested: (text, kind) => deleteFlow.showNotice(text, kind)
+            onNoticeRequested: (text, kind, keep) => { if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind) }
         }
         ChangedPhotoNotice {
             id: changedNotice
@@ -1655,7 +1676,7 @@ ApplicationWindow {
             else if (step !== undefined) { commit(ratio + (split.gridFirst ? step : -step)); event.accepted = true }
         }
         Keys.onTabPressed: event => { app.focusPane("grid"); event.accepted = true }
-        Keys.onBacktabPressed: event => { if (!changedNotice.focusText(Qt.BacktabFocusReason)) app.focusPane("preview"); event.accepted = true }
+        Keys.onBacktabPressed: event => { if (!deleteFlow.focusNotice(Qt.BacktabFocusReason)) app.focusBeforeNotice(); event.accepted = true }
         Rectangle { // the divider itself; a grip and the focus ring appear when it can be used
             x: splitHandle.horizontal ? (parent.width - width) / 2 : 0
             y: splitHandle.horizontal ? 0 : (parent.height - height) / 2
@@ -2268,10 +2289,13 @@ ApplicationWindow {
         id: deleteFlow
         objectName: "deleteFlow"
         host: app
+        noticeFloor: transferHud
+        ownTabOrder: app.combinedMode
+        onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
         z: 25
         noticeBottom: cullingBar.detached ? Infinity : cullingBar.noticeFloor
-        onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
+        onFlowClosed: Qt.callLater(() => { if (!app.modalOpen) app.focusContent() }) // the results of a paste may open now
     }
     RenameFlow { // RENAME-01 (F018) in-browser rename and new folder dialogs
         id: renameFlow
@@ -2282,7 +2306,9 @@ ApplicationWindow {
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
-        onNoticeRequested: text => deleteFlow.showNotice(text, "alert")
+        onNoticeRequested: (text, keep, group) => {
+            if (group) deleteFlow.joinNotice(text, "alert", group); else if (keep) deleteFlow.keepNotice(text, "alert"); else deleteFlow.showNotice(text, "warning")
+        }
     }
     TransferFlow { // ASSET-GROUP (F022) the copy and move confirmation behind Paste; owns cut, copy and paste
         id: transferFlow
@@ -2295,7 +2321,9 @@ ApplicationWindow {
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
-        onNoticeRequested: text => deleteFlow.showNotice(text, "info") // TransferFlow sends only refusals here
+        onNoticeRequested: text => { // a refusal, or that copies couldn't be confirmed, which stays
+            if (text === unconfirmedText) deleteFlow.keepNotice(text, "info"); else deleteFlow.showNotice(text, "info")
+        }
     }
     SavingMarks { // C2A: the window waits for marks that are being written
         id: savingMarks
@@ -2478,7 +2506,7 @@ ApplicationWindow {
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
         // C2A: what a key did, or a notice above the bar, has this place meanwhile. Above a high bar in a low window there is none.
-        readonly property bool stepsAside: canvas.rendererError.length === 0 && !cullingBar.detached && (cullingBar.saying || (cullingBar.shown && (deleteFlow.noticeText.length > 0 || y < area.y)))
+        readonly property bool stepsAside: canvas.rendererError.length === 0 && !cullingBar.detached && (cullingBar.saying || (cullingBar.shown && (deleteFlow.shownNotice.length > 0 || y < area.y)))
         visible: !stepsAside && ((app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
                  || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint))))
         Label {
@@ -2632,8 +2660,10 @@ ApplicationWindow {
         }
         Connections {
             target: restartReport.item
-            function onNotice(text) { deleteFlow.showNotice(text, "info") }
-            function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusContent) }
+            function onNotice(text, kind, keep) { if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind) }
+            function onOffer(what) { deleteFlow.offerNotice(what) }
+            function onWithdraw(id) { deleteFlow.withdrawNotice(id) }
+            function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusBack) }
         }
     }
     SettingsDialog {
@@ -2644,7 +2674,7 @@ ApplicationWindow {
         width: Math.min(800, app.width - 2 * Theme.gapLg)
         height: Math.min(640, app.height - 2 * Theme.gapLg)
         // Command search closes before it runs a command, so the tree gets the keys back: the command acts on its folder.
-        onClosed: if (app.focusRegion === "tree" && treePanel.visible && app.treeFocusItem) app.treeFocusItem.forceActiveFocus(Qt.PopupFocusReason); else app.focusContent()
+        onClosed: app.focusBack()
     }
     ShortcutCheatSheet {
         id: shortcutsCheatSheet

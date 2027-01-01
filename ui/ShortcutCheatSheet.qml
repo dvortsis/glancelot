@@ -132,6 +132,7 @@ UiDialog {
             icon: "info",
             items: [
                 { id: "shortcuts-help" },
+                { id: "kept-files" },
                 { id: "open-diagnostics-folder" }
             ]
         }

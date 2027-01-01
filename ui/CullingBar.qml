@@ -28,7 +28,7 @@ Item {
     readonly property int target: (Theme.largeTargets ? Theme.controlHeight : Theme.controlHeight - Theme.gapXs) + glyphSize - Theme.iconSize
     readonly property bool saying: feedback.visible
     readonly property real noticeFloor: feedback.visible ? y + feedback.y : shown ? y : Infinity // where a notice has to end
-    signal noticeRequested(string text, string kind)
+    signal noticeRequested(string text, string kind, bool keep)
 
     width: Math.min(flow.oneRow, room) + 2 * Theme.gapSm
     height: flow.implicitHeight + 2 * Theme.gapXs
@@ -38,7 +38,7 @@ Item {
     HoverHandler { id: hover } // here and not in the surface, which would lose the pointer by hiding
     function reasonForNone() { return viewer.loading ? qsTr("The photo is still loading. Press the key again when it shows.") : qsTr("Open a photo first.") }
     function mark(id) {
-        if (!hasPhoto) { noticeRequested(reasonForNone(), "info"); return }
+        if (!hasPhoto) { noticeRequested(reasonForNone(), "info", false); return }
         host.wakeHud() // the bar stays while it is used, by touch too
         if (culling.advance) host.stopSlideshow()
         culling.markShown(id) // says so itself when it can't
@@ -63,8 +63,8 @@ Item {
             feedbackTimer.restart()
         }
         function onUnreviewedFound(path) { if (!bar.host.gridScope) viewer.open(path) }
-        function onNoneUnreviewed(text) { if (!bar.host.gridScope) bar.noticeRequested(text, "info") }
-        function onNotice(text, alert) { bar.noticeRequested(text, alert ? "alert" : "info") }
+        function onNoneUnreviewed(text) { if (!bar.host.gridScope) bar.noticeRequested(text, "info", false) }
+        function onNotice(text, alert, keep) { bar.noticeRequested(text, keep ? "warning" : alert ? "alert" : "info", keep) }
     }
 
     component MarkButton: UiButton {

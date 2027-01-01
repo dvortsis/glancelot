@@ -14,6 +14,31 @@
 
 namespace glancelot::mutation_journal {
 namespace {
+// Waits for another program, each time a little longer, and `most` milliseconds in all.
+class Patience {
+public:
+    Patience(const std::stop_token& stop, int most) : stop_(stop), most_(most) {}
+    bool waits() {                                          // false when it is over
+        if (!waited_.isValid()) waited_.start();
+        const qint64 left = most_ - waited_.elapsed();
+        if (left <= 0 || stop_.stop_requested()) return false;
+        QThread::msleep((std::min)(pause_, (unsigned long)(left)));
+        pause_ = (std::min)(pause_ * 2, 100ul);
+        return true;
+    }
+    int left() const { return waited_.isValid() ? int((std::max<qint64>)(0, most_ - waited_.elapsed())) : most_; }
+private:
+    const std::stop_token stop_;
+    const int most_;
+    QElapsedTimer waited_;
+    unsigned long pause_{5};
+};
+journal::Status removeBackup(journal::Operation& operation, quint32 index, Patience& patience) {
+    for (;;) {
+        journal::Status status = operation.removeBackup(index);
+        if (status.code != journal::Code::Busy || !patience.waits()) return status;
+    }
+}
 class RealRecord final : public Record {
 public:
     RealRecord(std::shared_ptr<journal::OperationJournal> journal, std::unique_ptr<journal::Operation> operation)
@@ -54,6 +79,15 @@ public:
         patience_ -= before - patience;
         return replaced;
     }
+    journal::Status removeHeld(const journal::ItemIntent& intent, const std::stop_token& stop) override {
+        const int before = (std::min)(patience_, copy_safety::patienceMs.load());
+        Patience patience(stop, before);
+        journal::Status status = removeBackup(*operation_, intent.index, patience);
+        patience_ -= before - patience.left();
+        return status;
+    }
+    journal::Status release(journal::OperationId operation, quint32 index, const QByteArray& sha256) override { return journal_->releaseBackup(operation, index, sha256); }
+    journal::OperationId id() const override { return operation_->id(); }
 private:
     std::vector<journal::ItemIntent> batch_;                // the last one that became durable
     std::set<quint32> sealed_;                              // of that batch, and not replaced yet
@@ -106,18 +140,8 @@ bool heldOpen([[maybe_unused]] const QString& path) {
 bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error, bool* originalDisplaced, const std::stop_token& stop, int* patience) {
     // Nothing had the name when it was recorded. What another program put there since isn't ours to replace.
     if (intent.backupPath.isEmpty()) return copy_safety::placeNewFile(intent.partialPath, intent.target, error);
-    const int most = patience ? *patience : copy_safety::patienceMs.load();
-    QElapsedTimer waited;
-    unsigned long pause = 5;
-    const auto waits = [&] {
-        if (!waited.isValid()) waited.start();
-        const qint64 left = most - waited.elapsed();
-        if (left <= 0 || stop.stop_requested()) return false;
-        QThread::msleep((std::min)(pause, (unsigned long)(left)));
-        pause = (std::min)(pause * 2, 100ul);
-        return true;
-    };
-    const auto counted = qScopeGuard([&] { if (patience && waited.isValid()) *patience = int((std::max<qint64>)(0, most - waited.elapsed())); });
+    Patience scanner(stop, patience ? *patience : copy_safety::patienceMs.load());
+    const auto counted = qScopeGuard([&] { if (patience) *patience = scanner.left(); });
     QString why, first;                      // `first`: why it is tried once more, which says more than what comes of that
     bool replaced = false, away = false;
     bool again = true;                       // one more attempt, for a file that was closed before heldOpen() could ask
@@ -127,7 +151,7 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
         replaced = copy_safety::replaceFileAtomically(intent.partialPath, intent.target, &why, &away, intent.backupPath);
         if (replaced || away) break;
         if (heldOpen(intent.target) || heldOpen(intent.partialPath)) {
-            if (!waits()) break;
+            if (!scanner.waits()) break;
             again = true;
         } else if (std::exchange(again, false)) {
             first = why;
@@ -141,9 +165,9 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
     if (error) *error = why;
     if (originalDisplaced) *originalDisplaced = away;
     if (!replaced) return false;
-    if (!why.isEmpty()) return true; // the drive didn't save the new file, so the original stays where it is
-    // A file that this leaves is recorded as held by recordOutcomes.
-    while (operation.removeBackup(intent.index).code == journal::Code::Busy && waits()) {}
+    if (!why.isEmpty()) return true; // the new file isn't confirmed, so the original stays where it is
+    // A file that this leaves is another program's version or still in use. recordOutcomes records it as held.
+    removeBackup(operation, intent.index, scanner);
     return true;
 }
 std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal, const QString& directory) {

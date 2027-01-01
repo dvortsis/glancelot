@@ -559,6 +559,8 @@ struct CullingController::Private {
             }
             recount(key, photo);
         }
+        // The marks are saved, and the drive isn't well. The service says it once for each folder, so it stays until it has been read.
+        if (!result.note.isEmpty()) emit q->notice(result.note, true, true);
         // A RAW file and its JPEG usually share a sidecar. What it says for the other one depends on that one's own files, so it is asked.
         if (listing) {
             QSet<QString> stems;
@@ -608,7 +610,6 @@ struct CullingController::Private {
         if (!failure.help.isEmpty()) return failure.help;
         switch (failure.code) {
         case Code::Changed: return QCoreApplication::translate("Culling", "Another program changed the sidecar file at the same moment. The photo shows that program's marks now. Mark it again to replace them.");
-        case Code::Unconfirmed: return QCoreApplication::translate("Culling", "The drive reported an error while saving. The photo shows what its sidecar file says now. Check the drive.");
         case Code::Missing: return QCoreApplication::translate("Culling", "The photo isn't there any more.");
         case Code::BadPath: return QCoreApplication::translate("Culling", "Its name can't have a sidecar file. Rename the photo, then mark it again.");
         case Code::NotAFile: return QCoreApplication::translate("Culling", "Its sidecar is a link or a folder, and Glancelot only writes to ordinary files.");

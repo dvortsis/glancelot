@@ -107,7 +107,7 @@ private slots:
         field->setProperty("text", "new.png");
         QVERIFY(error().startsWith("The path is too long"));
         QVERIFY(!confirm()->isEnabled());
-        QVERIFY(QMetaObject::invokeMethod(flow, "executeRename")); // even so, nothing is renamed
+        QVERIFY(QMetaObject::invokeMethod(flow, "executeRename", Q_ARG(QVariant, true))); // even so, nothing is renamed
         QVERIFY(pathtest::exists(longPhoto) && !pathtest::exists(deep + "/new.png"));
         QTRY_VERIFY_WITH_TIMEOUT(!flow->property("modal").toBool(), 10000);
 

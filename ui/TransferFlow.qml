@@ -13,7 +13,7 @@ Item {
     id: flow
     property var host
     property var service
-    property var trashFlow // DeleteFlow: closing the window waits for its batch too
+    property var trashFlow // DeleteFlow: closing the window waits for its batch too. It also shows the small notices
     property var renameFlow // RenameFlow: and for a rename or a new folder
     // The pane paste reads its destination from.
     property var treePane
@@ -40,7 +40,15 @@ Item {
     property bool awaitingBatch: false
     property bool unconfirmed: false    // copied, but nobody could confirm that it is saved
     property bool resultIsMove: false
+    property bool unconfirmedAfterError: false // because the drive reported an error for that folder
+    readonly property string unconfirmedText: unconfirmedAfterError
+        ? qsTr("Copied, but Glancelot couldn't confirm that every file is saved, because the drive reported an error. Check the copies before you delete the originals. Free some space if the drive is full, then restart Glancelot.")
+        : qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals.")
     readonly property var results: failures.concat(warnings)
+    // The user hasn't closed the list of them yet, and it has more than what Stop left behind. A folder that something else stopped
+    // partway says what that was.
+    readonly property bool needsAttention: (resultsDialog.visible || resultsWait)
+        && results.some(r => !r.error.startsWith("Cancelled") && (!r.incomplete || /^Incomplete: [A-Z]/.test(r.error)))
     // How long a plan may take before anything appears, so the usual paste shows nothing at all. Only a slow share gets this far.
     property int progressDelay: 400
     readonly property bool isMove: request ? request.move : false
@@ -66,6 +74,10 @@ Item {
     // What can't be recorded in the operation journal. A copy only says so. A move asks first, once per reason and session,
     // because a crash halfway could then not be looked into; Cancel has the focus.
     property string agreedMoveReason: ""
+    property string toldCopyReason: "" // the small notice for a copy comes once per reason and session
+    property bool held: false           // it was asked for and didn't start, so the notice says that nothing was moved
+    property bool confirmWaits: false   // no dialog opens over another one, or over the question about closing
+    property bool resultsWait: false
     readonly property bool needsAgreement: isMove && !!summary && summary.unrecorded === true && summary.unrecordedReason !== agreedMoveReason
     readonly property string unrecordedText: phase === "confirm" && targets.length > 0 && !destinationMissing && summary.unrecorded ? summary.unrecordedText : ""
     property real confirmedId: 0     // the plan that is running; the service offers it again when it couldn't be recorded
@@ -79,6 +91,8 @@ Item {
         if (!service.hasClipboardTargets || clipboardPaths.length === 0) return
         if (service.active) { noticeRequested(qsTr("Wait for the current copy or move to finish.")); return }
         summary = null
+        held = false
+        confirmWaits = false
         scope = "file" // never remembered: every operation starts file-only
         keepBoth = true
         replanning = false
@@ -117,7 +131,7 @@ Item {
         const pasted = request.paths
         const id = planId
         const reason = summary.unrecorded ? summary.unrecordedReason : ""
-        const unseen = reason.length > 0 && unasked === true ? summary.unrecordedText : ""
+        const unseen = reason.length > 0 && unasked === true && (wasMove || reason !== toldCopyReason) ? summary.unrecordedText : ""
         // Collision policies: 0 skip, 2 keep both. Overwrite arrives with the operation journal.
         if (!service.confirmTransfer(planId, keepBoth ? 2 : 0)) {
             noticeRequested(service.active ? qsTr("Wait for the current copy or move to finish.") : qsTr("That list is out of date. Paste again."))
@@ -127,7 +141,9 @@ Item {
         }
         planId = 0
         confirmedId = id
+        confirmWaits = false
         if (wasMove && reason.length > 0) agreedMoveReason = reason
+        else if (reason.length > 0) toldCopyReason = reason
         failures = []
         warnings = []
         // Skip leaves out every item of an asset with a name taken here, and those are the ones the plan numbered.
@@ -139,6 +155,7 @@ Item {
         transferredCount = 0
         someIncomplete = false
         unconfirmed = false
+        unconfirmedAfterError = false
         resultIsMove = wasMove
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
@@ -146,7 +163,7 @@ Item {
         if (cutSpent) { service.clearClipboard(); clipboardPaths = [] }
         phase = ""
         confirmDialog.close()
-        if (unseen.length > 0) noticeRequested(unseen)
+        if (unseen.length > 0) trashFlow.showNotice(unseen, "warning")
     }
     // Nothing was copied or moved, because it couldn't be recorded. The same plan is back, and now says so.
     function offerAgain(id, plan) {
@@ -154,20 +171,37 @@ Item {
         awaitingBatch = false
         if (cutSpent && !service.hasClipboardTargets) markCut(request.paths) // still there to paste
         cutSpent = false
+        held = true
         summary = plan
         planId = id
         replanning = false
         phase = "confirm"
-        if (closePhase === "stopping") { discardPlan(); return } // the window closes next
-        workChanged() // takes away the question whether to stop, if it was on screen
-        if (!needsAgreement) confirmPlan(true)
-        else if (!closeDialog.visible) confirmDialog.open()
+        if (!needsAgreement) { confirmPlan(true); return } // it goes on, and so does the question whether to stop
+        openConfirm() // first, so that the window doesn't close over it
+        workChanged() // takes that question away
+    }
+    function openConfirm() { confirmWaits = true; showConfirm() }
+    function showConfirm() {
+        if (!confirmWaits || phase === "" || closeDialog.visible || (host.modalOpen && !confirmDialog.visible)) return
+        confirmWaits = false
+        confirmDialog.open()
+    }
+    function openResults() { resultsWait = true; showResults() }
+    function showResults() { // not over the question, nor over the results of a deletion
+        if (!resultsWait || closeDialog.visible || (trashFlow && trashFlow.resultsOpen)) return
+        resultsWait = false
+        resultsDialog.open()
+    }
+    Connections {
+        target: flow.trashFlow
+        function onFlowClosed() { flow.showResults() }
     }
     function discardPlan() {
         if (planId !== 0) service.planTransfer([], "", 0, "file") // withdraws the plan, and stops its lookups
         planId = 0
         phase = ""
         replanning = false
+        confirmWaits = false
     }
     function rejectionText(reason) {
         return ({ missing: qsTr("It no longer exists."),
@@ -194,6 +228,8 @@ Item {
         if (error.startsWith("InUse")) return qsTr("Another program was using the new copy, so it was removed. The original is unchanged. Try again.")
         if (error.startsWith("CopyUnconfirmed"))
             return qsTr("The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything.").arg(folder)
+        if (error.startsWith("CopyNotChecked"))
+            return qsTr("The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything.").arg(folder)
         if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("ChangedCopyLeft"))
             return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(place)
@@ -214,6 +250,13 @@ Item {
         if (error.startsWith("Loop")) return qsTr("It leads back to a folder it's in, so it was skipped.")
         if (error.startsWith("TooDeep")) return qsTr("Its folders are nested too deeply.")
         if (error.startsWith("Cancelled")) return qsTr("Stopped before it finished. The original is unchanged.")
+        // A folder that was moved in part says what stopped the rest.
+        if (error.startsWith("Incomplete: FolderNotSaved")) return qsTr("Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, free some space if the drive is full, then restart Glancelot.")
+        if (error.startsWith("Incomplete: CannotConfirm")) return qsTr("Not everything in this folder was moved, because this drive can't confirm that files are saved. You can copy the rest there instead.")
+        if (error.startsWith("Incomplete: FolderNotChecked")) return qsTr("Not everything in this folder was moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy the rest there instead.")
+        if (error.startsWith("Incomplete: NotRecorded"))
+            return resultIsMove ? qsTr("Not everything in this folder was moved, because Glancelot could no longer record the change.")
+                                : qsTr("Not everything in this folder was copied, because Glancelot could no longer record the change.")
         if (error.startsWith("Incomplete")) return resultIsMove ? qsTr("Not everything in this folder was moved.") : qsTr("Not everything in this folder was copied.")
         if (error.startsWith("SourceKept: the original folder"))
             return qsTr("The original folder couldn't be removed. Check it for anything left behind.")
@@ -225,6 +268,8 @@ Item {
         if (error.startsWith("Cannot open destination") || error.startsWith("Could not create destination"))
             return qsTr("It couldn't be written to this folder.")
         if (error.startsWith("Could not save the copy")) return qsTr("The copy couldn't be saved to the disk, so it was removed. The original is unchanged.")
+        if (error.startsWith("FolderNotSaved")) return qsTr("It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, free some space if the drive is full, then restart Glancelot.")
+        if (error.startsWith("FolderNotChecked")) return qsTr("It wasn't moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy it there instead.")
         if (error.startsWith("CannotConfirm")) return qsTr("It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead.")
         if (error.startsWith("NotConfirmed")) return qsTr("It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead.")
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
@@ -236,62 +281,101 @@ Item {
     // happens with the window still there, so nothing freezes and what couldn't be cleaned up can still be shown.
     // A rename or a new folder is one step that can't be stopped. So when nothing else runs, the window closes by itself as soon as
     // that is done, unless it failed.
-    property string closePhase: "" // "" | "asking" | "stopping"
+    // What is still to be read is shown before the window goes, too: "waiting". The second close then goes through.
+    property string closePhase: "" // "" | "asking" | "stopping" | "waiting"
     property bool stopIsSlow: false // stopping has taken a while: the drive may not answer, so closing anyway is offered
     property bool closeWhenDone: false  // only a rename or a new folder was running when the question came up
     property bool closeAnyway: false
-    readonly property bool working: (!!service && service.active) || fileOperations.busy || (!!renameFlow && renameFlow.running)
+    readonly property bool stillChecking: closePhase === "asking" && closeWhenDone && phase === "planning" // a paste, so closing waits for that too
+    readonly property bool working: (!!service && service.active) || fileOperations.busy || (!!renameFlow && renameFlow.running) || stillChecking
     property int shownAs: Window.Windowed // how the window was shown before it was minimized
     Connections {
         target: flow.host
+        function onModalOpenChanged() { if (flow.confirmWaits) Qt.callLater(flow.showConfirm) }
         function onVisibilityChanged() { if (flow.host.visibility !== Window.Minimized && flow.host.visibility !== Window.Hidden) flow.shownAs = flow.host.visibility }
     }
     onWorkingChanged: Qt.callLater(workChanged) // after the batch's own report, which may open a list of what went wrong
     function mayClose() {
-        if (!working || closeAnyway || (closePhase === "stopping" && stopIsSlow)) return true
-        if (closePhase === "") {
+        if (closeAnyway || (closePhase === "stopping" && stopIsSlow)) return true
+        if (!working) {
+            const unread = (resultsWait && needsAttention) || (!!trashFlow && trashFlow.resultsWait && trashFlow.needsAttention)
+            if (closePhase === "waiting" || (!unread && waitingText().length === 0)) return true
+            if (closePhase === "") ask("waiting")
+        } else if (closePhase === "" || closePhase === "waiting") {
             closeWhenDone = !service.active && !fileOperations.busy
             renameFlow.endedBadly = false
-            closePhase = "asking"
-            stopIsSlow = false
-            if (host.visibility === Window.Minimized) host.visibility = shownAs // so the question can be seen
-            closeDialog.open()
+            ask("asking")
         }
         return false
     }
+    function ask(phase) {
+        closePhase = phase
+        stopIsSlow = false
+        if (host.visibility === Window.Minimized) host.visibility = shownAs // so the question can be seen
+        closeDialog.open()
+    }
+    // What nobody has read yet, because a dialog is open.
+    function waitingText() {
+        const all = [renameFlow ? renameFlow.waitingText : "", trashFlow ? trashFlow.waitingText : ""]
+        if (confirmWaits && phase === "confirm") all.push(isMove ? qsTr("What you pasted last wasn't moved yet.") : qsTr("What you pasted last wasn't copied yet."))
+        return all.filter(text => text.length > 0).join("\n")
+    }
     function stopAndClose() {
         closePhase = "stopping"
-        if (phase === "confirm") discardPlan() // offered again behind the question, and not agreed to
+        if (confirmDialog.visible) confirmWaits = false // it stays as it is, in case the window does
+        else if (phase !== "") { discardPlan(); renameFlow.tellLater(isMove ? qsTr("What you pasted last wasn't moved.") : qsTr("What you pasted last wasn't copied."), false) } // to read if the window stays, maybe after the results of an earlier one
         slowStop.restart()
         service.cancel()
         trashFlow.stopRunning()
+        trashFlow.dropOffer()
         workChanged() // it may have finished just now
     }
     function workChanged() {
-        if (working || closePhase === "") return
+        if (working || closePhase === "" || closePhase === "waiting") return
         const leaving = closePhase === "stopping" || closeWhenDone
+        // Stop was the answer, so what it left undone needs no word. Anything else that went wrong is shown before the window goes.
+        const said = !needsAttention && !trashFlow.needsAttention && !renameFlow.endedBadly && waitingText().length === 0
         closePhase = ""
         closeDialog.close()
-        // Stop was the answer, so what it left undone needs no word. Anything else that went wrong is shown before the window goes.
-        const mine = resultsDialog.visible && results.some(r => !r.error.startsWith("Cancelled") && !r.incomplete)
-        if (leaving && !mine && !trashFlow.needsAttention && !renameFlow.endedBadly) host.close()
+        if (leaving && said) host.close()
     }
     function closeNow() {
         closeAnyway = true
         host.close()
         closeAnyway = false
     }
-    // What is still renamed or created, by name.
+    // What is still renamed or created, or waits for that, by name.
     function stillRunning() {
         const all = []
         if (renameFlow && renameFlow.runningItem.length > 0) all.push(host.fillText(qsTr("“%1” is still being renamed."), [renameFlow.runningItem]))
         if (renameFlow && renameFlow.runningFolder.length > 0) all.push(host.fillText(qsTr("The folder “%1” is still being created."), [renameFlow.runningFolder]))
+        if (renameFlow && renameFlow.waitingItem.length > 0) all.push(host.fillText(qsTr("“%1” is waiting to be renamed."), [renameFlow.waitingItem]))
+        if (renameFlow && renameFlow.waitingFolder.length > 0) all.push(host.fillText(qsTr("The folder “%1” is waiting to be created."), [renameFlow.waitingFolder]))
+        if (stillChecking) all.push(qsTr("The items you pasted are still being checked."))
         return all.join(" ")
     }
+    function closeTitle() {
+        if (closePhase === "stopping") return qsTr("Stopping…")
+        if (closePhase === "waiting") return qsTr("Close Glancelot?")
+        if (!closeWhenDone) return qsTr("Stop and close Glancelot?")
+        const renames = !!renameFlow && renameFlow.runningItem.length + renameFlow.waitingItem.length > 0
+        const folders = !!renameFlow && renameFlow.runningFolder.length + renameFlow.waitingFolder.length > 0
+        return renames === folders ? qsTr("Still working") : renames ? qsTr("Still renaming") : qsTr("Still creating a folder")
+    }
+    // The question, and what waits behind it: "Close anyway" would be the end of that.
     function closeText() {
+        const all = closePhase === "waiting" ? [] : [questionText()]
+        if (renameFlow) all.push(renameFlow.strandedText)
+        all.push(waitingText())
+        if (resultsWait) all.push(resultsDialog.title + ".")
+        if (trashFlow && trashFlow.resultsWait) all.push(trashFlow.resultsTitle + ".")
+        return all.filter(text => text.length > 0).join("\n")
+    }
+    function questionText() {
         const names = stillRunning()
         const transfers = !!service && service.active
         const onlyNames = names.length > 0 && !transfers && !fileOperations.busy // whatever ran beside them has ended
+        if (closeWhenDone && !renameFlow.running) return (names + " " + qsTr("Glancelot closes as soon as this is done.")).trim()
         if (closeWhenDone) return (names + " " + qsTr("Glancelot closes as soon as this is done. If you close it now, check the name afterwards.")).trim()
         let text = ""
         if (closePhase === "stopping" && !stopIsSlow) text = qsTr("Finishing the current step first.")
@@ -327,7 +411,7 @@ Item {
             } else if (id === "paste") {
                 let dest = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
                 const treeFolder = flow.treePane.currentSelectedFolder()
-                if (flow.host.focusWithin(flow.treePane) && treeFolder.length > 0) dest = treeFolder
+                if (flow.host.focusRegion === "tree" && treeFolder.length > 0) dest = treeFolder
                 if (dest.length > 0) flow.paste(dest)
             }
         }
@@ -335,6 +419,12 @@ Item {
 
     Connections {
         target: flow.service
+        function onActiveChanged() { // a paste that was still being checked has started, so there is something to stop now
+            if (!flow.service.active || !(flow.closePhase === "waiting" || (flow.closePhase === "asking" && flow.closeWhenDone))) return
+            flow.closeWhenDone = false
+            flow.closePhase = "asking"
+            closeDialog.noteNewButtons()
+        }
         function onTransferPlanReady(id, plan) {
             if (flow.confirmedId !== 0 && plan.replaces === flow.confirmedId) { flow.offerAgain(id, plan); return }
             if (id !== flow.planId) return
@@ -343,6 +433,7 @@ Item {
             flow.summary = plan
             flow.phase = "confirm"
             flow.replanning = false
+            if (flow.closePhase === "stopping") return // nothing starts any more
             if (first && flow.alreadyHere(plan)) {
                 flow.noticeRequested(plan.rejected.length === 1 ? qsTr("It's already in this folder.") : qsTr("These items are already in this folder."))
                 flow.discardPlan() // what was cut stays cut, for pasting somewhere else
@@ -353,13 +444,18 @@ Item {
                 flow.keepBoth = true
                 if (!flow.needsAgreement) { flow.confirmPlan(true); return }
             }
-            if (!confirmDialog.visible) { confirmDialog.open(); return }
+            if (!confirmDialog.visible || closeDialog.visible) { flow.openConfirm(); return }
             // Not destructive, so the action holds the focus once it can act; a scope change leaves focus on the choice.
             if (first && flow.canConfirm && !flow.needsAgreement) confirmAction.forceActiveFocus(Qt.TabFocusReason)
         }
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
-            if (success && error.startsWith("SavedUnconfirmed")) { flow.unconfirmed = true; error = "" } // done all the same, and said once
+            // An error of the drive is the reason to give, whether it came before or after a milder one.
+            if (/^((SavedUnconfirmed: |Incomplete: )?FolderNotSaved|Could not save the copy)/.test(error)) flow.unconfirmedAfterError = true
+            if (success && error.startsWith("SavedUnconfirmed")) { // done all the same, and said once
+                flow.unconfirmed = true
+                error = ""
+            }
             const pasted = !!flow.batchItems[source]
             const incomplete = error.startsWith("Incomplete")
             if (pasted) {
@@ -376,15 +472,17 @@ Item {
             if (!flow.awaitingBatch) return
             flow.awaitingBatch = false
             flow.confirmedId = 0
+            // Cancelled before it began: what was cut stays cut.
+            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCut(flow.request.paths)
             flow.cutSpent = false
-            if (flow.unconfirmed) flow.noticeRequested(qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals."))
-            if (flow.results.length > 0) resultsDialog.open() // a clean batch needs no word beyond the progress it showed
+            if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
+            else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
         }
     }
 
     Timer { // a slow plan: quiet progress, with Cancel, in the dialog that may then have nothing to ask
         id: progressDelayTimer
-        onTriggered: if (flow.phase === "planning") confirmDialog.open()
+        onTriggered: if (flow.phase === "planning") flow.openConfirm()
     }
 
     component Caption: Label {
@@ -401,7 +499,7 @@ Item {
         objectName: "transferConfirmation"
         // Copying and moving replace nothing, so the button that the user came for is first when it can be pressed.
         initialFocus: flow.canConfirm && !flow.needsAgreement ? confirmAction : cancelAction
-        message: flow.phase === "confirm" ? (flow.unrecordedText + " " + transferDestination.text).trim() : ""
+        message: flow.phase === "confirm" ? (transferUnrecorded.said + " " + transferDestination.text).trim() : ""
         title: {
             const n = flow.targets.length
             if (flow.phase === "confirm" && (n === 0 || flow.destinationMissing)) return flow.isMove ? qsTr("Nothing can be moved") : qsTr("Nothing can be copied")
@@ -409,7 +507,27 @@ Item {
             return n === 1 ? qsTr("Copy this item here?") : flow.phase === "confirm" ? qsTr("Copy %L1 items here?").arg(n) : qsTr("Copy these items here?")
         }
         onClosed: { progressDelayTimer.stop(); flow.discardPlan(); if (!resultsDialog.visible) flow.flowClosed() }
-        contentItem: UiDialog.Body {
+        body: transferBody
+        contentItem: ColumnLayout {
+          spacing: Theme.gapMd
+          RenameFlow.NoticeSubject {
+            id: transferSubject
+            objectName: "transferSubject"
+            readonly property var first: flow.namedTargets.length > 0 ? flow.namedTargets[0] : null
+            readonly property int others: flow.targets.length - 1
+            // Everything there is to say about the item is said here.
+            readonly property bool complete: visible && !cut && others === 0 && !!first && !flow.renamed[first.path]
+            visible: flow.compactHeight && transferUnrecorded.text.length > 0
+            name: first ? first.name : ""
+            iconName: first && first.kind === "folder" ? "folder" : "file"
+            more: others > 0 ? qsTr("and %L1 more").arg(others) : ""
+            place: transferDestination.text
+            Layout.fillWidth: true
+          }
+          UiDialog.Body {
+            id: transferBody
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             RowLayout {
                 objectName: "transferPlanning"
                 visible: flow.phase === "planning"
@@ -417,17 +535,16 @@ Item {
                 UiIcon { name: "spinner"; color: Theme.muted }
                 Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
             }
-            RowLayout { // first, so that it's in sight in a short window
+            RenameFlow.UnrecordedNotice { // first, so that it's in sight in a short window
+                id: transferUnrecorded
                 objectName: "transferUnrecorded"
-                visible: flow.unrecordedText.length > 0
-                spacing: Theme.gapSm
-                Layout.fillWidth: true
-                UiIcon { name: "alert"; color: Theme.text; Layout.alignment: Qt.AlignTop }
-                Caption { text: flow.unrecordedText; color: Theme.text; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+                text: flow.unrecordedText
+                held: flow.held ? qsTr("Not moved yet.") : ""
+                live: confirmDialog.opened
             }
             Rectangle { // what is named, and where a colliding item would land
                 objectName: "transferTargets"
-                visible: flow.phase === "confirm" && flow.namedTargets.length > 0
+                visible: flow.phase === "confirm" && flow.namedTargets.length > 0 && !transferSubject.complete
                 Layout.fillWidth: true
                 implicitHeight: names.implicitHeight + 2 * Theme.gapXs
                 radius: Theme.radiusControl
@@ -482,7 +599,7 @@ Item {
             Caption {
                 id: transferDestination
                 objectName: "transferDestination"
-                visible: flow.phase === "confirm"
+                visible: flow.phase === "confirm" && !transferSubject.complete
                 text: flow.destinationMissing ? qsTr("This folder no longer exists: %1").arg(flow.summary.destination)
                                               : qsTr("To %1").arg(flow.summary ? flow.summary.destination : "")
                 wrapMode: Text.WrapAnywhere
@@ -554,6 +671,7 @@ Item {
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %L1 more").arg(flow.rejected.length - flow.shownNames) }
             }
+          }
         }
         actions: [
             UiButton {
@@ -568,7 +686,7 @@ Item {
                 objectName: "transferConfirm"
                 visible: !(flow.phase === "confirm" && !flow.canConfirm && !flow.replanning)
                 variant: "primary"
-                text: flow.isMove ? qsTr("Move here") : qsTr("Copy here")
+                text: flow.needsAgreement ? qsTr("Move anyway") : flow.isMove ? qsTr("Move here") : qsTr("Copy here")
                 enabled: flow.canConfirm
                 Layout.maximumWidth: implicitWidth
                 onClicked: flow.confirmPlan()
@@ -582,18 +700,37 @@ Item {
         preferredWidth: 440
         initialFocus: keepRunning // Enter and Escape keep the work going
         readonly property bool stopping: flow.closePhase === "stopping"
-        title: stopping ? qsTr("Stopping…") : flow.closeWhenDone ? qsTr("Still working") : qsTr("Stop and close Glancelot?")
+        readonly property bool harmless: flow.closePhase === "waiting" || (!stopping && flow.closeWhenDone) // nothing is stopped, and waiting is the better answer
+        title: flow.closeTitle()
         closable: !stopping
         closePolicy: stopping ? Popup.NoAutoClose : Popup.CloseOnEscape
+        onVisibleChanged: {
+            if (flow.trashFlow) flow.trashFlow.questionOpen = visible
+            if (flow.renameFlow) flow.renameFlow.questionOpen = visible
+        }
+        // It is read when it opens. After that, each line that is new is spoken.
+        property var heard: []
+        onOpened: heard = message.split("\n")
+        onMessageChanged: Qt.callLater(sayNew)
+        function sayNew() {
+            if (!opened) return
+            const lines = message.split("\n")
+            const added = lines.filter(line => !heard.includes(line))
+            heard = lines
+            if (added.length > 0) closeLabel.Accessible.announce(added.join(" "))
+        }
         onClosed: {
             slowStop.stop()
             flow.closePhase = ""
-            if (flow.phase === "confirm" && flow.needsAgreement && !confirmDialog.visible) confirmDialog.open() // it waited behind this question
+            // What waited behind this question.
+            flow.showResults()
+            flow.showConfirm()
             if (!flow.modal) flow.flowClosed()
         }
         message: flow.closeText()
         contentItem: UiDialog.Body {
             Caption {
+                id: closeLabel
                 objectName: "closeWhileWorkingText"
                 color: Theme.text
                 text: closeDialog.message
@@ -605,16 +742,16 @@ Item {
                 objectName: "closeKeepRunning"
                 visible: !closeDialog.stopping
                 variant: "outline"
-                text: flow.closeWhenDone ? qsTr("Keep Glancelot open") : qsTr("Keep running")
+                text: closeDialog.harmless ? qsTr("Keep Glancelot open") : qsTr("Keep running")
                 onClicked: closeDialog.close()
             },
             UiButton {
                 objectName: "closeStop"
                 visible: !closeDialog.stopping || flow.stopIsSlow
-                variant: "primary"
-                text: closeDialog.stopping || flow.closeWhenDone ? qsTr("Close anyway") : qsTr("Stop and close")
+                variant: closeDialog.harmless ? "outline" : "primary"
+                text: closeDialog.stopping || closeDialog.harmless ? qsTr("Close anyway") : qsTr("Stop and close")
                 Layout.maximumWidth: implicitWidth
-                onClicked: { if (closeDialog.stopping || flow.closeWhenDone) flow.closeNow(); else flow.stopAndClose() }
+                onClicked: { if (closeDialog.stopping || closeDialog.harmless) flow.closeNow(); else flow.stopAndClose() }
             }
         ]
     }
@@ -624,7 +761,8 @@ Item {
         objectName: "transferResults"
         preferredWidth: 520
         initialFocus: closeResults
-        message: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.batchTotal)
+        message: flow.unconfirmed ? outcome + " " + flow.unconfirmedText : outcome
+        readonly property string outcome: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.batchTotal)
                                    : qsTr("%L1 of %L2 items were copied.").arg(flow.transferredCount).arg(flow.batchTotal)
         title: {
             const n = flow.untransferredCount
@@ -635,7 +773,8 @@ Item {
                                                 : (n === 1 ? qsTr("1 item wasn't copied") : qsTr("%L1 items weren't copied").arg(n))
             return flow.results.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.results.length)
         }
-        onClosed: flow.flowClosed()
+        onVisibleChanged: if (flow.trashFlow) flow.trashFlow.otherResults = visible
+        onClosed: { if (flow.trashFlow) flow.trashFlow.showWaiting(); flow.flowClosed() } // its results may have waited for these
         contentItem: ListView { // the sentences around the list scroll with it, so the names keep the space in a short window
             id: failureList
             objectName: "transferFailures"
@@ -651,15 +790,26 @@ Item {
                 height: failureList.height
                 policy: failureList.contentHeight > failureList.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded // there is more to read
             }
-            header: Caption { // the whole outcome first, so a partial success reads as one
-                objectName: "transferOutcome"
+            header: ColumnLayout { // the whole outcome first, so a partial success reads as one
                 onHeightChanged: failureList.positionViewAtBeginning() // it wraps after the list has placed itself
                 width: failureList.width
-                bottomPadding: Theme.gapMd
-                text: resultsDialog.message
-                color: Theme.text
+                spacing: 0
+                Caption {
+                    objectName: "transferOutcome"
+                    bottomPadding: Theme.gapMd
+                    text: resultsDialog.outcome
+                    color: Theme.text
+                }
+                RowLayout {
+                    objectName: "transferUnconfirmed"
+                    visible: flow.unconfirmed
+                    spacing: Theme.gapSm
+                    Layout.fillWidth: true
+                    UiIcon { name: "alert"; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                    Caption { text: flow.unconfirmedText; color: Theme.text; bottomPadding: Theme.gapMd }
+                }
             }
-            footer: flow.untransferredCount > 0 && !flow.failures.some(f => flow.originalUncertain(f.error)) ? stillThere : null
+            footer: flow.untransferredCount > 0 && !flow.failures.some(f => flow.originalUncertain(f.error) || f.error.startsWith("Incomplete: NotRecorded")) ? stillThere : null
             Component {
                 id: stillThere
                 Caption {
