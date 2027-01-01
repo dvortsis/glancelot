@@ -6,8 +6,8 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | --- | --- |
 | Branch | `claude/kept-files-clear`, PR 154, stacked on `claude/c1b` (PR 131) |
 | Exact base | `a975192021264ee4a99c8c4a6308ca20db447ac2`, the tip of PR 131 |
-| To see only this part | `git diff a9751920 HEAD`; the sweep alone: `git show c5882c19` |
-| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". New since then: `git diff a7f279a5 HEAD` |
+| To see only this part | `git diff a9751920 HEAD` |
+| Reviewed before | `KEPT-FILES-CLEAR-REVIEW.md` on `claude/review-kept-files-clear`, CHANGES REQUIRED, at `a7f279a5`: see "After the review". `KEPT-FILES-CLEAR-REVIEW-R2.md` on `claude/review-kept-files-clear-r2`: APPROVED at `f0385fc7` by reading, with points to put in. New since then: `git diff f0385fc7 HEAD`, see "After the second review" |
 | State | **Nothing is compiled or run yet.** Three Linux runs are queued at the last code commit: the normal one, the faults, the pictures |
 
 ## What a person sees
@@ -26,11 +26,23 @@ After an error of a drive, C1B keeps the earlier version of each changed XMP sid
 | B1: three tests wait for a sweep without an installed journal | `aTransferDoesNotWaitForTheSweep`, `aLeftoverIsLookedAtAgainBeforeItGoes` and `aRunningCopyOfAnotherWindowIsNoLeftover` call `rig.install()`. Their expectations are the same. In the third one the other window still has no journal, so only its lock keeps the copy; fault K19 takes that check away and has to turn the test red. All other tests that run, wait for or call the sweep were read: see below |
 | 1: an error of the drive is known to one process | Under "Limits" |
 | 2: "The list says why" isn't always true | A file that has no row any more is counted by itself: "No longer in the list: 2." The sentence doesn't say that it is gone for good: its drive may be away. `whatIsGoneIsCountedByItself` |
-| 3: one busy moment stops a whole change | What is in use at its turn gets a second one after all the others, half a second later. Cancel and closing don't wait for that. `whatIsInUseGetsASecondTurn` |
+| 3: one busy moment stops a whole change | When the record of a change is in use, its files get a second turn after all the others, half a second later. A file that another program has open doesn't. Cancel and closing don't wait for that. `whatIsInUseGetsASecondTurn` |
 | 4: the time for many files in one change | To be measured with PR 148 joined (lead). `manyOfThem` prints it |
 | 5 and 6: how much "can be read" says, and the names in the trash | Stay as they are (lead) |
 | 7: after a power cut | Under "Limits" |
-| 8: a drive without a trash, and Cancel for a screen reader | After three refusals without a reason, and none that went, the rest of the folder isn't tried, and the list says so once: `withoutATrashItEndsSoon`. "Stopping after this file…" is announced: `progressAndCancel` |
+| 8: a drive without a trash, and Cancel for a screen reader | When the trash refuses the first three files and the last one of a folder without a reason, and none went, the rest isn't tried, and the list says so once: `withoutATrashItEndsSoon`. "Stopping after this file…" is announced: `progressAndCancel` |
+
+### After the second review
+
+| Point | Answer |
+| --- | --- |
+| 1: files whose record is in use were counted as no longer in the list | Nothing counts as gone while the service says "partly". `whatIsGoneIsCountedByItself`, row "not-known-now"; the row "later" of `whatIsInUseGetsASecondTurn` shows that the real service says "partly" then and has no rows for them |
+| 2: three locked files looked like a missing trash, and the same three kept the others from their turn | The last file of the folder is tried before the rest is left. The text says what is known and what helps: "The Recycle Bin didn't take the first files, so the others weren't tried. Try again, or move a file by itself." |
+| 3: "the others" without others | Only if at least one file wasn't tried. Otherwise "The Recycle Bin didn't take it. Try again, or move it by itself." `withoutATrashItEndsSoon`, the rows with three and four files |
+| 4: "a file in use" | The comment and this file say that it is about the record |
+| 5: two gaps in the tests | `theWaitForTheSecondTurnCanBeEnded` with a wait far longer than the test; the row "a file changes meanwhile" of `whatIsInUseGetsASecondTurn` |
+| 6: one fault with two tests | K19 and K23 now, one test each |
+| 7: the announcement after Cancel | It comes from the progress bar, which a screen reader can see at that moment |
 
 **The other tests with the sweep.** `operation_journal_service_tests`: the others that expect something to go, or to stay because of a record, install a journal already, also in their child processes. `almostADay`, `aLeftoverIsADayOld`, `aNameThatEndsInADotIsLeftAlone`, two tests of `operation_journal_tests` and two places in `copy_move_tests` call `removeStaleTemporaries()` themselves, which is unchanged. `long_paths_journal_tests` only waits for the sweep and has no leftovers. No other test program runs it with leftovers.
 
@@ -45,7 +57,7 @@ Each file is looked at when its turn comes, right before its move. It goes only 
 | The drive reported no error for the folder in this run | `stays`, `driveError` |
 | The current sidecar is an ordinary file, can be read to its end, ends with a tag and has no zero bytes | `stays`, `noSidecar` |
 | The earlier version is byte for byte what the journal recorded | `stays`, `otherContent` |
-| The trash takes it, through the same path as the single button | `notTrashed`, with the reasons that the single button has. `noTrash` if it took none of the first three files of the folder |
+| The trash takes it, through the same path as the single button | `notTrashed`, with the reasons that the single button has. `noTrash` if it took neither the first three files of the folder nor the last one, and others weren't tried |
 
 Everything else in the window has no `folder` in its row, so the window never offers it, and the service refuses it if it is asked for it anyway.
 
@@ -53,13 +65,13 @@ Everything else in the window has no `folder` in its row, so the window never of
 
 - **`src/app/restart_report.{hpp,cpp}`**: rows have `folder` and `driveError`. New: `moveAllToTrash(marks)`, `stopMoving()`, `movingTotal`, `movingDone`, `movingStops`, `movingChanged()`. The single action and the new one share `trashOne()`.
 - **`ui/RestartReport.qml`**: the folder's entry, the button, the question, the progress and the texts.
-- **The sweep needs the journal**, in a commit of its own (`c5882c19`): `src/app/mutation_journal.{hpp,cpp}`, and a comment in `copy_move_service.cpp`.
+- **The sweep needs the journal**: `src/app/mutation_journal.{hpp,cpp}`, and a comment in `copy_move_service.cpp`.
 - `cmake/KeptFilesClearTests.cmake` with one include line in `CMakeLists.txt`, and the catalog.
 - `operation_journal.*` is unchanged.
 
 ### For the reviewer: changed existing tests
 
-- `aFullJournalKeepsThePartialsItNames` in `operation_journal_service_tests`: its promise, that a partial that a record names is never removed, is unchanged. At its end, one expectation is new: with a journal that can't be used, and with none installed, nothing goes. Then, with the journal back, the unnamed file goes and the named one stays.
+- `aFullJournalKeepsThePartialsItNames` in `operation_journal_service_tests`: its promise, that a partial that a record names is never removed, is unchanged. Its end follows the rule that the sweep needs the journal.
 - Two tests of `copy_move_tests` ran the sweep without a journal. They install a stand-in now, `EmptyJournal`, which names nothing. Their expectations are the same.
 - Three more tests of `operation_journal_service_tests` install a journal since the review, see there.
 
@@ -75,7 +87,7 @@ Everything else in the window has no `folder` in its row, so the window never of
 | Cancel ends after the file that it is at | A move into the trash can't be taken back in the middle |
 | Cancel and closing the app are two things. Closing waits about one second, as before | A drive that hangs doesn't hold the app |
 | A folder with one file has an entry, but no button | The file's own button does the same |
-| "No trash" means three refusals without a reason in one folder, and none that went | The journal passes on that the trash refused, but not why, and `operation_journal.*` was to stay as it is. One file that goes shows that there is a trash, so then each one is tried |
+| The rest of a folder is left after four refusals without a reason, the last one from its end, and none that went | The journal passes on that the trash refused, but not why, and `operation_journal.*` was to stay as it is. One file that goes shows that the trash takes some, so then each one is tried |
 | The journal still asks the trash for one file at a time | Each file leaves the journal by itself, so after a crash the list is right |
 
 Limits: the window lists at most 10,000 files and says how many more there are. "Move all" takes the listed ones.
@@ -90,7 +102,7 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 | A file, its sidecar or its recorded copy is changed, cut off, empty, zeros, a folder, a link or gone | `whatIsNotCertainStays` |
 | The same, while the file before it goes; an error of the drive in the middle | `whatChangesMeanwhileStays` |
 | The trash refuses one file, or all of them | `whatIsNotCertainStays`, row "refused"; `withoutATrashItEndsSoon` |
-| Another window has the record for a moment, for long, or until Cancel | `whatIsInUseGetsASecondTurn` |
+| Another window has the record for a moment, for long, or until Cancel or closing | `whatIsInUseGetsASecondTurn`, `theWaitForTheSecondTurnCanBeEnded` |
 | Files are gone when the result comes | `whatIsGoneIsCountedByItself` |
 | A photo, another kind of change, an unclear result | `whatIsNoEarlierSidecarNeverGoesTogether` |
 | Cancel in the middle | `cancelStopsAfterTheFileItIsAt`, `progressAndCancel` |
@@ -106,7 +118,7 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 
 ## Fail-before evidence
 
-**Not run yet.** One patch is queued with 39 faults, each behind its own name: 22 in the service and the sweep (K01 to K22), 17 in the window (U01 to U17). Each `mut_` entry has to fail, and the three `ok_` entries, the same tests without a fault, have to pass.
+**Not run yet.** One patch is queued with 45 faults, each behind its own name: 27 in the service and the sweep (K01 to K27), 18 in the window (U01 to U18). Each `mut_` entry has to fail, and the three `ok_` entries, the same tests without a fault, have to pass.
 
 | Fault | Test that should fail |
 | --- | --- |
@@ -120,9 +132,10 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 | K10: the list isn't looked at again | `aFolderGoesTogether` |
 | K14: closing doesn't stop it | `closingDoesNotWaitForADriveThatHangs` |
 | K17: `driveError` isn't said | `nothingGoesAfterAnErrorOfTheDrive` |
-| K19: the check whether a leftover is in use | `aRunningCopyOfAnotherWindowIsNoLeftover`, `aLeftoverIsLookedAtAgainBeforeItGoes` |
-| K20: the second turn | `whatIsInUseGetsASecondTurn` |
-| K21, K22: the end without a trash, and that one file that goes counts | `withoutATrashItEndsSoon` |
+| K19, K23: the check whether a leftover is in use | `aRunningCopyOfAnotherWindowIsNoLeftover`; `aLeftoverIsLookedAtAgainBeforeItGoes` |
+| K20, K27: the second turn, and its checks | `whatIsInUseGetsASecondTurn` |
+| K26: the end of the wait | `theWaitForTheSecondTurnCanBeEnded` |
+| K21, K22, K24, K25: the end without a trash, one file that goes, the last file, no others | `withoutATrashItEndsSoon` |
 | U01, U14: the button or the reason after an error of the drive | `aFolderWithAnErrorOfItsDriveIsOff` |
 | U02, U06, U10: what the question counted, its first focus, the focus while the list changes | `theQuestionNamesWhatItIsAbout` |
 | U03: the reasons | `whatStayedSaysWhy` |
@@ -130,7 +143,7 @@ Limits: the window lists at most 10,000 files and says how many more there are. 
 | U05, U09, U13: the focus after Cancel, the end of the progress, the button during it | `progressAndCancel` |
 | U07, U11, U12: the order of Tab, the button for one file, the click | `theButtonIsReachedWithTheKeyboard`, `eachFolderHasItsButton`, `oneClickIsEnough` |
 | U08: the notice | `itGoesOnWithoutTheWindow` |
-| U16: what is gone; U17: the announcement after Cancel | `whatIsGoneIsCountedByItself`, `progressAndCancel` |
+| U16, U18: what is gone, and not while the list is incomplete; U17: the announcement after Cancel | `whatIsGoneIsCountedByItself`, `progressAndCancel` |
 | U15: a button wider than a small window | `itFitsASmallWindowWithLargeText` |
 
 ## Test output
@@ -139,7 +152,7 @@ None yet.
 
 ## Unverified
 
-- Everything above, until the runs are through. Windows too: a plan with a normal run, the two window programs and eleven faults is ready for the Windows machine.
+- Everything above, until the runs are through. Windows too: a plan with a normal run, the two window programs and fourteen faults is ready for the Windows machine.
 - The real Recycle Bin and the real trash with this button: all tests use a stand-in. It is the path of the single button.
 - A real drive that reports errors, and a real screen reader.
 - Right to left has no test for the new entry. The bar is mirrored in code.
