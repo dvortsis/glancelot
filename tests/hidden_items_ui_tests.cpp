@@ -8,6 +8,35 @@
 #include "glancelot/settings_file.hpp"
 #include <QJsonObject>
 #include <algorithm>
+#ifdef Q_OS_LINUX
+#include <cerrno>
+#include <cstring>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <sys/stat.h>
+// Reading the folder with this number breaks off after a few entries and never comes to one of them, as in step_without_listing.
+static std::atomic<unsigned long long> brokenFolder{0};
+static std::atomic_int entriesLeft{0};
+static std::atomic<const char*> missed{nullptr};
+template <class Entry> static Entry* nextEntry(DIR* dir, Entry* (*next)(DIR*)) {
+    const auto wanted = brokenFolder.load();
+    struct stat info {};
+    if (!wanted || ::fstat(::dirfd(dir), &info) != 0 || static_cast<unsigned long long>(info.st_ino) != wanted) return next(dir);
+    const char* const name = missed;
+    Entry* entry = nullptr;
+    if (--entriesLeft >= 0) do entry = next(dir); while (entry && name && !std::strcmp(entry->d_name, name));
+    if (!entry) { entriesLeft = -1; errno = EIO; }
+    return entry;
+}
+extern "C" __attribute__((visibility("default"))) struct dirent* readdir(DIR* dir) {
+    static const auto next = reinterpret_cast<struct dirent* (*)(DIR*)>(::dlsym(RTLD_NEXT, "readdir"));
+    return nextEntry(dir, next);
+}
+extern "C" __attribute__((visibility("default"))) struct dirent64* readdir64(DIR* dir) {
+    static const auto next = reinterpret_cast<struct dirent64* (*)(DIR*)>(::dlsym(RTLD_NEXT, "readdir64"));
+    return nextEntry(dir, next);
+}
+#endif
 
 // A7A (UX-17): the switch for hidden items, in Settings, the grid, the folder tree, the filmstrip and Next/Previous.
 namespace {
@@ -321,6 +350,31 @@ private slots:
         QFile saved(album.path(".between.png")); QVERIFY(saved.open(QIODevice::Append) && saved.write(QByteArray(1500, '\0')) == 1500); saved.close();
         QVERIFY(navigator.openKnown(file)); QCOMPARE(at(), QString("2/4"));
         QVERIFY(navigator.stepKnown(1)); QVERIFY(navigator.snapshot().current == nativePath(album.path("c.png"))); QCOMPARE(at(), QString("2/3"));
+    }
+    // The listing breaks off before it reaches the hidden photo: when that is opened, and when another order is chosen.
+    void aHiddenPhotoThatABrokenListingMissedStillLeaves_data() {
+        QTest::addColumn<bool>("opened"); QTest::addColumn<QString>("shown"); QTest::addColumn<QString>("after"); QTest::addColumn<QString>("left");
+        QTest::newRow("opened") << true << "1/3" << "b.png" << "1/2";
+        QTest::newRow("another order") << false << "0/3" << "a.png" << "0/2";
+    }
+    void aHiddenPhotoThatABrokenListingMissedStillLeaves() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        QFETCH(bool, opened); QFETCH(QString, shown); QFETCH(QString, after); QFETCH(QString, left);
+        QTemporaryDir dir; const QString folder = dir.filePath("media"); QVERIFY(QDir().mkpath(folder));
+        QVERIFY(photo(folder + "/a.png", 1000) && photo(folder + "/.h.png", 2000) && photo(folder + "/b.png", 3000));
+        glancelot::Navigator navigator; std::error_code error; navigator.setSort({glancelot::SortKey::Size});
+        const auto at = [&] { return QString("%1/%2").arg(navigator.snapshot().row).arg(navigator.snapshot().files.size()); };
+        const auto file = nativePath(folder + "/.h.png");
+        if (!opened) { QVERIFY2(navigator.open(file, error), error.message().c_str()); QCOMPARE(at(), QString("1/3")); QVERIFY(!navigator.order()->failed); }
+        struct stat info {}; QCOMPARE(::stat(QFile::encodeName(folder).constData(), &info), 0);
+        missed = ".h.png"; entriesLeft = 4; brokenFolder = static_cast<unsigned long long>(info.st_ino); // ".", ".." and the other two
+        const auto whole = qScopeGuard([] { brokenFolder = 0; missed = nullptr; });
+        if (opened) QVERIFY2(navigator.open(file, error), error.message().c_str()); else navigator.setSort({glancelot::SortKey::Name});
+        QVERIFY(navigator.order()->failed); QVERIFY(navigator.snapshot().current == file); QCOMPARE(at(), shown);
+        QVERIFY(navigator.stepKnown(1)); QVERIFY(navigator.snapshot().current == nativePath(folder + '/' + after)); QCOMPARE(at(), left);
+#endif
     }
     // The folder was listed before the photo was hidden, or before the switch went off.
     void aPhotoThatIsHiddenByNowIsPassed() {

@@ -83,6 +83,15 @@ Pending. One plain Linux run and one with faults, then these on Windows:
 | `attribute` | the rows for the hidden attribute fail when only the attribute is ignored |
 | `second` | a saved hidden photo that stays in the order, and the wrong heading, are noticed. In the Linux run with faults, other faults hide these two. |
 
+## Follow-up: a hidden photo that a broken listing missed
+
+Branch `claude/a7a-guest-followup`, from `432590a8` (`lead/integrate-21`), after note 1 in `BATCH-21-REVIEW.md`.
+
+- **The fault:** `Navigator::takeWith()` adds the open photo to a listing that broke off before it. It didn't mark a hidden photo as one that is there only while it is the current one. So after a step it stayed in the filmstrip and in the count until the next whole listing.
+- **The fix:** it sets that mark (`guest`) when the photo is hidden and the folder was listed without hidden items.
+- **The test:** `aHiddenPhotoThatABrokenListingMissedStillLeaves` in `tests/hidden_items_ui_tests.cpp`, for a photo that is opened and for another order. It breaks the reading off on Linux only; Windows skips it.
+- **Runs:** pending.
+
 ## Unverified
 
 - Everything above, until the runs are in.
