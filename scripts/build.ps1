@@ -42,7 +42,7 @@ else { $configureArgs += @('-DGLANCELOT_BUILD_VIEWER=ON', "-DCMAKE_PREFIX_PATH=$
 if (-not $CoreOnly -and -not $env:GLANCELOT_SOURCE_CACHE -and (Test-Path -LiteralPath $toolsRoot)) { $configureArgs += "-DGLANCELOT_SOURCE_CACHE=$(Join-Path $toolsRoot 'sources')" }
 & cmake @configureArgs
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
-& cmake --build $BuildDir --parallel 4
+& cmake --build $BuildDir --parallel ([Math]::Min(8, [Environment]::ProcessorCount))  # links: at most 4 (CMakeLists.txt)
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 if ($Test) {
     # Runs ctest with a new TEMP folder, which it deletes afterwards, and reports failures, retries and skips.

@@ -9,6 +9,9 @@ find_package(Threads REQUIRED)
 option(GLANCELOT_BUILD_VIEWER "Build the Qt viewer" ON)
 # EN-03: glancelot_test_labels() helper for feature cmake files; include before any add_test.
 include(cmake/TestLabels.cmake)
+# BUILD-ONCE: at most four links at a time (Ninja only), so that scripts/build.ps1 can compile with every thread.
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS glancelot_links=4)
+set(CMAKE_JOB_POOL_LINK glancelot_links)
 add_library(glancelot_core src/core/navigation.cpp src/core/directory_listing.cpp src/core/file_operations.cpp src/core/perf_trace.cpp)
 target_include_directories(glancelot_core PUBLIC include)
 if(MSVC)
@@ -435,6 +438,9 @@ if(GLANCELOT_BUILD_VIEWER)
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_plugin_list" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/packaging/image_plugins_test.cmake")
     set_tests_properties(image_plugin_list PROPERTIES TIMEOUT 120)
     glancelot_test_labels(image_plugin_list LABELS process)
+    # BUILD-ONCE: the test programs share the app's compiled sources. Keep this after the last target and its definitions.
+    include(cmake/SharedTestObjects.cmake)
+    glancelot_share_test_objects()
   endif()
 endif()
 # EN-03: computed fast label and declared labels/locks; must stay the last step.
