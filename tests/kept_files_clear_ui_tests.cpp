@@ -474,8 +474,8 @@ private slots:
             QVERIFY(operation->recordOutcomes({outcome}).code == journal::Code::Ok);
             QVERIFY(operation->setState(journal::State::Completed).code == journal::Code::Ok);
         }
-        const auto nothing = qScopeGuard([&] { closeAll(); h->viewer.setRestartReport(fake.get()); });
         RestartReport real;
+        const auto nothing = qScopeGuard([&] { closeAll(); h->viewer.setRestartReport(fake.get()); }); // before the service goes
         real.install(folder, std::make_shared<BinTrash>(trash));
         h->viewer.setRestartReport(&real);
         real.check();

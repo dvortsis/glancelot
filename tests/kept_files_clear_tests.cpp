@@ -7,6 +7,7 @@
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <thread>
@@ -130,6 +131,14 @@ struct Report {
         return got.at(0).toULongLong() == id ? got.at(1).toMap() : QVariantMap{};
     }
 };
+bool rewrite(const QString& path, const QByteArray& content) { // as a program does that keeps the time
+    const auto native = assets::detail::nativePath(path);
+    std::error_code error;
+    const auto time = std::filesystem::last_write_time(native, error);
+    if (error || !writeBytes(path, content)) return false;
+    std::filesystem::last_write_time(native, time, error);
+    return !error;
+}
 QStringList sorted(QStringList list) { list.sort(); return list; }
 QStringList heldOf(const QList<Sidecar>& all) { QStringList held; for (const Sidecar& s : all) held << s.held; return held; }
 }
@@ -205,14 +214,6 @@ private slots:
         const QStringList marks = r.marks(rig.photos());
         QCOMPARE(marks.size(), 2);
         const QByteArray now = bytesOf(one.path);
-        const auto rewrite = [](const QString& path, const QByteArray& content) { // as a program does that keeps the time
-            const auto native = assets::detail::nativePath(path);
-            std::error_code error;
-            const auto time = std::filesystem::last_write_time(native, error);
-            if (error || !writeBytes(path, content)) return false;
-            std::filesystem::last_write_time(native, time, error);
-            return !error;
-        };
         if (what == "edited") QVERIFY(rewrite(one.held, bytesOf(one.held).replace("earlier", "another")));
         else if (what == "longer") QVERIFY(rewrite(one.held, bytesOf(one.held) + "\n"));
         else if (what == "copy-changed") QVERIFY(rewrite(one.copy, bytesOf(one.copy).replace("earlier", "another")));
@@ -239,6 +240,48 @@ private slots:
         QVERIFY(!QFile::exists(all.at(1).held));
         QCOMPARE(r.paths(), what == "gone" ? QStringList() : QStringList{one.held});
         if (what != "gone") QCOMPARE(r.rowOf(one.held)["mark"].toString(), stayed["mark"].toString()); // so the window can say it there
+    }
+    // The same, but it happens while the file before it goes. Each one is looked at when its turn comes.
+    void whatChangesMeanwhileStays_data() {
+        QTest::addColumn<QString>("what"); QTest::addColumn<QString>("reason");
+        QTest::newRow("edited") << QString("edited") << QString("otherContent");
+        QTest::newRow("gone") << QString("gone") << QString("otherContent");
+        QTest::newRow("sidecar-gone") << QString("sidecar-gone") << QString("noSidecar");
+        QTest::newRow("sidecar-cut") << QString("sidecar-cut") << QString("noSidecar");
+        QTest::newRow("drive-error") << QString("drive-error") << QString("driveError");
+    }
+    void whatChangesMeanwhileStays() {
+        QFETCH(QString, what); QFETCH(QString, reason);
+        Rig rig;
+        const QList<Sidecar> all = rig.unconfirmed(2, rig.photos());        // one change, so its record is read once for both
+        QCOMPARE(all.size(), 2);
+        Report r(rig);
+        QVERIFY(r.check());
+        const QStringList order = r.paths(rig.photos()), marks = r.marks(rig.photos());
+        QCOMPARE(order.size(), 2);
+        const auto next = std::find_if(all.begin(), all.end(), [&](const Sidecar& s) { return s.held == order.at(1); });
+        QVERIFY(next != all.end());
+        const Sidecar one = *next;
+        std::atomic_bool done{false};
+        r.trash->before = [&](int n) {
+            if (n != 1) return;
+            if (what == "edited") done = rewrite(one.held, bytesOf(one.held).replace("earlier", "another"));
+            else if (what == "gone") done = QFile::rename(one.held, rig.temp.filePath("elsewhere.xmp"));
+            else if (what == "sidecar-gone") done = QFile::rename(one.path, rig.temp.filePath("elsewhere.xmp"));
+            else if (what == "sidecar-cut") done = rewrite(one.path, bytesOf(one.path).first(8));
+            else { copy_safety::askAboutFolder(rig.photos(), [](bool) { return true; }); done = true; }
+        };
+        const QVariantMap result = r.answer(r.service.moveAllToTrash(marks));
+        QVERIFY(done);
+        QCOMPARE(result["moved"].toInt(), 1);
+        QCOMPARE(r.trash->asked.load(), 1);
+        QCOMPARE(result["stayed"].toList().size(), 1);
+        const QVariantMap stayed = result["stayed"].toList().at(0).toMap();
+        QCOMPARE(stayed["mark"].toString(), marks.at(1));
+        QCOMPARE(stayed["code"].toString(), QString("stays"));
+        QCOMPARE(stayed["reason"].toString(), reason);
+        QVERIFY(!QFile::exists(order.at(0)));
+        QCOMPARE(QFile::exists(one.held), what != "gone");
     }
     // The single button still does what it always did with such a file.
     void oneByOneIsStillPossible() {

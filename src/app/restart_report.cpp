@@ -481,8 +481,8 @@ std::optional<QByteArray> contentOf(const QString& path) {
     QByteArray content = file.read(qint64(now->bytes) + 1);
     return file.error() == QFileDevice::NoError && quint64(content.size()) == now->bytes ? std::optional(std::move(content)) : std::nullopt;
 }
-// As far as bytes tell: a sidecar is text that ends with a tag. What a drive lost leaves nothing, zeros, or the beginning of it. Reading
-// more out of it is for the decoder process.
+// As far as bytes tell: a sidecar is text that ends with a tag. An empty file, one with zeros in it or one that is cut off isn't whole.
+// Reading more out of it is for the decoder process.
 bool isWhole(const QByteArray& sidecar) { return sidecar.trimmed().endsWith('>') && !sidecar.contains('\0'); }
 
 // One file that is to go with many others, right before its turn. Nobody looks at each of them, so more has to be certain than for a file
