@@ -4173,8 +4173,8 @@
         <translation>[Ît hàs çhàñgéd sîñçé ît wàs lîstéd.]</translation>
     </message>
     <message>
-        <source>The %1 didn&apos;t take the first files, so the others weren&apos;t tried. Try again, or move a file by itself.</source>
-        <translation>[Thé %1 dîdñ&apos;t tàké thé fîrst fîlés, sõ thé õthérs wéréñ&apos;t trîéd. Trý àgàîñ, õr mõvé à fîlé bý îtsélf.]</translation>
+        <source>The %1 didn&apos;t take the first files, so the others weren&apos;t tried. The drive may not have one. Try again, or move a file by itself.</source>
+        <translation>[Thé %1 dîdñ&apos;t tàké thé fîrst fîlés, sõ thé õthérs wéréñ&apos;t trîéd. Thé drîvé màý ñõt hàvé õñé. Trý àgàîñ, õr mõvé à fîlé bý îtsélf.]</translation>
     </message>
     <message>
         <source>Its path is too long for the %1.</source>
@@ -4191,6 +4191,10 @@
     <message>
         <source>It couldn&apos;t be checked.</source>
         <translation>[Ît çõûldñ&apos;t bé çhéçkéd.]</translation>
+    </message>
+    <message>
+        <source>The %1 didn&apos;t take it. The drive may not have one. Try again, or move it by itself.</source>
+        <translation>[Thé %1 dîdñ&apos;t tàké ît. Thé drîvé màý ñõt hàvé õñé. Trý àgàîñ, õr mõvé ît bý îtsélf.]</translation>
     </message>
     <message>
         <source>The %1 didn&apos;t take it. Try again, or move it by itself.</source>
@@ -4675,6 +4679,14 @@
     <message>
         <source>Discard this for good?</source>
         <translation>[Dîsçàrd thîs fõr gõõd?]</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>[Stõppîñg…]</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>[%1 õf %2]</translation>
     </message>
     <message>
         <source>Cancel</source>

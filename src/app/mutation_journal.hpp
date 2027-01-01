@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+namespace glancelot::journal::detail { class KnownRecord; }
 namespace glancelot::mutation_journal {
 struct Record {
     virtual ~Record() = default;
@@ -99,6 +100,18 @@ inline copy_safety::Unnamed unnamedNow() {
     const auto journal = installed();
     return journal ? journal->unnamedNow() : noneUnnamed();
 }
+
+// For a worker that sends many files of one record to the trash, for as long as it does that: OperationJournal::trashBackup on this
+// thread then reads the whole record only when it is another one than after the file before. One at a time on a thread.
+class ManyOfARecord {
+public:
+    ManyOfARecord();
+    ~ManyOfARecord();
+    ManyOfARecord(const ManyOfARecord&) = delete;
+    ManyOfARecord& operator=(const ManyOfARecord&) = delete;
+private:
+    const std::unique_ptr<journal::detail::KnownRecord> known_;
+};
 
 // The notice of the B2-slim decision (line 5), word for word.
 inline QString unrecordedNotice() {
