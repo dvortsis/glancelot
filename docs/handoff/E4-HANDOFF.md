@@ -150,6 +150,14 @@ FAIL!  : CapabilityUiTests::aRawPhotoSaysThatItIsAPreview()
 | `anEmptyFolder…` | Probably the test: the second press came right after a change of view, before the button had its place. | `press()` waits until the place is still, and the message names what has the keys. |
 | Both of `capability_ui` | Not known. They are new tests of D2 (PR 158) that had never run, not even there, and this packet doesn't change them. The run of D2 itself tells. | Nothing |
 
+Lessons, for `docs/RED-RUNS.yaml`:
+
+- When the way to do something gets a shortcut (Retry opens the photo directly), list what the long way did besides, and test each of these things. `fs_watch` held the forgotten one.
+- Between "it has arrived" and "it is on screen", tell nobody where the view is. A test that compares every place that shows or remembers the folder finds such a moment; a test of the photo alone doesn't.
+- To ask whether a list has the keyboard, use `hasActiveFocus()` of the list. The item with the focus can be its row.
+- After a change of view, wait until a button has come to rest before pressing it, and let the failed wait print what has the keys. (This cause isn't proven yet.)
+- After "the message is gone", wait for the photo as well. The two don't end together.
+
 New: `aPhotoThatChangesMeanwhile` (renamed or deleted, while Back or a click waits) and `aClickInTheSidePanelIsAMove` (a real click in the tree and in the favourites: cancelled, arrives, fails).
 
 ## Limits and what is unverified
