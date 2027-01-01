@@ -120,8 +120,7 @@ void OpenRequests::lost() {
 }
 
 bool OpenRequests::slideshowSteps() const { // what the controller opens now is the slideshow's next photo, not the person's (ui/Main.qml)
-    return m_window && m_window->property("slideshowOn").toBool()
-        && (!m_window->property("slideshowStepFrom").toString().isEmpty() || m_window->property("slideshowLanding").toBool());
+    return m_window && m_window->property("slideshowOn").toBool() && !m_window->property("slideshowStepFrom").toString().isEmpty();
 }
 
 void OpenRequests::say(const QString& text) { // in the window, until the person closes it (ui/DeleteFlow.qml)
