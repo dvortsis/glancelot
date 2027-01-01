@@ -1,6 +1,7 @@
 #include "restart_report.hpp"
 #include "mutation_journal.hpp"
 #include "name_guard.hpp"
+#include "../core/read_target.hpp"
 #include "glancelot/operation_journal.hpp"
 #include <QCryptographicHash>
 #include <QDir>
@@ -11,6 +12,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QThreadPool>
+#include <QTimer>
 #include <QtConcurrentRun>
 #include <algorithm>
 #include <limits>
@@ -102,6 +104,7 @@ QString codeName(Code code) {
     case Code::LimitExceeded: return QStringLiteral("full");
     case Code::Conflict: return QStringLiteral("conflict");
     case Code::Cancelled: return QStringLiteral("cancelled");
+    case Code::Unconfirmed: return QStringLiteral("unconfirmed");
     }
     return QStringLiteral("conflict");
 }
@@ -130,10 +133,13 @@ bool writeMarks(const QString& directory, const Marks& lines) {
     return file.commit();
 }
 
-QVariantMap row(OperationId id, const char* type, const char* state, quint32 index, const QString& original, const QString& path, int copies) {
+// Of a whole operation, because Discard removes all of them. -1: not known now.
+struct Copies { int all{-1}, open{-1}; };
+QVariantMap row(OperationId id, const char* type, const char* state, quint32 index, const QString& original, const QString& path, Copies copies) {
     return {{"operation", idText(id)}, {"index", int(index)}, {"type", QLatin1String(type)}, {"state", QLatin1String(state)}, {"name", fileNameOf(original)},
             {"path", QDir::toNativeSeparators(path)}, {"original", QDir::toNativeSeparators(original)},
-            {"canPutBack", false}, {"canTrash", false}, {"canSaveCopy", false}, {"copies", copies}, {"seen", false}, {"mark", QString()}};
+            {"canPutBack", false}, {"canTrash", false}, {"canSaveCopy", false}, {"copies", copies.all}, {"openCopies", copies.open}, {"otherDrive", false}, {"seen", false}, {"mark", QString()},
+            {"temporaries", -1}, {"temporary", QString()}};
 }
 // Of a row about a file. The same words come back with an action, so that it only does what the person saw.
 const char* fileState(const BackupFinding& f, bool damaged) {
@@ -145,35 +151,44 @@ const char* fileState(const BackupFinding& f, bool damaged) {
     default: return damaged ? "damaged" : "later";
     }
 }
-QVariantMap fileRow(const BackupFinding& f, bool damaged, int copies) {
+QVariantMap fileRow(const BackupFinding& f, bool damaged, Copies copies) {
     const bool partial = copy_safety::isTemporaryName(fileNameOf(f.backupPath));
     QVariantMap r = row(f.operation, partial ? "partial" : "file", fileState(f, damaged), f.index, f.targetPath, f.backupPath, copies);
     r["canPutBack"] = !partial && f.state == BackupState::RestoreFailed;
     r["canTrash"] = !partial && f.state != BackupState::RecordDamaged;      // only an item of a healthy record can be acted on
     return r;
 }
-// A record that names no file that is there now, but leaves a result open. The row names a file that may still be under a hidden name, or
-// else the first one. Usually all items of an operation have such a name or none has, so a few pages are enough.
-QVariantMap unclearRow(const OperationJournal& journal, const journal::OperationSummary& s, const std::stop_token& cancel) {
+// The items of an operation without a clear result: the first one with a temporary name, or else the first one, and how many have such a
+// name, as `temporaries` of a row. Usually all of them have one or none has, so a few pages are enough.
+struct OpenItems { int temporaries{0}; quint32 index{}; QString original, temporary; };
+OpenItems openItems(const OperationJournal& journal, OperationId id, const std::stop_token& cancel) {
     constexpr int kMaxPages = 16;
-    QVariantMap r = row(s.id, "unclear", s.reconciled ? "" : "later", 0, {}, {}, 0);
-    r["kind"] = kindName(s.header.kind);
+    OpenItems open;
+    bool all = false;
     quint32 first = 0;
-    for (int n = 0; n < kMaxPages && !cancel.stop_requested(); ++n) {
-        const auto page = journal.items(s.id, first, journal::kMaxIntentBatch, nullptr, true);
-        if (page.empty()) break;
+    for (int n = 0; n < kMaxPages && !all && !cancel.stop_requested(); ++n) {
+        journal::Status status;
+        const auto page = journal.items(id, first, journal::kMaxIntentBatch, &status, true);
         for (const auto& item : page) {
-            const QString hidden = !item.intent.backupPath.isEmpty() ? item.intent.backupPath : item.intent.partialPath;
-            if (r["original"].toString().isEmpty() || !hidden.isEmpty()) {
-                r["index"] = int(item.intent.index);
-                r["name"] = fileNameOf(item.intent.source.path);
-                r["original"] = QDir::toNativeSeparators(item.intent.source.path);
-                r["path"] = QDir::toNativeSeparators(hidden);
+            const QString& name = !item.intent.backupPath.isEmpty() ? item.intent.backupPath : item.intent.partialPath;
+            if (open.original.isEmpty() || (open.temporary.isEmpty() && !name.isEmpty())) {
+                open.index = item.intent.index;
+                open.original = item.intent.source.path;
+                open.temporary = name;
             }
-            if (!hidden.isEmpty()) return r;
+            if (!name.isEmpty() && ++open.temporaries == 2) return open;
         }
-        first = page.back().intent.index + 1;
+        if (status.code != Code::Ok) break;
+        all = page.empty();
+        if (!all) first = page.back().intent.index + 1;
     }
+    if (!all) open.temporaries = open.temporaries > 0 ? 2 : -1;
+    return open;
+}
+// A record that names no file that is there now, but leaves a result open.
+QVariantMap unclearRow(const journal::OperationSummary& s, const OpenItems& open, bool later, Copies copies) {
+    QVariantMap r = row(s.id, "unclear", later ? "later" : "", open.index, open.original, open.temporary, copies);
+    r["kind"] = kindName(s.header.kind);
     return r;
 }
 
@@ -181,11 +196,13 @@ QVariantMap unclearRow(const OperationJournal& journal, const journal::Operation
 struct Row {
     QVariantMap value;
     QByteArray about;               // its mark
-    QByteArray asFile;              // for a drive that is away: the mark that the file itself has when it can be read
+    std::vector<QByteArray> before; // for a drive that is away: the marks that the same thing has when it can be read
 };
 struct Piece {
     quint64 revision{};
-    bool damaged{}, checked{}, waiting{};
+    bool damaged{}, checked{};
+    bool waiting{};                 // something in it can't be looked at now
+    bool busy{};                    // nor can its record, so this says nothing and is never used again
     std::vector<Row> rows, versions;
     std::optional<Row> unclear;
     int notListed{}, moreVersions{};
@@ -193,33 +210,44 @@ struct Piece {
 };
 // `checked`: the start-up check has run, so what it left open couldn't be settled. Null: nothing to list, or stopped.
 std::optional<Piece> lookAt(const OperationJournal& journal, const journal::OperationSummary& s, const OperationJournal::Listing* listing, bool checked, const std::stop_token& cancel) {
-    journal::Status status;
-    const auto held = journal.stillHeld(s.id, &status, cancel, std::size_t(RestartReport::kMaxKept), listing);
-    if (cancel.stop_requested() || status.code == Code::Conflict) return {};        // gone meanwhile, or a newer version's
-    if (status.code == Code::Busy && !s.needsAttention) return {};                  // a window runs it
-    const auto copies = journal.keptCopies(s.id, std::size_t(-1), listing);
-    const int count = int(copies.size());
-    const bool damaged = s.damaged || held.partLost, settled = s.reconciled || damaged;
-    const QByteArray broken = damaged ? mark(s.id, 0, "damaged") : QByteArray(), open = settled ? mark(s.id, 0, "unclear") : mark(s.id, 0, "waiting");
-    Piece piece;
-    piece.revision = s.revision; piece.damaged = s.damaged; piece.checked = checked;
+    Copies count;
     const auto record = [&](const char* state, quint32 index = 0, const QString& original = {}, const QString& path = {}) {
         QVariantMap r = row(s.id, "record", state, index, original, path, count);
         r["kind"] = kindName(s.header.kind);
         return r;
     };
-    if (status.code != Code::Ok) {
-        piece.waiting = true;
-        piece.rows.push_back({record(s.damaged ? "damaged" : "busy"), broken, {}});
+    Piece piece;
+    piece.revision = s.revision; piece.damaged = s.damaged; piece.checked = checked;
+    const auto inUse = [&](const QByteArray& about) {
+        piece.waiting = piece.busy = true;
+        piece.rows.push_back({record(s.damaged ? "damaged" : "busy"), about, {}});
         return piece;
-    }
+    };
+    if (s.inUse) return inUse({});
+    journal::Status status;
+    const auto held = journal.stillHeld(s.id, &status, cancel, std::size_t(RestartReport::maxKept), listing);
+    if (cancel.stop_requested() || status.code == Code::Conflict) return {};        // gone meanwhile, or a newer version's
+    if (status.code == Code::Busy && !s.needsAttention) return {};                  // a window runs it
+    const auto copies = journal.keptCopies(s.id, std::size_t(-1), listing);
+    const bool damaged = s.damaged || held.partLost, settled = s.reconciled || damaged;
+    const QByteArray broken = damaged ? mark(s.id, 0, "damaged") : QByteArray(), open = settled ? mark(s.id, 0, "unclear") : mark(s.id, 0, "waiting");
+    if (status.code != Code::Ok) return inUse(broken);
+    count = {int(held.copies), int(held.openCopies)};
     if (damaged) piece.marks.insert(broken);
     else if (s.unknown > 0 && (settled || checked)) piece.marks.insert(open);
+    // For the question before Discard, which isn't offered beside a file or a place that is away.
+    const bool unclear = s.unknown || s.displaced, asks = held.files.empty() && !held.away;
+    const OpenItems items = asks && (unclear || damaged) ? openItems(journal, s.id, cancel) : OpenItems{asks ? 0 : -1, 0, {}, {}};
+    const auto withNames = [&items](QVariantMap r) {
+        r["temporaries"] = items.temporaries;
+        r["temporary"] = QDir::toNativeSeparators(items.temporary);
+        return r;
+    };
     for (const BackupFinding& f : held.files) piece.rows.push_back({fileRow(f, damaged, count), mark(s.id, f.index, "held", f.backupPath), {}});
     piece.notListed = int(held.notListed);
     for (const auto& c : copies) {
         if (!c.open && piece.versions.size() >= std::size_t(RestartReport::kMaxRows)) { ++piece.moreVersions; continue; }
-        QVariantMap r = row(s.id, "copy", c.open ? "open" : "done", c.index, c.original, {}, count);
+        QVariantMap r = withNames(row(s.id, "copy", c.open ? "open" : "done", c.index, c.original, {}, count));
         r["canSaveCopy"] = true;
         if (c.open) piece.rows.push_back({std::move(r), damaged ? broken : open, {}}); else piece.versions.push_back({std::move(r), {}, {}});
     }
@@ -227,10 +255,13 @@ std::optional<Piece> lookAt(const OperationJournal& journal, const journal::Oper
         // Its own mark, so that the file is announced when the drive is back.
         const QString& path = held.away->backupPath;
         piece.waiting = true;
-        piece.rows.push_back({record("away", held.away->index, held.away->targetPath, path), mark(s.id, held.away->index, "away", path), mark(s.id, held.away->index, "held", path)});
-    } else if (held.files.empty() && !count) {
+        piece.rows.push_back({record("away", held.away->index, held.away->targetPath, path), mark(s.id, held.away->index, "away", path), {mark(s.id, held.away->index, "held", path)}});
+        piece.rows.back().value["otherDrive"] = held.away->otherDrive;
+        // The result itself was seen, and that its drive is gone now is nothing new about it.
+        if (settled) piece.rows.back().before.push_back(damaged ? broken : open);
+    } else if (piece.rows.empty()) {
         if (damaged) piece.rows.push_back({record("damaged"), broken, {}});
-        else if ((s.unknown || s.displaced) && (s.reconciled || checked)) piece.unclear = Row{unclearRow(journal, s, cancel), open, {}};
+        else if (unclear && (s.reconciled || checked)) piece.unclear = Row{withNames(unclearRow(s, items, !s.reconciled && !held.renumbered, count)), open, {}};
     }
     if (cancel.stop_requested()) return {};
     return piece;
@@ -241,13 +272,15 @@ struct Kept {
     int files{}, versions{};        // not listed
     int allVersions{};
     Marks marks;                    // everything in the list, also what isn't listed
+    bool same(const Kept& o) const { return rows == o.rows && unclear == o.unclear && files == o.files && versions == o.versions; }
     QSet<QByteArray> waiting;       // prefixes of operations that can't be looked at now: what was seen of them before still counts
 };
 using Pieces = std::vector<std::pair<OperationId, std::shared_ptr<const Piece>>>;       // newest first
 Kept assemble(const Pieces& pieces, const Marks& seen) {
     Kept kept;
     const auto add = [&](QVariantList& list, int room, int& rest, const Row& r) {
-        const QByteArray& about = seen.contains(r.asFile) ? r.asFile : r.about;     // seen as a file, it stays seen while the drive is away
+        const auto same = std::find_if(r.before.begin(), r.before.end(), [&seen](const QByteArray& mark) { return seen.contains(mark); });
+        const QByteArray& about = same != r.before.end() ? *same : r.about;         // seen before, it stays seen while the drive is away
         if (!about.isEmpty()) kept.marks.insert(about);
         if (list.size() >= room) { ++rest; return; }
         QVariantMap value = r.value;
@@ -259,8 +292,9 @@ Kept assemble(const Pieces& pieces, const Marks& seen) {
         kept.marks.unite(piece->marks);
         if (piece->waiting) kept.waiting.insert(markPrefix(id));
         kept.files += piece->notListed;
-        for (const Row& r : piece->rows) add(kept.rows, RestartReport::kMaxKept, kept.files, r);
-        if (piece->unclear) add(kept.unclear, RestartReport::kMaxKept, kept.files, *piece->unclear);
+        // The first one has a place in any case: without a row nobody could let go of the operation.
+        for (const Row& r : piece->rows) add(kept.rows, &r == piece->rows.data() ? std::numeric_limits<int>::max() : RestartReport::maxKept, kept.files, r);
+        if (piece->unclear) add(kept.unclear, std::numeric_limits<int>::max(), kept.files, *piece->unclear);
     }
     // Last, and only as far as there is room.
     for (const auto& [id, piece] : pieces) {
@@ -275,6 +309,8 @@ Kept assemble(const Pieces& pieces, const Marks& seen) {
 struct Memory {
     bool checked{};
     Pieces pieces;
+    bool partly{};                  // the last look couldn't read something just now
+    bool running{};                 // it left out an operation that a window seems to run. That can also be another window's check
 };
 // Which operations to look at again. The others are taken from the last look, unless their record has changed.
 struct Again {
@@ -283,35 +319,61 @@ struct Again {
 };
 void look(OperationJournal& journal, Memory& memory, Again again, const std::stop_token& cancel) {
     QHash<quint64, std::shared_ptr<const Piece>> last;
-    if (!again.all) for (const auto& [id, piece] : memory.pieces) last.insert(id.value, piece);
+    for (const auto& [id, piece] : memory.pieces) last.insert(id.value, piece);
+    journal::Status status;
+    bool partly = false, running = false;
     std::shared_ptr<const OperationJournal::Listing> listing;
     Pieces pieces;
-    for (const journal::OperationSummary& s : journal.list(std::numeric_limits<std::size_t>::max())) {
+    for (const journal::OperationSummary& s : journal.list(std::numeric_limits<std::size_t>::max(), &status)) {
         if (cancel.stop_requested()) return;
-        if (!s.needsAttention && s.heldBackups == 0 && s.displaced == 0) continue;
-        std::shared_ptr<const Piece> piece = s.id.value == again.only ? nullptr : last.value(s.id.value);
-        if (!piece || piece->revision != s.revision || piece->damaged != s.damaged || piece->checked != memory.checked) {
+        std::shared_ptr<const Piece> piece = last.value(s.id.value);
+        // Whoever began an operation that a check has left open, or that was in the list, is gone. So it doesn't run: somebody looks at it.
+        if (s.inUse && !s.waiting && !piece) { running = true; continue; }
+        if (!s.inUse && !s.needsAttention && s.heldBackups == 0 && s.displaced == 0) continue;
+        if (again.all || s.id.value == again.only) piece = nullptr;
+        if (!piece || piece->busy || piece->revision != s.revision || piece->damaged != s.damaged || piece->checked != memory.checked) {
             if (!listing) listing = journal.listing();
             auto fresh = lookAt(journal, s, listing.get(), memory.checked, cancel);
             if (cancel.stop_requested()) return;
             if (!fresh) continue;
             piece = std::make_shared<const Piece>(std::move(*fresh));
         }
+        partly |= piece->busy;
         pieces.emplace_back(s.id, std::move(piece));
     }
     memory.pieces = std::move(pieces);
+    memory.partly = partly || status.code != Code::Ok;
+    memory.running = running;
 }
 
 struct Checked {
     QVariantMap report;             // empty when there is nothing new
     Marks announced;                // what to remember once it was shown
 };
+// Whether a folder is among the items, or one that lies in a folder. A long record isn't read whole for it.
+bool withFolders(const OperationJournal& journal, const journal::OperationSummary& s, const std::stop_token& cancel) {
+    constexpr int kMaxPages = 64;
+    const QString destination = QDir::cleanPath(s.header.destination);
+    quint32 first = 0;
+    for (int n = 0; n < kMaxPages && !cancel.stop_requested(); ++n) {
+        journal::Status status;
+        const auto page = journal.items(s.id, first, journal::kMaxIntentBatch, &status);
+        if (status.code != Code::Ok) return true;
+        if (page.empty()) return false;
+        for (const auto& item : page)
+            if ((item.intent.source.kind == TargetKind::Folder && !item.intent.source.link) || QDir::cleanPath(QFileInfo(item.intent.target).path()) != destination) return true;
+        first = page.back().intent.index + 1;
+    }
+    return true;
+}
 Checked describe(const OperationJournal& journal, const OperationJournal::ReconcileReport& report, const Kept& kept, const Marks& before, const std::stop_token& cancel) {
     constexpr int kMaxPaths = 20;
     Checked checked;
     QVariantList operations, restored;
     for (const BackupFinding& f : report.backups)
         if (f.state == BackupState::Restored && restored.size() < RestartReport::kMaxRows) restored.append(QVariantMap{{"name", fileNameOf(f.targetPath)}, {"path", QDir::toNativeSeparators(f.targetPath)}});
+    int allRestored = 0;
+    for (const auto& r : report.operations) allRestored += int(r.backupsRestored);
     checked.announced = kept.marks;
     for (const QByteArray& line : before) if (kept.waiting.contains(line.first(line.indexOf(' ') + 1))) checked.announced.insert(line);
     // An open result is said until somebody has seen it, also one that waits for a drive; the engine tells it only once.
@@ -332,19 +394,24 @@ Checked describe(const OperationJournal& journal, const OperationJournal::Reconc
     for (const auto& r : interrupted) {
         if (operations.size() >= RestartReport::kMaxOperations || cancel.stop_requested()) break;
         const auto s = known.constFind(r.id.value);
-        const bool listed = s != known.constEnd();
+        const bool listed = s != known.constEnd() && !s->inUse;
+        // Also what an earlier check couldn't move back, so that the four numbers are all of its items.
+        const int unknown = listed ? int(s->unknown + s->displaced) : int(r.stillUnknown);
         QStringList paths;
         QString folder = listed ? s->header.destination : QString();
-        if (listed && r.stillUnknown > 0)
+        if (listed && unknown > 0)
             for (const auto& item : journal.items(r.id, 0, kMaxPaths, nullptr, true)) paths << QDir::toNativeSeparators(item.intent.source.path);
         if (listed && folder.isEmpty())
             for (const auto& item : journal.items(r.id, 0, 1, nullptr)) folder = QFileInfo(item.intent.source.path).path();
-        operations.append(QVariantMap{{"kind", listed ? kindName(s->header.kind) : QString()}, {"folder", QDir::toNativeSeparators(folder)},
+        // Only a copy or a move counts what is in a folder.
+        const bool counted = listed && (s->header.kind == journal::Kind::Copy || s->header.kind == journal::Kind::Move);
+        operations.append(QVariantMap{{"withFolders", counted && s->done > 0 && s->notStarted > 0 && withFolders(journal, *s, cancel)}, {"kind", listed ? kindName(s->header.kind) : QString()}, {"folder", QDir::toNativeSeparators(folder)},
                                       {"done", listed ? s->done : r.resolvedDone}, {"failed", listed ? s->failed : 0}, {"notStarted", listed ? s->notStarted : r.notStarted},
-                                      {"unknown", r.stillUnknown}, {"unreachable", r.unreachable}, {"unknownPaths", paths}});
+                                      {"unknown", unknown}, {"unreachable", r.unreachable}, {"unknownPaths", paths}});
     }
     checked.report = {{"operationsNotListed", int(interrupted.size()) - int(operations.size())}, {"operations", operations}, {"restored", restored},
-                      {"kept", int(kept.rows.size()) - (kept.allVersions - kept.versions) + kept.files}, {"versions", kept.allVersions}};
+                      {"restoredNotListed", std::max(0, allRestored - int(restored.size()))},
+                      {"kept", int(kept.rows.size()) - (kept.allVersions - kept.versions) + kept.files}, {"unclear", int(kept.unclear.size())}, {"versions", kept.allVersions}};
     return checked;
 }
 // The file that a row was about, and in the state that it said. Anything else is for the person to look at again.
@@ -362,7 +429,7 @@ journal::Status stillAsShown(OperationJournal& journal, OperationId id, quint32 
 
 struct RestartReport::Private {
     // Null: the journal's folder can't be used.
-    struct Looked { bool finished{}, usable{}; Kept kept; };
+    struct Looked { bool finished{}, usable{}, partly{}, running{}; Kept kept; };
     RestartReport* q{};
     std::shared_ptr<Opener> opener;
     std::shared_ptr<mutation_journal::Journal> installed;
@@ -378,25 +445,36 @@ struct RestartReport::Private {
     quint64 newest{}, shown{}, nextId{};
     int running{};
     bool checked{}, checking{}, acting{};
+    QTimer again;                                               // while something couldn't be read
+    int wait{};
 
-    explicit Private(RestartReport* owner) : q(owner) { pool->setMaxThreadCount(1); }
+    explicit Private(RestartReport* owner) : q(owner) {
+        pool->setMaxThreadCount(1);
+        again.setSingleShot(true);
+        QObject::connect(&again, &QTimer::timeout, q, [this] {
+            wait = std::min(wait * 2, lookAgainMs * 12);
+            // Not `busy`: nobody asked for it, and the window's buttons stay as they are.
+            run([opener = opener, shared = shared, cancel = stop.get_token()] { return lookNow(*opener, *shared, cancel, {false, 0}); }, // what was in use, and no other drive
+                [this, request = ++newest](Looked looked) { take(std::move(looked), request, true); }, true);
+        });
+    }
     ~Private() {
         stop.request_stop();
         bell->takeDown();
         if (installed && mutation_journal::installed() == installed) mutation_journal::install(nullptr);
         if (pool->waitForDone(1000)) delete pool;
     }
-    template <class Work, class Done> void run(Work work, Done done) {
+    template <class Work, class Done> void run(Work work, Done done, bool quiet = false) {
         using Result = std::invoke_result_t<Work>;
         auto* watcher = new QFutureWatcher<Result>(q);
-        QObject::connect(watcher, &QFutureWatcher<Result>::finished, q, [this, watcher, done = std::move(done)] {
+        QObject::connect(watcher, &QFutureWatcher<Result>::finished, q, [this, watcher, quiet, done = std::move(done)] {
             Result result = watcher->result();
             watcher->deleteLater();
-            --running;
+            if (!quiet) --running;
             done(std::move(result));
-            if (running == 0) emit q->busyChanged();
+            if (!quiet && running == 0) emit q->busyChanged();
         });
-        if (running++ == 0) emit q->busyChanged();
+        if (!quiet && running++ == 0) emit q->busyChanged();
         ++jobsForTesting;
         watcher->setFuture(QtConcurrent::run(pool, [work = std::move(work)]() mutable {
             Result result = work();
@@ -417,15 +495,21 @@ struct RestartReport::Private {
         if (looked.usable) {
             look(*journal, shared.memory, again, cancel);
             looked.kept = assemble(shared.memory.pieces, readMarks(opener.directory()));
+            looked.partly = shared.memory.partly;
+            looked.running = shared.memory.running;
         } else shared.memory.pieces.clear();
         looked.finished = !cancel.stop_requested();
         return looked;
     }
-    void take(Looked looked, quint64 request) {
+    void take(Looked looked, quint64 request, bool onlyChanges = false) {
         if (!looked.finished || request < shown) return;        // a newer look is shown already
         shown = request;
+        if (looked.partly || looked.running) again.start(wait = std::max(wait, lookAgainMs));
+        else { again.stop(); wait = 0; }
+        const QString next = !looked.usable ? QStringLiteral("unavailable") : !checked ? QStringLiteral("unchecked") : looked.partly ? QStringLiteral("partly") : QStringLiteral("ready");
+        if (onlyChanges && next == state && looked.kept.same(now)) return;
+        state = next;
         now = std::move(looked.kept);
-        state = !looked.usable ? QStringLiteral("unavailable") : checked ? QStringLiteral("ready") : QStringLiteral("unchecked");
         emit q->keptChanged();
     }
     // Runs one action on one operation, then looks at that one again in the same turn, so that the list never shows what the action has
@@ -531,6 +615,13 @@ quint64 RestartReport::putBack(const QString& operation, int index, const QStrin
         return same.code == Code::Ok ? journal.restoreBackup(id, quint32(index)) : same;
     });
 }
+// Which check refused the file (the messages of executeDeletion and of the journal), in the words that DeleteFlow.qml uses. Empty for none of them.
+static QString refusalOf(const QString& message) {
+    static const std::pair<const char*, const char*> known[] = {{glancelot::detail::kPathTooLong, "pathTooLong"}, {"path of something in it is too long", "pathInsideTooLong"},
+        {"reached through a link", "link"}, {"is a link now", "link"}, {"ends in a dot or a space", "unsupportedPath"}, {glancelot::detail::kNotChecked, "notChecked"}};
+    for (const auto& [words, reason] : known) if (message.contains(QLatin1String(words))) return QString::fromLatin1(reason);
+    return {};
+}
 quint64 RestartReport::moveToTrash(const QString& operation, int index, const QString& path, const QString& state) {
     const auto id = Private::parse(operation);
     if (!id) return 0;
@@ -538,8 +629,10 @@ quint64 RestartReport::moveToTrash(const QString& operation, int index, const QS
         const journal::Status same = stillAsShown(journal, id, quint32(index), path, state, result, cancel);
         if (same.code != Code::Ok) return same;
         const journal::Status status = journal.trashBackup(id, quint32(index));
-        // Some drives have no trash. Then nothing happened to the file.
-        if (status.code == Code::Unwritable && QFileInfo::exists(QDir::fromNativeSeparators(path))) result.insert(QStringLiteral("code"), QStringLiteral("notTrashed"));
+        // Nothing happened to the file: it was refused before the trash was asked, or its drive has none.
+        const QString reason = status.code == Code::Ok ? QString() : refusalOf(status.detail);
+        if (!reason.isEmpty()) result.insert(QStringLiteral("reason"), reason);
+        if (!reason.isEmpty() || (status.code == Code::Unwritable && QFileInfo::exists(QDir::fromNativeSeparators(path)))) result.insert(QStringLiteral("code"), QStringLiteral("notTrashed"));
         return status;
     });
 }
@@ -578,16 +671,18 @@ quint64 RestartReport::saveCopy(const QString& operation, int index, const QUrl&
         return status;
     });
 }
-quint64 RestartReport::discard(const QString& operation, bool acceptUnreadable) {
+quint64 RestartReport::discard(const QString& operation, int copies, int openCopies, bool acceptUnreadable) {
     const auto id = Private::parse(operation);
     if (!id) return 0;
-    return d->act("discard", *id, [id = *id, acceptUnreadable](OperationJournal& journal, QVariantMap& result, const std::stop_token& cancel) {
+    return d->act("discard", *id, [id = *id, copies, openCopies, acceptUnreadable](OperationJournal& journal, QVariantMap& result, const std::stop_token& cancel) {
         using Consent = OperationJournal::DiscardConsent;
         std::vector<BackupFinding> found;
-        const journal::Status status = journal.discard(id, acceptUnreadable ? Consent::AcceptUnreadable : Consent::Safe, &found, cancel);
+        const journal::Status status = journal.discard(id, acceptUnreadable ? Consent::AcceptUnreadable : Consent::Safe, &found, cancel, quint32(copies), quint32(openCopies));   // -1 fits nothing
         const bool there = status.code == Code::Conflict && !found.empty();
+        if (status.code == Code::Conflict && !there) result.insert(QStringLiteral("code"), QStringLiteral("changed"));      // gone, or it keeps more or fewer copies
         result.insert(QStringLiteral("refused"), status.code == Code::Corrupt ? QStringLiteral("unreadable") : status.code == Code::Unwritable && !found.empty() ? QStringLiteral("away")
             : there ? QStringLiteral("found") : QString());
+        result.insert(QStringLiteral("otherDrive"), std::any_of(found.begin(), found.end(), [](const BackupFinding& f) { return f.otherDrive; }));
         QStringList paths;
         for (const BackupFinding& f : found) if (paths.size() < 20) paths << QDir::toNativeSeparators(f.backupPath);
         result.insert(QStringLiteral("found"), paths);

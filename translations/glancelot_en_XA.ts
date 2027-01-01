@@ -322,6 +322,10 @@
 <context>
     <name>DeleteFlow</name>
     <message>
+        <source>The last move to the %1 hasn&apos;t started yet.</source>
+        <translation>[Thé làst mõvé tõ thé %1 hàsñ&apos;t stàrtéd ýét.]</translation>
+    </message>
+    <message>
         <source>Move this item to the %1?</source>
         <translation>[Mõvé thîs îtém tõ thé %1?]</translation>
     </message>
@@ -338,8 +342,16 @@
         <translation>[Mõvéd %1 îtéms tõ thé %2. Ýõû çàñ réstõré thém frõm théré.]</translation>
     </message>
     <message>
+        <source>and %L1 more</source>
+        <translation>[àñd %L1 mõré]</translation>
+    </message>
+    <message>
         <source>Checking the selected items…</source>
         <translation>[Çhéçkîñg thé séléçtéd îtéms…]</translation>
+    </message>
+    <message>
+        <source>Not moved yet.</source>
+        <translation>[Nõt mõvéd ýét.]</translation>
     </message>
     <message>
         <source>link only</source>
@@ -348,6 +360,10 @@
     <message>
         <source>Moved %1 of %2 items to the %3</source>
         <translation>[Mõvéd %1 õf %2 îtéms tõ thé %3]</translation>
+    </message>
+    <message>
+        <source>Move anyway</source>
+        <translation>[Mõvé àñýwàý]</translation>
     </message>
     <message>
         <source>This item was left in place:</source>
@@ -376,6 +392,10 @@
     <message>
         <source>Only the selected items are moved. You can restore them from the %1.</source>
         <translation>[Õñlý thé séléçtéd îtéms àré mõvéd. Ýõû çàñ réstõré thém frõm thé %1.]</translation>
+    </message>
+    <message>
+        <source>Close this message</source>
+        <translation>[Çlõsé thîs méssàgé]</translation>
     </message>
 </context>
 <context>
@@ -2178,8 +2198,24 @@
         <translation>[Fàîléd tõ réñàmé îtém.]</translation>
     </message>
     <message>
-        <source>Failed to create folder.</source>
-        <translation>[Fàîléd tõ çréàté fõldér.]</translation>
+        <source>The drive reported an error, and the new folder “%1” couldn&apos;t be removed again. It may not be saved.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr, àñd thé ñéw fõldér “%1” çõûldñ&apos;t bé rémõvéd àgàîñ. Ît màý ñõt bé sàvéd.]</translation>
+    </message>
+    <message>
+        <source>The folder wasn&apos;t created. %1</source>
+        <translation>[Thé fõldér wàsñ&apos;t çréàtéd. %1]</translation>
+    </message>
+    <message>
+        <source>%1 new folders may not be saved yet: %2. The drive reported an error earlier. Free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[%1 ñéw fõldérs màý ñõt bé sàvéd ýét: %2. Thé drîvé répõrtéd àñ érrõr éàrlîér. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
+    </message>
+    <message>
+        <source>The folder “%1” was created, but Glancelot couldn&apos;t confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Thé fõldér “%1” wàs çréàtéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt ît îs sàvéd, béçàûsé thé drîvé répõrtéd àñ érrõr éàrlîér. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
+    </message>
+    <message>
+        <source>The folder “%1” wasn&apos;t created. %2</source>
+        <translation>[Thé fõldér “%1” wàsñ&apos;t çréàtéd. %2]</translation>
     </message>
     <message>
         <source>Rename Folder</source>
@@ -2210,6 +2246,10 @@
         <translation>[Çàñçél]</translation>
     </message>
     <message>
+        <source>Rename anyway</source>
+        <translation>[Réñàmé àñýwàý]</translation>
+    </message>
+    <message>
         <source>Rename</source>
         <translation>[Réñàmé]</translation>
     </message>
@@ -2224,6 +2264,10 @@
     <message>
         <source>Name for the new folder</source>
         <translation>[Ñàmé fõr thé ñéw fõldér]</translation>
+    </message>
+    <message>
+        <source>Create anyway</source>
+        <translation>[Çréàté àñýwàý]</translation>
     </message>
     <message>
         <source>Create</source>
@@ -2262,8 +2306,8 @@
         <translation>[Ît çhàñgéd îñ thé méàñtîmé, sõ ît wàsñ&apos;t réñàméd. Çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
-        <source>The folder “%1” wasn&apos;t created. %2</source>
-        <translation>[Thé fõldér “%1” wàsñ&apos;t çréàtéd. %2]</translation>
+        <source>Not renamed yet.</source>
+        <translation>[Nõt réñàméd ýét.]</translation>
     </message>
     <message>
         <source>Still renaming. If you close this, it goes on.</source>
@@ -2278,12 +2322,20 @@
         <translation>[Çlõsé]</translation>
     </message>
     <message>
+        <source>Not created yet.</source>
+        <translation>[Nõt çréàtéd ýét.]</translation>
+    </message>
+    <message>
         <source>Still creating the folder. If you close this, it goes on.</source>
         <translation>[Stîll çréàtîñg thé fõldér. Îf ýõû çlõsé thîs, ît gõés õñ.]</translation>
     </message>
     <message>
         <source>Waiting to create the folder…</source>
         <translation>[Wàîtîñg tõ çréàté thé fõldér…]</translation>
+    </message>
+    <message>
+        <source>and %L1 more</source>
+        <translation>[àñd %L1 mõré]</translation>
     </message>
 </context>
 <context>
@@ -3429,6 +3481,10 @@
         <translation>[Çhéçkîñg thé séléçtéd îtéms…]</translation>
     </message>
     <message>
+        <source>Not moved yet.</source>
+        <translation>[Nõt mõvéd ýét.]</translation>
+    </message>
+    <message>
         <source>as %1</source>
         <translation>[às %1]</translation>
     </message>
@@ -3479,6 +3535,10 @@
     <message>
         <source>Cancel</source>
         <translation>[Çàñçél]</translation>
+    </message>
+    <message>
+        <source>Move anyway</source>
+        <translation>[Mõvé àñýwàý]</translation>
     </message>
     <message>
         <source>Move here</source>
@@ -3597,6 +3657,26 @@
         <translation>[Stõppéd béfõré ît fîñîshéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
     </message>
     <message>
+        <source>Not everything in this folder was moved, because this drive can&apos;t confirm that files are saved. You can copy the rest there instead.</source>
+        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé thîs drîvé çàñ&apos;t çõñfîrm thàt fîlés àré sàvéd. Ýõû çàñ çõpý thé rést théré îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was moved, because Glancelot couldn&apos;t check whether the destination folder is saved. You can try again, or copy the rest there instead.</source>
+        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk whéthér thé déstîñàtîõñ fõldér îs sàvéd. Ýõû çàñ trý àgàîñ, õr çõpý thé rést théré îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was moved, because the destination folder couldn&apos;t be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé thé déstîñàtîõñ fõldér çõûldñ&apos;t bé sàvéd tõ thé dîsk. Thé rést îs stîll whéré ît wàs. Ýõû çàñ çõpý thé rést théré îñstéàd. Tõ mõvé ît théré, fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was moved, because Glancelot could no longer record the change.</source>
+        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was copied, because Glancelot could no longer record the change.</source>
+        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs çõpîéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
+    </message>
+    <message>
         <source>Not everything in this folder was moved.</source>
         <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs mõvéd.]</translation>
     </message>
@@ -3633,12 +3713,24 @@
         <translation>[Thé çõpý çõûldñ&apos;t bé sàvéd tõ thé dîsk, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
     </message>
     <message>
+        <source>It wasn&apos;t moved, because Glancelot couldn&apos;t check whether the destination folder is saved. You can try again, or copy it there instead.</source>
+        <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk whéthér thé déstîñàtîõñ fõldér îs sàvéd. Ýõû çàñ trý àgàîñ, õr çõpý ît théré îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t moved, because the destination folder couldn&apos;t be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé thé déstîñàtîõñ fõldér çõûldñ&apos;t bé sàvéd tõ thé dîsk. Thé õrîgîñàl îs ûñçhàñgéd. Ýõû çàñ çõpý ît théré îñstéàd. Tõ mõvé ît théré, fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
+    </message>
+    <message>
         <source>It wasn&apos;t moved, because this drive can&apos;t confirm that files are saved. You can copy it there instead.</source>
         <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé thîs drîvé çàñ&apos;t çõñfîrm thàt fîlés àré sàvéd. Ýõû çàñ çõpý ît théré îñstéàd.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t moved, because Glancelot couldn&apos;t check whether the copy was saved. You can try again, or copy it there instead.</source>
         <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk whéthér thé çõpý wàs sàvéd. Ýõû çàñ trý àgàîñ, õr çõpý ît théré îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>Copied, but Glancelot couldn&apos;t confirm that every file is saved, because the drive reported an error. Check the copies before you delete the originals. Free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Çõpîéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt évérý fîlé îs sàvéd, béçàûsé thé drîvé répõrtéd àñ érrõr. Çhéçk thé çõpîés béfõré ýõû délété thé õrîgîñàls. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
     </message>
     <message>
         <source>Copied, but Glancelot couldn&apos;t confirm that every file is saved. Check the copies before you delete the originals.</source>
@@ -3673,6 +3765,10 @@
         <translation>[Àñõthér prõgràm wàs ûsîñg thé ñéw çõpý, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd. Trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>The copy is complete, but Glancelot couldn&apos;t check whether it was saved, and couldn&apos;t remove it. It&apos;s in “%1”. The original is unchanged. Check the copy before you delete anything.</source>
+        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s îñ “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
         <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
     </message>
@@ -3697,8 +3793,24 @@
         <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl wàsñ&apos;t fõûñd.]</translation>
     </message>
     <message>
+        <source>“%1” is waiting to be renamed.</source>
+        <translation>[“%1” îs wàîtîñg tõ bé réñàméd.]</translation>
+    </message>
+    <message>
+        <source>The folder “%1” is waiting to be created.</source>
+        <translation>[Thé fõldér “%1” îs wàîtîñg tõ bé çréàtéd.]</translation>
+    </message>
+    <message>
+        <source>The items you pasted are still being checked.</source>
+        <translation>[Thé îtéms ýõû pàstéd àré stîll béîñg çhéçkéd.]</translation>
+    </message>
+    <message>
         <source>Stopping…</source>
         <translation>[Stõppîñg…]</translation>
+    </message>
+    <message>
+        <source>Close Glancelot?</source>
+        <translation>[Çlõsé Glàñçélõt?]</translation>
     </message>
     <message>
         <source>Stop and close Glancelot?</source>
@@ -3741,6 +3853,22 @@
         <translation>[Stõp àñd çlõsé]</translation>
     </message>
     <message>
+        <source>What you pasted last wasn&apos;t copied.</source>
+        <translation>[Whàt ýõû pàstéd làst wàsñ&apos;t çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>What you pasted last wasn&apos;t moved yet.</source>
+        <translation>[Whàt ýõû pàstéd làst wàsñ&apos;t mõvéd ýét.]</translation>
+    </message>
+    <message>
+        <source>What you pasted last wasn&apos;t copied yet.</source>
+        <translation>[Whàt ýõû pàstéd làst wàsñ&apos;t çõpîéd ýét.]</translation>
+    </message>
+    <message>
+        <source>What you pasted last wasn&apos;t moved.</source>
+        <translation>[Whàt ýõû pàstéd làst wàsñ&apos;t mõvéd.]</translation>
+    </message>
+    <message>
         <source>“%1” is still being renamed.</source>
         <translation>[“%1” îs stîll béîñg réñàméd.]</translation>
     </message>
@@ -3751,6 +3879,18 @@
     <message>
         <source>Still working</source>
         <translation>[Stîll wõrkîñg]</translation>
+    </message>
+    <message>
+        <source>Still renaming</source>
+        <translation>[Stîll réñàmîñg]</translation>
+    </message>
+    <message>
+        <source>Still creating a folder</source>
+        <translation>[Stîll çréàtîñg à fõldér]</translation>
+    </message>
+    <message>
+        <source>Glancelot closes as soon as this is done.</source>
+        <translation>[Glàñçélõt çlõsés às sõõñ às thîs îs dõñé.]</translation>
     </message>
     <message>
         <source>Glancelot closes as soon as this is done. If you close it now, check the name afterwards.</source>
@@ -3833,6 +3973,58 @@
 <context>
     <name>RestartReport</name>
     <message>
+        <source>Show</source>
+        <translation>[Shõw]</translation>
+    </message>
+    <message>
+        <source>Show files kept after an interruption</source>
+        <translation>[Shõw fîlés képt àftér àñ îñtérrûptîõñ]</translation>
+    </message>
+    <message>
+        <source>An interruption left something that needs a look.</source>
+        <translation>[Añ îñtérrûptîõñ léft sõméthîñg thàt ñééds à lõõk.]</translation>
+    </message>
+    <message>
+        <source>An interruption left a change with an unclear result.</source>
+        <translation>[Añ îñtérrûptîõñ léft à çhàñgé wîth àñ ûñçléàr résûlt.]</translation>
+    </message>
+    <message>
+        <source>An interruption left %1 changes with an unclear result.</source>
+        <translation>[Añ îñtérrûptîõñ léft %1 çhàñgés wîth àñ ûñçléàr résûlt.]</translation>
+    </message>
+    <message>
+        <source>An interruption left %1 things that need a look.</source>
+        <translation>[Añ îñtérrûptîõñ léft %1 thîñgs thàt ñééd à lõõk.]</translation>
+    </message>
+    <message>
+        <source>Several changes to your files were cut short.</source>
+        <translation>[Sévéràl çhàñgés tõ ýõûr fîlés wéré çût shõrt.]</translation>
+    </message>
+    <message>
+        <source>A change to your files was cut short.</source>
+        <translation>[A çhàñgé tõ ýõûr fîlés wàs çût shõrt.]</translation>
+    </message>
+    <message>
+        <source>A change to your files was cut short. Done: %1. Some of it may not have been done.</source>
+        <translation>[A çhàñgé tõ ýõûr fîlés wàs çût shõrt. Dõñé: %1. Sõmé õf ît màý ñõt hàvé bééñ dõñé.]</translation>
+    </message>
+    <message>
+        <source>A change to your files was cut short. Done: %1. Not done: %2.</source>
+        <translation>[A çhàñgé tõ ýõûr fîlés wàs çût shõrt. Dõñé: %1. Nõt dõñé: %2.]</translation>
+    </message>
+    <message>
+        <source>A change to your files was cut short, but everything was done.</source>
+        <translation>[A çhàñgé tõ ýõûr fîlés wàs çût shõrt, bût évérýthîñg wàs dõñé.]</translation>
+    </message>
+    <message>
+        <source>“%1” has its own name again after an interruption.</source>
+        <translation>[“%1” hàs îts õwñ ñàmé àgàîñ àftér àñ îñtérrûptîõñ.]</translation>
+    </message>
+    <message>
+        <source>Files that have their own names again after an interruption: %1.</source>
+        <translation>[Fîlés thàt hàvé théîr õwñ ñàmés àgàîñ àftér àñ îñtérrûptîõñ: %1.]</translation>
+    </message>
+    <message>
         <source>A change without a file name</source>
         <translation>[À çhàñgé wîthõût à fîlé ñàmé]</translation>
     </message>
@@ -3889,6 +4081,10 @@
         <translation>[Thé résûlt îsñ&apos;t kñõwñ]</translation>
     </message>
     <message>
+        <source>Its name starts with a dot, so your file manager may hide it.</source>
+        <translation>[Îts ñàmé stàrts wîth à dõt, sõ ýõûr fîlé màñàgér màý hîdé ît.]</translation>
+    </message>
+    <message>
         <source>It was left under another name. Its own name is free, so it can be put back.</source>
         <translation>[Ît wàs léft ûñdér àñõthér ñàmé. Îts õwñ ñàmé îs fréé, sõ ît çàñ bé pût bàçk.]</translation>
     </message>
@@ -3923,6 +4119,10 @@
     <message>
         <source>Part of this record can&apos;t be read. It may be about a file that was left under another name.</source>
         <translation>[Pàrt õf thîs réçõrd çàñ&apos;t bé réàd. Ît màý bé àbõût à fîlé thàt wàs léft ûñdér àñõthér ñàmé.]</translation>
+    </message>
+    <message>
+        <source>This place can&apos;t be checked, because another drive is there now, or the drive has another number since it was connected again. The drive has to be back as it was.</source>
+        <translation>[Thîs plàçé çàñ&apos;t bé çhéçkéd, béçàûsé àñõthér drîvé îs théré ñõw, õr thé drîvé hàs àñõthér ñûmbér sîñçé ît wàs çõññéçtéd àgàîñ. Thé drîvé hàs tõ bé bàçk às ît wàs.]</translation>
     </message>
     <message>
         <source>This place can&apos;t be checked right now, so it isn&apos;t known what is there.</source>
@@ -3993,6 +4193,10 @@
         <translation>[Îñtérrûptéd: %1]</translation>
     </message>
     <message>
+        <source>Some of it may not have been done.</source>
+        <translation>[Sõmé õf ît màý ñõt hàvé bééñ dõñé.]</translation>
+    </message>
+    <message>
         <source>Can&apos;t be checked right now: %1</source>
         <translation>[Çàñ&apos;t bé çhéçkéd rîght ñõw: %1]</translation>
     </message>
@@ -4005,12 +4209,32 @@
         <translation>[àñd %1 mõré]</translation>
     </message>
     <message>
-        <source>Glancelot can&apos;t record more changes, because its list of interrupted changes is full. Deal with some of these to make room.</source>
-        <translation>[Glàñçélõt çàñ&apos;t réçõrd mõré çhàñgés, béçàûsé îts lîst õf îñtérrûptéd çhàñgés îs fûll. Déàl wîth sõmé õf thésé tõ màké rõõm.]</translation>
+        <source>A change couldn&apos;t be recorded, because Glancelot&apos;s list of interrupted changes was full. There is room again now.</source>
+        <translation>[A çhàñgé çõûldñ&apos;t bé réçõrdéd, béçàûsé Glàñçélõt&apos;s lîst õf îñtérrûptéd çhàñgés wàs fûll. Théré îs rõõm àgàîñ ñõw.]</translation>
+    </message>
+    <message>
+        <source>A change couldn&apos;t be recorded, because Glancelot&apos;s list of interrupted changes is full.</source>
+        <translation>[A çhàñgé çõûldñ&apos;t bé réçõrdéd, béçàûsé Glàñçélõt&apos;s lîst õf îñtérrûptéd çhàñgés îs fûll.]</translation>
+    </message>
+    <message>
+        <source>All of these are about places that can&apos;t be checked right now. Connecting their drives may make room.</source>
+        <translation>[All õf thésé àré àbõût plàçés thàt çàñ&apos;t bé çhéçkéd rîght ñõw. Çõññéçtîñg théîr drîvés màý màké rõõm.]</translation>
+    </message>
+    <message>
+        <source>Deal with some of these to make room.</source>
+        <translation>[Déàl wîth sõmé õf thésé tõ màké rõõm.]</translation>
     </message>
     <message>
         <source>A change to your files was cut short. This is what Glancelot found.</source>
         <translation>[À çhàñgé tõ ýõûr fîlés wàs çût shõrt. Thîs îs whàt Glàñçélõt fõûñd.]</translation>
+    </message>
+    <message>
+        <source>You can open this list again with the command “Show files kept after an interruption”.</source>
+        <translation>[Ýõû çàñ õpéñ thîs lîst àgàîñ wîth thé çõmmàñd “Shõw fîlés képt àftér àñ îñtérrûptîõñ”.]</translation>
+    </message>
+    <message>
+        <source>Something couldn&apos;t be read just now, so this list may not have everything. Glancelot looks again by itself.</source>
+        <translation>[Sõméthîñg çõûldñ&apos;t bé réàd jûst ñõw, sõ thîs lîst màý ñõt hàvé évérýthîñg. Glàñçélõt lõõks àgàîñ bý îtsélf.]</translation>
     </message>
     <message>
         <source>The list can&apos;t be read, because the folder with Glancelot&apos;s settings can&apos;t be used. Check that its drive is connected and that you may write to it.</source>
@@ -4073,8 +4297,8 @@
         <translation>[Dîsçàrd…]</translation>
     </message>
     <message>
-        <source>The folder couldn&apos;t be opened.</source>
-        <translation>[Thé fõldér çõûldñ&apos;t bé õpéñéd.]</translation>
+        <source>“%1” couldn&apos;t be shown. It may be gone, or its folder can&apos;t be opened.</source>
+        <translation>[“%1” çõûldñ&apos;t bé shõwñ. Ît màý bé gõñé, õr îts fõldér çàñ&apos;t bé õpéñéd.]</translation>
     </message>
     <message>
         <source>%1 (kept copy)</source>
@@ -4087,6 +4311,38 @@
     <message>
         <source>That can&apos;t be done right now.</source>
         <translation>[Thàt çàñ&apos;t bé dõñé rîght ñõw.]</translation>
+    </message>
+    <message>
+        <source>What was kept of “%1” was discarded.</source>
+        <translation>[Whàt wàs képt õf “%1” wàs dîsçàrdéd.]</translation>
+    </message>
+    <message>
+        <source>“%1” won&apos;t come up by itself while its place can&apos;t be checked.</source>
+        <translation>[“%1” wõñ&apos;t çõmé ûp bý îtsélf whîlé îts plàçé çàñ&apos;t bé çhéçkéd.]</translation>
+    </message>
+    <message>
+        <source>“%1”: %2</source>
+        <translation>[“%1”: %2]</translation>
+    </message>
+    <message>
+        <source>“%1” wasn&apos;t put back. %2</source>
+        <translation>[“%1” wàsñ&apos;t pût bàçk. %2]</translation>
+    </message>
+    <message>
+        <source>“%1” wasn&apos;t moved to the %3. %2</source>
+        <translation>[“%1” wàsñ&apos;t mõvéd tõ thé %3. %2]</translation>
+    </message>
+    <message>
+        <source>No copy of “%1” was saved. %2</source>
+        <translation>[Nõ çõpý õf “%1” wàs sàvéd. %2]</translation>
+    </message>
+    <message>
+        <source>“%1” wasn&apos;t discarded. %2</source>
+        <translation>[“%1” wàsñ&apos;t dîsçàrdéd. %2]</translation>
+    </message>
+    <message>
+        <source>“%1” is still in the list. %2</source>
+        <translation>[“%1” îs stîll îñ thé lîst. %2]</translation>
     </message>
     <message>
         <source>“%1” has its own name again.</source>
@@ -4105,8 +4361,8 @@
         <translation>[À çõpý wàs sàvéd às “%1”, bût ît çõûldñ&apos;t bé çõñfîrméd thàt ît&apos;s çõmplété. Lõõk àt ît béfõré ýõû dîsçàrd àñýthîñg.]</translation>
     </message>
     <message>
-        <source>This won&apos;t come up by itself again. It stays in this list.</source>
-        <translation>[Thîs wõñ&apos;t çõmé ûp bý îtsélf àgàîñ. Ît stàýs îñ thîs lîst.]</translation>
+        <source>This won&apos;t come up by itself while its place can&apos;t be checked. It stays in this list.</source>
+        <translation>[Thîs wõñ&apos;t çõmé ûp bý îtsélf whîlé îts plàçé çàñ&apos;t bé çhéçkéd. Ît stàýs îñ thîs lîst.]</translation>
     </message>
     <message>
         <source>It was discarded.</source>
@@ -4115,6 +4371,10 @@
     <message>
         <source>Nothing was discarded, because a file that belongs to this is still there: %1</source>
         <translation>[Ñõthîñg wàs dîsçàrdéd, béçàûsé à fîlé thàt bélõñgs tõ thîs îs stîll théré: %1]</translation>
+    </message>
+    <message>
+        <source>Nothing was discarded, because another drive is at this place now, or the drive has another number: %1</source>
+        <translation>[Nõthîñg wàs dîsçàrdéd, béçàûsé àñõthér drîvé îs àt thîs plàçé ñõw, õr thé drîvé hàs àñõthér ñûmbér: %1]</translation>
     </message>
     <message>
         <source>Nothing was discarded, because this place can&apos;t be checked right now: %1</source>
@@ -4127,6 +4387,30 @@
     <message>
         <source>“%1” has changed since it was listed, so nothing was done. Look at the list again.</source>
         <translation>[“%1” hàs çhàñgéd sîñçé ît wàs lîstéd, sõ ñõthîñg wàs dõñé. Lõõk àt thé lîst àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>“%1” has its own name again, but Glancelot couldn&apos;t finish this. It stays in the list, and Glancelot looks at it again when it next starts.</source>
+        <translation>[“%1” hàs îts õwñ ñàmé àgàîñ, bût Glàñçélõt çõûldñ&apos;t fîñîsh thîs. Ît stàýs îñ thé lîst, àñd Glàñçélõt lõõks àt ît àgàîñ whéñ ît ñéxt stàrts.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because its path is too long for the %2.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé îts pàth îs tõõ lõñg fõr thé %2.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because a path in it is too long for the %2. Shorten a folder name in it, then try again.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé à pàth îñ ît îs tõõ lõñg fõr thé %2. Shõrtéñ à fõldér ñàmé îñ ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because its folder can&apos;t be read, or is reached through a link.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé îts fõldér çàñ&apos;t bé réàd, õr îs réàçhéd thrõûgh à lîñk.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because a name in its path ends in a dot or a space.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé à ñàmé îñ îts pàth éñds îñ à dõt õr à spàçé.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays where it is, because not all of it could be checked. If it&apos;s a folder, make sure you can open every folder in it, then try again.</source>
+        <translation>[“%1” stàýs whéré ît îs, béçàûsé ñõt àll õf ît çõûld bé çhéçkéd. Îf ît&apos;s à fõldér, màké sûré ýõû çàñ õpéñ évérý fõldér îñ ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>“%1” couldn&apos;t be moved to the %2, so it stays where it is. Its drive may not have one.</source>
@@ -4179,6 +4463,22 @@
     <message>
         <source>Part of this record can&apos;t be read. It may be all that says where a file was left. If you discard it, Glancelot can&apos;t help you find that file any more.</source>
         <translation>[Pàrt õf thîs réçõrd çàñ&apos;t bé réàd. Ît màý bé àll thàt sàýs whéré à fîlé wàs léft. Îf ýõû dîsçàrd ît, Glàñçélõt çàñ&apos;t hélp ýõû fîñd thàt fîlé àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>Some of them may be the last ones, so save a copy first if you aren&apos;t sure.</source>
+        <translation>[Sõmé õf thém màý bé thé làst õñés, sõ sàvé à çõpý fîrst îf ýõû àréñ&apos;t sûré.]</translation>
+    </message>
+    <message>
+        <source>Glancelot forgets this change. If the file is still somewhere as “%1”, nothing will say any more which file it is, and Glancelot may remove an unfinished copy later.</source>
+        <translation>[Glàñçélõt fõrgéts thîs çhàñgé. Îf thé fîlé îs stîll sõméwhéré às “%1”, ñõthîñg wîll sàý àñý mõré whîçh fîlé ît îs, àñd Glàñçélõt màý rémõvé àñ ûñfîñîshéd çõpý làtér.]</translation>
+    </message>
+    <message>
+        <source>Glancelot forgets this change. If files of this change are still somewhere under temporary names, such as “%1”, nothing will say any more which files they are, and Glancelot may remove unfinished copies later.</source>
+        <translation>[Glàñçélõt fõrgéts thîs çhàñgé. Îf fîlés õf thîs çhàñgé àré stîll sõméwhéré ûñdér témpõràrý ñàmés, sûçh às “%1”, ñõthîñg wîll sàý àñý mõré whîçh fîlés théý àré, àñd Glàñçélõt màý rémõvé ûñfîñîshéd çõpîés làtér.]</translation>
+    </message>
+    <message>
+        <source>Glancelot forgets this change. If a file was left under another name, nothing will say any more where it is.</source>
+        <translation>[Glàñçélõt fõrgéts thîs çhàñgé. Îf à fîlé wàs léft ûñdér àñõthér ñàmé, ñõthîñg wîll sàý àñý mõré whéré ît îs.]</translation>
     </message>
     <message>
         <source>Glancelot forgets this change. Your files stay as they are.</source>

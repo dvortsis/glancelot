@@ -141,8 +141,8 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
     if (error) *error = why;
     if (originalDisplaced) *originalDisplaced = away;
     if (!replaced) return false;
-    if (!why.isEmpty()) return true; // the drive didn't save the new file, so the original stays where it is
-    // A file that this leaves is recorded as held by recordOutcomes.
+    if (!why.isEmpty()) return true; // the new file isn't confirmed, so the original stays where it is
+    // A file that this leaves is another program's version or still in use. recordOutcomes records it as held.
     while (operation.removeBackup(intent.index).code == journal::Code::Busy && waits()) {}
     return true;
 }

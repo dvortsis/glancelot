@@ -350,6 +350,7 @@ if(GLANCELOT_BUILD_VIEWER)
     include(cmake/PerfEnumTests.cmake) # A1 PERF-ENUM + F016
   endif()
   include(cmake/ReferencePinTests.cmake)
+  include(cmake/LastingNoticeTests.cmake) # COPY-DURABLE
   include(cmake/AssetGroupTests.cmake) # B1; also adds src/app/asset_group.cpp to glancelot_platform
   include(cmake/B1FollowupTests.cmake)
   include(cmake/ExportUiTests.cmake) # B3 (F070)
