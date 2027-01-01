@@ -1,0 +1,257 @@
+// B8A: what a window does with files that other processes hand over, and Settings > Browsing > Opening photos, through the shipped
+// Main.qml. Handing over between processes is in single_instance_tests.cpp; here the other process is a thread.
+// With GLANCELOT_FILE_OPENING_SHOTS set, pictures go to the log as text.
+#include "ui_test_support.hpp"
+#include "file_opening.hpp"
+#include "glancelot/settings_file.hpp"
+#include "instance_router.hpp"
+#include "open_requests.hpp"
+#include <QBuffer>
+#include <atomic>
+#include <cstdio>
+#include <thread>
+
+using glancelot::FileOpening;
+using glancelot::InstanceRouter;
+using glancelot::OpenRequests;
+
+namespace {
+constexpr int kWait = 20000;
+
+QQuickItem* item(Harness& h, const QString& name) { return named(h.window, name); }
+bool shown(Harness& h, const QString& name) { auto* found = item(h, name); return found && found->isVisible(); }
+bool checked(Harness& h) { auto* found = item(h, "openInNewWindow"); return found && found->property("checked").toBool(); }
+QQuickItem* scroller(QQuickItem* from) {
+    for (QQuickItem* at = from->parentItem(); at; at = at->parentItem()) if (at->property("contentY").isValid()) return at;
+    return nullptr;
+}
+bool inView(QQuickItem* what) {
+    const QRectF box = what->mapRectToItem(scroller(what), QRectF(0, 0, what->width(), what->height()));
+    return box.top() >= -0.5 && box.bottom() <= scroller(what)->height() + 0.5;
+}
+bool reveal(Harness& h, const QString& name) {
+    auto* what = item(h, name);
+    if (!what || !what->isVisible()) return false;
+    QMetaObject::invokeMethod(h.object("settingsDialog"), "revealItem", Q_ARG(QVariant, QVariant::fromValue(what)));
+    return QTest::qWaitFor([&] { return inView(what); }, kWait);
+}
+bool click(Harness& h, const QString& name) {
+    if (!reveal(h, name)) return false;
+    QTest::mouseClick(h.window, Qt::LeftButton, {}, sceneCenter(item(h, name)));
+    return true;
+}
+// Settings > Browsing with `opening` behind the rows, as app/main.cpp gives it to the window.
+bool openSettings(Harness& h, FileOpening& opening) {
+    QMetaObject::invokeMethod(h.object("settingsDialog"), "openSection", Q_ARG(QVariant, QString("browsing")), Q_ARG(QVariant, false));
+    if (!QTest::qWaitFor([&] { return h.object("settingsDialog")->property("opened").toBool() && item(h, "fileOpeningSettings"); }, kWait)) return false;
+    item(h, "fileOpeningSettings")->setProperty("opening", QVariant::fromValue<QObject*>(&opening));
+    return QTest::qWaitFor([&] { return shown(h, "openInNewWindow") && item(h, "openInNewWindow")->width() > 100; }, kWait);
+}
+void shot(Harness& h, const QString& name) {
+    if (qEnvironmentVariableIsEmpty("GLANCELOT_FILE_OPENING_SHOTS")) return;
+    QTest::qWait(300); // sleep-ok: only for pictures, past the colour transitions
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    h.window->grabWindow().save(&buffer, "PNG");
+    const QByteArray text = png.toBase64();
+    std::printf("\nSHOT %s\n", qPrintable(name));
+    for (qsizetype i = 0; i < text.size(); i += 3000) std::printf("PNG:%s\n", text.mid(i, 3000).constData());
+    std::printf("SHOTEND\n");
+    std::fflush(stdout);
+}
+}
+
+class FileOpeningUiTests final : public QObject {
+    Q_OBJECT
+    QTemporaryDir* config{};
+    InstanceRouter::Options options() const {
+        InstanceRouter::Options options{.settingsDirectory = config->path(), .answerMs = 60000, .startMs = 60000};
+        options.messageMs = 60000;
+        return options;
+    }
+    // Another process: hands `files` over and says whether they were taken.
+    struct Sender {
+        std::atomic_int answer{-1};
+        std::thread thread;
+        Sender(const InstanceRouter::Options& options, const QStringList& files)
+            : thread([this, options, files] { InstanceRouter router(options); answer = router.handOver(files, false) ? 1 : 0; }) {}
+        ~Sender() { thread.join(); }
+        bool answered(int wanted) { return QTest::qWaitFor([this] { return answer >= 0; }, kWait) && answer == wanted; }
+    };
+    static bool showing(Harness& h, const QString& path) {
+        return QTest::qWaitFor([&] { return h.viewer.filePath() == path && h.viewer.imageReady(); }, kWait);
+    }
+private slots:
+    void initTestCase() {
+        QQuickStyle::setStyle("Basic");
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+    }
+    void init() {
+        config = new QTemporaryDir(QDir::tempPath() + "/gfo-XXXXXX"); // short: a socket's path may have about 100 characters
+        QVERIFY(config->isValid());
+        qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8());
+        qputenv("XDG_RUNTIME_DIR", config->path().toUtf8());
+    }
+    void cleanup() { qunsetenv("GLANCELOT_CONFIG_DIR"); delete config; config = nullptr; }
+
+    void aHandedPhotoOpensLikeADroppedOne() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        const Media here(3), there(4);
+        QVERIFY(openFolder(h, here));
+        h.viewer.trigger("grid");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), kWait);
+        const auto tabs = h.viewer.tabs().size();
+        InstanceRouter router(options());
+        router.listen(false);
+        OpenRequests requests(h.viewer);
+        QCOMPARE(requests.follow(router, h.window), QStringList());
+        h.window->showMinimized();
+        QVERIFY(h.window->windowStates() & Qt::WindowMinimized);
+        Sender sender(options(), {there.path(1), there.path(2)});
+        QVERIFY(sender.answered(1));
+        QVERIFY(showing(h, there.path(1))); // the first one
+        QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 4, kWait); // the others are its neighbours
+        QVERIFY(!flag(h, "gridMode"));
+        QVERIFY(!(h.window->windowStates() & Qt::WindowMinimized));
+        QCOMPARE(h.viewer.tabs().size(), tabs); // in the current tab
+    }
+    void whatCameDuringTheStartOpens() {
+        Harness h; QVERIFY(h.window);
+        const Media there(2);
+        InstanceRouter router(options());
+        router.listen(false);
+        auto sending = options();
+        std::atomic_bool sent{false};
+        sending.startMs = 59000; // the second wait: the message is on its way
+        sending.waits = [&](int ms) { if (ms == 59000) sent = true; };
+        Sender sender(sending, {there.path(1)});
+        QTRY_VERIFY_WITH_TIMEOUT(sent, kWait);
+        OpenRequests requests(h.viewer);
+        const QStringList files = requests.follow(router, h.window); // as in app/main.cpp
+        if (!files.isEmpty()) requests.open(files);
+        QVERIFY(sender.answered(1));
+        QVERIFY(showing(h, there.path(1)));
+    }
+    void aFolderOpensAsAFolder() {
+        Harness h; QVERIFY(h.window);
+        const Media media(3);
+        OpenRequests requests(h.viewer);
+        requests.open({media.dir.path()});
+        QVERIFY(showing(h, media.path(0)));
+        QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        // Also one that is called like a photo.
+        QVERIFY(QDir(media.dir.path()).mkdir("trip.png"));
+        QVERIFY(QFile::copy(media.path(1), media.dir.filePath("trip.png/inside.png")));
+        requests.open({media.dir.filePath("trip.png")});
+        QVERIFY(showing(h, media.dir.filePath("trip.png/inside.png")));
+    }
+    void whatCannotBeOpenedSaysSo() {
+        Harness h; QVERIFY(h.window);
+        const Media media(1);
+        OpenRequests requests(h.viewer);
+        requests.open({media.dir.filePath("gone")});
+        QTRY_COMPARE_WITH_TIMEOUT(h.viewer.filePath(), media.dir.filePath("gone"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.loading(), kWait);
+        QVERIFY(!h.viewer.imageReady() && !h.viewer.status().isEmpty());
+        requests.open({media.path(0)}); // and the next one opens
+        QVERIFY(showing(h, media.path(0)));
+    }
+    void aQuestionOnScreenIsLeftAlone() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        const Media here(2), there(2);
+        QVERIFY(openFolder(h, here));
+        InstanceRouter router(options());
+        router.listen(false);
+        OpenRequests requests(h.viewer);
+        requests.follow(router, h.window);
+        FileOpening opening(h.viewer);
+        QVERIFY(openSettings(h, opening));
+        QVERIFY(flag(h, "modalOpen"));
+        {
+            Sender sender(options(), {there.path(0)});
+            QVERIFY(sender.answered(0)); // it opens a window of its own
+        }
+        QCOMPARE(h.viewer.filePath(), here.path(0));
+        QMetaObject::invokeMethod(h.object("settingsDialog"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen"), kWait);
+        Sender sender(options(), {there.path(0)});
+        QVERIFY(sender.answered(1));
+        QVERIFY(showing(h, there.path(0)));
+    }
+
+    void theSwitchIsKept() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        QVERIFY(openSettings(h, opening));
+        QVERIFY(!checked(h)); // off until somebody asks for it
+        QVERIFY(!FileOpening::newWindowWanted());
+        QVERIFY(click(h, "openInNewWindow"));
+        QTRY_VERIFY_WITH_TIMEOUT(checked(h) && FileOpening::newWindowWanted(), kWait); // what the next process reads
+        QVERIFY(!shown(h, "openInNewWindowNotSaved"));
+        QVERIFY(h.viewer.resetSection("browsing"));
+        QTRY_VERIFY_WITH_TIMEOUT(!checked(h), kWait);
+        QVERIFY(!FileOpening::newWindowWanted());
+        // Another window changes it while this one runs.
+        QVERIFY(glancelot::updateSettings([](QJsonObject& settings) { settings["openInNewWindow"] = true; }).ok());
+        QMetaObject::invokeMethod(h.object("settingsDialog"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!h.object("settingsDialog")->property("visible").toBool(), kWait);
+        QVERIFY(openSettings(h, opening));
+        QTRY_VERIFY_WITH_TIMEOUT(checked(h), kWait);
+    }
+    void aChangeThatCannotBeSavedGoesBack() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        QVERIFY(openSettings(h, opening));
+        // The settings of a newer version are never written to.
+        QFile file(config->filePath("settings.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("{\"schema\":99}") > 0);
+        file.close();
+        QVERIFY(click(h, "openInNewWindow"));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "openInNewWindowNotSaved"), kWait);
+        QVERIFY(!checked(h));
+        shot(h, "not-saved");
+        QVERIFY(QFile::remove(file.fileName()));
+        QVERIFY(click(h, "openInNewWindow"));
+        QTRY_VERIFY_WITH_TIMEOUT(checked(h) && !shown(h, "openInNewWindowNotSaved"), kWait);
+        QVERIFY(FileOpening::newWindowWanted());
+    }
+    void theSearchFindsIt() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        QVERIFY(openSettings(h, opening));
+        item(h, "settingsSearch")->setProperty("text", "new window");
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "openInNewWindow"), kWait);
+        QVariant found;
+        QVERIFY(QMetaObject::invokeMethod(h.object("settingsDialog"), "sectionMatches", Q_RETURN_ARG(QVariant, found), Q_ARG(QVariant, QString("browsing"))));
+        QVERIFY(found.toBool());
+        item(h, "settingsSearch")->setProperty("text", "filmstrip");
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "openInNewWindow"), kWait);
+    }
+    void itFitsEveryWindow_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("wide-dark") << 1280 << "dark";
+        QTest::newRow("narrow-light") << 560 << "light";
+    }
+    void itFitsEveryWindow() {
+        QFETCH(int, width);
+        QFETCH(QString, mode);
+        Harness h; QVERIFY(h.window);
+        h.theme.setMode(mode);
+        h.window->resize(width, 800); QVERIFY(activate(h));
+        FileOpening opening(h.viewer);
+        QVERIFY(openSettings(h, opening));
+        QVERIFY(reveal(h, "openInNewWindow"));
+        auto* row = item(h, "openInNewWindow");
+        QTRY_VERIFY_WITH_TIMEOUT(row->mapToItem(scroller(row), QPointF(row->width(), 0)).x() <= scroller(row)->width() + 0.5, kWait);
+        QVERIFY(row->height() >= row->property("contentItem").value<QQuickItem*>()->implicitHeight());
+        shot(h, "opening-" + QString::fromLatin1(QTest::currentDataTag()));
+    }
+};
+
+QTEST_MAIN(FileOpeningUiTests)
+#include "file_opening_ui_tests.moc"

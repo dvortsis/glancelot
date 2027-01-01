@@ -721,6 +721,21 @@
     </message>
 </context>
 <context>
+    <name>FileOpeningSettings</name>
+    <message>
+        <source>Open photos in a new window</source>
+        <translation>[Õpéñ phõtõs îñ à ñéw wîñdõw]</translation>
+    </message>
+    <message>
+        <source>When this is off, a photo that you open in your file manager appears in the Glancelot window that you used last.</source>
+        <translation>[Whéñ thîs îs õff, à phõtõ thàt ýõû õpéñ îñ ýõûr fîlé màñàgér àppéàrs îñ thé Glàñçélõt wîñdõw thàt ýõû ûséd làst.]</translation>
+    </message>
+    <message>
+        <source>This couldn&apos;t be saved, so nothing has changed. Check that the settings folder can be written to, then try again.</source>
+        <translation>[Thîs çõûldñ&apos;t bé sàvéd, sõ ñõthîñg hàs çhàñgéd. Çhéçk thàt thé séttîñgs fõldér çàñ bé wrîttéñ tõ, théñ trý àgàîñ.]</translation>
+    </message>
+</context>
+<context>
     <name>Files</name>
     <message>
         <source>A name in this path ends in a dot or a space, and Windows can mix it up with another one. Rename it with the app or system that made it, then try again.</source>
@@ -2546,6 +2561,10 @@
     <message>
         <source>Keeps the folder panel visible and makes room for the photo in wider windows.</source>
         <translation>[Kééps thé fõldér pàñél vîsîblé àñd màkés rõõm fõr thé phõtõ îñ wîdér wîñdõws.]</translation>
+    </message>
+    <message>
+        <source>Opening photos</source>
+        <translation>[Õpéñîñg phõtõs]</translation>
     </message>
     <message>
         <source>This window</source>
