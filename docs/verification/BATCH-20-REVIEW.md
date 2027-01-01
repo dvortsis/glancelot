@@ -76,3 +76,24 @@ There was no conflict and no edit by hand. What was followed through the joined 
 
 - One line changed since `212ee342`: `announcementShown()` passes `{false, {}}` to `lookNow()` instead of `{false, 0}`. 154 had made the second field a set, and this call was missed there, in the packet review and here. The empty set names no operation, as the 0 did before. So the last look is used again, except for what was in use then and what is new or has changed since. That is right here, because only the list of announced things was written, and it is read again in any case.
 - All callers of `lookNow()` and `act()` fit the set now. The other types and functions that the batch changed (the journal's `Completed`, `Folder::Record`, `Entry`, `withRoom()`, `claim()`, `mayRemove()`, `replaceInPlace()`, `store()` of the metadata cache, the recovery session) were searched for callers that still have the old form. None was found, but only the compiler settles that.
+
+## The head with both fixes, `0c6b0473380f854ede212379b6733dd4612ff359`: right by reading, approval waits for green runs
+
+Reviewed: `git diff 0fe98563 0c6b0473`. It is `51c3bab7` (143, the faster contrast test) and `24c7d139` (154, kept files). Both branches start at `0fe98563`, they change different files, and neither merge has an edit by hand. Nothing blocks.
+
+**Kept files in the batch.** `KEPT-FILES-CLEAR-REVIEW-B20.md` and `KEPT-FILES-CLEAR-REVIEW-SPEED.md` approve the change itself, on a base that had 131 and 148 already. Here only how it fits:
+
+- **148.** `trashBackup()` has a log of its own, opened by `claim()` for a record that nobody runs. It closes that log after the entry, still with the operation's lock, and adds nothing afterwards, so 148's way to open a closed log again isn't used. What is known of the record is apart from 148's index and its last scan, and doesn't change them: the next look sees another size and reads what was added. A record that the history drops in between isn't found any more, and then `claim()` refuses as before.
+- **131.** `releaseBackup()` calls `claim()` without an item, so it always reads the whole record. If it has the record while the files are moved, the file gets its second turn. If it was there in between, the record has grown, and all of it is read again. The sidecar service works on threads of its own, where nothing is known.
+- The list of writing places (`path_writes_tests.cpp`) was checked again with the same script: 51 entries, all counts right.
+
+**`tests/contrast_ui_tests.cpp`**, reviewed here for the first time:
+
+- **Nothing is checked less.** All seven buttons and both dots are still looked at in each of the 80 palettes, with the same limit of 3:1, and the count of 80 is still checked. The pass now also asks for exactly one ring, for the keyboard focus and for the button's fill in each palette. All eight kinds of selected items are still looked at in three families, light and dark, and so is an item of each kind that isn't selected.
+- **The dots** are read while the settings are closed. Their colour and the page's are plain bindings to the theme, so they follow. The test stops if one of the items is gone.
+- **All buttons on one screen.** The delete confirmation is opened without its dimmed background for this pass, and `cleanup()` puts that back. The samples lie beside the dialog. If something covered a button, line and surroundings would have the same colour, and that is a miss, not a pass.
+- **Misses** are collected and reported with the button, the palette, the ratio and the three colours. After a mark that isn't drawn within 10 seconds, the other palettes are looked at without waiting. That can add misses to a test that is red already, but it can't make one green.
+- **It can fail for the right reason:** without the gap, the pixel inside the line is the fill, and the ratio falls below the limit. The broken copies in the handoff are aimed at that. Their output is still to come.
+- Without the folder for evidence, `theDeleteConfirmationIsPictured` does nothing and passes. It only takes pictures. `QSKIP` would say so more clearly (not blocking).
+
+**Compile errors:** none found for GCC or MSVC, in the program or in the tests. As the last section shows, only the runs settle that.
