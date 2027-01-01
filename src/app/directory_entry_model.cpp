@@ -1059,10 +1059,9 @@ void DirectoryEntryModel::pictureRead(const QString& path, quint64 epoch, const 
         first->folder = true; // two sizes of it show two files, and nobody knows which one is on the tile: it counts as neither until the next epoch
     }
 }
-void DirectoryEntryModel::tileShown(const QString& path, bool picture) {
+void DirectoryEntryModel::tileShown(const QString& path) {
     const QString key = keyFor(path);
-    if (picture && !d->pictures.contains(key)) return; // it is of an earlier epoch
-    d->ticked.remove(key);
+    if (d->pictures.contains(key)) d->ticked.remove(key); // else the picture is of an earlier epoch
 }
 int DirectoryEntryModel::ticksBehind() const { return d->ticked.isEmpty() ? 0 : d->tickChanges; }
 QStringList DirectoryEntryModel::selectedPaths() const {

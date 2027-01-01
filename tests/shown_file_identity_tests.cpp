@@ -311,7 +311,7 @@ private slots:
         const SeenFile was = nowAt(paths[1]);
         QVERIFY(place.happen(what));
         // Where no creation time is kept, a new file can have the number of the one before it. Size and time then tell that it changed.
-        if (what == "written anew" && was.born == 0 && nowAt(paths[1]).identity == was.identity) reason = "changedSinceSeen";
+        if (told && (what == "written anew" || what == "edited") && was.born == 0 && nowAt(paths[1]).identity == was.identity) reason = "changedSinceSeen";
         const QByteArray there = bytesOf(paths[1]);
         const QStringList all{"a.jpg", "b.jpg", "c.jpg"}, others{"a.jpg", "c.jpg"}, expected = reason.isEmpty() ? all : others;
         const QMap<QString, QString> refused = reason.isEmpty() ? QMap<QString, QString>{} : QMap<QString, QString>{{"b.jpg", reason}};
@@ -376,6 +376,7 @@ private slots:
         QVERIFY(place.make());
         const QString b = place.file("b.jpg");
         const QVariant seen = told ? shownNow({b}) : QVariant();
+        if (what == "edited" && nowAt(b).born == 0) error = "It changed after"; // as in theOthersGoOn
         QVERIFY(place.happen(what));
         MutationService service;
         quint64 id = 0;
@@ -731,11 +732,11 @@ private slots:
         const Said first = plan();
         QCOMPARE(first.planned, others);
         QCOMPARE(first.refused, (QMap<QString, QString>{{"b.jpg", byPicture ? "anotherFile" : "changedSinceSeen"}}));
-        grid.tileShown(b, true); // still with the earlier picture
+        grid.tileShown(b); // still with the earlier picture
         QCOMPARE(plan().planned, others);
         grid.pictureRead(b, grid.epoch(), nowAt(b)); // the new one is there, and not on screen yet
         QCOMPARE(plan().planned, others);
-        grid.tileShown(b, true);
+        grid.tileShown(b);
         QCOMPARE(grid.ticksBehind(), 0);
         QCOMPARE(plan().planned, all);
     }

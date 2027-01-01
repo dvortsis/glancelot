@@ -93,8 +93,8 @@ public:
     Q_INVOKABLE QVariant seenFiles() const;
     // Which file the thumbnail of `path` was read from, of this epoch (ThumbnailService::pictureRead()).
     void pictureRead(const QString& path, quint64 epoch, const glancelot::SeenFile& file);
-    // The row is on screen with all that it has to show, so from now on a selected one stands for that file. `picture`: with its picture.
-    Q_INVOKABLE void tileShown(const QString& path, bool picture);
+    // The tile is on screen with its picture, so from now on a selected row stands for that file.
+    Q_INVOKABLE void tileShown(const QString& path);
     int ticksBehind() const;
     Q_INVOKABLE int rowOf(const QString& path) const;  // -1 when absent
     Q_INVOKABLE QString pathAt(int row) const;

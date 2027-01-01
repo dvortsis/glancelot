@@ -196,10 +196,21 @@ private slots:
         QCOMPARE(other.readAll(), bytes);
     }
     // A selected tile keeps its selection when another file takes the name. It means that file once the tile has shown its picture.
+    // The list view shows no pictures, so there the row has to be selected again.
+    void aSelectedTileAndItsNewPicture_data() {
+        QTest::addColumn<bool>("list");
+        QTest::newRow("tiles") << false;
+        QTest::newRow("list") << true;
+    }
     void aSelectedTileAndItsNewPicture() {
+        QFETCH(bool, list);
         Album album;
         QVERIFY(album.make());
         QVERIFY(show(album, true));
+        QQuickItem* pane = named(h().window, "photoGrid");
+        const auto tiles = qScopeGuard([&] { pane->setProperty("details", false); });
+        pane->setProperty("details", list);
+        QTRY_COMPARE_WITH_TIMEOUT(pane->property("detailsLayout").toBool(), list, kWait);
         QVERIFY(album.anotherTakesTheName());
         h().fileGrid.refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!h().fileGrid.loading() && h().fileGrid.ticksBehind() != 0, kWait);
@@ -211,6 +222,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
         h().model.invalidate();
         h().fileGrid.pictureRead(album.file("b.jpg"), h().fileGrid.epoch(), {}); // as the thumbnail service does before the picture comes
+        if (list) {
+            QVERIFY(ask());
+            QCOMPARE(names(summaryOf(flow)["rejected"]), QStringList{"b.jpg"});
+            QVERIFY(QMetaObject::invokeMethod(flow, "closeConfirm"));
+            QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);
+            h().fileGrid.select(h().fileGrid.rowOf(album.file("b.jpg")));
+        }
         QTRY_COMPARE_WITH_TIMEOUT(h().fileGrid.ticksBehind(), 0, kWait);
         QVERIFY(ask());
         QCOMPARE(names(summaryOf(flow)["targets"]), QStringList{"b.jpg"});

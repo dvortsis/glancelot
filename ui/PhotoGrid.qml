@@ -1061,9 +1061,9 @@ Rectangle {
             readonly property bool image: kind === "image"
             property bool pictureShown: false // set like the next one
             // A selected row that stood for an earlier file means what its tile shows once that is on screen.
-            readonly property int ticksShown: fileGrid.ticksBehind && isSelected && (pictureShown || !image || panel.details)
+            readonly property int ticksShown: fileGrid.ticksBehind && isSelected && pictureShown
                 && y + height > grid.contentY && y < grid.contentY + grid.height ? fileGrid.ticksBehind : 0
-            onTicksShownChanged: if (ticksShown) fileGrid.tileShown(path, pictureShown)
+            onTicksShownChanged: if (ticksShown) fileGrid.tileShown(path)
             property bool previewFailed: false // set by the tile's image (it lives in the tile component, absent in details mode)
             readonly property string extension: panel.fileExtension(name)
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
