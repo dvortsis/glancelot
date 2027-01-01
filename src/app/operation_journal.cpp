@@ -43,17 +43,6 @@ struct ByIndex {
     bool operator()(const ItemState& item, qint64 index) const { return item.index < index; }
     bool operator()(qint64 index, const ItemState& item) const { return index < item.index; }
 };
-// QDirIterator does this by itself, the standard library doesn't.
-std::filesystem::path longPath(const QString& folder) {
-#ifdef Q_OS_WIN
-    const QString native = QDir::toNativeSeparators(QDir::cleanPath(folder));
-    if (native.startsWith(QLatin1String("\\\\?\\"))) return native.toStdWString();
-    if (native.startsWith(QLatin1String("\\\\"))) return (QLatin1String("\\\\?\\UNC\\") + native.mid(2)).toStdWString();
-    return (QLatin1String("\\\\?\\") + native).toStdWString();
-#else
-    return QDir(folder).filesystemPath();
-#endif
-}
 const QString kJournalFull = QStringLiteral("the journal is full, and everything in it is still needed");
 }
 
@@ -93,9 +82,9 @@ Core::Preimages Core::preimages(std::optional<quint64> only, bool* whole) const 
     const QString start = QStringLiteral("pre-") + (only ? hex(*only) + QLatin1Char('-') : QString());
     std::error_code error;
     if (hook(Point::List, dir)) error = std::make_error_code(std::errc::io_error);
-    // Not a QDirIterator, which can't say that it had to stop.
+    // Not a QDirIterator, which can't say that it had to stop. That one finds very long paths by itself, this one needs systemPath().
     std::filesystem::directory_iterator it, end;
-    if (!error) it = std::filesystem::directory_iterator(longPath(dir), error);
+    if (!error) it = std::filesystem::directory_iterator(glancelot::detail::systemPath(QDir(dir).filesystemPath()), error);
     bool all = true;
     while (!error && it != end) {
         const QString file = QFileInfo(it->path()).fileName();
