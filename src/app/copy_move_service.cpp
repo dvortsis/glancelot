@@ -1838,7 +1838,8 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     const bool destinationExists = QFileInfo(destinationDir).isDir();
     if (!destinationExists) summary.insert(QStringLiteral("error"), QStringLiteral("destinationMissing"));
 
-    struct Candidate { assets::Planned planned; MutationTarget snapshot; QString name; bool sameFolder{}; };
+    struct Candidate { assets::Planned planned; MutationTarget snapshot; QString name; bool sameFolder{};
+                       QString chosen; bool taken{}; }; // the name it gets there, and whether its own is taken
     std::vector<std::vector<Candidate>> assetsInOrder;
     std::map<std::string, std::size_t> assetOfKey;
     std::optional<copy_safety::EnclosingFolders> enclosing; // read once, for the first folder
@@ -1882,14 +1883,16 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         }
         const auto [slot, added] = assetOfKey.try_emplace(keyed.assetKeys[i], assetsInOrder.size());
         if (added) assetsInOrder.emplace_back();
-        assetsInOrder[slot->second].push_back({planned, *snapshot, name, sameFolder});
+        assetsInOrder[slot->second].push_back({planned, *snapshot, name, sameFolder, name});
     }
 
-    // A move takes no sidecar away from a photo that stays. A copy parts nothing, so it takes them all.
+    // A move takes no sidecar away from a photo that stays. A copy parts nothing, so it takes them all. Whether any stays now.
     const auto leaveSidecars = [&] {
-        if (mode != CopyMoveService::TransferMode::Move) return;
+        std::size_t stay = 0;
+        if (mode != CopyMoveService::TransferMode::Move) return false;
         for (auto& asset : assetsInOrder)
-            std::erase_if(asset, [&](const Candidate& item) { return !cancel.stop_requested() && goesByName(item.planned) && left.sidecar(item.planned.member.path); });
+            stay += std::erase_if(asset, [&](const Candidate& item) { return !cancel.stop_requested() && goesByName(item.planned) && left.sidecar(item.planned.member.path); });
+        return stay > 0;
     };
     // The companions of a refused file stay with it: they belong to the photo that was meant. The rest is planned anew, because a
     // companion may belong to another requested file as well.
@@ -1926,43 +1929,54 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         if (row.toMap().value(QStringLiteral("reason")).toString() != QLatin1String("missing")) left.photo(nativePath(row.toMap().value(QStringLiteral("path")).toString()));
     leaveSidecars();
     if (stopped()) return plan;
-    std::erase_if(assetsInOrder, [](const auto& asset) { return asset.empty(); });
 
-    // Names this plan gives out join the set, so two sources can't aim at one target.
-    NameSet names = destinationExists ? NameSet::read(nativePath(destinationDir), cancel) : NameSet(true);
+    const NameSet present = destinationExists ? NameSet::read(nativePath(destinationDir), cancel) : NameSet(true);
     if (stopped()) return plan;
     const QDir target(destinationDir);
+    // The names. An asset stays as a whole when one of its names is too long there or has no free number, and so does every sidecar that
+    // may belong to it, also one of another asset. Then the names are chosen again, without those.
+    for (bool again = true; again;) {
+        bool stays = false;
+        NameSet names = present; // those this plan gives out join the set, so two sources can't aim at one target
+        for (auto& asset : assetsInOrder) {
+            if (stopped()) return plan;
+            const auto partsOf = [&](const Candidate& member) {
+                const bool folder = member.snapshot.kind == TargetKind::Folder;
+                return asset.size() > 1 && !folder ? splitAssetName(member.name, member.planned.member.sidecar) : nameParts(member.name, folder);
+            };
+            for (auto& member : asset) member.taken = names.contains(member.name);
+            const bool collides = std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.taken; });
+            const int shared = !collides ? 0 : firstFreeNumber([&](int n) {
+                return std::none_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(numberedName(partsOf(member), n)); });
+            }, cancel);
+            if (stopped()) return plan;
+            for (auto& member : asset) member.chosen = shared ? numberedName(partsOf(member), shared) : member.name;
+            const bool unnamed = collides && !shared; // keep both can't name it, and skip leaves it: either way it doesn't run
+            if (unnamed || std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return tooLongForTarget(clean(target.filePath(member.chosen)).size()); })) {
+                for (const auto& member : asset) {
+                    rejected.append(rejection(member.planned.member.path, unnamed ? QStringLiteral("noFreeName") : QStringLiteral("targetTooLong")));
+                    left.photo(member.planned.member.path);
+                }
+                asset.clear();
+                stays = true;
+            }
+            for (const auto& member : asset) names.insert(member.chosen);
+        }
+        again = stays && leaveSidecars();
+        if (stopped()) return plan;
+    }
+    std::erase_if(assetsInOrder, [](const auto& asset) { return asset.empty(); });
+
     int files = 0, folders = 0, nextAsset = 0;
     double bytes = 0;
     for (const auto& asset : assetsInOrder) {
         if (stopped()) return plan;
-        const bool collides = std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(member.name); });
-        const auto partsOf = [&](const Candidate& member) {
-            const bool folder = member.snapshot.kind == TargetKind::Folder;
-            return asset.size() > 1 && !folder ? splitAssetName(member.name, member.planned.member.sidecar) : nameParts(member.name, folder);
-        };
-        int shared = 0;
-        if (collides) {
-            shared = firstFreeNumber([&](int n) {
-                return std::none_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(numberedName(partsOf(member), n)); });
-            }, cancel);
-            if (stopped()) return plan;
-            if (!shared) { // keep both can't name it, and skip leaves it: either way it doesn't run
-                for (const auto& member : asset) rejected.append(rejection(member.planned.member.path, QStringLiteral("noFreeName")));
-                continue;
-            }
-        }
-        const auto nameOf = [&](const Candidate& member) { return shared ? numberedName(partsOf(member), shared) : member.name; };
-        // Together, as above: a sidecar doesn't go without its photo.
-        if (std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return tooLongForTarget(clean(target.filePath(nameOf(member))).size()); })) {
-            for (const auto& member : asset) rejected.append(rejection(member.planned.member.path, QStringLiteral("targetTooLong")));
-            continue;
-        }
+        const bool collides = std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.taken; });
         const int assetIndex = nextAsset++;
         for (const auto& member : asset) {
-            const QString chosen = nameOf(member);
+            const QString& chosen = member.chosen;
             const QString source = displayPath(member.planned.member.path);
-            if (names.contains(member.name)) {
+            if (member.taken) {
                 // A copy into the source's own folder collides only with itself (contract, November 12).
                 collisions.append(QVariantMap{{"path", source}, {"target", clean(target.filePath(member.name))},
                                               {"requestedBy", displayPath(member.planned.requestedBy)}, {"name", member.name},
@@ -1974,7 +1988,6 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             (member.snapshot.kind == TargetKind::Folder ? folders : files) += 1;
             bytes += double(member.snapshot.bytes);
         }
-        for (const auto& member : asset) names.insert(nameOf(member));
     }
     summary.insert(QStringLiteral("mode"), mode == CopyMoveService::TransferMode::Move ? QStringLiteral("move") : QStringLiteral("copy"));
     summary.insert(QStringLiteral("destination"), destinationDir);

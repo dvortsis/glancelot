@@ -1561,6 +1561,32 @@ private slots:
             QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), (QStringList{"targetTooLong", "targetTooLong"}));
         }
     }
+    // A sidecar that may belong to two photos stays with the one that can't go, and the other one then gets the name it has without it.
+    void aSidecarStaysWithAPhotoThatCantGo_data() {
+        QTest::addColumn<bool>("tooLong"); // otherwise no number is free for it
+        QTest::newRow("its path would be too long") << true;
+        QTest::newRow("no number is free") << false;
+    }
+    void aSidecarStaysWithAPhotoThatCantGo() {
+        QFETCH(bool, tooLong);
+        QTemporaryDir source, target;
+        const QString raw = touch(source, "IMG.CR2"), other = touch(source, "IMG.tiff");
+        touch(source, "IMG.xmp");
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
+        if (tooLong) copy_safety::targetLimitForTesting = target.filePath("IMG.tiff").size(); // one character more than the others have
+        else for (const char* name : {"IMG.tiff", "IMG (2).tiff", "IMG.xmp"}) touch(target, name, "there");
+        NumberLimitScope limit(3); // only (2) may be tried
+        CopyMoveService service;
+        for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {
+            const bool move = mode == CopyMoveService::TransferMode::Move;
+            const QVariantMap summary = planOf(service, {raw, other}, target.path(), "asset", mode);
+            QCOMPARE(namesIn(summary["targets"].toList()), move ? QStringList{"IMG.CR2"} : (QStringList{"IMG.CR2", "IMG.xmp"}));
+            QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), move ? QStringList{""} : tooLong ? (QStringList{"", ""}) : (QStringList{"IMG (2).CR2", "IMG (2).xmp"}));
+            QCOMPARE(namesIn(summary["rejected"].toList()), QStringList{"IMG.tiff"});
+            QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), QStringList{tooLong ? "targetTooLong" : "noFreeName"});
+            QCOMPARE(summary["rejected"].toList().value(0).toMap()["sidecars"].toString(), move ? QString("IMG.xmp") : QString());
+        }
+    }
     // What the service does where it writes to such a path all the same.
     void longPathsMoveAndCountAsTaken() {
         copy_safety::targetLimitForTesting = 100000;
