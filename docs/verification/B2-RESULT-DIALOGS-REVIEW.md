@@ -1,5 +1,24 @@
 # Review: the order of the result dialogs
 
+## Head `777e6343f2cc6d2fc959f8b1780adbca253572bf`
+
+**APPROVED**, by reading only. Reviewed: `git diff b60f529f 777e6343`. The finding that was sent to the lead is dealt with, and nothing new blocks. This head has no run results yet, which is an open item for the lead.
+
+| Point | Result |
+| --- | --- |
+| `ui/DetachedPaneHost.qml`, the condition on the focused item | Right. Only the window with the keyboard has such an item |
+| `ui/Main.qml`, the line for a button of a pane's own window | Right for all four panes: the same values that `DetachedPaneHost.qml` sets. It does nothing once the keyboard is back in the main window, and nothing for a dialog there |
+| `ui/Main.qml`, the line for something that belongs to no pane | Right. It does nothing while a dialog is open, so a command from the command search keeps its target |
+| `theWindowWithTheKeysGivesTheTarget` | Can fail. Z82 breaks the row "grid", and by reading "divider" and "photo" too. Z83 breaks only "divider". So "photo" guards the first condition only |
+| What that test touches | Only its own generated folder. The question about the deletion is opened and closed, never confirmed; the paste copies one file between two folders in there |
+| The announcement of an open list | Right. It says the new title, and the check fails without the line (Z84) |
+
+Note, doesn't block: if every item failed, before and now, the title is the same as before, so the announcement doesn't say that the list grew. Adding `resultsDialog.message`, which has the number, would.
+
+### Not verified
+
+Anything by running, and the fail-before runs Z68 to Z84. No test reaches the line for a button of a pane's own window, as the handoff says.
+
 ## Head `b60f529f30286c3cf73e51ac6c812107fe7050bd`
 
 **CHANGES REQUIRED**, by reading only: one finding about this round was sent to the lead, with a small fix. Everything else is good: R1, the five notes and the left-over sentence are dealt with. Reviewed: `git diff 272af9aa b60f529f`. The verdict on `272af9aa` is below. This head has no run results yet.
