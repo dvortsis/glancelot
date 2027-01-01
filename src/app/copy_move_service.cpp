@@ -2810,7 +2810,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 while (state->paused.load() && !state->cancelled.load()) QThread::msleep(50);
                 return !(stoppedComparing = state->cancelled.load());
             };
-            // A copy compares its source at the end, before it is saved and gets its name. A move does so right before its source goes.
+            const bool noChangeTime = mode == TransferMode::Move && !copy_safety::keepsChangeTime(src, sourceState);
+            const QString checking = QStringLiteral("Checking %1...").arg(targetName);
+            // A copy compares its source at the end, before it is saved and gets its name. A move does so before it
+            // replaces a file, and right before its source goes.
             if (mode == TransferMode::Copy && complete && !state->cancelled.load()) {
                 const auto now = copy_safety::conditionAfterReading(srcFile, src, opened, {temporary->path(), false, goOnComparing});
                 if (now != copy_safety::Condition::Unchanged && !state->cancelled.load()) {
@@ -2826,7 +2829,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
                 // For a move, checked here too: once the target is replaced, an outdated copy can't be taken back.
                 // A source that is gone or can't be read doesn't stop it: the copy is good, and may be the only one left.
-                const bool changed = mode == TransferMode::Move && copy_safety::conditionOf(src, before) == copy_safety::Condition::Changed;
+                const bool compare = mode == TransferMode::Move && synced && !state->cancelled.load() && (noChangeTime || copy_safety::isOpenForWriting(src));
+                if (compare) state->updateStatus(targetName, checking);
+                const bool changed = mode == TransferMode::Move
+                    && (compare ? copy_safety::conditionOf(src, before, {writePath, noChangeTime, goOnComparing}) : copy_safety::conditionOf(src, before)) == copy_safety::Condition::Changed;
                 const bool verified = synced && !state->cancelled.load() && !changed
                     && complete && copy_safety::stateOf(writePath).size == sourceState.size;
                 QString replaceError;
@@ -2922,10 +2928,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (copyState.size != sourceState.size || !copy_safety::stateOf(destPath).sameContents(copyState)) return fail(copyUnconfirmed);
                 const QString sourceUnknown = QStringLiteral("SourceUnknown: copied successfully, but the original source could not be checked.");
                 const QString stopped = QStringLiteral("Cancelled: stopped before it finished. Source preserved."); // while it was compared
-                const copy_safety::Recheck recheck{destPath, !copy_safety::keepsChangeTime(src, sourceState), goOnComparing};
-                if (recheck.always) state->updateStatus(targetName, QStringLiteral("Checking %1...").arg(targetName));
+                const copy_safety::Recheck recheck{destPath, noChangeTime, goOnComparing};
+                if (noChangeTime) state->updateStatus(targetName, checking);
                 if (match == copy_safety::FileIdentityMatch::Unknown) {
-                    const auto now = recheck.always || copy_safety::isOpenForWriting(src) ? copy_safety::conditionOf(src, before, recheck) : copy_safety::conditionOf(src, before);
+                    const auto now = noChangeTime || copy_safety::isOpenForWriting(src) ? copy_safety::conditionOf(src, before, recheck) : copy_safety::conditionOf(src, before);
                     if (now == copy_safety::Condition::Changed) return replaceTarget ? fail(changedCopyLeft) : takeBack(sourceChanged);
                     if (now == copy_safety::Condition::Unknown && stoppedComparing && !replaceTarget) return takeBack(stopped);
                     if (now == copy_safety::Condition::Unknown) warning = sourceUnknown;

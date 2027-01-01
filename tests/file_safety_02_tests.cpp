@@ -297,26 +297,31 @@ private slots:
     void aSourceThatIsOpenForWriting_data() {
         QTest::addColumn<bool>("edits");
         QTest::addColumn<bool>("move");
-        QTest::newRow("copy, edited") << true << false;
-        QTest::newRow("copy, not edited") << false << false;
-        QTest::newRow("move, edited") << true << true;
+        QTest::addColumn<bool>("overwrite");
+        QTest::newRow("copy, edited") << true << false << false;
+        QTest::newRow("copy, edited, overwrite") << true << false << true;
+        QTest::newRow("copy, not edited") << false << false << false;
+        QTest::newRow("move, edited") << true << true << false;
+        QTest::newRow("move, edited, overwrite") << true << true << true;
     }
     void aSourceThatIsOpenForWriting() {
         QFETCH(bool, edits);
         QFETCH(bool, move);
+        QFETCH(bool, overwrite);
         Place place;
         QVERIFY(place.make());
+        if (overwrite) QVERIFY(cstest::writeBytes(place.to + "/p.bin", "older"));
         QFile writer(place.from + "/p.bin");
         QVERIFY(writer.open(QIODevice::ReadWrite));
         bool done = false;
         const Ran ran = transfer(place.from + "/p.bin", place.to, move ? Mode::Move : Mode::Copy, [&](FaultPoint point, CopyMoveService&) {
             if (point == FaultPoint::AfterChunk && !std::exchange(done, true) && edits) writeEdit(writer);
             return false;
-        });
+        }, overwrite ? Policy::Overwrite : Policy::RenameBoth);
         QVERIFY(done);
         QCOMPARE(ran.failures, !edits ? QStringList{} : QStringList{move ? kMoveChanged : kCopyChanged});
-        QCOMPARE(entriesIn(place.to), edits ? QStringList{} : QStringList{"p.bin"});
-        if (!edits) QCOMPARE(contents(place.to + "/p.bin"), kBytes);
+        QCOMPARE(entriesIn(place.to), edits && !overwrite ? QStringList{} : QStringList{"p.bin"});
+        if (!edits || overwrite) QCOMPARE(contents(place.to + "/p.bin"), edits ? QByteArray("older") : kBytes);
         writer.close();
         QCOMPARE(contents(place.from + "/p.bin"), edits ? edited() : kBytes);
     }
@@ -360,9 +365,11 @@ private slots:
             QCOMPARE(contents(place.to + "/p.bin"), kBytes);
             return;
         }
-        QCOMPARE(ran.failures, QStringList{overwrite ? kMoveChangedCopyLeft : kMoveChanged}); // a replaced target can't be put back
+        const bool replaced = overwrite && when == int(FaultPoint::RemoveSource); // it can't be put back then
+        QCOMPARE(ran.failures, QStringList{replaced ? kMoveChangedCopyLeft : kMoveChanged});
         QCOMPARE(contents(photo), edited());
         QCOMPARE(entriesIn(place.to), overwrite ? QStringList{"p.bin"} : QStringList{});
+        if (overwrite) QCOMPARE(contents(place.to + "/p.bin"), replaced ? kBytes : QByteArray("older"));
     }
     void aMoveWithAChangeTimeReadsOnce() {
         Place place;
