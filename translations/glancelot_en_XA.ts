@@ -4290,10 +4290,6 @@
         <translation>[Dîsçàrd…]</translation>
     </message>
     <message>
-        <source>“%1” couldn&apos;t be shown. It may be gone, or its folder can&apos;t be opened.</source>
-        <translation>[“%1” çõûldñ&apos;t bé shõwñ. Ît màý bé gõñé, õr îts fõldér çàñ&apos;t bé õpéñéd.]</translation>
-    </message>
-    <message>
         <source>%1 (kept copy)</source>
         <translation>[%1 (képt çõpý)]</translation>
     </message>
@@ -4376,6 +4372,10 @@
     <message>
         <source>Nothing was discarded, because part of the record can&apos;t be read.</source>
         <translation>[Ñõthîñg wàs dîsçàrdéd, béçàûsé pàrt õf thé réçõrd çàñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>Could not open file manager.</source>
+        <translation>[Çõûld ñõt õpéñ fîlé màñàgér.]</translation>
     </message>
     <message>
         <source>“%1” has changed since it was listed, so nothing was done. Look at the list again.</source>

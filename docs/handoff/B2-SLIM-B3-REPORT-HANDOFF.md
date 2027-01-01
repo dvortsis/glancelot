@@ -5,14 +5,31 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `ac400e00`, the tip of PR 128, merged in. `main` at `5bcb9bdf` came with it |
-| To see only this part | `git diff ac400e00 HEAD` |
+| Exact base | `ac400e00`, the tip of PR 128, merged in, and `main` at `f4e12ffd` (with batch 18) |
+| To see only this part | `git diff ac400e00 cfeda6a6`, then `git show --remerge-diff 809d44b8` (the merge of `main`) and `git diff 809d44b8 HEAD` |
 | Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading. `B2-STACK-MERGE-REVIEW.md`, CHANGES REQUIRED for this PR only, at `d33ca668`: see "After the review of the merge". `B2-SLIM-B3-REPORT-REVIEW-LAST.md`: APPROVED at `66fef92c` by reading. `B2-RESULT-DIALOGS-REVIEW.md`, CHANGES REQUIRED for one small point, at `272af9aa`: see "After the review of the results". Confirmed at `b60f529f`, with one more point to change. APPROVED at `777e6343` by reading |
-| New since the last review | `git diff 777e6343 HEAD`: see "After the first run with `main`" |
+| New since the last review | `git diff 777e6343 cfeda6a6`: see "After the first run with `main`". Then the merge of batch 18, `809d44b8`, and "Show in folder", `git diff 809d44b8 HEAD`: see the section after this table |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
-## The merge of `main` (December 31, 2026)
+## The merge of batch 18, and "Show in folder"
+
+**Resolved by hand: only `docs/WORK-QUEUE.yaml`,** in `809d44b8`, two rows. `B2-SLIM-B` has this branch's `granted_files` and `main`'s newer `state_note`. `COPY-DURABLE` has `main`'s `state_note`. Git joined these by itself: `CMakeLists.txt` (two `include` lines), `include/glancelot/viewer_controller.hpp` (a comment), `src/app/viewer_controller.cpp` (`revealInFileManager()`), `ui/Main.qml` (the `Binding` for animations) and the catalog.
+
+Since batch 18, a yes from `ViewerController::revealInFileManager()` means only that the request was taken. Its message comes later, in the viewer, behind this window. So the window has an action of its own now:
+
+| Case | What happens | Test |
+| --- | --- | --- |
+| The system can't show the file | The window says it itself, in the words of the viewer and with the name of the file, and a screen reader hears it. The viewer's status stays as it was | `aFileThatCannotBeShownIsNamed` |
+| The answer comes late, and the row is gone meanwhile | The same sentence. The name is the one from the moment of the request | The same, second row |
+| The window was closed, or closed and opened again | Nothing is said, here or in a notice | `aLateAnswerFromTheFileManagerIsNoNews`: "closed", "reopened" |
+| The person asked again, or did something else with a file | Only the newest is news, so a late failure doesn't take the place of a newer result | The same: "repeated", "acted" |
+| While the answer is out | Nothing waits for it: the other buttons stay on, and the service isn't `busy` | Both, and `aFileIsShownAndTheAnswerComesLater` in `restart_report` |
+| The request is refused at once, or the service goes away | The answer still comes after the call has returned; or nobody hears it | `aFileIsShownAndTheAnswerComesLater` |
+
+`RestartReport::showInFolder(path)` asks `PlatformIntegration::revealInFileManager()` and answers with `shown(id, opened)`. The viewer's controller isn't changed.
+
+## The merge of `main` at `5bcb9bdf` (December 31, 2026)
 
 Two places conflicted, and both sides stay in each:
 
@@ -25,10 +42,10 @@ Compared afterwards: in `ui/`, the difference to `03fc03ad` is exactly what `mai
 
 ## Where this stands on December 31, 2026
 
-- **The whole stack was built and run on Linux with `main` merged in,** at `b60f529f`: 34 of 35 programs passed. Three rows of `restart_report_ui` failed. Their causes are fixed, but haven't been seen to pass yet; see "Test output".
-- **This head hasn't run yet.** Its runs are queued.
+- **The stack was built and run on Linux at `cfeda6a6`,** before batch 18 was merged in: all 39 programs of the run passed, with the three rows that had failed at `b60f529f`. See "Test output".
+- **With batch 18 and the new "Show in folder" it hasn't run yet.** The run is queued.
 - **Never built or run on Windows.**
-- The changes under "Fail-before evidence" and the pictures are ready as patches for this head. They are queued when the run of this head is green.
+- The changes under "Fail-before evidence" and the pictures are ready as patches for this head, and queued.
 - **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) the lead's merge. This lands last, after PR 126, 125 and 128, because it switches recording on.
 
 ## After the first run with `main`
@@ -74,9 +91,7 @@ The last two are in `ui/TransferFlow.qml` and `ui/DeleteFlow.qml`, which belong 
 | `theNoticeFitsBesideAPanel`, the three rows with the folder tree | **The fault is in the test, by reading.** When the folder tree appears, it takes the keyboard in the next turn of the event loop. The test went on without waiting. `QTest::keyClick` runs the event loop between the press and the release of a key, so the tree took the focus while Space was down on "Show", and a button that loses the focus gives up its press. The window never opened. The information panel doesn't take the keyboard, so its rows passed. Checked in Qt's source. A run without the new line is queued to show it: its message names the item that has the focus | It waits until the tree has the keyboard. The check is unchanged |
 | The window gets the keyboard whatever had it, and gives it back | By reading, it does get it, and the new test checks that. **On closing, the keyboard went to the photo or the grid, also when it came from the folder tree.** It goes back to the tree now. `focusBack()` in `ui/Main.qml` has the rule that the Settings dialog already followed, and both use it | `theKeyboardGoesBackToWhereItWas`: from the tree by the notice and by the command, and from the photo |
 | Move to Trash | The kept-files window uses the same path as Delete. When a file stays where it is because of one of Delete's checks, the window says which | `moveToTrashChecksWhatDeleteChecks`, `aFolderGoesToTheTrashWhole`, `whatAnActionSays`, `whatIsSaidAfterTheWindowClosed` |
-| "Show in folder" and PR 137 | Left for the merge after batch 18: see below | |
-
-**Left: "Show in folder" after PR 137.** Then a yes from `revealInFileManager()` only means that the request was taken. A file or drive that is missing is reported later, through the viewer's own status text, behind this window. That text doesn't say which request it belongs to, and other things set it too, so code that is right with both versions isn't simple. Plan for the merge: the service `RestartReport` gets an action of its own for it, which asks the platform integration and answers through `finished` like the others. Then the window says itself that the file couldn't be shown.
+| "Show in folder" and PR 137 | Done with the merge of batch 18: see above | |
 
 ## Third round
 
@@ -116,7 +131,7 @@ The last two are in `ui/TransferFlow.qml` and `ui/DeleteFlow.qml`, which belong 
 | S5. The explanation in a small window | The list starts at the top, and scrolls to a row once the person moves | `itFitsASmallWindowWithLargeText` |
 | S6. Missing evidence | The result at `e3b17a44` is below. The changes on purpose still wait for a machine | |
 | N1. An open menu | A full journal, the only case that still opens the window, waits for it | `aFullJournalWaitsForAnOpenMenu` |
-| N2. "Show in folder" fails | The sentence allows for a file that is gone | `aFileThatCannotBeShownIsNamed` |
+| N2. "Show in folder" fails | The window says so and names the file | `aFileThatCannotBeShownIsNamed` |
 | N4. Names with a dot | On Linux the sentence for an unfinished copy says that the file manager may hide it | read only |
 | N5. No row can make room | The sentence no longer promises it | `aFullJournalOpensItOnce` |
 | N7. Speech | What an action did is announced as well | `whatAnActionSays` |
@@ -126,7 +141,7 @@ The last two are in `ui/TransferFlow.qml` and `ui/DeleteFlow.qml`, which belong 
 
 **Left:**
 
-- **N3**, "Show in folder" asks the disk on the UI thread: it has a packet of its own.
+- **N3**, "Show in folder" asked the disk on the UI thread. Done with batch 18.
 - **N6:** the service for ratings (C1B) needs the same line in `app/main.cpp` that looks again after a change. Whoever lands second adds it.
 - **Many leftovers of one kind in one folder** are single rows. One group with a count would be better, for example after a drive error during ratings. Each row has its own state and actions, so this is more than a few lines, and needs a row in the queue.
 
@@ -184,7 +199,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 6. **Discard isn't offered while the same record still leads to a file** or can't be looked at.
 7. **Announced means in sight:** the window is open and not minimized, or the person closed the notice. Otherwise the next start announces it again.
 8. **The check waits for the first picture on screen;** without one, a timer looks every two seconds whether loading has ended.
-9. **"Show in folder" uses the viewer's existing call,** which also marks the file on Windows.
+9. **"Show in folder" is an action of the service,** with a signal of its own. Alternative: an answer through `finished`, as the plan said. But the window takes one such action at a time and turns the buttons off meanwhile, and a drive that hangs would block them.
 
 10. **The icon goes by its opacity,** because the text beside it keeps its place then, and by its position in the list. Alternatives: the same in `ui/UiIcon.qml`, which would cost every icon of the app a look at the list around it, for a renderer that only tests use; or a `layer`, which would cost a texture per row.
 
@@ -201,9 +216,11 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 21. **A later result joins a list that nobody has closed yet,** and then there is no short notice about what went well, because the title of the list counts it. Alternative: a third list after the second.
 
+22. **A late "couldn't open" gives way to whatever the person did since.** The sentence is the one that the viewer uses everywhere (PR 137), with the file's name before it, because the row may be gone by then. It no longer says that the file may be gone.
+
 ## Grant check
 
-`git diff --name-only ac400e00 HEAD`:
+`git diff --name-only ac400e00 cfeda6a6`. After it, `git diff --name-only 809d44b8 HEAD` has only files of this list: this handoff, `src/app/restart_report.{cpp,hpp}`, `tests/restart_report_tests.cpp`, `tests/restart_report_ui_tests.cpp`, the catalog and `ui/RestartReport.qml`.
 
 ```
 CMakeLists.txt
@@ -328,11 +345,33 @@ Granted for this step by the lead, and confirmed after the first review:
 | Z84: The new title of an open list isn't announced | `aLaterResultJoinsTheListBeforeIt` |
 | Z85: The focus while the window opens counts as a move. Seen to fail in `itFitsASmallWindowWithLargeText` at `777e6343`, two rows | `itOpensAtItsBeginning` |
 | Z86: Only the title of an open list is announced, without its text | `aLaterResultJoinsTheListBeforeIt` |
+| Z87, Z88, Z89: An answer counts although a newer request is there; after the window was closed; after something else was done | `aLateAnswerFromTheFileManagerIsNoNews`: "repeated", "closed", "acted" |
+| Z90: The window doesn't say that the file couldn't be shown | `aFileThatCannotBeShownIsNamed` |
+| Z91: The service answers yes in any case | `aFileIsShownAndTheAnswerComesLater` |
+| Z92: The window asks the viewer, as before the merge | `aFileThatCannotBeShownIsNamed` |
 | Z62, Z63: No number of files that are back; numbers although a result isn't known | `aFolderThatWasDoneInPart`; `nothingLeftIsSaidOnce` |
 
 ## Test output
 
-**This head: none yet.** The last run was at `b60f529f`, with the whole stack and `main` merged in. 34 of 35 programs passed:
+**This head: none yet.** The last run was at `cfeda6a6`, before the merge of batch 18. All 39 programs passed:
+
+```text
+command_list_ui 40.41 s, b1_followup_targets_ui 41.11 s, b1_followup_opened_ui 85.91 s, operation_journal_service 53.23 s,
+command_handlers_ui 35.93 s, dialog_frame_ui 31.45 s, asset_group_ui 89.66 s, export_ui 24.63 s, b1_followup_ui 31.30 s,
+recovery_process 26.36 s, rating_badge_ui 18.02 s, about_page_ui 22.53 s, restart_report 36.10 s, translation_coverage_ui 21.46 s,
+asset_group 12.22 s, lasting_notice_ui 51.91 s, operation_journal 21.05 s, operation_journal_ui 34.37 s, literal_text_ui 7.68 s,
+shortcuts_help 2.51 s, command_routing 7.02 s, copy_move 1.15 s, recovery_startup 0.23 s, copy_safety 0.23 s, path_writes 0.07 s,
+file_operation_service 0.97 s, long_paths 0.02 s, mutation 0.06 s, distinct_names 0.01 s, handed_paths 0.02 s, file_operations 0.01 s,
+long_paths_journal 0.01 s, restart_report_ui 8.92 s, pathbar_ui 5.94 s, monitor_customization_ui 21.56 s, info_pane_ui 15.83 s,
+tab_file_name_ui 41.23 s
+100% tests passed, 0 tests failed out of 37
+input_ui 72.02 s, meta_roles 16.91 s
+100% tests passed, 0 tests failed out of 2    (the tests that measure time, alone)
+```
+
+On purpose at the same head, `theNoticeFitsBesideAPanel` without its wait for the folder tree: its three rows with the folder tree fail, the other 125 tests pass. The message names the folder tree as what had the keyboard, and the window as closed. So the cause under "After the review of the merge" is seen now, not only read.
+
+Before that, a run at `b60f529f`, the first one with `main` merged in. 34 of 35 programs passed:
 
 ```text
 command_list_ui 41.29 s, b1_followup_targets_ui 41.65 s, b1_followup_opened_ui 79.61 s, operation_journal_service 52.92 s,

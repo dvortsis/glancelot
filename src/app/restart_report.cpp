@@ -3,6 +3,7 @@
 #include "name_guard.hpp"
 #include "../core/read_target.hpp"
 #include "glancelot/operation_journal.hpp"
+#include "glancelot/platform_integration.hpp"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -688,6 +689,13 @@ quint64 RestartReport::discard(const QString& operation, int copies, int openCop
         result.insert(QStringLiteral("found"), paths);
         return status;
     });
+}
+quint64 RestartReport::showInFolder(const QString& path) {
+    const quint64 id = ++d->nextId;
+    PlatformIntegration::revealInFileManager(QDir::fromNativeSeparators(path)).then(this, [this, id](bool opened) {
+        QMetaObject::invokeMethod(this, [this, id, opened] { emit shown(id, opened); }, Qt::QueuedConnection); // a refusal is there at once
+    });
+    return id;
 }
 QUrl RestartReport::folderUrl(const QString& path) const { return path.isEmpty() ? QUrl() : QUrl::fromLocalFile(QFileInfo(QDir::fromNativeSeparators(path)).path()); }
 QUrl RestartReport::suggestedCopy(const QString& original, const QString& pattern, const QString& fallback) const {

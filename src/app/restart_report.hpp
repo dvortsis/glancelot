@@ -128,6 +128,9 @@ public:
     // path in "found" can't be checked right now. Don't promise that it works later: a deleted folder can look like that too.
     // "otherDrive" is true when the drive there has another number, as in the row.
     Q_INVOKABLE quint64 discard(const QString& operation, int copies, int openCopies, bool acceptUnreadable);
+    // Shows a row's file in the system's file manager, and answers with shown(id, opened): never before this returns, and as late as its drive
+    // does. It doesn't count as `busy`, and the calls above work meanwhile. When a newer request takes its place, no answer comes.
+    Q_INVOKABLE quint64 showInFolder(const QString& path);
     Q_INVOKABLE QUrl folderUrl(const QString& path) const;
     // A name beside the original: `pattern`, such as "%1 (kept copy)", with its extension; `fallback` in the home folder without an original.
     Q_INVOKABLE QUrl suggestedCopy(const QString& original, const QString& pattern, const QString& fallback) const;
@@ -140,6 +143,7 @@ signals:
     void busyChanged();
     void announced(const QVariantMap& report);
     void finished(quint64 id, const QVariantMap& result);
+    void shown(quint64 id, bool opened);
     // A change couldn't be recorded, because too many earlier ones are still open. Each time that a service hears it.
     void journalFull();
 private:
