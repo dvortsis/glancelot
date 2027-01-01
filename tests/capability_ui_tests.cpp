@@ -197,10 +197,10 @@ private slots:
     }
     void aNewFactKeepsTheFocus() {
         App h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h)); QVERIFY(h.decoderAnswered()); QVERIFY(openPage(h));
-        auto* row = item(h, "capabilityRow-display.ID-XB271HU.refresh"); QVERIFY(row); row->forceActiveFocus(Qt::TabFocusReason);
+        const QPointer<QQuickItem> row = item(h, "capabilityRow-display.ID-XB271HU.refresh"); QVERIFY(row); row->forceActiveFocus(Qt::TabFocusReason);
         h.facts.displays[1].refreshRate = 144; emit h.viewer.displayManager()->displaysChanged();
-        QTRY_COMPARE_WITH_TIMEOUT(spoken(row), QString("Refresh rate (XB271HU): 144 Hz"), kWait);
-        QVERIFY(row->hasActiveFocus());
+        QTRY_COMPARE_WITH_TIMEOUT(spoken(item(h, "capabilityRow-display.ID-XB271HU.refresh")), QString("Refresh rate (XB271HU): 144 Hz"), kWait);
+        QVERIFY2(row && row->hasActiveFocus(), "the line was built anew");
     }
     void theSearchFindsALine() {
         App h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h)); QVERIFY(h.decoderAnswered()); QVERIFY(openPage(h));
