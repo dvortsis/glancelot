@@ -5,13 +5,13 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
-| Exact base | `65bf2ecf`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
+| Exact base | `65bf2ecf`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts. That branch has `main` at `5bcb9bdf` in it |
 | To see only this part | `git diff 65bf2ecf HEAD` |
-| Reviewed before | `B2-SLIM-B3-REVIEW.md`, `-R2.md` and `-R3.md`, all CHANGES REQUIRED, and `-R4.md`: APPROVED at `41816af0` by reading, and one test to correct at `9d4f6212`. `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `aac42e8c` by reading, with a last wish |
-| New since that review | `git diff aac42e8c HEAD`, without the merge of PR 126. The last two rows of "After the fourth review" |
+| Reviewed before | `B2-SLIM-B3-REVIEW.md`, `-R2.md` and `-R3.md`, all CHANGES REQUIRED, and `-R4.md`: APPROVED at `41816af0` by reading, and one test to correct at `9d4f6212`. `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `aac42e8c` by reading with a last wish, which is confirmed at `266a9711` |
+| New since that review | The commits after `266a9711`, without the merge of PR 126: `longPath()` gives way to `detail::systemPath()` in `src/app/operation_journal.cpp` (`6fffddc6`), and one more check in `anOriginalOnADriveWithAnotherNumber` (`e30d9f4f`) |
 | State | See "Where this stands" |
 
-## Where this stands on December 30, 2026
+## Where this stands on December 31, 2026
 
 - **The third and fourth round are built and tested on Linux** at the top of the stack (`26d86531`), apart from one wrong expectation in a test, which is corrected. **The commits since then have never been built.** A run of the whole stack is queued.
 - **The second round is built and tested on Linux** at the top of the stack (`e3b17a44`): 30 of 30 programs passed.
@@ -24,7 +24,7 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | --- | --- | --- |
 | An unfinished copy on a drive with another number | It doesn't count as away while the original is as it was (lead decision). So an ordinary copy that was cut short can be discarded then. When the original has changed, or can't be told from a file on another drive, Discard still refuses | `anInterruptedCopyToADriveWithAnotherNumber` |
 | Put back and Move to Trash | They check that the folder is on the recorded drive, as the list does | `nothingIsPutBackFromAnotherDrive` |
-| The original of an interrupted change | It has to be on the recorded drive as well. On a drive with another number its size and time prove nothing, so the result is unclear | `anOriginalOnADriveWithAnotherNumber` |
+| The original of an interrupted change | It has to be on the recorded drive as well. On a drive with another number its size and time prove nothing, so the result is unclear. Such a record names no hidden file, so Discard can remove it | `anOriginalOnADriveWithAnotherNumber` |
 | A row that couldn't fail | "The original was on it as well" has no file numbers now | `anInterruptedCopyToADriveWithAnotherNumber` |
 | The line in the log | It says that another drive is there, and not that the folder can't be read | `anotherDriveIsInItsPlace` |
 
@@ -32,7 +32,8 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 
 - `FileLock` (`file_lock.hpp`, `attempt()`) opens its file without the prefix for long paths on Windows. With a very long path to the settings folder the journal answers "can't be written", so changes run unrecorded, with the notice. Nothing is lost.
 - The volume numbers in a damaged line aren't used. The second question before Discard already says that such a record may name a file.
-- Two cards with the same number at the same place can't be told apart. That is 1.1.
+- Two cards with the same number at the same place can't be told apart. That is 1.1 (DRIVE-IDENTITY).
+- The search for a held file (`lookForHeld`) recognises a drive by the same rule as before, and not by the stricter one for the original. It stays so for 1.0 (lead decision) and belongs to DRIVE-IDENTITY as well.
 
 ## Fourth round
 
@@ -46,7 +47,7 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | Long paths on Windows | The listing of the journal's folder uses the prefix for long paths | None here, see "Unverified" |
 | The clock | `whatIsNotListedIsCounted` waits until the second operation has a later time | the test itself |
 
-**For the merge with `main`:** `longPath()` in `src/app/operation_journal.cpp` does what `detail::systemPath()` does there. Use that one and remove mine.
+**The merge of `main`** (December 31) came through PR 126, and nothing conflicted here. One place was changed by hand: the listing of the journal's folder uses `detail::systemPath()` from `main`, and `longPath()` is gone. `systemPath()` adds the prefix from 240 characters on, where `longPath()` always did.
 
 **Left as it is:** the mark of a result that was seen also counts for the row of a hidden name that is away. Restricting it to the item's own names would announce every unfinished copy again when its drive is unplugged, although its result was seen, and that was point B of the second review. A file that comes back is announced in any case.
 
