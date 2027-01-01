@@ -49,7 +49,7 @@ Added by the lead: no web page inside the app, because that needs a large extra 
 
 **File changes that survive a crash (B2-SLIM)**
 
-- Measured with many tiny files, copying takes 22 percent longer without the record and 56 percent longer with it, about 0.8 ms per file. Moving them to another drive takes 69 percent longer. This is accepted and replaces the limits of about 20 and 30 percent in [2026-12-25-lead-build-decisions.md](2026-12-25-lead-build-decisions.md).
+- Measured with many tiny files, copying takes 22 percent longer without the record and 56 percent longer with it, about 0.8 ms per file. Moving them to another drive takes 69 percent longer; this was measured with a stand-in on one drive, not between two real ones. This is accepted and replaces the limits of about 20 and 30 percent in [2026-12-25-lead-build-decisions.md](2026-12-25-lead-build-decisions.md).
 - A file that was kept, a damaged record or an unclear result is announced until the user has seen it.
 - Discard is refused while a drive that the record names is away. "Don't show again" is offered instead.
 - "This drive is gone for good" is 1.1 (JOURNAL-LOST-DRIVE).
