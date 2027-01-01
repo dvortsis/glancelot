@@ -73,10 +73,9 @@ class PlatformIntegrationTests : public QObject {
         QVERIFY2(capture.children.first().endsWith("\\"+name,Qt::CaseInsensitive),qPrintable(capture.children.first()));
         verifyOnlyTheShell();
     }
-    static bool giveClass(const QString& folder,const QString& id) {
-        QFile settings(folder+"/desktop.ini");const QByteArray text="[.ShellClassInfo]\r\nCLSID="+id.toLatin1()+"\r\n";
-        return settings.open(QIODevice::WriteOnly)&&settings.write(text)==text.size()
-            &&SetFileAttributesW(QDir::toNativeSeparators(folder).toStdWString().c_str(),FILE_ATTRIBUTE_SYSTEM); // or Windows ignores the file
+    static bool giveClass(const QString& folder,const QString& id,const QByteArray& key="CLSID") {
+        const QByteArray text="[.ShellClassInfo]\r\n"+key+"="+id.toLatin1()+"\r\n";
+        return pathtest::write(folder+"/desktop.ini",text)&&SetFileAttributesW(pathtest::raw(folder).c_str(),FILE_ATTRIBUTE_SYSTEM); // or Windows ignores the file
     }
     // Nothing was asked for, which is right only if the shell has no path for the item or takes it for another one.
     void verifyRefused(const QString& item) {
@@ -161,7 +160,8 @@ private slots:
         QTest::newRow("program")<<"tool.exe";
         QTest::newRow("archive")<<"photos.zip";
         QTest::newRow("folder with a class")<<"photos.{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
-        QTest::newRow("folder with a class in a file")<<"styled";
+        QTest::newRow("folder with a class in a file")<<"styled CLSID";
+        QTest::newRow("folder with a view in a file")<<"styled UICLSID";
         QTest::newRow("folder with a class, slash at the end")<<"photos.{20D04FE0-3AEA-1069-A2D8-08002B30309D}/";
     }
     void nothingIsFollowedOrStarted() {
@@ -170,7 +170,7 @@ private slots:
         const QString item=root.filePath(name);
         if(name.startsWith("to "))QVERIFY(QFile::link(name.contains("folder")?directory:photo,item));
         else if(name.contains('{'))QVERIFY(QDir().mkdir(item));
-        else if(name=="styled")QVERIFY(QDir().mkdir(item)&&giveClass(item,"{20D04FE0-3AEA-1069-A2D8-08002B30309D}"));
+        else if(name.startsWith("styled "))QVERIFY(QDir().mkdir(item)&&giveClass(item,"{20D04FE0-3AEA-1069-A2D8-08002B30309D}",name.mid(7).toLatin1()));
         else QVERIFY(makeFile(item));
         const auto answer=reveal(item);
         const QString asked=name.endsWith('/')?item.chopped(1):item;
@@ -193,11 +193,22 @@ private slots:
         QVERIFY(folder?QDir().mkdir(item):makeFile(item));
         const auto answer=reveal(item);const auto& capture=platform_fixture::state();
         const QString seen=capture.execute.calls?capture.execute.folder:capture.shell.children.value(0);
+        if(!folder) { // the window of its folder would show something else
+            QCOMPARE(answer,notShown);QCOMPARE(capture.execute.calls+capture.shell.calls,0);QVERIFY(capture.launches.isEmpty());
+            return;
+        }
         if(answer==notShown){verifyRefused(item);return;}
         QCOMPARE(answer,shown);QCOMPARE(capture.execute.calls+capture.shell.calls,1);
         QVERIFY2(sameItem(seen,item),qPrintable(seen));
-        if(!folder)QCOMPARE(capture.execute.calls,0);
         verifyOnlyTheShell();
+    }
+    // The folder's path is short enough for the shell, and the path of the file in it isn't.
+    void aClassCloseToTheLimit() {
+        pathtest::Folder root;QVERIFY(root.valid());
+        const QString item=root.path(QString(250-root.path().size()-1,'x'));QCOMPARE(item.size(),250);
+        QVERIFY(pathtest::makeFolder(item)&&giveClass(item,"{20D04FE0-3AEA-1069-A2D8-08002B30309D}"));
+        QVERIFY(reveal(item).has_value());
+        QCOMPARE(platform_fixture::state().execute.calls,0);QVERIFY(platform_fixture::state().launches.isEmpty());
     }
     // A path that only the \\?\ form reaches: the item is shown, or the answer is no.
     void aVeryLongPath_data() {QTest::addColumn<bool>("file");QTest::newRow("folder")<<false;QTest::newRow("file")<<true;}

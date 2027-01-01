@@ -5,9 +5,9 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | | |
 | --- | --- |
 | Branch / PR | `claude/open-in-file-manager`, PR 137 (draft) |
-| Base | `f58efe452957bd4f4b99822809d0f51bf7fff3ab` (`lead/integrate-17`) |
-| Diff | `git diff f58efe45 claude/open-in-file-manager` |
-| Reviewed | `7a988531`, CHANGES REQUIRED (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW.md` on `claude/review-open-in-file-manager`) |
+| Base | `f58efe452957bd4f4b99822809d0f51bf7fff3ab` (batch 17). `main` at `5bcb9bdf` is merged in |
+| Diff | `git diff origin/main...claude/open-in-file-manager` |
+| Reviewed | `7a988531`, CHANGES REQUIRED (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW.md` on `claude/review-open-in-file-manager`); `8828eea1`, APPROVED by reading (`docs/verification/OPEN-IN-FILE-MANAGER-REVIEW-R2.md` on `claude/review-open-in-file-manager-r2`) |
 | Code tip | the runs on it are still to come, see "Tests" |
 
 ## What the person notices
@@ -43,6 +43,16 @@ One request runs and the newest one waits; the one it replaces is cancelled. A r
 | N-4 | A refused request counts as the newest one | `aRefusalIsTheNewestNews` |
 | N-5 | A backslash and control characters | `unusualNames` (Linux) |
 
+## After the second review
+
+| Note | Change | Test (Windows) |
+| --- | --- | --- |
+| R-1: upper and lower case | The path is compared exactly; anything else is left to `equivalent()`, which asks the drive | |
+| R-2: `desktop.ini` close to the length limit | Read in the form without a limit | `aClassCloseToTheLimit` |
+| R-3: a very long path accepts both answers | The printing run shows which one comes | |
+| R-4: a file that has gone, at a very long path | Not changed: the answer is only yes or no, so the message names the length, which is true as well | |
+| From the lead | `UICLSID` counts as a class too. An item whose folder above would show something else is refused, because that window couldn't show it | `nothingIsFollowedOrStarted`, `onlyTheItemThatWasAskedFor` |
+
 ## Decisions taken
 
 | Decision | Alternatives |
@@ -62,7 +72,7 @@ Not run yet: the first run waits in the line of the Linux test machine. The numb
 
 ## Grant check
 
-`git diff --name-only f58efe45..HEAD`. Outside the granted list:
+`git diff --name-only origin/main...HEAD`. Outside the granted list:
 
 | File | Why |
 | --- | --- |
@@ -77,7 +87,7 @@ One text is new, and `translations/glancelot_en_XA.ts` has it.
 ## For the lead
 
 - One line in the root `CMakeLists.txt`, after `AboutPageTests.cmake`: `include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER`. Without it, the new program isn't built.
-- `scripts/ci/pr_guard.py --base f58efe45` finds nothing. With `--base origin/main` it reports only what batch 17 brings.
+- `scripts/ci/pr_guard.py --base origin/main` finds nothing.
 
 ## Unverified
 

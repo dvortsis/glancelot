@@ -48,8 +48,8 @@ bool isItem(PCIDLIST_ABSOLUTE list, const std::filesystem::path& item) {
     PWSTR text = nullptr;
     if (FAILED(SHGetNameFromIDList(list, SIGDN_FILESYSPATH, &text)) || !text) return false;
     const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owner(text, &CoTaskMemFree);
-    if (CompareStringOrdinal(text, -1, item.c_str(), -1, TRUE) == CSTR_EQUAL) return true;
-    std::error_code error; // another spelling of the same one, such as a short name
+    if (item.native() == text) return true;
+    std::error_code error; // another spelling of the same one, such as a short name; the drive knows whether case counts
     return std::filesystem::equivalent(detail::systemPath(std::filesystem::path(text)), detail::systemPath(item), error) && !error;
 }
 
@@ -57,8 +57,8 @@ bool isItem(PCIDLIST_ABSOLUTE list, const std::filesystem::path& item) {
 bool hasClass(const std::filesystem::path& folder, DWORD attributes) {
     if (folder.filename().native().find(L".{") != std::wstring::npos) return true;
     if (!(attributes & (FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY))) return false; // Windows doesn't read the file then
-    const std::filesystem::path settings = folder / L"desktop.ini";
-    for (const wchar_t* key : {L"CLSID", L"CLSID2"}) {
+    const std::filesystem::path settings = detail::systemPath(folder / L"desktop.ini");
+    for (const wchar_t* key : {L"CLSID", L"CLSID2", L"UICLSID"}) {
         wchar_t value[64]{};
         if (GetPrivateProfileStringW(L".ShellClassInfo", key, L"", value, DWORD(std::size(value)), settings.c_str())) return true;
     }
@@ -96,6 +96,8 @@ bool reveal(const QString& path) {
         info.nShow = SW_SHOWNORMAL;
         return ShellExecuteExW(&info) != FALSE;
     }
+    const std::filesystem::path above = item.parent_path(); // its window has to show the item
+    if (hasClass(above, GetFileAttributesW(detail::systemPath(above).c_str()))) return false;
     const IdList parent(ILCloneFull(list.get()));
     if (!parent || !ILRemoveLastID(parent.get())) return false;
     PCUITEMID_CHILD child = ILFindLastID(list.get()); // a place in `list`, not a copy
