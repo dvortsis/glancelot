@@ -2,8 +2,8 @@
 
 - **Branch:** `claude/e4-recovery`, PR [#159](https://github.com/dvortsis/glancelot/pull/159). The tip is the head of the PR.
 - **Base:** `07f691a4e9c0ef6ba869a141d84db09a093d46e9`, the head of `claude/d2-capability` (PR 158). Nothing else is stacked in between.
-- **Review:** `docs/verification/E4-REVIEW.md` on `claude/review-e4`, CHANGES REQUIRED at `8db99fd4`. Its six points and its notes are answered in `8db99fd4..HEAD` (see "After the review").
-- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `210f455d3d23368a8f19000ed1adab782be74099`. The commits after it change only this document. Their output follows here.
+- **Reviews:** `docs/verification/E4-REVIEW.md` on `claude/review-e4` (at `8db99fd4`) and `docs/verification/E4-REVIEW-R2.md` on `claude/review-e4-r2` (at `991ede51`), both CHANGES REQUIRED. The second one is answered in `991ede51..HEAD` (see "After the second review").
+- **Nothing of it has been compiled or run yet.** Three runs wait on the Linux machine, all at `c50240e1f8c0410054442196341ce03f308b65a6`. The commits after it change only this document. Their output follows here.
 
 ## What a person sees
 
@@ -14,9 +14,9 @@
 | Its drive or share is away | "Glancelot can't reach the folder of this photo. Check that its drive or network share is connected, then try again." Never that the file is damaged. | Try again, Open a photo. It opens by itself when the folder is back. |
 | The folder is lost while a photo shows | The photo stays, under "This folder can't be reached. …" | Try again. The message goes by itself when the folder is back. |
 | The last folder doesn't answer at the start | Nothing for 600 ms, then "Opening photos…" and "Glancelot is still waiting for its drive to answer." | Open a photo. The whole window works meanwhile. |
-| The folder of the last session or of a tab is gone | "photos is unavailable" and the folder's path, as tabs already had | Retry, Open a photo. The saved place is kept. |
+| The folder of the last session or of a tab is gone | "photos is unavailable" and the folder's path, as tabs already had | Retry, Open a photo. The saved place is kept, and both stay until another move has arrived. |
 | That folder is there but may not be read | The same, with a hint about permissions in place of the drive | The same |
-| Any other folder takes more than 600 ms (Back, Forward, a click, a link) | The photo stays, under "Opening NAME… Press Esc to cancel." | Esc, or simply going on: Next or another folder takes its place |
+| Any other folder takes more than 600 ms (Back, Forward, a click, a link) | The photo stays, under "Opening NAME… Press Esc to cancel." | Esc, also in the grid, or simply going on: Next or another folder takes its place. Forward takes a Back back. |
 | A folder can't be opened while a photo shows | The photo stays, with "Glancelot can't reach NAME. …" or "Glancelot isn't allowed to read NAME. …" | The history, the path bar, the tree and the grid are where they were, so the same way is open again |
 | A folder without photos, in photo view | Its name and "There are no photos in this folder." in place of the first-run welcome | Open folder, Open a photo |
 
@@ -27,8 +27,9 @@
 
 - `src/app/drive_look.hpp` puts one question to a drive on a thread of its own, which is left behind when the drive hangs. Every caller limits how many there are.
 - `src/app/recovery_ux.*` (`viewer.recovery`) holds the facts the view needs: `retryHelps`, `skip`, `formatItem`, `folderLost`, `folderDenied`, `asking`, `waitingFolder`. The words are the view's. A photo that is only online (CLOUD-FILES) will be one more fact there.
-- **One rule for moves.** Whatever the person does to go somewhere is a request with a number (`RecoveryUx::begin`, `move`, `end`). Only the newest one may change the view. It stays open until the view has arrived, or until it has failed, been cancelled or been overtaken. What the app does by itself is no request, and waits while one is open.
-- **The history moves when the view has arrived**, never before. `src/app/folder_history_wiring.hpp` joins the two, for the app and for the tests. Back and Forward only note what is asked for; the first `recordVisit()` of that folder carries it out.
+- **One rule for moves, one record, one end.** Whatever the person does to go somewhere is a request with a number, given at the press. Only the newest one may change the view. `RecoveryUx::newest()` holds it: number, kind, folder, remembered photo, job, whether its drive is asked or its folder is being listed, and whether the view says that it waits. Every request ends through `RecoveryUx::end()`: arrived, failed, cancelled or overtaken. `directoryPending`, `navigating`, the slideshow, the preview of the Both view, the waiting message, the history and the recovery by itself all ask that record. What the app does by itself is no request, and waits while one is open.
+- **The place of a tab** is a second, separate state (`Private::Tab`): settled, away, unavailable, own, taken. It changes when a request arrives, never when one begins. That is why a tab that hasn't arrived keeps its place and its Retry.
+- **The history moves when the view has arrived**, never before. `src/app/folder_history_wiring.hpp` joins the two, for the app and for the tests. Back and Forward only note what is asked for; the first `recordVisit()` of that folder carries it out. `src/app/folder_history_press.hpp` tells the controller of the press, because the public header is frozen.
 - `ui/RecoveryState.qml` has the buttons and the message about a lost folder.
 - **A folder is "lost"** when the watcher can't read it nor the one above it, or when that one still lists it (a mount that doesn't answer). If only the folder is gone, it was deleted or renamed, and everything stays as it was.
 - **Places that no longer ask a drive on the GUI thread:** the restore of the last folder at the start, the switch to another tab, Back and Forward, the photo to open after them, and two comparisons of folders in `viewer_controller.cpp` that went through `QDir`. The kind of storage is still asked for there (see "Limits").
@@ -45,9 +46,13 @@
 | Back and Forward ask for the folder after 200 ms, also without an answer from its drive | The view then waits, and says so. A folder is passed over only when the drive answers that it is gone. If that answer comes late, the next folder is asked for instead. |
 | The photo on screen stays until the next folder is there; only a tab opens its photo at once | With Back, an early open would take the view away before anybody knows that there is something to show. |
 | The remembered photo waits for the drive as long as it takes | "No answer yet" isn't "gone". After a time limit the first photo of the folder would open, and the place would be lost. |
-| Presses of Back while the drive is asked are counted, and Forward takes one back | Two presses go two folders back. |
+| Presses of Back while the drive is asked are counted, and Forward takes one back | Two presses go two folders back, also when the nearer folder is on a share that is away. The Forward button is enabled while a Back waits. |
 | Next and Previous overtake a folder that is still asked for | They are newer. Only when nothing of this place is on screen (a tab's own folder, or the last folder at the start) they do nothing: there is nowhere to step from, and the waiting message stays. |
-| A folder or tab that was unavailable is shown as that again when a move from there fails or is cancelled | Otherwise the welcome appeared, without Retry. |
+| A tab that hasn't arrived is shown as unavailable, with Retry, when a move from there fails or is cancelled | Starting its own way again by itself would begin the wait anew that the person has just cancelled. Showing the previous tab's photo would be wrong under the new tab's name. |
+| A quick Next after a tab switch waits for that tab's photo | The photo opens at once, and the press is meant for it. It is dropped if the photo turns out to be gone. |
+| In the Both view the cursor waits for an open move | The cursor is moved with held keys, so letting it overtake would drop a Back by accident. The preview goes on showing and naming the photo that is open, and follows the cursor again when the move has ended without arriving. |
+| A folder that can't be read is said in the same words for a click and for a typed path | They had two texts for the same thing. |
+| A dropped job that hangs is passed even when nothing waits behind it | Otherwise the view counted as busy until the drive answered, and a slideshow stood still after Esc. |
 | What the app does by itself (a followed rename, a removed photo) doesn't end the person's request | Its folder is listed again afterwards. |
 | A photo that may not be read still has neighbours | Otherwise Skip and Next were dead there. |
 | "Try again" on a photo, "Retry" on a tab | The comparison view (C3) and the grid say "Try again". A test of the tab state asks for "Retry", so that stays. |
@@ -59,7 +64,8 @@ Checked with `git merge-tree` on January 1, 2027.
 - **PR 144 (A7A): `navigateDirectory()` and `openFolder()`. Not only text.** Their bodies are now in `listFolder()` and `searchFolder()`. A7A's `noPhotos(target)` goes into the first and its message for `found.hidden` into the second. `ui/Main.qml` knows an empty folder by the words "No supported images in this folder." (`onCanvas` of the status toast). If `noPhotos()` says something else, the empty folder is announced twice, so add those words there.
 - PR 154: only `src/worker/main.cpp`, which this packet doesn't touch. That conflict is with the base (D2).
 - **PR 153 (E1B), 156 and 157 (C3): `submitNavigation` in `viewer_controller.cpp`. Not only text.** They run the folder jobs on a pool of their own (`stepPool`). `roomForNavigation()` must then set the size of `stepPool` instead of `navigationPool`, and `stuckLookahead` is no longer needed. Keep both `hold` and `started->store(true)` in the job. Their tests that hold a job with `beforeNavigation` while another one waits need `glancelot::drive_look::testStuckMs = 60000`, as `late_baseline_tests` here.
-- PR 153, 156 and 157 also: `next()`, `previous()`, `navigateDirectory()`, `openFolder()` and `cancelDirectoryNavigation()` are now short and call `step()`, `listFolder()`, `searchFolder()` and `stopJobs()`. Anything they add to the old bodies belongs there.
+- PR 153, 156 and 157 also: `next()`, `previous()`, `navigateDirectory()`, `openFolder()` and `cancelDirectoryNavigation()` are now short and call `step()`, `listFolder()`, `searchFolder()` and `stopJobs()`. Anything they add to the old bodies belongs there. `directoryPending`, `tabSettling`, `settleAny`, `tabUnavailable` and `settleFolder` are gone from `Private`. None of these branches uses them in the lines it adds.
+- PR 134 (C2A) asks `navigating()` whether the view is at rest. That is now also false while a folder is waited for.
 - PR 156 and 157: `cmake/ViewerSources.cmake`. Keep both sides.
 - PR 157: the lists of panes in `onInputFocusItemChanged` in `ui/Main.qml`. Keep `compareFlow` and `recoveryState`.
 - PR 134 (C2A) and 157: the status toast in `ui/Main.qml`. Keep this packet's line of `onCanvas` and their `visible`. PR 134 also conflicts with the base without this change, there, in `src/worker/main.cpp` and in the translations.
@@ -70,6 +76,8 @@ Checked with `git merge-tree` on January 1, 2027.
 `git diff --name-only 07f691a4..HEAD`. In the row, in the task or granted by the lead during the work: `CMakeLists.txt` (one line), `app/main.cpp` (the history's connections, now one line), `cmake/RecoveryUxTests.cmake`, `cmake/ViewerSources.cmake`, `docs/WORK-QUEUE.yaml` (own row), `include/glancelot/viewer_controller.hpp` (`recovery`), `src/app/recovery_ux.*`, `src/app/folder_history.cpp`, `src/app/viewer_controller.cpp`, `tests/recovery_ux_ui_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/Main.qml`, `ui/RecoveryState.qml`. `include/glancelot/folder_history.hpp` is unchanged. Outside the grant:
 
 - `src/app/drive_look.hpp`: `folder_history.cpp` also compiles in a test program without the viewer, so it can't use `recovery_ux.hpp`.
+- `src/app/folder_history_press.hpp`, ten lines: Back's number at the press. The alternative is a signal in the frozen `folder_history.hpp`.
+- `ui/PhotoGrid.qml`, two lines: Esc in the grid cancels the open move before a filter, a search or a selection.
 - `src/app/folder_history_wiring.hpp`: the handler that was in `app/main.cpp`, so that the tests use the same one.
 - `ui/FolderTree.qml`, three lines: "Opening folder…" follows the 600 ms rule too, or the list jumps at every tab switch.
 - `tests/folder_history_tests.cpp`, one test: the answer of Back comes through the event loop, and the history moves only when the view has arrived.
@@ -80,11 +88,13 @@ Checked with `git merge-tree` on January 1, 2027.
 
 `tests/recovery_ux_ui_tests.cpp` (CTest `recovery_ux`), through the shipped `Main.qml` with the real decoder. For the faults, one build has each fault behind a switch. Each `e4_fault_*` must fail, and `e4_control` runs the same rows without a fault and must pass.
 
+`recovery_moves` is a run of its own of the same program, with the table of the second review: 7 kinds of move that wait, each followed by nothing, by the app itself and by each of 7 other kinds, and the newest one arrives, fails, is cancelled or never answers. That makes 213 cases in one window. Each compares the tabs with their saved places, the history, the photo, the path bar, the tree and the grid with what a small model expects, and does it again after the late answer. The model never looks at the record. In `recovery_ux` that function is skipped.
+
 | Run | Log | Result |
 | --- | --- | --- |
-| Targeted tests | `e4-210f455d.log` | waits |
-| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-210f455d-shots.log` | waits |
-| 34 faults and the control | `e4-210f455d-faults.log` | waits |
+| Targeted tests | `e4-c50240e1.log` | waits |
+| Pictures of each state (light, dark, high contrast, 200 %, 540x360, right to left) | `e4-c50240e1-shots.log` | waits |
+| 42 faults and the control | `e4-c50240e1-faults.log` | waits |
 | Windows, plain and faults | the lead's plan | not started |
 
 ## After the review
@@ -102,14 +112,28 @@ Checked with `git merge-tree` on January 1, 2027.
 | Notes 6 to 10 | In the tests. The empty state is drawn smaller when large text doesn't fit. Both of its buttons take Space. |
 | The member `recovery` | Now `recoveryUx`. |
 
+## After the second review
+
+| Point | Answer |
+| --- | --- |
+| The record | Gone: `directoryPending`, `tabSettling`, `settleAny`, `tabUnavailable`, `settleFolder`, `settleNavigation`, `restoreNavigation`, `tabLook`, `visitLook`, `moveNavigation`, `moveFolder`, `moveDeep`, `stepNavigation` and `openingNote` in the controller; seven members of `RecoveryUx`; `asking`, `sent` and `sentSteps` in the history; the state of the wiring. In their place: the record, `Private::Tab` and `unavailableDenied`, which stays. |
+| Size | The five files had 3,990 lines and have 4,011 with the new header (`viewer_controller.cpp` 3,407 to 3,396, `recovery_ux.*` 167 to 186, `folder_history.cpp` 371 to 386, the wiring 45 to 33). So it isn't shorter, but it has one state in place of about ten. |
+| 1 | `aPlaceThatHasNotArrivedIsKept` for a tab and for the last folder, with what is saved. |
+| 2 | `theSlideshowWaitsForAMove`. |
+| 3 | `theCursorWaitsForAMove`. |
+| 4 | `openFolder()` is a move like the others, with the same messages. |
+| Notes B, C, D, E, I, J and the skip place | Done: `twoQuickPressesOfBackGoTwoSteps`, `aQuickBackPassesAShareThatIsAway`, "Back, taken back" with the button, `escapeInTheGridCancelsTheMoveFirst`. D (a photo that is renamed or deleted while Back waits) has no test of its own. |
+| Notes A, F, G and H | Not done, see "Limits". |
+
 ## Limits and what is unverified
+
+- **Left from the second review.** A: when a tab's photo is on screen but its drive hasn't confirmed it, Back starts from the folder of the tab before. That lasts until the folder has been listed. F: see the three hanging jobs below. G: a question that ends with an error counts as "the photo isn't there", and the folder is listed, which then says what is wrong. H: in the Both view, a cursor move less than 120 ms before Next can still open the cursor's photo after the step.
 
 - No real network share, unplugged drive or screen reader has been tried. The tests hold an answer back, rename a folder or make the watcher see nothing.
 - On Windows the two rows of `aShareThatGoesAwayIsNotTheFilesFault` skip if the system refuses to rename a folder that is watched.
 - The watcher has one thread. If that one hangs on a dead share, a lost folder is noticed only when it comes back. The buttons don't depend on it.
 - At most three hanging folder jobs are passed. After that, the next one waits for one of them.
 - On Linux, a share that is unmounted while its empty mount folder stays looks like a folder whose photos were deleted, as before.
-- The message that the view waits can come up to 800 ms after Back: 200 ms of the history and 600 ms of the view.
 - `aFolderThatMayNotBeReadSaysSo` skips for a user who may read everything, such as root, and on Windows, where Qt doesn't change the rights of a folder. Then the message about permissions is unverified.
 - `isPrefetchPermitted` and `effectiveStorageType` still ask for the kind of drive on the GUI thread. That is E1B's. The test of the start counts the questions that come from the GUI thread for the restore of the last folder (none may), in place of the 50 ms that the row names: drawing in software alone can take longer on a busy machine. The longest gap is in its log.
 - The skills application-interface-design, layout-spacing, typography-ui and design-review were read before the UI work.
