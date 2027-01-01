@@ -202,6 +202,7 @@ struct ViewerController::Private {
     // starts for kReloadSettleMs, which spans the watcher's next poll.
     QString shownPath;                    // the file whose pixels `image` holds
     bool reloadOpen{},reloading{},retryRequested{};
+    bool photoRetried{}; // E4: a failed photo has been opened again, and the watcher only has to say whether it is still there
     QTimer reloadSettle;
     QString reloadFailure;
     // After the settling time the file is read once more, and only a second refusal is told. While it stands, a cause that
@@ -1334,6 +1335,7 @@ struct ViewerController::Private {
         recoveryUx.begin(Move::Kind::Photo);
         glancelot::refreshSortKeys(q->directory());
         q->open(path);doubtOrder();
+        photoRetried=true;monitor->refresh(); // if it is gone, the next one opens
     }
     void observe(bool restart=false) {
         monitor->setScope(path.isEmpty()?displayPath(nav.snapshot().directory):QFileInfo(path).absolutePath(),path,restart);
@@ -1348,6 +1350,7 @@ struct ViewerController::Private {
         const AutomaticMove automatic(this); // F015: reopening or relisting what is shown never moves a tab
         monitor->acknowledge(value);
         const bool manual=value.forced&&std::exchange(retryRequested,false); // F5
+        const bool retried=value.forced&&std::exchange(photoRetried,false);
         if(manual)for(const auto& folder:{value.directory,displayPath(nav.snapshot().directory)})if(!folder.isEmpty())glancelot::refreshSortKeys(folder);
         const auto& current=*value.after;
         // A proven original identity wins even when a new object already reused
@@ -1375,7 +1378,7 @@ struct ViewerController::Private {
             if(value.subsequent||value.forced)emit q->filesInvalidated();
             const bool changed=value.imageBefore.known&&value.imageAfter.known&&!(value.imageBefore==value.imageAfter);
             if(value.forced||value.fileEvent||changed)orderDoubt=fs_watch::key(value.directory);
-            if(!path.isEmpty()&&value.imageAfter.known&&(value.forced||value.fileEvent||changed)) {
+            if(!path.isEmpty()&&value.imageAfter.known&&((value.forced&&!retried)||value.fileEvent||changed)) {
                 cache.clear();notifyCacheChanged();const auto target=path;reopen(target,manual);
             }
             return;
@@ -1402,7 +1405,7 @@ struct ViewerController::Private {
             // The folder's entries can be older than the photo on screen. What counts is whether that one has changed.
             const bool revisionChanged=value.imageBefore.known?!(value.imageBefore==at->revision):value.before&&value.before->entries.contains(oldKey)&&
                 !(value.before->entries[oldKey].revision==at->revision);
-            if(revisionChanged||value.fileEvent||value.forced) {
+            if(revisionChanged||value.fileEvent||(value.forced&&!retried)) {
                 const auto target=path;reopen(target,manual);return;
             }
         }
@@ -2131,7 +2134,10 @@ struct ViewerController::Private {
                 }
                 if(clearedImage)emit q->imageChanged();
                 holdSortKeys();
-                navigationReady=true; emit q->stateChanged(); emit q->currentStorageTypeChanged();
+                navigationReady=true;
+                // E4: on its way out, a tab's photo that was only tried is still the current one. open() below says where the view is now.
+                if(!moved||!result.destination)emit q->stateChanged();
+                emit q->currentStorageTypeChanged();
                 if(!loading && imageReady) scheduleLookahead();
                 if(result.folderLost) { lookedFolder=folderKey(nav.snapshot().directory); lookedWell=false; lookedReach=Reach::Lost; tellRecovery(); }
                 if(result.destination) { navigationOpen=true; q->open(displayPath(*result.destination)); navigationOpen=false; emit q->photoOpened(path,result.directoryVisit||result.firstPhoto); }
@@ -2872,7 +2878,7 @@ void ViewerController::open(const QString& value){
     }
     d->removedPaths.clear();
     const bool copyWaits=path==d->path&&d->copyRequest==Private::CopyRequest::Waiting;
-    d->reloading=reload;d->reloadTold=false;d->shortOfMemory.clear();d->retryRequested=false;d->reloadSettle.stop();
+    d->reloading=reload;d->reloadTold=false;d->shortOfMemory.clear();d->retryRequested=d->photoRetried=false;d->reloadSettle.stop();
     d->observedFile.reset();d->observedGone=false;
     if(d->reloading)d->shownPath=path; // a renamed photo keeps its picture
     ++d->generation; d->cancel(); ++d->openSerial; // F015: a tab switch settles only on an image opened after it began

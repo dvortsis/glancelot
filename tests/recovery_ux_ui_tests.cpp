@@ -18,7 +18,9 @@
 #include <QTimer>
 #include <atomic>
 #include <cstdio>
+#include <functional>
 #include <memory>
+#include <utility>
 
 using namespace glancelot;
 
@@ -59,7 +61,15 @@ struct App : Harness {
 QQuickItem* item(Harness& h, const QString& name) { return named(h.window, name); }
 bool shown(Harness& h, const QString& name) { auto* found = item(h, name); return found && found->isVisible(); }
 QString textOf(Harness& h, const QString& name) { auto* found = item(h, name); return found ? found->property("text").toString() : QString("(not there)"); }
-void press(Harness& h, const QString& name) { QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(item(h, name))); }
+// Where `place` says that something is, once the window has laid it out and it has come to rest. (-1, -1) if that doesn't happen.
+QPoint atRest(Harness& h, const std::function<QPoint()>& place) {
+    QPoint last(-1, -1);
+    const bool still = QTest::qWaitFor([&] { h.window->grabWindow(); const QPoint now = place(); return std::exchange(last, now) == now && now.x() >= 0; }, kWait);
+    return still ? last : QPoint(-1, -1);
+}
+void press(Harness& h, const QString& name) { QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, atRest(h, [&] { return sceneCenter(item(h, name)); })); }
+// The grid has listed its folder and placed its cursor. Until then it would undo what a test picks.
+bool gridAtRest(Harness& h) { return !h.viewer.loading() && !h.viewer.navigating() && !h.fileGrid.loading() && !item(h, "photoGrid")->property("placeCursor").toBool(); }
 bool opened(Harness& h, const QString& path) {
     return QTest::qWaitFor([&] { return h.viewer.isCurrentImage(path) && h.viewer.imageReady() && !h.viewer.loading() && !h.viewer.navigating(); }, kWait);
 }
@@ -306,7 +316,8 @@ private slots:
         QVERIFY(textOf(h, "lostFolderText").startsWith("This folder can't be reached.")); shot(h, "lost-notice");
         QTest::keyClick(h.window, Qt::Key_Tab); QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("lostFolderRetry"), 10000);
         *away = false; sendKey(h.window, Qt::Key_Space, false);
-        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "lostFolderNotice"), 45000); QVERIFY(h.viewer.isCurrentImage(folder.path("p1.png"))); QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("canvas"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "lostFolderNotice"), 45000); QVERIFY(opened(h, folder.path("p1.png"))); // which is read again, as with F5
+        QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("canvas"), 10000);
     }
     void anEmptyFolderSaysItsName() {
         App& h = *app; QVERIFY(shown(h, "emptyState")); // where each case begins
@@ -317,7 +328,7 @@ private slots:
         QCoreApplication::processEvents(); QVERIFY(!flag(h, "gridMode"));
         QTest::keyClick(h.window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), 10000);
         h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "emptyStateAction"), 10000);
-        press(h, "emptyStateAction"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), 10000);
+        press(h, "emptyStateAction"); QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "gridMode"), qPrintable(focused(h) + ' ' + buttons(h)), 10000);
     }
     void theKeyboardReachesEveryButton_data() {
         QTest::addColumn<bool>("strip"); QTest::addColumn<bool>("both");
@@ -438,7 +449,7 @@ private slots:
             if (click) {
                 h.viewer.setTreeVisible(true); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "folderList"), 10000);
                 QCoreApplication::processEvents(); item(h, "folderList")->forceActiveFocus(Qt::MouseFocusReason);
-                QTRY_COMPARE_WITH_TIMEOUT(focused(h), QString("folderList"), 10000);
+                QTRY_VERIFY_WITH_TIMEOUT(item(h, "folderList")->hasActiveFocus(), 10000); // the list, or the row under its cursor
             }
             if (end == "cancelled") QTest::keyClick(h.window, Qt::Key_Escape);
             else { // the Forward button takes the Back back
@@ -654,6 +665,67 @@ private slots:
         QCOMPARE(saved["folder"].toString(), later.root); QCOMPARE(saved["image"].toString(), QString());
         App h; QVERIFY(h.window); QVERIFY(activate(h)); h.viewer.setWindowSlot(9); h.viewer.restoreWindow(); QVERIFY(opened(h, later.path("p1.png")));
     }
+    // The photo on screen gets another name, or is deleted, while the person is on the way to another folder. They still get there, and
+    // the way back leads to the photo as it is then.
+    void aPhotoThatChangesMeanwhile_data() {
+        QTest::addColumn<bool>("back"); QTest::addColumn<bool>("deleted");
+        QTest::newRow("renamed while Back waits") << true << false; QTest::newRow("deleted while Back waits") << true << true;
+        QTest::newRow("renamed while a click waits") << false << false; QTest::newRow("deleted while a click waits") << false << true;
+    }
+    void aPhotoThatChangesMeanwhile() {
+        QFETCH(bool, back); QFETCH(bool, deleted); App& h = *app; Folder a("a"), b("b"), c("c"); QVERIFY(c.good("p2.png"));
+        QVERIFY(start(a, "p3.png")); h.history.clear(); h.history.recordVisit(a.root, a.path("p3.png")); QVERIFY(start(c)); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
+        STANDS("c", "p1.png", "a", 1, "-", 0);
+        Hold hold(back ? a.root : b.root);
+        if (back) QVERIFY(h.history.navigateBack()); else h.viewer.openFolder(b.root);
+        QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+        const QString now = deleted ? "p2.png" : "q1.png"; // the next one, or the new name
+        if (deleted) { QVERIFY(QFile::remove(c.path("p1.png"))); h.viewer.reconcileRemovedPaths({c.path("p1.png")}); }
+        else { QVERIFY(QFile::rename(c.path("p1.png"), c.path(now))); h.viewer.reconcileRenamedPath(c.path("p1.png"), c.path(now)); }
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.isCurrentImage(c.path(now)), kWait);
+        STANDS("c", now, "a", 1, "-", 0);
+        QVERIFY(h.viewer.directoryPending()); QVERIFY(hold.state->held);
+        hold.release();
+        if (back) { QVERIFY(opened(h, a.path("p3.png"))); STANDS("a", "p3.png", "-", 0, "c", 1); QVERIFY(h.history.navigateForward()); }
+        else { QVERIFY(opened(h, b.path("p1.png"))); STANDS("b", "p1.png", "c", 2, "-", 0); QVERIFY(h.history.navigateBack()); }
+        QVERIFY(opened(h, c.path(now)));
+    }
+    // A real click on a folder in the tree and in the favourites is a move like every other.
+    void aClickInTheSidePanelIsAMove_data() { QTest::addColumn<QString>("row"); QTest::newRow("tree") << "folderRow"; QTest::newRow("favourites") << "favoriteRow"; }
+    void aClickInTheSidePanelIsAMove() {
+        QFETCH(QString, row); App& h = *app; Folder c("c"); const QDir parent(c.dir.path()); const QString b = c.dir.filePath("b");
+        QVERIFY(parent.mkdir("b")); QVERIFY(QFile::copy(c.path("p1.png"), b + "/p1.png"));
+        QVERIFY(start(c)); h.history.clear(); h.history.recordVisit(c.root, c.path("p1.png")); STANDS("c", "p1.png", "-", 0, "-", 0);
+        const bool tree = h.viewer.treeVisible(), pinned = h.viewer.treePinned();
+        const auto asBefore = qScopeGuard([&] { h.favorites.removeFavorite(b); h.viewer.setTreePinned(pinned); h.viewer.setTreeVisible(tree); });
+        if (row == "favoriteRow") QVERIFY(h.favorites.addFavorite(b));
+        h.viewer.setTreeVisible(true); h.viewer.setTreePinned(true); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "folderList"), 10000);
+        int clicks = 0; // each at another place, or two of them would be a double-click
+        const auto click = [&] {
+            const QPoint at = atRest(h, [&] {
+                if (row == "folderRow") for (int i = 0; i < h.folders.rowCount(); ++i) if (QFileInfo(h.folders.pathAt(i)) == QFileInfo(b)) QMetaObject::invokeMethod(item(h, "folderList"), "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 1)); // ListView.Center
+                for (auto* found : namedAll(h.window, row)) if (found->isVisible() && QFileInfo(found->property("path").toString()) == QFileInfo(b)) return found->mapToScene(QPointF(found->width() - 24 - 30 * clicks, found->height() / 2)).toPoint();
+                return QPoint(-1, -1);
+            });
+            if (at.x() < 0) return false;
+            ++clicks; QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, at); return h.viewer.directoryPending();
+        };
+        const auto waits = [&] { return h.viewer.recovery()->property("waitingFolder").toString().endsWith("/b"); };
+        {
+            Hold hold(b); QVERIFY(click()); QTRY_VERIFY_WITH_TIMEOUT(waits(), kWait);
+            STANDS("c", "p1.png", "-", 0, "-", 0);
+            QTest::keyClick(h.window, Qt::Key_Escape); QVERIFY(!h.viewer.directoryPending()); QVERIFY(hold.state->held); QVERIFY(answersTooLate(hold)); STANDS("c", "p1.png", "-", 0, "-", 0);
+        }
+        {
+            Hold hold(b); QVERIFY(click()); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait); hold.release();
+            QVERIFY(opened(h, b + "/p1.png")); STANDS("b", "p1.png", "c", 1, "-", 0);
+            QVERIFY(h.history.navigateBack()); QVERIFY(opened(h, c.path("p1.png"))); STANDS("c", "p1.png", "-", 0, "b", 1);
+        }
+        Hold hold(b); QVERIFY(click()); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
+        QVERIFY(QDir(c.dir.path()).rename("b", "b-away")); hold.release(); QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.directoryPending() && !h.viewer.navigating(), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.status().startsWith("b cannot be read."), qPrintable(h.viewer.status()), kWait);
+        STANDS("c", "p1.png", "-", 0, "b", 1);
+    }
     void theSlideshowWaitsForAMove() {
         App& h = *app; Folder a("a"), c("c"); QVERIFY(c.good("p2.png")); QVERIFY(start(a, "p3.png")); h.history.clear(); h.history.recordVisit(a.root, a.path("p3.png")); QVERIFY(start(c));
         STANDS("c", "p1.png", "a", 1, "-", 0); QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileCount(), 3, kWait);
@@ -669,7 +741,7 @@ private slots:
     // In the Both view the cursor goes on while a folder is asked for, but the photo beside it stays, and is the one that is named.
     void theCursorWaitsForAMove() {
         App& h = *app; Folder a("a"), c("c"); QVERIFY(c.good("p2.png")); QVERIFY(start(a, "p3.png")); h.history.clear(); h.history.recordVisit(a.root, a.path("p3.png")); QVERIFY(start(c));
-        h.viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && h.fileGrid.rowOf(c.path("p3.png")) >= 0, kWait);
+        h.viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && gridAtRest(h) && h.fileGrid.pathAt(h.fileGrid.cursorRow()) == c.path("p1.png"), kWait);
         const auto cursorTo = [&](const QString& name) { return QMetaObject::invokeMethod(item(h, "photoGrid"), "select", Q_ARG(QVariant, h.fileGrid.rowOf(c.path(name))), Q_ARG(QVariant, int(DirectoryEntryModel::Replace))); };
         QVERIFY(cursorTo("p2.png")); QVERIFY(opened(h, c.path("p2.png"))); // as it is without a move
         Hold hold(a.root); QVERIFY(h.history.navigateBack()); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
