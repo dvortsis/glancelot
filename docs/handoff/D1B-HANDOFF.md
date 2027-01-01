@@ -1,12 +1,8 @@
 # D1B handoff
 
-**The code is complete, but the present code has not been compiled or run anywhere yet.** The last commit that ran is `7f5e1d6a`, on Linux. Since then came tests, `main`, and the fixes for the second review. Queued on Linux, all three not started:
+**The code is complete. The full list and the faults have run on Linux at `45060176`** ("Results on Linux", runs 7 to 9). Two rows of `decode_tier` were red there because of an old expectation in the test. They are corrected in `41868cd3` and `566de138`, and their run is queued. No app code changed after `45060176`.
 
-1. The full list at `45060176`.
-2. The deliberate faults at `45060176`: 139 rows, each of which must fail.
-3. The tests of photos and thumbnails from `45060176` on the code before the second review, `9eb4c86a`, where those for the shared memory and for large thumbnails must fail.
-
-Commits after `45060176` change documents only. The third review approved `bf57a400` by reading. The next one covers only `git diff bf57a400..HEAD`, the changes below. Then comes Windows, where nothing has been compiled yet ("What Windows has to show").
+Still to come: `main` with ANIMATION-STREAM and batch 18, the last run after that, and Windows, where nothing has been compiled yet ("What Windows has to show"). The third review approved `bf57a400` by reading. The next one covers only `git diff bf57a400..HEAD`, the changes below.
 
 **Changes since `bf57a400`:**
 
@@ -27,7 +23,7 @@ Commits after `45060176` change documents only. The third review approved `bf57a
 | Point | Fix | Test |
 | --- | --- | --- |
 | N1: a large progressive JPEG was refused while a small job ran | `bookedBytes`: `bytes + min(held, max(0, limit - 16 MiB - bytes))`. `probedBytes` uses it too, and `fits` still asks for the full amount | `aPhotoThatKeepsALotOpensBesideASmallJob`, `twoPhotosThatKeepALotAreNotDecodedTogether`, `fullDetailStartsNoDecoderUntilThereIsRoom`, `theClientChecksWhatTheWorkerSays`, `aPhotoWaitsForALargeJob` |
-| B3: this document | The table of faults names the function, the row and the real message. **Still open** for the rows that say "Not run yet" | |
+| B3: this document | The table of faults names the function, the row and the real message. | |
 | L1: no memory for the viewer's own copy counted as damaged | The message about memory | `noMemoryForAPicture` |
 | L2: a jump couldn't be left | `read` asks after each `wait` whether the page is still wanted | `longDocumentOnASlowDrive` |
 | L3: a process for each visit beside a photo that can't be read ahead | The answer is remembered for the file's size and time | `aNeighbourThatCantBeReadAheadIsAskedOnce` |
@@ -44,12 +40,12 @@ Commits after `45060176` change documents only. The third review approved `bf57a
 
 After that came `ad40ecf4`, which corrects three tests, and `db111871`, which takes in the two fixes of ANIMATION-STREAM for files that become shorter. Both fixes were already in the reader of the decoder process; their two tests are new here.
 
-The fixes for the first review follow: `6d3882b0` takes in the size checks of ANIMATION-STREAM (`c081427a`), `ed50b347` holds the rest, and `6d7c7429` adds test rows. `7f5e1d6a` and `058539bc` change tests only. Then `40207f60` takes in the last tests of ANIMATION-STREAM, and `9eb4c86a` takes in `main`. The fixes for the second review are `848591ca` (animations), `901ea5bb` (photos and thumbnails), `7a4fc9a2` (contract), `c49ab8a4` (tests) and `1e192da3` (the pause of a large thumbnail). The changes after the third one are `6bc74a95` (photos), `ce3fe5de` (thumbnails), `7aa0e967` (tests), `82d0c35e` (contract), `51d90b80` (tests), `c142f7a5` (F2) and `45060176` (a name in a test).
+The fixes for the first review follow: `6d3882b0` takes in the size checks of ANIMATION-STREAM (`c081427a`), `ed50b347` holds the rest, and `6d7c7429` adds test rows. `7f5e1d6a` and `058539bc` change tests only. Then `40207f60` takes in the last tests of ANIMATION-STREAM, and `9eb4c86a` takes in `main`. The fixes for the second review are `848591ca` (animations), `901ea5bb` (photos and thumbnails), `7a4fc9a2` (contract), `c49ab8a4` (tests) and `1e192da3` (the pause of a large thumbnail). The changes after the third one are `6bc74a95` (photos), `ce3fe5de` (thumbnails), `7aa0e967` (tests), `82d0c35e` (contract), `51d90b80` (tests), `c142f7a5` (F2) `45060176` (a name in a test), `41868cd3` and `566de138` (a test).
 
 - **Branch:** `claude/d1b`
 - **PR:** [dvortsis/glancelot#130](https://github.com/dvortsis/glancelot/pull/130), draft
 - **Exact base:** `3c8781e9f709aa5ab89681f3bf7d7fb101f799b7` (`claude/animation-stream`, PR 118) and `5bcb9bdf` (`main`), both merged in. Before these merges it was `c081427a50020cb5ff5b41ff6732abc13c6a773a` (merged in with `6d3882b0`)
-- **Tested commit:** `7f5e1d6a` with the faults and the eight programs of their run, `6d7c7429` with the full list, on Linux only
+- **Tested commit:** `45060176`, with the full list and the faults, on Linux only
 
 ## Merged by hand
 
@@ -86,7 +82,7 @@ All paths that the decoder process opens now go through `openSharedRead` and `fi
 Nothing below can be seen on Linux.
 
 - **Everything compiles with MSVC.**
-- **Long paths, and names that end in a dot or a space:** `long_paths` (`reading`, `opening`, `openingTheLongestPath`, `driveLetterForALongFolder`) and `distinct_names` (`reading`). `opening` plays a GIF in such a folder through the decoder process. On Linux both programs skip these tests.
+- **Long paths, and names that end in a dot or a space:** `long_paths` (`reading`, `opening`, `openingTheLongestPath`, `driveLetterForALongFolder`) and `distinct_names` (`reading`). `opening` plays a GIF in such a folder through the decoder process. On Linux both programs skip these tests, so they are not in the full list, and nothing has compiled the two changed files yet.
 - **Shared memory for animations,** and that a process that is ended leaves nothing behind: `animation_stream` (`closingEndsTheProcess`, `closingDuringAHang`, `largestPictures`). Look at the time and memory of `largestPictures`, which handles 64 pictures of 256 MiB.
 - **An open animation doesn't keep its file busy:** `animation_stream`, `fileCanBeReplaced`.
 - **The time of `animation_stream`** against its limit of 240 seconds.
@@ -227,9 +223,9 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 
 **Each change is tried alone, on Linux,** against one test function and one data row. One build has all the changes, and an environment variable switches on one of them.
 
-**What is real so far:** a message in the table comes from the run at `7f5e1d6a`, before `main` and the second review. That test function and row failed with it. All rows run again at `45060176`. "Not run yet" means just that: 52 of 139 rows are new or aim at another row now. With no change switched on, the eight test programs of the earlier run passed.
+**All 139 rows failed at `45060176`,** each with the message in the table. With no change switched on, nine of the ten test programs of that run passed. `decode_tier` failed in the two rows that run 7 names.
 
-In that run, three of the 90 passed:
+In the first run with faults, at `7f5e1d6a`, three of the 90 passed:
 
 - 20: the row that was chosen doesn't need the check of the first bytes, because Qt's reader takes the file and finds no size. The new row "GIF with an empty block" needs it.
 - 53: the viewer passes over an old problem, so the test of the viewer can't see it. The test of the controller does.
@@ -259,7 +255,7 @@ Two changes of the second round stand for the behaviour at `9eb4c86a`: 91 (all t
 | 17. A buffered file is not seen for a thumbnail | `decode_tier`: `aThumbnailHasTheSameLimits`, "RAW preview, 144 megapixels, progressive" | `'error.contains("dimensions")!=allowed' is false.` |
 | 18. No orientation in the probe | `decode_tier`: `theProbeSaysTheFormatAndTheOrientation` | `Actual (facts.orientation): 1 Expected (wanted): 2` |
 | 19. No format in the probe | `decode_tier`: `theProbeSaysTheFormatAndTheOrientation` | `Actual (facts.format): "" Expected (QString(png?"PNG":"JPEG")): "JPEG"` |
-| 20. Nothing has a signature | `decode_tier`: `aDamagedFileIsNotAnUnknownOne`, "GIF with an empty block" | Not run yet |
+| 20. Nothing has a signature | `decode_tier`: `aDamagedFileIsNotAnUnknownOne`, "GIF with an empty block" | `'reply.last.value("error").toString().startsWith(error)' is false. (This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.)` |
 | 21. Everything has a signature | `decode_tier`: `aDamagedFileIsNotAnUnknownOne`, "text" | `'reply.last.value("error").toString().startsWith(error)' is false. (Image decode failed: its header is damaged.)` |
 | 22. Always one picture | `decode_tier`: `theProbeSaysWhetherThereAreMorePictures`, "GIF, two" | `Actual (reply.probe.value("pictures").toInt()): 1 Expected (pictures): 2` |
 | 23. Always several | `decode_tier`: `theProbeSaysWhetherThereAreMorePictures`, "PNG" | `Actual (reply.probe.value("pictures").toInt()): 2 Expected (pictures): 1` |
@@ -272,45 +268,45 @@ Two changes of the second round stand for the behaviour at `9eb4c86a`: 91 (all t
 | 30. The byte order of the header for a page | `animation_stream`: `findsPages`, "TIFF, MM" | `Actual (image.size()): QSize(0x0) Expected (QSize(2, 2)): QSize(2x2)` |
 | 31. Pages as they are stored | `animation_stream`: `pagesFollowTheirOrientation`, "6" | `Actual (page.size()): QSize(40x10) Expected (photo.size()): QSize(10x40)` |
 | 32. Open looks for all pages | `animation_stream`: `looksForPagesInSteps` | `Actual (answer.value("count").toInt(-1)): 7 Expected (0): 0` |
-| 32. Open looks for all pages | `animation_stream`: `longDocumentOnASlowDrive` | `'controller.isActive()' is false. (controller.isActive())` |
+| 32. Open looks for all pages | `animation_stream`: `longDocumentOnASlowDrive` | `'QTest::qWaitFor([&] { return bool(controller.isActive()); }, kDeadline)' is false. (controller.isActive())` |
 | 33. Read looks for all pages | `animation_stream`: `looksForPagesInSteps` | `'steps - before <= 3' is false.` |
-| 33. Read looks for all pages | `animation_stream`: `longDocumentOnASlowDrive` | `'shows(controller, kPictures - 1' is false.` |
+| 33. Read looks for all pages | `animation_stream`: `longDocumentOnASlowDrive` | `'QTest::qWaitFor([&] { return bool(shows(controller, 1)); }, kDeadline)' is false. (shows(controller, 1))` |
 | 34. One step of the counting looks for all pages | `animation_stream`: `looksForPagesInSteps` | `Actual (answer.value("count").toInt()): 7 Expected (3): 3` |
 | 35. The end without the number of pages | `animation_stream`: `looksForPagesInSteps` | `Actual (answer.value("count").toInt()): 9 Expected (7): 7` |
-| 35. The end without the number of pages | `animation_stream`: `longDocumentOnASlowDrive` | `'shows(controller, kPictures - 1' is false.` |
+| 35. The end without the number of pages | `animation_stream`: `longDocumentOnASlowDrive` | `'QTest::qWaitFor([&] { return shows(controller, kPictures - 1); }, 60000)' is false.` |
 | 36. A read error while pages are looked for | `animation_stream`: `errorWhileCountingPages` | `Actual (AnimationReader(path).answer(open).value("phase").toString()): "opened" Expected (QString("failed")): "failed"` |
 | 37. The picture after the 64th | `animation`: `testLateFrameOfLongGif` | `Actual (shown.pixelColor(x, 0) == QColor(Qt::white)): 0 Expected (x <= 80): 1` |
 | 38. A part counts as a whole read | `animation_stream`: `shorterWhileOpen` | `'file.read(half).isEmpty()' is false.` |
-| 38. A part counts as a whole read | `animation_stream`: `errorWhileCounting` | `'controller.frameCount() > 0' is false. (controller.frameCount() > 0)` |
+| 38. A part counts as a whole read | `animation_stream`: `errorWhileCounting` | `'QTest::qWaitFor([&] { return bool(controller.frameCount() > 0); }, kDeadline)' is false. (controller.frameCount() > 0)` |
 | 39. The size check before multiplying | `animation_stream`: `heldByAPage`, "larger than the reader takes" | `Actual (detail::mostHeldForPage(size, perPixel, fileSize)): -51539607540 Expected (held): 536871012` |
 | 40. The colours of the file | `animation_stream`: `ownProfile`, "Display P3" | `'same' is false. (ffc8785a, not ffd57353)` |
-| 41. Clear pixels keep their colour | `gif_clear_pixels`: `playedFrames`, "clear, own table" | `Actual (difference(controller.frameImage(), expected[frame])): "pixel 0, 0 is 95a22000, not 00000000" Expected (QString()): ""` |
-| 42. Every limit of the wait for an answer | `animation_stream`: `decoderFails`, "stops" | `'problem() == "decoder"' is false.` |
-| 42. Every limit of the wait for an answer | `animation_stream`: `decoderFails`, "says nothing" | `'problem() == "decoder"' is false.` |
-| 42. Every limit of the wait for an answer | `animation_stream`: `decoderFails`, "a line without end" | `'problem() == "decoder"' is false.` |
-| 43. The version | `animation_stream`: `decoderFails`, "another version" | `'problem() == "decoder"' is false.` |
-| 44. The id | `animation_stream`: `decoderFails`, "answers something else" | `'problem() == "decoder"' is false.` |
-| 45. The number | `animation_stream`: `decoderFails`, "another picture" | `'problem() == "decoder"' is false.` |
-| 46. The room | `animation_stream`: `decoderFails`, "more pixels than there is room" | `'problem() == "decoder"' is false.` |
-| 47. The width | `animation_stream`: `decoderFails`, "too wide" | `'problem() == "decoder"' is false.` |
-| 48. An empty size | `animation_stream`: `decoderFails`, "no size" | `'problem() == "decoder"' is false.` |
-| 49. All checks of a line | `animation_stream`: `decoderFails`, "no JSON" | `'problem() == "decoder"' is false.` |
-| 50. The size of the segment | `animation_stream`: `decoderFails`, "wants too much memory" | `'problem() == "decoder"' is false.` |
-| 51. The problem of a still picture | `animation_stream`: `decoderFails`, "stops when it is opened" | `'problem() == "decoder"' is false.` |
-| 52. The second try | `animation_stream`: `decoderFails`, "stops" | `'problem() == "decoder"' is false.` |
-| 53. The problem stays when the next photo opens | `animation_stream`: `decoderFails`, "stops" | Not run yet |
-| 54. The process stays after an error | `animation_stream`: `fileCanBeReplaced`, "larger" | `'int(AnimationTestHooks::processes) == 0' is false. (int(AnimationTestHooks::processes) == 0)` |
-| 55. A process that ended while idle is an error, and there is no second try | `animation_stream`: `processThatEndsWhileIdle` | Not run yet |
+| 41. Clear pixels keep their colour | `gif_clear_pixels`: `playedFrames` | `Actual (difference(controller.frameImage(), expected[frame])): "pixel 0, 0 is f0122000, not 00000000" Expected (QString()): ""` |
+| 42. Every limit of the wait for an answer | `animation_stream`: `decoderFails`, "stops" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 42. Every limit of the wait for an answer | `animation_stream`: `decoderFails`, "says nothing" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 42. Every limit of the wait for an answer | `animation_stream`: `decoderFails`, "a line without end" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 43. The version | `animation_stream`: `decoderFails`, "another version" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 44. The id | `animation_stream`: `decoderFails`, "answers something else" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 45. The number | `animation_stream`: `decoderFails`, "another picture" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 46. The room | `animation_stream`: `decoderFails`, "more pixels than there is room" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 47. The width | `animation_stream`: `decoderFails`, "too wide" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 48. An empty size | `animation_stream`: `decoderFails`, "no size" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 49. All checks of a line | `animation_stream`: `decoderFails`, "no JSON" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 50. The size of the segment | `animation_stream`: `decoderFails`, "wants too much memory" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 51. The problem of a still picture | `animation_stream`: `decoderFails`, "stops when it is opened" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 52. The second try | `animation_stream`: `decoderFails`, "stops" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 53. The problem stays when the next photo opens | `animation_stream`: `decoderFails`, "stops" | `Actual (problem()): "decoder" Expected (QString()): ""` |
+| 54. The process stays after an error | `animation_stream`: `fileCanBeReplaced`, "larger" | `'QTest::qWaitFor([&] { return bool(int(AnimationTestHooks::processes) == 0); }, kDeadline)' is false. (int(AnimationTestHooks::processes) == 0)` |
+| 55. A process that ended while idle is an error, and there is no second try | `animation_stream`: `processThatEndsWhileIdle` | `'QTest::qWaitFor([&] { return bool(shown.entries.size() > 25); }, kDeadline)' is false. (shown.entries.size() > 25)` |
 | 56. No problem is reported | `animation_stream`: `noDecoder` | `Actual (controller.problem()): "" Expected (QString("decoder")): "decoder"` |
-| 56. No problem is reported | `animation_stream`: `decoderFails`, "stops" | `'problem() == "decoder"' is false.` |
+| 56. No problem is reported | `animation_stream`: `decoderFails`, "stops" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
 | 57. Two pictures are kept | `animation_stream`: `largestPictures` | `Actual (qint64(AnimationTestHooks::mostBytes)): 536872960 Expected (qint64(side) * side * 4 + detail::kPictureCost): 268436480` |
-| 58. The process is left when an animation is closed | `animation_stream`: `closingEndsTheProcess` | `'int(AnimationTestHooks::processes) == 0' is false. (int(AnimationTestHooks::processes) == 0)` |
-| 59. Closing waits for the answer | `animation_stream`: `closingDuringAHang` | `'int(AnimationTestHooks::processes) == 0' is false. (int(AnimationTestHooks::processes) == 0)` |
+| 58. The process is left when an animation is closed | `animation_stream`: `closingEndsTheProcess` | `'QTest::qWaitFor([&] { return bool(int(AnimationTestHooks::processes) == 0); }, kDeadline)' is false. (int(AnimationTestHooks::processes) == 0)` |
+| 59. Closing waits for the answer | `animation_stream`: `closingDuringAHang` | `'QTest::qWaitFor([&] { return bool(int(AnimationTestHooks::processes) == 0); }, kDeadline)' is false. (int(AnimationTestHooks::processes) == 0)` |
 | 60. No memory is a problem of the decoder | `animation_stream`: `noMemoryForAPicture` | `Actual (controller.problem()): "decoder" Expected (QString("memory")): "memory"` |
 | 61. No limit for a delay | `animation_stream`: `longestDelays` | `Actual (controller.currentDelayMs()): 16777215 Expected (655350): 655350` |
-| 62. A process may write while idle | `animation_stream`: `processThatWritesWhileIdle` | `'int(AnimationTestHooks::processes) == 0' is false. (int(AnimationTestHooks::processes) == 0)` |
-| 63. The number of pages does not have to grow | `animation_stream`: `decoderFails`, "looks for a page and finds no more" | `'problem() == "decoder"' is false.` |
-| 64. Any number of pages at the end | `animation_stream`: `decoderFails`, "ends behind the picture" | `'problem() == "decoder"' is false.` |
+| 62. A process may write while idle | `animation_stream`: `processThatWritesWhileIdle` | `'QTest::qWaitFor([&] { return bool(int(AnimationTestHooks::processes) == 0); }, kDeadline)' is false. (int(AnimationTestHooks::processes) == 0)` |
+| 63. The number of pages does not have to grow | `animation_stream`: `decoderFails`, "looks for a page and finds no more" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
+| 64. Any number of pages at the end | `animation_stream`: `decoderFails`, "ends behind the picture" | `'QTest::qWaitFor([&] { return problem() == "decoder"; }, 60000)' is false.` |
 | 65. Nobody notes that a photo is only shown scaled | `decode_tier`: `aPhotoTooLargeForFullDetailThatFails` | `'bench.viewer->status().contains("the decoder stopped")' is false. (Something went wrong while opening this photo. Open it again, or choose another photo.)` |
 | 66. Its full detail is tried | `decode_tier`: `aPhotoTooLargeForFullDetailStaysScaled`, "one after the other" | `Actual (bench.wrongSource(visit)): "visit 0, cache hit 0, processes: decode decode" Expected (QString()): ""` |
 | 67. An animation for every photo | `decode_tier`: `onlySeveralPicturesOpenAnAnimation`, "one" | `Actual (opened()): 1 Expected (before): 0` |
@@ -323,61 +319,61 @@ Two changes of the second round stand for the behaviour at `9eb4c86a`: 91 (all t
 | 73. The check forgets what the codec keeps | `decode_tier`: `whatTheCodecKeepsCountsForFullDetail` | `Actual (bench.viewer->imageTier()): "full" Expected (QString("fit")): "fit"` |
 | 74. The viewer does not remember what the codec keeps | `decode_tier`: `whatTheCodecKeepsCountsForFullDetail` | `'!QTest::qWaitFor([&]{return bench.workers.size()>started;},400)' is false.` |
 | 75. The cap stays | `decode_client`: `whatTheCodecKeepsRaisesTheCap` | `Actual (DecodeClient::memoryAllowance(JobPriority::Foreground,std::nullopt,G)): 1342177280 Expected (quint64(2304*M)): 2415919104` |
-| 75. The cap stays | `decode_tier`: `theLargestPhotosOpenOnASmallPc`, "134 megapixels, progressive" | `'bench.done("a.jpg")&&bench.viewer->fileCount()==3&&!bench.viewer->navigating()' is false. (There isn't enough free memory to open this photo. Close other programs, an...` |
+| 75. The cap stays | `decode_tier`: `theLargestPhotosOpenOnASmallPc`, "134 megapixels, progressive" | `'bench.done("a.jpg")&&bench.viewer->fileCount()==3&&!bench.viewer->navigating()' is false. (There isn't enough free memory to open this photo. Close other programs, and it will open by itself.)` |
 | 76. Any amount is taken | `decode_tier`: `theClientChecksWhatTheWorkerSays`, "a codec that keeps too much" | `Actual (session.failure?int(*session.failure):-1): -1 Expected (failure): 5` |
 | 76. Any amount is taken | `decode_tier`: `theClientChecksWhatTheWorkerSays`, "a codec that keeps less than nothing" | `Actual (session.failure?int(*session.failure):-1): -1 Expected (failure): 5` |
-| 77. The admission forgets what the codec keeps | `decode_tier`: `theClientChecksWhatTheWorkerSays`, "a codec that keeps the file" | `Actual (session.leased): 3145728 Expected (session.asked.first()+held): 103145728` |
-| 77. The admission forgets what the codec keeps | `decode_tier`: `twoPhotosThatKeepALotAreNotDecodedTogether` | Not run yet |
-| 80. The worker never says that the codec keeps a lot | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "photo, 36 megapixels, progressive" | Not run yet |
-| 80. The worker never says that the codec keeps a lot | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "RAW preview, 36 megapixels, progressive" | Not run yet |
-| 81. It says so for any buffered photo | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "photo, 16 megapixels, progressive" | Not run yet |
-| 81. It says so for any buffered photo | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "RAW preview, 16 megapixels, progressive" | Not run yet |
-| 82. It says so again | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "photo, 121 megapixels, progressive" | Not run yet |
-| 82. It says so again | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "RAW preview, 36 megapixels, colours apart" | Not run yet |
-| 83. Two large thumbnails at the same time | `thumbnails`: `largePhotosAreDecodedAlone` | Not run yet |
-| 84. A large thumbnail does not give way | `thumbnails`: `aLargePhotoGivesWay` | Not run yet |
-| 85. It starts while a photo is decoded | `thumbnails`: `aLargePhotoGivesWay` | Not run yet |
-| 86. Any amount is taken from the thumbnail worker | `thumbnails`: `misbehavingWorkersFailTheJobOnly`, "large, too much" | Not run yet |
-| 87. It may say twice that a photo is large | `thumbnails`: `misbehavingWorkersFailTheJobOnly`, "large, twice" | Not run yet |
-| 88. A large thumbnail books its picture only | `thumbnails`: `largePhotosAreDecodedAlone` | Not run yet |
-| 88. A large thumbnail books its picture only | `thumbnails`: `aLargePhotoGivesWay` | Not run yet |
-| 89. Large ones do not wait for the others | `thumbnails`: `largePhotosAreDecodedAlone` | Not run yet |
-| 90. No pause after giving way | `thumbnails`: `aLargePhotoGivesWay` | Not run yet |
-| 91. All that the codec keeps is booked | `decode_tier`: `aPhotoThatKeepsALotOpensBesideASmallJob`, "the first step" | Not run yet |
-| 91. All that the codec keeps is booked | `decode_tier`: `aPhotoThatKeepsALotOpensBesideASmallJob`, "full detail" | Not run yet |
-| 91. All that the codec keeps is booked | `decode_tier`: `twoPhotosThatKeepALotAreNotDecodedTogether` | Not run yet |
-| 91. All that the codec keeps is booked | `decode_tier`: `theClientChecksWhatTheWorkerSays`, "a codec that keeps more than all reads share" | Not run yet |
-| 93. The client says another share than it books | `decode_tier`: `theClientChecksWhatTheWorkerSays`, "a codec that keeps more than all reads share" | Not run yet |
-| 94. The viewer waits for room for all that the codec keeps | `decode_tier`: `fullDetailStartsNoDecoderUntilThereIsRoom` | Not run yet |
-| 95. Full detail starts a decoder each time a small job ends | `decode_tier`: `fullDetailStartsNoDecoderUntilThereIsRoom` | Not run yet |
-| 96. A photo does not wait for a large job | `decode_tier`: `aPhotoWaitsForALargeJob`, "it ends" | Not run yet |
-| 96. A photo does not wait for a large job | `decode_tier`: `aPhotoWaitsForALargeJob`, "it doesn't" | Not run yet |
-| 97. No memory for the copy is a problem of the decoder | `animation_stream`: `noMemoryForAPicture`, "for the viewer's own copy" | Not run yet |
-| 98. A search for a page is not left | `animation_stream`: `longDocumentOnASlowDrive` | Not run yet |
-| 99. A refusal is not remembered | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too large beside the photo on screen" | Not run yet |
-| 99. A refusal is not remembered | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too little free memory" | Not run yet |
-| 100. An error is not remembered | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "it can't be decoded" | Not run yet |
-| 101. A change of the neighbour is not seen | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too large beside the photo on screen" | Not run yet |
-| 101. A change of the neighbour is not seen | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "it can't be decoded" | Not run yet |
-| 102. The memory is not looked at again | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too little free memory" | Not run yet |
-| 107. No picture in another format is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "PNG, 36 megapixels" | Not run yet |
-| 107. No picture in another format is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "TIFF, 36 megapixels" | Not run yet |
-| 108. One of 24 megapixels is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "PNG, 25 megapixels" | Not run yet |
-| 108. One of 24 megapixels is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "TIFF, 25 megapixels" | Not run yet |
-| 109. The largest photos leave no room for small jobs | `decode_tier`: `theLargestPhotoLeavesRoomForSmallJobs` | Not run yet |
-| 109. The largest photos leave no room for small jobs | `failed_open_ui`: `theLargestPhotoOpensBesideAThumbnail` | Not run yet |
-| 85. It starts while a photo is decoded | `thumbnails`: `aLargePhotoThatEndsLate` | Not run yet |
-| 90. No pause after giving way | `thumbnails`: `aLargePhotoThatEndsLate` | Not run yet |
-| 110. No pause once the process has ended | `thumbnails`: `aLargePhotoThatEndsLate` | Not run yet |
-| 111. A photo that waits has no place | `decode_tier`: `aPhotoWaitsForALargeJob`, "it ends" | Not run yet |
-| 112. The place stays when the photo is left | `decode_tier`: `aPhotoWaitsForALargeJob`, "another photo" | Not run yet |
-| 113. No look at the memory before a large thumbnail | `fs_watch`: `largeThumbnailNeedsFreeMemory` | Not run yet |
-| 103. A look each second | `animation_stream`: `waitingProcessIsLookedAt` | Not run yet |
-| 104. A look while nothing waits | `animation_stream`: `waitingProcessIsLookedAt` | Not run yet |
-| 105. No look while the animation is hidden | `animation_stream`: `waitingProcessIsLookedAt` | Not run yet |
-| 106. A process may write a little while idle | `animation_stream`: `processThatWritesWhileIdle`, "says one thing more" | Not run yet |
+| 77. The admission forgets what the codec keeps | `decode_tier`: `theClientChecksWhatTheWorkerSays`, "a codec that keeps the file" | `Actual (session.leased): 3145728 Expected (std::min(session.asked.first()+held,qint64(240*kMiB))): 103145728` |
+| 77. The admission forgets what the codec keeps | `decode_tier`: `twoPhotosThatKeepALotAreNotDecodedTogether` | `Actual (second.failure?int(*second.failure):-1): -1 Expected (int(DecodeFailure::Admission)): 7` |
+| 80. The worker never says that the codec keeps a lot | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "photo, 36 megapixels, progressive" | `Actual (first.value("phase").toString()=="large"): 0 Expected (held>0): 1` |
+| 80. The worker never says that the codec keeps a lot | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "RAW preview, 36 megapixels, progressive" | `Actual (first.value("phase").toString()=="large"): 0 Expected (held>0): 1` |
+| 81. It says so for any buffered photo | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "photo, 16 megapixels, progressive" | `Actual (first.value("phase").toString()=="large"): 1 Expected (held>0): 0` |
+| 81. It says so for any buffered photo | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "RAW preview, 16 megapixels, progressive" | `Actual (first.value("phase").toString()=="large"): 1 Expected (held>0): 0` |
+| 82. It says so again | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "photo, 121 megapixels, progressive" | `'second=="thumb"\|\|second=="error"' is false. (large)` |
+| 82. It says so again | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "RAW preview, 36 megapixels, colours apart" | `'second=="thumb"\|\|second=="error"' is false. (large)` |
+| 83. Two large thumbnails at the same time | `thumbnails`: `largePhotosAreDecodedAlone` | `Actual (test.alone()): 2 Expected (1): 1` |
+| 84. A large thumbnail does not give way | `thumbnails`: `aLargePhotoGivesWay` | `Actual (test.service.pending()): 0 Expected (1): 1` |
+| 85. It starts while a photo is decoded | `thumbnails`: `aLargePhotoGivesWay` | `Actual (test.asked().size()): 2 Expected (1): 1` |
+| 86. Any amount is taken from the thumbnail worker | `thumbnails`: `misbehavingWorkersFailTheJobOnly`, "large, too much" | `'got.failed.contains(first)' is false. (a protocol violation must fail the job, not produce an image)` |
+| 87. It may say twice that a photo is large | `thumbnails`: `misbehavingWorkersFailTheJobOnly`, "large, twice" | `'got.done(first) && got.done(second)' is false.` |
+| 88. A large thumbnail books its picture only | `thumbnails`: `largePhotosAreDecodedAlone` | `'test.scheduler.admittedBytes() > 100000000 && test.scheduler.admittedBytes() < 101000000' is false.` |
+| 88. A large thumbnail books its picture only | `thumbnails`: `aLargePhotoGivesWay` | `Actual (test.scheduler.admittedBytes()): 16384 Expected (qint64(240) << 20): 251658240` |
+| 89. Large ones do not wait for the others | `thumbnails`: `largePhotosAreDecodedAlone` | `Actual (test.alone()): 2 Expected (1): 1` |
+| 90. No pause after giving way | `thumbnails`: `aLargePhotoGivesWay` | `Actual (test.service.pending()): 0 Expected (1): 1` |
+| 91. All that the codec keeps is booked | `decode_tier`: `aPhotoThatKeepsALotOpensBesideASmallJob`, "the first step" | `Actual (told) size: 1 Expected (QStringList()) size: 0` |
+| 91. All that the codec keeps is booked | `decode_tier`: `aPhotoThatKeepsALotOpensBesideASmallJob`, "full detail" | `'(bench.shows("a.jpg")&&bench.viewer->imageFinal())\|\|!told.isEmpty()' is false. (sRGB fixture · display profile not yet managed)` |
+| 91. All that the codec keeps is booked | `decode_tier`: `twoPhotosThatKeepALotAreNotDecodedTogether` | `'!first.failure' is false.` |
+| 91. All that the codec keeps is booked | `decode_tier`: `theClientChecksWhatTheWorkerSays`, "a codec that keeps more than all reads share" | `Actual (session.leased): 303145728 Expected (std::min(session.asked.first()+held,qint64(240*kMiB))): 251658240` |
+| 93. The client says another share than it books | `decode_tier`: `theClientChecksWhatTheWorkerSays`, "a codec that keeps more than all reads share" | `Actual (session.admitted): 303145728 Expected (session.leased): 251658240` |
+| 94. The viewer waits for room for all that the codec keeps | `decode_tier`: `fullDetailStartsNoDecoderUntilThereIsRoom` | `'bench.shows("a.jpg")&&bench.viewer->imageFinal()' is false. (sRGB fixture · display profile not yet managed)` |
+| 95. Full detail starts a decoder each time a small job ends | `decode_tier`: `fullDetailStartsNoDecoderUntilThereIsRoom` | `'!QTest::qWaitFor([&]{return bench.workers.size()>2;},500)' is false.` |
+| 96. A photo does not wait for a large job | `decode_tier`: `aPhotoWaitsForALargeJob`, "it ends" | `Actual (told) size: 1 Expected (QStringList()) size: 0` |
+| 96. A photo does not wait for a large job | `decode_tier`: `aPhotoWaitsForALargeJob`, "it doesn't" | `Actual (told) size: 1 Expected (QStringList()) size: 0` |
+| 97. No memory for the copy is a problem of the decoder | `animation_stream`: `noMemoryForAPicture`, "for the viewer's own copy" | `Actual (controller.problem()): "decoder" Expected (QString("memory")): "memory"` |
+| 98. A search for a page is not left | `animation_stream`: `longDocumentOnASlowDrive` | `Actual (controller.frameCount()): 100 Expected (0): 0` |
+| 99. A refusal is not remembered | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too large beside the photo on screen" | `'!QTest::qWaitFor([&]{return asked()>1;},500)' is false.` |
+| 99. A refusal is not remembered | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too little free memory" | `'!QTest::qWaitFor([&]{return asked()>1;},500)' is false.` |
+| 100. An error is not remembered | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "it can't be decoded" | `'!QTest::qWaitFor([&]{return asked()>1;},500)' is false.` |
+| 101. A change of the neighbour is not seen | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too large beside the photo on screen" | `Actual (asked()): 1 Expected (2): 2` |
+| 101. A change of the neighbour is not seen | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "it can't be decoded" | `Actual (asked()): 1 Expected (2): 2` |
+| 102. The memory is not looked at again | `decode_tier`: `aNeighbourThatCantBeReadAheadIsAskedOnce`, "too little free memory" | `Actual (asked()): 1 Expected (2): 2` |
+| 107. No picture in another format is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "PNG, 36 megapixels" | `Actual (first.value("phase").toString()=="large"): 0 Expected (held>0): 1` |
+| 107. No picture in another format is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "TIFF, 36 megapixels" | `Actual (first.value("phase").toString()=="large"): 0 Expected (held>0): 1` |
+| 108. One of 24 megapixels is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "PNG, 25 megapixels" | `Actual (first.value("phase").toString()=="large"): 1 Expected (held>0): 0` |
+| 108. One of 24 megapixels is large | `decode_tier`: `aThumbnailSaysIfTheCodecKeepsALot`, "TIFF, 25 megapixels" | `Actual (first.value("phase").toString()=="large"): 1 Expected (held>0): 0` |
+| 109. The largest photos leave no room for small jobs | `decode_tier`: `theLargestPhotoLeavesRoomForSmallJobs` | `Actual (session.leased): 268435456 Expected (qint64(240*kMiB)): 251658240` |
+| 109. The largest photos leave no room for small jobs | `failed_open_ui`: `theLargestPhotoOpensBesideAThumbnail` | `Actual (told) size: 1 Expected (QStringList()) size: 0` |
+| 85. It starts while a photo is decoded | `thumbnails`: `aLargePhotoThatEndsLate` | `'!QTest::qWaitFor([&] { return test.alone() > 1; }, 1500)' is false.` |
+| 90. No pause after giving way | `thumbnails`: `aLargePhotoThatEndsLate` | `Actual (test.service.active()): 1 Expected (0): 0` |
+| 110. No pause once the process has ended | `thumbnails`: `aLargePhotoThatEndsLate` | `Actual (test.service.active()): 1 Expected (0): 0` |
+| 111. A photo that waits has no place | `decode_tier`: `aPhotoWaitsForALargeJob`, "it ends" | `'!QTest::qWaitFor([&]{return scheduler.activeForegroundJobs()==0;},300)' is false.` |
+| 112. The place stays when the photo is left | `decode_tier`: `aPhotoWaitsForALargeJob`, "another photo" | `Actual (scheduler.activeJobCount()): 2 Expected (1): 1` |
+| 113. No look at the memory before a large thumbnail | `fs_watch`: `largeThumbnailNeedsFreeMemory` | `Actual (failed.count()): 0 Expected (1): 1` |
+| 103. A look each second | `animation_stream`: `waitingProcessIsLookedAt` | `'QTest::qWaitFor([&] { return bool(checks() >= 25); }, kDeadline)' is false. (checks() >= 25)` |
+| 104. A look while nothing waits | `animation_stream`: `waitingProcessIsLookedAt` | `'!QTest::qWaitFor([&] { return checks() > 0; }, 500)' is false.` |
+| 105. No look while the animation is hidden | `animation_stream`: `waitingProcessIsLookedAt` | `'QTest::qWaitFor([&] { return bool(checks() >= seen + 25); }, kDeadline)' is false. (checks() >= seen + 25)` |
+| 106. A process may write a little while idle | `animation_stream`: `processThatWritesWhileIdle`, "says one thing more" | `'QTest::qWaitFor([&] { return bool(int(AnimationTestHooks::processes) == 0); }, kDeadline)' is false. (int(AnimationTestHooks::processes) == 0)` |
 | 78. The stored size | `format_gaps`: `infoSaysHowThePngIsTurned` | `Actual (QSize(record.storedWidth, record.storedHeight)): QSize(8x12) Expected (QSize(12, 8)): QSize(12x8)` |
-| 79. The format | `metadata`: `formatsByContent`, "PNG" | `Actual (record.fileFormat): "" Expected (shown): "PNG"` |
+| 79. The format | `metadata`: `formatsByContent` | `Actual (record.fileFormat): "" Expected (shown): "PNG"` |
 
 `errorWhileCounting` also failed without its fix in run 1. `pagesFollowTheirOrientation` and `heldByAPage` replace two tests of the reviewer that failed at `579cae25`.
 
@@ -490,6 +486,54 @@ Totals: 168 passed, 1 failed, 0 skipped, 0 blacklisted, 2643ms
 - **Cause:** `theLargestPhotoLeavesRoomForSmallJobs` used the name `large`, which exists only inside another test function. Corrected in `45060176`.
 - **Lesson:** look up each helper that a new test uses at the place where it is declared, when nothing can be compiled before the push.
 
+**Run 7: `45060176`, the full list.** 20 of 22 programs passed.
+
+```text
+ 1/20 Test #104: animation_stream .................   Passed  107.57 sec
+ 2/20 Test  #50: translation_coverage_ui ..........   Passed   21.15 sec
+ 3/20 Test  #83: literal_text_ui ..................   Passed    7.86 sec
+ 4/20 Test  #52: command_routing ..................   Passed    7.25 sec
+ 5/20 Test  #85: decode_client ....................   Passed    7.07 sec
+ 6/20 Test   #8: thumbnails .......................   Passed    8.77 sec
+ 7/20 Test #105: animation_visibility_ui ..........   Passed    5.55 sec
+ 8/20 Test  #40: format ...........................   Passed    2.80 sec
+ 9/20 Test  #96: format_fixtures ..................   Passed    3.11 sec
+10/20 Test  #34: animation ........................   Passed    3.00 sec
+11/20 Test #103: gif_clear_pixels .................   Passed    2.16 sec
+12/20 Test  #75: reader_limits ....................   Passed    1.68 sec
+13/20 Test #100: format_gaps ......................   Passed    0.35 sec
+14/20 Test  #81: metadata_safety ..................   Passed    0.18 sec
+15/20 Test  #32: io_scheduler .....................   Passed    0.10 sec
+16/20 Test  #33: metadata .........................   Passed    0.03 sec
+17/20 Test  #80: path_writes ......................   Passed    0.08 sec
+18/20 Test  #90: failed_open_ui ...................   Passed  193.23 sec
+19/20 Test  #99: step_without_listing .............***Failed   67.68 sec
+20/20 Test  #86: decode_tier ......................***Failed  265.50 sec
+1/2 Test #23: fs_watch .........................   Passed   76.02 sec
+2/2 Test #31: cache ............................   Passed    2.53 sec
+
+FAIL!  : DecodeTierTests::aStepWaitsForTheDecoderBeforeIt(the first step)
+         (and "the first step, and it hangs"), line 1242, the setup
+Totals: 251 passed, 2 failed, 0 skipped, 0 blacklisted, 265473ms
+
+FAIL!  : StepWithoutListingTests::aStepListsNothing(modified-reversed) Compared lists differ at index 0.
+   Actual   (there): "p0032.jpg 59/60"
+   Expected (back): "p0031.jpg 58/60"
+Totals: 75 passed, 1 failed, 2 skipped, 0 blacklisted, 67666ms
+```
+
+- **`decode_tier`, cause:** the setup waited until a photo of 256 MiB had booked all its bytes. It books 240 MiB now, as intended. And beside that, a small first step of the next photo has room, so nothing would wait.
+- **Fix:** the test expects 240 MiB and gives the next photo a large first step. Each part of the setup is a check of its own.
+- **Lesson:** when a limit changes, look for tests that work out the old amount themselves, not only for those that name it.
+- **`step_without_listing`:** not from this packet. The photo stood at 59 of 60, so the test ran out of photos. Batch 18 (`2fe28c8e`) has the fix. It comes with `main`.
+
+**Run 8: the faults at `45060176`.** All 139 failed, see the table. These ran without a fault: `animation_stream`, `decode_client`, `thumbnails`, `animation`, `gif_clear_pixels`, `format_gaps`, `metadata`, `failed_open_ui` and `fs_watch` passed, and `decode_tier` failed in the same two rows.
+
+**Run 9: the new tests of photos and thumbnails on `9eb4c86a`,** the code before the second review.
+
+- `decode_tier`: 21 rows failed, as they must: `aThumbnailSaysIfTheCodecKeepsALot` (8), `theClientChecksWhatTheWorkerSays` (2), `theLargestPhotoLeavesRoomForSmallJobs`, `twoPhotosThatKeepALotAreNotDecodedTogether`, `aPhotoThatKeepsALotOpensBesideASmallJob` (2), `fullDetailStartsNoDecoderUntilThereIsRoom`, `aPhotoWaitsForALargeJob` (3) and `aNeighbourThatCantBeReadAheadIsAskedOnce` (3).
+- `thumbnails`: `largePhotosAreDecodedAlone` and `aLargePhotoGivesWay` failed, as they must. Then the program reached its limit of 180 seconds, because a `QTRY` that fails waits much longer than its own limit. So `aLargePhotoThatEndsLate` has no result there. The faults 85, 90 and 110 show that it can fail.
+
 No program here can skip all of its tests: each `QSKIP` is in a single test function.
 
 ## Grant check
@@ -518,7 +562,7 @@ Not named in a grant:
 
 ## Unverified
 
-- Windows: nothing was compiled or run there. **Look at `largestPictures` in the first run:** it handles 64 pictures of 256 MiB. The whole program took 133 seconds on Linux at `6d7c7429`, before the shorter waits, and its limit is 240 seconds.
+- Windows: nothing was compiled or run there. **Look at `largestPictures` in the first run:** it handles 64 pictures of 256 MiB. The whole program took 108 seconds on Linux at `45060176`, and its limit is 240 seconds.
 - The longer time for a large thumbnail. No test waits for it.
 - The end of a wake-up for full detail (F2): no test fails without it.
 - The time that ordinary folders take, beyond reading the code: the thumbnail of an ordinary photo takes the same steps as before.
@@ -529,4 +573,4 @@ Not named in a grant:
 
 ## Open questions for the lead
 
-None. Answered: the lead raises `TIMEOUT` of `animation_stream` if Windows needs it. It took 133 of its 240 seconds on Linux at `6d7c7429`. Two rows that waited 30 seconds each wait 18 now, and two tests are new. The changes in `distinct_names` and `long_paths` are fine.
+None. Answered: the lead raises `TIMEOUT` of `animation_stream` if Windows needs it. It took 108 of its 240 seconds on Linux at `45060176`. The changes in `distinct_names` and `long_paths` are fine.
