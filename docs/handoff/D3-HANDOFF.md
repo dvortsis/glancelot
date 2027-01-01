@@ -4,7 +4,7 @@
 | --- | --- |
 | Branch | `claude/d3-render-reuse`, stacked on `claude/view-05-07`. Draft PR 163 |
 | Base | `d5a31a19f73f34222076fd6db85f47f957de255f`, the tip of `claude/view-05-07` (PR 141) |
-| Code | `20826421aabd14cac4e1d1e2d83bdb5489f3bc94` |
+| Code | `293e0668f149f70020f4b60d82884439fe047fb2` |
 | Status | In progress. The code is complete. **Nothing has been compiled or tested yet:** the Linux runs are in the line, the Windows plan is ready |
 
 - Stepping through photos reuses what is on the graphics card.
@@ -37,7 +37,7 @@ Reading found nothing that wakes a still window for ever. The bars hide once aft
 - **After a loss.** Qt destroys the scene graph and its renderers, so every reservation is given back. The next renderer uploads from the photo that the canvas still holds.
 - **Photo too large for the card.** A smaller decode is on screen then. Its pixels are now held, and counted in `CpuPixels`, because nothing else could be drawn after a loss.
 - **`src/render/graphics_watch.hpp`.** One for each window with a canvas. Qt asks for one frame after a loss and then gives up silently. The watch asks five times in 8 seconds, then shows the message. A hidden window waits until it is shown.
-- **The message** is painted by the processor in a small window of its own, since QML can't draw without a card.
+- **The message** is painted by the processor in a small window of its own, since QML can't draw without a card. There is one for the whole app. "Try again" asks for every window that waits, and the message goes when the last of them is back.
 - **Three losses within a minute** stop the drawing in that window, with a line of text. Choosing a photo goes on.
 
 Two old faults went with it: the message of a photo that can't be shown appeared only for the first of several, and it could stay after the scene graph was made anew.
@@ -60,12 +60,12 @@ Each pane has its own canvas, so each keeps its own pipeline and, inside its own
 | A loss while the photo changes, or with no photo | `aLossWhileThePhotoChanges` |
 | Two canvases that share a limit | `twoPhotosSideBySideComeBack` |
 | The presentation window, and the shipped window while hidden | `thePresentationWindow`, `theShippedWindow` (also: no new decode) |
-| The card stays away, comes back late, or the window is hidden or closed | The five tests from `aCardThatStaysAwayIsSaidOnce` on |
+| The card stays away, comes back late, or the window is hidden or closed | The six tests from `aCardThatStaysAwayIsSaidOnce` to `aPhotoThatStopsTheCardIsLeftAlone` |
 | A still photo draws no frame for 2 seconds | `theShippedWindow` |
 
-**Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 18 faults back, one at a time, in 23 runs that must fail. The first fault is the base's own pipeline behaviour. A control run of the same build must pass. Not covered by a fault: that a loss starts no new decode.
+**Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 19 faults back, one at a time, in 24 runs that must fail. The first fault is the base's own pipeline behaviour. A control run of the same build must pass. Not covered by a fault: that a loss starts no new decode.
 
-Results: to come, from the Linux runs `d3-20826421` and `d3-20826421-faults`. They draw with a software renderer.
+Results: to come, from the Linux runs `d3-293e0668` and `d3-293e0668-faults`. They draw with a software renderer.
 
 ## Only a real graphics card can show
 
@@ -83,13 +83,16 @@ Results: to come, from the Linux runs `d3-20826421` and `d3-20826421-faults`. Th
 - **No change in `ui/Main.qml`, `app/main.cpp` or the controller.**
 - **A window opened while the card is away** gets a message instead of ending the app, as soon as some window has worked before. At the very first start Qt still ends the app and names the reason.
 
-## Open questions for the lead
+## Decided by the lead
 
-1. **Upload time.** The row takes its thresholds from PERF-QUAL's first run. That run doesn't exist yet, so the row has none.
-2. **One case differs from "the earlier total".** When the whole photo waits behind a smaller decode and would fit on the card, the smaller pixels are gone. After a loss the whole photo is reserved and drawn instead, inside the limit. Keeping the smaller pixels for every photo would cost memory all the time. Is that fine?
+**One case differs from "the earlier total".** When the whole photo waits behind a smaller decode and would fit on the card, the smaller pixels are gone. After a loss the whole photo is reserved and drawn instead, inside the limit. Keeping the smaller pixels for every photo would hold about 45 MB more for a decode of 4096 x 2730. The lead's decision (January 1, 2027, also in the row's `state_note`): this is fine. In every case the picture, zoom and place are the same, there is no decode, the total is inside the limit, and the ledger counts exactly what is on the card. `afterALossTheWholePhotoStandsIn` checks this case; the other tests compare with the earlier total.
+
+## Open question for the lead
+
+**Upload time.** The row takes its thresholds from PERF-QUAL's first run. That run doesn't exist yet, so the row has none.
 
 ## Files
 
-In the grant: `src/render/image_canvas.{cpp,hpp}`, `src/render/graphics_watch.hpp` (new), the test, `cmake/RenderReuseTests.cmake`, one line in `CMakeLists.txt`, the own queue row, this document. Outside it: `translations/glancelot_en_XA.ts`, one block for the six new texts.
+In the grant: `src/render/image_canvas.{cpp,hpp}`, `src/render/graphics_watch.hpp` (new), the test, `cmake/RenderReuseTests.cmake`, one line in `CMakeLists.txt`, the own queue row (with the `state_note` that the lead asked for), this document. Outside it: `translations/glancelot_en_XA.ts`, one block for the six new texts.
 
 UI skills read: application-interface-design, layout-spacing, and parts of component-geometry and typography-ui.
