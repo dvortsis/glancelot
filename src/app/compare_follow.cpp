@@ -1,7 +1,6 @@
 #include "compare_follow.hpp"
 #include <QFileInfo>
 #include <QSet>
-#include <optional>
 
 namespace glancelot::compare_follow {
 using fs_watch::Entry;
@@ -23,21 +22,10 @@ bool isFile(const Revision& a, const Revision& b, bool bornTravels) {
     return a.known && b.known && a.volume == b.volume && a.object == b.object
         && (a.born == b.born || (bornTravels && a.object && a.changed && b.changed && sameContents(a, b)));
 }
-bool sameButNumber(Revision a, const Revision& b) { a.object = b.object; return a == b; }
-// Some drives give their files other numbers at each look. Then everything that has stayed as it was has a number that no file had
-// before. One that kept its number, or has the one of another file, and the numbers count.
-bool numbersChange(const Snapshot* before, const Snapshot& after) {
-    if (!before) return false;
-    QSet<quint64> old;
-    for (const auto& entry : before->entries) old.insert(entry.revision.object);
-    bool any = false;
-    for (auto entry = after.entries.cbegin(); entry != after.entries.cend(); ++entry) {
-        const auto* was = entryOf(before, entry.key());
-        if (!was || !sameButNumber(was->revision, entry->revision)) continue;
-        if (old.contains(entry->revision.object)) return false;
-        any = true;
-    }
-    return any;
+// Some drives give their files other numbers at each look. There the time of change says that it is the same one. FAT has none.
+bool isUnchanged(Revision a, const Revision& b) {
+    if (a.changed) a.object = b.object;
+    return a == b;
 }
 // The file that the picture was read from, or that is to be read. Unknown if no listing says so. `stayed`: the name still means the same.
 Revision fileOf(const Pane& pane, const Snapshot* before, const Snapshot& after, const Entry* was, const Entry* now, bool stayed) {
@@ -57,18 +45,10 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
         const Entry *was{}, *now{};          // what the pane's name meant, and means now
         const Entry* found{};                // what its file is called now
         bool stayed{};                       // and that is the same
-        bool unplaced{};                     // the picture is of a file that no listing has
     };
     std::vector<Look> looks(panes.size());
     std::vector<Answer> answers(panes.size());
     const auto folder = key(after.directory);
-    std::optional<bool> renumbered;
-    const auto same = [&](const Revision& a, const Revision& b) {
-        if (a == b) return true;
-        if (!sameButNumber(a, b)) return false;
-        if (!renumbered) renumbered = numbersChange(before, after);
-        return *renumbered;
-    };
     bool search = false;
     for (std::size_t i = 0; i < panes.size(); ++i) {
         const auto& pane = panes[i];
@@ -78,11 +58,10 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
         if (key(QFileInfo(pane.path).path()) != folder) continue;
         look.was = entryOf(before, key(pane.path));
         look.now = entryOf(&after, key(pane.path));
-        look.stayed = look.was && look.now && same(look.was->revision, look.now->revision);
+        look.stayed = look.was && look.now && isUnchanged(look.was->revision, look.now->revision);
         look.mine = fileOf(pane, before, after, look.was, look.now, look.stayed);
-        look.unplaced = pane.shown && isProven(pane.contents) && !look.mine.known;
         if (!look.mine.known) continue;
-        const bool here = look.now && ((isFile(look.now->revision, look.mine, bornTravels) && sameContents(look.now->revision, look.mine)) || same(look.now->revision, look.mine));
+        const bool here = look.now && ((isFile(look.now->revision, look.mine, bornTravels) && sameContents(look.now->revision, look.mine)) || isUnchanged(look.now->revision, look.mine));
         if (here && !pane.lost) look.found = look.now;
         else search = true;
     }
@@ -101,20 +80,20 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
             look.found = nullptr;
         } else if (look.found) {
             const bool unchanged = sameContents(look.found->revision, look.mine);
-            if (!unchanged || pane.lost || look.found != look.now) answer.what = unchanged && pane.shown ? Answer::Follow : Answer::Read;
+            if (!unchanged || pane.lost || look.found != look.now) answer.what = unchanged && pane.shown && isProven(pane.contents) ? Answer::Follow : Answer::Read;
             taken.insert(key(look.found->path));
         } else if (look.mine.known || (look.was && !look.now)) {
             if (look.now) answer.what = Answer::Read;
             else if (after.complete) answer.what = Answer::Lose;
-        } else if (look.now && !pane.shown && !pane.failed) {
-            // No listing had it when the worker was asked, so it can be opening an earlier one with that name. A proof will tell.
-            if (pane.readAgain || fs_watch::sourceToken(look.now->revision).isEmpty()) answer.what = Answer::Read;
-        } else if (pane.shown && (look.now ? !pane.readAgain && (look.unplaced || !before) : after.complete)) {
-            answer.what = pane.readAgain ? Answer::Lose : Answer::Read;   // once, or a drive whose answers never agree would be read for ever
-            answer.readAgain = true;
-        } else if (look.now && (pane.shown || pane.failed) && before && !look.stayed) {
-            answer.what = Answer::Read;
-            answer.readAgain = look.unplaced;
+        } else if (look.now) {               // nobody knows which file the pane has
+            bool read = false;
+            if (pane.shown) read = !pane.readAgain || !look.stayed;   // once, or a drive whose answers never agree would be read for ever
+            else if (pane.failed) read = before != nullptr;
+            // The worker can be opening an earlier file with that name. Only a proof would tell.
+            else read = pane.readAgain || fs_watch::sourceToken(look.now->revision).isEmpty();
+            if (read) answer.what = Answer::Read;
+        } else if (pane.shown && after.complete) {
+            answer.what = pane.readAgain ? Answer::Lose : Answer::Read;
         }
     }
     for (std::size_t i = 0; i < panes.size(); ++i) {
@@ -131,7 +110,7 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
         } else if (answer.what == Answer::Read) {
             const auto* entry = look.found ? look.found : look.now;
             const auto path = entry ? entry->path : pane.path;
-            file = {path, path, entry ? entry->revision : Revision{}, 0, false, !look.mine.known && answer.readAgain};
+            file = {path, path, entry ? entry->revision : Revision{}, 0, false, !look.mine.known};
         } else if (look.found && pane.shown) {
             const auto& called = look.found->path;
             const auto path = QFileInfo(called).fileName() != QFileInfo(pane.path).fileName() ? called : pane.path;   // also another spelling

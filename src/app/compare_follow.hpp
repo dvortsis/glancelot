@@ -3,7 +3,8 @@
 // listings and the panes go in, an answer for each pane comes out. CompareController carries it out.
 //
 // A pane's name and its picture always belong to the same file. The pane follows that file to its new name, and where that isn't
-// clear it reads again what its name means now, or says that the photo is gone.
+// clear it reads again what its name means now, or says that the photo is gone. The picture goes along to a new name only if the
+// worker has proven what it read. Otherwise the photo is read again under that name.
 #include "fs_source_token.hpp"
 #include <vector>
 
@@ -12,7 +13,7 @@ namespace glancelot::compare_follow {
 struct PaneFile {
     QString path{};                  // as it is called now
     QString readAs{};                // as it was called when its picture was read
-    fs_watch::Revision file{};       // which file that is, once a listing has shown it
+    fs_watch::Revision file{};       // which file that is, or without a proof should be, once a listing has shown it
     int older{};                     // listings since the app renamed it that still had the old name
     bool lost{};                     // that file is gone
     bool readAgain{};                // nobody could say which file the picture is of, so this is the second try
@@ -31,11 +32,9 @@ inline bool wasReadFrom(const QString& contents, const fs_watch::Revision& file)
     const auto token = fs_watch::sourceToken(file);
     return !token.isEmpty() && contents.startsWith(token + ':');
 }
-// Which file a pane has once a picture is there. Only a proof says that it is the one that was asked for, because the name can have
-// gone to another one before the worker opened it. Otherwise the next listings say it. Later pictures of a request (not `first`) are
-// of the same contents with more detail.
-inline fs_watch::Revision fileRead(const QString& contents, const fs_watch::Revision& asked, bool first) {
-    return (first || isProven(contents)) && !wasReadFrom(contents, asked) ? fs_watch::Revision{} : asked;
+// Which file a pane has once a picture is there. If that is of another one than was asked for, the next listing says which.
+inline fs_watch::Revision fileRead(const QString& contents, const fs_watch::Revision& asked) {
+    return isProven(contents) && !wasReadFrom(contents, asked) ? fs_watch::Revision{} : asked;
 }
 // Windows gives a file the creation time of another one whose name it takes within 15 seconds ("file system tunneling").
 #ifdef Q_OS_WIN

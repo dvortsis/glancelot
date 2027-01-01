@@ -79,15 +79,16 @@ void deliver(Pane& pane, const QString& contents) {
     pane.contents = contents;
     pane.shown = !contents.isEmpty();
     pane.failed = !pane.shown;
-    if (pane.shown) pane.file = fileRead(contents, pane.file, true);
+    if (pane.shown) pane.file = fileRead(contents, pane.file);
 }
 bool sameName(const QString& a, const QString& b) { return fs_watch::key(a) == fs_watch::key(b); }
 
 // A made-up folder with two to four of its photos compared. Other programs move, replace and save files, the app renames some, the
 // watcher lists the folder, sometimes only a part of it, and the worker opens and delivers a photo when its turn comes. The same seed
 // always gives the same story.
-// It leaves out what nobody could notice: a file that leaves its name and is back before the folder has been listed, and, where the
-// worker can prove nothing, two photos with the same size and time.
+// A listing takes time: what happens between its making and its arrival isn't in it, so the panes are checked at the next one.
+// Left out: a file that leaves its name and is back before a whole listing has shown that, which nobody can notice without a proof;
+// and, without a proof, two photos with the same size and time. The table has those of them that can be told apart.
 class Story {
 public:
     Story(const QString& system, quint32 seed, QStringList* steps) : m_system(system), m_dice(seed), m_steps(steps) {}
@@ -95,7 +96,10 @@ public:
     QString tell(int length) {
         for (const char* name : {"a", "b", "c", "d"}) put(create(), name);
         const bool listed = below(4) > 0;
-        if (listed) m_seen = look(below(4) > 0);
+        if (listed) {
+            look(below(4) > 0);
+            m_seen = std::exchange(m_coming, {});
+        }
         for (int i = below(3); i > 0; --i) change();
         const auto names = m_files.keys();
         const int count = std::min(2 + below(3), int(names.size()));
@@ -105,17 +109,24 @@ public:
             QString wrong;
             switch (below(10)) {
             case 0: case 1: case 2: change(); break;
-            case 3: wrong = renameInTheApp(); break;
+            case 3: renameInTheApp(); break;
             case 4: case 5: case 6: work(m_panes[below(int(m_panes.size()))]); break;
-            case 7: case 8: wrong = hear(look(true)); break;
-            case 9: wrong = hear(look(false)); break;
+            case 7: case 8: case 9:            // half of them arrive at once
+                if (m_coming) { wrong = hear(); break; }
+                look(below(3) > 0);
+                if (below(2) == 0) wrong = hear();
+                break;
             }
             if (!wrong.isEmpty()) return wrong;
         }
         // Nothing changes any more, so all is quiet and right soon.
+        if (m_coming) {
+            if (const auto wrong = hear(); !wrong.isEmpty()) return wrong;
+        }
         for (int i = 0; i < 4; ++i) {
             for (auto& one : m_panes) while (!one.pane.shown && !one.pane.failed) work(one);
-            if (const auto wrong = hear(look(true)); !wrong.isEmpty()) return wrong;
+            look(true);
+            if (const auto wrong = hear(); !wrong.isEmpty()) return wrong;
         }
         for (std::size_t i = 0; i < m_panes.size(); ++i) {
             const auto& pane = m_panes[i].pane;
@@ -158,6 +169,7 @@ private:
         return file;
     }
     void put(Made file, const QString& name) {
+        m_changed = true;
         if (bornTravels(m_system) && m_born.contains(name) && below(4) > 0) file.born = m_born[name];
         m_born.remove(name);
         file.name = name;
@@ -167,6 +179,8 @@ private:
         const auto file = m_files.take(name);
         m_born[name] = file.born;
         m_left.insert({file.id, name});
+        m_leftSince.insert({file.id, name});
+        m_changed = true;
         return file;
     }
     void drop(const QString& name) { m_free.insert(take(name).number); }
@@ -198,6 +212,7 @@ private:
             if (!there) return;
             say("saved: " + one);
             ++m_files[one].version;
+            m_changed = true;
             return;
         case 4:
             say("new: " + one);
@@ -211,12 +226,9 @@ private:
             return;
         }
     }
-    // Sometimes a listing from just before arrives after it.
-    QString renameInTheApp() {
+    void renameInTheApp() {
         const auto from = nameOf(m_panes[below(int(m_panes.size()))].pane.path), to = someName();
-        if (!m_files.contains(from) || m_files.contains(to) || !canTake(from, to)) return {};
-        std::optional<fs_watch::Snapshot> late;
-        if (proves() && below(2) == 0) late = look(true);
+        if (!m_files.contains(from) || m_files.contains(to) || !canTake(from, to)) return;
         say("renamed by the app: " + from + " to " + to);
         put(take(from), to);
         for (auto& one : m_panes) {
@@ -231,7 +243,6 @@ private:
                 one.opened = false;
             }
         }
-        return late ? hear(*late, true) : QString{};
     }
     void work(Compared& one) {
         auto& pane = one.pane;
@@ -253,7 +264,7 @@ private:
         }
         deliver(pane, one.read ? contentsOf(*one.read, pane.path, m_system) : QString{});
     }
-    fs_watch::Snapshot look(bool whole) {
+    void look(bool whole) {
         fs_watch::Snapshot all;
         all.directory = "/f";
         all.complete = whole;
@@ -266,12 +277,14 @@ private:
             if (m_steps) seen << text(file);
             m_expected[file.name] = file.id;
         }
-        if (whole) m_left.clear();
+        m_changed = false;
+        m_leftSince.clear();
         say("listed: " + seen.join(' ') + (whole ? "" : " ..."));
-        return all;
+        m_coming = all;
     }
-    // `late`: it is from before the app renamed a file, so it can't be compared with the folder.
-    QString hear(const fs_watch::Snapshot& now, bool late = false) {
+    QString hear() {
+        const auto now = *std::exchange(m_coming, {});
+        if (now.complete) m_left = m_leftSince;
         std::vector<Pane> panes;
         for (const auto& one : m_panes) panes.push_back(one.pane);
         const auto found = follow(panes, m_seen ? &*m_seen : nullptr, now, bornTravels(m_system));
@@ -285,7 +298,7 @@ private:
             carryOut(one.pane, found[i]);
         }
         say("heard: " + said.join(' '));
-        if (late) return {};
+        if (m_changed) return {};              // it can't be compared with the folder any more
         for (const auto& one : m_panes) {
             if (!one.pane.shown) continue;
             const auto name = nameOf(one.pane.path);
@@ -306,9 +319,10 @@ private:
     QMap<QString, int> m_born;          // of the file that had the name last
     QMap<QString, int> m_expected;      // which file each name had when it was listed last
     std::set<int> m_free;               // numbers of files that are gone
-    std::set<std::pair<int, QString>> m_left;   // names that files gave up since the last whole listing
+    std::set<std::pair<int, QString>> m_left, m_leftSince;   // names that files gave up since the last whole listing that arrived, and since the last one was made
+    bool m_changed{};                   // the folder, since then
     int m_last{};
-    std::optional<fs_watch::Snapshot> m_seen;
+    std::optional<fs_watch::Snapshot> m_coming, m_seen;
     std::vector<Compared> m_panes;
 };
 }
@@ -320,7 +334,7 @@ private slots:
         QTest::addColumn<QString>("system");         // as in revisionOf
         QTest::addColumn<QString>("panes");          // the file that each was read from; ? is on its way, ! couldn't be shown, c<b:2: the app has renamed b to c
         QTest::addColumn<QStringList>("listings");   // the first one is what was known before
-        QTest::addColumn<QStringList>("answers");    // to each of the others: b keeps its photo, b>c follows it, b* reads, b! is gone. b*b:1: the worker finds that file there
+        QTest::addColumn<QStringList>("answers");    // to each of the others: b keeps its photo, b>c follows it, b* reads, b! is gone. b*b:1: the worker finds that file there. b=: its picture is newer than the listing
         QTest::addColumn<bool>("odd");               // the worker's answers never fit, or the app told a wrong name
         const auto row = [](const char* name, const char* system, const char* panes, const QStringList& listings, const QStringList& answers, bool odd = false) {
             QTest::addRow("%s: %s", system, name) << QString(system) << QString(panes) << listings << answers << odd;
@@ -355,6 +369,7 @@ private slots:
             row("replaced before the first listing", system, "a:1 b:2", {"none", "a:1 b:5", "a:1 b:5"}, {"a b*", "a b"});
             row("gone before the first listing", system, "a:1 b:2", {"none", "a:1", "a:1", "a:1 b:2"}, {"a b*", "a b", "a b*"});
             row("a listing that is cut before its name", system, "a:1 b:2", {"none", "a:1 ...", "a:1 b:2"}, {"a b", "a b"});
+            row("another one takes the name of one that no listing has", system, "a:1 b:9", {"a:1 b:2", "b:1", "b:1"}, {"a>b b!", "b b!"});
             row("gone after a listing that was cut", system, "a:1 b:2", {"none", "a:1 ...", "a:1", "a:1"}, {"a b", "a b*", "a b"});
             row("the answers never fit, and it goes behind a cut", system, "a:1 b:9", {"none", "a:1 b:5", "a:1 ...", "a:1", "a:1"}, {"a b*", "a b", "a b!", "a b!"}, true);
             row("the answers never fit", system, "a:1 b:9", {"none", "a:1 b:5", "a:1 b:5", "a:1 b:5", "a:1 b:5'", "a:1 b:5'"}, {"a b*", "a b", "a b", "a b*", "a b"}, true);
@@ -379,7 +394,7 @@ private slots:
         // Neither its creation time nor its contents are left to know it by.
         row("moved up and saved", "ntfs", "a:1 b:2", {"a:1 b:2 c:3", "a:1 c:2~3'"}, {"a b!"});
         // The worker can't prove what it read, so two listings have to agree first.
-        row("renamed", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2", "a:1 c:2"}, {"a b", "a b>c"});
+        row("renamed", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2", "a:1 c:2", "a:1 c:2"}, {"a b", "a b>c*", "a c"});
         row("renamed at once", "fat", "a:1 b:2", {"a:1 b:2", "a:1 c:2"}, {"a b!"});
         row("replaced", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:5"}, {"a b*"});
         row("two change places in the folder", "fat", "b:2 c:3", {"b:2 c:3", "b:2 c:3", "b:2~3 c:3~2"}, {"b c", "b* c*"});
@@ -398,12 +413,16 @@ private slots:
             row("the first listing", system, "a:1 b:2", {"none", "a:1 b:2", "a:1 b:2"}, {"a* b*", "a b"});
             row("the first listing before it was read", system, "a:1? b:2?", {"none", "a:1 b:2", "a:1 b:2"}, {"a* b*", "a b"});
             row("gone before the first listing", system, "a:1 b:2", {"none", "a:1", "a:1"}, {"a* b*", "a b"});
-            // The program saves b and then calls it d, and a is called b. The worker comes after that, the listing before it.
-            row("the worker finds another photo", system, "b:2", {"a:1 b:2", "a:1 b:2'", "b:1 d:2'", "b:1 d:2'"}, {"b*b:1", "b*", "b"});
         }
+        // The program saves b and then calls it d, and a is called b. The worker comes after that, the listing before it.
+        for (const char* system : {"share", "nobirth"}) row("the worker finds another photo", system, "b:2", {"a:1 b:2", "a:1 b:2'", "b:1 d:2'", "b:1 d:2'"}, {"b*b:1", "b*", "b"});
+        row("the worker finds another photo", "fat", "b:2", {"a:1 b:2", "a:1 b:2'", "b:1 d:2'", "b:1 d:2'"}, {"b*b:1", "b>d*", "d"});
         row("the worker finds another photo", "ntfs", "b:2&", {"a:1& b:2&", "a:1& b:2'&", "b:1& d:2'&", "b:1& d:2'&"}, {"b*b:1&", "b*", "b"});
         row("the worker finds another photo", "ntfs", "b:2", {"a:1 b:2", "a:1 b:2'", "b:1~2 d:2'", "b:1~2 d:2'"}, {"b*b:1~2", "b", "b"});
-        row("the worker finds the photo of another pane", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2'", "b:1 d:2'", "b:1 d:2'"}, {"a b*b:1", "a>b b!", "b b!"});
+        row("the worker finds the photo of another pane", "fat", "a:1 b:2", {"a:1 b:2", "a:1 b:2'", "b:1 d:2'", "b:1 d:2'"}, {"a b*b:1", "a>b* b>d*", "b d"});
+        // The same change, but the picture came while a listing was made that had looked at b before.
+        row("the picture is newer than the listing", "fat", "b:1", {"a:1 b:2", "a:1 b:2", "b:1 d:2", "b:1 d:2"}, {"b=", "b>d*", "d"});
+        row("the picture is newer than the listing", "ntfs", "b:1~2", {"a:1 b:2", "a:1 b:2", "b:1~2 d:2", "b:1~2 d:2"}, {"b*b:1~2", "b", "b"});
         row("replaced behind a cut, with a second name", "ntfs", "a:1 b:2&", {"a:1 b:2&", "a:1 ...", "a:1 b:5", "a:1 b:5"}, {"a b", "a b*", "a b"});
         // Its name, size and times say that it is the same file.
         row("other numbers each time", "changing", "a:1 b:2", {"a:1 b:2", "a:5~1 b:6~2", "a:7~1 b:8~2"}, {"a b", "a b"});
@@ -440,8 +459,11 @@ private slots:
             auto expected = answers[step - 1].split(' ');
             QCOMPARE(std::size_t(expected.size()), all.size());
             std::vector<std::optional<Made>> others(all.size());   // what the worker finds, if not the file of the listing
+            std::vector<bool> newer(all.size());
             for (std::size_t i = 0; i < all.size(); ++i) {
                 auto& answer = expected[qsizetype(i)];
+                newer[i] = answer.endsWith('=');
+                if (newer[i]) answer.chop(1);
                 const auto star = answer.indexOf('*');
                 if (star < 0 || star + 1 == answer.size()) continue;
                 others[i] = made(answer.mid(star + 1));
@@ -468,7 +490,7 @@ private slots:
                 if (!pane.shown) continue;
                 QVERIFY(pane.contents.endsWith(':' + pane.path));
                 // Name and picture belong to the same file, and the proof is the one that a worker would give now.
-                if (!listed || odd || others[i]) continue;
+                if (!listed || odd || others[i] || newer[i]) continue;
                 if (system == "changing") QCOMPARE(pictures[i].born, listed->born);
                 else QCOMPARE(pictures[i].number, listed->number);
                 QCOMPARE(pictures[i].version, listed->version);
@@ -494,7 +516,7 @@ private slots:
             readOther += story.readOther;
         }
         QVERIFY(readOther > 0);
-        if (system == "ntfs" || system == "linux" || system == "fat") QVERIFY(followed > 0);
+        if (system == "ntfs" || system == "linux") QVERIFY(followed > 0);
     }
     void photosOfOtherFoldersAreLeftAlone() {
         Pane pane;
