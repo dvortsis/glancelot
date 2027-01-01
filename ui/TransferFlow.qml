@@ -143,21 +143,31 @@ Item {
                   sameFolder: qsTr("It's already in this folder."),
                   insideItself: qsTr("A folder can't be copied or moved into itself."),
                   unsupportedPath: qsTr("A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again."),
+                  copyOnly: qsTr("A name in its path ends in a dot or a space, so it can't be moved. Copy it instead."),
+                  pathTooLong: qsTr("Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again."),
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }
     function failureText(error, destination) {
         const folder = folderOf(destination || "")
+        // An unfinished copy has a temporary name, which nobody would look for in the folder.
+        const unfinished = error.match(/\.~gl[0-9a-f]{8}\.tmp/)
+        const place = unfinished ? folder + (/[\\/]$/.test(folder) ? "" : folder.includes("\\") ? "\\" : "/") + unfinished[0] : folder
         if (error.startsWith("SourceUnknown"))
             return qsTr("The original couldn't be checked after copying. The copy is in “%1”. Check the original before you delete anything.").arg(folder)
+        if (error.startsWith("CopyUnconfirmed") && unfinished)
+            return qsTr("The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1”. Rename it to keep it.").arg(place)
+        if (error.startsWith("CopyInUse"))
+            return qsTr("Another program is using the new copy, so it couldn't be finished. It's “%1”. The original is unchanged. Delete the copy when the other program is done.").arg(place)
+        if (error.startsWith("InUse")) return qsTr("Another program was using the new copy, so it was removed. The original is unchanged. Try again.")
         if (error.startsWith("CopyUnconfirmed"))
             return qsTr("The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything.").arg(folder)
-        if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(folder)
+        if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("ChangedCopyLeft"))
-            return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(folder)
+            return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("PartialLeftSourceGone"))
-            return qsTr("It wasn't fully copied, and the original wasn't found. The unfinished copy couldn't be removed. Check “%1” for it.").arg(folder)
+            return qsTr("It wasn't fully copied, and the original wasn't found. The unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("PartialLeft"))
-            return qsTr("It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1” for it.").arg(folder)
+            return qsTr("It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("InterruptedSourceGone")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original wasn't found.")
         if (error.startsWith("Interrupted")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked.")
         if (error.startsWith("Unreadable")) return qsTr("It couldn't be read.")
@@ -313,255 +323,227 @@ Item {
     UiDialog {
         id: confirmDialog
         objectName: "transferConfirmation"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(480, (parent ? parent.width : 480) - 2 * Theme.gapLg)
-        readonly property real maximumBody: (parent ? parent.height : 600) - 2 * Theme.gapLg - topPadding - bottomPadding - implicitHeaderHeight - Theme.controlHeight - Theme.gapLg - 8
+        // Copying and moving replace nothing, so the button that the user came for is first when it can be pressed.
+        initialFocus: flow.canConfirm ? confirmAction : cancelAction
+        message: flow.phase === "confirm" ? transferDestination.text : ""
         title: {
             const n = flow.targets.length
             if (flow.phase === "confirm" && (n === 0 || flow.destinationMissing)) return flow.isMove ? qsTr("Nothing can be moved") : qsTr("Nothing can be copied")
             if (flow.isMove) return n === 1 ? qsTr("Move this item here?") : flow.phase === "confirm" ? qsTr("Move %L1 items here?").arg(n) : qsTr("Move these items here?")
             return n === 1 ? qsTr("Copy this item here?") : flow.phase === "confirm" ? qsTr("Copy %L1 items here?").arg(n) : qsTr("Copy these items here?")
         }
-        closePolicy: Popup.CloseOnEscape
-        onOpened: (flow.canConfirm ? confirmAction : cancelAction).forceActiveFocus(Qt.TabFocusReason)
         onClosed: { progressDelayTimer.stop(); flow.discardPlan(); if (!resultsDialog.visible) flow.flowClosed() }
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.gapLg
-            ScrollView {
-                id: details
+        contentItem: UiDialog.Body {
+            RowLayout {
+                objectName: "transferPlanning"
+                visible: flow.phase === "planning"
+                spacing: Theme.gapSm
+                UiIcon { name: "spinner"; color: Theme.muted }
+                Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+            }
+            Rectangle { // what is named, and where a colliding item would land
+                objectName: "transferTargets"
+                visible: flow.phase === "confirm" && flow.namedTargets.length > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(body.implicitHeight, Math.max(Theme.rowHeight * 2, confirmDialog.maximumBody))
-                contentWidth: availableWidth
-                clip: true
-                ScrollBar.vertical: UiScrollBar {}
-                ColumnLayout {
-                    id: body
-                    width: details.availableWidth
-                    spacing: Theme.gapMd
-                    RowLayout {
-                        objectName: "transferPlanning"
-                        visible: flow.phase === "planning"
-                        spacing: Theme.gapSm
-                        UiIcon { name: "spinner"; color: Theme.muted }
-                        Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                    }
-                    Rectangle { // what is named, and where a colliding item would land
-                        objectName: "transferTargets"
-                        visible: flow.phase === "confirm" && flow.namedTargets.length > 0
-                        Layout.fillWidth: true
-                        implicitHeight: names.implicitHeight + 2 * Theme.gapXs
-                        radius: Theme.radiusControl
-                        color: Theme.background
-                        border.width: Theme.borderWidth
-                        border.color: Theme.border
-                        Column {
-                            id: names
-                            x: Theme.gapMd
-                            y: Theme.gapXs
-                            width: parent.width - 2 * Theme.gapMd
-                            Repeater {
-                                model: flow.namedTargets.slice(0, flow.shownNames)
-                                delegate: RowLayout {
-                                    required property var modelData
-                                    width: names.width
-                                    height: Theme.rowHeight
-                                    spacing: Theme.gapSm
-                                    UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
-                                    Label {
-                                        textFormat: Text.PlainText
-                                        text: modelData.name
-                                        elide: Text.ElideMiddle
-                                        color: Theme.text
-                                        font.pixelSize: Theme.textBody
-                                        Layout.fillWidth: true
-                                    }
-                                    Label {
-                                        textFormat: Text.PlainText
-                                        objectName: "transferRenamedTo"
-                                        visible: text.length > 0
-                                        text: flow.renamed[modelData.path] ? qsTr("as %1").arg(flow.renamed[modelData.path]) : ""
-                                        elide: Text.ElideMiddle
-                                        color: Theme.muted
-                                        font.pixelSize: Theme.textCaption
-                                        Layout.maximumWidth: names.width / 2
-                                    }
-                                }
+                implicitHeight: names.implicitHeight + 2 * Theme.gapXs
+                radius: Theme.radiusControl
+                color: Theme.background
+                border.width: Theme.borderWidth
+                border.color: Theme.border
+                Column {
+                    id: names
+                    x: Theme.gapMd
+                    y: Theme.gapXs
+                    width: parent.width - 2 * Theme.gapMd
+                    Repeater {
+                        model: flow.namedTargets.slice(0, flow.shownNames)
+                        delegate: RowLayout {
+                            required property var modelData
+                            width: names.width
+                            height: Theme.rowHeight
+                            spacing: Theme.gapSm
+                            UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
+                            Label {
+                                textFormat: Text.PlainText
+                                text: modelData.name
+                                elide: Text.ElideMiddle
+                                color: Theme.text
+                                font.pixelSize: Theme.textBody
+                                Layout.fillWidth: true
                             }
                             Label {
                                 textFormat: Text.PlainText
-                                visible: flow.namedTargets.length > flow.shownNames
-                                height: Theme.rowHeight
-                                verticalAlignment: Text.AlignVCenter
-                                leftPadding: Theme.iconSize + Theme.gapSm
-                                text: qsTr("and %L1 more").arg(flow.namedTargets.length - flow.shownNames)
+                                objectName: "transferRenamedTo"
+                                visible: text.length > 0
+                                text: flow.renamed[modelData.path] ? qsTr("as %1").arg(flow.renamed[modelData.path]) : ""
+                                elide: Text.ElideMiddle
                                 color: Theme.muted
-                                font.pixelSize: Theme.textBody
+                                font.pixelSize: Theme.textCaption
+                                Layout.maximumWidth: names.width / 2
                             }
                         }
                     }
-                    Caption {
-                        objectName: "transferDestination"
-                        visible: flow.phase === "confirm"
-                        text: flow.destinationMissing ? qsTr("This folder no longer exists: %1").arg(flow.summary.destination)
-                                                      : qsTr("To %1").arg(flow.summary ? flow.summary.destination : "")
-                        wrapMode: Text.WrapAnywhere
+                    Label {
+                        textFormat: Text.PlainText
+                        visible: flow.namedTargets.length > flow.shownNames
+                        height: Theme.rowHeight
+                        verticalAlignment: Text.AlignVCenter
+                        leftPadding: Theme.iconSize + Theme.gapSm
+                        text: qsTr("and %L1 more").arg(flow.namedTargets.length - flow.shownNames)
+                        color: Theme.muted
+                        font.pixelSize: Theme.textBody
                     }
-                    AssetCompanions {
-                        id: companions
-                        summary: flow.summary
-                        scope: flow.scope
-                        replanning: flow.replanning
-                        previews: flow.renamed
-                        visibleRows: flow.compactHeight ? 3 : 5
-                        enabled: flow.phase === "confirm"
-                        Layout.fillWidth: true
-                        onScopeRequested: next => flow.setScope(next)
-                    }
-                    ColumnLayout { // one decision per plan, never per member
-                        objectName: "transferCollisions"
-                        visible: flow.phase === "confirm" && flow.collisions.length > 0
+                }
+            }
+            Caption {
+                id: transferDestination
+                objectName: "transferDestination"
+                visible: flow.phase === "confirm"
+                text: flow.destinationMissing ? qsTr("This folder no longer exists: %1").arg(flow.summary.destination)
+                                              : qsTr("To %1").arg(flow.summary ? flow.summary.destination : "")
+                wrapMode: Text.WrapAnywhere
+            }
+            AssetCompanions {
+                id: companions
+                summary: flow.summary
+                scope: flow.scope
+                replanning: flow.replanning
+                previews: flow.renamed
+                visibleRows: flow.compactHeight ? 3 : 5
+                enabled: flow.phase === "confirm"
+                Layout.fillWidth: true
+                onScopeRequested: next => flow.setScope(next)
+            }
+            ColumnLayout { // one decision per plan, never per member
+                objectName: "transferCollisions"
+                visible: flow.phase === "confirm" && flow.collisions.length > 0
+                spacing: 0
+                Layout.fillWidth: true
+                Label {
+                    textFormat: Text.PlainText
+                    text: flow.collisions.length === 1 ? qsTr("“%1” is already in this folder.").arg(flow.collisions[0].name)
+                                                       : qsTr("%L1 of these names are already in this folder.").arg(flow.collisions.length)
+                    color: Theme.text
+                    font.pixelSize: Theme.textSmall
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: Theme.gapXs
+                }
+                ButtonGroup { id: collisionGroup }
+                UiRadioButton {
+                    objectName: "transferKeepBoth"
+                    text: flow.scope === "asset" ? qsTr("Keep both, renaming what's copied so each set stays together") : qsTr("Keep both, renaming what's copied")
+                    ButtonGroup.group: collisionGroup
+                    checked: flow.keepBoth
+                    onClicked: flow.keepBoth = true
+                }
+                UiRadioButton {
+                    objectName: "transferSkip"
+                    text: flow.scope === "asset" ? qsTr("Skip each set with a name already here") : qsTr("Skip these files")
+                    ButtonGroup.group: collisionGroup
+                    checked: !flow.keepBoth
+                    onClicked: flow.keepBoth = false
+                }
+            }
+            ColumnLayout { // items that will not run, each with its reason
+                objectName: "transferRejected"
+                visible: flow.phase === "confirm" && flow.rejected.length > 0
+                spacing: Theme.gapXs
+                Layout.fillWidth: true
+                Label {
+                    textFormat: Text.PlainText
+                    text: qsTr("Not included (%L1):").arg(flow.rejected.length)
+                    color: Theme.text
+                    font.pixelSize: Theme.textSmall
+                    font.weight: Font.DemiBold
+                }
+                Repeater {
+                    model: flow.rejected.slice(0, flow.shownNames)
+                    delegate: ColumnLayout {
+                        required property var modelData
                         spacing: 0
                         Layout.fillWidth: true
-                        Label {
-                            textFormat: Text.PlainText
-                            text: flow.collisions.length === 1 ? qsTr("“%1” is already in this folder.").arg(flow.collisions[0].name)
-                                                               : qsTr("%L1 of these names are already in this folder.").arg(flow.collisions.length)
-                            color: Theme.text
-                            font.pixelSize: Theme.textSmall
-                            font.weight: Font.DemiBold
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
-                            Layout.bottomMargin: Theme.gapXs
-                        }
-                        ButtonGroup { id: collisionGroup }
-                        UiRadioButton {
-                            objectName: "transferKeepBoth"
-                            text: flow.scope === "asset" ? qsTr("Keep both, renaming what's copied so each set stays together") : qsTr("Keep both, renaming what's copied")
-                            ButtonGroup.group: collisionGroup
-                            checked: flow.keepBoth
-                            onClicked: flow.keepBoth = true
-                        }
-                        UiRadioButton {
-                            objectName: "transferSkip"
-                            text: flow.scope === "asset" ? qsTr("Skip each set with a name already here") : qsTr("Skip these files")
-                            ButtonGroup.group: collisionGroup
-                            checked: !flow.keepBoth
-                            onClicked: flow.keepBoth = false
-                        }
-                    }
-                    ColumnLayout { // items that will not run, each with its reason
-                        objectName: "transferRejected"
-                        visible: flow.phase === "confirm" && flow.rejected.length > 0
-                        spacing: Theme.gapXs
-                        Layout.fillWidth: true
-                        Label {
-                            textFormat: Text.PlainText
-                            text: qsTr("Not included (%L1):").arg(flow.rejected.length)
-                            color: Theme.text
-                            font.pixelSize: Theme.textSmall
-                            font.weight: Font.DemiBold
-                        }
-                        Repeater {
-                            model: flow.rejected.slice(0, flow.shownNames)
-                            delegate: ColumnLayout {
-                                required property var modelData
-                                spacing: 0
-                                Layout.fillWidth: true
-                                Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                                Caption { text: flow.rejectionText(modelData.reason) }
-                            }
-                        }
-                        Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %L1 more").arg(flow.rejected.length - flow.shownNames) }
+                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Caption { text: flow.rejectionText(modelData.reason) }
                     }
                 }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.gapSm
-                Item { Layout.fillWidth: true }
-                UiButton {
-                    id: cancelAction
-                    objectName: "transferCancel"
-                    variant: "outline"
-                    text: flow.phase === "confirm" && !flow.canConfirm && !flow.replanning ? qsTr("Close") : qsTr("Cancel")
-                    onClicked: confirmDialog.close()
-                }
-                UiButton {
-                    id: confirmAction
-                    objectName: "transferConfirm"
-                    visible: !(flow.phase === "confirm" && !flow.canConfirm && !flow.replanning)
-                    variant: "primary"
-                    ignoreKeyRepeat: true
-                    text: flow.isMove ? qsTr("Move here") : qsTr("Copy here")
-                    enabled: flow.canConfirm
-                    Layout.maximumWidth: implicitWidth
-                    onClicked: flow.confirmPlan()
-                }
+                Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %L1 more").arg(flow.rejected.length - flow.shownNames) }
             }
         }
+        actions: [
+            UiButton {
+                id: cancelAction
+                objectName: "transferCancel"
+                variant: "outline"
+                text: flow.phase === "confirm" && !flow.canConfirm && !flow.replanning ? qsTr("Close") : qsTr("Cancel")
+                onClicked: confirmDialog.close()
+            },
+            UiButton {
+                id: confirmAction
+                objectName: "transferConfirm"
+                visible: !(flow.phase === "confirm" && !flow.canConfirm && !flow.replanning)
+                variant: "primary"
+                text: flow.isMove ? qsTr("Move here") : qsTr("Copy here")
+                enabled: flow.canConfirm
+                Layout.maximumWidth: implicitWidth
+                onClicked: flow.confirmPlan()
+            }
+        ]
     }
 
     UiDialog {
         id: closeDialog
         objectName: "closeWhileWorking"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(440, (parent ? parent.width : 440) - 2 * Theme.gapLg)
+        preferredWidth: 440
+        initialFocus: keepRunning // Enter and Escape keep the work going
         readonly property bool stopping: flow.closePhase === "stopping"
         title: stopping ? qsTr("Stopping…") : qsTr("Stop and close Glancelot?")
         closable: !stopping
         closePolicy: stopping ? Popup.NoAutoClose : Popup.CloseOnEscape
-        onOpened: keepRunning.forceActiveFocus(Qt.TabFocusReason) // a held key keeps the work going
         onClosed: { slowStop.stop(); flow.closePhase = ""; if (!flow.modal) flow.flowClosed() }
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.gapLg
+        message: stopping
+            ? (!flow.stopIsSlow ? qsTr("Finishing the current step first.")
+               : flow.service && flow.service.active ? qsTr("The drive isn't answering. If you close now, an unfinished copy may be left in the new folder. Check it before you delete anything.")
+                                                     : qsTr("The drive isn't answering. If you close now, check whether the last item reached the %1.").arg(flow.trashFlow.trashName))
+            : flow.service && flow.service.active
+            ? (flow.resultIsMove ? qsTr("Files are still being moved. If you stop, the ones already moved stay in the new folder, and the rest stay where they are.")
+                                 : qsTr("Files are still being copied. If you stop, the copies already finished stay, and the unfinished one is removed."))
+            : qsTr("Items are still being moved to the %1. If you stop, the ones already there stay there, and the rest stay where they are.").arg(flow.trashFlow ? flow.trashFlow.trashName : "")
+        contentItem: UiDialog.Body {
             Caption {
                 objectName: "closeWhileWorkingText"
                 color: Theme.text
-                text: closeDialog.stopping
-                    ? (!flow.stopIsSlow ? qsTr("Finishing the current step first.")
-                       : flow.service && flow.service.active ? qsTr("The drive isn't answering. If you close now, an unfinished copy may be left in the new folder. Check it before you delete anything.")
-                                                             : qsTr("The drive isn't answering. If you close now, check whether the last item reached the %1.").arg(flow.trashFlow.trashName))
-                    : flow.service && flow.service.active
-                    ? (flow.resultIsMove ? qsTr("Files are still being moved. If you stop, the ones already moved stay in the new folder, and the rest stay where they are.")
-                                         : qsTr("Files are still being copied. If you stop, the copies already finished stay, and the unfinished one is removed."))
-                    : qsTr("Items are still being moved to the %1. If you stop, the ones already there stay there, and the rest stay where they are.").arg(flow.trashFlow ? flow.trashFlow.trashName : "")
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.gapSm
-                Item { Layout.fillWidth: true }
-                UiButton {
-                    id: keepRunning
-                    objectName: "closeKeepRunning"
-                    visible: !closeDialog.stopping
-                    variant: "outline"
-                    text: qsTr("Keep running")
-                    onClicked: closeDialog.close()
-                }
-                UiButton {
-                    objectName: "closeStop"
-                    visible: !closeDialog.stopping || flow.stopIsSlow
-                    variant: "primary"
-                    ignoreKeyRepeat: true
-                    text: closeDialog.stopping ? qsTr("Close anyway") : qsTr("Stop and close")
-                    Layout.maximumWidth: implicitWidth
-                    onClicked: { if (closeDialog.stopping) flow.host.close(); else flow.stopAndClose() }
-                }
+                text: closeDialog.message
             }
         }
+        actions: [
+            UiButton {
+                id: keepRunning
+                objectName: "closeKeepRunning"
+                visible: !closeDialog.stopping
+                variant: "outline"
+                text: qsTr("Keep running")
+                onClicked: closeDialog.close()
+            },
+            UiButton {
+                objectName: "closeStop"
+                visible: !closeDialog.stopping || flow.stopIsSlow
+                variant: "primary"
+                text: closeDialog.stopping ? qsTr("Close anyway") : qsTr("Stop and close")
+                Layout.maximumWidth: implicitWidth
+                onClicked: { if (closeDialog.stopping) flow.host.close(); else flow.stopAndClose() }
+            }
+        ]
     }
 
     UiDialog {
         id: resultsDialog
         objectName: "transferResults"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(520, (parent ? parent.width : 520) - 2 * Theme.gapLg)
-        readonly property real maximumList: (parent ? parent.height : 600) - 2 * Theme.gapLg - topPadding - bottomPadding - implicitHeaderHeight - Theme.controlHeight - 120
+        preferredWidth: 520
+        initialFocus: closeResults
+        message: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.batchTotal)
+                                   : qsTr("%L1 of %L2 items were copied.").arg(flow.transferredCount).arg(flow.batchTotal)
         title: {
             const n = flow.untransferredCount
             if (n > 0 && flow.someIncomplete)
@@ -571,55 +553,61 @@ Item {
                                                 : (n === 1 ? qsTr("1 item wasn't copied") : qsTr("%L1 items weren't copied").arg(n))
             return flow.results.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.results.length)
         }
-        onOpened: closeResults.forceActiveFocus(Qt.TabFocusReason)
         onClosed: flow.flowClosed()
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.gapMd
-            Caption { // the whole outcome first, so a partial success reads as one
+        contentItem: ListView { // the sentences around the list scroll with it, so the names keep the space in a short window
+            id: failureList
+            objectName: "transferFailures"
+            implicitHeight: contentHeight
+            clip: true
+            spacing: Theme.gapSm
+            boundsBehavior: Flickable.StopAtBounds
+            model: flow.results
+            ScrollBar.vertical: UiScrollBar {
+                parent: failureList.parent
+                x: closeResults.mirrored ? failureList.x - width - Theme.gapXs : failureList.x + failureList.width + Theme.gapXs
+                y: failureList.y
+                height: failureList.height
+                policy: failureList.contentHeight > failureList.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded // there is more to read
+            }
+            header: Caption { // the whole outcome first, so a partial success reads as one
                 objectName: "transferOutcome"
-                text: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.batchTotal)
-                                        : qsTr("%L1 of %L2 items were copied.").arg(flow.transferredCount).arg(flow.batchTotal)
+                onHeightChanged: failureList.positionViewAtBeginning() // it wraps after the list has placed itself
+                width: failureList.width
+                bottomPadding: Theme.gapMd
+                text: resultsDialog.message
                 color: Theme.text
             }
-            ListView {
-                id: failureList
-                objectName: "transferFailures"
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(contentHeight, Math.max(96, resultsDialog.maximumList))
-                clip: true
-                spacing: Theme.gapSm
-                boundsBehavior: Flickable.StopAtBounds
-                model: flow.results
-                ScrollBar.vertical: UiScrollBar {}
-                delegate: ColumnLayout {
-                    required property var modelData
-                    width: failureList.width - Theme.gapSm
-                    spacing: Theme.gapXxs
-                    RowLayout {
-                        spacing: Theme.gapSm
-                        Layout.fillWidth: true
-                        UiIcon { name: modelData.warning ? "info" : "alert"; color: modelData.warning ? Theme.text : Theme.danger }
-                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
-                        Label { // the state as a word, not only an icon colour
-                            textFormat: Text.PlainText
-                            objectName: "transferResultState"
-                            text: modelData.warning ? qsTr("Done, check it") : modelData.incomplete ? qsTr("Incomplete") : flow.resultIsMove ? qsTr("Not moved") : qsTr("Not copied")
-                            color: Theme.muted
-                            font.pixelSize: Theme.textCaption
-                        }
-                    }
-                    Caption { text: flow.failureText(modelData.error, modelData.destination); color: Theme.text; Layout.leftMargin: Theme.iconSize + Theme.gapSm }
+            footer: flow.untransferredCount > 0 && !flow.failures.some(f => flow.originalUncertain(f.error)) ? stillThere : null
+            Component {
+                id: stillThere
+                Caption {
+                    width: failureList.width
+                    topPadding: Theme.gapMd
+                    text: qsTr("Files that weren't transferred are still where they were.")
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                Caption {
-                    text: flow.untransferredCount > 0 && !flow.failures.some(f => flow.originalUncertain(f.error)) ? qsTr("Files that weren't transferred are still where they were.") : ""
-                    Layout.alignment: Qt.AlignVCenter
+            delegate: ColumnLayout {
+                required property var modelData
+                width: failureList.width
+                spacing: Theme.gapXxs
+                RowLayout {
+                    spacing: Theme.gapSm
+                    Layout.fillWidth: true
+                    UiIcon { name: modelData.warning ? "info" : "alert"; color: modelData.warning ? Theme.text : Theme.danger }
+                    Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
+                    Label { // the state as a word, not only an icon colour
+                        textFormat: Text.PlainText
+                        objectName: "transferResultState"
+                        text: modelData.warning ? qsTr("Done, check it") : modelData.incomplete ? qsTr("Incomplete") : flow.resultIsMove ? qsTr("Not moved") : qsTr("Not copied")
+                        color: Theme.muted
+                        font.pixelSize: Theme.textCaption
+                    }
                 }
-                UiButton { id: closeResults; objectName: "transferResultsClose"; variant: "primary"; text: qsTr("Close"); onClicked: resultsDialog.close() }
+                Caption { text: flow.failureText(modelData.error, modelData.destination); color: Theme.text; Layout.leftMargin: Theme.iconSize + Theme.gapSm }
             }
         }
+        actions: [
+            UiButton { id: closeResults; objectName: "transferResultsClose"; variant: "primary"; text: qsTr("Close"); onClicked: resultsDialog.close() }
+        ]
     }
 }

@@ -34,7 +34,9 @@ struct MutationTarget {
 };
 enum class PlanRejection {
     Missing, Root, Duplicate, Inaccessible, ReadOnlyVolume, Special,
-    UnsupportedPath  // Windows: a name in the path ends in a dot or a space, so the shell may take a neighbour instead; nothing is done
+    UnsupportedPath  // Windows: a name in the path ends in a dot or a space, so the shell may take a neighbour instead,
+                     // or the path (or one inside the folder) is too long for the Recycle Bin, or not everything in the
+                     // folder could be checked for that; nothing is done
 };
 struct RejectedTarget { std::filesystem::path path; PlanRejection reason; std::string message; };
 struct DeletionPlan {
@@ -44,7 +46,7 @@ struct DeletionPlan {
 };
 // Snapshot `requested` paths. Filesystem roots (drive roots, UNC share roots, "/") are rejected. Paired/sidecar
 // files are never added implicitly: the plan contains exactly the requested items (explicit paired-file policy).
-// `contentLimit` bounds the per-plan folder-content walk (entries visited in total).
+// `contentLimit` bounds the count of each folder's contents. On Windows the look for paths that are too long goes on after it.
 DeletionPlan planDeletion(const std::vector<std::filesystem::path>& requested, std::stop_token cancel = {},
                           std::uint64_t contentLimit = 100000);
 
@@ -58,13 +60,18 @@ enum class DeleteOutcome {
     Cancelled,        // not attempted because cancellation was requested first
     Failed            // any other error; message carries the reason
 };
-struct DeleteResult { std::filesystem::path path; DeleteOutcome outcome{DeleteOutcome::Failed}; std::string message; };
+struct DeleteResult { std::filesystem::path path; DeleteOutcome outcome{DeleteOutcome::Failed}; std::string message;
+                      std::string trashToken{}; };  // POSIX: path in the trash; Windows: Recycle Bin item parsing name; empty if none
+enum class TrashAvailability { Unknown, Available, Unavailable };
 
 // Platform trash. Implementations must never fall back to permanent deletion and must not follow links.
 // Tests substitute a backend to simulate unavailable trash, locks and failures.
 struct TrashBackend {
     virtual ~TrashBackend() = default;
     virtual DeleteResult moveToTrash(const MutationTarget& target) = 0;
+    // Worker only. Whether `directory`'s volume has a usable trash. Windows: SHQueryRecycleBinW on the volume root.
+    // POSIX: the home trash on the same device, or a usable .Trash-$uid. Unknown when it can't be told.
+    virtual TrashAvailability probeTrash(const std::filesystem::path& directory) { (void)directory; return TrashAvailability::Unknown; }
 };
 // Current identity/metadata for revalidation; std::nullopt when the path no longer exists.
 std::optional<MutationTarget> snapshotTarget(const std::filesystem::path& path, std::error_code& error);

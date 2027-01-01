@@ -428,6 +428,12 @@ QByteArray sha256Of(const QString& path) {
     return hash.result().toHex();
 }
 
+// The sweep takes only temporaries older than 24 hours.
+struct SweepADayLater {
+    SweepADayLater() { copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000; }
+    ~SweepADayLater() { copy_safety::sweepClockAheadForTesting = 0; }
+};
+
 // Temporaries and replace backups (".~gl*" and ".~gb*"), by prefix rather than the sweep's exact pattern, so a
 // leaked file of either kind fails the test.
 QStringList temporariesIn(const QString& dir) {
@@ -460,7 +466,7 @@ BatchOutcome runTransfer(CopyMoveService& service, const QString& source, const 
     QSignalSpy itemSpy(&service, &CopyMoveService::itemFinished);
     service.enqueueTransfer({source}, destinationDir, mode, policy);
     BatchOutcome outcome;
-    outcome.finished = batchSpy.wait(15000);
+    outcome.finished = batchSpy.wait(15000) && QTest::qWaitFor([] { return copy_safety::sweepsPendingForTesting == 0; }, 15000);
     if (outcome.finished) {
         outcome.succeeded = batchSpy.at(0).at(1).toInt();
         outcome.failed = batchSpy.at(0).at(2).toInt();
@@ -685,6 +691,16 @@ void CopyMoveTests::testOverwriteRemovesCrashLeftover() {
     for (const QString& name : userFiles) QVERIFY(writeBytes(QDir(fx.targetDir).filePath(name), QByteArray("user")));
     QCOMPARE(sha256Of(fx.target), fx.targetHash);
 
+    // Young ones may be another window's; their modified time says nothing, because a copy is given its original's (B2-SLIM-B2).
+    {
+        QFile old(leftover);
+        QVERIFY(old.open(QIODevice::ReadWrite));
+        QVERIFY(old.setFileTime(QDateTime::currentDateTime().addYears(-2), QFileDevice::FileModificationTime));
+    }
+    QCOMPARE(copy_safety::removeStaleTemporaries(fx.targetDir), 0);
+    QVERIFY(QFile::exists(leftover) && QFile::exists(otherLeftover));
+
+    const SweepADayLater later;
     CopyMoveService service;
     const BatchOutcome outcome = runTransfer(service, fx.source, fx.targetDir, CopyMoveService::TransferMode::Copy);
     QVERIFY(outcome.finished);
@@ -700,6 +716,7 @@ void CopyMoveTests::testOverwriteCrashLeftoverWithFailedCopyKeepsTarget() {
     QVERIFY(makeFixture(m_tempDir->path(), QStringLiteral("ow_crash_then_fail"), fx));
     const QString leftover = QDir(fx.targetDir).filePath(QStringLiteral(".~gldeadbeef.tmp"));
     QVERIFY(writeBytes(leftover, makeData(1024 * 1024, 2)));
+    const SweepADayLater later;
     FaultHookScope hook([](copy_safety::FaultPoint point, const QString&, qint64 bytes) {
         return point == copy_safety::FaultPoint::Read && bytes > 0;
     });
@@ -961,6 +978,7 @@ void CopyMoveTests::testOverwriteSweepSkipsInFlightTemporaryInAnyCase() {
     std::atomic<int> removed{-1};
     std::atomic<int> temporariesAfterSweep{-1};
     const QString targetDir = fx.targetDir;
+    const SweepADayLater later;
     FaultHookScope hook([&](copy_safety::FaultPoint point, const QString&, qint64) {
         if (point == copy_safety::FaultPoint::Replace && removed.load() < 0) {
             removed = copy_safety::removeStaleTemporaries(otherSpelling);

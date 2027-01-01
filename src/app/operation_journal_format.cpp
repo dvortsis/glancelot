@@ -14,7 +14,7 @@ namespace glancelot::journal::detail {
 namespace {
 constexpr quint32 kNoSlot = 0xffffffffu;
 std::mutex seamMutex;
-Hook& seam() { static Hook value; return value; }
+Hook& seam() { static Hook& value = *new Hook; return value; }  // never destroyed: a sweep may still read records while the program ends
 
 // Enumerators are stored as numbers: the header is frozen, and 1.1 reads what 1.0 writes.
 template <class E> bool readEnum(const QJsonObject& record, const char* key, E last, E* out) {
