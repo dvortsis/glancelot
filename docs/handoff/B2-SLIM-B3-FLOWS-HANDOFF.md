@@ -21,6 +21,8 @@ Batch 16, with DIALOG-FRAME, was merged here before. So `main` brought only batc
 | `ui/TransferFlow.qml`, the results' footer | The condition that knows `Incomplete: NotRecorded`, as before |
 | `translations/glancelot_en_XA.ts` | The entries of this branch, which include both of the other side's |
 
+One test from `main` didn't fit, without a conflict: `renaming` in `tests/long_paths_ui_tests.cpp` called `executeRename` without the argument that it has here. It passes `true` now, as the button does. That program is built only on Windows, so no Linux run can show such a thing.
+
 Compared afterwards: in `ui/` and in the catalog, the difference to `1019b2bb` is exactly what batch 17 changed there.
 
 ## Where this stands on December 31, 2026
