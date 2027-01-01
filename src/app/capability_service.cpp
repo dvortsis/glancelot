@@ -157,9 +157,10 @@ void CapabilityService::publishDecoder(const std::optional<detail::DecoderFacts>
         items.append(CapabilityItem{QStringLiteral("decoder.") + id, Section::Decoder, support, evidence, label, detail, value});
     };
     for (const QString& format : facts->formats) {
-        const bool listed = isSupportedImage(std::filesystem::path("x." + format.toStdString()));
-        add(format + QStringLiteral(".still"), listed ? Support::Supported : Support::Partial, Evidence::RuntimeProbe, formatName(format),
-            listed ? QString() : QCoreApplication::translate("Capabilities", "Folders don't list these files."));
+        QString limit; // docs/SUPPORTED-CAPABILITIES.md has the limits
+        if (!isSupportedImage(std::filesystem::path("x." + format.toStdString()))) limit = QCoreApplication::translate("Capabilities", "Folders don't list these files.");
+        else if (format == QLatin1String("tga")) limit = QCoreApplication::translate("Capabilities", "Only uncompressed colour files of version 2.");
+        add(format + QStringLiteral(".still"), limit.isEmpty() ? Support::Supported : Support::Partial, Evidence::RuntimeProbe, formatName(format), limit);
     }
     for (const QString& format : facts->missing)
         add(format + QStringLiteral(".still"), Support::Unsupported, Evidence::RuntimeProbe, formatName(format),

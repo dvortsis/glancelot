@@ -4944,6 +4944,10 @@
         <source>CMYK without a colour profile; colours may differ</source>
         <translation>[ÇMÝK wîthõût à çõlõûr prõfîlé; çõlõûrs màý dîffér]</translation>
     </message>
+    <message>
+        <source>Only uncompressed colour files of version 2.</source>
+        <translation>[Õñlý ûñçõmprésséd çõlõûr fîlés õf vérsîõñ 2.]</translation>
+    </message>
 </context>
 <context>
     <name>CapabilityPage</name>

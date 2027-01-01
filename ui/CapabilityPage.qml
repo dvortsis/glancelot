@@ -63,6 +63,8 @@ ColumnLayout {
         Layout.fillWidth: true
 
         Label {
+            id: heading
+            objectName: "capabilityHeading-" + group.section
             textFormat: Text.PlainText
             text: group.title
             color: Theme.text
@@ -99,7 +101,11 @@ ColumnLayout {
                 implicitHeight: cells.implicitHeight + 2 * Theme.gapSm
                 Layout.fillWidth: true
                 activeFocusOnTab: index === group.reached
-                onActiveFocusChanged: if (activeFocus) { group.current = index; page.settings.revealItem(entry) }
+                onActiveFocusChanged: {
+                    if (!activeFocus) return
+                    if (index === group.nextShown(-1, 1)) page.settings.revealItem(heading) // the keyboard doesn't stop on it, so it comes along with the first line
+                    group.current = index; page.settings.revealItem(entry)
+                }
                 Keys.onUpPressed: event => event.accepted = page.settings.scrollThrough(entry, -1) || group.move(index, -1)
                 Keys.onDownPressed: event => event.accepted = page.settings.scrollThrough(entry, 1) || group.move(index, 1)
                 Accessible.role: Accessible.StaticText

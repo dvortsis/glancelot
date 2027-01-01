@@ -41,7 +41,7 @@ constexpr int kLong = 600000; // a deadline that the test doesn't reach
 
 int say(const QByteArray& bytes) { return std::fwrite(bytes.constData(), 1, std::size_t(bytes.size()), stdout) == std::size_t(bytes.size()) && std::fflush(stdout) == 0 ? 0 : 1; }
 QByteArray answer(QJsonObject more = {}) {
-    QJsonObject object{{"phase", "capabilities"}, {"protocol", detail::kDecodeProtocolVersion}, {"formats", QJsonArray{"jpeg", "png"}}, {"missing", QJsonArray{"webp"}}, {"qt", "6.8.3"}};
+    QJsonObject object{{"phase", "capabilities"}, {"protocol", detail::kDecodeProtocolVersion}, {"formats", QJsonArray{"jpeg", "png", "tga"}}, {"missing", QJsonArray{"webp"}}, {"qt", "6.8.3"}};
     for (auto it = more.begin(); it != more.end(); ++it) object[it.key()] = it.value();
     return QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n';
 }
@@ -288,6 +288,7 @@ private slots:
         QCOMPARE(value(service, "decoder.png.highPrecision", "evidence"), QString("build")); QCOMPARE(value(service, "decoder.png.still", "evidence"), QString("checked"));
         QCOMPARE(service.support("decoder.raw"), QString("partial")); QCOMPARE(value(service, "decoder.qt", "value"), QString("6.8.3"));
         QCOMPARE(service.support("decoder.tiff.still"), QString("unknown"));
+        QCOMPARE(service.support("decoder.tga.still"), QString("partial")); QCOMPARE(value(service, "decoder.tga.still", "detail"), QString("Only uncompressed colour files of version 2."));
         QCOMPARE(service.decoderSummary(), QString("Opens JPEG and PNG. Can't open WebP here. RAW files show their embedded preview."));
     }
     void aDecoderThatDoesNotAnswerLeavesUnknown_data() {

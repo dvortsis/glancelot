@@ -200,6 +200,7 @@ private slots:
     void theKeyboardReachesEveryLine() {
         Media media(1, QSize(64, 48)); App h; QVERIFY(h.window); QVERIFY(h.decoderAnswered()); QVERIFY(openFolder(h, media));
         for (const qreal scale : {1.0, 2.0}) {
+            int headings = 0, tall = 0; QQuickItem* before = nullptr; // the first line of the group before
             h.window->resize(540, 360); h.viewer.setTextScale(scale); QVERIFY(activate(h)); QVERIFY(openPage(h));
             QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && h.window->activeFocusItem()->property("text").toString() == "Capabilities", kWait);
             for (const char* group : kGroups) {
@@ -221,7 +222,7 @@ private slots:
                 for (qsizetype i = 0; i < expected.size() && h.window->activeFocusItem() != expected[0]; ++i) step(Qt::Key_Up); // Tab comes back to the line left last
                 for (qsizetype i = 0; i < expected.size(); ++i) {
                     if (i) QVERIFY2(step(Qt::Key_Down), qPrintable("left before its end was seen: " + expected[i - 1]->objectName()));
-                    auto* focus = h.window->activeFocusItem();
+                    auto* focus = h.window->activeFocusItem(); tall += expected[i]->height() > scroller(expected[i])->height();
                     QVERIFY2(focus == expected[i], qPrintable(QString("%1 %2: %3").arg(group).arg(i).arg(focus ? focus->objectName() : QString("nothing"))));
                     QTRY_VERIFY2_WITH_TIMEOUT(inside(expected[i]), qPrintable(QString("%1 at %2 %: from %3, %4 high, in a page of %5").arg(expected[i]->objectName()).arg(100 * scale)
                         .arg(expected[i]->mapToItem(scroller(expected[i]), QPointF()).y()).arg(expected[i]->height()).arg(scroller(expected[i])->height())), kWait);
@@ -230,7 +231,24 @@ private slots:
                 }
                 step(Qt::Key_Down); QVERIFY(h.window->activeFocusItem() == expected.last()); // the end
                 step(Qt::Key_Up); QVERIFY(h.window->activeFocusItem() == expected[expected.size() - 2]);
+
+                // Back to the first line: its heading and summary come along where all of it fits.
+                for (qsizetype i = 0; i < expected.size() && h.window->activeFocusItem() != expected[0]; ++i) step(Qt::Key_Up);
+                QVERIFY(h.window->activeFocusItem() == expected[0]);
+                auto* heading = item(h, QString("capabilityHeading-") + group); auto* flick = scroller(expected[0]); QVERIFY(heading && flick);
+                const auto top = [&] { return heading->mapToItem(flick, QPointF()).y(); };
+                const qreal together = expected[0]->mapToItem(heading, QPointF(0, expected[0]->height())).y();
+                if (together + 20 <= flick->height()) { ++headings; QTRY_VERIFY2_WITH_TIMEOUT(top() >= -0.5 && inside(expected[0]), qPrintable(QString("%1 at %2 %: heading at %3").arg(group).arg(100 * scale).arg(top())), kWait); }
+
+                // Shift+Tab goes to the group before, and Tab comes back.
+                if (before) {
+                    QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier); QVERIFY2(h.window->activeFocusItem() == before, group);
+                    QTRY_VERIFY_WITH_TIMEOUT(inside(before), kWait);
+                    QTest::keyClick(h.window, Qt::Key_Tab); QVERIFY2(h.window->activeFocusItem() == expected[0], group);
+                }
+                before = expected[0];
             }
+            QVERIFY(headings > 0 || scale > 1); QVERIFY(tall > 0 || scale < 2); // or this proved nothing
             QVERIFY(QMetaObject::invokeMethod(settings(h), "close")); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen"), kWait);
         }
     }

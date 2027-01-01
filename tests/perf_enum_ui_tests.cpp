@@ -1178,6 +1178,49 @@ private slots:
         runPlacements();
         QCOMPARE(h.fileGrid.selectedPaths(), QStringList{media.path(1)});
     }
+    // The placement is queued when the listing ends. A key that comes before it runs isn't undone by it.
+    void aKeyAfterTheListingDecidesThePlacement() {
+        Media media{6, QSize(64, 48)};
+        ProbeWindow probes;
+        // The cursor's file is gone when the grid is entered again, so the placement waits for the end of the listing.
+        FakeFolder first; first.total = 7; first.name = [](int i) { return i == 6 ? QString("gone.txt") : QString("p%1.png").arg(i + 1); };
+        FakeFolder second = first; second.total = 6;
+        auto useSecond = std::make_shared<std::atomic_bool>(false);
+        directory_scan::testSeam.enumerator = [a = first.enumerator(), b = second.enumerator(), useSecond](
+            const std::filesystem::path& d, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+            return (useSecond->load() ? b : a)(d, hidden, cancel, limit, sink);
+        };
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
+        h.viewer.setFilmstripVisible(false);
+        h.viewer.open(media.path(0));
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady(), 15000);
+        h.viewer.trigger("grid");
+        auto* grid = h.window->findChild<QQuickItem*>("photoGrid");
+        auto* view = h.window->findChild<QQuickItem*>("photoGridView");
+        QTRY_VERIFY_WITH_TIMEOUT(!h.fileGrid.loading() && h.fileGrid.count() == 7 && grid->isVisible() && !grid->property("placeCursor").toBool(), 15000);
+        h.fileGrid.select(h.fileGrid.rowOf(media.dir.filePath("gone.txt")));
+        h.viewer.trigger("grid");
+        QTRY_VERIFY_WITH_TIMEOUT(!grid->isVisible() && h.fileGrid.count() == 0, 10000);
+        useSecond->store(true); probes.hold->store(true);
+        h.viewer.trigger("grid");
+        QTRY_VERIFY_WITH_TIMEOUT(grid->isVisible() && view->hasActiveFocus() && h.fileGrid.count() == 6 && !h.fileGrid.arriving() && h.fileGrid.loading(), 10000);
+        h.viewer.open(media.path(4)); // what the placement goes to
+        QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.currentImage() == media.path(4) && h.viewer.imageReady(), 15000);
+        runPlacements();
+        QVERIFY(h.fileGrid.loading() && grid->property("placeCursor").toBool() && view->hasActiveFocus());
+        bool waiting = false; QObject scope;
+        QObject::connect(&h.fileGrid, &DirectoryEntryModel::loadingChanged, &scope, [&] {
+            if (h.fileGrid.loading() || waiting) return;
+            waiting = grid->property("placeCursor").toBool();
+            sendKey(h.window, Qt::Key_Home, false);
+        });
+        probes.released->store(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!h.fileGrid.loading(), 10000);
+        QVERIFY2(waiting, "the placement came first, so this proves nothing");
+        runPlacements();
+        QCOMPARE(h.fileGrid.selectedPaths(), QStringList{media.path(0)});
+        QVERIFY(!grid->property("placeCursor").toBool());
+    }
     // The cursor already has its row at the definitive order, so the view need not wait for the baseline to show it.
     void reenteringPlacesTheCursorAtTheDefinitiveOrder() {
         Media media{1, QSize(64, 48)};
