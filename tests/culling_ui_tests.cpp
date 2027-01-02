@@ -920,6 +920,7 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(text().contains("The marks of 2 photos aren't saved yet."), qPrintable(text()), kWait);
         click("savingMarksCloseAnyway");
         QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait); // left open, the question would take the next test's keys
         QVERIFY(culling->saving());
         gate.release(1000);                            // the window is gone, and nothing opens or closes it again
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
