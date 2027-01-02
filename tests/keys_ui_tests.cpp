@@ -128,9 +128,9 @@ private slots:
         gate->closed = true;
         h->viewer.nextFolder(); QTRY_COMPARE_WITH_TIMEOUT(gate->waiting.load(), 1, kWait);
         h->viewer.next();
-        if (back) h->history.navigateBack();
+        if (back) h->history.navigateBack(); else *answer = true;
         gate->closed = false; QTRY_COMPARE_WITH_TIMEOUT(gate->waiting.load(), 0, kWait);
-        if (!back) { QTRY_VERIFY_WITH_TIMEOUT(next > 0 && leaf(h->viewer.directory()) == "c", kWait); *answer = true; QVERIFY(settled()); return; }
+        if (!back) { QTRY_VERIFY_WITH_TIMEOUT(next > 0 && leaf(h->viewer.directory()) == "c", kWait); QVERIFY(settled()); return; }
         nothingMore(); QCOMPARE(next, 0);
         *answer = true;
         QTRY_VERIFY_WITH_TIMEOUT(h->viewer.isCurrentImage(photo("a", 1)), kWait); QVERIFY(settled());
