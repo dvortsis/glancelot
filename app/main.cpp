@@ -68,6 +68,7 @@
 #include <atomic>
 #include <mutex>
 #include <memory>
+#include <optional>
 #ifdef Q_OS_WIN
 #include <fcntl.h>
 #include <io.h>
@@ -183,6 +184,7 @@ int main(int argc,char** argv) {
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
+    std::optional<glancelot::startup::QmlEngineSettings> qmlSettings(std::in_place); // before any thread starts
     useOwnPluginsFirst(argv[0]);
     QCommandLineParser parser;glancelot::startup::configure(parser);
     const auto intent=glancelot::startup::parse(arguments,parser);
@@ -314,7 +316,10 @@ int main(int argc,char** argv) {
     FolderHistory folderHistory;
     folder_history_wiring::follow(viewer, folderHistory); // E4
     glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
+    const auto qmlVariables=[]{return QString(qEnvironmentVariable("QV4_GC_TIMELIMIT","-")+' '+qEnvironmentVariable("QV4_FORCE_INTERPRETER","-"));};
     QQmlApplicationEngine engine;
+    const auto qmlMadeWith=qmlVariables(); // here, so that an end that comes too early shows in the report
+    qmlSettings.reset(); // the engine has read them
     engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
     // The same helper wires every shipped-QML test harness (src/app/viewer_context.hpp).
@@ -431,7 +436,7 @@ int main(int argc,char** argv) {
                         {"safe_mode",intent.safeMode},{"settings_directory",settingsNamespace},
                         {"requested_backend",safeEnvironment.requestedBackend},{"rhi",actualRhi},{"canvas",canvasEvidence},
                         {"window",windowEvidence},{"pre_grab",preGrab},{"startup_placement",startupPlacement},
-                        {"wheel_mode",viewer.wheelMode()},
+                        {"wheel_mode",viewer.wheelMode()},{"qml_made_with",qmlMadeWith},{"qml_variables",qmlVariables()},
                         {"decoded_ms",firstImage},{"first_image_frame_ms",firstFrame},{"frames",frames},
                         {"quit_timer_started_ms",quitTimerStartedMs},{"quit_after_ms",duration},{"quit_callback_ms",quitCallbackMs},{"report_ms",elapsed.elapsed()},
                         {"width",viewer.imageWidth()},{"height",viewer.imageHeight()},
