@@ -382,6 +382,15 @@ private slots:
         QQuickItem *tile = nullptr, *words = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((tile = tileOf(h, h.fileGrid.pathAt(1))) && (words = partOf(tile, "gridOnlineOnly")) && words->isVisible(), kWait);
         QCOMPARE(words->property("text").toString(), QString("Online only")); QVERIFY(words->width() > 0 && !words->property("truncated").toBool());
+        for (const double scale : {2.0, 1.0}) { // the whole words, inside the tile
+            h.viewer.setTextScale(scale);
+            const auto whole = [&] {
+                h.window->grabWindow();
+                return (tile = tileOf(h, h.fileGrid.pathAt(1))) && (words = partOf(tile, "gridOnlineOnly")) && words->isVisible() && words->property("font").value<QFont>().pixelSize() == qRound(12 * scale)
+                    && !words->property("truncated").toBool() && words->property("contentWidth").toReal() <= words->width() + 0.5 && sceneRect(tile).contains(sceneRect(words));
+            };
+            QTRY_VERIFY2_WITH_TIMEOUT(whole(), qPrintable(QString::number(scale)), kWait);
+        }
         QQuickItem* picture = pictureOf(tile); QVERIFY(picture);
         QTRY_COMPARE_WITH_TIMEOUT(picture->property("status").toInt(), kImageError, kWait); // it was asked for, and refused
         QVERIFY(!tile->property("previewFailed").toBool()); // which is no failure

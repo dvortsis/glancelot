@@ -1352,7 +1352,8 @@ Rectangle {
                         anchors.centerIn: parent
                         spacing: Theme.gapXs
                         readonly property int glyph: Math.max(24, Math.min(48, Math.round(preview.height * 0.42)))
-                        UiIcon {
+                        UiIcon { // with large text in a small tile the words alone
+                            visible: !cell.onlineOnly || parent.glyph + parent.spacing + onlineWords.implicitHeight <= preview.height
                             anchors.horizontalCenter: parent.horizontalCenter
                             name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"
                             size: parent.glyph
@@ -1371,12 +1372,16 @@ Rectangle {
                             font.letterSpacing: 0.4
                         }
                         Label {
+                            id: onlineWords
                             textFormat: Text.PlainText
                             objectName: "gridOnlineOnly"
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: Math.min(implicitWidth, preview.width - 2 * Theme.gapXs)
                             visible: cell.onlineOnly
                             text: qsTr("Online only")
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                             elide: Text.ElideRight
                             color: Theme.muted
                             font.pixelSize: Theme.textSmall

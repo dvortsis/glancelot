@@ -3,6 +3,7 @@
 // One window for the whole program. The trash is a fake, and every file and setting belongs to the test.
 // GLANCELOT_A11Y_EVIDENCE=<folder> also saves pictures.
 #include "ui_test_support.hpp"
+#include <QQmlComponent>
 #include <algorithm>
 #include <memory>
 
@@ -242,6 +243,20 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(flow, "showNotice", Q_ARG(QVariant, QString("The photo is still loading. Press the key again when it shows.")), Q_ARG(QVariant, QString("info"))));
         QTRY_VERIFY_WITH_TIMEOUT(item("deleteNotice")->isVisible(), kWait); settle();
         QVERIFY2(window().contains(place(item("deleteNotice"))) && item("deleteNoticeScroller")->width() >= 4 * 24, qPrintable(text(place(item("deleteNotice")))));
+    }
+
+    // A photo that the graphics card couldn't draw, in one of two compared panes: large text stays large there.
+    void theWordsForALeftOutPhotoStayLarge() {
+        h->viewer.setTextScale(2);
+        QQmlComponent component(&h->engine);
+        component.setData("import QtQuick\nItem { width: 270; height: 240; LeftOutPhoto { place: parent; photoName: 'p4.png'; view: QtObject { property bool visible: true; property bool photoHeldBack: false;"
+                          " property bool photoLeftOut: true; property bool photoWaiting: false; function tryPhotoAgain() {} } } }", QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/LeftOutProbe.qml")));
+        const std::unique_ptr<QObject> made(component.create()); auto* pane = qobject_cast<QQuickItem*>(made.get());
+        QVERIFY2(pane, qPrintable(component.errorString()));
+        pane->setParentItem(h->window->contentItem()); settle();
+        auto* notice = pane->childItems().value(0); QVERIFY(notice && notice->objectName() == "leftOutPhoto" && notice->isVisible());
+        QVERIFY2(notice->scale() >= 0.9, qPrintable(QString::number(notice->scale())));
+        for (auto* part : within(notice)) if (part->isVisible() && part->width() > 0) QVERIFY2(place(pane).adjusted(-0.5, -0.5, 0.5, 0.5).contains(place(part)), qPrintable(nameOf(part) + ' ' + text(place(part))));
     }
 
     // The buttons of a pane that has a window of its own, and those that the window adds, look like the others.

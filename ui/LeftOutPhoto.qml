@@ -19,24 +19,27 @@ Rectangle {
     objectName: "leftOutPhoto"
     visible: !covered && !!view && view.visible && (view.photoLeftOut || view.photoWaiting)
     anchors.centerIn: place
-    width: place ? Math.max(0, Math.min(place.width - 2 * Theme.gapMd, content.implicitWidth + 2 * Theme.gapLg)) : 0
-    height: content.implicitHeight + 2 * Theme.gapLg
-    scale: place ? Math.min(1, Math.max(0.7, (place.height - 2 * Theme.gapXs) / Math.max(1, height))) : 1 // large text in a small pane; the button stays large enough to hit
+    // Large text in a small pane: the edges give way first. Only what doesn't fit then, such as a long name, is drawn smaller.
+    readonly property bool tight: !!place && (place.width < 300 * Theme.textScale || place.height < 200 * Theme.textScale)
+    readonly property int edge: tight ? Theme.gapSm : Theme.gapLg
+    width: place ? Math.max(0, Math.min(place.width - 2 * (tight ? Theme.gapSm : Theme.gapMd), content.implicitWidth + 2 * edge)) : 0
+    height: content.implicitHeight + 2 * edge
+    scale: place ? Math.min(1, Math.max(0.7, (place.height - 2 * Theme.gapXs) / Math.max(1, height))) : 1 // the button stays large enough to hit
     radius: Theme.radiusCard
     color: Theme.surface
     border.width: Theme.borderWidth
     border.color: Theme.border
     ColumnLayout {
         id: content
-        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Theme.gapLg }
-        spacing: Theme.gapMd
+        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: notice.edge }
+        spacing: notice.tight ? Theme.gapSm : Theme.gapMd
         Label {
             textFormat: Text.PlainText
             objectName: "leftOutPhotoText"
             text: notice.leftOut ? qsTr("“%1” was left out, because the graphics card stopped each time it was shown.").arg(displayNames.of(notice.photoName))
                 : qsTr("The graphics card stopped. The photo comes back in a moment.")
             color: Theme.text
-            font.pixelSize: Theme.textBody
+            font.pixelSize: notice.tight ? Theme.textSmall : Theme.textBody
             wrapMode: Text.Wrap
             Layout.fillWidth: true
             Layout.maximumWidth: 400 * Theme.textScale
