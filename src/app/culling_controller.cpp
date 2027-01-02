@@ -69,7 +69,9 @@ constexpr int kKeepAfterMs = 1000;                // a mark that has waited so l
 constexpr int kKeepShare = 10;                    // and so many times as long as the last one took
 constexpr int kKeepLessMs = 5000;                 // how soon what is saved by now goes from it, while others still wait
 constexpr int kKeepAgainMs = 30000;               // after a save of it that didn't work
-constexpr int kFileFirstMs = 2000;                // how long a sidecar waits for that file
+constexpr int kFileFirstMs = 2000;                // how long a sidecar waits for that file, and longer if its saves take long, see fileFirstMs()
+constexpr int kFileFirstMostMs = 10000;           // but never longer than this while nothing goes on
+constexpr int kMarksPerMs = 20;                   // that a save manages at least, before one of that size has been timed
 constexpr int kLookMs = 5000;                     // how long an offer waits for the look at marks that can be saved by now
 constexpr int kManyMarked = 1000;                 // photos in one command that aren't remembered one by one
 constexpr int kCheckingMs = 500;                  // how long the look at kept marks goes on before it says so
@@ -372,6 +374,7 @@ struct CullingController::Private {
         std::vector<int> groups{};              // one number for the photos beside each other that can share a sidecar
         xmp::Edit edit{};
         Kinds kinds{};
+        quint64 order{};                        // of its last mark
     };
     struct Wait { quint64 order{}, held{}, sent{}; xmp::Edit edit{}; std::vector<Line> lines{}; qint64 since{}; }; // an edit that a photo waits for: in `held`, or the service has it. `since`: its first key, by `running`
     struct Unread { QString path; int asked{}; QDeadlineTimer due{}; };
@@ -471,7 +474,10 @@ struct CullingController::Private {
     // the next start could take the earlier one for the last. 0: nothing waits for that.
     quint64 fileFirst{};
     QTimer firstTimer;
+    qint64 firstFrom{};                         // since when nothing that waits for it has gone on
+    qint64 keepTook{};                          // how long the last good save of the file took
     QSet<QString> recent;                       // what can share a sidecar with a photo that was marked since the file was there
+    QSet<QString> keptStems;                    // and with one in `keptBefore`
     bool recentMany{};                          // and it can be any other photo
     bool looking{};                             // whether kept marks were saved after the file was written. Until that is known, nothing is offered
     // Files of one command, with what shares a sidecar with them.
@@ -970,6 +976,7 @@ struct CullingController::Private {
                 one.edit = sidecar::combined(one.edit, edit);
                 one.mark = lastMark;
                 one.kinds |= kinds;
+                one.order = order;
                 for (qsizetype i = one.at; i < one.photos.size(); ++i) {
                     Wait& last = waits[one.photos[i]].back(); // no later command has one
                     last.edit = one.edit;
@@ -987,7 +994,7 @@ struct CullingController::Private {
         qsizetype next = 0;
         for (const auto& [begin, end] : here) {
             if (next < begin) {
-                held.push_back({++lastHeld, lastCommand, lastMark, next, 0, paths.mid(next, begin - next), {groups.begin() + next, groups.begin() + begin}, edit, kinds});
+                held.push_back({++lastHeld, lastCommand, lastMark, next, 0, paths.mid(next, begin - next), {groups.begin() + next, groups.begin() + begin}, edit, kinds, order});
                 for (const QString& path : std::as_const(held.back().photos)) waits[path].push_back({order, lastHeld, 0, edit, lineOf(path), running.elapsed()});
                 heldPhotos += begin - next;
             }
@@ -1092,7 +1099,7 @@ struct CullingController::Private {
         for (const Step& step : steps) {
             if (step.over) continue;
             const bool follows = before && before->from == step.from && isSame(before->edit, step.edit);
-            if (!follows) left.push_back({++lastHeld, step.from->command, step.from->mark, 0, 0, {}, {}, step.edit, step.kinds});
+            if (!follows) left.push_back({++lastHeld, step.from->command, step.from->mark, 0, 0, {}, {}, step.edit, step.kinds, step.from->order});
             Held& now = left.back();
             now.kinds |= step.kinds;
             now.groups.push_back(!follows ? 0 : now.groups.back() + (before->stem == step.stem ? 0 : 1));
@@ -1111,12 +1118,13 @@ struct CullingController::Private {
     }
     // Gives the service as much as it should have, or `all` if the app closes. Each write that ends calls it again.
     void handOver(bool all = false) {
-        if (queueClosed || ((probing || fileFirst > 0) && !all)) return;
+        if (queueClosed || (probing && !all)) return;
         qsizetype open = 0;
         for (const auto& write : std::as_const(sent)) open += write.weight;
         const bool before = std::exchange(handing, true);
         while (!held.empty()) {
             Held& next = held.front();
+            if (!all && fileFirst > 0 && next.order > keptUpTo) break; // the file doesn't have its last mark yet
             qsizetype end = std::min(next.at + portion, next.photos.size());
             const int weight = int(end - next.at);
             if (!all && open > 0 && open + weight > qsizetype(kAhead) * portion) break;
@@ -1365,6 +1373,9 @@ struct CullingController::Private {
         if (now.empty() && !keptMore) return;   // nearly always
         keptMore = !now.empty();
         keptLess = false;
+        // A later key for the same photos starts anew, or they would wait for a later save with every key. Many photos stay one command:
+        // several times as many would soon be more than the line takes.
+        if (heldPhotos <= kManyMarked) lastPaths.clear();
         filing = true;
         filingAt = running.elapsed();
         const auto done = std::make_shared<std::promise<void>>();
@@ -1390,9 +1401,14 @@ struct CullingController::Private {
         keptRefused = !good;
         filedAt = running.elapsed();
         keepGap = good ? std::max<qint64>(kKeepAfterMs, kKeepShare * ms) : kKeepAgainMs;
-        if (good) { keptUpTo = order; emit q->unsavedChanged(); }
+        if (good) { keptUpTo = order; keepTook = ms; emit q->unsavedChanged(); }
         else keptMore = keptStale = true;
-        if (!good || fileFirst <= keptUpTo) goOnWriting();
+        const bool all = !good || fileFirst <= keptUpTo;
+        if (!all) {                             // some are in the file now, and the later ones get their time from here
+            if (!held.empty() && held.front().order <= keptUpTo) firstFrom = filedAt;
+            firstTimer.start(int(std::max<qint64>(1, std::min<qint64>(fileFirstMs(), firstFrom + kFileFirstMostMs - filedAt))));
+        }
+        goOnWriting(all);
         if (std::exchange(fileAgain, false) && !queueClosed) keepUnsaved(); else keepWaiting();
     }
     // Writes the file when a mark has waited long enough, or when something has to go from it, and else looks again when that will be so. A
@@ -1401,7 +1417,7 @@ struct CullingController::Private {
         if (!store || filing || queueClosed) return;
         const qint64 now = running.elapsed(), rested = now - filedAt;
         std::optional<qint64> due;
-        if (fileFirst > 0) due = kKeepAfterMs - rested; // it may have rested long enough, or a key is held
+        if (fileFirst > 0) due = std::max<qint64>(kKeepAfterMs, keepTook) - rested; // it may have rested long enough, or a key is held
         else {
             std::optional<qint64> since;
             if (lastOrder > keptUpTo) for (const auto& edits : std::as_const(waits)) for (const Wait& one : edits) if (one.order > keptUpTo) since = std::min(since.value_or(one.since), one.since);
@@ -1411,16 +1427,23 @@ struct CullingController::Private {
         if (!due) return;                       // the next mark starts the timer
         if (*due > 0) keepTimer.start(int(*due)); else keepUnsaved();
     }
+    // How long a mark waits for the file. A save with very many marks takes seconds, and before it the file rests for as long.
+    int fileFirstMs() const { return int(std::min<qint64>(kFileFirstMostMs, kFileFirstMs + std::max<qint64>(2 * keepTook, waits.size() / kMarksPerMs))); }
     // The marks that were just given wait here until the file has them.
     void fileBeforeWriting() {
-        if (keptRefused || (filing && running.elapsed() - filingAt > kFileFirstMs)) return; // it doesn't work now, and the marks are more important
+        if (keptRefused || (filing && running.elapsed() - filingAt > fileFirstMs())) return; // it doesn't work now, and the marks are more important
+        if (fileFirst == 0) {
+            firstFrom = running.elapsed();
+            firstTimer.start(fileFirstMs());
+        }
         fileFirst = lastOrder;
-        if (!firstTimer.isActive()) firstTimer.start(kFileFirstMs);
         keepWaiting();
     }
-    void goOnWriting() {
-        firstTimer.stop();
-        if (std::exchange(fileFirst, 0) == 0 || queueClosed) return;
+    // What the file has by now, or everything.
+    void goOnWriting(bool all = true) {
+        if (all) firstTimer.stop();
+        if (fileFirst == 0 || queueClosed) return;
+        if (all) fileFirst = 0;
         handOver();
         announce();
         written(false);
@@ -1430,12 +1453,13 @@ struct CullingController::Private {
     bool isMarkedAgain(const QStringList& paths) {
         if (waits.isEmpty() && !filing && !keptMore) { recent.clear(); recentMany = false; } // there is none
         const bool many = paths.size() > kManyMarked;
-        bool again = recentMany || (many && !recent.isEmpty());
+        const bool old = keptBefore && !keptBefore->marks.empty(); // and those are in it too
+        bool again = recentMany || (many && (old || !recent.isEmpty()));
         QStringList stems;
-        if (!many) for (const QString& path : paths) { stems << stemOf(path); again = again || recent.contains(stems.last()); }
+        if (!many) for (const QString& path : paths) { stems << stemOf(path); again = again || recent.contains(stems.last()) || keptStems.contains(stems.last()); }
         for (const QString& stem : std::as_const(stems)) recent.insert(stem);
         recentMany = recentMany || many;
-        return again && (filing || keptMore);
+        return again && (filing || keptMore || old);
     }
     static bool isOne(const kept_marks::Found& found) { // stars, a flag or a label, for one photo
         const auto& first = found.marks.front();
@@ -1462,7 +1486,9 @@ struct CullingController::Private {
     }
     void offer(kept_marks::Found found) {
         keptKeys.clear();
+        keptStems.clear();
         for (const auto& mark : found.marks) {
+            keptStems.insert(stemKeyOf(mark.photo));
             QString key = keyFor(mark.photo);
             for (qsizetype end = 0; !keptKeys.contains(key); key.truncate(end)) {
                 keptKeys.insert(key);

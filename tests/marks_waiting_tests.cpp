@@ -77,9 +77,11 @@ struct Rig {
     QSemaphore turns{0};
     std::function<void()> atWrite;              // on the writing thread, when one begins. Set it while the drive is held
     std::atomic_bool fileHeld{false};           // the same for the file with the marks
+    std::atomic_int fileMs{4 * kWait};          // for as long at most
     QSemaphore fileTurns{0};
     std::function<void()> atName;               // on the thread that saves that file
     std::atomic_int saves{0};                   // of that file
+    int closeMs{60000};                         // what the writes get when it closes; set before start()
     std::function<void()> beforeRead;           // on the service's reading thread; set before start()
     const QString root, journalName;
     QStringList photos, offers;                 // every offer that the person could see
@@ -91,7 +93,7 @@ struct Rig {
     explicit Rig(const QString& folder, const QString& name = QStringLiteral("journal")) : root(folder), journalName(name) {
         QDir().mkpath(file({})); QDir().mkpath(config());
         qputenv("GLANCELOT_CONFIG_DIR", config().toUtf8());
-        kept_marks::beforeSaveForTesting = [this] { ++saves; if (fileHeld) fileTurns.tryAcquire(1, 4 * kWait); };
+        kept_marks::beforeSaveForTesting = [this] { ++saves; if (fileHeld) fileTurns.tryAcquire(1, fileMs); };
         kept_marks::beforeNameForTesting = [this] { if (atName) atName(); };
         journal::detail::setHookForTesting([this](Point point, const QString&) {
             if (point != Point::IntentsDurable) return false;
@@ -130,7 +132,7 @@ struct Rig {
         culling.reset(); service.reset();
         install(journal);
         shown.clear(); offers.clear();
-        sidecar::Options options{QStringLiteral(GLANCELOT_DECODER_PATH), 60000, 60000, 0, 30000, 60000};
+        sidecar::Options options{QStringLiteral(GLANCELOT_DECODER_PATH), 60000, 60000, 0, 30000, closeMs};
         options.beforeReadForTesting = beforeRead;
         service = std::make_unique<SidecarService>(nullptr, options);
         culling = std::make_unique<CullingController>(*service, CullingController::Viewer{
@@ -327,12 +329,13 @@ private slots:
     // The photo had 3 stars. 5 wait for a sleeping drive and are in the file. Then they are saved, and the person gives 3 again: what the
     // sidecar says then looks as if the 5 had never got there. So the file knows of the 3 before the sidecar does.
     void theFileHasTheLastMark_data() {
-        QTest::addColumn<QString>("first"); QTest::addColumn<QString>("then");
-        QTest::newRow("the same photo") << "IMG.jpg" << "IMG.jpg";
-        QTest::newRow("its RAW file, which has the same sidecar") << "IMG.jpg" << "IMG.CR2";
+        QTest::addColumn<QString>("first"); QTest::addColumn<QString>("then"); QTest::addColumn<int>("fileMs");
+        QTest::newRow("the same photo") << "IMG.jpg" << "IMG.jpg" << 0;
+        QTest::newRow("its RAW file, which has the same sidecar") << "IMG.jpg" << "IMG.CR2" << 0;
+        QTest::newRow("a file that takes long, as with very many marks") << "IMG.jpg" << "IMG.jpg" << 3000;
     }
     void theFileHasTheLastMark() {
-        QFETCH(QString, first); QFETCH(QString, then);
+        QFETCH(QString, first); QFETCH(QString, then); QFETCH(int, fileMs);
         std::mutex mutex;                                                // these outlive the writes
         QByteArray atWrite;
         Rig rig(temp->path());
@@ -341,6 +344,8 @@ private slots:
         QVERIFY(rig.start() && rig.look(one));
         rig.atWrite = [&] { const std::lock_guard lock(mutex); atWrite = contentOf(rig.config() + "/marks-to-save-1.json"); };
         rig.held = true;
+        rig.fileMs = fileMs;
+        rig.fileHeld = fileMs > 0;
         QSignalSpy finished(rig.service.get(), &SidecarService::finished);
         QCOMPARE(rig.culling->mark("rate-5", {one}), 1);
         QCOMPARE(rig.culling->mark("rate-4", rig.photos), 1);            // another photo is next, so the file stays
@@ -363,24 +368,81 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(rig.files(), QStringList(), kWait);
         QCOMPARE(rig.offers, QStringList()); QCOMPARE(rig.says(one), QString("3 none -"));
     }
+    // Keys come faster than the file can be saved. Each mark waits for the save that has it and not for the last one, so the sidecars go on.
+    void eachMarkWaitsForItsOwnSave_data() {
+        QTest::addColumn<int>("count"); QTest::addColumn<int>("fileMs"); QTest::addColumn<int>("keysMs");
+        QTest::newRow("one photo after the other") << 10 << 800 << 6000;
+        QTest::newRow("the same photo") << 1 << 800 << 6000;
+        QTest::newRow("the same photo, and a file that takes long") << 1 << 3000 << 10000;
+    }
+    void eachMarkWaitsForItsOwnSave() {
+        QFETCH(int, count); QFETCH(int, fileMs); QFETCH(int, keysMs);
+        struct Write { QStringList file; int saves{}; };
+        std::mutex mutex;                                                // these outlive the writes
+        std::vector<Write> writes;
+        Rig rig(temp->path());
+        QVERIFY(rig.make(count) && rig.start());
+        rig.atWrite = [&] {
+            const auto file = kept_marks::decode(contentOf(rig.config() + "/marks-to-save-1.json"));
+            const std::lock_guard lock(mutex);
+            writes.push_back({file ? wordsOf(file->marks) : QStringList(), rig.saves});
+        };
+        rig.fileMs = fileMs;
+        rig.fileHeld = true;
+        rig.held = true;
+        QStringList written;
+        QObject::connect(rig.service.get(), &SidecarService::finished, rig.service.get(), [&written](const sidecar::WriteResult& result) {
+            for (const auto& one : result.photos) written << QFileInfo(one.photo).fileName() + QString(" stars %1").arg(one.marks ? one.marks->stars : -1);
+        });
+        for (const QString& photo : std::as_const(rig.photos)) QCOMPARE(rig.culling->mark("rate-1", {photo}), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.kept().size(), std::size_t(count), kWait);
+        QCOMPARE(rig.saves.load(), 1);
+        rig.held = false;
+        rig.turns.release(kAll);
+        QElapsedTimer time;
+        time.start();
+        for (int i = 0; time.elapsed() < keysMs; ++i) {                  // with ten photos, no photo gets the same stars twice
+            QCOMPARE(rig.culling->mark(QString("rate-%1").arg(2 + (i / count) % 4), {rig.photos[i % count]}), 1);
+            QTest::qWait(150); // sleep-ok: the time between two keys
+        }
+        std::vector<Write> during;
+        { const std::lock_guard lock(mutex); during = writes; }
+        QVERIFY2(during.size() > std::size_t(count), "nothing went on while keys came");
+        if (count == 1) for (std::size_t i = 1; i < during.size(); ++i)  // the first save was there before
+            QVERIFY2(during[i].saves > int(i), qPrintable(QString("write %1 after %2 saves").arg(i).arg(during[i].saves)));
+        rig.letAllGo();
+        QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet() && rig.files().isEmpty(), kWait);
+        if (count == 1) return;
+        const std::lock_guard lock(mutex);
+        QCOMPARE(written.size(), qsizetype(writes.size()));
+        for (std::size_t i = std::size_t(count); i < during.size(); ++i)
+            QVERIFY2(writes[i].file.contains(written[qsizetype(i)]), qPrintable(written[qsizetype(i)] + " isn't in " + writes[i].file.join(", ")));
+    }
     // The same for a mark that an earlier run has kept, while the offer stands.
+    void theFileKnowsThatAnEarlierMarkEnded_data() {
+        QTest::addColumn<QString>("then"); QTest::addColumn<QStringList>("file");
+        QTest::newRow("the same photo") << "IMG.jpg" << QStringList({"IMG.jpg stars 4"});
+        QTest::newRow("its RAW file, which has the same sidecar") << "IMG.CR2" << QStringList({"IMG.jpg stars 5", "IMG.CR2 stars 4"});
+    }
     void theFileKnowsThatAnEarlierMarkEnded() {
+        QFETCH(QString, then); QFETCH(QStringList, file);
         std::mutex mutex;                                                // these outlive the writes
         QByteArray atWrite;
         Rig rig(temp->path());
-        QVERIFY(rig.make(1) && writeBytes(rig.file("p00.xmp"), sidecarOf(3)) && rig.start(false) && rig.look(rig.photos[0]));
-        QCOMPARE(rig.culling->mark("rate-5", rig.photos), 1);            // without a journal it isn't saved
+        const QString photo = rig.file("IMG.jpg");
+        QVERIFY(writeBytes(photo, photoBytes()) && writeBytes(rig.file("IMG.CR2"), tiffBlock({})) && writeBytes(rig.file("IMG.xmp"), sidecarOf(3)) && rig.start(false) && rig.look(photo));
+        QCOMPARE(rig.culling->mark("rate-5", {photo}), 1);               // without a journal it isn't saved
         QVERIFY(rig.quit());
-        QCOMPARE(wordsOf(rig.kept()), QStringList({"p00.jpg stars 5"}));
+        QCOMPARE(wordsOf(rig.kept()), QStringList({"IMG.jpg stars 5"}));
         QVERIFY(rig.start());
         QCOMPARE(rig.offers.size(), 1);
         rig.atWrite = [&] { const std::lock_guard lock(mutex); atWrite = contentOf(rig.config() + "/marks-to-save-1.json"); };
-        QCOMPARE(rig.culling->mark("rate-4", rig.photos), 1);            // not the 3 that the sidecar has: nothing would be written
-        QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet() && rig.files().isEmpty(), kWait);
+        QCOMPARE(rig.culling->mark("rate-4", {rig.file(then)}), 1);      // not the 3 that the sidecar has: nothing would be written
+        QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet(), kWait);
         const std::lock_guard lock(mutex);
         const auto known = kept_marks::decode(atWrite);
         QVERIFY(known);
-        QCOMPARE(wordsOf(known->marks), QStringList({"p00.jpg stars 4"}));
+        QCOMPARE(wordsOf(known->marks), file);
     }
     // The drive with that file hangs. The marks are saved all the same.
     void aFileThatHangsHoldsNothingUp() {
@@ -523,11 +585,14 @@ private slots:
     }
 
     // ---- what it costs. Numbers for the log; the machine decides them, so there is no limit
-    void whatOneSaveCosts_data() { QTest::addColumn<int>("count"); for (const int count : {1, 100, 2000}) QTest::addRow("%d", count) << count; }
+    void whatOneSaveCosts_data() { QTest::addColumn<int>("count"); for (const int count : {1, 100, 2000, 50000}) QTest::addRow("%d", count) << count; }
     void whatOneSaveCosts() {
         QFETCH(int, count);
         Rig rig(temp->path());
-        QVERIFY(rig.make(count) && rig.start());
+        rig.closeMs = 1;                                                 // the rest needn't be written
+        QVERIFY(rig.make(std::min(count, 2000)));
+        while (rig.photos.size() < count) rig.photos << rig.file(QString("q%1.jpg").arg(rig.photos.size())); // these aren't there, and their turn doesn't come
+        QVERIFY(rig.start());
         rig.held = true;
         QCOMPARE(rig.culling->mark("rate-4", rig.photos), 1);
         QElapsedTimer time;
