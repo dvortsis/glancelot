@@ -103,14 +103,20 @@ class Batch27JoinTests final : public QObject, private CullingWindow {
         return QTest::qWaitFor([&] { return watch()->lost(); }, kWait) && watch()->blind();
     }
     static QString closingSays() { const auto* message = GraphicsCard::message(); return message && message->isVisible() ? message->words().text.section('\n', -1) : QString(); }
+    bool leftOver{}; // a failed test may leave a dialog or a transfer behind: the next one gets a new window
+    void makeWindow() {
+        openWindow(); if (QTest::currentTestFailed()) return;
+        for (const char* key : {"Right", "PgDown", "2", "3"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
+    }
 private slots:
     void initTestCase() {
         QVERIFY(files.media.isValid() && files.control.isValid() && root.isValid());
         hooked = std::make_unique<cloud_test::HookScope>(files.hooks);
-        openWindow(); if (QTest::currentTestFailed()) return;
-        for (const char* key : {"Right", "PgDown", "2", "3"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
+        makeWindow();
     }
+    void cleanup() { leftOver = QTest::currentTestFailed(); }
     void init() {
+        if (std::exchange(leftOver, false)) { closeWindow(); GraphicsCard::testForget(); makeWindow(); if (QTest::currentTestFailed()) return; }
         OnlineFetch::restMs = 0;
         QMetaObject::invokeMethod(compare(), "end");
         if (!h->window->isVisible()) { h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window)); } // a test closed it
