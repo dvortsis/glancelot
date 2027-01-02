@@ -56,7 +56,11 @@
 #include <QJsonArray>
 #include <array>
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <string>
+#include <vector>
 #include <QTimer>
 #include <QLocale>
 #include <QTranslator>
