@@ -10,16 +10,21 @@
 | A folder that is opened again after 500 photos were rated | 500 `.xmp` files as tiles between the photos, counted as items | Only the photos. "Show hidden files" shows the `.xmp` files. A folder that hides nothing else says nothing of hidden items |
 | A delete with something in the list twice | "It's inside a folder in this list." | "It's already in this list.", or "It's another name of a file in this list, so it stays in place." |
 | A photo with an `.aae`, `.thm`, `.pp3` or `.dop` file beside it | Its `.xmp` stayed for that file | It goes with the photo |
+| Delete, Cut or Copy of a rated photo | The `.xmp` file stayed behind, unless the person chose otherwise | It goes along, with no step more than for a photo without one. In the question of a delete it can be left behind |
+| The same with a RAW file that has its JPEG, or a photo that has a video | "Only the selected files" left the `.xmp` file behind | That choice takes it along and says so: "Only the selected files, with their ratings". The JPEG and the video stay, as before |
 | A delete of many photos that leaves `.xmp` files | Only the first rows named them | The question says how many stay. A screen reader says it after the delete too |
 
-A move with "the files that belong with them" gives an `.xmp` file to both sides when another file in the folder may need it: a copy goes along and the file stays. The question says so.
+A move gives an `.xmp` file to both sides when another file in the folder may need it: a copy goes along and the file stays. The question says so, or a notice afterwards when there was no question.
+
+The titles and the results count what was selected. The question of a delete says "1 file and 1 .xmp file".
 
 ## What changed
 
 1. **Grid** (`21bced48`). `isSidecarName` in `src/core/hidden_items.hpp`, asked in one place, where a listing comes into the grid's model. All counts, filters, Select all and the steps between photos follow from that. Decision: `docs/decisions/2027-01-01-sidecars-in-the-grid.md`.
 2. **Words and counts of a delete** (`d1321427`), from the review of C2B, round 3. `assetInOrder` was the same as `asset` and is gone. The summary of a plan is made on the worker, so its size doesn't matter to the window. Two sentences of the C2B handoff are corrected.
 3. **Move** (`072390ac` moves the rule as it is, `cf478c30` uses it). `SidecarRule` is in `src/app/sidecar_rule.hpp`. Contract: ASSET-GROUP, "Which sidecars a delete takes".
-4. **Journal** (`69502f88`). A record that has only a path never says that a file is unchanged.
+4. **The default** (`41ca3d3e`, the lead's decision of January 1, 2027). Nobody can select the `.xmp` files any more, so leaving them behind would lose the ratings out of sight. Every delete, cut and copy starts with the plan scope `sidecars`, which "Delete rejected photos" had already. Contract: ASSET-GROUP, "The scope that every delete, copy and move starts with".
+5. **Journal** (`69502f88`). A record that has only a path never says that a file is unchanged.
 
 ## Decisions taken
 
@@ -29,13 +34,21 @@ A move with "the files that belong with them" gives an `.xmp` file to both sides
 - **Move: asked again right before each `.xmp` file**, not once at the end as a delete does. So each goes right after the last of its files, and stopping halfway doesn't part 400 moved photos from their marks. What couldn't go is known from the command itself. The folder is read for the first one, then at most once a second and for a twentieth of the time. A file that another program saves in between, under the same name, is missed for that long.
 - **When the folder can't be read again**, a moved photo gets a copy and the `.xmp` file stays.
 - **A file that the plan itself refuses keeps its `.xmp` file**, as before, and the question names it. The photo that goes has no copy then. That is an earlier decision with its own tests (`companionsOfARefusedFile`, `aPairWithARefusedHalf`).
-- **Files picked one by one** (the default) mean these files. An `.xmp` file that was picked stays only for a photo that was picked too and couldn't go.
+- **Two choices, never three.** When only `.xmp` files belong to the photos, the choices are without them and with them. When more belongs to them, the choices are with the `.xmp` files and with everything. Who wants a RAW file without its ratings there has to show hidden files and delete the `.xmp` file by itself.
+- **A move or a copy of a rated photo has no question, so the `.xmp` file can't be left behind there.** That is what "no step more" means. Undoing it is deleting one file.
+- **Only the file's own `.xmp` files.** `IMG.jpg.xmp` never goes along with `IMG.CR2`.
+- **Files selected one by one** mean these files. An `.xmp` file that was selected itself (with "Show hidden files") stays only for a photo that was selected too and couldn't go, and it brings no photo along.
+- **The sentence of a delete without companions** no longer says that `.xmp` files stay: "Other files that share their names stay where they are."
 
 ## Checks
 
-Programs changed or new: `sidecar_tiles_ui`, `sidecar_move` (both new), `asset_group`, `asset_group_ui`, `operation_journal`, `culling_question_ui`, `mark_filter_ui`, `shown_file_identity`.
+Programs changed or new: `sidecar_tiles_ui`, `sidecar_move`, `sidecar_default_ui` (all three new), `asset_group`, `asset_group_ui`, `operation_journal`, `culling_question_ui`, `mark_filter_ui`, `shown_file_identity`, `shown_file_identity_ui`, `folder_grid`.
 
 Two tests of others were adjusted to the new behaviour: `culling_question_ui` no longer expects the `.xmp` files in the count, and `aMarkBesideTheSelection` in `shown_file_identity` turns hidden items on, because it looks at an `.xmp` tile.
+
+For the new default, tests that used an `.xmp` file only to make a question appear now use a JPEG, a video or a name that is taken (`asset_group_ui`, `mark_filter_ui`, `shown_file_identity_ui`). In `asset_group_ui` the tests of the choice itself expect the new one. `folder_grid` looks for the new sentence.
+
+`sidecar_default_ui` has one table for delete, move and copy: whether a question comes, its choices and numbers, both folders afterwards, the notice and the journal. Dragging files to a folder doesn't exist in Glancelot (dropping one on the window opens it), so there is no test for it.
 
 Fail-before, as one run with the fixes taken back. These must be red, and the rest of the same programs green:
 
@@ -54,9 +67,18 @@ Fail-before, as one run with the fixes taken back. These must be red, and the re
 | Only what is gone counts as moved | `sidecar_move`: "a file of another program" |
 | The folder is read now and then | `sidecar_move`: `manyPhotos` |
 | The sentences | `asset_group_ui`: `aMoveLeavesTheSidecarWhereItIsNeeded`, and the four `.xmp` rows of `whatCouldNotBeCheckedIsSaid` |
+| The default | `sidecar_default_ui`: the three rows with three photos |
+| No question for a copy | `sidecar_default_ui`: "copy", "copy into its own folder" |
+| The wording of the first choice | `sidecar_default_ui`: "delete, a RAW file with its JPEG", "delete, all of a RAW file", "move, a RAW file with its JPEG" |
+| The number in the title | `sidecar_default_ui`: "delete", "delete, without them" |
+| The number in the result | `sidecar_default_ui`: "delete, a photo with a video" |
+| Only its own `.xmp` files | `sidecar_default_ui`: "copy, only the JPEG has one" |
+| One that was selected itself | `sidecar_default_ui`: the two rows "both selected", the two "by itself" |
+| The notice after a move | `sidecar_default_ui`: "move, another file needs it" |
+| One sentence for a photo that is there already | `asset_group_ui`: `movingWithinOneFolderIsANoticeNotADialog` |
 | A record with only a path | `operation_journal`: `aRecordWithOnlyAPathKeepsTheCopy`, the empty file (Linux) |
 
-`sidecar_move` keeps "nobody" and "nobody, and another set goes too" green in that run.
+In that run `sidecar_move` keeps "nobody" and "nobody, and another set goes too" green, and `sidecar_default_ui` "delete, no .xmp file", "delete, another file needs it", "move" and "copy, a RAW file with its JPEG".
 
 Failure and cancel: a folder that can't be read, or only partly, for the plan and for the run; photos that can't be moved; a file that comes after the question; the journal of each.
 
@@ -73,5 +95,7 @@ Inside the brief, except: `include/glancelot/file_operation_service.hpp` (a comm
 
 ## Open questions for the lead
 
-- Select all, then Delete or Cut, no longer picks the `.xmp` files. With the default "Only the selected files" the ratings stay behind, out of sight. The question names them and offers to take them along. I left the default alone because it is a settled decision. I would make "and the files that belong with them" the default when the only files that belong are `.xmp` files.
+- **Rename** still starts with "only this file", so the `.xmp` file keeps the old name and the photo loses its ratings unless the person chooses otherwise. The question names it. I would give it the same default, but the decision names only delete, cut and copy.
+- **A video or a `.psd` file by itself** is no group by the contract, so its `.xmp` file isn't found and stays behind without a word, as before. It is out of sight now.
+- **Files that go to another program by the system's clipboard** (`claude/keys`) don't include the `.xmp` files.
 - `.acr` and `.on1`: add them to the list once a page of the maker says what they are.
