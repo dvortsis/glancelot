@@ -3,11 +3,13 @@
 // With GLANCELOT_FILE_OPENING_SHOTS set, pictures go to the log as text.
 #include "ui_test_support.hpp"
 #include "association_scratch.hpp"
+#include "drive_look.hpp"
 #include "file_associations.hpp"
 #include "file_opening.hpp"
 #include "glancelot/settings_file.hpp"
 #include "instance_router.hpp"
 #include "open_requests.hpp"
+#include "recovery_ux.hpp"
 #include <QBuffer>
 #include <QQmlProperty>
 #include <QJSValue>
@@ -20,6 +22,7 @@ using glancelot::FileAssociations;
 using glancelot::FileOpening;
 using glancelot::InstanceRouter;
 using glancelot::OpenRequests;
+using glancelot::RecoveryUx;
 
 namespace {
 constexpr int kWait = 20000;
@@ -225,6 +228,82 @@ private slots:
         letDriveGo(answers ? 0 : 1);
         QVERIFY(told);
         QCOMPARE(h.viewer.filePath(), here.path(1));
+    }
+    // A move of the person that was under way when the folder came from outside doesn't count against it, whenever it arrives. What they
+    // open after that does.
+    void anOlderMoveMayStillArrive_data() {
+        QTest::addColumn<QString>("older");
+        QTest::addColumn<bool>("goesOn");
+        QTest::newRow("a folder") << "folder" << false;
+        QTest::newRow("a tab") << "tab" << false;
+        QTest::newRow("a folder, and then a photo") << "folder" << true;
+    }
+    void anOlderMoveMayStillArrive() {
+        QFETCH(QString, older);
+        QFETCH(bool, goesOn);
+        const Media here(3), slow(2), there(2);
+        struct Held { std::atomic_bool on{false}; std::atomic_int inside{0}, asked{0}; };
+        const auto held = std::make_shared<Held>();
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        if (older == "tab") { // the slow folder is another tab's
+            QVERIFY(openFolder(h, slow));
+            QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
+            h.viewer.newTab();
+            QCOMPARE(h.viewer.tabs().size(), 2);
+        }
+        QVERIFY(openFolder(h, here));
+        QVERIFY(showing(h, here.path(0)));
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), kWait);
+        glancelot::drive_look::testHook = [held, below = slow.dir.path(), gui = QThread::currentThread()](const QString& path) {
+            if (QThread::currentThread() == gui || !QDir::fromNativeSeparators(path).startsWith(below)) return;
+            ++held->inside; ++held->asked;
+            while (held->on) QThread::msleep(2); // sleep-ok: a drive that doesn't answer, on its own thread
+            --held->inside;
+        };
+        const auto calm = qScopeGuard([&] {
+            held->on = false;
+            (void)QTest::qWaitFor([&] { return held->inside == 0; }, kWait);
+            glancelot::drive_look::testHook = nullptr;
+        });
+        InstanceRouter router(options());
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        held->on = true;
+        if (older == "tab") h.viewer.activateTab(0); else h.viewer.navigateDirectory(slow.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(held->asked > 0, kWait);
+        holdDrive();
+        requests.open({there.dir.path()});
+        if (goesOn) h.viewer.open(here.path(1));
+        held->on = false;
+        const QString meanwhile = goesOn ? here.path(1) : slow.path(0);
+        const bool arrived = QTest::qWaitFor([&] { return h.viewer.filePath() == meanwhile && h.viewer.imageReady() && !h.viewer.navigating(); }, 900); // sleep-ok: less than OpenRequests::kPatienceMs; on a slow machine it arrives after that
+        letDriveGo(1);
+        if (goesOn) {
+            QVERIFY(arrived || showing(h, meanwhile));
+            QVERIFY(says(h, QFileInfo(there.dir.path()).fileName()));
+            QCOMPARE(h.viewer.filePath(), meanwhile);
+        } else {
+            QVERIFY2(showing(h, there.path(0)), qPrintable(h.viewer.filePath()));
+            QCOMPARE(notices(h), QStringList());
+        }
+    }
+    // Nor does the last folder, when the start goes back to it only after the request.
+    void theLastFolderIsNotThePersons() {
+        const Media last(2), there(2);
+        QVERIFY(glancelot::updateSettings([&](QJsonObject& root) { root["windows"] = QJsonObject{{"9", QJsonObject{{"folder", last.dir.path()}, {"image", last.path(1)}}}}; }).ok());
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        InstanceRouter router(options());
+        OpenRequests requests(h.viewer);
+        QVERIFY(!requests.follow(router, h.window));
+        const auto* moves = qobject_cast<RecoveryUx*>(h.viewer.recovery()); QVERIFY(moves);
+        holdDrive();
+        requests.open({there.dir.path()});
+        h.viewer.setWindowSlot(9); h.viewer.restoreWindow();
+        const auto began = moves->newest().kind;
+        letDriveGo(1);
+        QVERIFY(began == RecoveryUx::Move::Kind::LastFolder);
+        QVERIFY2(showing(h, there.path(0)), qPrintable(h.viewer.filePath()));
+        QCOMPARE(notices(h), QStringList());
     }
     void aNewerRequestNamesTheOneThatLost() {
         Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));

@@ -7,6 +7,8 @@ set(GLANCELOT_VIEWER_SOURCES
   src/app/decode_cache.cpp src/app/decode_cache.hpp
   # EN-12: the decoder worker session shared by the decode and prefetch paths.
   src/app/decode_client.cpp src/app/decode_client.hpp
+  # E4: what the view offers when something can't be opened, and questions to a drive away from the GUI thread.
+  src/app/recovery_ux.cpp src/app/recovery_ux.hpp src/app/drive_look.hpp src/app/folder_history_wiring.hpp src/app/folder_history_press.hpp
   src/app/settings_file.cpp include/glancelot/settings_file.hpp)
 # EN-04: the context services src/app/viewer_context.hpp installs beyond the controller.
 # Every target that loads the shipped ui/Main.qml through that helper compiles this list
@@ -15,6 +17,12 @@ set(GLANCELOT_VIEWER_SOURCES
 set(GLANCELOT_VIEWER_CONTEXT_SOURCES
   src/app/favorites_model.cpp include/glancelot/favorites_model.hpp
   src/app/folder_history.cpp include/glancelot/folder_history.hpp)
+# D2: the capability model and what fills it. Only the app and the capability tests compile it: it starts a decoder process and needs
+# Qt Quick, Qt6::GuiPrivate and src/render. The viewer controller's sources come from the first list.
+set(GLANCELOT_CAPABILITY_SOURCES
+  src/app/capability_model.cpp include/glancelot/capability_model.hpp
+  src/app/capability_probes.cpp src/app/capability_probes.hpp
+  src/app/capability_service.cpp src/app/capability_service.hpp)
 # B2-SLIM: the operation journal. A target that compiles this list also needs src/app/file_operation_service.cpp, for
 # platform_trash::make(). The services reach the journal through src/app/mutation_journal.hpp, so they compile without this list. The
 # app target lists it from B2-SLIM-B3 on, which installs the journal.

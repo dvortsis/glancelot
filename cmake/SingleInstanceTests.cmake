@@ -46,7 +46,7 @@ if(BUILD_TESTING)
     src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp
     src/render/image_canvas.cpp src/render/image_canvas.hpp)
   target_include_directories(file_opening_ui_tests PRIVATE include src/app src/render)
-  target_compile_definitions(file_opening_ui_tests PRIVATE GLANCELOT_INSTANCE_TESTING GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(file_opening_ui_tests PRIVATE GLANCELOT_INSTANCE_TESTING GLANCELOT_FS_WATCH_TESTING GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(file_opening_ui_tests PRIVATE glancelot_core glancelot_platform
     Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate Qt6::Test Qt6::Concurrent Threads::Threads)
   qt_add_resources(file_opening_ui_tests file_opening_ui_theme_catalog PREFIX "/" BASE assets FILES assets/themes/catalog.json ${ui_fonts})

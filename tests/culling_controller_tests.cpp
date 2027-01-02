@@ -60,6 +60,8 @@ struct Rig {
     std::function<void()> beforeRead;        // on the service's reading thread; set before start()
     QString filter;                          // the names that pass contain it
     int steps{};
+    quint64 move{};                          // the number of the newest move
+    int pressed{};                           // how often a search that opens its photo has begun
     bool late{}, stepping{};                 // the step to the next photo is taken only when its picture arrives
     std::unique_ptr<SidecarService> service;
     std::unique_ptr<CullingController> culling;
@@ -101,7 +103,8 @@ struct Rig {
         service = std::make_unique<SidecarService>(nullptr, options);
         culling = std::make_unique<CullingController>(*service, CullingController::Viewer{
             [this] { return shown; }, [this] { return current; }, [this] { return !stepping; }, [this] { step(); }, [this] { return folder.isEmpty() ? media() : folder; },
-            [this]() -> const std::vector<std::filesystem::path>& { return files; }, [this](const QString& name) { return name.contains(filter); }});
+            [this]() -> const std::vector<std::filesystem::path>& { return files; }, [this](const QString& name) { return name.contains(filter); },
+            [this] { ++pressed; return ++move; }, [this] { return move; }});
         QObject::connect(culling.get(), &CullingController::notice, culling.get(), [this](const QString& text, bool) { notices << text; });
         QObject::connect(culling.get(), &CullingController::told, culling.get(), [this](int id, const QString& text, const QString&) { notices << text; ids << id; });
         QObject::connect(culling.get(), &CullingController::unreviewedFound, culling.get(), [this](const QString& path) { found << QFileInfo(path).fileName(); });
@@ -1213,6 +1216,30 @@ private slots:
         gate.open();
         QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->counting(), kWait);
         QVERIFY(rig.found.isEmpty());
+        QVERIFY(rig.none.isEmpty());
+    }
+    // Also when the photo on the canvas stays, because the folder they go to is on a slow drive. In the grid only the cursor moves.
+    void goingToASlowFolderEndsTheSearch_data() {
+        QTest::addColumn<bool>("opens"); QTest::addColumn<bool>("goes");
+        QTest::newRow("canvas") << true << true; QTest::newRow("canvas, staying") << true << false; QTest::newRow("grid") << false << true;
+    }
+    void goingToASlowFolderEndsTheSearch() {
+        QFETCH(bool, opens); QFETCH(bool, goes);
+        ReadGate gate(false);
+        Rig rig;
+        rig.install();
+        const QString a = rig.photo("a.jpg");
+        rig.photo("b.jpg");
+        rig.start();
+        rig.open(a);
+        rig.culling->findUnreviewed(a, opens);
+        QCOMPARE(rig.pressed, opens ? 1 : 0);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.notices.contains("Looking for the next unreviewed photo…"), kWait);
+        if (goes) ++rig.move;
+        gate.open();
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->counting(), kWait);
+        if (opens && goes) QVERIFY(rig.found.isEmpty());
+        else QTRY_COMPARE_WITH_TIMEOUT(rig.found, QStringList{"b.jpg"}, kWait);
         QVERIFY(rig.none.isEmpty());
     }
     void progress() {

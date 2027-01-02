@@ -279,7 +279,7 @@ struct CullingController::Private {
         bool counted{};                 // in `reviewed`
     };
     struct Read { quint64 at{}; bool changedOnDisk{}; };
-    struct Search { QString fromPath, from, current; int at{}; };
+    struct Search { QString fromPath, from, current; quint64 move{}; int at{}; }; // `move`: 0 if nothing opens
     struct Sent { quint64 command{}, mark{}; Kinds kinds{}; int weight{}; }; // the service has it
     // What is left of a command: its photos after the first `at`. It follows, portion by portion.
     struct Held {
@@ -1102,6 +1102,7 @@ struct CullingController::Private {
         return (known && (photo->insideKnown || photo->hasStars)) || insideDone ? State::Unreviewed : State::Unknown;
     }
     void continueSearch() {
+        if (overtaken()) endSearch();
         if (!search || !listing) return;
         const int count = int(listing->keys.size());
         const int start = search->from.isEmpty() ? -1 : listing->rows.value(search->from, -1);
@@ -1134,6 +1135,7 @@ struct CullingController::Private {
         emit q->noneUnreviewed(before > 0 ? QCoreApplication::translate("Culling", "No unreviewed photo after this one. Still unreviewed before it: %1.").arg(before)
                              : itself ? QCoreApplication::translate("Culling", "This is the last photo that isn't reviewed.") : QCoreApplication::translate("Culling", "Every photo here has been reviewed."));
     }
+    bool overtaken() const { return search && search->move != 0 && viewer.newest && viewer.newest() != search->move; }
     void endSearch() { search.reset(); lookingTimer.stop(); }
 };
 
@@ -1323,13 +1325,19 @@ bool CullingController::markShown(const QString& command, bool mayAdvance) {
     }
     return true;
 }
-void CullingController::findUnreviewed(const QString& from) {
+void CullingController::findUnreviewed(const QString& from, bool opens) {
+    if (const QString why = d->viewer.searchWaits ? d->viewer.searchWaits(opens) : QString(); !why.isEmpty()) {
+        d->endSearch();
+        emit noneUnreviewed(why);
+        return;
+    }
+    const quint64 move = opens && d->viewer.goesOn ? d->viewer.goesOn() : 0;
     follow();                                        // the folder may have changed a moment ago
     if (d->viewer.files().empty() && d->viewer.settled()) {
         emit noneUnreviewed(QCoreApplication::translate("Culling", "There are no photos in this folder."));
         return;
     }
-    d->search = Private::Search{from, keyFor(from), keyFor(d->viewer.current())};
+    d->search = Private::Search{from, keyFor(from), keyFor(d->viewer.current()), move};
     d->engage();
     if (d->folderTimer.isActive()) d->startFolder(); // nobody waits for the first photo any more
     d->lookingTimer.start();
@@ -1343,7 +1351,7 @@ void CullingController::follow() {
     }
     const QString shown = d->viewer.shown(), key = keyFor(shown), current = keyFor(d->viewer.current());
     if (!d->leaving.isEmpty() && (key != d->leaving || (current == d->leaving && d->viewer.settled()))) d->leaving.clear();
-    if (d->search && d->search->current != current) d->endSearch();
+    if (d->search && (d->search->current != current || d->overtaken())) d->endSearch();
     if (key != d->shownKey) {
         d->shownKey = key;
         if (!shown.isEmpty()) {

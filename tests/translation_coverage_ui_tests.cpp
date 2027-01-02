@@ -229,7 +229,7 @@ class TranslationCoverageUiTests:public QObject {
         walkMainWindow(h,dynamic,tag,fullCoverage);
         // Settings, every section.
         auto* settings=h.window->findChild<QObject*>("settingsDialog");QVERIFY(settings);
-        for(const auto* section:{"appearance","viewing","browsing","controls","about"}) {
+        for(const auto* section:{"appearance","viewing","browsing","controls","capabilities","about"}) {
             if(!fullCoverage&&QString(section)!="browsing")continue;
             QVERIFY(QMetaObject::invokeMethod(settings,"openSection",Q_ARG(QVariant,QString(section)),Q_ARG(QVariant,false)));
             QTRY_VERIFY(settings->property("opened").toBool());QTest::qWait(200);

@@ -218,9 +218,15 @@ void FolderHistoryTests::missingDirectoryRecovery() {
     QSignalSpy navSpy(&history, &FolderHistory::navigationRequested);
     bool ok = history.navigateBack();
     QVERIFY(ok);
-    QCOMPARE(navSpy.count(), 1);
-    QCOMPARE(navSpy.first().at(0).toString(), QDir::cleanPath(dir1));
+    // The drive is asked away from this thread. On a busy machine dir2 may be asked for first, until the answer is there.
+    QTRY_VERIFY_WITH_TIMEOUT(!navSpy.isEmpty() && navSpy.last().at(0).toString() == QDir::cleanPath(dir1), 10000);
+    // The view isn't there yet, so the history isn't either.
+    QCOMPARE(history.currentDirectory(), QDir::cleanPath(dir3));
+    QCOMPARE(history.backCount(), 2);
+    history.recordVisit(dir1);
     QCOMPARE(history.currentDirectory(), QDir::cleanPath(dir1));
+    QCOMPARE(history.forwardDirectory(), QDir::cleanPath(dir3));
+    QCOMPARE(history.backCount(), 0);
 }
 
 void FolderHistoryTests::windowsCaseInsensitivity() {

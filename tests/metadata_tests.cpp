@@ -379,9 +379,9 @@ void MetadataTests::testValidJpegExif() {
     QCOMPARE(record.cameraMake, QStringLiteral("Sony"));
     QCOMPARE(record.cameraModel, QStringLiteral("ILCE-7RM5"));
     QCOMPARE(record.isoRating, QStringLiteral("400"));
-    QCOMPARE(record.exposureTime, QStringLiteral("1/250s"));
+    QCOMPARE(record.exposureTime, QStringLiteral("1/250 s"));
     QCOMPARE(record.fNumber, QStringLiteral("f/2.8"));
-    QCOMPARE(record.focalLength, QStringLiteral("50.0 mm"));
+    QCOMPARE(record.focalLength, QStringLiteral("50 mm"));
     QCOMPARE(record.dateTimeOriginal, QStringLiteral("2026:10:18 15:30:00"));
     QCOMPARE(record.orientationCode, 1);
 }
@@ -508,10 +508,10 @@ void MetadataTests::testClipboardHelpers() {
     record.cameraMake = QStringLiteral("Canon");
     record.cameraModel = QStringLiteral("EOS R5");
     record.lensModel = QStringLiteral("RF 24-70mm F2.8L IS USM");
-    record.exposureTime = QStringLiteral("1/500s");
+    record.exposureTime = QStringLiteral("1/500 s");
     record.fNumber = QStringLiteral("f/2.8");
     record.isoRating = QStringLiteral("100");
-    record.focalLength = QStringLiteral("70.0 mm");
+    record.focalLength = QStringLiteral("70 mm");
     record.displayWidth = 8192;
     record.displayHeight = 5464;
     record.hasGps = true;
@@ -528,7 +528,7 @@ void MetadataTests::testClipboardHelpers() {
     const QString summary = model.copySummary();
     QVERIFY(summary.contains("IMG_0042.JPG"));
     QVERIFY(summary.contains("Canon EOS R5"));
-    QVERIFY(summary.contains("1/500s"));
+    QVERIFY(summary.contains("1/500 s"));
     QVERIFY(summary.contains("37° 46' 29.6\" N"));
 
     const QString gps = model.copyGps();
@@ -736,15 +736,15 @@ void MetadataTests::xmpLanguage() {
 void MetadataTests::xmpPrecedence() {
     const QByteArray xmp = xmpSegment(properties("<dc:title>" + alt("X title") + "</dc:title><dc:subject><rdf:Bag><rdf:li>x1</rdf:li><rdf:li>x2</rdf:li></rdf:Bag></dc:subject>"));
     const QByteArray iptc = iptcSegment({{5, "I title"}, {25, "i1"}, {25, "i2"}});
-    // The first block in the file fills the field; IPTC still adds its rows.
+    // XMP fills the field, whichever comes first; IPTC still adds its rows. metadata_inspector_tests has the checksum that turns it round.
     const auto xmpFirst = readSegments(xmp + iptc);
     QCOMPARE(xmpFirst.iptcTitle, QStringLiteral("X title"));
     QCOMPARE(xmpFirst.iptcKeywords, (QStringList{QStringLiteral("x1"), QStringLiteral("x2")}));
     QCOMPARE(rowsOf(xmpFirst), QStringLiteral("Title=X title | Keywords=x1, x2 | Title=I title | Keyword=i1 | Keyword=i2"));
     const auto iptcFirst = readSegments(iptc + xmp);
-    QCOMPARE(iptcFirst.iptcTitle, QStringLiteral("I title"));
-    QCOMPARE(iptcFirst.iptcKeywords, (QStringList{QStringLiteral("i1"), QStringLiteral("i2")}));
-    QCOMPARE(rowsOf(iptcFirst), QStringLiteral("Title=I title | Keyword=i1 | Keyword=i2"));
+    QCOMPARE(iptcFirst.iptcTitle, QStringLiteral("X title"));
+    QCOMPARE(iptcFirst.iptcKeywords, (QStringList{QStringLiteral("x1"), QStringLiteral("x2")}));
+    QCOMPARE(rowsOf(iptcFirst), rowsOf(xmpFirst));
     // A blank IPTC keyword is no value, so it doesn't hide the XMP keywords.
     const auto blankFirst = readSegments(iptcSegment({{25, ""}, {25, " "}}) + xmp);
     QCOMPARE(blankFirst.iptcKeywords, (QStringList{QStringLiteral("x1"), QStringLiteral("x2")}));
@@ -870,7 +870,7 @@ void MetadataTests::rawFiles_data() {
     // Only a preview's size is known, so no size is shown.
     QTest::newRow("only a preview") << "p.nef" << tiffFile({TiffDirectory{number(0x00FE, 1)} + image(160, 120, 3) + TiffDirectory{text(0x0110, "Cam")}}, {-1}) << " Cam " << none << none << 1;
 
-    // Not TIFF, or with a signature of their own: of these only the date taken is read (tests/raw_dates_tests.cpp), and here is none.
+    // Not TIFF, or with a signature of their own. Here is nothing but the signature; metadata_inspector_tests and raw_dates_tests have files with details.
     const QByteArray rest(65536, '\0');
     QTest::newRow("ORF") << "a.orf" << QByteArray("IIRO\x08\0\0\0", 8) + rest << "  " << none << none << 1;
     QTest::newRow("RW2") << "a.rw2" << QByteArray("IIU\0\x18\0\0\0", 8) + rest << "  " << none << none << 1;

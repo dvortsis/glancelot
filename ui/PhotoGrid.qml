@@ -208,12 +208,13 @@ Rectangle {
     property bool entering: false
     // Set while rows come back to a folder that failed: where the user was, until the rows have landed.
     property var recoveryViewport: null
-    // Using the grid before its listing has landed decides where it is: neither the placement waiting for the listing
-    // nor a return to the browsed position applies any more. With no rows yet, a key or click has done nothing.
+    // Using the grid before it has placed the cursor decides where it is: neither that placement nor a return to the browsed
+    // position applies any more. The placement runs a moment after the listing has ended, so the end of the listing isn't the
+    // limit. With no rows yet, a key or click has done nothing.
     function settleByUser() {
         if (fileGrid.count === 0) return
         recoveryViewport = null; showGoTo = false
-        if (fileGrid.loading && placeCursor) { placeCursor = false; entering = false; revealPath = "" }
+        if (placeCursor) { placeCursor = false; entering = false; revealPath = "" }
     }
     // Places the cursor once a listing has landed: on the revealed photo, else keeps it, else the first entry.
     // Runs once per grid entry or folder change; an ordinary refresh (external change) never moves the cursor,
@@ -713,6 +714,7 @@ Rectangle {
                         clip: true
                         onTextEdited: fileGrid.setFilter(text, fileGrid.filterPersistent)
                         Keys.onEscapePressed: {
+                            if (panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
                             fileGrid.clearFilter()
                             panel.filterExpanded = false
                             panel.focusGrid()
@@ -952,6 +954,7 @@ Rectangle {
                 event.accepted = true
                 return
             }
+            if (event.key === Qt.Key_Escape && !panel.chordPending && panel.host.stopWaiting()) { event.accepted = true; return }
             if (event.key === Qt.Key_Escape && fileGrid.hasFilter) {
                 fileGrid.clearFilter()
                 panel.filterExpanded = false

@@ -365,6 +365,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ProvenanceTests.cmake) # REL-01
   include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
   include(cmake/ResourceLedgerTests.cmake) # E1
+  include(cmake/CapabilityTests.cmake) # D2
+  include(cmake/RecoveryUxTests.cmake) # E4
   include(cmake/ReaderLimitsTests.cmake) # READER-LIMITS
   include(cmake/LongPathsTests.cmake) # LONG-PATHS
   include(cmake/SafetyTests.cmake) # SAFETY-01
@@ -379,6 +381,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/DiagnosticsTests.cmake) # DIAG
   include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
+  include(cmake/MetadataInspectorTests.cmake) # META-01-FULL; also adds src/app/metadata_inspector_model.cpp to glancelot_platform
   include(cmake/DockerStartTests.cmake) # DOCKER-START
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
   include(cmake/MetaRolesTests.cmake) # A2; also adds src/app/metadata_keys.cpp to glancelot_platform

@@ -8,7 +8,37 @@ Rectangle {
     clip: true
 
     property var model: null
+    property var capabilities: null // D2: null in a program without the model
+    property bool showAll: false    // META-01-FULL: all details instead of the overview; stays from photo to photo
     signal closeRequested()
+
+    component Fact: Text {
+        textFormat: Text.PlainText
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.textSmall
+        color: Theme.muted
+        wrapMode: Text.Wrap
+        visible: text.length > 0
+        Layout.fillWidth: true
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
+
+    component ViewButton: UiButton {
+        Accessible.role: Accessible.RadioButton
+        Accessible.checkable: true
+        Accessible.checked: selected
+        implicitHeight: Math.max(Theme.controlHeight, Math.round(Theme.textBody * 1.6)) // a line of large text is higher than the control
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+    }
+
+    Binding { // the list has rows only while it can be seen
+        target: root.model ? root.model.details : null
+        when: root.model !== null
+        property: "active"
+        value: root.showAll && root.visible
+    }
 
     property string copiedMessage: ""
     Timer {
@@ -80,6 +110,31 @@ Rectangle {
             }
         }
 
+        // META-01-FULL: the overview, or all details with the raw tags
+        GridLayout {
+            objectName: "metadataViews"
+            visible: viewer.fileCount > 0
+            columns: width >= overviewButton.implicitWidth + allButton.implicitWidth + columnSpacing ? 2 : 1 // large text in a narrow panel
+            columnSpacing: Theme.gapXs
+            rowSpacing: Theme.gapXs
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            ViewButton { id: overviewButton; objectName: "metadataOverview"; text: qsTr("Overview"); selected: !root.showAll; onClicked: root.showAll = false }
+            ViewButton { id: allButton; objectName: "metadataAll"; text: qsTr("All details"); selected: root.showAll; onClicked: root.showAll = true }
+        }
+        Loader {
+            objectName: "metadataInspector"
+            active: root.showAll && root.model !== null
+            visible: active
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            sourceComponent: MetadataInspector {
+                details: root.model.details
+                loading: root.model.loading
+                onCopied: root.showCopied(qsTr("Copied!"))
+            }
+        }
+
         // Fast Overview / Camera & Exposure Card
         Rectangle {
             Layout.fillWidth: true
@@ -88,7 +143,7 @@ Rectangle {
             radius: Theme.radiusControl
             border.color: Theme.border
             border.width: Theme.borderWidth
-            visible: root.model && root.model.hasMetadata
+            visible: !root.showAll && root.model && root.model.hasMetadata
 
             ColumnLayout {
                 id: cardLayout
@@ -167,8 +222,49 @@ Rectangle {
             }
         }
 
+        // D2: how this photo is shown, and what holds for its folder. Also without metadata.
+        ColumnLayout {
+            id: shownAs
+            objectName: "metadataShownAs"
+            // Reading the summary is what makes this look again when a fact changes.
+            readonly property string colours: root.capabilities ? root.capabilities.colourSummary : ""
+            readonly property var source: root.capabilities && root.capabilities.colourSummary.length ? root.capabilities.item("colour.source") : ({})
+            // The decoder tells only of the first page of a document.
+            readonly property bool pages: viewer.animationController.frameCount > 1 && !viewer.animationController.isAnimated
+            visible: !root.showAll && root.capabilities !== null && viewer.imageTier.length > 0 // there is a photo
+            spacing: Theme.gapXxs
+            Layout.fillWidth: true
+            Layout.fillHeight: false // the room belongs to the list
+            Fact {
+                objectName: "metadataDetail"
+                text: viewer.imageTier === "full" ? qsTr("Shown in full detail.") : viewer.imageTier === "fit" ? qsTr("Shown scaled to the window.")
+                    : viewer.imageTier === "preview" ? qsTr("Shows the preview inside the file.") : ""
+            }
+            Fact {
+                objectName: "metadataColours"
+                text: shownAs.source.detail ? (shownAs.pages ? qsTr("First page: %1. %2") : qsTr("%1. %2")).arg(shownAs.source.detail).arg(shownAs.colours) : shownAs.colours
+            }
+            Fact {
+                objectName: "metadataBitDepth"
+                text: qsTr("Bits per colour: unknown")
+            }
+            RowLayout {
+                objectName: "metadataReadOnly"
+                visible: root.capabilities !== null && root.capabilities.sourceReadOnly === "yes"
+                spacing: Theme.gapXs
+                Layout.fillWidth: true
+                Layout.fillHeight: false
+                UiIcon { name: "lock"; size: Theme.textSmall + 2; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                Fact {
+                    color: Theme.text
+                    text: qsTr("Read-only drive: this photo can't be renamed, moved or deleted.")
+                }
+            }
+        }
+
         // Category Filter Pills: wrap onto a second line instead of running past a narrow panel or longer translations.
         Flow {
+            visible: !root.showAll
             Layout.fillWidth: true
             spacing: Theme.gapXs
 
@@ -213,6 +309,8 @@ Rectangle {
         // Search bar
         UiTextField {
             id: searchField
+            objectName: "metadataSearch"
+            visible: !root.showAll
             Layout.fillWidth: true
             placeholderText: qsTr("Search tags (e.g. ISO, Lens, GPS)...")
             Accessible.name: qsTr("Search metadata tags")
@@ -223,7 +321,7 @@ Rectangle {
         // Matching tag counter
         RowLayout {
             Layout.fillWidth: true
-            visible: root.model && root.model.count > 0
+            visible: !root.showAll && root.model && root.model.count > 0
 
             Text {
                 textFormat: Text.PlainText
@@ -247,6 +345,7 @@ Rectangle {
         // Virtualized Tag List
         ListView {
             id: tagList
+            visible: !root.showAll
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -345,7 +444,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: "transparent"
-            visible: (!root.model || root.model.count === 0) && (!root.model || !root.model.loading)
+            visible: !root.showAll && (!root.model || root.model.count === 0) && (!root.model || !root.model.loading)
 
             ColumnLayout {
                 anchors.centerIn: parent
@@ -381,7 +480,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: "transparent"
-            visible: root.model && root.model.loading
+            visible: !root.showAll && root.model && root.model.loading
 
             ColumnLayout {
                 anchors.centerIn: parent

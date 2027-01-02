@@ -44,7 +44,7 @@ Item {
         if (culling.advance) host.stopSlideshow()
         culling.markShown(id) // says so itself when it can't
     }
-    function goToUnreviewed() { host.wakeHud(); host.stopSlideshow(); culling.findUnreviewed(viewer.filePath) }
+    function goToUnreviewed() { host.wakeHud(); host.stopSlideshow(); culling.findUnreviewed(viewer.filePath, true) }
 
     Connections {
         target: viewer
@@ -83,6 +83,7 @@ Item {
         implicitHeight: bar.target
         cornerRadius: Theme.radiusSmall
         focusPolicy: Qt.TabFocus // a click leaves the keys with the photo
+        onVisibleChanged: if (!visible && activeFocus) bar.host.focusContent() // the bar or its reason has gone, and the keyboard goes back to the photo
         tip: command.length ? bar.host.withShortcut(text, command) : text
         MarkGlyph {
             anchors.centerIn: parent
@@ -98,7 +99,6 @@ Item {
     // puts it where the notices are.
     component SignButton: MarkButton {
         ToolTip.visible: (hovered || visualFocus) && visible
-        onVisibleChanged: if (!visible && activeFocus) bar.host.focusContent() // its reason has gone, and the keyboard goes back to the photo
         onClicked: bar.noticeRequested(text, "info", false, undefined)
     }
 
