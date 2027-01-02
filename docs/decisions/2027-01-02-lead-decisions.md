@@ -13,7 +13,7 @@
 
 ## Cut and paste (CLIPBOARD-FIX, 191)
 
-- After a cut, a paste in another folder asks every time, as the user decided on [December 22, 2026](2026-12-22-open-1.0-decisions.md).
+- A cut asks before it is pasted once another folder has been opened since, as the user decided on [December 22, 2026](2026-12-22-open-1.0-decisions.md) (U-8). In the same visit, for example into a folder that is chosen in the tree, it moves at once. An earlier version of this note said "every time"; that was the lead's mistake.
 - A paste in another Glancelot window says where to paste. Pasting across windows is 1.1.
 
 ## Long paths (FILE-SAFETY-02, 155 and 170)
