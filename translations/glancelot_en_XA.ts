@@ -4514,8 +4514,16 @@
         <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé twõ wõûld shàré théîr ràtîñgs. Pàsté àgàîñ tõ çhõõsé.]</translation>
     </message>
     <message>
+        <source>Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Cut it and paste again to choose.</source>
+        <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé twõ wõûld shàré théîr ràtîñgs. Çût ît àñd pàsté àgàîñ tõ çhõõsé.]</translation>
+    </message>
+    <message>
         <source>Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.</source>
         <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé fîlé wõûld shõw thõsé ràtîñgs. Pàsté àgàîñ tõ çhõõsé.]</translation>
+    </message>
+    <message>
+        <source>Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Cut it and paste again to choose.</source>
+        <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé fîlé wõûld shõw thõsé ràtîñgs. Çût ît àñd pàsté àgàîñ tõ çhõõsé.]</translation>
     </message>
     <message>
         <source>It stays, because “%1” may need it.</source>

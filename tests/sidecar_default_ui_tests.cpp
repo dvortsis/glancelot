@@ -10,6 +10,7 @@
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/mutation_service.hpp"
 #include <QQmlExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <algorithm>
 #include <memory>
@@ -307,6 +308,8 @@ private slots:
             << QStringLiteral("“a.xmp”, the ratings of “a.CR2”, is already in this folder.") << together;
         QTest::newRow("ratings that no photo uses") << QStringList{"from/a.jpg", "to/a.xmp"} << none << none << QStringList{"from/a.jpg"}
             << QStringLiteral("“a.xmp” is already in this folder.") << QStringList{"a.jpg", "a.xmp"};
+        QTest::newRow("it brings its own of the other kind") << QStringList{"from/a.jpg", "from/a.jpg.xmp", "to/a.CR2", "to/a.xmp"} << none << none << QStringList{"from/a.jpg"}
+            << QStringLiteral("“a.xmp”, the ratings of “a.CR2”, is already in this folder.") << QStringList{"a.CR2", "a.jpg", "a.jpg.xmp", "a.xmp"};
         QTest::newRow("the ratings of two photos") << QStringList{"from/a.jpg", "from/b.jpg", "to/a.CR2", "to/a.xmp", "to/b.CR2", "to/b.xmp"} << none << none << QStringList{"from/a.jpg", "from/b.jpg"}
             << QStringLiteral("Files with the same name are already in this folder, such as “a.CR2”.") << both;
         QTest::newRow("two folders") << QStringList{"from/a.jpg", "from/a.xmp", "card/a.CR2"} << none << none << QStringList{"from/a.jpg", "card/a.CR2"}
@@ -369,10 +372,13 @@ private slots:
         const QMap<QString, QString> said{
             {"DestinationShares: a.xmp", QStringLiteral("Skipped, because “a.xmp” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.")},
             {"DestinationShares: a.CR2", QStringLiteral("Skipped, because “a.CR2” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.")}};
-        for (auto one = said.begin(); one != said.end(); ++one) {
+        QObject* flow = h->object("transferFlow");
+        const auto back = qScopeGuard([flow] { flow->setProperty("resultIsMove", false); });
+        for (const bool move : {false, true}) for (auto one = said.begin(); one != said.end(); ++one) { // a cut is used up, so it takes another one
+            flow->setProperty("resultIsMove", move);
             QVariant text;
-            QVERIFY(QMetaObject::invokeMethod(h->object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, text), Q_ARG(QVariant, one.key()), Q_ARG(QVariant, QString())));
-            QCOMPARE(text.toString(), one.value());
+            QVERIFY(QMetaObject::invokeMethod(flow, "failureText", Q_RETURN_ARG(QVariant, text), Q_ARG(QVariant, one.key()), Q_ARG(QVariant, QString())));
+            QCOMPARE(text.toString(), move ? QString(one.value()).replace("Paste again", "Cut it and paste again") : one.value());
         }
     }
     // One line says who shares ratings under the new name. One that came after that line isn't shared without a word, and the next press is the answer.
@@ -383,6 +389,7 @@ private slots:
         QTest::addColumn<QString>("failure");
         QTest::newRow("another photo") << QStringList{"a.jpg", "a.xmp", "b.CR2"} << "" << QStringLiteral("“b.CR2” will share these ratings.") << "";
         QTest::newRow("another photo's ratings") << QStringList{"a.jpg", "b.CR2", "b.xmp"} << "" << QStringLiteral("“b.jpg” will show the ratings of “b.xmp”.") << "";
+        QTest::newRow("another photo's ratings, beside its own") << QStringList{"a.jpg", "a.xmp", "b.jpg.xmp"} << "" << QStringLiteral("“b.jpg” will show the ratings of “b.jpg.xmp”.") << "";
         QTest::newRow("nobody") << QStringList{"a.jpg", "a.xmp", "c.CR2"} << "" << "" << "";
         QTest::newRow("one that comes later") << QStringList{"a.jpg", "a.xmp"} << "b.CR2" << "" << QStringLiteral("It wasn't renamed, because “b.CR2” has come into this folder");
     }

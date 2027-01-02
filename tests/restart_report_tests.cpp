@@ -206,6 +206,35 @@ struct Rig {
         }
         QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
     }
+    // A move of `count` items that stopped between the last photo and its .xmp file. Nothing of the photos before it is there.
+    void longMove(int count) const {
+        const auto journal = OperationJournal::open(journalDir(), nullptr);
+        QVERIFY(journal);
+        OperationHeader header;
+        header.kind = Kind::Move; header.scope = "sidecars"; header.itemCount = quint32(count); header.totalPathBytes = quint64(count) * 2000;
+        const auto operation = journal->begin(header, nullptr);
+        QVERIFY(operation);
+        for (const char* name : {"a.jpg", "a.xmp"}) QVERIFY(writeBytes(file(name), name));
+        QVERIFY(QDir().mkpath(file("there")));
+        const ItemIntent photo = intent(Kind::Move, "a.jpg", "there/a.jpg"), ratings = intent(Kind::Move, "a.xmp", "there/a.xmp");
+        QVERIFY(QFile::rename(photo.source.path, photo.target));
+        for (int from = 0; from < count; from += int(kMaxIntentBatch)) {
+            std::vector<ItemIntent> batch;
+            std::vector<ItemOutcome> outcomes;
+            for (int n = from; n < (std::min)(count, from + int(kMaxIntentBatch)); ++n) {
+                ItemIntent i = n + 1 == count ? ratings : photo;
+                i.index = quint32(n);
+                if (n + 2 < count) {
+                    i.source.path = file(QStringLiteral("%1.jpg").arg(n));
+                    i.target = file(QStringLiteral("there/%1.jpg").arg(n));
+                }
+                if (n + 1 < count) outcomes.push_back({i.index, Outcome::Done});
+                batch.push_back(std::move(i));
+            }
+            QCOMPARE(operation->recordIntents(batch).code, Code::Ok);
+            if (!outcomes.empty()) QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
+        }
+    }
     // One operation of `count` moves without a clear result: the photos are at neither of their places. The first `named` had a temporary name.
     void unclearMoves(int count, int named) const {
         const auto journal = OperationJournal::open(journalDir(), nullptr);
@@ -388,6 +417,24 @@ private slots:
             QCOMPARE(QDir::fromNativeSeparators(row["path"].toString()), rig.file(ratings.value(0)));
         }
         QCOMPARE(found, says);
+        QCOMPARE(operations.at(0).toMap()["apartNotListed"].toInt(), 0);
+    }
+    // What stopped last is at the end of the record, however long that is.
+    void aPhotoAtTheEndOfALongRecordIsNamed() {
+        Rig rig;
+        rig.longMove(4200);
+        if (QTest::currentTestFailed()) return;
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.announced.size(), 1);
+        const QVariantList operations = r.announced.at(0).at(0).toMap()["operations"].toList();
+        QCOMPARE(operations.size(), 1);
+        QCOMPARE(operations.at(0).toMap()["done"].toInt(), 4199);
+        const QVariantList apart = operations.at(0).toMap()["apart"].toList();
+        QCOMPARE(apart.size(), 1);
+        QCOMPARE(apart.at(0).toMap()["photo"].toString(), "a.jpg");
+        QCOMPARE(apart.at(0).toMap()["ratings"].toStringList(), QStringList{"a.xmp"});
+        QCOMPARE(QDir::fromNativeSeparators(apart.at(0).toMap()["path"].toString()), rig.file("a.xmp"));
         QCOMPARE(operations.at(0).toMap()["apartNotListed"].toInt(), 0);
     }
     // An interrupted copy: said once, and nothing of it is left.

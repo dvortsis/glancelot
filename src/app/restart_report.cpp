@@ -29,6 +29,7 @@
 #include <set>
 #include <stop_token>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -408,28 +409,27 @@ bool withFolders(const OperationJournal& journal, const journal::OperationSummar
     return true;
 }
 // Photos that an interrupted rename or move parted from their .xmp files. The app lists no .xmp files, so nobody would see it. Asks the disk
-// about the few files in question only, which the check has just done as well.
+// about the few files in question only, which the check has just done as well. Reads the whole record: what stopped last is at its end.
 struct Apart { QVariantList rows; int notListed{}; };
 Apart apartFrom(const OperationJournal& journal, const journal::OperationSummary& s, const std::stop_token& cancel) {
     using namespace assets::detail;
-    constexpr int kMaxPages = 64;
-    struct Photo { QString now; std::array<std::string, 2> was, is; };
+    struct Photo { QString was, now; };
     std::vector<Photo> photos;
     std::vector<QString> ratings;                               // .xmp files that didn't go
-    QSet<QString> recorded;
+    QSet<QString> recorded;                                     // .xmp files
     QString last;
     quint32 first = 0;
-    for (int n = 0; n < kMaxPages && !cancel.stop_requested(); ++n) {
+    for (;;) {
+        if (cancel.stop_requested()) return {};
         journal::Status status;
         const auto page = journal.items(s.id, first, journal::kMaxIntentBatch, &status);
         for (const auto& item : page) {
             const QString path = QDir::cleanPath(item.intent.source.path), target = QDir::cleanPath(item.intent.target);
             const bool done = item.outcome && item.outcome->outcome == journal::Outcome::Done;
-            recorded.insert(path);
             last.clear();
             if (item.intent.source.kind == TargetKind::Folder) continue;
-            if (namedAsSidecar(nativePath(path))) { if (!done) ratings.push_back(path); }
-            else if (done && !neverHasSidecar(nativePath(path))) { photos.push_back({target, sidecarKeysOf(nativePath(path)), sidecarKeysOf(nativePath(target))}); last = path; }
+            if (namedAsSidecar(nativePath(path))) { recorded.insert(path); if (!done) ratings.push_back(path); }
+            else if (done && !neverHasSidecar(nativePath(path))) { photos.push_back({path, target}); last = path; }
         }
         if (status.code != Code::Ok || page.empty()) break;
         first = page.back().intent.index + 1;
@@ -441,15 +441,23 @@ Apart apartFrom(const OperationJournal& journal, const journal::OperationSummary
             if (const QString path = photo.path() + QLatin1Char('/') + name + QStringLiteral(".xmp"); !recorded.contains(path)) ratings.push_back(path);
     }
     Apart apart;
-    std::set<QString> named;                                    // each .xmp file once, with the first photo that it is for
+    std::unordered_map<std::string, std::vector<std::size_t>> called; // by what they are called, because both lists can be long
+    for (std::size_t i = 0; i < ratings.size(); ++i) called[sidecarKeyOf(nativePath(ratings[i]))].push_back(i);
+    if (called.empty()) return apart;
+    std::set<std::size_t> named;                                // each .xmp file once, with the first photo that it is for
     for (const Photo& photo : photos) {
+        if (cancel.stop_requested()) return {};
+        const auto was = sidecarKeysOf(nativePath(photo.was)), is = sidecarKeysOf(nativePath(photo.now));
+        std::set<std::size_t> own;                              // in the order of the record
+        for (const std::string& key : was)
+            if (const auto some = called.find(key); some != called.end() && key != is[0] && key != is[1]) own.insert(some->second.begin(), some->second.end());
         QStringList names;
         QString where;
-        for (const QString& path : ratings) {
-            const std::string key = sidecarKeyOf(nativePath(path));
-            if (named.contains(path) || !(key == photo.was[0] || key == photo.was[1]) || key == photo.is[0] || key == photo.is[1]) continue;
+        for (const std::size_t i : own) {
+            const QString& path = ratings[i];
+            if (named.contains(i)) continue;
             if (copy_safety::presenceOf(path) != copy_safety::Presence::Present || copy_safety::presenceOf(photo.now) != copy_safety::Presence::Present) continue;
-            named.insert(path);
+            named.insert(i);
             names << fileNameOf(path);
             if (where.isEmpty()) where = path;
         }

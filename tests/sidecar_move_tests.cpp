@@ -317,7 +317,11 @@ private slots:
         QTest::newRow("a RAW file and its JPEG") << QStringList{"a.CR2", "a.jpg"} << QStringList{"a.xmp"} << "a.xmp" << none << number << QStringList{"a (2).CR2", "a (2).jpg"};
         QTest::newRow("a video, and no photo") << QStringList{"a.mov"} << QStringList{"a.xmp"} << "a.xmp" << none << number << QStringList{"a (2).mov"};
         QTest::newRow("a video beside a photo") << QStringList{"a.mov"} << QStringList{"a.jpg", "a.xmp"} << "" << none << number << QStringList{"a.mov"};
-        QTest::newRow("it brings its own") << QStringList{"a.jpg", "a.jpg.xmp"} << rated << "" << none << number << QStringList{"a.jpg", "a.jpg.xmp"};
+        // It is marked in every .xmp file that it reads, so one of its own doesn't make the other kind less shared.
+        QTest::newRow("it brings its own of the other kind") << QStringList{"a.jpg", "a.jpg.xmp"} << rated << "a.xmp" << raw << number << QStringList{"a (2).jpg", "a (2).jpg.xmp"};
+        QTest::newRow("it brings its own of the other kind, the same photo") << QStringList{"a.jpg", "a.jpg.xmp"} << rated << "a.xmp" << raw << share << QStringList{"a.jpg", "a.jpg.xmp"};
+        QTest::newRow("it brings a.xmp, and its whole name is there") << QStringList{"a.jpg", "a.xmp"} << QStringList{"a.jpg.xmp"} << "a.jpg.xmp" << none << number << QStringList{"a (2).jpg", "a (2).xmp"};
+        QTest::newRow("the number has ratings of the other kind") << photo << QStringList{"a (2).jpg.xmp", "a.CR2", "a.xmp"} << "a.xmp" << raw << number << QStringList{"a (3).jpg"};
         QTest::newRow("its name is taken") << photo << QStringList{"a.jpg", "a.xmp"} << "" << none << number << numbered;
         QTest::newRow("a file that never has one") << QStringList{"a.pp3"} << rated << "" << none << number << QStringList{"a.pp3"};
         QTest::newRow("another photo's whole name") << photo << QStringList{"a.CR2", "a.CR2.xmp", "b.xmp"} << "" << none << number << photo;
@@ -366,6 +370,9 @@ private slots:
         QTest::newRow("both have their own") << QStringList{"a.jpg", "a.xmp", "../other/a.CR2", "../other/a.xmp"} << "" << none << number << QStringList{"a (2).CR2", "a (2).xmp", "a.jpg", "a.xmp"};
         QTest::newRow("neither has one") << QStringList{"a.jpg", "../other/a.CR2"} << "" << none << number << QStringList{"a.CR2", "a.jpg"};
         QTest::newRow("whole names") << QStringList{"a.jpg", "a.jpg.xmp", "../other/a.CR2"} << "" << none << number << QStringList{"a.CR2", "a.jpg", "a.jpg.xmp"};
+        const QStringList other{"../other/a.CR2", "../other/a.CR2.xmp"};
+        QTest::newRow("the second has the other kind") << QStringList{"a.jpg", "a.xmp"} + other << "a.CR2" << photo << number << QStringList{"a (2).CR2", "a (2).CR2.xmp", "a.jpg", "a.xmp"};
+        QTest::newRow("the first has the other kind") << other + QStringList{"a.jpg", "a.xmp"} << "a.jpg" << raw << number << QStringList{"a (2).jpg", "a (2).xmp", "a.CR2", "a.CR2.xmp"};
         QTest::newRow("one folder, a RAW file and its JPEG") << together << "" << none << number << together;
         QTest::newRow("one folder, files of no set") << QStringList{"a.jpg", "a.psd", "a.tif", "a.xmp"} << "" << none << number << QStringList{"a.jpg", "a.psd", "a.tif", "a.xmp"};
     }
@@ -391,6 +398,47 @@ private slots:
         QVERIFY2(place.errors.isEmpty(), qPrintable(place.errors.values().join(", ")));
         QCOMPARE(entriesIn(place.to), come);
     }
+    // "Same photo" is the answer about the file that is there. A third file, from another folder, gets a number.
+    void theAnswerIsForWhatWasAsked() {
+        Place place;
+        QVERIFY(place.make({"a.jpg", "a.xmp", "../other/a.CR2"}) && place.put({"a.tif"}));
+        QVERIFY(place.ask({"a.jpg", "../other/a.CR2"}, "sidecars"));
+        QCOMPARE(place.plan["collisions"].toList().size(), 1);
+        QCOMPARE(place.plan["collisions"].toList()[0].toMap()["sharedWith"].toStringList(), QStringList{"a.tif"});
+        QVERIFY(place.go(CopyMoveService::CollisionPolicy::KeepNames));
+        QVERIFY2(place.errors.isEmpty(), qPrintable(place.errors.values().join(", ")));
+        QCOMPARE(entriesIn(place.to), (QStringList{"a (2).CR2", "a.jpg", "a.tif", "a.xmp"}));
+    }
+    // An .xmp file that was picked itself, without its photo.
+    void anXmpFileComesByItself_data() {
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<QString>("there");
+        QTest::addColumn<bool>("asks");
+        QTest::addColumn<int>("policy");
+        QTest::addColumn<QString>("becomes");
+        const int number = int(CopyMoveService::CollisionPolicy::RenameBoth), share = int(CopyMoveService::CollisionPolicy::KeepNames);
+        QTest::newRow("a photo of that name") << "a.xmp" << "a.CR2" << true << number << "a (2).xmp";
+        QTest::newRow("the photo of that whole name") << "a.jpg.xmp" << "a.jpg" << true << share << "a.jpg.xmp";
+        QTest::newRow("another photo's whole name") << "a.jpg.xmp" << "a.CR2" << false << number << "a.jpg.xmp";
+    }
+    void anXmpFileComesByItself() {
+        QFETCH(QString, file);
+        QFETCH(QString, there);
+        QFETCH(bool, asks);
+        QFETCH(int, policy);
+        QFETCH(QString, becomes);
+        Place place;
+        QVERIFY(place.make({file}) && place.put({there}));
+        QVERIFY(place.ask({file}, "sidecars"));
+        const QVariantList rows = place.plan["collisions"].toList();
+        QCOMPARE(rows.size(), asks ? 1 : 0);
+        if (asks) QCOMPARE(rows[0].toMap()["sharedWith"].toStringList(), QStringList{there});
+        QVERIFY(place.go(CopyMoveService::CollisionPolicy(policy)));
+        QVERIFY2(place.errors.isEmpty(), qPrintable(place.errors.values().join(", ")));
+        QStringList now{becomes, there};
+        now.sort();
+        QCOMPARE(entriesIn(place.to), now);
+    }
     // A whole card, with all that cameras put side by side, comes to an empty folder without a question.
     void aCardToAnEmptyFolderAsksNothing() {
         Place place;
@@ -415,16 +463,28 @@ private slots:
         QCOMPARE(entriesIn(place.to), names);
     }
     // Ratings that came after the question: the photo that would show them stays, and the others go.
+    void ratingsOfTheSameNameComeLater_data() {
+        QTest::addColumn<QStringList>("files");    // of the photo that stays
+        QTest::addColumn<QString>("late");
+        QTest::newRow("a.xmp") << QStringList{"a.jpg"} << "a.xmp";
+        QTest::newRow("its whole name") << QStringList{"a.jpg"} << "a.jpg.xmp";
+        QTest::newRow("a.xmp, and it brings its own of the other kind") << QStringList{"a.jpg", "a.jpg.xmp"} << "a.xmp";
+        QTest::newRow("its whole name, and it brings a.xmp") << QStringList{"a.jpg", "a.xmp"} << "a.jpg.xmp";
+    }
     void ratingsOfTheSameNameComeLater() {
+        QFETCH(QStringList, files);
+        QFETCH(QString, late);
         Place place;
-        QVERIFY(place.make({"a.jpg", "b.jpg"}));
+        QVERIFY(place.make(files) && place.make({"b.jpg"}));
         QVERIFY(place.ask({"a.jpg", "b.jpg"}, "sidecars"));
         QVERIFY(place.plan["collisions"].toList().isEmpty());
-        QVERIFY(place.put({"a.xmp"}));
+        QVERIFY(place.put({late}));
         QVERIFY(place.go());
-        QCOMPARE(place.errors, (QMap<QString, QString>{{"a.jpg", "DestinationShares: a.xmp"}}));
-        QCOMPARE(entriesIn(place.from), QStringList{"a.jpg"});
-        QCOMPARE(entriesIn(place.to), (QStringList{"a.xmp", "b.jpg"}));
+        QMap<QString, QString> why;
+        for (const QString& name : files) why.insert(name, "DestinationShares: " + late);
+        QCOMPARE(place.errors, why);
+        QCOMPARE(entriesIn(place.from), files);
+        QCOMPARE(entriesIn(place.to), (QStringList{late, "b.jpg"}));
     }
     // It is looked at again right before the photo goes. Nobody was asked about one that came after the question, so the photo stays.
     void aPhotoOfTheSameNameComesLater_data() {
@@ -610,7 +670,15 @@ private slots:
         QTest::newRow("it has none, and there is one") << QStringList{"a.jpg", "b.xmp"} << "b.jpg" << "sidecars" << takes;
         QTest::newRow("its own stays, and there is one") << QStringList{"a.jpg", "a.xmp", "b.xmp"} << "b.jpg" << "file" << takes;
         QTest::newRow("its own has the whole name") << QStringList{"a.jpg", "a.jpg.xmp", "b.CR2"} << "b.jpg" << "sidecars" << "";
-        QTest::newRow("its own counts first") << QStringList{"a.jpg", "a.jpg.xmp", "b.xmp"} << "b.jpg" << "sidecars" << "";
+        const QString whole = QStringLiteral("“b.jpg” will show the ratings of “b.jpg.xmp”.");
+        QTest::newRow("its own is of the other kind") << QStringList{"a.jpg", "a.jpg.xmp", "b.xmp"} << "b.jpg" << "sidecars" << takes;
+        QTest::newRow("it has none, and there is one with its whole name") << QStringList{"a.jpg", "b.jpg.xmp"} << "b.jpg" << "sidecars" << whole;
+        QTest::newRow("a.xmp goes along, and there is one with its whole name") << QStringList{"a.jpg", "a.xmp", "b.jpg.xmp"} << "b.jpg" << "sidecars" << whole;
+        QTest::newRow("only another ending, and there is one with its whole name") << QStringList{"a.jpg", "a.tif.xmp", "a.xmp"} << "a.tif" << "sidecars" << QStringLiteral("“a.tif” will show the ratings of “a.tif.xmp”.");
+        QTest::newRow("an .xmp file by itself") << QStringList{"a.xmp", "b.CR2"} << "b.xmp" << "sidecars" << QStringLiteral("“b.CR2” will share these ratings.");
+        QTest::newRow("an .xmp file by itself, with a whole name") << QStringList{"a.jpg.xmp", "b.jpg"} << "b.jpg.xmp" << "sidecars" << QStringLiteral("“b.jpg” will share these ratings.");
+        QTest::newRow("both ways at once") << QStringList{"a.jpg", "a.xmp", "b.CR2", "b.jpg.xmp"} << "b.jpg" << "sidecars" << QStringLiteral("“b.CR2” will share these ratings. ") + whole;
+        QTest::newRow("there are two") << QStringList{"a.jpg", "b.jpg.xmp", "b.xmp"} << "b.jpg" << "sidecars" << QStringLiteral("“b.jpg” will show the ratings of “b.jpg.xmp”, “b.xmp”.");
         QTest::newRow("they share it already") << QStringList{"a.jpg", "a.psd", "a.xmp"} << "a.jpeg" << "sidecars" << "";
         QTest::newRow("a video has its own") << QStringList{"a.jpg", "a.xmp", "b.mov"} << "b.jpg" << "sidecars" << "";
         QTest::newRow("nobody") << QStringList{"a.jpg", "a.xmp", "c.CR2"} << "b.jpg" << "sidecars" << "";
@@ -640,16 +708,25 @@ private slots:
             << QStringLiteral("It wasn't renamed, because “b.CR2” has come into this folder and would share these ratings. Press Rename again if that is right.") << QStringLiteral("“b.CR2” will share these ratings.");
         QTest::newRow("ratings") << QStringList{"a.jpg"} << "b.xmp"
             << QStringLiteral("It wasn't renamed, because “b.xmp” has come into this folder and it would show those ratings. Press Rename again if that is right.") << QStringLiteral("“b.jpg” will show the ratings of “b.xmp”.");
+        QTest::newRow("ratings with its whole name") << QStringList{"a.jpg"} << "b.jpg.xmp"
+            << QStringLiteral("It wasn't renamed, because “b.jpg.xmp” has come into this folder and it would show those ratings. Press Rename again if that is right.") << QStringLiteral("“b.jpg” will show the ratings of “b.jpg.xmp”.");
+        QTest::newRow("a photo, and an .xmp file gets its name by itself") << QStringList{"a.xmp"} << "b.CR2"
+            << QStringLiteral("It wasn't renamed, because “b.CR2” has come into this folder and would share these ratings. Press Rename again if that is right.") << QStringLiteral("“b.CR2” will share these ratings.");
+        QTest::newRow("ratings with its whole name, and a.xmp goes along") << QStringList{"a.jpg", "a.xmp"} << "b.jpg.xmp"
+            << QStringLiteral("It wasn't renamed, because “b.jpg.xmp” has come into this folder and it would show those ratings. Press Rename again if that is right.") << QStringLiteral("“b.jpg” will show the ratings of “b.jpg.xmp”.");
+        QTest::newRow("ratings, and its own is of the other kind") << QStringList{"a.jpg", "a.jpg.xmp"} << "b.xmp"
+            << QStringLiteral("It wasn't renamed, because “b.xmp” has come into this folder and it would show those ratings. Press Rename again if that is right.") << QStringLiteral("“b.jpg” will show the ratings of “b.xmp”.");
     }
     void aRenameStaysWhenTheyWouldShareUnsaid() {
         QFETCH(QStringList, files);
         QFETCH(QString, late);
         QFETCH(QString, says);
         QFETCH(QString, then);
+        const QString old = files[0], now = "b" + old.mid(1);
         Place place;
         Renaming rename(place);
         QVERIFY(place.make(files));
-        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        QVERIFY(rename.ask(old, now));
         QVERIFY(!rename.plan.contains("sharing"));
         QVERIFY(place.make({late}));
         QVERIFY(rename.go());
@@ -657,7 +734,7 @@ private slots:
         QCOMPARE(rename.result["error"].toString(), says);
         QCOMPARE(entriesIn(place.from), files + QStringList{late});
         QVERIFY(rename.told.isEmpty());
-        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        QVERIFY(rename.ask(old, now));
         QCOMPARE(rename.plan["sharing"].toString(), then);
         QVERIFY(rename.go() && rename.result["success"].toBool());
     }

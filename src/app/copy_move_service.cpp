@@ -2061,7 +2061,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             if (isSidecar(member.snapshot)) { member.users = names(found); continue; }
             const Namesakes& where = arriving ? given : namesakes;
             member.ratings = displayPath(found.front().filename());
-            member.users = names(where.of(found.front(), where.hasPhoto(found.front())));
+            member.users = names(where.of(found.front(), sidecarKeyOf(found.front()) == sidecarKeysOf(destinationPath / nativePath(member.name))[1], where.hasPhoto(found.front())));
         }
     };
     const auto partsOf = [](const std::vector<Candidate>& asset, const Candidate& member) {
@@ -2117,10 +2117,14 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         NameSet names = present;
         Namesakes given;
         for (auto& asset : assetsInOrder) {
-            const bool taken = std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(member.name); });
+            bool taken = std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(member.name); });
+            if (!taken && std::none_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.shares(); })) { // nobody was asked about it
+                const auto arrivals = arrivalsOf(asset, [](const Candidate& member) { return member.name; });
+                taken = std::any_of(arrivals.begin(), arrivals.end(), [&](const Arrival& one) { return !meets(one, arrivals, given).first.empty(); });
+            }
             const int number = taken ? freeNumber(asset, names, given) : 0;
             if (stopped()) return plan;
-            // Without a number there, the one from above. What is taken is never replaced.
+            // Without a number there, the name from above. What is taken is never replaced.
             for (auto& member : asset) member.kept = !taken ? member.name : number ? numberedName(partsOf(asset, member), number) : member.chosen;
             for (const auto& member : asset) {
                 names.insert(member.kept);

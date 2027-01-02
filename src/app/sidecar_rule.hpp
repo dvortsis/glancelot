@@ -105,43 +105,55 @@ struct Arrival {
 // another shoot the two share it, whichever of them came first. Which files have a sidecar is the same as above. Either it has what is
 // there: say with expect() what may come, each by its path there, and then add each entry of one listing. Numbered names of these are found
 // as well. Or it has what the command itself brings (arrives()).
+// A photo with both kinds is shown and marked with both, so one that brings an IMG.CR2.xmp still shares an IMG.xmp.
 class Namesakes {
 public:
     void expect(const Arrival& one) {
-        if (one.sidecar ? one.describesAll : !neverHasSidecar(one.at)) expected_.insert(unnumbered(one.sidecar ? sidecarKeyOf(one.at) : sidecarKeysOf(one.at)[1]));
+        if (one.sidecar || !neverHasSidecar(one.at)) expected_.insert(unnumbered(one.sidecar ? sidecarKeyOf(one.at) : sidecarKeysOf(one.at)[1]));
     }
     bool empty() const { return expected_.empty(); }
-    void forget() { files_.clear(); ratings_.clear(); } // before another listing
+    void forget() { files_.clear(); whole_.clear(); ratings_.clear(); } // before another listing
     void add(const std::filesystem::path& folder, const ListingInput& entry) {
         const bool sidecar = namedAsSidecar(entry.path);
         if (empty() || (!sidecar && neverHasSidecar(entry.path))) return;
         std::filesystem::path path = folder / entry.path.filename();
-        std::string key = sidecar ? sidecarKeyOf(path) : sidecarKeysOf(path)[1];
-        if (sidecar) ratings_[std::move(key)].emplace(std::move(path), One{entry.regularFile, {}}); // few, and IMG.CR2.xmp has a key of its own
-        else if (expected_.contains(unnumbered(key))) files_[std::move(key)].emplace(std::move(path), One{entry.regularFile, {}});
+        if (sidecar) { ratings_[sidecarKeyOf(path)].emplace(path, One{entry.regularFile, {}}); return; } // few, and IMG.CR2.xmp has a key of its own
+        auto keys = sidecarKeysOf(path);
+        if (expected_.contains(keys[0])) whole_[std::move(keys[0])].emplace(path, One{entry.regularFile, {}});
+        if (expected_.contains(unnumbered(keys[1]))) files_[std::move(keys[1])].emplace(std::move(path), One{entry.regularFile, {}});
     }
     void arrives(const Arrival& one) {
         if (one.sidecar) ratings_[sidecarKeyOf(one.at)].emplace(one.at, One{true, sidecarKeyOf(one.source)});
-        else if (!neverHasSidecar(one.at)) files_[sidecarKeysOf(one.at)[1]].emplace(one.at, One{true, sidecarKeysOf(one.source)[1]});
+        if (one.sidecar || neverHasSidecar(one.at)) return;
+        auto keys = sidecarKeysOf(one.at), from = sidecarKeysOf(one.source);
+        whole_[std::move(keys[0])].emplace(one.at, One{true, std::move(from[0])});
+        files_[std::move(keys[1])].emplace(one.at, One{true, std::move(from[1])});
     }
     bool hasPhoto(const std::filesystem::path& file) const {
         const auto one = files_.find(sidecarKeysOf(file)[1]);
         return one != files_.end() && std::any_of(one->second.begin(), one->second.end(), [](const auto& each) { return isPhotoToo(each.first); });
     }
-    // The files that read this IMG.xmp. `withPhoto`: a photo has it, so a video beside it has only its own IMG.mov.xmp. `from`: what it was
-    // called where it came from. Files that shared it there already don't count.
-    std::vector<std::filesystem::path> of(const std::filesystem::path& sidecar, bool withPhoto, const std::string& from = {}) const {
+    // The files that read this .xmp file: of an IMG.CR2.xmp the IMG.CR2, of an IMG.xmp (`describesAll`) each that is called IMG. `withPhoto`: a
+    // photo has it, so a video beside it has only its own IMG.mov.xmp. `from`: what it was called where it came from. Files that shared it
+    // there already don't count.
+    std::vector<std::filesystem::path> of(const std::filesystem::path& sidecar, bool describesAll, bool withPhoto, const std::string& from = {}) const {
         std::vector<std::filesystem::path> found;
-        if (const auto one = files_.find(sidecarKeyOf(sidecar)); one != files_.end())
-            for (const auto& [path, file] : one->second)
-                if (!(withPhoto && namedAsVideo(path)) && (from.empty() || file.from != from) && (file.regular || !isFolderNow(path))) found.push_back(path);
+        const std::string key = sidecarKeyOf(sidecar);
+        const auto look = [&](const auto& files, bool any) {
+            if (const auto one = files.find(key); one != files.end())
+                for (const auto& [path, file] : one->second)
+                    if (!(any && withPhoto && namedAsVideo(path)) && (from.empty() || file.from != from) && (file.regular || !isFolderNow(path))
+                        && std::find(found.begin(), found.end(), path) == found.end()) found.push_back(path);
+        };
+        look(whole_, false);
+        if (describesAll) look(files_, true);
         return found;
     }
-    // What `one`, a member of `asset`, would share a sidecar with: for an IMG.xmp the files that read it, for another file the sidecars that it
-    // would read, unless it brings its own. `photoThere`: a photo of that name is known from elsewhere.
+    // What `one`, a member of `asset`, would share a sidecar with: for a sidecar the files that read it, for another file the sidecars that it
+    // would read. One that it brings itself has the name, so there is no other of that name. `photoThere`: a photo of that name is known from elsewhere.
     std::vector<std::filesystem::path> metBy(const Arrival& one, const std::vector<Arrival>& asset, bool photoThere) const {
         const bool photo = std::any_of(asset.begin(), asset.end(), [](const Arrival& each) { return !each.sidecar && isPhotoToo(each.source); });
-        if (one.sidecar) return one.describesAll ? of(one.at, photo, sidecarKeyOf(one.source)) : std::vector<std::filesystem::path>{};
+        if (one.sidecar) return of(one.at, one.describesAll, photo, sidecarKeyOf(one.source));
         std::vector<std::filesystem::path> found;
         if (ratings_.empty() || neverHasSidecar(one.source)) return found;
         const auto keys = sidecarKeysOf(one.at), from = sidecarKeysOf(one.source);
@@ -151,12 +163,11 @@ public:
             whole = whole || key == keys[0];
             stem = stem || key == keys[1];
         }
-        if (whole) return found;
         const auto look = [&](std::size_t which) {
             if (const auto there = ratings_.find(keys[which]); there != ratings_.end())
                 for (const auto& [path, file] : there->second) if (file.from != from[which] && (file.regular || !isFolderNow(path))) found.push_back(path);
         };
-        look(0);
+        if (!whole) look(0);
         if (!stem && keys[1] != keys[0] && !(namedAsVideo(one.source) && (photo || photoThere || hasPhoto(one.at)))) look(1);
         return found;
     }
@@ -173,6 +184,7 @@ private:
     }
     std::unordered_set<std::string> expected_;
     std::unordered_map<std::string, std::map<std::filesystem::path, One>> files_; // by what their IMG.xmp is called
+    std::unordered_map<std::string, std::map<std::filesystem::path, One>> whole_; // by what an .xmp file with their whole name is called
     std::unordered_map<std::string, std::map<std::filesystem::path, One>> ratings_; // the sidecars, by what they are called
 };
 // Each sidecar right after the last file that has one of its names, so that it is known by then what became of these files. `targetOf` gives

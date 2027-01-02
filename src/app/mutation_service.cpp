@@ -118,6 +118,9 @@ public:
         target_(assets::detail::nativePath(clean(QDir(parent_).filePath(newName)))), was_(assets::detail::sidecarKeysOf(assets::detail::nativePath(photo))),
         willBe_(assets::detail::sidecarKeysOf(target_)), withPhoto_(assets::detail::isPhotoToo(assets::detail::nativePath(photo))), reads_(!assets::detail::neverHasSidecar(target_)) {
         sidecar_ = target_.parent_path() / assets::detail::nativePath(assets::detail::splitAssetName(newName, assets::SidecarStyle::None).stem + QStringLiteral(".xmp"));
+        itself_ = assets::detail::namedAsSidecar(target_); // an .xmp file that gets a new name by itself
+        const std::filesystem::path now = assets::detail::nativePath(photo);
+        if (itself_ && !(assets::detail::namedAsSidecar(now) && assets::detail::sidecarKeyOf(now) == assets::detail::sidecarKeyOf(target_))) namesakes_.expect({target_, {}, true, true});
         if (brings && willBe_[1] != was_[1]) namesakes_.expect({sidecar_, {}, true, true}); // else they share it already
     }
     void add(const assets::ListingInput& entry) {
@@ -132,8 +135,9 @@ public:
     void readFolder(const std::stop_token& cancel) {
         assets::detail::activeLookupBackend().readDirectory(target_.parent_path(), [&](const assets::ListingInput& entry) { add(entry); return !cancel.stop_requested(); });
     }
-    // Without a listing: the four names that matter, as they are usually written.
+    // Without a listing: the four names that matter, as they are usually written. Who reads an .xmp file only a listing says.
     void askForNames() {
+        if (itself_) return readFolder({});
         QSet<QString> asked;
         const QString stem = assets::detail::splitAssetName(nameIn(photo_), assets::SidecarStyle::None).stem, newStem = assets::detail::splitAssetName(newName_, assets::SidecarStyle::None).stem;
         for (const QString& base : {nameIn(photo_), stem, newName_, newStem}) {
@@ -145,7 +149,7 @@ public:
         }
     }
     Around take() {
-        for (const auto& path : namesakes_.of(sidecar_, withPhoto_)) around_.shared.files << assets::detail::displayPath(path.filename());
+        for (const auto& path : namesakes_.of(itself_ ? target_ : sidecar_, true, itself_ ? namesakes_.hasPhoto(target_) : withPhoto_)) around_.shared.files << assets::detail::displayPath(path.filename());
         around_.shared.files.sort();
         around_.shared.ratings.sort();
         return std::move(around_);
@@ -154,15 +158,22 @@ private:
     QString photo_, newName_, parent_;
     std::filesystem::path target_, sidecar_;
     std::array<std::string, 2> was_, willBe_;
-    bool withPhoto_, reads_; // `reads_`: under its new name it can have an .xmp file
+    bool withPhoto_, reads_, itself_{}; // `reads_`: under its new name it can have an .xmp file
     assets::detail::Namesakes namesakes_;
     Around around_;
 };
+// Whether a rename can make two files share marks: one of the names is that of a file that can have an .xmp file, or the new one is an .xmp file.
+bool mayShare(const std::filesystem::path& from, const std::filesystem::path& to) {
+    using namespace assets::detail;
+    return !neverHasSidecar(from) || !neverHasSidecar(to) || namedAsSidecar(to);
+}
 // The line that the dialog shows before the rename. Nothing is asked, because it may be what the person wants.
 QString sharingText(const Shared& shared, const QString& newName) {
-    if (shared.files.size() == 1) return QCoreApplication::translate("Rename", "“%1” will share these ratings.").arg(shared.files.front());
-    if (!shared.files.isEmpty()) return QCoreApplication::translate("Rename", "“%1” and other files with this name will share these ratings.").arg(shared.files.front());
-    return shared.ratings.isEmpty() ? QString() : QCoreApplication::translate("Rename", "“%1” will show the ratings of “%2”.").arg(newName, shared.ratings.front());
+    QStringList said;
+    if (shared.files.size() == 1) said << QCoreApplication::translate("Rename", "“%1” will share these ratings.").arg(shared.files.front());
+    else if (!shared.files.isEmpty()) said << QCoreApplication::translate("Rename", "“%1” and other files with this name will share these ratings.").arg(shared.files.front());
+    if (!shared.ratings.isEmpty()) said << QCoreApplication::translate("Rename", "“%1” will show the ratings of “%2”.").arg(newName, shared.ratings.join(QStringLiteral("”, “")));
+    return said.join(QLatin1Char(' '));
 }
 // Which of them another file needs as well, by the rule of a delete and a move. Looks at the folder once, if there are any, and shows it to
 // `neighbours`. A folder that can't be read may have such a file, so then they are copied.
@@ -196,9 +207,15 @@ std::vector<Along> whoNeedsThem(const QString& photo, std::vector<Along> along, 
     }
     return along;
 }
-// Whether one of them has its new name afterwards, and whether that is one that every file called so reads.
-bool goesAlong(const std::vector<Along>& along) { return std::any_of(along.begin(), along.end(), [](const Along& one) { return !one.gone; }); }
+// Whether one of them has a new name afterwards that every file called so reads.
 bool bringsStem(const std::vector<Along>& along) { return std::any_of(along.begin(), along.end(), [](const Along& one) { return !one.full && !one.gone && one.from != one.to; }); }
+// What came under the very name of an .xmp file that goes along isn't shared: the name is taken, and the rename says so. The photo reads one of
+// the other kind (IMG.xmp, IMG.jpg.xmp) as well, whatever goes along.
+void leaveOutOwn(Shared& shared, const std::vector<Along>& along, const QString& target) {
+    const auto keys = assets::detail::sidecarKeysOf(assets::detail::nativePath(target));
+    for (const bool full : {true, false}) if (std::any_of(along.begin(), along.end(), [full](const Along& one) { return !one.gone && one.full == full; }))
+        shared.ratings.removeIf([&](const QString& name) { return assets::detail::sidecarKeyOf(assets::detail::nativePath(QDir(QFileInfo(target).path()).filePath(name))) == keys[full ? 0 : 1]; });
+}
 // Why the .xmp files can't get their names, or empty. `collisions` gets each name that is taken.
 QString whyNotAlong(const std::vector<Along>& along, const QString& parent, const QString& target, QVariantList& collisions) {
     QString why;
@@ -299,10 +316,10 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, co
             if (QFileInfo::exists(target)) collisions.append(QVariantMap{{"path", plan.source}, {"target", target}});
         }
         renames.append(QVariantMap{{"from", plan.source}, {"to", target}});
-        // Whose marks it shares under the new name. Only a file that can have an .xmp file shares any.
-        const bool looksAround = newName != sourceInfo.fileName() && plan.snapshot && plan.snapshot->kind == TargetKind::File && !assets::detail::neverHasSidecar(source);
+        // Whose marks it shares under the new name.
+        const bool looksAround = newName != sourceInfo.fileName() && plan.snapshot && plan.snapshot->kind == TargetKind::File && mayShare(source, assets::detail::nativePath(target));
         if (ownSidecars && error.isEmpty()) {
-            plan.takesAlong = looksAround;
+            plan.takesAlong = looksAround && !assets::detail::neverHasSidecar(source);
             plan.along = alongWith(expansion, parent, newName);
             std::optional<Neighbours> neighbours;
             if (looksAround) neighbours.emplace(plan.source, newName, bringsStem(plan.along));
@@ -313,7 +330,6 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, co
                 plan.shared = std::move(around.shared);
                 for (const Along& one : around.own) plan.own << one.from;
             }
-            if (goesAlong(plan.along)) plan.shared.ratings.clear(); // it has its own
             if (error = whyNotAlong(plan.along, parent, target, collisions); !error.isEmpty()) summary.insert(QStringLiteral("sidecarProblem"), error);
             std::map<QString, const Along*> byPath;
             for (const Along& one : plan.along) {
@@ -718,7 +734,7 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
     // Who else needs the .xmp files is asked again, and before the photo has its new name: where case tells names apart, it would then
     // look like another file that needs them. The copies come last, because only a rename can part the photo from its ratings.
     std::vector<Along> along = confirmed ? confirmed->along : std::vector<Along>{};
-    if (confirmed && confirmed->snapshot && confirmed->snapshot->kind == TargetKind::File && !assets::detail::neverHasSidecar(assets::detail::nativePath(cleanSource))) {
+    if (confirmed && confirmed->snapshot && confirmed->snapshot->kind == TargetKind::File && mayShare(assets::detail::nativePath(cleanSource), assets::detail::nativePath(cleanTarget))) {
         const auto lookAround = [&] {
             Neighbours neighbours(cleanSource, newName, bringsStem(along));
             if (!along.empty()) along = whoNeedsThem(cleanSource, std::move(along), {}, &neighbours); // one listing for both
@@ -745,7 +761,7 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
                 return result;
             }
         }
-        if (goesAlong(along)) around.shared.ratings.clear();
+        leaveOutOwn(around.shared, along, cleanTarget);
         const auto untold = [](const QStringList& now, const QStringList& told) {
             const auto one = std::find_if(now.begin(), now.end(), [&](const QString& name) { return !told.contains(name, Qt::CaseInsensitive); });
             return one == now.end() ? QString() : *one;
