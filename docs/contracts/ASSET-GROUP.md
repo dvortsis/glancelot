@@ -165,7 +165,7 @@ When a requested file is itself a companion (the user selected the `.xmp`), Asse
 
 ## Not covered
 
-- No implicit companion inclusion anywhere, ever. Asset scope is always an explicit confirmation choice.
+- No implicit companion inclusion anywhere, ever. Asset scope is always an explicit confirmation choice. One exception, by the lead's decision (C2B): "Move the rejected photos to the Recycle Bin" takes the photos' own sidecars with them by default, because these hold the marks. The question says so and says how many. It uses the plan scope `sidecars`: a sidecar that may belong to a photo outside the plan stays, one whose photo couldn't be moved stays with it, and no other companion goes.
 - No cross-directory grouping (Capture One session folders, darktable's central library), no catalog, no persistent group database.
 - No parsing of XMP content or Apple and Android motion payloads here (C1, ADV-09).
 - No burst or time grouping (C5), and no duplicate detection (B7).

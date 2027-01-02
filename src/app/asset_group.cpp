@@ -579,6 +579,7 @@ QString exclusionName(Exclusion reason) {
 }
 }
 bool namedAsSidecar(const fs::path& path) { return classify(leaf(path)).role == Role::Sidecar; }
+bool namedAsPhoto(const fs::path& path) { const Role role = classify(leaf(path)).role; return role == Role::Raw || role == Role::Rendered || role == Role::Derived; }
 bool requestedByName(const SeenFile& seen, const MutationTarget& now) {
     if (seen.folder || now.kind != TargetKind::File || !namedAsSidecar(now.path)) return false;
 #ifdef Q_OS_WIN
@@ -592,16 +593,19 @@ bool requestedByName(const SeenFile& seen, const MutationTarget& now) {
 namespace {
 std::string sidecarKey(const fs::path& beside, const QString& photo) { return keyOf(displayPath(beside.parent_path()) + QLatin1Char('/') + photo, false); }
 }
-void LeftInPlace::photo(const fs::path& path) {
-    const QString name = leaf(path);
-    if (const Role role = classify(name).role; role == Role::Sidecar || role == Role::Other) return;
+std::array<std::string, 2> sidecarKeysOf(const fs::path& photo) {
+    const QString name = leaf(photo);
+    return {sidecarKey(photo, name), sidecarKey(photo, splitAssetName(name, SidecarStyle::None).stem)};
+}
+std::string sidecarKeyOf(const fs::path& sidecar) { return sidecarKey(sidecar, splitAssetName(leaf(sidecar), SidecarStyle::None).stem); }
+void LeftInPlace::photo(const fs::path& path, bool anyFormat) {
+    if (const Role role = classify(leaf(path)).role; role == Role::Sidecar || (role == Role::Other && !anyFormat)) return;
     const QString shown = displayPath(path);
-    photos_.try_emplace(sidecarKey(path, name), shown);
-    photos_.try_emplace(sidecarKey(path, splitAssetName(name, SidecarStyle::None).stem), shown);
+    for (std::string& key : sidecarKeysOf(path)) photos_.try_emplace(std::move(key), shown);
 }
 bool LeftInPlace::sidecar(const fs::path& path) {
     const QString name = leaf(path);
-    const auto photo = photos_.find(sidecarKey(path, splitAssetName(name, SidecarStyle::None).stem));
+    const auto photo = photos_.find(sidecarKeyOf(path));
     if (photo == photos_.end()) return false;
     if (sidecars_.insert(displayPath(path)).second) names_[photo->second].append(name);
     return true;

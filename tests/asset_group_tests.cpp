@@ -1081,6 +1081,88 @@ private slots:
         QCOMPARE(finished[0][1].toList()[1].toMap()["outcome"].toString(), QString("changed"));
         QVERIFY(QFile::exists(xmp) && !QFile::exists(cr2));
     }
+    // C2B: rejected photos go with their sidecars. One that another photo may need stays, and so does one whose photo stays.
+    void sidecarsGoAfterTheirPhotos_data() { QTest::addColumn<QString>("scope"); for (const char* scope : {"sidecars", "assetInOrder"}) QTest::newRow(scope) << scope; }
+    void sidecarsGoAfterTheirPhotos() {
+        QFETCH(QString, scope);
+        QTemporaryDir media, bin;
+        QStringList photos;
+        for (const char* file : {"a.jpg", "b.jpg", "d.jpg", "e.jpg", "p.CR2", "p.jpg"}) photos << touch(media, file);
+        for (const char* file : {"a.xmp", "b.jpg.xmp", "b.xmp", "d.xmp", "d.gif", "e.xmp", "p.xmp", "p.CR2.xmp", "other.jpg", "other.xmp"}) touch(media, file); // d.gif isn't in the plan
+        auto backend = std::make_unique<FakeTrash>(nativeOf(bin.path()));
+        backend->failNames = {"e.jpg", "p.jpg"};
+        FakeTrash* trash = backend.get();
+        FileOperationService service(std::move(backend));
+        QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
+        const quint64 id = service.planScoped(photos, "grid", scope);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        const QVariantMap summary = ready[0][1].toMap();
+        QCOMPARE(summary["scope"].toString(), scope);
+        QVERIFY(!summary["companionsIncomplete"].toBool());
+        QCOMPARE(namesIn(summary["targets"].toList()), (QStringList{"a.jpg", "a.xmp", "b.jpg", "b.jpg.xmp", "b.xmp", "d.jpg", "e.jpg", "e.xmp", "p.CR2", "p.CR2.xmp", "p.jpg", "p.xmp"}));
+        QStringList staying;
+        for (const auto& row : summary["companions"].toList())
+            if (const QString file = row.toMap()["name"].toString(); file.endsWith(".xmp") && !row.toMap()["included"].toBool()) staying << file;
+        QCOMPARE(staying, QStringList{"d.xmp"});                // and the question can say so
+        QVERIFY(service.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kWait);
+        QStringList left;
+        for (const auto& row : finished[0][1].toList()) {
+            const QVariantMap result = row.toMap();
+            if (result["outcome"].toString() == "trashed") continue;
+            left << result["name"].toString();
+            if (left.back().endsWith(".xmp")) { QCOMPARE(result["outcome"].toString(), QString("cancelled")); QVERIFY(result["message"].toString().contains("its photo")); }
+        }
+        left.sort();
+        QCOMPARE(left, (QStringList{"e.jpg", "e.xmp", "p.jpg", "p.xmp"}));
+        for (const char* file : {"d.gif", "d.xmp", "e.jpg", "e.xmp", "p.jpg", "p.xmp", "other.jpg", "other.xmp"}) QVERIFY2(QFile::exists(media.filePath(file)), file);
+        // No sidecar goes before its photo, and they go together, so that Stop leaves none behind.
+        for (const auto& [photo, sidecar] : std::initializer_list<std::pair<const char*, const char*>>{{"a.jpg", "a.xmp"}, {"b.jpg", "b.jpg.xmp"}, {"p.CR2", "p.CR2.xmp"}})
+        {
+            const qsizetype after = trash->asked.indexOf(QString(sidecar)) - trash->asked.indexOf(QString(photo));
+            QVERIFY2(after == 1 || (after == 2 && QString(photo) == "b.jpg"), sidecar); // that one has two
+        }
+        QVERIFY(!trash->asked.contains("e.xmp") && !trash->asked.contains("p.xmp"));
+    }
+    // A pair of which one file isn't asked for, and a Live Photo's video.
+    void onlySidecarsGoWithThePhotos() {
+        QTemporaryDir media, bin;
+        const QString jpg = touch(media, "c.jpg"), live = touch(media, "live.heic");
+        for (const char* file : {"c.CR2", "c.xmp", "c.jpg.xmp", "c.CR2.xmp", "live.mov", "live.xmp"}) touch(media, file);
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady);
+        service.planScoped({jpg, live}, "grid", "sidecars");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        const QVariantMap summary = ready[0][1].toMap();
+        QCOMPARE(namesIn(summary["targets"].toList()), (QStringList{"c.jpg", "c.jpg.xmp", "live.heic", "live.xmp"}));
+        QStringList staying;
+        for (const auto& row : summary["companions"].toList()) if (!row.toMap()["included"].toBool()) staying << row.toMap()["name"].toString();
+        staying.sort();
+        QCOMPARE(staying, (QStringList{"c.CR2", "c.CR2.xmp", "c.xmp", "live.mov"}));
+    }
+    // Nobody can say whose sidecars they are once the folder can't be read, so they stay, and the plan says that it doesn't know.
+    void sidecarsStayWhenTheirFolderCantBeRead() {
+        struct Once final : detail::LookupBackend {
+            detail::LookupBackend& real = detail::activeLookupBackend();
+            int reads{};
+            bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override { return ++reads == 1 && real.readDirectory(directory, visit); }
+            std::optional<MutationTarget> snapshot(const fs::path& path) override { return real.snapshot(path); }
+            bool caseSensitive(const fs::path& directory, const fs::path& sample) override { return real.caseSensitive(directory, sample); }
+            std::chrono::steady_clock::time_point now() override { return real.now(); }
+        } volume;
+        QTemporaryDir media, bin;
+        const QString jpg = touch(media, "a.jpg");
+        touch(media, "a.xmp");
+        detail::setLookupBackendForTests(&volume);
+        const auto real = qScopeGuard([] { detail::setLookupBackendForTests(nullptr); });
+        FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
+        QSignalSpy ready(&service, &FileOperationService::planReady);
+        service.planScoped({jpg}, "grid", "sidecars");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
+        QCOMPARE(volume.reads, 2);
+        QCOMPARE(namesIn(ready[0][1].toMap()["targets"].toList()), QStringList{"a.jpg"});
+        QVERIFY(ready[0][1].toMap()["companionsIncomplete"].toBool());
+    }
     void planOutputOnlyGainsTheCompanionKeys() {
         QTemporaryDir media, bin;
         const QString jpg = touch(media, "IMG.jpg");
