@@ -218,6 +218,7 @@ class DockerBuildArgs(unittest.TestCase):
                 self.assertIn(name, result.stderr)
                 path.unlink()
 
+    @unittest.skipUnless(shutil.which("git"), "Git not found")
     def test_files_that_git_was_told_not_to_check_are_refused(self):
         with tempfile.TemporaryDirectory(prefix="rel01 args ") as temp:
             root = Path(temp) / "src"
