@@ -1326,6 +1326,10 @@
         <translation>[Séléçt à phõtõ îñ thé grîd tõ prévîéw ît héré.]</translation>
     </message>
     <message>
+        <source>The filter hides everything in this folder.</source>
+        <translation>[Thé fîltér hîdés évérýthîñg îñ thîs fõldér.]</translation>
+    </message>
+    <message>
         <source>This folder is empty.</source>
         <translation>[Thîs fõldér îs émptý.]</translation>
     </message>
@@ -1344,6 +1348,58 @@
     <message>
         <source>Move “%1” to the %2</source>
         <translation>[Mõvé “%1” tõ thé %2]</translation>
+    </message>
+    <message>
+        <source>“%1” isn&apos;t in this folder any more.</source>
+        <translation>[“%1” îsñ&apos;t îñ thîs fõldér àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>These items aren&apos;t in this folder any more.</source>
+        <translation>[Thésé îtéms àréñ&apos;t îñ thîs fõldér àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>Some of these items aren&apos;t in this folder any more. The paths of the others were copied.</source>
+        <translation>[Sõmé õf thésé îtéms àréñ&apos;t îñ thîs fõldér àñý mõré. Thé pàths õf thé õthérs wéré çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>Open “%1”</source>
+        <translation>[Õpéñ “%1”]</translation>
+    </message>
+    <message>
+        <source>Compare %1 photos</source>
+        <translation>[Çõmpàré %1 phõtõs]</translation>
+    </message>
+    <message>
+        <source>Compare with the open photo</source>
+        <translation>[Çõmpàré wîth thé õpéñ phõtõ]</translation>
+    </message>
+    <message>
+        <source>Compare %1 photos with the open one</source>
+        <translation>[Çõmpàré %1 phõtõs wîth thé õpéñ õñé]</translation>
+    </message>
+    <message>
+        <source>Rename…</source>
+        <translation>[Réñàmé…]</translation>
+    </message>
+    <message>
+        <source>Rename “%1”…</source>
+        <translation>[Réñàmé “%1”…]</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>[Shõw îñ fõldér]</translation>
+    </message>
+    <message>
+        <source>Show “%1” in its folder</source>
+        <translation>[Shõw “%1” îñ îts fõldér]</translation>
+    </message>
+    <message>
+        <source>Copy %1 paths</source>
+        <translation>[Çõpý %1 pàths]</translation>
+    </message>
+    <message>
+        <source>Copy path</source>
+        <translation>[Çõpý pàth]</translation>
     </message>
     <message>
         <source>Move the photo to the %1</source>
@@ -2369,8 +2425,40 @@
         <translation>[Vîéwîñg]</translation>
     </message>
     <message>
+        <source>No folders here</source>
+        <translation>[Ñõ fõldérs héré]</translation>
+    </message>
+    <message>
+        <source>No photos here</source>
+        <translation>[Ñõ phõtõs héré]</translation>
+    </message>
+    <message>
+        <source>No other files here</source>
+        <translation>[Ñõ õthér fîlés héré]</translation>
+    </message>
+    <message>
+        <source>No folders match “%1”</source>
+        <translation>[Ñõ fõldérs màtçh “%1”]</translation>
+    </message>
+    <message>
+        <source>No photos match “%1”</source>
+        <translation>[Ñõ phõtõs màtçh “%1”]</translation>
+    </message>
+    <message>
+        <source>No other files match “%1”</source>
+        <translation>[Ñõ õthér fîlés màtçh “%1”]</translation>
+    </message>
+    <message>
+        <source>Nothing matches “%1”</source>
+        <translation>[Ñõthîñg màtçhés “%1”]</translation>
+    </message>
+    <message>
         <source>Nothing to show</source>
         <translation>[Ñõthîñg tõ shõw]</translation>
+    </message>
+    <message>
+        <source>Clear the filter to see everything in this folder.</source>
+        <translation>[Çléàr thé fîltér tõ séé évérýthîñg îñ thîs fõldér.]</translation>
     </message>
     <message>
         <source>It has only hidden files and folders, which you can show in Settings, under Browsing.</source>
@@ -2379,6 +2467,10 @@
     <message>
         <source>Try again</source>
         <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Clear filter</source>
+        <translation>[Çléàr fîltér]</translation>
     </message>
     <message>
         <source>Show only %1. Select again to clear. Ctrl+Shift+F moves here from the grid.</source>
