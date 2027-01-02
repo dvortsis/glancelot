@@ -97,6 +97,9 @@ New `src/app/metadata_keys.hpp` (Track A owned, not a shared header):
 #include <stop_token>
 namespace glancelot {
 enum class MetaState : std::uint8_t { Unrequested, Pending, Ready, Unavailable, Failed };
+// Unreadable: something in the file points to a rating that can't be read, its metadata goes on past the part that is read, or the file is
+// damaged or can't be read. NotSearched: nobody looks for stars in this format, such as CR3, RAF, ORF and RW2.
+enum class OwnStars : std::uint8_t { None, Some, Unreadable, NotSearched };
 // Lightweight per-file keys, not the HUD's MetadataRecord. Parsed from at most kMaxReadBytes of the file header
 // with a direct JPEG/TIFF/PNG/WebP header reader. No QImageReader, no pixel decode, never on the GUI thread.
 struct MetaKeys {
@@ -112,6 +115,8 @@ struct MetaKeys {
     // Whether the file's own rating is known, also that it has none (C2A). False for a format that isn't searched, past the read limit,
     // and where something looks like a rating that can't be read. `state` doesn't tell. Writing a rating beside the photo needs it.
     bool ratingKnown{};
+    // What the file itself says about stars, also when a sidecar has the say in `rating` (C2B).
+    OwnStars ownStars{OwnStars::None};
     MetaState state{MetaState::Unrequested};
 };
 // Thread-safe (internal mutex), bounded LRU keyed by (path key, size, modified). A stale revision is a miss.
