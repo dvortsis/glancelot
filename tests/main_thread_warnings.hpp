@@ -1,7 +1,8 @@
 #pragma once
 // A test fails when the main thread warns about `pattern`. Use this instead of QTest::failOnWarning, which in Qt 6.8.3 isn't made for warnings
 // of other threads, such as the one that watches folders. What those say goes straight to the log. Call it in init(), for each test again.
-// The window's own warnings, and those of the processes that the app starts for pictures, come from the main thread.
+// The window's own warnings, and those of the processes that decode photos and make thumbnails, come from the main thread. The processes for
+// animations and sidecars belong to threads of their own, so no test fails on a warning of theirs.
 #include <QCoreApplication>
 #include <QRegularExpression>
 #include <QTest>
