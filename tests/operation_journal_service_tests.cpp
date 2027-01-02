@@ -316,6 +316,21 @@ int childMain(const QStringList& args) {
         done.wait(20000);
         return 4;
     }
+    if (what == "rename-with-ratings") {             // killed right before the .xmp file gets its new name, after the photo did
+        static const QString to = args.value(5), how = args.value(6), ratings = media + "/" + QFileInfo(to).completeBaseName() + ".xmp";
+        copy_safety::setFaultHookForTesting([](FaultPoint point, const QString& path, qint64) {
+            static int tries = 0;
+            if (path != ratings || point != (how == "copy" ? FaultPoint::Replace : FaultPoint::BeforeRename)) return false;
+            if (++tries == (how == "through another name" ? 2 : 1)) die();
+            return true;                             // the direct rename doesn't work
+        });
+        MutationService service;
+        QSignalSpy ready(&service, &MutationService::renamePlanReady), done(&service, &MutationService::renameFinished);
+        service.planRename(media + "/a.jpg", to, "sidecars");
+        if (!ready.wait(20000) || !service.confirmRename(ready.at(0).at(0).toULongLong())) return 3;
+        done.wait(20000);
+        return 4;
+    }
     if (what == "exit-in-a-sweep") {                 // main registered endTheSweep first, so it runs last
         copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
         copy_safety::setFaultHookForTesting(waitAtALeftover);
@@ -716,6 +731,38 @@ private slots:
         QCOMPARE(bytesOf(rig.file("photo.jpg")), QByteArray("photo"));
         QCOMPARE(report.backups.size(), 1u);
         QCOMPARE(report.backups[0].state, BackupState::Restored);
+    }
+    // The photo has its new name and its .xmp file doesn't. The next start finds both, loses neither, and says which one is done.
+    void aRenameWithItsRatingsKilledInTheMiddle_data() {
+        QTest::addColumn<QString>("to"); QTest::addColumn<QString>("how"); QTest::addColumn<QStringList>("then");
+        QTest::newRow("another name") << "b.jpg" << "rename" << QStringList{"a.xmp", "b.jpg"};
+        QTest::newRow("only other letters") << "A.jpg" << "through another name" << QStringList{"A.jpg", "a.xmp"};
+        QTest::newRow("another file needs it") << "b.jpg" << "copy" << QStringList{"a.psd", "a.xmp", "b.jpg"};
+    }
+    void aRenameWithItsRatingsKilledInTheMiddle() {
+        QFETCH(QString, to); QFETCH(QString, how); QFETCH(QStringList, then);
+        Rig rig;
+        QVERIFY(writeBytes(rig.file("a.jpg"), "photo") && writeBytes(rig.file("a.xmp"), "ratings"));
+        if (how == "copy") QVERIFY(writeBytes(rig.file("a.psd"), "its own"));
+        QVERIFY(rig.killed({"rename-with-ratings", to, how}));
+        const QStringList left = entriesIn(rig.media());
+        QCOMPARE(left == then, how == "rename");     // else there is a temporary name
+        rig.install();
+        const auto report = rig.journal->reconcile();
+        QCOMPARE(entriesIn(rig.media()), then);
+        QCOMPARE(bytesOf(rig.file(to)), QByteArray("photo"));
+        QCOMPARE(bytesOf(rig.file("a.xmp")), QByteArray("ratings"));
+        QCOMPARE(report.operations.size(), std::size_t(1));
+        QCOMPARE(report.operations[0].resolvedDone, 1u);
+        QCOMPARE(report.operations[0].notStarted, 1u);
+        QCOMPARE(report.operations[0].stillUnknown, 0u);
+        QCOMPARE(report.operations[0].partialsRemoved, how == "copy" ? 1u : 0u);
+        QCOMPARE(report.operations[0].backupsRestored, how == "through another name" ? 1u : 0u);
+        const auto all = read(*rig.journal);
+        QCOMPARE(all.size(), 1u);
+        QCOMPARE(all[0].items.size(), 2u);
+        QCOMPARE(all[0].items[0].outcome->outcome, Outcome::Done);
+        QCOMPARE(all[0].items[0].outcome->undo, std::uint32_t(UndoCapability::ReverseRename));
     }
     // The record is there before the first step, and the next start names the photo.
     void theReportNamesARenameThatWasKilled_data() {

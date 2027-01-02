@@ -1,4 +1,4 @@
-// SIDECARS through the shipped Main.qml: the .xmp files aren't tiles, so a delete, a move and a copy take those of the selected photos along
+// SIDECARS through the shipped Main.qml: the .xmp files aren't tiles, so a delete, a move, a copy and a rename take those of the selected photos along
 // unless the person says otherwise, with as many steps as without them. Generated files in a temporary folder, a real journal, a fake trash.
 // One window for all cases.
 #include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
@@ -76,7 +76,7 @@ private slots:
     void cleanup() {
         mutation_journal::install(nullptr);
         if (!h) return;
-        for (const char* name : {"deleteConfirmation", "deleteResults", "transferConfirmation", "transferResults"}) { // after a failure
+        for (const char* name : {"deleteConfirmation", "deleteResults", "transferConfirmation", "transferResults", "renameDialog"}) { // after a failure
             QMetaObject::invokeMethod(h->object(name), "close");
             QTRY_VERIFY_WITH_TIMEOUT(!h->object(name)->property("visible").toBool(), kWait);
         }
@@ -224,6 +224,101 @@ private slots:
         }
         recorded.sort();
         QCOMPARE(recorded, one.how == "double" ? one.files : one.there);
+    }
+    // One dialog, as without .xmp files. "a.jpg" and so on is also what is in the file of that name.
+    void aRenameTakesThem_data() {
+        QTest::addColumn<QStringList>("files");    // the first one is renamed
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QStringList>("labels");   // the two choices. Empty: there are none
+        QTest::addColumn<bool>("second");          // which of them is the one that is made
+        QTest::addColumn<QString>("shows");        // below the names of the files
+        QTest::addColumn<QString>("says");         // why it can't be renamed with them
+        QTest::addColumn<bool>("without");         // the person chooses the file alone
+        QTest::addColumn<QStringList>("after");    // "new name: old name"
+        const QStringList rated{"a.jpg", "a.xmp"}, none{};
+        const QStringList only{"Rename only this file", "Rename this file, with its ratings"}, more{"Rename only this file, with its ratings", "Rename every file in the set"};
+        const QString taken = QStringLiteral("The .xmp file with the ratings would be called “b.xmp”, and that name is taken. Choose another name.");
+        QTest::newRow("no .xmp file") << QStringList{"a.jpg"} << "b.jpg" << none << false << "" << "" << false << QStringList{"b.jpg: a.jpg"};
+        QTest::newRow("its .xmp file") << rated << "b.jpg" << only << true << "Would become b.xmp" << "" << false << QStringList{"b.jpg: a.jpg", "b.xmp: a.xmp"};
+        QTest::newRow("both styles") << QStringList{"a.CR2", "a.CR2.xmp", "a.xmp"} << "b.CR2" << only << true << "Would become b.CR2.xmp" << "" << false
+            << QStringList{"b.CR2: a.CR2", "b.CR2.xmp: a.CR2.xmp", "b.xmp: a.xmp"};
+        QTest::newRow("without it") << rated << "b.jpg" << only << true << "Would become b.xmp" << "" << true << QStringList{"a.xmp: a.xmp", "b.jpg: a.jpg"};
+        QTest::newRow("only other letters") << rated << "A.jpg" << only << true << "Would become A.xmp" << "" << false << QStringList{"A.jpg: a.jpg", "A.xmp: a.xmp"};
+        QTest::newRow("a .psd file") << QStringList{"a.psd", "a.psd.xmp"} << "b.psd" << only << true << "Would become b.psd.xmp" << "" << false << QStringList{"b.psd: a.psd", "b.psd.xmp: a.psd.xmp"};
+        QTest::newRow("another file needs it") << QStringList{"a.jpg", "a.psd", "a.xmp"} << "b.jpg" << only << true
+            << QStringLiteral("Would become b.xmp\nA copy of it goes along. It also stays, because “a.psd” may need it.") << "" << false
+            << QStringList{"a.psd: a.psd", "a.xmp: a.xmp", "b.jpg: a.jpg", "b.xmp: a.xmp"};
+        QTest::newRow("a RAW file with its JPEG") << QStringList{"a.CR2", "a.CR2.xmp", "a.jpg"} << "b.CR2" << more << false << "Would become b.CR2.xmp" << "" << false
+            << QStringList{"a.jpg: a.jpg", "b.CR2: a.CR2", "b.CR2.xmp: a.CR2.xmp"};
+        QTest::newRow("a RAW file with its JPEG, no .xmp file") << QStringList{"a.CR2", "a.jpg"} << "b.CR2" << QStringList{"Rename only this file", "Rename every file in the set"} << false
+            << "Keeps its name" << "" << false << QStringList{"a.jpg: a.jpg", "b.CR2: a.CR2"};
+        QTest::newRow("the name is taken") << QStringList{"a.jpg", "a.xmp", "b.xmp"} << "b.jpg" << only << true << "" << taken << false
+            << QStringList{"a.jpg: a.jpg", "a.xmp: a.xmp", "b.xmp: b.xmp"};
+        QTest::newRow("the name is taken, and it stays") << QStringList{"a.jpg", "a.xmp", "b.xmp"} << "b.jpg" << only << true << "" << taken << true
+            << QStringList{"a.xmp: a.xmp", "b.jpg: a.jpg", "b.xmp: b.xmp"};
+    }
+    void aRenameTakesThem() {
+        QFETCH(QStringList, files); QFETCH(QString, typed); QFETCH(QStringList, labels); QFETCH(bool, second);
+        QFETCH(QString, shows); QFETCH(QString, says); QFETCH(bool, without); QFETCH(QStringList, after);
+        const QString work = root.filePath(QString("case%1").arg(++cases));
+        QVERIFY(QDir().mkpath(work));
+        for (const QString& name : files) QVERIFY(writeBytes(work + '/' + name, name.toUtf8()));
+        QObject* flow = h->object("renameFlow");
+        QObject* dialog = h->object("renameDialog");
+        QSignalSpy shown(dialog, SIGNAL(visibleChanged())), named(h->viewer.mutationService(), &MutationService::pathRenamed);
+        const auto planned = [&](const QString& scope) { // the list on screen is the one for what is in the field
+            const QVariantMap plan = flow->property("renamePlan").toMap();
+            return flow->property("renamePlanCurrent").toBool() && plan["newName"].toString() == typed && plan["scope"].toString() == scope;
+        };
+        QVERIFY(QMetaObject::invokeMethod(flow, "openRename", Q_ARG(QVariant, work + '/' + files[0])));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool() && seen("renameField"), kWait);
+        seen("renameField")->setProperty("text", typed);
+        QTRY_VERIFY_WITH_TIMEOUT(planned("sidecars"), kWait);
+        QCOMPARE(seen("assetScopeFile") != nullptr, !labels.isEmpty());
+        if (!labels.isEmpty()) {
+            QCOMPARE(seen("assetScopeFile")->property("text").toString(), labels[0]);
+            QCOMPARE(seen("assetScopeAsset")->property("text").toString(), labels[1]);
+            QCOMPARE(seen("assetScopeFile")->property("checked").toBool(), !second);
+            QCOMPARE(seen("assetScopeAsset")->property("checked").toBool(), second);
+        }
+        if (!shows.isEmpty()) {
+            const auto isThere = [&] {
+                QList<QQuickItem*> all{seen("assetCompanionList")};
+                while (!all.isEmpty()) {
+                    QQuickItem* one = all.takeFirst();
+                    if (!one) continue;
+                    if (one->isVisible() && one->property("text").toString() == shows) return true;
+                    all << one->childItems();
+                }
+                return false;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(isThere(), kWait);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(seen("renameConfirm")->isEnabled(), says.isEmpty(), kWait);
+        QCOMPARE(seen("renameError") ? seen("renameError")->property("text").toString() : QString(), says);
+        if (!says.isEmpty()) {
+            seen("renameField")->forceActiveFocus(Qt::TabFocusReason);
+            QTest::keyClick(h->window, Qt::Key_Return);   // does nothing either
+            QVERIFY(!flow->property("renameBusy").toBool() && flow->property("renameFailure").toString().isEmpty());
+        }
+        if (without) {
+            press(second ? "assetScopeFile" : "assetScopeAsset"); if (QTest::currentTestFailed()) return;
+            QTRY_VERIFY_WITH_TIMEOUT(planned("file"), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(seen("renameConfirm")->isEnabled() && !seen("renameError"), kWait);
+        }
+        const bool renames = says.isEmpty() || without;
+        press(renames ? "renameConfirm" : "renameCancel"); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
+        QCOMPARE(shown.size(), 2);                     // opened and closed once
+        QCOMPARE(named.size(), renames ? 1 : 0);
+        QVERIFY(h->object("deleteFlow")->property("shownNotice").toString().isEmpty());
+        QStringList now;
+        for (const QString& name : entriesIn(work)) {
+            QFile file(work + '/' + name);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            now << name + ": " + QString::fromUtf8(file.readAll());
+        }
+        QCOMPARE(now, after);
     }
     // Stopped right after a photo went, so its .xmp file is still where it was. The service says nothing of what it didn't begin.
     void aStopBetweenTheTwoIsSaid_data() {

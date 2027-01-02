@@ -73,6 +73,10 @@ bool renameNoReplace(const QString& from, const QString& to, int* osError = null
 // True with a text in `error` means the same as in replaceFileAtomically.
 bool placeNewFile(const QString& partial, const QString& target, QString* error = nullptr);
 
+// Copies the small file `source` into a new file `partial` (temporaryPathFor), with its modified time and saved to the drive. False when it couldn't be
+// read or written whole, or when it was changed meanwhile, and nothing is left then. Worker only.
+bool copyToTemporary(const QString& source, const QString& partial);
+
 // Makes a file read-only. Best effort. A copy takes this over from its original. On a file with a temporary name it means that this is a
 // copy to be kept: it may be all that is left of a file, and no sweep removes it.
 void makeReadOnly(const QString& path);

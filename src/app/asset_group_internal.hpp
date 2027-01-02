@@ -64,7 +64,7 @@ AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar);
 // A sidecar belongs to its photo by name: if that is the photo that was seen, the sidecar goes along, also when another program has
 // written it since. Every other companion has something to show, so it has to be the file that was seen itself.
 inline bool goesByName(const Planned& planned) { return planned.companion && planned.member.role == Role::Sidecar; }
-// The plan scope "sidecars", which every delete, copy and move starts with: of the companions only the .xmp files go, and of these only
+// The plan scope "sidecars", which every delete, copy, move and rename starts with: of the companions only the .xmp files go, and of these only
 // those of a file that was asked for. Every other one is left out as NotApplicable. `assetKeys`, if given, loses the same entries. One
 // that was asked for itself brings nothing along.
 inline constexpr char kSidecarsScope[] = "sidecars";

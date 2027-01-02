@@ -1,4 +1,4 @@
-# SIDECARS: which .xmp files a move takes along, with a real journal. Needs the source list and the helper of OperationJournalTests.cmake.
+# SIDECARS: which .xmp files a move and a rename take along, with a real journal. Needs the source list and the helper of OperationJournalTests.cmake.
 if(BUILD_TESTING)
   qt_add_executable(sidecar_move_tests tests/sidecar_move_tests.cpp ${GLANCELOT_JOURNAL_SOURCES}
     src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp)

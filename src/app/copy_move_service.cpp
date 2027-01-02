@@ -1380,6 +1380,30 @@ bool placeNewFile(const QString& partial, const QString& target, QString* error)
     return false;
 }
 
+bool copyToTemporary(const QString& source, const QString& partial) {
+    if (name_guard::ambiguous({source, partial})) return false;
+    QFile from(source);
+    if (!from.open(QIODevice::ReadOnly)) return false;
+    const FileState before = stateOf(from, source);
+    TemporaryCopy copy(partial, partial);
+    if (!copy.isOpen()) return false;
+    QByteArray block(64 * 1024, Qt::Uninitialized);
+    qint64 copied = 0;
+    for (;;) {
+        const qint64 read = injectFault(FaultPoint::Read, source, copied) ? -1 : from.read(block.data(), block.size());
+        if (read < 0) return false;
+        if (read == 0) break;
+        if (injectFault(FaultPoint::Write, partial, copied) || copy.file().write(block.constData(), read) != read) return false;
+        copied += read;
+    }
+    if (!copy.file().flush()) return false;
+    if (const QDateTime modified = from.fileTime(QFileDevice::FileModificationTime); modified.isValid()) copy.file().setFileTime(modified, QFileDevice::FileModificationTime);
+    const Saved saved = injectFault(FaultPoint::Sync, partial, copied) ? Saved::No : syncToDisk(copy.file());
+    if (saved == Saved::No || saved == Saved::NotAsked || copied != before.size || !stateOf(from, source).sameContents(before)) return false;
+    copy.release();
+    return true;
+}
+
 bool renameNoReplace(const QString& from, const QString& to, int* osError) {
     int ignored = 0;
     int& failed = osError ? *osError : ignored;

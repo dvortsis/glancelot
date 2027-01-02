@@ -19,7 +19,7 @@ ColumnLayout {
     property string assetLabel: qsTr("The selected files and the files that belong with them")
     property string excludedLabel: qsTr("Not included")
     property bool offersScope: true         // false where both choices would mean the same
-    // path -> new name, for a preview that shows where each member would end up (asset rename).
+    // path -> new name, for a preview that shows where each member would end up.
     property var previews: ({})
     property int visibleRows: 5
     signal scopeRequested(string scope)
@@ -142,7 +142,7 @@ ColumnLayout {
                 Label {
                     textFormat: Text.PlainText
                     visible: text.length > 0
-                    text: preview.length ? qsTr("Would become %1").arg(preview) : reason
+                    text: (preview.length ? [qsTr("Would become %1").arg(preview)] : []).concat(reason.length ? [reason] : []).join("\n")
                     color: Theme.muted
                     font.pixelSize: Theme.textCaption
                     wrapMode: Text.Wrap

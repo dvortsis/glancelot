@@ -35,19 +35,26 @@ Item {
     property bool renameHeld: false          // a press has brought up the notice, or didn't count because of it: nothing was renamed
     readonly property string renameNotice: renamePlan && renamePlan.unrecorded ? renamePlan.unrecordedText : ""
     property var strandedReports: []         // [{path, folder, text}]: renames that stopped halfway after their dialog had closed
-    // ASSET-GROUP: what the rename leaves behind, from a worker, and the choice. File-only every time, never remembered.
-    property string renameScope: "file"
+    // ASSET-GROUP: what the rename leaves behind, from a worker, and the choice. It starts the same every time, as a delete, a copy and a
+    // move do: the file with its own .xmp files, which the grid doesn't show. Never remembered.
+    property string renameScope: "sidecars"
+    property bool onlyRatings: false         // nothing but these .xmp files belongs to it. As the last plan of that scope said
+    property bool takesRatings: false
     property var renamePlan: null
     property var renameSeen
     property real renamePlanId: 0
     readonly property var renamePreviews: {
         const names = {}
-        if (renameScope === "asset" && renamePlan) for (const row of renamePlan.renames) names[row.from] = row.to.split("/").pop()
+        if (renameScope !== "file" && renamePlan) for (const row of renamePlan.renames) names[row.from] = row.to.split("/").pop()
         return names
     }
     readonly property bool renameRefused: renameScope === "asset" && !!renamePlan && renamePlan.refused
     readonly property bool renamePlanCurrent: !!renamePlan && renamePlan.id === renamePlanId
+    // The name for an .xmp file is taken or too long. Said before the rename, as it is for the file's own name.
+    readonly property string renameBlocked: renamePlanCurrent && !previewDelay.running && renamePlan.sidecarProblem ? renamePlan.sidecarProblem : ""
+    onRenameBlockedChanged: if (renameBlocked.length > 0 && !renameWaiting) renameErrorLabel.Accessible.announce(renameBlocked)
     readonly property bool renameAllowed: renameValidation.valid && renameField.text !== renameInitialName && !(renameScope === "asset") && !renameStranded
+                                          && renameBlocked.length === 0
 
     // State for New Folder Dialog
     property string newFolderParentDir: ""
@@ -133,7 +140,8 @@ Item {
         const fileName = cleanPath.substring(lastSlash + 1)
         renameInitialName = fileName
 
-        renameScope = "file"
+        renameScope = "sidecars"
+        onlyRatings = takesRatings = false
         renamePlan = null
         renameStranded = false
         renameHeld = false
@@ -196,6 +204,7 @@ Item {
     function setRenameScope(next) {
         if (next === renameScope || renameBusy) return
         renameScope = next
+        if (!renameStranded) renameFailure = "" // it was about the other choice
         planPreview()
     }
 
@@ -419,6 +428,10 @@ Item {
         function onRenamePlanReady(id, plan) {
             if (root.renameRunning !== 0 && plan.replaces === root.renameRunning) { root.renameOffered(id, plan); return }
             if (id !== root.renamePlanId) return
+            if (plan.scope === "sidecars") {
+                root.takesRatings = plan.companions.some(row => row.role === "sidecar" && row.included)
+                root.onlyRatings = !plan.otherCompanions
+            }
             root.renamePlan = plan
             root.carryOnRename()
         }
@@ -594,7 +607,7 @@ Item {
                 visible: text.length > 0
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: text
-                text: root.renameFailure.length > 0 ? root.renameFailure : root.renameValidation.valid ? "" : root.renameValidation.error
+                text: root.renameFailure.length > 0 ? root.renameFailure : root.renameValidation.valid ? root.renameBlocked : root.renameValidation.error
                 color: Theme.danger
                 font.pixelSize: Theme.textCaption
                 font.family: Theme.fontFamily
@@ -620,9 +633,11 @@ Item {
                 enabled: !root.renameBusy
                 summary: root.renamePlan
                 scope: root.renameScope
+                fileScope: root.onlyRatings ? "file" : "sidecars"
+                assetScope: root.onlyRatings ? "sidecars" : "asset"
                 replanning: root.renamePlanId !== 0 && !root.renamePlanCurrent // after a failure no new list is on its way
-                fileLabel: qsTr("Rename only this file")
-                assetLabel: qsTr("Rename every file in the set")
+                fileLabel: root.takesRatings && !root.onlyRatings ? qsTr("Rename only this file, with its ratings") : qsTr("Rename only this file")
+                assetLabel: root.onlyRatings ? qsTr("Rename this file, with its ratings") : qsTr("Rename every file in the set")
                 excludedLabel: qsTr("Keeps its name")
                 previews: root.renamePreviews
                 visibleRows: root.host && root.host.height < 480 ? 2 : 4

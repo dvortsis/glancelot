@@ -2800,6 +2800,14 @@
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
     </message>
     <message>
+        <source>The .xmp file with the ratings would be called “%1”, and that name is taken. Choose another name.</source>
+        <translation>[Thé .xmp fîlé wîth thé ràtîñgs wõûld bé çàlléd “%1”, àñd thàt ñàmé îs tàkéñ. Çhõõsé àñõthér ñàmé.]</translation>
+    </message>
+    <message>
+        <source>This name is too long for the .xmp file with the ratings. Choose a shorter one.</source>
+        <translation>[Thîs ñàmé îs tõõ lõñg fõr thé .xmp fîlé wîth thé ràtîñgs. Çhõõsé à shõrtér õñé.]</translation>
+    </message>
+    <message>
         <source>This name makes the path too long. Choose a shorter one.</source>
         <translation>[Thîs ñàmé màkés thé pàth tõõ lõñg. Çhõõsé à shõrtér õñé.]</translation>
     </message>
@@ -2824,8 +2832,20 @@
         <translation>[Ît çõûldñ&apos;t bé réñàméd: %1]</translation>
     </message>
     <message>
+        <source>It couldn&apos;t be copied. Check that there is free space on the drive, then try again.</source>
+        <translation>[Ît çõûldñ&apos;t bé çõpîéd. Çhéçk thàt théré îs fréé spàçé õñ thé drîvé, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The file keeps its name, because its .xmp file “%1” couldn&apos;t be renamed with it. %2</source>
+        <translation>[Thé fîlé kééps îts ñàmé, béçàûsé îts .xmp fîlé “%1” çõûldñ&apos;t bé réñàméd wîth ît. %2]</translation>
+    </message>
+    <message>
         <source>The rename stopped halfway, and the old name couldn&apos;t be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.</source>
         <translation>[Thé réñàmé stõppéd hàlfwàý, àñd thé õld ñàmé çõûldñ&apos;t bé pût bàçk. Thé îtém îs ñõw çàlléd “%1”, îñ “%2”. Ñõthîñg îñ ît wàs çhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>The rename stopped halfway, and not every old name could be put back. The file is now called “%1”, and its ratings are in “%2”. Nothing in them was changed.</source>
+        <translation>[Thé réñàmé stõppéd hàlfwàý, àñd ñõt évérý õld ñàmé çõûld bé pût bàçk. Thé fîlé îs ñõw çàlléd “%1”, àñd îts ràtîñgs àré îñ “%2”. Ñõthîñg îñ thém wàs çhàñgéd.]</translation>
     </message>
     <message>
         <source>It changed after it was shown here, so it wasn&apos;t renamed. Cancel, check it, then try again.</source>
@@ -2925,6 +2945,14 @@
     <message>
         <source>Rename only this file</source>
         <translation>[Réñàmé õñlý thîs fîlé]</translation>
+    </message>
+    <message>
+        <source>Rename only this file, with its ratings</source>
+        <translation>[Réñàmé õñlý thîs fîlé, wîth îts ràtîñgs]</translation>
+    </message>
+    <message>
+        <source>Rename this file, with its ratings</source>
+        <translation>[Réñàmé thîs fîlé, wîth îts ràtîñgs]</translation>
     </message>
     <message>
         <source>Rename every file in the set</source>

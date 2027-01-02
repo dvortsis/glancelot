@@ -1,4 +1,4 @@
-// SIDECARS: which .xmp files a move takes along, for the plan and while it runs, and what the operation journal says of them. Generated files
+// SIDECARS: which .xmp files a move and a rename take along, for the plan and while it runs, and what the operation journal says of them. Generated files
 // in a temporary folder only.
 #include <QtTest>
 #include <QTemporaryDir>
@@ -16,6 +16,7 @@
 #include "copy_safety_test_support.hpp"
 #include "mutation_journal.hpp"
 #include "glancelot/copy_move_service.hpp"
+#include "glancelot/mutation_service.hpp"
 
 using namespace glancelot;
 using copy_safety::FaultPoint;
@@ -97,6 +98,45 @@ struct Place {
         return {};
     }
 };
+// A rename of one file in the folder of `place`, as the dialog asks for it.
+struct Renaming {
+    Place& place;
+    MutationService service;
+    QVariantMap plan, result;
+    QStringList told;                               // what the program is told has a new name
+    explicit Renaming(Place& at) : place(at) {
+        QObject::connect(&service, &MutationService::pathRenamed, &service, [this](const QString& from, const QString& to) {
+            told << QFileInfo(from).fileName() + " -> " + QFileInfo(to).fileName();
+        });
+    }
+    bool ask(const QString& name, const QString& newName, const QString& scope = "sidecars") {
+        QSignalSpy ready(&service, &MutationService::renamePlanReady);
+        service.planRename(place.file(name), newName, scope);
+        if (!QTest::qWaitFor([&] { return ready.size() == 1; }, kWait)) return false;
+        plan = ready.at(0).at(1).toMap();
+        return true;
+    }
+    bool go() {
+        QSignalSpy done(&service, &MutationService::renameFinished);
+        if (!service.confirmRename(plan["id"].toULongLong()) || !QTest::qWaitFor([&] { return done.size() == 1; }, kWait)) return false;
+        result = done.at(0).at(1).toList().value(0).toMap();
+        return true;
+    }
+    QVariantMap companion(const QString& name) const {
+        for (const QVariant& row : plan["companions"].toList()) if (row.toMap()["name"].toString() == name) return row.toMap();
+        return {};
+    }
+};
+// The files of the folder, each with the name that it had at first, which is what make() writes into it.
+QMap<QString, QString> filesIn(const QString& folder) {
+    QMap<QString, QString> files;
+    for (const QString& name : entriesIn(folder)) {
+        QFile file(folder + "/" + name);
+        files.insert(name, file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString("unreadable"));
+    }
+    return files;
+}
+using Names = QMap<QString, QString>;
 }
 
 class SidecarMoveTests final : public QObject {
@@ -205,6 +245,218 @@ private slots:
         for (QStringList& names : done) names.sort();
         QCOMPARE(done["copied"], (QStringList{"IMG.xmp", "b.xmp"}));
         QCOMPARE(done["moved"], (QStringList{"IMG.CR2", "b.jpg"}));
+    }
+    // The .xmp files get the photo's new name with it. One that another file needs stays, and the photo gets a copy.
+    void aRenameTakesThem_data() {
+        QTest::addColumn<QStringList>("files");    // the first one is renamed
+        QTest::addColumn<QString>("newName");
+        QTest::addColumn<QStringList>("late");     // comes after the plan
+        QTest::addColumn<bool>("unread");          // the folder can't be read again
+        QTest::addColumn<QString>("neededBy");     // what the plan says that an .xmp file also stays for
+        QTest::addColumn<QStringList>("copied");
+        QTest::addColumn<Names>("after");
+        const QStringList none{};
+        QTest::newRow("no .xmp file") << QStringList{"a.jpg", "b.xmp"} << "c.jpg" << none << false << "" << none << Names{{"b.xmp", "b.xmp"}, {"c.jpg", "a.jpg"}};
+        QTest::newRow("both styles") << QStringList{"IMG.CR2", "IMG.CR2.xmp", "IMG.xmp"} << "Trip.CR2" << none << false << "" << none
+            << Names{{"Trip.CR2", "IMG.CR2"}, {"Trip.CR2.xmp", "IMG.CR2.xmp"}, {"Trip.xmp", "IMG.xmp"}};
+        QTest::newRow("a name with more dots") << QStringList{"a.jpg", "a.jpg.xmp", "a.xmp"} << "b.1.jpg" << none << false << "" << none
+            << Names{{"b.1.jpg", "a.jpg"}, {"b.1.jpg.xmp", "a.jpg.xmp"}, {"b.1.xmp", "a.xmp"}};
+        QTest::newRow("another ending") << QStringList{"a.jpg", "a.jpg.xmp", "a.xmp"} << "a.jpeg" << none << false << "" << none
+            << Names{{"a.jpeg", "a.jpg"}, {"a.jpeg.xmp", "a.jpg.xmp"}, {"a.xmp", "a.xmp"}};
+        QTest::newRow("only other letters") << QStringList{"a.jpg", "a.jpg.xmp", "a.xmp"} << "A.jpg" << none << false << "" << none
+            << Names{{"A.jpg", "a.jpg"}, {"A.jpg.xmp", "a.jpg.xmp"}, {"A.xmp", "a.xmp"}};
+        QTest::newRow("an ending in capitals stays so") << QStringList{"IMG.CR2", "IMG.XMP"} << "Trip.CR2" << none << false << "" << none << Names{{"Trip.CR2", "IMG.CR2"}, {"Trip.XMP", "IMG.XMP"}};
+        QTest::newRow("a video alone") << QStringList{"a.mov", "a.xmp"} << "b.mov" << none << false << "" << none << Names{{"b.mov", "a.mov"}, {"b.xmp", "a.xmp"}};
+        QTest::newRow("its JPEG needs one") << QStringList{"IMG.CR2", "IMG.CR2.xmp", "IMG.JPG", "IMG.xmp"} << "Trip.CR2" << none << false << "IMG.JPG" << QStringList{"IMG.xmp"}
+            << Names{{"IMG.JPG", "IMG.JPG"}, {"IMG.xmp", "IMG.xmp"}, {"Trip.CR2", "IMG.CR2"}, {"Trip.CR2.xmp", "IMG.CR2.xmp"}, {"Trip.xmp", "IMG.xmp"}};
+        QTest::newRow("a file of another program needs it") << QStringList{"a.jpg", "a.psd", "a.xmp"} << "b.jpg" << none << false << "a.psd" << QStringList{"a.xmp"}
+            << Names{{"a.psd", "a.psd"}, {"a.xmp", "a.xmp"}, {"b.jpg", "a.jpg"}, {"b.xmp", "a.xmp"}};
+        QTest::newRow("a file that never has one") << QStringList{"a.jpg", "a.pp3", "a.xmp"} << "b.jpg" << none << false << "" << none
+            << Names{{"a.pp3", "a.pp3"}, {"b.jpg", "a.jpg"}, {"b.xmp", "a.xmp"}};
+        QTest::newRow("one that came later needs it") << QStringList{"a.jpg", "a.xmp"} << "b.jpg" << QStringList{"a.psd"} << false << "" << QStringList{"a.xmp"}
+            << Names{{"a.psd", "a.psd"}, {"a.xmp", "a.xmp"}, {"b.jpg", "a.jpg"}, {"b.xmp", "a.xmp"}};
+        QTest::newRow("nobody knows") << QStringList{"a.jpg", "a.xmp"} << "b.jpg" << none << true << "" << QStringList{"a.xmp"}
+            << Names{{"a.xmp", "a.xmp"}, {"b.jpg", "a.jpg"}, {"b.xmp", "a.xmp"}};
+    }
+    void aRenameTakesThem() {
+        QFETCH(QStringList, files);
+        QFETCH(QString, newName);
+        QFETCH(QStringList, late);
+        QFETCH(bool, unread);
+        QFETCH(QString, neededBy);
+        QFETCH(QStringList, copied);
+        QFETCH(Names, after);
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make(files));
+        QVERIFY(rename.ask(files[0], newName));
+        QCOMPARE(filesIn(place.from).size(), files.size()); // the plan only looks
+        QCOMPARE(place.volume.reads.load(), rename.plan["companions"].toList().isEmpty() ? 1 : 2);
+        QVERIFY2(rename.plan["valid"].toBool(), qPrintable(rename.plan["error"].toString()));
+        QCOMPARE(rename.plan["scope"].toString(), QString("sidecars"));
+        QVERIFY(!rename.plan.contains("sidecarProblem"));
+        QStringList marked;
+        for (const QString& name : files) if (const QVariantMap row = rename.companion(name); row["exclusion"].toString() == "copied") {
+            marked << name;
+            QVERIFY(row["included"].toBool());
+            QCOMPARE(row["neededBy"].toString(), neededBy);
+        }
+        QCOMPARE(marked, neededBy.isEmpty() ? QStringList{} : copied);
+        QVERIFY(place.make(late));
+        if (unread) place.volume.failFrom = place.volume.reads.load();
+        QVERIFY(rename.go());
+        QVERIFY2(rename.result["success"].toBool(), qPrintable(rename.result["error"].toString()));
+        QCOMPARE(filesIn(place.from), after);         // with what was in them, and no temporary file
+        QCOMPARE(rename.told, QStringList{files[0] + " -> " + newName});
+
+        const auto operations = place.journal->list(10);
+        QCOMPARE(operations.size(), std::size_t(1));
+        QCOMPARE(operations[0].header.kind, journal::Kind::Rename);
+        QCOMPARE(operations[0].state, journal::State::Completed);
+        QStringList copies;
+        Names recorded;
+        for (const auto& item : place.journal->items(operations[0].id, 0, journal::kMaxIntentBatch, nullptr)) {
+            QVERIFY(item.outcome);
+            QCOMPARE(item.outcome->outcome, journal::Outcome::Done);
+            const QString name = QFileInfo(item.intent.source.path).fileName();
+            const bool copy = item.intent.kind == journal::Kind::Copy;
+            if (!copy) QCOMPARE(item.intent.kind, journal::Kind::Rename);
+            QCOMPARE(item.outcome->undo, std::uint32_t(copy ? journal::UndoCapability::TrashCopy : journal::UndoCapability::ReverseRename));
+            QCOMPARE(item.intent.requestedBy, name == files[0] ? QString() : place.file(files[0]));
+            if (copy) copies << name;
+            recorded.insert(QFileInfo(item.intent.target).fileName(), name);
+        }
+        QCOMPARE(copies, copied);
+        Names changed;                                // each file that is new here
+        for (auto one = after.begin(); one != after.end(); ++one) if (one.key() != one.value()) changed.insert(one.key(), one.value());
+        QCOMPARE(recorded, changed);
+    }
+    // Nothing is overwritten. It is said before the rename, and the photo can still be renamed without its .xmp files.
+    void aRenameSaysThatANameIsTaken_data() {
+        QTest::addColumn<QStringList>("files");    // the first one is renamed
+        QTest::addColumn<QString>("newName");
+        QTest::addColumn<QString>("says");
+        const QString taken = QStringLiteral("The .xmp file with the ratings would be called “%1”, and that name is taken. Choose another name.");
+        QTest::newRow("one of another photo") << QStringList{"a.jpg", "a.xmp", "b.xmp"} << "b.jpg" << taken.arg(QString("b.xmp"));
+        QTest::newRow("the other style") << QStringList{"a.jpg", "a.jpg.xmp", "b.jpg.xmp"} << "b.jpg" << taken.arg(QString("b.jpg.xmp"));
+        QTest::newRow("the name for a copy") << QStringList{"a.jpg", "a.psd", "a.xmp", "b.xmp"} << "b.jpg" << taken.arg(QString("b.xmp"));
+        QTest::newRow("one name for both") << QStringList{"a.jpg", "a.jpg.xmp", "a.xmp"} << "b" << taken.arg(QString("b.xmp"));
+#ifndef Q_OS_WIN // there such a name makes the path too long for the photo as well
+        const QString longest = QString(251, QLatin1Char('b')) + ".jpg";
+        QTest::newRow("too long") << QStringList{"a.jpg", "a.jpg.xmp"} << longest << "This name is too long for the .xmp file with the ratings. Choose a shorter one.";
+#endif
+    }
+    void aRenameSaysThatANameIsTaken() {
+        QFETCH(QStringList, files);
+        QFETCH(QString, newName);
+        QFETCH(QString, says);
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make(files));
+        QVERIFY(rename.ask(files[0], newName));
+        QCOMPARE(rename.plan["sidecarProblem"].toString(), says);
+        QCOMPARE(rename.plan["error"].toString(), says);
+        QVERIFY(!rename.plan["valid"].toBool());
+        QCOMPARE(rename.plan["collisions"].toList().size(), says.contains("taken") ? 1 : 0);
+        QVERIFY(!rename.service.confirmRename(rename.plan["id"].toULongLong()));
+        QStringList still = files;
+        still.sort();
+        QCOMPARE(entriesIn(place.from), still);
+        QVERIFY(rename.ask(files[0], newName, "file"));
+        QVERIFY(!rename.plan.contains("sidecarProblem"));
+        QVERIFY(rename.go() && rename.result["success"].toBool());
+        Names after{{newName, files[0]}};
+        for (const QString& name : files.mid(1)) after.insert(name, name);
+        QCOMPARE(filesIn(place.from), after);
+    }
+    // All of them or none: a photo whose .xmp file has another name has lost its ratings.
+    void aRenameThatFailsPutsAllBack_data() {
+        QTest::addColumn<QStringList>("files");
+        QTest::addColumn<QString>("late");         // takes a name after the plan
+        QTest::addColumn<int>("point");            // what fails, and where
+        QTest::addColumn<QString>("at");
+        QTest::addColumn<QString>("about");        // the .xmp file that the text names
+        QTest::addColumn<bool>("begun");           // whether the photo had its new name for a moment
+        const QStringList rated{"a.jpg", "a.xmp"}, shared{"a.jpg", "a.psd", "a.xmp"}, both{"a.jpg", "a.jpg.xmp", "a.xmp"};
+        const int none = -1, name = int(FaultPoint::BeforeRename);
+        QTest::newRow("the name is taken by then") << rated << "b.xmp" << none << "" << "a.xmp" << true;
+        QTest::newRow("it can't be renamed") << rated << "" << name << "b.xmp" << "a.xmp" << true;
+        QTest::newRow("the first of two can't") << both << "" << name << "b.jpg.xmp" << "a.jpg.xmp" << true;
+        QTest::newRow("the second of two can't") << both << "" << name << "b.xmp" << "a.xmp" << true;
+        QTest::newRow("it can't be read for a copy") << shared << "" << int(FaultPoint::Read) << "a.xmp" << "a.xmp" << false;
+        QTest::newRow("the copy can't get its name") << shared << "" << int(FaultPoint::Replace) << "b.xmp" << "a.xmp" << true;
+        QTest::newRow("the name for the copy is taken by then") << shared << "b.xmp" << none << "" << "a.xmp" << true;
+    }
+    void aRenameThatFailsPutsAllBack() {
+        QFETCH(QStringList, files);
+        QFETCH(QString, late);
+        QFETCH(int, point);
+        QFETCH(QString, at);
+        QFETCH(QString, about);
+        QFETCH(bool, begun);
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make(files));
+        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        if (!late.isEmpty()) QVERIFY(place.make({late}));
+        bool photoWent = false;                       // used by the worker, read after it is done
+        copy_safety::setFaultHookForTesting([&](FaultPoint now, const QString& path, qint64) {
+            const QString name = QFileInfo(path).fileName();
+            if (now == FaultPoint::BeforeRename && name == "b.jpg") photoWent = true;
+            return int(now) == point && name == at;
+        });
+        QVERIFY(rename.go());
+        QVERIFY(!rename.result["success"].toBool() && !rename.result["stranded"].toBool());
+        const QString error = rename.result["error"].toString();
+        QVERIFY2(error.startsWith(QString("The file keeps its name, because its .xmp file “%1” couldn't be renamed with it. ").arg(about)), qPrintable(error));
+        QCOMPARE(photoWent, begun);
+        Names before;
+        for (const QString& name : files) before.insert(name, name);
+        if (!late.isEmpty()) before.insert(late, late);
+        QCOMPARE(filesIn(place.from), before);
+        QVERIFY(rename.told.isEmpty());
+        const auto operations = place.journal->list(10);
+        QCOMPARE(operations.size(), std::size_t(1));
+        QCOMPARE(operations[0].state, journal::State::Completed);
+        for (const auto& item : place.journal->items(operations[0].id, 0, journal::kMaxIntentBatch, nullptr)) {
+            QVERIFY(item.outcome);
+            const bool failed = QFileInfo(item.intent.source.path).fileName() == about;
+            if (failed) QVERIFY(item.outcome->outcome != journal::Outcome::Done && item.outcome->outcome != journal::Outcome::Cancelled);
+            else QCOMPARE(item.outcome->outcome, journal::Outcome::Cancelled);
+        }
+        // And the same name can be tried again.
+        copy_safety::setFaultHookForTesting({});
+        if (!late.isEmpty()) QVERIFY(QFile::remove(place.file(late)));
+        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        QVERIFY(rename.go() && rename.result["success"].toBool());
+    }
+    // When something can't get its old name back either, the text says what has which name, and the program follows the photo.
+    void aRenameThatStopsHalfwaySaysWhatIsWhere_data() {
+        QTest::addColumn<bool>("photoStays");      // it can't go back. Else one of its .xmp files can't
+        QTest::addColumn<Names>("after");
+        QTest::addColumn<QString>("says");
+        const QString text = QStringLiteral("The rename stopped halfway, and not every old name could be put back. The file is now called “%1”, and its ratings are in “%2”. Nothing in them was changed.");
+        QTest::newRow("the photo") << true << Names{{"a.xmp", "a.xmp"}, {"b.jpg", "a.jpg"}, {"b.jpg.xmp", "a.jpg.xmp"}} << text.arg(QString("b.jpg"), QStringLiteral("b.jpg.xmp”, “a.xmp"));
+        QTest::newRow("an .xmp file") << false << Names{{"a.jpg", "a.jpg"}, {"a.xmp", "a.xmp"}, {"b.jpg.xmp", "a.jpg.xmp"}} << text.arg(QString("a.jpg"), QStringLiteral("b.jpg.xmp”, “a.xmp"));
+    }
+    void aRenameThatStopsHalfwaySaysWhatIsWhere() {
+        QFETCH(bool, photoStays);
+        QFETCH(Names, after);
+        QFETCH(QString, says);
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make({"a.jpg", "a.jpg.xmp", "a.xmp"}));
+        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        place.refuse({"b.xmp", photoStays ? "a.jpg" : "a.jpg.xmp"});
+        QVERIFY(rename.go());
+        QVERIFY(!rename.result["success"].toBool() && rename.result["stranded"].toBool());
+        QCOMPARE(rename.result["error"].toString(), says);
+        QCOMPARE(filesIn(place.from), after);
+        QCOMPARE(rename.told, photoStays ? QStringList{"a.jpg -> b.jpg"} : QStringList{});
+        for (const auto& item : place.journal->items(place.journal->list(10).at(0).id, 0, journal::kMaxIntentBatch, nullptr)) {
+            QVERIFY(item.outcome);
+            QCOMPARE(item.outcome->outcome == journal::Outcome::Done, after.contains(QFileInfo(item.intent.target).fileName()));
+        }
     }
     // Who picked the files one by one means these. An .xmp file stays then only for a photo that was picked too.
     void filesThatWerePickedThemselves() {

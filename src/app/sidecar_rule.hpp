@@ -1,5 +1,5 @@
 #pragma once
-// Which sidecars a delete or a move leaves in place. Worker thread only. Private to the two services (ASSET-GROUP, "Which sidecars a
+// Which sidecars a delete, a move or a rename leaves in place. Worker thread only. Private to the three services (ASSET-GROUP, "Which sidecars a
 // delete takes").
 #include "asset_group_internal.hpp"
 #include "glancelot/navigation.hpp"

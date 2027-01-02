@@ -10,7 +10,7 @@ Group the files that users think of as one photo, and make every mutation choose
 - **Sidecars:** `IMG_0001.xmp` (Lightroom and Capture One style, stem match) and `IMG_0001.CR2.xmp` (darktable style, full-name match).
 - **Motion pairs:** Apple Live Photo `IMG_0001.HEIC` + `IMG_0001.MOV`. An Android motion photo is an *embedded* payload: a flag on one member, never a second file.
 
-`planDeletion` (`file_operations.hpp`) says "paired/sidecar files are never added implicitly", and `docs/DELETE-PLAN.md` defers paired sets to M4. That default stays for every companion that the grid shows: **asset scope is a per-operation user choice made in the confirmation.** The choice is not remembered. Since January 1, 2027 the grid doesn't show `.xmp` files, so nobody can select them, and a delete, a copy and a move take the ones of the selected files along by default ("The scope that every delete, copy and move starts with"). A rename is still file-only by default.
+`planDeletion` (`file_operations.hpp`) says "paired/sidecar files are never added implicitly", and `docs/DELETE-PLAN.md` defers paired sets to M4. That default stays for every companion that the grid shows: **asset scope is a per-operation user choice made in the confirmation.** The choice is not remembered. Since January 1, 2027 the grid doesn't show `.xmp` files, so nobody can select them, and a delete, a copy, a move and a rename take the ones of the selected files along by default ("The scope that every delete, copy, move and rename starts with").
 
 ## Consumers
 
@@ -56,6 +56,8 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 +    void renameFinished(quint64 id, const QVariantList& results);
 ```
 
+In the plan scope `sidecars` (SIDECARS), `planRename` takes the file's own `.xmp` files along, and `confirmRename` runs it ("A rename takes its `.xmp` files along"). The comment in the header says so.
+
 `FileOperationService`'s summary lists at most `kMaxExcludedListed` companions, with a count for the rest.
 
 **Ratified with B1 (lead, November 12, 2026; review B1-REVIEW L-2 and L-4).** The applied header diffs are the text above plus the two `#include` lines their new signatures need. The summaries also carry two keys, and the rows carry a `name` field:
@@ -70,6 +72,7 @@ In the plan scope `sidecars` (SIDECARS) the summaries carry three more keys, eac
 - `alongside`: true on a row of `targets`, and of a delete's results, for a sidecar that nobody asked for and that goes along with its file. On a transfer it has `requestedBy`, and `neededBy` if the original stays;
 - `otherCompanions`: true when something that isn't a sidecar of the requested files belongs to them as well;
 - `pickedSidecars` (delete): the paths of the sidecars that were requested themselves.
+- `sidecarProblem` (rename): the text that says why the `.xmp` files can't get their new names. `error` has it too, and the plan can't be confirmed.
 
 ## Rules
 
@@ -95,7 +98,7 @@ In the plan scope `sidecars` (SIDECARS) the summaries carry three more keys, eac
 | Operation | Companions added | Never added |
 | --- | --- | --- |
 | Trash, Copy, Move | All members of the requested file's group | Members of a `Collision` group other than the requested one (shown as `Collision`); `AmbiguousSidecar` (shown as `Ambiguous`) |
-| Rename (with B2) | All members, renamed by `renameAsset`; every target is checked for collisions (case folding included) before anything runs | Same as above. A Collision group falls back to FileOnly with an explanation |
+| Rename (with B2; for the scope `sidecars` see below) | All members, renamed by `renameAsset`; every target is checked for collisions (case folding included) before anything runs | Same as above. A Collision group falls back to FileOnly with an explanation |
 | SidecarWrite (C1) | Not an expansion: `expand` returns the request unchanged, and C1 resolves *which* sidecar a group writes (C1 owns the naming profile) | Writes never touch image members |
 | LosslessTransform (D7) | None: always FileOnly | Sidecar orientation fields are C1 and D7 scope |
 
@@ -129,10 +132,17 @@ Collision members are excluded and the operation continues with the rest, with e
 
 When a requested file is itself a companion (the user selected the `.xmp`), Asset scope expands to the whole group the same way. Two requested members of one group are deduplicated. `included` order is stable: requested items first, then companions in role order.
 
-**The scope that every delete, copy and move starts with (the lead's decision, January 1, 2027, SIDECARS).** It is the plan scope `sidecars`: of the companions only `.xmp` files go, and of these only those named after a requested file, as `IMG.xmp` or `IMG.CR2.xmp`. A requested sidecar brings nothing along. The rule above holds, so one that another file needs stays, or is copied along on a move.
+**The scope that every delete, copy, move and rename starts with (the lead's decisions, January 1 and 2, 2027, SIDECARS).** It is the plan scope `sidecars`: of the companions only `.xmp` files go, and of these only those named after a requested file, as `IMG.xmp` or `IMG.CR2.xmp`. A requested sidecar brings nothing along. The rule above holds, so one that another file needs stays, or is copied along on a move.
 - *Only sidecars belong to the files.* "The selected files and the files that belong with them" is chosen, and is this scope. "Only the selected files" is scope `file`.
 - *Something else belongs to them too* (`otherCompanions`: the JPEG of a RAW file, the video of a Live Photo). The first choice is this scope and is chosen. It reads "Only the selected files, with their ratings" when a sidecar goes along, else "Only the selected files". The second is scope `asset`.
 - *Words.* The title and the result of a delete count what was requested. The question says how many `.xmp` files go along, and the result names them only if one stays.
+
+**A rename takes its `.xmp` files along (the lead's decision, January 2, 2027, SIDECARS).** The choices are those of the other commands. The first says "Rename only this file, with its ratings" where something else belongs to the file too.
+- *Names.* `IMG.CR2.xmp` gets the photo's whole new name, and `IMG.xmp` the part before its last dot. Each keeps its own ending, `.XMP` too. One whose name wouldn't change isn't part of the rename.
+- *Another file needs it.* `SidecarRule` says so, as on a move: for the plan, and again right before the photo is renamed. The original then stays and the photo gets a copy. In doubt, when the folder can't be read, it is a copy as well. Where the drive holds the old and the new name for one file, the `.xmp` file stays as it is.
+- *A name is taken or too long.* `sidecarProblem` says so before the rename. Nothing is ever replaced, also when something takes the name later. The person can choose another name, or the file alone.
+- *All or nothing.* The copies are made first, under temporary names. Then the photo gets its new name, its `.xmp` files theirs, and the copies theirs. If one of these fails, the photo goes back first and the others follow, and the text says which file it was. If something can't go back, the result is `stranded` and the text says what has which name.
+- *The journal* has one operation of kind `Rename`: an item of kind `Rename` for the photo and each `.xmp` file that changes its name, with its own middle name if only the case changes, and one of kind `Copy` for each copy. `requestedBy` is the photo. After a crash in the middle the next start judges each by itself, as for every operation, and finishes nothing: the photo can have its new name while an `.xmp` file still has its old one.
 
 **Lead decisions, November 5, 2026 (B1 round 2; `docs/decisions/2026-11-06-asset-group-confirmations.md`).**
 - *When copy and move confirm.* "Copy and move get a confirmation" applies when there is something to decide or show. A paste or move whose plan has no companions (listed or `companionsNotListed`) other than sidecars that go along (SIDECARS), no collisions, no exclusions, no `companionsIncomplete` and no refusal runs straight through, as before B1. If such a move leaves the original of a sidecar for another file, a notice says so afterwards, or the results if there are any. They also name a sidecar that stayed because the person stopped right after its photo had gone. Anything else shows the confirmation. A plan slower than 400 ms shows a quiet "Checking…" state with Cancel first.
@@ -165,6 +175,7 @@ When a requested file is itself a companion (the user selected the `.xmp`), Asse
 | Companion replaced or vanished between confirmation and execution | Reported `Changed` or `Missing`, never substituted; the other members proceed |
 | Partial failure on Trash, Copy or Move | Per-member results, as today; assets are not transactional. On Trash and Move a sidecar stays when one of its files did |
 | `renameAsset` target collision | Blocks the whole asset rename before any mutation |
+| An `.xmp` file can't be renamed with its photo (scope `sidecars`) | The photo and the others get their old names back, and the text says why |
 | Asset rename fails partway | Stops, reverses the members already renamed as a new operation with `undoOf`, and reports each member's final name. If a reversal also fails, the report says exactly which names remain changed. Asset rename is `Kind::BatchRename`, so it requires the journal, and a crash partway reconciles as a split asset (OPERATION-JOURNAL) |
 | Invalid new stem | `renameAsset` returns empty; nothing runs |
 | Unreadable or truncated listing | `Incomplete`; expansion still finds companions by reading the parent directory |
@@ -193,7 +204,7 @@ When a requested file is itself a companion (the user selected the `.xmp`), Asse
 
 ## Not covered
 
-- No implicit companion inclusion, with one exception by the lead's decisions: the sidecars of the files themselves, which hold the marks. "Move the rejected photos to the Recycle Bin" takes them with the photos (C2B), and so does every other delete, copy and move (SIDECARS), in the plan scope `sidecars` ("Expansion policy"). Asset scope is always an explicit confirmation choice.
+- No implicit companion inclusion, with one exception by the lead's decisions: the sidecars of the files themselves, which hold the marks. "Move the rejected photos to the Recycle Bin" takes them with the photos (C2B), and so does every other delete, copy, move and rename (SIDECARS), in the plan scope `sidecars` ("Expansion policy"). Asset scope is always an explicit confirmation choice.
 - No cross-directory grouping (Capture One session folders, darktable's central library), no catalog, no persistent group database.
 - No parsing of XMP content or Apple and Android motion payloads here (C1, ADV-09).
 - No burst or time grouping (C5), and no duplicate detection (B7).

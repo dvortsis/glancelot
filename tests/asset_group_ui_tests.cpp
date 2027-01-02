@@ -1484,7 +1484,7 @@ private slots:
             paste(h, {cr2}, scene.target.path(), kind == "move" ? "markCut" : "markCopy");
         }
         const auto scope = [&] { return flow->property(scopeProperty).toString(); };
-        const QString only = kind == "rename" ? "file" : "sidecars";
+        const QString only = "sidecars";
         tabTo(h, "assetScopeFile");
         QVERIFY(item(h, "assetScopeFile")->property("visualFocus").toBool()); // the ring
         QVERIFY(!item(h, "assetScopeAsset")->activeFocusOnTab()); // one stop per group
@@ -1639,6 +1639,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(flow->property("modal").toBool(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("Keeps its name"), kWait);
         QVERIFY(!item(h, "renameConfirm")->isEnabled()); // nothing typed yet
+        QVERIFY(textIn(item(h, "assetCompanions")).contains("Rename only this file, with its ratings"));
         capture(h, "rename-file-only");
         click(h, item(h, "assetScopeAsset"));
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "renameRefusal")->isVisible(), kWait);
@@ -1660,27 +1661,28 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(flow, "executeRename", Q_ARG(QVariant, true))); // as the button does
         QVERIFY(QFile::exists(cr2) && flow->property("modal").toBool());
         capture(h, "rename-asset-refused");
-        // Back to the file: the new name renames exactly that file, and nothing else.
+        // Back to the file: the new name is for that file and its .xmp file, and nothing else.
         click(h, item(h, "assetScopeFile"));
         QTRY_VERIFY_WITH_TIMEOUT(!item(h, "renameRefusal")->isVisible(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "renameConfirm")->isEnabled(), kWait);
         click(h, item(h, "renameConfirm"));
         QTRY_VERIFY_WITH_TIMEOUT(!flow->property("modal").toBool(), kWait);
         QVERIFY(QFile::exists(scene.media.filePath("Holiday.CR2")));
-        QVERIFY(QFile::exists(scene.media.filePath("IMG.CR2.xmp")) && QFile::exists(scene.media.filePath("IMG.jpg")));
+        QVERIFY(QFile::exists(scene.media.filePath("Holiday.CR2.xmp")) && !QFile::exists(scene.media.filePath("IMG.CR2.xmp")));
+        QVERIFY(QFile::exists(scene.media.filePath("IMG.jpg")) && !QFile::exists(scene.media.filePath("Holiday.jpg")));
         // Not remembered, and a second open of the same name, whose text doesn't change, still gets its preview.
-        const QString other = scene.touch("next.jpg");
-        scene.touch("next.xmp");
+        const QString other = scene.touch("next.CR2");
+        scene.touch("next.jpg");
         QSignalSpy ready(h.viewer.mutationService(), &MutationService::renamePlanReady);
         QVERIFY(QMetaObject::invokeMethod(flow, "openRename", Q_ARG(QVariant, other)));
-        QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("next.xmp"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("next.jpg"), kWait);
         click(h, item(h, "assetScopeAsset"));
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "renameRefusal")->isVisible(), kWait);
         click(h, item(h, "renameCancel"));
         QTRY_VERIFY_WITH_TIMEOUT(!flow->property("modal").toBool(), kWait);
         QVERIFY(QMetaObject::invokeMethod(flow, "openRename", Q_ARG(QVariant, other)));
         QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("Keeps its name"), kWait);
-        QCOMPARE(flow->property("renameScope").toString(), QString("file"));
+        QCOMPARE(flow->property("renameScope").toString(), QString("sidecars"));
         QVERIFY(item(h, "assetScopeFile")->property("checked").toBool());
         QVERIFY(!item(h, "renameRefusal")->isVisible());
     }
