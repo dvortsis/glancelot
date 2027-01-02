@@ -231,14 +231,18 @@ private slots:
         QVERIFY(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
         // The room for larger numbers is there already.
         const QString longest = QString("Downloading this photo: 888 of 888 MB. Press Esc to stop.");
-        QQuickItem* text = named(h.window, "previewProgressText"); QVERIFY(text);
+        QQuickItem* text = named(button->window(), "previewProgressText"); QVERIFY(text); // with the preview in its own window it is there
         QVERIFY(text->width() + 1 >= QFontMetricsF(text->property("font").value<QFont>()).horizontalAdvance(longest));
         // The window's controls don't go, and the pointer that comes brings nothing that takes the button's place.
         const QRectF rest = sceneRect(button);
         QVERIFY(QMetaObject::invokeMethod(h.object("hideHud"), "triggered")); QVERIFY(flag(h, "hudVisible"));
-        QTest::mouseMove(button->window(), sceneCenter(button)); QVERIFY(atRest(button));
-        QVERIFY2(sceneRect(button) == rest, qPrintable(QString("it was at %1,%2").arg(rest.x()).arg(rest.y()) + whereIs(button)));
-        if (both) QVERIFY(named(h.window, "cullingBar")->isVisible());
+        QTest::mouseMove(button->window(), QPoint(sceneCenter(button).x(), qRound(rest.bottom()) + 20)); // the photo just below it
+        if (both) QTRY_VERIFY_WITH_TIMEOUT(named(h.window, "cullingBar")->isVisible(), kWait);
+        for (const char* to : {"the photo", "the button"}) {
+            QVERIFY(atRest(button));
+            QVERIFY2(sceneRect(button) == rest, qPrintable(QString("with the pointer on %1 it left %2,%3").arg(to).arg(rest.x()).arg(rest.y()) + whereIs(button)));
+            QTest::mouseMove(button->window(), sceneCenter(button));
+        }
         QTest::mouseMove(button->window(), QPoint(2, 2)); QVERIFY(atRest(button));
         const bool grid = flag(h, "gridScope");
         const QPoint center = sceneCenter(button); const QString clicked = QString("%1,%2").arg(center.x()).arg(center.y());
