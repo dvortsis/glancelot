@@ -122,12 +122,15 @@ UiDialog {
         else if (top < flick.contentY) flick.contentY = Math.max(0, top - Theme.gapSm)
     }
     // For the arrow keys on an item that is higher than the page (large text in a small window): scrolls on in it, up (-1) or down (1).
-    // False when there is nothing more of it that way.
+    // False when there is nothing more of it that way. When the page was scrolled away from it, as the wheel does, and the arrows at the
+    // end of a list, one key brings its nearest part back.
     function scrollThrough(item, step) {
         const flick = scrollerOf(item)
         if (!flick || item.height <= flick.height) return false
-        const top = item.mapToItem(flick.contentItem, 0, 0).y
-        const hidden = step > 0 ? top + item.height - flick.contentY - flick.height : flick.contentY - top
+        const top = item.mapToItem(flick.contentItem, 0, 0).y, bottom = top + item.height
+        if (step < 0 && bottom <= flick.contentY) { flick.contentY = bottom - flick.height; return true }
+        if (step > 0 && top >= flick.contentY + flick.height) { flick.contentY = top; return true }
+        const hidden = step > 0 ? bottom - flick.contentY - flick.height : flick.contentY - top
         if (hidden < 1) return false
         flick.contentY += step * Math.min(hidden, 0.7 * flick.height)
         return true

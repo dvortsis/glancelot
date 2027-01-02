@@ -236,11 +236,11 @@ private slots:
         QCOMPARE(rig.shows(), QStringList({"a", "c"}));
         QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->counting(), kWait);
         QStringList others;
+        bool began = false;                                             // it can be over before a wait looks for the first time
         QObject scope;
-        connect(rig.culling.get(), &CullingController::progressChanged, &scope, [&] { if (rig.shows() != QStringList({"a", "c"})) others << rig.shows().join(","); });
+        connect(rig.culling.get(), &CullingController::progressChanged, &scope, [&] { began |= rig.culling->counting(); if (rig.shows() != QStringList({"a", "c"})) others << rig.shows().join(","); });
         rig.culling->folderChanged();
-        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->counting(), kWait);        // it began
-        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->counting(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(began && !rig.culling->counting(), kWait);
         QVERIFY2(others.isEmpty(), qPrintable(others.join(" | ")));
     }
     void theFilterEndsWithTheFolderUnlessItIsPinned() {

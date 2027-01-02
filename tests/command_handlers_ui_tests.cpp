@@ -297,9 +297,12 @@ private slots:
         QVERIFY(openAlbum(h, album));
         h.viewer.setTreeVisible(true);
         auto* list = named(h.window, "folderList"); QVERIFY(list);
+        QVERIFY(activate(h));
         QTRY_VERIFY_WITH_TIMEOUT(h.folders.count() > 0, 10000);
+        list->forceActiveFocus(Qt::TabFocusReason); // the command means the tree's row only while the list has the keys
         list->setProperty("currentIndex", 0); // a drive or filesystem root
-        h.window->setProperty("focusRegion", "tree");
+        QTRY_VERIFY_WITH_TIMEOUT(list->hasActiveFocus() && h.window->property("focusRegion").toString() == "tree", 10000);
+        QCOMPARE(list->property("currentIndex").toInt(), 0);
         auto* flow = h.object("deleteFlow"); QVERIFY(flow);
         FIRE(h, "delete-selection");
         QVERIFY2(flow->property("noticeText").toString().contains("can't be moved"), qPrintable(flow->property("noticeText").toString()));
