@@ -28,6 +28,7 @@ Rectangle {
         Accessible.role: Accessible.RadioButton
         Accessible.checkable: true
         Accessible.checked: selected
+        implicitHeight: Math.max(Theme.controlHeight, Math.round(Theme.textBody * 1.6)) // a line of large text is higher than the control
         Layout.fillWidth: true
         Layout.minimumWidth: 0
     }
