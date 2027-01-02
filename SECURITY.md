@@ -17,7 +17,7 @@ It helps to know:
 
 ## What happens next
 
-Glancelot is made by one person in their spare time, so there is no promised response time. You'll get an answer, we'll look into it together, and the fix comes out as a new version. We'll thank you by name in the release notes if you'd like that.
+Glancelot is made by one person in their spare time, so there is no promised response time. I try to answer every report. We then look into it together, and the fix comes out as a new version. We'll thank you by name in the release notes if you'd like that.
 
 ## Which versions get fixes
 
@@ -33,4 +33,4 @@ Glancelot opens files that other people made, so this is what matters most:
 
 Glancelot sends nothing over the network and doesn't look for updates. If you see it do that, we'd like to hear about it too.
 
-The Windows files aren't signed, so Windows warns about them. That is known. [Install Glancelot](docs/runbooks/INSTALL.md) says how to check that your download is the real one.
+The Windows files aren't signed, so Windows warns about them. That is known. [Check your download](docs/INSTALLING.md#check-your-download) says how to make sure that it's the real one.

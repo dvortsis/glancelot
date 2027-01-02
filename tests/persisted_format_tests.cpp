@@ -1,5 +1,6 @@
 // F6: this version reads what an earlier one wrote. tests/fixtures/persisted holds the settings, the window slots, a recovery checkpoint
-// and a journal folder, with made-up names. Each value differs from the default, so a key that is renamed, or read no more, fails here.
+// and a journal folder, with made-up names. Each value differs from the default, so a key that is renamed fails here. One that is read no more
+// fails too, except "nearest": this version only takes it away in a reset.
 // The rule for a new key is in docs/RELEASING.md, "Files that a later version reads".
 #include "canvas_backdrop.hpp"
 #include "file_opening.hpp"
@@ -69,7 +70,9 @@ private slots:
         QStringList known{"schema"};
         for (const auto& key : settings_keys::kKeys) known << key.name;
         known.sort();
-        QCOMPARE(read(kFixtures + "settings.json").keys(), known);
+        const QJsonObject settings = read(kFixtures + "settings.json");
+        QCOMPARE(settings.keys(), known);
+        for (const auto& key : settings_keys::kKeys) if (key.preference) QVERIFY2(settings.value(QLatin1String(key.name)).type() == key.type, key.name);
     }
     void thePreferencesAreRead() {
         const Config config; QVERIFY(config.ready);
@@ -103,6 +106,12 @@ private slots:
         const FavoritesModel favorites;
         QCOMPARE(favorites.count(), 1);
         QCOMPARE(favorites.aliasForPath(kRoot + "/Trip"), "Holiday");
+    }
+    void aResetTakesNearestAway() {
+        const Config config; QVERIFY(config.ready);
+        QVERIFY(read(config.file).contains("nearest"));
+        QVERIFY(resetSection("viewing"));
+        QVERIFY(!read(config.file).contains("nearest"));
     }
     void theLayoutsAreRead() {
         const Config config; QVERIFY(config.ready);
@@ -140,6 +149,34 @@ private slots:
         const QVariantMap tree = monitor.paneRoutes().value("tree").toMap(), stored = saved.value("panes").toMap().value("tree").toMap();
         for (const QString& key : stored.keys()) QVERIFY2(tree.value(key) == stored.value(key), qPrintable(key));
         QCOMPARE(monitor.presets(), saved.value("presets").toList());
+    }
+    // The app doesn't show these two, so a change in the app has to arrive under the same name.
+    void theOptionsOfEachDisplayAreKept() {
+        const Config config; QVERIFY(config.ready);
+        ViewerController viewer;
+        PaneLayout layout;
+        MonitorCustomization monitor(viewer.displayManager(), &layout);
+        monitor.setSlot(4);
+        const auto stored = [&] { return under(read(config.file), {"monitorCustomization", "slots", "4", "outputsByDisplay", "made-up-display"}); };
+        QJsonObject expected = stored();
+        QCOMPARE(expected.value("guides"), QJsonValue(true));
+        QVERIFY2(monitor.setOutputOptions({{"viewportLink", "independent"}, {"guides", false}}), qPrintable(monitor.feedback()));
+        QTRY_VERIFY_WITH_TIMEOUT(!monitor.saving(), 10000);
+        expected["viewportLink"] = "independent";
+        expected["guides"] = false;
+        QCOMPARE(stored(), expected);
+    }
+    void theChosenPresetIsKept() {
+        const Config config; QVERIFY(config.ready);
+        ViewerController viewer;
+        PaneLayout layout;
+        MonitorCustomization monitor(viewer.displayManager(), &layout);
+        monitor.setSlot(4);
+        const auto slot = [&] { return under(read(config.file), {"monitorCustomization", "slots", "4"}); };
+        QCOMPARE(slot().value("selectedPreset").toString(), "made-up-id");
+        QVERIFY2(monitor.deletePreset("made-up-id"), qPrintable(monitor.feedback())); // a deleted preset isn't the chosen one
+        QTRY_VERIFY_WITH_TIMEOUT(!monitor.saving(), 10000);
+        QVERIFY(!slot().contains("selectedPreset"));
     }
     void theWindowSlotAndItsPlaceAreRead() {
         const Config config; QVERIFY(config.ready);

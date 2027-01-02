@@ -13,7 +13,7 @@ TEXTS = Path(__file__).resolve().parent / "licenses"
 GPL = {"GPL-3.0-only", "GPL-3.0-or-later", "GPL-2.0-or-later"}  # the package's own LICENSE
 NOT_OURS = {"LicenseRef-Qt-Commercial"}  # the alternative that we don't use
 # Program files that Qt's documents don't describe: (path, component, licence, copyright). A licence that nobody has confirmed yet is
-# NOASSERTION, which a release refuses.
+# NOASSERTION, which a release and a release candidate refuse.
 OTHER = (
     (r"bin/glancelot(-decoder)?(\.exe)?", "Glancelot", "GPL-3.0-or-later", "The Glancelot project"),
     (r"bin/(concrt|msvcp|vccorlib|vcruntime)140[a-z0-9_]*\.dll", "Microsoft Visual C++ runtime", "NOASSERTION", "Microsoft Corporation"),
@@ -102,8 +102,13 @@ def label(package):
     return name, "" if version in ("", "unknown") else version
 
 
+def for_people(cache):
+    """Whether the build with these CMake cache values is a release or a release candidate. The suffix alone can make a candidate."""
+    return cache.get("GLANCELOT_BUILD_KIND") in ("release", "rc") or cache.get("GLANCELOT_VERSION_SUFFIX", "").startswith("-rc.")
+
+
 def write(root, complete=False):
-    """Returns the licences without a text. With `complete`, as for a release, there may be none."""
+    """Returns the licences without a text. With `complete`, as for a release or a release candidate, there may be none."""
     root = Path(root)
     output = root / "licenses"
     require(not output.exists(), "the package has notices already")
@@ -134,7 +139,7 @@ def write(root, complete=False):
         found, absent = licences(expression, known)
         used |= found
         missing |= absent
-    require(not (complete and missing), "a release needs the texts of these licences (tools/platform/licenses): " + ", ".join(sorted(missing)))
+    require(not (complete and missing), "a release or a release candidate needs the texts of these licences (tools/platform/licenses): " + ", ".join(sorted(missing)))
 
     lines = ["# The software in this package", "", "`tools/platform/notices.py` wrote this list from the files in the package and from Qt's own lists in `qt-sbom`.",
              "THIRD_PARTY_NOTICES.md says where the sources are. Of several licences joined by OR, the first one whose text is here applies.",
@@ -155,7 +160,7 @@ def write(root, complete=False):
             (output / f"{name}.txt").write_text(sbom.texts[name] + "\n", encoding="utf-8", newline="\n")
         lines.append(f"- [{name}]({name}.txt)")
     if missing:
-        lines += ["", "**This isn't a release: these texts are still missing:** " + ", ".join(sorted(missing))]
+        lines += ["", "**This package isn't for publishing: these texts are still missing:** " + ", ".join(sorted(missing))]
     (output / "COMPONENTS.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return sorted(missing)
 
@@ -163,10 +168,10 @@ def write(root, complete=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="the folder of a package that isn't sealed yet")
-    parser.add_argument("--complete", action="store_true", help="fail when the text of a licence is missing, as for a release")
+    parser.add_argument("--complete", action="store_true", help="fail when the text of a licence is missing, as for a release or a release candidate")
     args = parser.parse_args()
     missing = write(args.package, args.complete)
-    print("PASS every program file has a notice" + ("; not for a release, texts missing: " + ", ".join(missing) if missing else ""))
+    print("PASS every program file has a notice" + ("; not for publishing, texts missing: " + ", ".join(missing) if missing else ""))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@
 
 ## Set up
 
-You need two installers, an older one and the one you test. No installer existed before this one, so the lead makes both, for example `0.1.0-rc.1` and `0.1.0-rc.2`. Each comes in a folder with these files:
+You need two installers, an older one and the one you test. No installer existed before this one, so the lead makes both, for example `0.1.0-dev.1` and `0.1.0-rc.1`. Each comes in a folder with these files:
 
 - `Glancelot-windows-x86_64-setup.exe`, the installer
 - `Glancelot-windows-x86_64.zip`, the portable version
@@ -52,6 +52,8 @@ If Windows blocks the installer and offers no way to continue, Smart App Control
 3. Open Glancelot and look at **Settings**, **About**.
 
 **You should see:** the new version in About. Your two changes, your favorite and your last photo are still there. **Settings**, **Apps**, **Installed apps** in Windows lists Glancelot once.
+
+The installer replaces its own folders in `%LOCALAPPDATA%\Programs\Glancelot` whole. A file that you put there by hand is deleted by an update.
 
 ## 5. Uninstall and keep the settings
 

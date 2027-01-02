@@ -129,7 +129,7 @@ exec "$here/bin/glancelot" "$@"
         "runtime_baseline": "ubuntu-24.04-x86_64-x11", "qt_deployment": "materialized_transitive_sonames",
         "native_wayland": "not_in_this_toolkit"}))
     shutil.copy2(repo / "tools/platform/LINUX-PACKAGE.md", root / "LINUX-PACKAGE.md")
-    notices.write(root, complete=cache_values(build / "CMakeCache.txt").get("GLANCELOT_BUILD_KIND") == "release")
+    notices.write(root, complete=notices.for_people(cache_values(build / "CMakeCache.txt")))
     (root / MARKER).write_bytes(b"1\n")
     (output / "build-info.json").write_bytes(encoded(info))
     seal(root, None, info, "linux-x86_64", epoch, ["bin/glancelot", "bin/glancelot-decoder", "Glancelot.sh"],

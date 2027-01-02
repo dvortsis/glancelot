@@ -9,7 +9,7 @@ It starts from a tag, builds on GitHub's own clean machines and ends with a **dr
 - The caches of other jobs aren't used, so that nothing from an earlier run gets into a release.
 - The tag has to match `project(... VERSION)` and be on `main`.
 
-Before the first use: put the missing licence texts in place (the handoff lists them), or the two build jobs stop with the names. If the user wants a second lock, give the repository an environment `release` with the user as its reviewer, and add `environment: release` to `publish`.
+Before the first use: put the missing licence texts in place (the handoff lists them), or the two build jobs stop with the names, for a release candidate too. If the user wants a second lock, give the repository an environment `release` with the user as its reviewer, and add `environment: release` to `publish`.
 
 ```yaml
 name: release

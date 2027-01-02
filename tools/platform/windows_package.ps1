@@ -15,6 +15,8 @@ if (Test-Path -LiteralPath $Output) { throw 'Package output must be new.' }
 if ($Epoch -lt 315532800 -or $Epoch -gt 4354819198) { throw 'Source epoch outside supported range.' }
 if ($UseExistingBuild -and -not $SourceIdentity) { throw 'Existing builds require an explicit declared SourceIdentity JSON from their recorded build evidence.' }
 if ($UseExistingBuild -and ($Kind -or $Suffix)) { throw 'An existing build already has its kind and suffix.' }
+# Without quotes, PowerShell cuts -rc.1 in two, and .1 becomes the value of another parameter.
+if ($Suffix -cnotmatch '\A(-(rc|dev)\.(0|[1-9][0-9]*))?\z') { throw "'$Suffix' is not a version suffix. Write it in quotes, such as -Suffix '-rc.1' or -Suffix '-dev.1'." }
 if (-not $UseExistingBuild -and $SourceIdentity) { throw 'SourceIdentity is only for explicit existing-build packaging.' }
 $commonDir = git rev-parse --path-format=absolute --git-common-dir
 if ($LASTEXITCODE -ne 0) { throw 'Cannot locate project tools.' }
