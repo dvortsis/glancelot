@@ -655,8 +655,14 @@ ApplicationWindow {
     function focusContent() { if (comparing) { requestActivate(); compareFlow.focusPane(); return } const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
     function focusBack() {
-        const item = treeFocusItem
-        if (!treeHadKeys || !treePanel.visible || !item) { focusContent(); return }
+        const item = treeFocusItem, host = keysHost
+        if (!treeHadKeys || !treePanel.visible || !item) {
+            if (focusRegion === "tree") focusRegion = gridScope ? "grid" : "canvas"
+            focusContent()
+            // A pane in a window of its own has the keys a moment later. Until then this window's own pane doesn't count as the one with them.
+            if (detachedHosts[host]) keysHost = host
+            return
+        }
         focusRegion = "tree" // right already before the other window is active
         focusDetachedPane("tree") // brings its own window to the front, if it has one
         item.forceActiveFocus(Qt.PopupFocusReason)
@@ -2612,6 +2618,7 @@ ApplicationWindow {
             UiButton {
                 id: settingsButton
                 objectName: "settingsButton"
+                focusPolicy: Qt.TabFocus // a click leaves the keys with their pane, for the commands in Settings
                 text: qsTr("Settings")
                 iconName: iconOnly ? "settings" : ""
                 iconOnly: topPanel.yieldLevel > 0

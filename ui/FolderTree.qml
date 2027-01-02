@@ -112,7 +112,9 @@ Rectangle {
     function currentSelectedFolder() {
         // The row menu opens on the cursor row and holds focus while a command from it runs. In a window of its own the list keeps
         // `focus` while another window is active, but not `activeFocus`; whether the tree is meant is the caller's question.
-        if (!listHasKeys || list.currentIndex < 0 || !folderTree) return ""
+        // A dialog that opened from the list, such as the command list, gives the keys back, and says meanwhile what goes for this folder.
+        const lent = !!host && host.modalOpen && host.treeHadKeys && host.treeFocusItem === list && list.visible
+        if (!(listHasKeys || lent) || list.currentIndex < 0 || !folderTree) return ""
         const info = folderTree.rowInfo(list.currentIndex)
         return (info && info.depth > 0 && info.path) ? info.path : ""
     }
