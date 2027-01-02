@@ -1,0 +1,10 @@
+# QML-GC-CRASH: the shipped program makes its QML engine with the settings that don't crash, keeps values that are set, and passes none on.
+if(BUILD_TESTING)
+  qt_add_executable(qml_memory_start_tests tests/qml_memory_start_tests.cpp)
+  target_link_libraries(qml_memory_start_tests PRIVATE Qt6::Core Qt6::Test)
+  target_compile_definitions(qml_memory_start_tests PRIVATE GLANCELOT_APP_PATH="$<TARGET_FILE:glancelot>")
+  add_dependencies(qml_memory_start_tests glancelot glancelot-decoder)
+  add_test(NAME qml_memory_start COMMAND qml_memory_start_tests -o "${CMAKE_CURRENT_BINARY_DIR}/qml_memory_start-results.txt,txt" -o -,txt)
+  set_tests_properties(qml_memory_start PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
+  glancelot_test_labels(qml_memory_start LABELS process)
+endif()

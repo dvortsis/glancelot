@@ -159,6 +159,17 @@ struct ViewerController::Private {
     glancelot::FilterSpec filter;
     QJsonObject bindings;
     QJsonObject confirmedBindings;
+    // commands() is made once for each state of the shortcuts and each language. A loop in QML over a list property reads the whole
+    // property again for each element, and making the list for each read was the largest single cost of opening a window.
+    struct Language final:QObject {
+        bool changed{};
+        bool eventFilter(QObject* watched,QEvent* event) override {
+            if(event->type()==QEvent::LanguageChange&&watched==QCoreApplication::instance())changed=true;
+            return false;
+        }
+    } language;
+    QVariantList commandRows;
+    QJsonObject commandRowsFor;
     // INPUT-02: explicit modifier -> action entries. "none" lives in `wheel`; an unset "alt" follows it.
     QJsonObject wheelModifiers{{"ctrl","zoom"},{"shift","pan-horizontal"}};
     glancelot::detail::DecoderAhead decoderAhead; // DECODER-AHEAD: before the client that takes from it
@@ -3070,7 +3081,8 @@ QString ViewerController::status() const{return !d->safeMode?d->status:d->status
 bool ViewerController::loading() const{return d->loading;}
 bool ViewerController::imageReady() const{return d->imageReady;}
 bool ViewerController::navigating() const{return d->recoveryUx.moving()||d->navigationBusy||d->navigationSettling||d->pendingNavigation.has_value()||!d->navigationIntents.empty();}
-bool ViewerController::isCurrentImage(const QString& path) const {
+bool ViewerController::isCurrentImage(const QString& path) const { return d->imageReady&&isOpenPhoto(path); }
+bool ViewerController::isOpenPhoto(const QString& path) const {
     auto key=[](const QString& value){
         auto clean=QDir::cleanPath(QDir::fromNativeSeparators(value));
 #ifdef Q_OS_WIN
@@ -3078,7 +3090,7 @@ bool ViewerController::isCurrentImage(const QString& path) const {
 #endif
         return clean;
     };
-    return d->imageReady && key(path)==key(d->path);
+    return !d->path.isEmpty()&&key(path)==key(d->path);
 }
 int ViewerController::currentIndex() const{return d->nav.snapshot().row+1;}
 int ViewerController::fileCount() const{return int(d->nav.snapshot().files.size());}
@@ -3150,6 +3162,12 @@ bool ViewerController::closeTab(int index) {
     if(closingActive)d->goToTarget();
     return true;
 }QVariantList ViewerController::commands() const{
+    if(!d->language.changed&&!d->commandRows.isEmpty()&&d->commandRowsFor==d->bindings){
+        d->commandRowsFor=d->bindings; // the same object again, which the next read compares at once
+        return d->commandRows;
+    }
+    if(auto* app=QCoreApplication::instance())app->installEventFilter(&d->language);
+    d->language.changed=false;
     QVariantList rows;
     for(const auto& cmd:registry){
         const QString id=QString::fromStdString(cmd.id),binding=d->bindings.value(id).toString();
@@ -3160,6 +3178,8 @@ bool ViewerController::closeTab(int index) {
         rows.append(QVariantMap{{"id",id},{"label",QCoreApplication::translate("Commands",cmd.label.c_str())},{"binding",binding},
             {"scope",QString::fromStdString(cmd.scope)},{"hold",cmd.hold},{"repeat",cmd.repeat},{"steps",steps}});
     }
+    d->commandRowsFor=d->bindings;
+    d->commandRows=rows;
     return rows;
 }
 QString ViewerController::boundaryMode() const{return d->boundary;}
@@ -3258,7 +3278,7 @@ void ViewerController::open(const QString& value){
     if(!fromNavigation||!d->standsAt(path))d->scan(path,d->generation);
 }
 void ViewerController::preview(const QString& file,bool wanted){
-    if(d->offered==d->generation&&!d->recoveryUx.moving()&&isCurrentImage(file)){if(wanted)d->wantContent();return;}
+    if(d->offered==d->generation&&!d->recoveryUx.moving()&&isOpenPhoto(file)){if(wanted)d->wantContent();return;}
     d->nextWish=wanted?Private::Wish::Stay:Private::Wish::None;
     open(file);
 }

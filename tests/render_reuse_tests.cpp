@@ -28,6 +28,15 @@
 #include "presentation_window.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/resource_ledger.hpp"
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #ifdef Q_OS_LINUX
 #include <csignal>
 #include <sys/prctl.h>
@@ -127,6 +136,20 @@ int messages() {
     return int(std::count_if(all.begin(), all.end(), [](const QWindow* window) { return window->objectName() == "graphicsMessage" && window->isVisible(); }));
 }
 }
+
+// Windows shows a window only in the session of somebody who is signed in at its desktop. A program that is started over SSH or by a
+// service can make windows, but they never show, and nothing is ever drawn in them. It asks for the session and not whether something
+// was drawn, so that on a desktop, where the gate runs, a window that stays empty is a failure.
+static bool hasDesktop() {
+#ifdef Q_OS_WIN
+    DWORD session = 0; USEROBJECTFLAGS station{};
+    return ProcessIdToSessionId(GetCurrentProcessId(), &session) && session != 0
+        && GetUserObjectInformationW(GetProcessWindowStation(), UOI_FLAGS, &station, sizeof(station), nullptr) && (station.dwFlags & WSF_VISIBLE);
+#else
+    return true; // it has an X server of its own
+#endif
+}
+#define NEED_A_DESKTOP if (!hasDesktop()) QSKIP("No window can be shown in this session. Run it on the desktop of the machine, as the gate does.")
 
 static void setUp() {
     Stage stage; QVERIFY2(stage.ready, "No graphics device for drawing off screen.");
@@ -377,6 +400,7 @@ private slots:
     }
 
     void aCardThatStaysAwayIsSaidOnce() {
+        NEED_A_DESKTOP;
         Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch(); QVERIFY(watch);
         auto& card = GraphicsCard::card();
         QVERIFY(shown.lose());
@@ -404,6 +428,7 @@ private slots:
     }
     // While nothing can be seen a key does nothing, and nothing asks for frames but the tries.
     void nothingHappensUnseen() {
+        NEED_A_DESKTOP;
         struct Keys : QQuickItem { int pressed{}; void keyPressEvent(QKeyEvent*) override { ++pressed; } };
         Shown shown; QVERIFY(shown.drawn());
         Keys keys; keys.setParentItem(shown.window.contentItem()); QVERIFY(activated(shown.window)); keys.forceActiveFocus();
@@ -419,12 +444,14 @@ private slots:
         QTest::keyClick(&shown.window, Qt::Key_Delete); QCOMPARE(keys.pressed, 2);
     }
     void theMessageGoesWhenTheCardIsBack() {
+        NEED_A_DESKTOP;
         Shown shown; QVERIFY(shown.drawn());
         QVERIFY(shown.lose()); QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message(), kWait);
         QVERIFY(shown.comeBack()); QTRY_VERIFY_WITH_TIMEOUT(!GraphicsCard::message(), kWait);
         QVERIFY(!GraphicsCard::card().trying());
     }
     void aScreenReaderFindsTheMessage() {
+        NEED_A_DESKTOP;
         Shown shown; QVERIFY(shown.drawn());
         QVERIFY(shown.lose()); QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message(), kWait);
         QPointer<GraphicsMessage> message = GraphicsCard::message(); const auto words = message->words();
@@ -446,6 +473,7 @@ private slots:
         QVERIFY(shown.comeBack());
     }
     void twoWindowsShareOneMessage() {
+        NEED_A_DESKTOP;
         Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn());
         one.loseWithoutReturn(); two.loseWithoutReturn();
         QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message() && one.watch()->lost() && two.watch()->lost(), kWait);
@@ -465,6 +493,7 @@ private slots:
         QVERIFY(two.comeBack()); QTRY_COMPARE_WITH_TIMEOUT(messages(), 0, kWait);
     }
     void aHiddenWindowWaits() {
+        NEED_A_DESKTOP;
         Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card();
         shown.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!shown.window.isExposed(), kWait);
         QVERIFY(shown.lose());
@@ -473,6 +502,7 @@ private slots:
         QVERIFY(shown.comeBack()); QTRY_VERIFY_WITH_TIMEOUT(!card.message(), kWait);
     }
     void aClosedWindowIsNoLoss() {
+        NEED_A_DESKTOP;
         Shown shown; QVERIFY(shown.drawn()); auto* watch = shown.watch();
         GraphicsCard::testLost = false;
         shown.loseWithoutReturn(); QCoreApplication::processEvents(); // the scene graph ended, the card is fine
@@ -481,6 +511,7 @@ private slots:
     }
     // A window without a device is given up after its tries. The incident ends without it, and the window that works keeps its photo.
     void oneWindowIsGivenUp() {
+        NEED_A_DESKTOP;
         Shown works(1), away(2); QVERIFY(works.drawn()); QVERIFY(away.drawn()); auto& card = GraphicsCard::card();
         GraphicsCard::testHolds = 20;
         QVERIFY(away.lose()); QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message(), kWait);
@@ -493,6 +524,7 @@ private slots:
         QVERIFY(works.comeBack()); QVERIFY(works.drawn()); QVERIFY(!works.canvas->photoHeldBack());
     }
     void aHiddenWindowReportsLate() {
+        NEED_A_DESKTOP;
         Shown works(1), hidden(2); QVERIFY(works.drawn()); QVERIFY(hidden.drawn()); auto& card = GraphicsCard::card();
         hidden.window.hide(); QTRY_VERIFY_WITH_TIMEOUT(!hidden.window.isExposed(), kWait);
         QVERIFY(works.lose()); QVERIFY(works.comeBack());
@@ -507,6 +539,7 @@ private slots:
         QTest::newRow("two fail together each time") << true << 61000 << 1 << 30000;
     }
     void threeLossesAMinute() {
+        NEED_A_DESKTOP;
         QFETCH(bool, together); QFETCH(int, apart); QFETCH(int, rounds); QFETCH(int, step);
         Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn()); auto& card = GraphicsCard::card(); const Steps steps;
         GraphicsCard::testFirstWait = kNever / 1000; // the returns are played before the next try
@@ -546,6 +579,7 @@ private slots:
     }
     // Who closes the app during the pause and opens it again waits as long. A minute after the last loss it begins anew.
     void theNextProgramKeepsThePause() {
+        NEED_A_DESKTOP;
         const OwnConfig config; const qint64 start = 1000000; GraphicsCard::testNow = start;
         { Shown shown; QVERIFY(shown.drawn()); QVERIFY(!GraphicsCard::lossSeen()); QVERIFY(stopCard(shown)); }
         GraphicsCard::testForget(true); GraphicsCard::testNow = start + 12000;
@@ -593,6 +627,7 @@ private slots:
         QTest::newRow("first loss") << false; QTest::newRow("second loss") << true;
     }
     void aFrameBeforeTheNewsHasNoPhoto() {
+        NEED_A_DESKTOP;
         QFETCH(bool, further);
         Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card();
         if (further) { QVERIFY(shown.lose()); QVERIFY(shown.comeBack()); QVERIFY(shown.drawn()); }
@@ -605,6 +640,7 @@ private slots:
     }
     // However many windows are open, one loss of the card doesn't stop them. The second one does.
     void fourWindowsFailTogether() {
+        NEED_A_DESKTOP;
         Shown windows[]{Shown(1), Shown(2), Shown(3), Shown(4)}; auto& card = GraphicsCard::card();
         GraphicsCard::testFirstWait = kNever / 1000;
         const auto lose = [&] {
@@ -618,6 +654,7 @@ private slots:
     }
     // A window whose device outlived the loss of another one, and then fails as well: that is a loss of its own.
     void aSecondWindowFailsOnItsOwn() {
+        NEED_A_DESKTOP;
         Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn()); auto& card = GraphicsCard::card();
         GraphicsCard::testFirstWait = kNever / 1000;
         const auto outlived = [&] { return two.watch()->testOutlived(); };
@@ -637,6 +674,7 @@ private slots:
         GraphicsCard::testNow += 2000; news(two); QCOMPARE(card.testRounds(), 11);
     }
     void aDestroyedWindowHasFailedToo() {
+        NEED_A_DESKTOP;
         auto gone = std::make_unique<Shown>(1); QVERIFY(gone->drawn()); auto& card = GraphicsCard::card();
         gone->loseWithoutReturn(); QCOMPARE(card.testRounds(), 0); gone.reset(); QCOMPARE(card.testRounds(), 1);
         { QQuickWindow young; GraphicsWatch::follow(&young); GraphicsCard::testLost = true; emit young.sceneGraphInvalidated(); } // nobody has heard of its device yet
@@ -644,6 +682,7 @@ private slots:
     }
     // What could not be written down comes with the next loss.
     void theFileIsWrittenLater() {
+        NEED_A_DESKTOP;
         const OwnConfig config; const QString path = glancelot::render::lossesFile(); QVERIFY(path.startsWith(config.dir.path()));
         QVERIFY(QDir().mkpath(path)); // a folder is in its place
         Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card();
@@ -652,6 +691,7 @@ private slots:
     }
     // The message is whole on the screen, and goes to another window when its own one can't be seen any more.
     void theMessageStaysInView() {
+        NEED_A_DESKTOP;
         Shown one(1), two(2); QVERIFY(one.drawn()); QVERIFY(two.drawn());
         one.window.setPosition(-250, -150); QTRY_VERIFY_WITH_TIMEOUT(one.window.x() == -250, kWait);
         QVERIFY(stopCard(one)); const QPointer<GraphicsMessage> first = GraphicsCard::message();
@@ -664,6 +704,7 @@ private slots:
     }
     // The card holds long enough to be believed each time, and the photo draws without anybody there. It is found all the same.
     void anAnimationThatStopsTheCardLater() {
+        NEED_A_DESKTOP;
         Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card();
         int losses = 0;
         while (!shown.canvas->photoLeftOut()) {
@@ -676,6 +717,7 @@ private slots:
         shown.canvas->setPhoto(named(2)); QVERIFY(shown.drawn());
     }
     void aPhotoThatStopsTheCardIsLeftAlone() {
+        NEED_A_DESKTOP;
         Shown shown; QVERIFY(shown.drawn()); auto& card = GraphicsCard::card(); auto* canvas = shown.canvas; const Steps steps;
         const auto nothing = [&] { return canvas->admittedTextureBytes() == 0; };
         QVERIFY(shown.lose()); QVERIFY(shown.comeBack()); QVERIFY(shown.drawn());     // the first loss blames nobody
@@ -701,6 +743,7 @@ private slots:
         QTest::newRow("the card goes again without it") << true;
     }
     void anInnocentPhotoComesBack() {
+        NEED_A_DESKTOP;
         QFETCH(bool, again);
         Shown shown; QVERIFY(shown.drawn());
         QVERIFY(shown.lose()); QVERIFY(shown.comeBack()); QVERIFY(shown.lose());
@@ -716,6 +759,7 @@ private slots:
     // Two windows that lose the card together have lost it once. A minute lies between the losses, so the limit stays out of it. The active window's photo is tried first, and only the photo that
     // stops the card is left out.
     void onlyOneOfTwoPhotosIsLeftOut() {
+        NEED_A_DESKTOP;
         Shown bad(1), good(2); QVERIFY(good.drawn()); QVERIFY(bad.drawn()); QVERIFY(activated(good.window)); auto& card = GraphicsCard::card(); const Steps steps;
         const auto loseBoth = [&] { minutePasses(); good.loseWithoutReturn(); bad.loseWithoutReturn(); return QTest::qWaitFor([&] { return good.watch()->lost() && bad.watch()->lost(); }, kWait); };
         const auto bothBack = [&] { return good.comeBack() && bad.comeBack(); };
@@ -733,6 +777,7 @@ private slots:
     }
     // Qt ends the program when a window gets no device and nobody listens. Every window is watched before it is shown.
     void aWindowWithoutADevice() {
+        NEED_A_DESKTOP;
         QVERIFY(Shown().drawn()); // a window of the program has worked
         QQuickWindow plain; plain.setGeometry(0, 0, 200, 100); plain.create(); // like a panel: without a canvas
         auto* watch = GraphicsWatch::of(&plain); QVERIFY(watch);
@@ -760,6 +805,7 @@ private slots:
         QTest::newRow("while the card gets its pause") << false << QList<int>{Qt::Key_Tab, Qt::Key_Return};
     }
     void glancelotClosesFromTheMessage() {
+        NEED_A_DESKTOP;
         QFETCH(bool, first); QFETCH(QList<int>, keys);
         Shown shown; QVERIFY(shown.drawn());
         if (first) {
@@ -773,6 +819,7 @@ private slots:
     }
     // Who presses "Try again" twice, or goes on pressing it, doesn't close the app by that.
     void nothingClosesDuringThePause() {
+        NEED_A_DESKTOP;
         Shown shown; QVERIFY(shown.drawn()); QVERIFY(stopCard(shown));
         const QPointer<GraphicsMessage> open = GraphicsCard::message(); auto* message = open.data();
         QTimer::singleShot(0, message, [message] {
@@ -794,7 +841,10 @@ private slots:
 class RenderReuseAppTests : public QObject {
     Q_OBJECT
 private slots:
-    void initTestCase() { setUp(); }
+    void initTestCase() {
+        NEED_A_DESKTOP; // for all of them
+        setUp();
+    }
     void cleanup() { GraphicsCard::testForget(); }
 
     // The question of the window can't be seen, so the message says what closing does, and closing asks nothing more. The files are

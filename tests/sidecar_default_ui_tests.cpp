@@ -18,6 +18,7 @@
 using namespace glancelot;
 using cstest::entriesIn;
 using cstest::writeBytes;
+using journal::OperationJournal;
 namespace {
 constexpr int kWait = 15000;
 const QString kOnly = QStringLiteral("Only the selected files"), kWithRatings = QStringLiteral("Only the selected files, with their ratings");
