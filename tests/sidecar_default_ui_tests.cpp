@@ -8,6 +8,7 @@
 #include "copy_safety_test_support.hpp"
 #include "mutation_journal.hpp"
 #include "glancelot/copy_move_service.hpp"
+#include "glancelot/mutation_service.hpp"
 #include <QQmlExpression>
 #include <QSignalSpy>
 #include <algorithm>

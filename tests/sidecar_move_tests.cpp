@@ -1,6 +1,7 @@
 // SIDECARS: which .xmp files a move and a rename take along, for the plan and while it runs, and what the operation journal says of them. Generated files
 // in a temporary folder only.
 #include <QtTest>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <atomic>
@@ -330,6 +331,18 @@ private slots:
         Names changed;                                // each file that is new here
         for (auto one = after.begin(); one != after.end(); ++one) if (one.key() != one.value()) changed.insert(one.key(), one.value());
         QCOMPARE(recorded, changed);
+    }
+    // As every copy does, it takes the write protection over. So a mark of the renamed photo says the same as before.
+    void aCopyForARenameIsAsProtected() {
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make({"a.jpg", "a.psd", "a.xmp"}));
+        const auto isProtected = [&](const char* name) { return QFile::exists(place.file(name)) && !(QFile::permissions(place.file(name)) & QFileDevice::WriteOwner); };
+        QVERIFY(QFile::setPermissions(place.file("a.xmp"), QFileDevice::ReadOwner));
+        const auto writable = qScopeGuard([&] { for (const char* name : {"a.xmp", "b.xmp"}) QFile::setPermissions(place.file(name), QFileDevice::ReadOwner | QFileDevice::WriteOwner); });
+        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        QVERIFY(rename.go() && rename.result["success"].toBool());
+        QVERIFY(isProtected("a.xmp") && isProtected("b.xmp") && !isProtected("b.jpg"));
     }
     // Nothing is overwritten. It is said before the rename, and the photo can still be renamed without its .xmp files.
     void aRenameSaysThatANameIsTaken_data() {

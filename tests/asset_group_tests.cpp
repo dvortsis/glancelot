@@ -605,7 +605,11 @@ private slots:
         // With only the files themselves, what was found is listed as staying.
         const auto only = expand(requested, Scope::FileOnly, Operation::Move, nullptr);
         QCOMPARE(included(only), asked);
-        for (const QString& file : found) QCOMPARE(excluded(only).at(file), Exclusion::NotApplicable);
+        const auto left = excluded(only);
+        for (const QString& file : found) {
+            QVERIFY(left.contains(file));
+            QCOMPARE(left.at(file), Exclusion::NotApplicable);
+        }
     }
     void sidecarsOfFilesInNoGroupStopAtTheCap() {
         FakeVolume volume;
@@ -618,7 +622,9 @@ private slots:
         volume.directories[root()] = files;
         const auto e = expand(requested, Scope::Asset, Operation::Copy, nullptr);
         QCOMPARE(e.included.size(), kMaxExpandedItems);
-        QCOMPARE(excluded(e).at("a.xmp"), Exclusion::LimitReached);
+        const auto left = excluded(e);
+        QVERIFY(left.contains("a.xmp"));
+        QCOMPARE(left.at("a.xmp"), Exclusion::LimitReached);
     }
 
     // --- Bounds

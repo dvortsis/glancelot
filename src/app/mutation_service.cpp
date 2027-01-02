@@ -675,6 +675,8 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
     }
     for (Step& step : steps) if (!broken && !take(step)) broken = &step;
     if (!broken) {
+        for (const Step& step : steps) // as every copy takes it over
+            if (step.copies() && !(QFile::permissions(step.from) & QFileDevice::WriteOwner)) copy_safety::makeReadOnly(step.to);
         finish();
         result[QStringLiteral("success")] = true;
         result[QStringLiteral("newPath")] = cleanTarget;
@@ -688,8 +690,7 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
         if (&step != broken) step.failed(journal::Outcome::Cancelled, {});
     }
     for (Step& step : steps) {
-        if (step.at == step.to) step.outcome = journal::Outcome::Done;
-        else if (!step.copies() && step.at != step.from) step.outcome = journal::Outcome::OriginalDisplaced;
+        if (!step.copies() && step.at != step.to && step.at != step.from) step.outcome = journal::Outcome::OriginalDisplaced;
     }
     const bool whole = std::all_of(steps.begin(), steps.end(), [](const Step& step) { return step.copies() || step.at == step.from; });
     if (whole) {

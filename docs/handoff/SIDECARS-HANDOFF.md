@@ -28,7 +28,7 @@ The titles and the results count what was selected. The question of a delete say
 4. **The default** (`41ca3d3e`, the lead's decision of January 1, 2027). Nobody can select the `.xmp` files any more, so leaving them behind would lose the ratings out of sight. Every delete, cut and copy starts with the plan scope `sidecars`, which "Delete rejected photos" had already. Contract: ASSET-GROUP, "The scope that every delete, copy, move and rename starts with".
 5. **Journal** (`69502f88`). A record that has only a path never says that a file is unchanged.
 6. **Files in no group** (`f849db96`, the lead's decision of January 2, 2027). `expand` finds the `.xmp` files of a requested file that no group has, in the listing that it has read anyway. `SidecarRule` still says which stay. Groups don't change. Contract: ASSET-GROUP, "Files in no group".
-7. **Rename** (`daf578cb` and the test commit after it, the lead's decision of January 2, 2027). `planRename` has the scope `sidecars`. One rename is now a list of steps that all happen or are all taken back. Contract: ASSET-GROUP, "A rename takes its `.xmp` files along".
+7. **Rename** (`daf578cb` and the two small commits after it, the lead's decision of January 2, 2027). `planRename` has the scope `sidecars`. One rename is now a list of steps that all happen or are all taken back. Contract: ASSET-GROUP, "A rename takes its `.xmp` files along".
 
 ## Decisions taken
 
@@ -44,7 +44,7 @@ The titles and the results count what was selected. The question of a delete say
 - **Only the file's own `.xmp` files.** `IMG.jpg.xmp` never goes along with `IMG.CR2`.
 - **Files selected one by one** mean these files. An `.xmp` file that was selected itself (with "Show hidden files") stays only for a photo that was selected too and couldn't go, and it brings no photo along.
 - **Rename: all or nothing.** If an `.xmp` file can't get its new name, the photo gets its old one back and the dialog stays open with the reason. The other way, a photo with its new name and a message, would leave the two apart, which is what this is to end. If something can't go back, the text says what has which name.
-- **Rename: the photo first, then its `.xmp` files, and the copies last.** The copies are made before anything gets a new name, so a full drive changes nothing.
+- **Rename: the photo first, then its `.xmp` files, and the copies last.** The copies are made before anything gets a new name, so a full drive changes nothing. A copy takes the time and the write protection over, as a copy of a move does.
 - **Rename: a name that is taken stops it**, and the two ways on are another name or "Rename only this file". The second then shows the ratings of the `.xmp` file that is there, as a rename to such a name did before.
 - **Rename: after a crash in the middle nothing is finished by itself.** The next start says what was done, as for every operation. The photo can have its new name and the `.xmp` file the old one. Finishing a rename that nobody watches is no part of the journal's contract.
 - **Rename: RAW files with the same name in two formats** (`IMG.CR2` and `IMG.NEF`) and one `IMG.xmp`: nobody can tell whose it is, so it keeps its name and is listed, as for the other commands.
@@ -95,26 +95,31 @@ In that run `sidecar_move` keeps "nobody" and "nobody, and another set goes too"
 
 Failure and cancel: a folder that can't be read, or only partly, for the plan and for the run; photos that can't be moved; a file that comes after the question; the journal of each.
 
-**The two gaps (January 2).** New tests: `aFileInNoGroupFindsItsSidecars`, `sidecarsOfFilesInNoGroupStopAtTheCap`, `aFileInNoGroupIsNumberedWithItsSidecars` (`asset_group`), `filesOfNoSet`, `aRenameTakesThem`, `aRenameSaysThatANameIsTaken`, `aRenameThatFailsPutsAllBack`, `aRenameThatStopsHalfwaySaysWhatIsWhere` (`sidecar_move`), `aRefusedFileOfNoSetKeepsItsSidecar` (`shown_file_identity`), `aRenameWithItsRatingsKilledInTheMiddle` (`operation_journal_service`), `aRenameTakesThem` and seven rows of `whatGoesAlong` (`sidecar_default_ui`). Changed to the new behaviour: `folderAndLinkRequestsNeverGainCompanions`, `renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason`, `theKeyboardWalksTheChoices` ("rename") and `theSameNameCanBeTriedAgain`.
+**The two gaps (January 2).** New tests: `aFileInNoGroupFindsItsSidecars`, `sidecarsOfFilesInNoGroupStopAtTheCap`, `aFileInNoGroupIsNumberedWithItsSidecars` (`asset_group`), `filesOfNoSet`, `aRenameTakesThem`, `aCopyForARenameIsAsProtected`, `aRenameSaysThatANameIsTaken`, `aRenameThatFailsPutsAllBack`, `aRenameThatStopsHalfwaySaysWhatIsWhere` (`sidecar_move`), `aRefusedFileOfNoSetKeepsItsSidecar` (`shown_file_identity`), `aRenameWithItsRatingsKilledInTheMiddle` (`operation_journal_service`), `aRenameTakesThem` and seven rows of `whatGoesAlong` (`sidecar_default_ui`). Changed to the new behaviour: `folderAndLinkRequestsNeverGainCompanions`, `renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason`, `theKeyboardWalksTheChoices` ("rename") and `theSameNameCanBeTriedAgain`.
 
 The first fault run, which has the table above, also takes back both points as a whole. Red there:
 
 | Taken back | Red |
 | --- | --- |
-| Files in no group | `asset_group`: most rows of `aFileInNoGroupFindsItsSidecars`, and the two tests after it; `sidecar_move`: `filesOfNoSet`, both; `sidecar_default_ui`: the `.psd` and video rows of `whatGoesAlong` that have an `.xmp` file to take |
+| Files in no group | `asset_group`: eleven rows of `aFileInNoGroupFindsItsSidecars` (below), `sidecarsOfFilesInNoGroupStopAtTheCap`, `aFileInNoGroupIsNumberedWithItsSidecars`, `folderAndLinkRequestsNeverGainCompanions` (where links can be made); `sidecar_move`: `filesOfNoSet`, both; `sidecar_default_ui`, `whatGoesAlong`: "delete, a .psd file", "delete, a .psd file beside its photo", "delete, a video alone, without it", "move, a video alone", "move, a .psd file beside its photo", "copy, a video alone", "copy a .psd file into its own folder" |
 | A refused file of any format keeps its `.xmp` file | `shown_file_identity`: `aRefusedFileOfNoSetKeepsItsSidecar`, "move" ("delete" was right before too) |
-| The rename as a whole | `sidecar_move`: the four rename tests, every row; `operation_journal_service`: `aRenameWithItsRatingsKilledInTheMiddle`, every row; `sidecar_default_ui`: `aRenameTakesThem`, every row; `asset_group_ui`: `renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason`, and "rename" of `theKeyboardWalksTheChoices`; `operation_journal_ui`: `theSameNameCanBeTriedAgain` |
+| The rename as a whole | `sidecar_move`: the five rename tests, every row; `operation_journal_service`: `aRenameWithItsRatingsKilledInTheMiddle`, every row; `sidecar_default_ui`: `aRenameTakesThem`, every row; `asset_group_ui`: `renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason`, and "rename" of `theKeyboardWalksTheChoices`; `operation_journal_ui`: `theSameNameCanBeTriedAgain` |
+
+The eleven rows are "a video alone", "both names", "in other letters", "in other letters, on a drive that tells them apart", "the one in the same letters first", "each its own", "two share one", "asked for too", "a name without an ending", "the sidecar of a photo that stays" and "an export beside its photo". The other five stay green in both runs: "a set that was asked for has it", "nobody knows whose it is", "a file that never has one", "the sidecar alone" and "a file that is gone".
+
+In `shown_file_identity`, `operation_journal_service` and `operation_journal_ui` only the tests named here count in the first run. Its other faults may reach more tests there.
 
 The second fault run takes back single parts:
 
 | Taken back | Red |
 | --- | --- |
 | A folder has none | `asset_group`: `folderAndLinkRequestsNeverGainCompanions` |
-| The shared key | `asset_group`: `aFileInNoGroupIsNumberedWithItsSidecars` and rows of `aFileInNoGroupFindsItsSidecars` |
-| The letters of the file first | `asset_group`: "the one in the same letters first" |
+| The shared key | `asset_group`: `aFileInNoGroupIsNumberedWithItsSidecars` and the eleven rows of `aFileInNoGroupFindsItsSidecars` |
+| The letters of the file first | `asset_group`: "the one in the same letters first", which the shared key turns red as well |
 | Asked again before the rename | `sidecar_move`, `aRenameTakesThem`: "one that came later needs it", "nobody knows" |
 | The name up to the last dot, and the ending | the same: "a name with more dots", "an ending in capitals stays so" |
 | The record says "copy" | the same: "its JPEG needs one", "a file of another program needs it" |
+| The write protection | `sidecar_move`: `aCopyForARenameIsAsProtected` |
 | Said before the rename | `sidecar_move`: `aRenameSaysThatANameIsTaken`, every row; `sidecar_default_ui`: the two rows "the name is taken" |
 | All or nothing | `sidecar_move`: `aRenameThatFailsPutsAllBack`, every row; `aRenameThatStopsHalfwaySaysWhatIsWhere`, "an .xmp file" |
 | The program follows the photo | the same test, "the photo" |
