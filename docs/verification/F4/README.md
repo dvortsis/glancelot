@@ -36,13 +36,13 @@ cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TEST
   -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 cmake --build build-asan --parallel
 mkdir -p "$PWD/reports"
-export ASAN_OPTIONS="detect_leaks=0:allocator_may_return_null=1:log_path=$PWD/reports/asan"
+export ASAN_OPTIONS="detect_leaks=0:allocator_may_return_null=1:handle_segv=2:handle_sigbus=2:log_path=$PWD/reports/asan"
 export UBSAN_OPTIONS="print_stacktrace=1:log_path=$PWD/reports/ubsan"
 ctest --test-dir build-asan --output-on-failure -LE budget -E '^(build_hardening|diagnostics)$'
 test -z "$(ls -A reports)"
 ```
 
-The last line matters. The viewer sends its decoder's error output to the null device, so without `log_path` a report from the decoder is lost, and a test that expects a decoder to fail could pass because of it.
+The last line matters. The viewer sends its decoder's error output to the null device, so without `log_path` a report from the decoder is lost, and a test that expects a decoder to fail could pass because of it. `handle_segv=2` and `handle_sigbus=2` keep the app's own crash handler from taking ASan's place; otherwise a plain crash writes no report.
 
 Left out, with the reason:
 

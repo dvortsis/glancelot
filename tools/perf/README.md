@@ -182,7 +182,7 @@ and checks these failures both normally and under Python -O.
 ## Soak (F4)
 
 `soak.py` runs the app as it ships for half an hour: it steps through the full-size photos, compares two and four of them, scrolls grids of
-1,000 and 10,000 entries, plays a generated 100-frame GIF and steps through its frames, and ends one decoder every two minutes. A small Qt
+1,000 and 10,000 entries, plays a generated 100-frame GIF and steps through its frames, and ends one decoder every two minutes, though never the one of the GIF. A small Qt
 plugin, `soak_driver.cpp`, runs `soak_driver.qml` inside the app; Qt loads it because of `QT_QPA_GENERIC_PLUGINS`, so the app itself has no
 code for this. The script takes `QV4_*` out of the environment, so that the QML engine runs as it does for a person.
 

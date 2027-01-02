@@ -33,7 +33,7 @@ Timer {
         todo.unshift({ name: "open again", hold: 150, go: () => viewer.open(path), done: settled,
                        after: () => { if (viewer.imageReady) counts.recovered++; else counts.lost++ } })
     }
-    function addOpen(path) { add("open", 300, () => viewer.open(path), settled, photoArrived) }
+    function addOpen(path, name) { add(name || "open", 300, () => viewer.open(path), settled, photoArrived) }
     function addStep(forward) {
         add("step", 150, () => { before = viewer.filePath; if (forward) viewer.next(); else viewer.previous() }, settled,
             () => { if (viewer.filePath !== before) counts.steps++; photoArrived() })
@@ -72,7 +72,7 @@ Timer {
                 })
             add("single photo", 300, () => viewer.trigger("view-preview"), () => !win.gridMode)
         }
-        addOpen(soak.plan.animation)
+        addOpen(soak.plan.animation, "open the animation")
         add("play", 3000, () => {}, () => viewer.animationController.isAnimated)
         add("pause", 200, () => viewer.trigger("animation-toggle-play-pause"), () => !viewer.animationController.playing)
         for (let i = 0; i < 5; ++i) {

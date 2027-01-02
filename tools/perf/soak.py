@@ -29,6 +29,8 @@ MANIFEST = Path(__file__).with_name("fixtures-v1.json")
 # The app's own rule for its photos (src/app/resource_ledger.cpp and resource_limit_probe.cpp): this share of the memory that is free, or
 # what the container allows, without the reserve.
 FREE_SHARE, RESERVE = 0.40, 64 * MIB
+# No decoder is ended then: a photo is opened once more after that, but an animation that lost its decoder just stops.
+SPARED = (None, "start", "end", "open the animation", "play", "pause", "frame step")
 NEEDED = ("rounds", "steps", "scrolls", "compares", "compareSteps", "animationFrames", "frameSteps")
 
 
@@ -260,7 +262,7 @@ def watch(args, system, plan, environment, work, seconds):
                         run["decoder_peak"] = max([run["decoder_peak"]] + [size[1] for size in sizes])
                         print(f"{now:7.1f} s  viewer {viewer[0] / MIB:7.1f} MiB  decoders {len(sizes)}: {run['decoders'][-1][1] / MIB:7.1f} MiB"
                               f"  {counts.get('phase', '')}", flush=True)
-                if now >= next_end and alive and counts.get("phase") not in (None, "start", "end"):
+                if now >= next_end and alive and counts.get("phase") not in SPARED:
                     victim = chance.choice(alive)
                     if victim in system.decoders(app.pid):  # still a decoder of this very app
                         try:
