@@ -331,6 +331,18 @@ int childMain(const QStringList& args) {
         done.wait(20000);
         return 4;
     }
+    if (what == "move-with-ratings") {               // killed right before the .xmp file moves, after the photo did
+        copy_safety::setFaultHookForTesting([media](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::BeforeRename && QFileInfo(path).fileName() == "a.xmp" && !path.startsWith(media)) die();
+            return false;
+        });
+        CopyMoveService service;
+        QSignalSpy ready(&service, &CopyMoveService::transferPlanReady), done(&service, &CopyMoveService::batchFinished);
+        service.planTransfer({media + "/a.jpg"}, QDir::cleanPath(media + "/../to"), CopyMoveService::TransferMode::Move, "sidecars");
+        if (!ready.wait(20000) || !service.confirmTransfer(ready.at(0).at(0).toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth, false)) return 3;
+        done.wait(20000);
+        return 4;
+    }
     if (what == "exit-in-a-sweep") {                 // main registered endTheSweep first, so it runs last
         copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
         copy_safety::setFaultHookForTesting(waitAtALeftover);
@@ -763,6 +775,41 @@ private slots:
         QCOMPARE(all[0].items.size(), 2u);
         QCOMPARE(all[0].items[0].outcome->outcome, Outcome::Done);
         QCOMPARE(all[0].items[0].outcome->undo, std::uint32_t(UndoCapability::ReverseRename));
+    }
+    // No .xmp file is listed in the app, so the next start names the photo, the file that its ratings are in, and where each is.
+    void theReportNamesRatingsThatStayedBehind_data() {
+        QTest::addColumn<QStringList>("killed"); QTest::addColumn<QString>("photo"); QTest::addColumn<QString>("says");
+        QTest::newRow("a rename") << QStringList{"rename-with-ratings", "b.jpg", "rename"} << "b.jpg" << "a.xmp";
+        QTest::newRow("a rename, another file needs it") << QStringList{"rename-with-ratings", "b.jpg", "copy"} << "b.jpg" << "a.xmp";
+        QTest::newRow("a rename, only other letters") << QStringList{"rename-with-ratings", "A.jpg", "through another name"} << "A.jpg" << ""; // still its own
+        QTest::newRow("a move") << QStringList{"move-with-ratings"} << "../to/a.jpg" << "a.xmp";
+    }
+    void theReportNamesRatingsThatStayedBehind() {
+        QFETCH(QStringList, killed); QFETCH(QString, photo); QFETCH(QString, says);
+        Rig rig;
+        QVERIFY(writeBytes(rig.file("a.jpg"), "photo") && writeBytes(rig.file("a.xmp"), "ratings") && QDir().mkpath(rig.media() + "/../to"));
+        if (killed.contains("copy")) QVERIFY(writeBytes(rig.file("a.psd"), "its own"));
+        QVERIFY(rig.killed(killed));
+        RestartReport service;
+        service.install(rig.journalDir(), std::make_shared<FakeTrash>(rig.temp.filePath("bin")));
+        QSignalSpy announced(&service, &RestartReport::announced);
+        service.check();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 30000);
+        QCOMPARE(announced.size(), 1);
+        const QVariantList operations = announced.at(0).at(0).toMap()["operations"].toList();
+        QCOMPARE(operations.size(), 1);
+        const QVariantList apart = operations.at(0).toMap()["apart"].toList();
+        QCOMPARE(apart.size(), says.isEmpty() ? 0 : 1);
+        const QFileInfo now(QDir::cleanPath(rig.file(photo)));
+        QCOMPARE(bytesOf(now.filePath()), QByteArray("photo"));
+        QCOMPARE(bytesOf(rig.file("a.xmp")), QByteArray("ratings"));
+        if (says.isEmpty()) return;
+        const QVariantMap row = apart.at(0).toMap();
+        QCOMPARE(row["photo"].toString(), now.fileName());
+        QCOMPARE(QDir::fromNativeSeparators(row["photoFolder"].toString()), now.path());
+        QCOMPARE(row["ratings"].toStringList(), QStringList{says});
+        QCOMPARE(QDir::fromNativeSeparators(row["path"].toString()), QDir::cleanPath(rig.file(says)));
+        QCOMPARE(QDir::fromNativeSeparators(row["folder"].toString()), QDir::cleanPath(rig.media()));
     }
     // The record is there before the first step, and the next start names the photo.
     void theReportNamesARenameThatWasKilled_data() {

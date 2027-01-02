@@ -442,8 +442,8 @@
         <translation>[Ît wàs réplàçéd õr çhàñgéd àftér ýõû séléçtéd ît, sõ ît stàýs îñ plàçé. Çhéçk ît, séléçt ît àgàîñ, théñ trý àgàîñ.]</translation>
     </message>
     <message>
-        <source>Its edits stay with it: %1.</source>
-        <translation>[Îts édîts stàý wîth ît: %1.]</translation>
+        <source>Its ratings stay with it: %1.</source>
+        <translation>[Îts ràtîñgs stàý wîth ît: %1.]</translation>
     </message>
     <message>
         <source>1 photo stays, because its marks can&apos;t be read or contradict each other.</source>
@@ -558,8 +558,8 @@
         <translation>[Mõvé %1 réjéçtéd phõtõs îñ “%2” tõ thé %3?]</translation>
     </message>
     <message>
-        <source>The photos and their .xmp files</source>
-        <translation>[Thé phõtõs àñd théîr .xmp fîlés]</translation>
+        <source>The photos, with their ratings</source>
+        <translation>[Thé phõtõs, wîth théîr ràtîñgs]</translation>
     </message>
     <message>
         <source>Only the selected files, with their ratings</source>
@@ -614,8 +614,8 @@
         <translation>[1 .xmp fîlé stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
     </message>
     <message>
-        <source>Its edits stay in the folder: %1.</source>
-        <translation>[Îts édîts stàý îñ thé fõldér: %1.]</translation>
+        <source>Its ratings stay in the folder: %1.</source>
+        <translation>[Îts ràtîñgs stàý îñ thé fõldér: %1.]</translation>
     </message>
     <message>
         <source>Each .xmp file goes with its photo, unless another file needs it too.</source>
@@ -2804,6 +2804,26 @@
         <translation>[Thé .xmp fîlé wîth thé ràtîñgs wõûld bé çàlléd “%1”, àñd thàt ñàmé îs tàkéñ. Çhõõsé àñõthér ñàmé.]</translation>
     </message>
     <message>
+        <source>“%1” will share these ratings.</source>
+        <translation>[“%1” wîll shàré thésé ràtîñgs.]</translation>
+    </message>
+    <message>
+        <source>“%1” and other files with this name will share these ratings.</source>
+        <translation>[“%1” àñd õthér fîlés wîth thîs ñàmé wîll shàré thésé ràtîñgs.]</translation>
+    </message>
+    <message>
+        <source>“%1” will show the ratings of “%2”.</source>
+        <translation>[“%1” wîll shõw thé ràtîñgs õf “%2”.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t renamed, because “%1” has come into this folder and would share these ratings. Press Rename again if that is right.</source>
+        <translation>[Ît wàsñ&apos;t réñàméd, béçàûsé “%1” hàs çõmé îñtõ thîs fõldér àñd wõûld shàré thésé ràtîñgs. Préss Réñàmé àgàîñ îf thàt îs rîght.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t renamed, because “%1” has come into this folder and it would show those ratings. Press Rename again if that is right.</source>
+        <translation>[Ît wàsñ&apos;t réñàméd, béçàûsé “%1” hàs çõmé îñtõ thîs fõldér àñd ît wõûld shõw thõsé ràtîñgs. Préss Réñàmé àgàîñ îf thàt îs rîght.]</translation>
+    </message>
+    <message>
         <source>This name is too long for the .xmp file with the ratings. Choose a shorter one.</source>
         <translation>[Thîs ñàmé îs tõõ lõñg fõr thé .xmp fîlé wîth thé ràtîñgs. Çhõõsé à shõrtér õñé.]</translation>
     </message>
@@ -2838,6 +2858,10 @@
     <message>
         <source>The file keeps its name, because its .xmp file “%1” couldn&apos;t be renamed with it. %2</source>
         <translation>[Thé fîlé kééps îts ñàmé, béçàûsé îts .xmp fîlé “%1” çõûldñ&apos;t bé réñàméd wîth ît. %2]</translation>
+    </message>
+    <message>
+        <source>The copy “%1” couldn&apos;t be removed from this folder. Delete it if you don&apos;t need it.</source>
+        <translation>[Thé çõpý “%1” çõûldñ&apos;t bé rémõvéd frõm thîs fõldér. Délété ît îf ýõû dõñ&apos;t ñééd ît.]</translation>
     </message>
     <message>
         <source>The rename stopped halfway, and the old name couldn&apos;t be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.</source>
@@ -4390,8 +4414,24 @@
         <translation>[“%1” îs àlréàdý îñ thîs fõldér.]</translation>
     </message>
     <message>
+        <source>Files with the same name are already in this folder, such as “%1”.</source>
+        <translation>[Fîlés wîth thé sàmé ñàmé àré àlréàdý îñ thîs fõldér, sûçh às “%1”.]</translation>
+    </message>
+    <message>
         <source>%L1 of these names are already in this folder.</source>
         <translation>[%L1 õf thésé ñàmés àré àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>Same photo: share the ratings</source>
+        <translation>[Sàmé phõtõ: shàré thé ràtîñgs]</translation>
+    </message>
+    <message>
+        <source>Different photos: give new names</source>
+        <translation>[Dîfféréñt phõtõs: gîvé ñéw ñàmés]</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>[Skîp]</translation>
     </message>
     <message>
         <source>Keep both, renaming what&apos;s copied so each set stays together</source>
@@ -4456,6 +4496,10 @@
     <message>
         <source>Skipped because the destination changed after you confirmed.</source>
         <translation>[Skîppéd béçàûsé thé déstîñàtîõñ çhàñgéd àftér ýõû çõñfîrméd.]</translation>
+    </message>
+    <message>
+        <source>Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.</source>
+        <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé twõ wõûld shàré théîr ràtîñgs. Pàsté àgàîñ tõ çhõõsé.]</translation>
     </message>
     <message>
         <source>It stays, because “%1” may need it.</source>
@@ -4890,8 +4934,8 @@
         <translation>[Ît wàs réplàçéd õr çhàñgéd àftér ýõû séléçtéd ît. Çhéçk ît, séléçt ît àgàîñ, théñ çõpý õr çût ît àgàîñ.]</translation>
     </message>
     <message>
-        <source>Its edits stay with it: %1.</source>
-        <translation>[Îts édîts stàý wîth ît: %1.]</translation>
+        <source>Its ratings stay with it: %1.</source>
+        <translation>[Îts ràtîñgs stàý wîth ît: %1.]</translation>
     </message>
     <message>
         <source>1 photo was left out, because its marks don&apos;t match the filter any more, can&apos;t be read or weren&apos;t saved.</source>
@@ -4978,6 +5022,10 @@
         <translation>[Shõw fîlés képt àftér àñ îñtérrûptîõñ]</translation>
     </message>
     <message>
+        <source>Show “%1” in its folder</source>
+        <translation>[Shõw “%1” îñ îts fõldér]</translation>
+    </message>
+    <message>
         <source>An interruption left something that needs a look.</source>
         <translation>[Añ îñtérrûptîõñ léft sõméthîñg thàt ñééds à lõõk.]</translation>
     </message>
@@ -4996,6 +5044,22 @@
     <message>
         <source>Several changes to your files were cut short.</source>
         <translation>[Sévéràl çhàñgés tõ ýõûr fîlés wéré çût shõrt.]</translation>
+    </message>
+    <message>
+        <source>“%1” has its new name, but its ratings are still in “%2”. Both are in %3.</source>
+        <translation>[“%1” hàs îts ñéw ñàmé, bût îts ràtîñgs àré stîll îñ “%2”. Bõth àré îñ %3.]</translation>
+    </message>
+    <message>
+        <source>“%1” was moved to %2, but its ratings are still in “%3”, in %4.</source>
+        <translation>[“%1” wàs mõvéd tõ %2, bût îts ràtîñgs àré stîll îñ “%3”, îñ %4.]</translation>
+    </message>
+    <message>
+        <source>The same happened to 1 more photo.</source>
+        <translation>[Thé sàmé hàppéñéd tõ 1 mõré phõtõ.]</translation>
+    </message>
+    <message>
+        <source>The same happened to %1 more photos.</source>
+        <translation>[Thé sàmé hàppéñéd tõ %1 mõré phõtõs.]</translation>
     </message>
     <message>
         <source>A change to your files was cut short.</source>
