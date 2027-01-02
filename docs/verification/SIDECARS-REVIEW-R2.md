@@ -11,12 +11,12 @@
 
 | Part | Verdict |
 | --- | --- |
-| Move, copy and paste ask when a photo of the same name is already there | APPROVED, conditional on the build and the runs |
+| Move, copy and paste ask when a photo of the same name is already there | CHANGES REQUIRED: B3, which the lead has |
 | The look again before each file goes | APPROVED, conditional on the build and the runs |
-| Rename says who shares the ratings | CHANGES REQUIRED: B2, which the lead has |
+| Rename says who shares the ratings | CHANGES REQUIRED: B2 and B3, which the lead has |
 | The notice after an interrupted rename or move | CHANGES REQUIRED: B1 |
 
-Both fixes are small. A re-review of the fix diff is enough.
+The fixes are small. A re-review of the fix diff is enough.
 
 ## Blocking
 
@@ -25,10 +25,12 @@ Both fixes are small. A re-review of the fix diff is enough.
 - *Where.* `apartFrom` in `src/app/restart_report.cpp` (lines 413-436) reads the record from its first item, at most `kMaxPages` = 64 pages of `kMaxIntentBatch` = 64. That is the first 4,096 items. One move can have 100,000.
 - *Scenario.* More than about 2,050 photos with an `.xmp` file each are moved to another folder. The computer stops after item 4,096, between a photo and its `.xmp` file. Each `.xmp` file runs right after its photo, so the two that were parted are at the end of what was recorded, which is never read.
 - *What the person sees.* "A change to your files was cut short", with the two numbers. No name, no folder, no "Show". The photo has no stars in its new folder, and the grid hides the `.xmp` file in the old one. Nothing is lost, but this is what B2 of the first round was about, and a large move is the one most likely to be interrupted.
-- *Smallest fix.* Read the last pages instead of the first ones, for example from a few batches before the number of items that have a result. The limit can stay. Files that failed earlier in the record aren't an interruption, and were told when they failed.
+- *Smallest fix.* Read the whole record, which has at most `kMaxItemsPerOperation` items, on the worker as now. Look whether it was cancelled at each page, and find the `.xmp` file by its key instead of comparing each photo with each one (lines 445-455), because the two lists can then be long. Reading only the last pages isn't enough: what failed earlier in the move is shown when the command ends, so after a crash nobody has seen that either.
 - *Test.* No test has more than a few items. Add a record with more than 4,096 whose last photo is done and whose `.xmp` file isn't. It fails today.
 
 **B2. One point about the line in the rename dialog.** The lead has the scenario, the lines and a proposed fix. No test row covers it.
+
+**B3. One case that the question, and the line in the rename dialog, leave out.** The lead has the scenario, the lines and a proposed fix. Two test rows and a sentence of `docs/contracts/ASSET-GROUP.md` say the opposite today and change with it.
 
 ## Not blocking
 
@@ -36,9 +38,8 @@ Both fixes are small. A re-review of the fix diff is enough.
 2. **(1.0) "Paste again to choose." after a cut.** When at least one file was moved, the cut is used up and the clipboard is empty, so pasting again does nothing (`ui/TransferFlow.qml`, lines 333-336). For a move, say "Cut it and paste again to choose."
 3. **(1.1) "New names" and files that are in no set.** A RAW file, its JPEG, their video and the `.xmp` files get one number, and it is free for all of them. A file that is in no set, such as a `.psd`, is numbered on its own. The lead has the details.
 4. **(1.1) How old the look again can be.** Up to one second plus twenty times what the listing takes, as the contract says. On a drive that needs ten seconds for a listing, that is minutes.
-5. **(1.1) `apartFrom` compares each photo with each `.xmp` file that didn't go,** and makes the key again each time, without looking whether it was cancelled. With the limit of today that is bounded and on a worker. If the fix of B1 raises the limit, look the keys up instead.
-6. **(1.1) Renaming an `.xmp` file itself,** with hidden items shown, to the name of another photo brings no line in the dialog. The person names it so on purpose.
-7. **(1.1) A reason that isn't quite right.** In a rare order of names, a file is left with "came into the folder after you confirmed" although the other one was there before. The file stays, so it is safe.
+5. **(1.1) A reason that isn't quite right.** In a rare order of names, a file is left with "came into the folder after you confirmed" although the other one was there before. The file stays, so it is safe.
+6. **(1.1) One more point about the line in the rename dialog.** The lead has it.
 
 ## What was looked at, and holds
 
@@ -64,4 +65,4 @@ Both fixes are small. A re-review of the fix diff is enough.
   - whole programs: `shown_file_identity_ui`, `copy_move`, `long_paths`, `dialog_frame_ui`, `mutation`
 - *Fault runs 1 to 3*: exactly the red rows of the tables in `docs/handoff/SIDECARS-HANDOFF.md`.
 - *Windows*: the build with MSVC, and the same rows.
-- After the fixes: the new rows for B1 and B2, red without the fix.
+- After the fixes: the new rows for B1, B2 and B3, red without the fix.
