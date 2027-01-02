@@ -42,7 +42,7 @@ private slots:
         for (const char* key : {"0", "1", "2", "3", "4", "5", "6", "9", "N", "P", "U", "X", "Ctrl+1"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
-        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
+        failOnQmlWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
         if (flag(*h, "gridMode")) h->viewer.trigger("grid");
         h->window->setProperty("focusMode", false);
         h->viewer.setTextScale(1); h->viewer.setLargeTargets(false); h->viewer.setHighContrast(false);
@@ -62,6 +62,11 @@ private slots:
     }
     void cleanupTestCase() { closeWindow(); }
 
+    // Testlib can't take a warning of another thread while a test ends, so it goes past testlib and fails nothing.
+    void aWarningOfAnotherThreadGoesToTheLog() {
+        const std::unique_ptr<QThread> other(QThread::create([] { qWarning("CullingBar.qml: not from the window"); }));
+        other->start(); QVERIFY(other->wait(kWait));
+    }
     void aKeyOnTheCanvasMarksThePhoto() {
         Photos media(3); QVERIFY(openPhotos(media));
         const auto before = journal->list().size();

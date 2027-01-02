@@ -1,6 +1,7 @@
 // D2 (docs/contracts/CAPABILITY.md): Settings > Capabilities, the lines of the metadata inspector and the check of the reference window,
 // through the shipped Main.qml with the real service and the real decoder. Monitors, the drive and the display system are made up.
 // With GLANCELOT_CAPABILITY_SHOTS set, pictures go to the log as text.
+#include "qml_warnings.hpp"
 #include "ui_test_support.hpp"
 #include "capability_service.hpp"
 #include <QAccessible>
@@ -161,7 +162,7 @@ private slots:
     }
     void init() {
         config = std::make_unique<QTemporaryDir>(); QVERIFY(config->isValid()); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8());
-        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(CapabilityPage|MetadataHud)\\.qml:.*[Bb]inding loop"));
+        failOnQmlWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(CapabilityPage|MetadataHud)\\.qml:.*[Bb]inding loop"));
     }
 
     void settingsListAllFourSections() {
