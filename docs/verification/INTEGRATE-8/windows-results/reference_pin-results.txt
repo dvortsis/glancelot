@@ -1,0 +1,114 @@
+********* Start testing of ReferencePinTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : ReferencePinTests::initTestCase()
+QWARN  : ReferencePinTests::commandsStayDistinct() QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : ReferencePinTests::commandsStayDistinct() No QRhi found for window 0x1ca2cffd2f0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::commandsStayDistinct()
+QWARN  : ReferencePinTests::bothPinsShareOneDecodedFrame() No QRhi found for window 0x1ca2da480f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::bothPinsShareOneDecodedFrame() No QRhi found for window 0x1ca2da480f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::bothPinsShareOneDecodedFrame() No QRhi found for window 0x1ca2cffcdf0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::bothPinsShareOneDecodedFrame()
+QWARN  : ReferencePinTests::closeParity() No QRhi found for window 0x1ca2f81a090, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::closeParity() No QRhi found for window 0x1ca2f81a090, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::closeParity() No QRhi found for window 0x1ca30a63980, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::closeParity() No QRhi found for window 0x1ca2d7d2080, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::closeParity() No QRhi found for window 0x1ca2f81a090, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::closeParity() No QRhi found for window 0x1ca30a63980, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::closeParity()
+QWARN  : ReferencePinTests::pinReplacementParity() No QRhi found for window 0x1ca2da48ef0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinReplacementParity() No QRhi found for window 0x1ca30a62b80, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinReplacementParity() No QRhi found for window 0x1ca2da48ef0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinReplacementParity() No QRhi found for window 0x1ca2da48ef0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinReplacementParity() No QRhi found for window 0x1ca30b26980, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinReplacementParity() No QRhi found for window 0x1ca2da48ef0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinReplacementParity() No QRhi found for window 0x1ca30a62b80, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::pinReplacementParity()
+QWARN  : ReferencePinTests::recoveryWhileBothActive() No QRhi found for window 0x1ca2da487f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::recoveryWhileBothActive() No QRhi found for window 0x1ca30a63d80, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::recoveryWhileBothActive() No QRhi found for window 0x1ca2da487f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::recoveryWhileBothActive() No QRhi found for window 0x1ca2da487f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::recoveryWhileBothActive() No QRhi found for window 0x1ca2ce173b0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::recoveryWhileBothActive() No QRhi found for window 0x1ca2da487f0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::recoveryWhileBothActive()
+QWARN  : ReferencePinTests::budgetShedsReferenceBeforeOutputPin() No QRhi found for window 0x1ca2da460f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::budgetShedsReferenceBeforeOutputPin() No QRhi found for window 0x1ca30a65d80, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::budgetShedsReferenceBeforeOutputPin() No QRhi found for window 0x1ca2da460f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::budgetShedsReferenceBeforeOutputPin() No QRhi found for window 0x1ca2da460f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::budgetShedsReferenceBeforeOutputPin() No QRhi found for window 0x1ca34695030, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::budgetShedsReferenceBeforeOutputPin() No QRhi found for window 0x1ca2da460f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::budgetShedsReferenceBeforeOutputPin() No QRhi found for window 0x1ca30a65d80, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::budgetShedsReferenceBeforeOutputPin()
+QWARN  : ReferencePinTests::referenceNeverShedsOutputHeldFrame() No QRhi found for window 0x1ca2da487f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::referenceNeverShedsOutputHeldFrame() No QRhi found for window 0x1ca2da487f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::referenceNeverShedsOutputHeldFrame() No QRhi found for window 0x1ca346966e0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::referenceNeverShedsOutputHeldFrame() No QRhi found for window 0x1ca346966e0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::referenceNeverShedsOutputHeldFrame() No QRhi found for window 0x1ca2da487f0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::referenceNeverShedsOutputHeldFrame()
+QWARN  : ReferencePinTests::budgetRefusalHasItsOwnNotice() No QRhi found for window 0x1ca2da468f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::budgetRefusalHasItsOwnNotice() No QRhi found for window 0x1ca2da468f0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::budgetRefusalHasItsOwnNotice()
+QWARN  : ReferencePinTests::refusalNoticeNamesThePinnedOutput() No QRhi found for window 0x1ca2da48af0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeNamesThePinnedOutput() No QRhi found for window 0x1ca2da48af0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeNamesThePinnedOutput() No QRhi found for window 0x1ca306c92a0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeNamesThePinnedOutput() No QRhi found for window 0x1ca2da48af0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::refusalNoticeNamesThePinnedOutput()
+QWARN  : ReferencePinTests::refusalNoticeNamesTheComparison() No QRhi found for window 0x1ca2da491f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeNamesTheComparison() No QRhi found for window 0x1ca2da491f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeNamesTheComparison() No QRhi found for window 0x1ca30c3dc40, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeNamesTheComparison() No QRhi found for window 0x1ca2da491f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeNamesTheComparison() No QRhi found for window 0x1ca30c3dc40, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeNamesTheComparison() No QRhi found for window 0x1ca30c3dc40, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::refusalNoticeNamesTheComparison()
+QWARN  : ReferencePinTests::refusalNoticeForReplacementNamesTheHeldFrame() No QRhi found for window 0x1ca2da460f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeForReplacementNamesTheHeldFrame() No QRhi found for window 0x1ca2da460f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeForReplacementNamesTheHeldFrame() No QRhi found for window 0x1ca30a62180, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeForReplacementNamesTheHeldFrame() No QRhi found for window 0x1ca2e481d60, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeForReplacementNamesTheHeldFrame() No QRhi found for window 0x1ca2e481d60, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::refusalNoticeForReplacementNamesTheHeldFrame() No QRhi found for window 0x1ca2da460f0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::refusalNoticeForReplacementNamesTheHeldFrame()
+QWARN  : ReferencePinTests::heldOutputKeepsItsFrameReferenceIsShed() No QRhi found for window 0x1ca2da46af0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::heldOutputKeepsItsFrameReferenceIsShed() No QRhi found for window 0x1ca2da46af0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::heldOutputKeepsItsFrameReferenceIsShed() No QRhi found for window 0x1ca36501730, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::heldOutputKeepsItsFrameReferenceIsShed() No QRhi found for window 0x1ca2da46af0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::heldOutputKeepsItsFrameReferenceIsShed() No QRhi found for window 0x1ca30a65880, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::heldOutputKeepsItsFrameReferenceIsShed() No QRhi found for window 0x1ca2da46af0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::heldOutputKeepsItsFrameReferenceIsShed()
+QWARN  : ReferencePinTests::pinnedOutputPhotoIsNeverDropped() No QRhi found for window 0x1ca2da45bf0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinnedOutputPhotoIsNeverDropped() No QRhi found for window 0x1ca2da45bf0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinnedOutputPhotoIsNeverDropped() No QRhi found for window 0x1ca34a9cc20, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinnedOutputPhotoIsNeverDropped() No QRhi found for window 0x1ca34a9cc20, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinnedOutputPhotoIsNeverDropped() No QRhi found for window 0x1ca2da45bf0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::pinnedOutputPhotoIsNeverDropped()
+QWARN  : ReferencePinTests::pinHeldBackFrameReplacesPinAtomically() No QRhi found for window 0x1ca2da481f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinHeldBackFrameReplacesPinAtomically() No QRhi found for window 0x1ca2da481f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinHeldBackFrameReplacesPinAtomically() No QRhi found for window 0x1ca34a57280, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinHeldBackFrameReplacesPinAtomically() No QRhi found for window 0x1ca2da481f0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::pinHeldBackFrameReplacesPinAtomically()
+QWARN  : ReferencePinTests::pinHeldBackFrameWithSharedReference() No QRhi found for window 0x1ca2da47ef0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinHeldBackFrameWithSharedReference() No QRhi found for window 0x1ca2da47ef0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinHeldBackFrameWithSharedReference() No QRhi found for window 0x1ca30a63880, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinHeldBackFrameWithSharedReference() No QRhi found for window 0x1ca2f0646b0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinHeldBackFrameWithSharedReference() No QRhi found for window 0x1ca2da47ef0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::pinHeldBackFrameWithSharedReference()
+QWARN  : ReferencePinTests::pinWhileDecodeInFlightKeepsOldPin() No QRhi found for window 0x1ca2da473f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinWhileDecodeInFlightKeepsOldPin() No QRhi found for window 0x1ca2da473f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinWhileDecodeInFlightKeepsOldPin() No QRhi found for window 0x1ca2e664000, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinWhileDecodeInFlightKeepsOldPin() No QRhi found for window 0x1ca2da473f0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinWhileDecodeInFlightKeepsOldPin() No QRhi found for window 0x1ca2e664000, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinWhileDecodeInFlightKeepsOldPin() No QRhi found for window 0x1ca2da473f0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::pinWhileDecodeInFlightKeepsOldPin()
+QWARN  : ReferencePinTests::pinWithAStaleCaptureSaysSo() No QRhi found for window 0x1ca2da47bf0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinWithAStaleCaptureSaysSo() No QRhi found for window 0x1ca2da47bf0, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinWithAStaleCaptureSaysSo() No QRhi found for window 0x1ca2f186800, QQuickRhiItem will not be functional
+QWARN  : ReferencePinTests::pinWithAStaleCaptureSaysSo() No QRhi found for window 0x1ca2da47bf0, QQuickRhiItem will not be functional
+PASS   : ReferencePinTests::pinWithAStaleCaptureSaysSo()
+QWARN  : ReferencePinTests::nativeTextureReleasedOnClose() No QRhi found for window 0x1ca2da456f0, QQuickRhiItem will not be functional
+SKIP   : ReferencePinTests::nativeTextureReleasedOnClose() GPU texture admission needs a native RHI backend; the software backend has none.
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\reference_pin_tests.cpp(633) : failure location
+QWARN  : ReferencePinTests::nativeTextureReleasedOnShed() No QRhi found for window 0x1ca2da45ef0, QQuickRhiItem will not be functional
+SKIP   : ReferencePinTests::nativeTextureReleasedOnShed() GPU texture admission needs a native RHI backend; the software backend has none.
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\reference_pin_tests.cpp(668) : failure location
+PASS   : ReferencePinTests::cleanupTestCase()
+Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 27861ms
+********* Finished testing of ReferencePinTests *********

@@ -1,0 +1,19 @@
+********* Start testing of ThemeContrastTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : ThemeContrastTests::initTestCase()
+QINFO  : ThemeContrastTests::derivedRolesMeetContrastInEveryVariant() light: border min 1.18 -> controlBorder 3.00..3.08; hover/surface min 1.18 -> 1.23; placeholder/surface min 1.23; muted/placeholder min 4.51
+QINFO  : ThemeContrastTests::derivedRolesMeetContrastInEveryVariant() dark: border min 1.53 -> controlBorder 3.00..3.09; hover/surface min 1.44 -> 1.45; placeholder/surface min 1.70; muted/placeholder min 4.69
+PASS   : ThemeContrastTests::derivedRolesMeetContrastInEveryVariant()
+PASS   : ThemeContrastTests::hoverFollowsTheFamily()
+PASS   : ThemeContrastTests::raiseToContrastStopsAtTheFirstPassingMix()
+PASS   : ThemeContrastTests::systemHighContrastIsFollowedLive()
+PASS   : ThemeContrastTests::systemHighContrastPolarityAppliesInFollowSystemModeOnly()
+PASS   : ThemeContrastTests::watchesEndWithTheirManager()
+PASS   : ThemeContrastTests::gtkThemeNamesAreRecognised()
+PASS   : ThemeContrastTests::nativeReadingIsSafeHere()
+QINFO  : ThemeContrastTests::windowSizeIsClampedToTheScreen() 99999x99999 -> 800x800 in 1616 ms
+PASS   : ThemeContrastTests::windowSizeIsClampedToTheScreen()
+PASS   : ThemeContrastTests::malformedWindowSizeIsRefused()
+PASS   : ThemeContrastTests::cleanupTestCase()
+Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 5034ms
+********* Finished testing of ThemeContrastTests *********

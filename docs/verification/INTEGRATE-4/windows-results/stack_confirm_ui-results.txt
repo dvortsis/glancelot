@@ -1,0 +1,165 @@
+********* Start testing of StackConfirmUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : StackConfirmUiTests::initTestCase()
+QWARN  : StackConfirmUiTests::slideshowSkipsAnUndecodablePhoto() QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : StackConfirmUiTests::slideshowSkipsAnUndecodablePhoto() No QRhi found for window 0x2bd38d8bb70, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowSkipsAnUndecodablePhoto() No QRhi found for window 0x2bd38d8bb70, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowSkipsAnUndecodablePhoto() No QRhi found for window 0x2bd38d8bb70, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowSkipsAnUndecodablePhoto() No QRhi found for window 0x2bd38d8bb70, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowSkipsAnUndecodablePhoto()
+QWARN  : StackConfirmUiTests::slideshowStopsAfterAnUnplayableRun() No QRhi found for window 0x2bd3978d730, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowStopsAfterAnUnplayableRun() No QRhi found for window 0x2bd3978d730, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowStopsAfterAnUnplayableRun()
+QWARN  : StackConfirmUiTests::slideshowKeepsGoingAcrossAFolderBoundary() No QRhi found for window 0x2bd3978cd30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowKeepsGoingAcrossAFolderBoundary() No QRhi found for window 0x2bd3978cd30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowKeepsGoingAcrossAFolderBoundary() No QRhi found for window 0x2bd3978cd30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowKeepsGoingAcrossAFolderBoundary() No QRhi found for window 0x2bd3978cd30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowKeepsGoingAcrossAFolderBoundary()
+QWARN  : StackConfirmUiTests::slideshowPassesABadPhotoPromptlyAtASlowPace() No QRhi found for window 0x2bd3978ff30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesABadPhotoPromptlyAtASlowPace() No QRhi found for window 0x2bd3978ff30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowPassesABadPhotoPromptlyAtASlowPace()
+QWARN  : StackConfirmUiTests::slideshowPassesThroughAOnePhotoFolder() No QRhi found for window 0x2bd39790030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesThroughAOnePhotoFolder() No QRhi found for window 0x2bd39790030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesThroughAOnePhotoFolder() No QRhi found for window 0x2bd39790030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesThroughAOnePhotoFolder() No QRhi found for window 0x2bd39790030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesThroughAOnePhotoFolder() No QRhi found for window 0x2bd39790030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesThroughAOnePhotoFolder() No QRhi found for window 0x2bd39790030, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowPassesThroughAOnePhotoFolder()
+QWARN  : StackConfirmUiTests::slideshowSurvivesClosingAnotherTab() No QRhi found for window 0x2bd3978ec30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowSurvivesClosingAnotherTab() No QRhi found for window 0x2bd3978ec30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowSurvivesClosingAnotherTab()
+PASS   : StackConfirmUiTests::aTransferSegmentLivesUntilItsLastHandleCloses()
+PASS   : StackConfirmUiTests::aTransferSegmentRefusesAKeyInUse()
+PASS   : StackConfirmUiTests::aTransferSegmentReportsFailures()
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies right after attaching) No QRhi found for window 0x2bd3978cf30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies right after attaching) No QRhi found for window 0x2bd3978cf30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies right after attaching)
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(dies after the viewer's ok)
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(killed by the viewer while holding the lock) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(killed by the viewer while holding the lock) No QRhi found for window 0x2bd3978f030, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(killed by the viewer while holding the lock)
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too) No QRhi found for window 0x2bd3978d430, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::aDecoderDyingMidTransferNeitherBlocksNorKeepsMemory(prefetch decoders die after the ok too)
+QWARN  : StackConfirmUiTests::closingTheViewerMidTransferLeavesNoMemoryBehind() No QRhi found for window 0x2bd3978cc30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::closingTheViewerMidTransferLeavesNoMemoryBehind()
+SKIP   : StackConfirmUiTests::slideshowPatternRateRun() set GL_STACK_RATE_PASSES to run it
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\stack_confirm_ui_tests.cpp(424) : failure location
+QWARN  : StackConfirmUiTests::navigatingSpansAStep() No QRhi found for window 0x2bd3978fe30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::navigatingSpansAStep() No QRhi found for window 0x2bd3978fe30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::navigatingSpansAStep()
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(1 s pace) No QRhi found for window 0x2bd3978d730, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(1 s pace) No QRhi found for window 0x2bd3978d730, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(1 s pace) No QRhi found for window 0x2bd3978d730, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(1 s pace) No QRhi found for window 0x2bd3978d730, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(1 s pace) No QRhi found for window 0x2bd3978d730, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(1 s pace)
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(5 s pace) No QRhi found for window 0x2bd3978f630, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(5 s pace) No QRhi found for window 0x2bd3978f630, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(5 s pace) No QRhi found for window 0x2bd3978f630, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(5 s pace) No QRhi found for window 0x2bd3978f630, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(5 s pace) No QRhi found for window 0x2bd3978f630, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowWaitsForASlowFolderStep(5 s pace)
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep() No QRhi found for window 0x2bd3978ee30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowShowsAPhotoForTheFullPaceAfterASlowStep()
+QWARN  : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(openFolder) No QRhi found for window 0x2bd3978e130, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(openFolder) No QRhi found for window 0x2bd3978e130, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(openFolder)
+QWARN  : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(navigateDirectory) No QRhi found for window 0x2bd39790230, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(navigateDirectory) No QRhi found for window 0x2bd39790230, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(navigateDirectory) No QRhi found for window 0x2bd39790230, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(navigateDirectory)
+QWARN  : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(open a photo) No QRhi found for window 0x2bd3978fb30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(open a photo) No QRhi found for window 0x2bd3978fb30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowEndsOnAManualOpenDuringItsOwnStep(open a photo)
+QWARN  : StackConfirmUiTests::slideshowPassesAnUndecodableLoneFolderPhoto() No QRhi found for window 0x2bd3978f530, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesAnUndecodableLoneFolderPhoto() No QRhi found for window 0x2bd3978f530, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesAnUndecodableLoneFolderPhoto() No QRhi found for window 0x2bd3978f530, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesAnUndecodableLoneFolderPhoto() No QRhi found for window 0x2bd3978f530, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowPassesAnUndecodableLoneFolderPhoto() No QRhi found for window 0x2bd3978f530, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowPassesAnUndecodableLoneFolderPhoto()
+QWARN  : StackConfirmUiTests::slideshowEndsOnTabSwitchAndFolderOpen() No QRhi found for window 0x2bd3978ef30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowEndsOnTabSwitchAndFolderOpen() No QRhi found for window 0x2bd3978ef30, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::slideshowEndsOnTabSwitchAndFolderOpen() No QRhi found for window 0x2bd3978ef30, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::slideshowEndsOnTabSwitchAndFolderOpen()
+QWARN  : StackConfirmUiTests::detailsToggleKeepsTheVisibleAnchor() No QRhi found for window 0x2bd3cd84940, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::detailsToggleKeepsTheVisibleAnchor()
+QWARN  : StackConfirmUiTests::typeChipsWorkFromTheKeyboard() No QRhi found for window 0x2bd3978d830, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::typeChipsWorkFromTheKeyboard() No QRhi found for window 0x2bd3978d830, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::typeChipsWorkFromTheKeyboard()
+QWARN  : StackConfirmUiTests::typeChipsMoveWithTheArrowKeys() No QRhi found for window 0x2bd3d9672d0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::typeChipsMoveWithTheArrowKeys() No QRhi found for window 0x2bd3d9672d0, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::typeChipsMoveWithTheArrowKeys()
+QWARN  : StackConfirmUiTests::tabStripWheelRespectsTheMargin() No QRhi found for window 0x2bd38d8b270, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::tabStripWheelRespectsTheMargin() No QRhi found for window 0x2bd38d8b270, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::tabStripWheelRespectsTheMargin() No QRhi found for window 0x2bd38d8b270, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::tabStripWheelRespectsTheMargin() No QRhi found for window 0x2bd38d8b270, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::tabStripWheelRespectsTheMargin()
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+QWARN  : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView() No QRhi found for window 0x2bd3a1987f0, QQuickRhiItem will not be functional
+PASS   : StackConfirmUiTests::longTabNamesKeepTheActiveTabInView()
+PASS   : StackConfirmUiTests::cleanupTestCase()
+Totals: 30 passed, 0 failed, 1 skipped, 0 blacklisted, 144962ms
+********* Finished testing of StackConfirmUiTests *********

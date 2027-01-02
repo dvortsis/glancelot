@@ -8,5 +8,7 @@ __pycache__
 *.user
 .env
 secrets
+.claude/skills
+.agents/skills
 
 .secrets

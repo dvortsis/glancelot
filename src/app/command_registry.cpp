@@ -1,5 +1,6 @@
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
+#include "key_rules.hpp"
 #include <vector>
 #include <utility>
 
@@ -12,7 +13,7 @@ static const std::vector<Command> registry {
     {"next-folder","Next folder","PgDown",false,"canvas"}, {"previous-folder","Previous folder","PgUp",false,"canvas"},
     {"palette","Find a command","Ctrl+Shift+P"}, {"settings","Settings","Ctrl+,"},
     {"fullscreen","Toggle fullscreen","F11"}, {"fit","Fit image (shrink only)","F",false,"canvas"},
-    {"actual","Actual size (physical 1:1)","1",false,"canvas"}, {"zoom-in","Zoom in","+",true,"canvas"}, {"zoom-out","Zoom out","-",true,"canvas"},
+    {"actual","Actual size (physical 1:1)","Ctrl+1",false,"canvas"}, {"zoom-in","Zoom in","+",true,"canvas"}, {"zoom-out","Zoom out","-",true,"canvas"},
     {"rotate","Rotate view clockwise","R",false,"canvas"}, {"background","Cycle canvas background","B",false,"canvas"},
     {"grid","Toggle folder grid","G"}, {"frameless","Toggle window frame","Ctrl+F11"}, {"filmstrip","Toggle filmstrip","T",false,"canvas"}, {"tree","Toggle folder tree","Ctrl+B"}, {"sort","Cycle file sort (name, modified, size, shuffle)","S"}, {"sort-reverse","Reverse file sort direction","Shift+S"},
     // Layout commands start unbound so existing users' shortcuts never collide.
@@ -136,10 +137,36 @@ static const std::vector<Command> registry {
     {"grid-open","Open the selected item","",false,"grid"}, {"grid-up","Up one folder","",false,"grid"},
     {"grid-select-all","Select all items","",false,"grid"},
     {"tree-open-folder","Open the focused folder","",false,"tree"},
+    // C3 (F026): photos side by side. Enter, Delete, Backspace and Escape belong to the view (Main.qml's fixedKeys and keyTable).
+    {"compare","Compare the selected photos","Alt+C",false,"workspace"},
+    {"compare-with-current","Compare the selection with the open photo","Alt+Shift+C",false,"workspace"},
+    {"compare-pane-right","Compare: go to the photo on the right","Right",false,"compare"},
+    {"compare-pane-left","Compare: go to the photo on the left","Left",false,"compare"},
+    {"compare-next-photo","Compare: show the next photo of the folder here","PgDown",false,"compare"},
+    {"compare-previous-photo","Compare: show the previous photo of the folder here","PgUp",false,"compare"},
+    {"compare-swap","Compare: swap places with the next photo","W",false,"compare"},
+    {"compare-link","Compare: move all photos together, or each on its own","L",false,"compare"},
+    {"compare-open","Compare: open this photo on its own","",false,"compare"},
+    {"compare-remove-pane","Compare: remove this photo (the file stays)","",false,"compare"},
+    {"compare-close","Close the comparison","",false,"compare"},
     {"focus-path","Edit the folder path","",false,"global"}, {"copy-folder-path","Copy the folder path","",false,"global"},
     // B3 (F070)
     {"export-selection", "Export selection as CSV or path list", "Ctrl+Shift+E"},
     {"paste-path","Go to the folder path on the clipboard","",false,"global"},
+    // DIAG-OPEN-FOLDER (SYS-05)
+    {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
+    // B2-SLIM-B
+    {"kept-files","Show files kept after an interruption","",false,"global"},
+    // C2A (META-05): rating and sorting. They act on the photo on the canvas or on the grid's selection.
+    {"rate-1","Rate 1 star","1",false,"workspace"}, {"rate-2","Rate 2 stars","2",false,"workspace"}, {"rate-3","Rate 3 stars","3",false,"workspace"},
+    {"rate-4","Rate 4 stars","4",false,"workspace"}, {"rate-5","Rate 5 stars","5",false,"workspace"}, {"rate-0","Remove the stars","0",false,"workspace"},
+    {"flag-pick","Mark as pick","P",false,"workspace"}, {"flag-reject","Mark as rejected","X",false,"workspace"},
+    {"flag-none","Remove pick or rejection","U",false,"workspace"},
+    {"label-red","Add or remove the red label","6",false,"workspace"}, {"label-yellow","Add or remove the yellow label","7",false,"workspace"},
+    {"label-green","Add or remove the green label","8",false,"workspace"}, {"label-blue","Add or remove the blue label","9",false,"workspace"},
+    {"next-unreviewed","Go to the next unreviewed photo","N",false,"workspace"},
+    // ABOUT-PAGE
+    {"about","About Glancelot","",false,"global"},
     // B9 (F057): move focus to the offer to restore a workspace recovered after an unexpected exit.
     {"workspace-restore","Restore previous workspace","Ctrl+Shift+R",false,"global"},
     {"quit","Quit","Ctrl+Q"}
@@ -147,7 +174,8 @@ static const std::vector<Command> registry {
     return {registry.data(),registry.size()};
 }
 
-BindingResolution resolveCommandBindings(const QJsonObject& stored) {
+BindingResolution resolveCommandBindings(const QJsonObject& saved) {
+    const auto stored=bindings::migratedBindings(saved);
     using bindings::bindingsCollide;
     const auto registry=commandRegistry();
     QJsonObject defaultBindings;
@@ -163,6 +191,16 @@ BindingResolution resolveCommandBindings(const QJsonObject& stored) {
         for (auto other=stored.begin();other!=stored.end();++other) {
             if (other.key()!=it.key() && candidate.contains(other.key()) && bindingsCollide(other.key(),QKeySequence::fromString(candidate.value(other.key()).toString(),QKeySequence::PortableText),it.key(),QKeySequence::fromString(it.value().toString(),QKeySequence::PortableText))) { it.value()=QString(); break; }
         }
+    }
+    // IN-01: an older "Shift+!" gets the name that a key press has now (key_rules.hpp), unless a command already has that one. The file
+    // keeps its text. "?" belongs to the window: an old "Shift+?" stays as it is, which no press matches, and a "?" counts as no shortcut.
+    for (auto it=candidate.begin();it!=candidate.end();++it) {
+        const auto old=QKeySequence::fromString(it.value().toString(),QKeySequence::PortableText),now=keys::saved(old);
+        if (keys::takenByTheWindow(old)) { it.value()=QString(); continue; }
+        bool free=now!=old && !keys::takenByTheWindow(now);
+        for (auto other=candidate.begin();free && other!=candidate.end();++other)
+            free=other.key()==it.key() || !bindingsCollide(other.key(),QKeySequence::fromString(other.value().toString(),QKeySequence::PortableText),it.key(),now);
+        if (free) it.value()=now.toString(QKeySequence::PortableText);
     }
     BindingResolution result;
     result.valid=bindings::usableBindings(candidate);

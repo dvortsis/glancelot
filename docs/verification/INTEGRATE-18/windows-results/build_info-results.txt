@@ -1,0 +1,19 @@
+********* Start testing of BuildInfoUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : BuildInfoUiTests::initTestCase()
+PASS   : BuildInfoUiTests::generatedValuesAreWellFormed()
+PASS   : BuildInfoUiTests::versionTextFormat(release)
+PASS   : BuildInfoUiTests::versionTextFormat(rc)
+PASS   : BuildInfoUiTests::versionTextFormat(dev-sha256)
+PASS   : BuildInfoUiTests::versionTextFormat(local-unknown)
+PASS   : BuildInfoUiTests::versionOptionPrintsBuildInfo()
+PASS   : BuildInfoUiTests::qmlSingletonExposesValues()
+QWARN  : BuildInfoUiTests::aboutShowsProvenance(en_US) QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+PASS   : BuildInfoUiTests::aboutShowsProvenance(en_US)
+PASS   : BuildInfoUiTests::aboutShowsProvenance(de_DE)
+PASS   : BuildInfoUiTests::aboutShowsProvenance(ja_JP)
+PASS   : BuildInfoUiTests::aboutStringsAreInThePseudoLocaleCatalog()
+PASS   : BuildInfoUiTests::cleanupTestCase()
+Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 633ms
+********* Finished testing of BuildInfoUiTests *********

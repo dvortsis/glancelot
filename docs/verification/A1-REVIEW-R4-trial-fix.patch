@@ -1,0 +1,51 @@
+diff --git a/ui/PhotoGrid.qml b/ui/PhotoGrid.qml
+index 386f8c7..4d849be 100644
+--- a/ui/PhotoGrid.qml
++++ b/ui/PhotoGrid.qml
+@@ -219,7 +219,35 @@ Rectangle {
+         const pending = viewportAfterReset
+         if (!pending) return
+         viewportAfterReset = null
+-        restoreViewport(pending.saved)
++        const saved = pending.saved
++        if (fileGrid.arriving && saved && saved.scroll <= 0 && !saved.cursorVisible) return // at the top stays at the top
++        restoreViewport(saved)
++    }
++    // Rows arriving above the view: one row is kept for as long as nobody scrolls, so rounding to whole lines cannot add up.
++    property var arrivalAnchor: null
++    property bool holdingAnchor: false
++    function holdArrivalAnchor() {
++        if (holdingAnchor) return
++        if (!visible || !fileGrid.arriving || placeCursor || fileGrid.count === 0) { arrivalAnchor = null; return }
++        holdingAnchor = true
++        grid.forceLayout()
++        const y = grid.contentY - grid.originY
++        if (arrivalAnchor && Math.abs(arrivalAnchor.y - y) < 0.5) return
++        if (y <= 0) { arrivalAnchor = null; return }
++        const cursorTop = Math.floor(fileGrid.cursorRow / columns) * grid.cellHeight
++        const onCursor = fileGrid.cursorRow >= 0 && cursorTop < y + grid.height && cursorTop + grid.cellHeight > y
++        const row = onCursor ? fileGrid.cursorRow : Math.min(fileGrid.count - 1, Math.floor(y / grid.cellHeight) * columns)
++        arrivalAnchor = { path: fileGrid.pathAt(row), offset: y - Math.floor(row / columns) * grid.cellHeight, y: y }
++    }
++    function keepArrivalAnchor() {
++        if (!holdingAnchor) return
++        holdingAnchor = false
++        const row = arrivalAnchor ? fileGrid.rowOf(arrivalAnchor.path) : -1
++        if (row < 0) return
++        grid.forceLayout()
++        const y = Math.max(0, Math.floor(row / columns) * grid.cellHeight + arrivalAnchor.offset)
++        if (Math.abs(grid.contentY - grid.originY - y) > 0.5) grid.contentY = grid.originY + y
++        arrivalAnchor.y = y
+     }
+     // Failing again leaves no rows to return to, so the position waits for the next try.
+     function settleRecovery(saved) {
+@@ -313,7 +341,8 @@ Rectangle {
+             panel.recoveryViewport = null
+             if (recovery) Qt.callLater(panel.settleRecovery, recovery) // with or without a layout change
+         }
+-        function onCountChanged() { if (panel.visible && fileGrid.arriving && panel.placeCursor && panel.revealPath.length) Qt.callLater(panel.reveal) }
++        function onRowsAboutToBeInserted() { panel.holdArrivalAnchor() }
++        function onCountChanged() { panel.keepArrivalAnchor(); if (panel.visible && fileGrid.arriving && panel.placeCursor && panel.revealPath.length) Qt.callLater(panel.reveal) }
+         // A reset (a filtered listing's definitive order, a refresh): the view only takes it after this handler, in the
+         // delegate model's own one-shot modelReset connection, where it regenerates at the top and then announces its
+         // count. The restore waits for that announcement, so it lands before any frame, as onLayoutChanged's does.

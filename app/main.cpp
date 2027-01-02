@@ -13,8 +13,12 @@
 #include "glancelot/folder_history.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "file_grid_wiring.hpp"
+#include "folder_history_wiring.hpp"
+#include "metadata_keys.hpp"
+#include "resource_limit_probe.hpp"
 #include "file_operation_wiring.hpp"
 #include "viewer_context.hpp"
+#include "capability_service.hpp"
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/thumbnail_service.hpp"
 #include "thumbnail_provider.hpp"
@@ -24,6 +28,14 @@
 #include "startup_environment.hpp"
 #include "settings_maintenance.hpp"
 #include "presentation_window.hpp"
+#include "restart_report.hpp"
+#include "sidecar_service.hpp"
+#include "build_info.hpp"
+#include "diagnostics.hpp"
+#include "instance_router.hpp"
+#include "open_requests.hpp"
+#include "file_opening.hpp"
+#include "file_associations.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -36,6 +48,7 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QSysInfo>
+#include <QLibraryInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -62,7 +75,7 @@ namespace {
 void applicationMetadata() {
     QCoreApplication::setApplicationName("Glancelot");
     QCoreApplication::setOrganizationName("Glancelot");
-    QCoreApplication::setApplicationVersion("0.1.0-alpha.1");
+    QCoreApplication::setApplicationVersion(glancelot::build::current().version); // REL-01: project() plus GLANCELOT_VERSION_SUFFIX
 }
 bool writeOutput(const QByteArray& bytes) {
 #ifdef Q_OS_WIN
@@ -150,11 +163,25 @@ struct GraphicsEvidence {
     int backend{-1},deviceType{-1};
     QString deviceName;
 };
+// The plugins that ship with the app come first; QT_PLUGIN_PATH can still add kinds that don't, such as input methods.
+// Qt needs an application object to find the app's folder (qt.conf), and this must happen before the real one.
+void useOwnPluginsFirst(char* program) {
+    if(qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))return;
+    QStringList paths;
+    {
+        int count=1;char* values[]{program,nullptr};const QCoreApplication probe(count,values);
+        const auto own=QDir(QLibraryInfo::path(QLibraryInfo::PluginsPath)).canonicalPath();
+        paths=QCoreApplication::libraryPaths();
+        if(!own.isEmpty()){paths.removeAll(own);paths.prepend(own);}
+    }
+    QCoreApplication::setLibraryPaths(paths);
+}
 }
 int main(int argc,char** argv) {
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
+    useOwnPluginsFirst(argv[0]);
     QCommandLineParser parser;glancelot::startup::configure(parser);
     const auto intent=glancelot::startup::parse(arguments,parser);
     using glancelot::startup::Mode;
@@ -162,7 +189,7 @@ int main(int argc,char** argv) {
     if(intent.mode==Mode::Help||intent.mode==Mode::Version||intent.maintenance()) {
         QCoreApplication app(argc,argv);applicationMetadata();
         if(intent.mode==Mode::Help)return writeOutput(parser.helpText().toUtf8())?0:7;
-        if(intent.mode==Mode::Version)return writeOutput((QCoreApplication::applicationName()+" "+QCoreApplication::applicationVersion()+"\n").toUtf8())?0:7;
+        if(intent.mode==Mode::Version)return writeOutput(glancelot::build::versionText().toUtf8())?0:7; // REL-01
         const auto result=glancelot::startup::maintenance(intent,{glancelot::startup::resolveOriginalConfig(originalConfig)});
         return writeOutput(result.json)?result.exitCode:7;
     }
@@ -172,9 +199,18 @@ int main(int argc,char** argv) {
         if(safeEnvironment.status.code!=glancelot::recovery::Code::Ok)
             return startupError(glancelot::startup::codeName(safeEnvironment.status.code),safeEnvironment.status.detail,glancelot::startup::exitCode(safeEnvironment.status.code));
     }
-    QGuiApplication app(argc,argv);
     applicationMetadata();
+    // B8A: files from the file manager go to the window that was used last. Before everything that takes time or leaves a trace.
+    const QString configDirectory=glancelot::startup::resolveOriginalConfig(originalConfig);
+    glancelot::InstanceRouter router(glancelot::InstanceRouter::Options{.settingsDirectory=intent.safeMode||intent.noResume?QString():configDirectory});
+    const bool newWindow=!intent.safeMode&&glancelot::FileOpening::newWindowWanted();
+    if(!intent.onlyFiles)router.listen(!intent.files.isEmpty(),newWindow);
+    else if(router.handOver(intent.files,newWindow))return 0;
+    const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
+    QGuiApplication app(argc,argv);
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
+    // Input methods and themes from QT_PLUGIN_PATH are loaded by now; from here on, only the plugins that ship with the app.
+    if(!qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)});
     QQuickStyle::setStyle("Basic");
     // F054: a translation catalog resource ":/i18n/glancelot_<language>.qm" is installed when one exists for GLANCELOT_LANGUAGE or the
     // system language. QGuiApplication already follows the locale's text direction, which the UI mirrors for right-to-left languages.
@@ -201,8 +237,15 @@ int main(int argc,char** argv) {
     // reclaimed by the next claim (pid plus process start time).
     std::unique_ptr<WindowSlot> windowSlot;
     if(!intent.noResume)windowSlot=std::make_unique<WindowSlot>(settingsNamespace,0,safeEnvironment.context.lifetime);
+    glancelot::installSortKeyReader(); // before the controller, which owns the first worker
+    // B2-SLIM-B: from here on, every change to files is recorded first. Declared before all file services, so that it goes last. Safe mode
+    // uses the same place, because its own settings folder is deleted when it ends.
+    glancelot::RestartReport restartReport;
+    restartReport.install(QDir(glancelot::startup::resolveOriginalConfig(originalConfig)).filePath("journal"));
     // Keep ownership until after the controller destructor has finished its final save.
     ViewerController viewer;
+    viewer.setRestartReport(&restartReport);
+    const glancelot::resource::LimitProbe memoryLimits; // after the controller, which sets up the ledger
     viewer.setSafeMode(intent.safeMode);
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});
@@ -230,6 +273,7 @@ int main(int argc,char** argv) {
 #endif
     ThumbnailService thumbnails(decoderProgram);
     thumbnails.setWorkerCount(2);
+    glancelot::OpenRequests openRequests(viewer);glancelot::FileOpening fileOpening(viewer);glancelot::FileAssociations fileAssociations; // B8A
     FilmstripModel filmstrip;
     QObject::connect(&viewer,&ViewerController::stateChanged,&filmstrip,[&]{filmstrip.sync(viewer.snapshot());});
     QObject::connect(&viewer,&ViewerController::filesInvalidated,&filmstrip,[&]{filmstrip.invalidate();});
@@ -245,30 +289,29 @@ int main(int argc,char** argv) {
     file_grid_wiring::followViewer(viewer,fileGrid);
     // One thumbnail epoch: the service accepts a single epoch, so the grid's URLs advance in lockstep with the
     // filmstrip's (directory changes and on-disk invalidation both pass through FilmstripModel::invalidate).
-    file_grid_wiring::lockThumbnailEpoch(filmstrip,fileGrid);
-    QObject::connect(&filmstrip,&FilmstripModel::epochChanged,&thumbnails,[&]{thumbnails.setEpoch(filmstrip.epoch());});
+    file_grid_wiring::followThumbnails(thumbnails,filmstrip,fileGrid);
     // DELETE-01: the one user-initiated mutation path (Trash/Recycle Bin only). Viewing never reaches it.
     FileOperationService fileOperations;
     file_operation_wiring::follow(fileOperations,viewer,folderTree);
+    // B2-SLIM-B: what a change left behind shows up in the list without a restart.
+    QObject::connect(&fileOperations,&FileOperationService::finished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.copyMoveService(),&glancelot::CopyMoveService::batchFinished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.mutationService(),&glancelot::MutationService::renameFinished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.mutationService(),&glancelot::MutationService::folderFinished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.sidecarService(),&glancelot::SidecarService::finished,&restartReport,[&]{restartReport.refresh();});
     FavoritesModel favorites;
     favorites.setCurrentDirectory(viewer.directory());
     QObject::connect(&viewer,&ViewerController::stateChanged,&favorites,[&]{favorites.setCurrentDirectory(viewer.directory());});
     FolderHistory folderHistory;
-    if (!viewer.directory().isEmpty()) folderHistory.recordVisit(viewer.directory(), viewer.filePath());
-    QObject::connect(&viewer, &ViewerController::stateChanged, &folderHistory, [&] {
-        if (!viewer.directory().isEmpty()) folderHistory.recordVisit(viewer.directory(), viewer.filePath());
-    });
-    QObject::connect(&folderHistory, &FolderHistory::navigationRequested, &viewer, [&](const QString& directory, const QString& filePath, const QString& selectedPath, int scroll) {
-        Q_UNUSED(selectedPath); Q_UNUSED(scroll);
-        if (!filePath.isEmpty() && QFileInfo::exists(filePath)) viewer.open(filePath);
-        else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
-    });
+    folder_history_wiring::follow(viewer, folderHistory); // E4
+    glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
     // The same helper wires every shipped-QML test harness (src/app/viewer_context.hpp).
     installViewerContext(*engine.rootContext(),{.viewer=viewer,.paneLayout=paneLayout,.monitorCustomization=monitorCustomization,
         .filmstrip=filmstrip,.folderTree=folderTree,.favoritesModel=favorites,.folderHistory=folderHistory,.fileGrid=fileGrid,
-        .theme=theme,.fileOperations=fileOperations});
+        .theme=theme,.fileOperations=fileOperations,.capabilities=&capabilities});
     QObject::connect(&engine,&QQmlApplicationEngine::objectCreationFailed,&app,[]{QCoreApplication::exit(2);},Qt::QueuedConnection);
     engine.loadFromModule("Glancelot","Main");
     if(engine.rootObjects().isEmpty())return 2;
@@ -277,6 +320,7 @@ int main(int argc,char** argv) {
     if(parser.isSet("show-grid"))QTimer::singleShot(100,&viewer,[&]{viewer.trigger("grid");});
     auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     monitorCustomization.setControllerWindow(window);
+    capabilities.setWindow(window);
     const auto graphicsEvidence=std::make_shared<GraphicsEvidence>();
     if(window) {
         QObject::connect(window,&QQuickWindow::beforeRendering,&app,[window,graphicsEvidence]{
@@ -293,7 +337,7 @@ int main(int argc,char** argv) {
             ++graphicsEvidence->invalidations;graphicsEvidence->observed=false;
         },Qt::DirectConnection);
     }
-    if(window&&parser.isSet("window-size")) { const auto dimensions=parser.value("window-size").split('x'); if(dimensions.size()==2)window->resize(qMax(540,dimensions[0].toInt()),qMax(360,dimensions[1].toInt())); }
+    if(window&&parser.isSet("window-size")) { const auto value=parser.value("window-size").trimmed(); const auto dimensions=value.split(QLatin1Char('x')); bool wide=false,tall=false; const int width=dimensions.size()==2?dimensions[0].trimmed().toInt(&wide):0,height=dimensions.size()==2?dimensions[1].trimmed().toInt(&tall):0; if(!wide||!tall||width<=0||height<=0)std::fprintf(stderr,"Glancelot: --window-size needs WIDTHxHEIGHT in pixels, such as 1280x800, not \"%s\"; the window keeps its size\n",qPrintable(value)); else { const QRect area=window->screen()?window->screen()->availableGeometry():QRect(0,0,width,height); const QSize size(std::clamp(width,540,std::max(540,area.width())),std::clamp(height,360,std::max(360,area.height()))); if(size!=QSize(width,height))std::fprintf(stderr,"Glancelot: --window-size %dx%d is outside the 540x360 minimum or the %dx%d screen area; using %dx%d\n",width,height,area.width(),area.height(),size.width(),size.height()); window->resize(size); } }
     if(window&&parser.isSet("frameless"))window->setProperty("frameless",true);
     // The decorated title bar follows the theme where the OS allows it (Windows); a no-op elsewhere.
     QPointer<glancelot::NativeTitleBarSync> titleBar=window?new glancelot::NativeTitleBarSync(window,&theme):nullptr;
@@ -328,6 +372,13 @@ int main(int argc,char** argv) {
     qint64 firstImage=-1,firstFrame=-1; int frames=0;
     QObject::connect(&viewer,&ViewerController::imageChanged,&app,[&]{if(firstImage<0&&!viewer.image().isNull())firstImage=elapsed.elapsed();});
     if(window)QObject::connect(window,&QQuickWindow::frameSwapped,&app,[&]{++frames;if(firstFrame<0&&!viewer.image().isNull())firstFrame=elapsed.elapsed();});
+    // B2-SLIM-B: the first check waits for the first picture on screen, or until it's clear that there is none. Safe mode checks only
+    // when the person asks (the command "Show files kept after an interruption").
+    QTimer firstCheck;firstCheck.setInterval(2000);bool journalChecked=intent.safeMode;
+    const auto checkJournal=[&]{firstCheck.stop();if(!journalChecked){journalChecked=true;restartReport.check();}};
+    QObject::connect(&firstCheck,&QTimer::timeout,&app,[&]{if(!viewer.loading()||!viewer.image().isNull())checkJournal();});
+    if(window)QObject::connect(window,&QQuickWindow::frameSwapped,&app,[&]{if(!journalChecked&&!viewer.image().isNull())checkJournal();});
+    if(!journalChecked)firstCheck.start();
     const auto captureRhi=[graphicsEvidence] {
         QJsonObject actualRhi;
         {
@@ -348,8 +399,7 @@ int main(int argc,char** argv) {
     const auto beginViewing=[&]() -> int {
         startupPlacement=recoverStartupPlacement(window);
         // An explicit file wins over resume and is remembered only once it decodes successfully.
-        if(!parser.positionalArguments().isEmpty())QTimer::singleShot(0,&viewer,[&]{viewer.open(parser.positionalArguments().first());});
-        else QTimer::singleShot(0,&viewer,[&]{viewer.restoreWindow();});
+        QTimer::singleShot(0,&viewer,[&]{if(!openRequests.follow(router,window,intent.files))viewer.restoreWindow();});
         if(parser.isSet("quit-after")) {
             bool valid=false;const int duration=parser.value("quit-after").toInt(&valid);
             if(!valid || duration<100 || duration>3600000)return 2;

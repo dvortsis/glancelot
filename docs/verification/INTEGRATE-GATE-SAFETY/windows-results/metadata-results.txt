@@ -1,0 +1,16 @@
+********* Start testing of MetadataTests *********
+PASS   : MetadataTests::initTestCase()
+PASS   : MetadataTests::testBasicModelOperations()
+PASS   : MetadataTests::testSearchAndCategoryFilter()
+PASS   : MetadataTests::testParserWithSampleImage()
+PASS   : MetadataTests::testValidJpegExif()
+PASS   : MetadataTests::testGpsMetadataAndFormatting()
+PASS   : MetadataTests::testIptcMetadataExtraction()
+PASS   : MetadataTests::testMalformedHeaderResilience()
+PASS   : MetadataTests::testCircularIfdLoopPrevention()
+PASS   : MetadataTests::testOrientationMapping()
+PASS   : MetadataTests::testClipboardHelpers()
+PASS   : MetadataTests::testGenerationValidation()
+PASS   : MetadataTests::cleanupTestCase()
+Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 63ms
+********* Finished testing of MetadataTests *********

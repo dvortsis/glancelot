@@ -1,0 +1,24 @@
+********* Start testing of ReferencePinTests *********
+PASS   : ReferencePinTests::initTestCase()
+PASS   : ReferencePinTests::commandsStayDistinct()
+PASS   : ReferencePinTests::bothPinsShareOneDecodedFrame()
+PASS   : ReferencePinTests::closeParity()
+PASS   : ReferencePinTests::pinReplacementParity()
+PASS   : ReferencePinTests::recoveryWhileBothActive()
+PASS   : ReferencePinTests::budgetShedsReferenceBeforeOutputPin()
+PASS   : ReferencePinTests::referenceNeverShedsOutputHeldFrame()
+PASS   : ReferencePinTests::budgetRefusalHasItsOwnNotice()
+PASS   : ReferencePinTests::refusalNoticeNamesThePinnedOutput()
+PASS   : ReferencePinTests::refusalNoticeNamesTheComparison()
+PASS   : ReferencePinTests::refusalNoticeForReplacementNamesTheHeldFrame()
+PASS   : ReferencePinTests::heldOutputKeepsItsFrameReferenceIsShed()
+PASS   : ReferencePinTests::pinnedOutputPhotoIsNeverDropped()
+PASS   : ReferencePinTests::pinHeldBackFrameReplacesPinAtomically()
+PASS   : ReferencePinTests::pinHeldBackFrameWithSharedReference()
+PASS   : ReferencePinTests::pinWhileDecodeInFlightKeepsOldPin()
+PASS   : ReferencePinTests::pinWithAStaleCaptureSaysSo()
+SKIP   : ReferencePinTests::nativeTextureReleasedOnClose() GPU texture admission needs a native RHI backend; the software backend has none.
+SKIP   : ReferencePinTests::nativeTextureReleasedOnShed() GPU texture admission needs a native RHI backend; the software backend has none.
+PASS   : ReferencePinTests::cleanupTestCase()
+Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 31693ms
+********* Finished testing of ReferencePinTests *********

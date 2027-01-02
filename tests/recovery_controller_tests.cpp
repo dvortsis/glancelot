@@ -20,6 +20,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest>
+#include "budget_assert.hpp"
 
 class RecoveryControllerTests final:public QObject {
     Q_OBJECT
@@ -57,7 +58,7 @@ private slots:
         QVERIFY(viewer.setWheelModifier("shift","pan"));
         theme.setMode("light");QVERIFY(layout.resize("tree",400));QVERIFY(favorites.addFavorite(media.path(),"generated"));
         viewer.setSortKey("size");viewer.setSortDescending(true);QVERIFY(viewer.setBinding("fullscreen","Ctrl+Alt+F11"));
-        QVERIFY(elapsed.elapsed()<250);QVERIFY(!viewer.status().contains("could not be saved"));
+        GLANCELOT_BUDGET_VERIFY(elapsed.elapsed()<250);QVERIFY(!viewer.status().contains("could not be saved"));
         {std::lock_guard lock(gate->mutex);gate->released=true;gate->changed.notify_all();}
         QTRY_COMPARE_WITH_TIMEOUT(settings(config.path()).value("tree"),QJsonValue(tree),3000);
         QTRY_COMPARE_WITH_TIMEOUT(settings(config.path()).value("wheel"),QJsonValue("zoom"),3000);
@@ -351,7 +352,7 @@ private slots:
         viewer.setWindowClaim(first.claimIdentity());QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(),3000);
         QElapsedTimer elapsed;elapsed.start();viewer.setWindowClaim(second.claimIdentity());
         qInfo()<<"claim reassignment while outgoing transaction blocked:"<<elapsed.elapsed()<<"ms";
-        QVERIFY(elapsed.elapsed()<750);QCOMPARE(viewer.windowSlot(),0);
+        GLANCELOT_BUDGET_VERIFY(elapsed.elapsed()<750);QCOMPARE(viewer.windowSlot(),0);
         {std::lock_guard lock(gate->mutex);gate->released=true;gate->changed.notify_all();}
         QTRY_COMPARE_WITH_TIMEOUT(viewer.windowSlot(),2,3000);
         QTRY_COMPARE_WITH_TIMEOUT(settings(config.path()).value("recovery").toObject().value("windows").toObject().value("2").toObject().value("state"),QJsonValue("dirty"),3000);

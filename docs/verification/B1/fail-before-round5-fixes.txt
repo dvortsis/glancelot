@@ -1,0 +1,44 @@
+B1, fixes for B1-REVIEW-R5: fail-before record. Each mutation was applied alone to the code of 2f3da62, run with the named
+tests, and reverted. Windows, MSVC 2022, Qt 6.8.3, offscreen. The first four are B-2 and B-1 in the UI, the rest the service.
+ui-fix-footer-vouches puts back finding B-2: the dialog says that the files are still where they were.
+Finding B-1 itself, literal_text_ui on c7be950, is in the review: 2 failures naming the 17 labels.
+
+=== mutation ui-fix-footer-vouches
+file: ui/TransferFlow.qml
+edit: "Interrupted", "PartialLeft",  ->  "Interrupted",
+FAIL!  : AssetGroupUiTests::anOriginalThatIsGoneIsNotSaidToBeWhereItWas() '!shown.contains("still where they were")' returned FALSE. (Glancelot | Your photographs, front and center. | Open a photo | or drop a JPEG or PNG here. Arr
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(unfinished copy left, original unchecked) Compared values are not the same
+Totals: 8 passed, 2 failed, 0 skipped, 0 blacklisted, 13105ms
+=== mutation ui-fix-gone-has-no-text
+file: ui/TransferFlow.qml
+edit: if (error.startsWith("PartialLeftSourceGone"))  ->  if (false)
+FAIL!  : AssetGroupUiTests::anOriginalThatIsGoneIsNotSaidToBeWhereItWas() 'shown.contains(says.arg(QDir::toNativeSeparators(scene.target.path())))' returned FALSE. (Glancelot | Your photographs, front and center. | Open a photo | 
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2273ms
+=== mutation ui-fix-name-formatted
+file: ui/AssetCompanions.qml
+edit: textFormat: Text.PlainText
+                        text: modelData.name  ->  text: modelData.name
+FAIL!  : AssetGroupUiTests::namesWithTagsShowAsTyped() 'formatted.isEmpty()' returned FALSE. (<b>one</b>.xmp
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2967ms
+=== mutation ui-fix-caption-formatted
+file: ui/TransferFlow.qml
+edit: component Caption: Label {
+        textFormat: Text.PlainText  ->  component Caption: Label {
+FAIL!  : AssetGroupUiTests::namesWithTagsShowAsTyped() 'formatted.isEmpty()' returned FALSE. (It wasn't fully copied, and the unfinished copy couldn't be removed. Check "<b>out<\b>" for it.)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2588ms
+=== mutation fix-always-copyleft
+file: src/app/copy_move_service.cpp
+edit: : there ? QStringLiteral("CopyLeft:  ->  : true ? QStringLiteral("CopyLeft:
+FAIL!  : AssetGroupTests::aPartialCopyThatStaysNeverVouchesForItsSource(source gone) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aPartialCopyThatStaysNeverVouchesForItsSource(source unreadable) Compared lists differ at index 0.
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 43ms
+=== mutation fix-gone-reads-as-unchecked
+file: src/app/copy_move_service.cpp
+edit: const bool gone = now == copy_safety::Condition::Gone, there  ->  const bool gone = false, there
+FAIL!  : AssetGroupTests::aPartialCopyThatStaysNeverVouchesForItsSource(source gone) Compared lists differ at index 0.
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 55ms
+=== mutation fix-listing-lost-reads-as-there
+file: src/app/copy_move_service.cpp
+edit: return fail(there ? QStringLiteral("Cannot open source folder.")  ->  return fail(true ? QStringLiteral("Cannot open source folder.")
+FAIL!  : AssetGroupTests::aSourceLostWhileItIsOpenedIsUnreadable() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 31ms

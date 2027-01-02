@@ -1,0 +1,19 @@
+********* Start testing of OwnPluginsTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : OwnPluginsTests::initTestCase()
+PASS   : OwnPluginsTests::otherImagePluginsLoad()
+PASS   : OwnPluginsTests::decoder(picture.tif)
+PASS   : OwnPluginsTests::decoder(picture.png)
+PASS   : OwnPluginsTests::decoder(picture.bmp)
+PASS   : OwnPluginsTests::viewer(offscreen --no-resume picture.tif)
+PASS   : OwnPluginsTests::viewer(offscreen --no-resume picture.png)
+PASS   : OwnPluginsTests::viewer(offscreen --no-resume picture.bmp)
+PASS   : OwnPluginsTests::viewer(offscreen --safe-mode picture.tif)
+PASS   : OwnPluginsTests::viewer(offscreen --safe-mode picture.png)
+PASS   : OwnPluginsTests::viewer(offscreen --safe-mode picture.bmp)
+QINFO  : OwnPluginsTests::lateLookups(offscreen) During startup: platforms, platformthemes, platforminputcontexts, generic
+QINFO  : OwnPluginsTests::lateLookups(offscreen) Later: iconengines, imageformats, accessible, accessiblebridge
+PASS   : OwnPluginsTests::lateLookups(offscreen)
+PASS   : OwnPluginsTests::cleanupTestCase()
+Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 29310ms
+********* Finished testing of OwnPluginsTests *********

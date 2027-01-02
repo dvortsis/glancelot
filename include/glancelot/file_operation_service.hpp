@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QStringList>
+#include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
@@ -29,7 +30,13 @@ public:
     ~FileOperationService() override;
     bool busy() const;
     // origin: "grid" | "tree" | "canvas" | "command" (diagnostics and wording only). Returns the plan id, 0 if busy.
-    Q_INVOKABLE quint64 plan(const QStringList& paths, const QString& origin);
+    Q_INVOKABLE quint64 plan(const QStringList& paths, const QString& origin);   // == scope "file"
+    // scope: "file" | "asset". The summary gains companions [{path, role, requestedBy, included,
+    // exclusion}] and scope; confirm() executes exactly the snapshotted included list.
+    // seen: a SeenFiles (glancelot/seen_files.hpp) of the files the person saw under these paths, or nothing. Another file by now is
+    // left alone, with its companions, and is in rejected as "anotherFile" or "anotherFolder", or as "changedSinceSeen" where only size
+    // and time can tell.
+    Q_INVOKABLE quint64 planScoped(const QStringList& paths, const QString& origin, const QString& scope, const QVariant& seen = {});
     Q_INVOKABLE bool confirm(quint64 id);   // false when id is stale, superseded, cancelled or empty
     Q_INVOKABLE void cancel(quint64 id);    // planning: discard; executing: stop before the next item
 signals:

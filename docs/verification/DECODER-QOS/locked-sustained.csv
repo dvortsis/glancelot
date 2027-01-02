@@ -1,0 +1,7 @@
+session,label,arm,request_to_image_ms,open_to_frame_ms,decoder_cpu_ms,fast_share,decoders,control,state,foreground,idle_s,error
+1,120x24mp.png,off,23483.688,,48921.875,0.999,3,0,0,False,23406.609,
+1,120x24mp.png,default,28128.011,,57718.75,0.9,2,0,0,False,23435.359,
+1,120x24mp.png,default,29872.535,,60437.5,0.912,2,0,0,False,23465.843,
+1,120x24mp.png,off,24756.964,,51484.375,1.0,2,1,0,False,23491.234,
+1,120x24mp.png,off,25534.738,,52359.375,0.999,2,1,0,False,23517.39,
+1,120x24mp.png,default,25872.696,,52906.25,0.954,2,0,0,False,23543.89,

@@ -20,7 +20,26 @@ uv pip install --python .tools/python/Scripts/python.exe cmake==4.4.4 ninja==1.1
 
 Build script imports MSVC environment and local Qt. Run `dist/Glancelot/bin/glancelot.exe` (or deployed executable location reported by install) after packaging. For a developer launch, put the Qt bin directory on PATH and launch `build/glancelot.exe`. The decoder executable must remain beside the viewer.
 
+### TIFF plugin sources
+
+Every viewer build, on every platform, compiles its own TIFF plugin: the one of Qt Image Formats 6.8.3, with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`). The first configure downloads two source archives and checks their size and SHA-256 against the pins in `cmake/TiffSources.cmake`. They stay in a cache folder, so later builds need no network. Core-only and fuzz builds need neither archive.
+
+| File | Address | SHA-256 |
+| --- | --- | --- |
+| `qtimageformats-everywhere-src-6.8.3.tar.xz` | https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtimageformats-everywhere-src-6.8.3.tar.xz | `049bfb99845e4801672aca07c3c4fc4c140f932a3a33faa899419579e33ef1c8` |
+| `tiff-4.7.2.tar.gz` | https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz | `672bd7d10aee4606171afb864f3570b83340f6a33e2c186dc0512f7145ffdf6a` |
+
+The cache folder is `GLANCELOT_SOURCE_CACHE` (a CMake variable or an environment variable). Without it, `scripts/build.ps1` uses `.tools/sources` in the main checkout, `scripts/linux-bootstrap.sh` uses `~/.cache/glancelot/sources`, and plain CMake uses `.tools/sources` if the checkout has a `.tools` folder, else `_sources` in the build folder. To build without network access, put both files there with their names unchanged, or fill a folder on another machine with `cmake -DGLANCELOT_SOURCE_CACHE=<folder> -P cmake/TiffSources.cmake` (needs Python 3).
+
+The plugin uses the zlib that Qt itself was built with. On Windows that is the copy inside Qt. Qt's Linux binaries use the system's, so a Linux build needs Ubuntu's `zlib1g-dev` (`scripts/linux-bootstrap.sh` and the Dockerfile install it), and running the app needs only `libz.so.1` (package `zlib1g`).
+
+The installed Qt is never changed. The build folder holds a copy of Qt's plugin folder with the new plugin (`qt/plugins`) and a `qt.conf` beside the executables that points to it, so the app and the tests run on the plugin that ships. Packages get the plugin file, not that `qt.conf`.
+
 Core-only validation: `./scripts/build.ps1 -BuildDir build-core -CoreOnly -Test`.
+
+### Compiler and linker protections
+
+Release builds of the viewer, the decoder and the TIFF plugin use the platform's standard protections (`cmake/BuildHardening.cmake`): on Windows ASLR with high entropy, DEP, stack checks, Control Flow Guard and shadow stacks (CET); on Linux PIE, full RELRO, a non-executable stack, stack and stack clash protection, `_FORTIFY_SOURCE=3` and `-fcf-protection`. Debug, sanitizer and fuzz builds and the test programs don't get them. The CTest `build_hardening` checks the built files. For an installed folder or an unpacked package, run `python tools/platform/check_hardening.py --folder <folder>`.
 
 ## Linux
 
@@ -32,7 +51,7 @@ scripts/linux-bootstrap.sh
 
 The script is idempotent; rerun it after pulling. It:
 
-1. Prints whether a Docker daemon is reachable. Without one, only offscreen CTest runs locally and the Docker build happens in the authoritative gate (`lead-windows-gate`, docs/CI-GATE-RUNNER.md).
+1. Prints whether a Docker daemon is reachable. Without one, only offscreen CTest runs locally and the Docker build happens in the authoritative gate when the change needs it (`lead-linux-gate`, docs/CI-GATE-RUNNER.md).
 2. Installs the apt packages it is missing, through `sudo` when not root: build-essential, CMake, Ninja, Python3 (with venv), Xvfb, Mesa GL/EGL and the XCB/xkbcommon/fontconfig/D-Bus/GLib runtime libraries. `cmake/RecoveryTests.cmake` requires Python3 and Xvfb. Nothing else needs root.
 3. Installs Qt 6.8.3 `linux_gcc_64` with aqtinstall 3.3.0 into `~/Qt/6.8.3/gcc_64`, unless it is already there: modules `qtshadertools qtimageformats`, archives `qtbase qtdeclarative qtshadertools qtimageformats`, then `icu`. aqt needs HTTPS access to download.qt.io (or a mirror given with `--qt-base`).
 4. Configures and builds `build/` (Release, `BUILD_TESTING=ON`) with Ninja.
@@ -56,6 +75,8 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMA
 cmake --build build --parallel 4
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
+
+Release, release-candidate and development builds set `GLANCELOT_BUILD_KIND` and `GLANCELOT_VERSION_SUFFIX` (and `GLANCELOT_GIT_SHA` without `.git`); see [docs/RELEASING.md](docs/RELEASING.md), "Build provenance". A default build is `local`: About and `--version` show the commit when the tree is a Git checkout, otherwise "unknown".
 
 Core-only CI needs no Qt: pass `-DGLANCELOT_BUILD_VIEWER=OFF`. Native Wayland/X11, HDR and physical-monitor accuracy require real desktop hardware and are not validated by a headless build.
 

@@ -39,8 +39,8 @@ Window {
     onRouteChanged: restoreGeometry()
     Component.onCompleted: restoreGeometry()
     onActiveChanged: {
-        if(active) appHost.focusRegion = paneId === "preview" ? "canvas" : paneId
-        else appHost.chordCancel()
+        if (!active) appHost.chordCancel()
+        else if (activeFocusItem !== null) appHost.focusRegion = paneId === "preview" ? "canvas" : paneId // the main window makes this one active, too
     }
     onClosing: close => { close.accepted=false; appHost.invoke("pane-redock-"+paneId) }
     function commitUserGeometry() {
@@ -54,6 +54,7 @@ Window {
             RowLayout {
                 Layout.fillWidth: true
                 Label {
+                    textFormat: Text.PlainText
                     text: window.paneTitle; color: Theme.text; Layout.fillWidth: true
                     Accessible.name: qsTr("%1 pane; move with the title or choose a display in Settings").arg(text)
                     MouseArea {
@@ -78,7 +79,7 @@ Window {
             }
         }
         FocusScope { id: body; Layout.fillWidth: true; Layout.fillHeight: true; clip: true }
-        Label { Layout.fillWidth: true; Layout.margins: Theme.gapSm; text: customization.feedback || appHost.splitMessage; visible: text.length > 0; color: Theme.muted; wrapMode: Text.Wrap }
+        Label { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.margins: Theme.gapSm; text: customization.feedback || appHost.splitMessage; visible: text.length > 0; color: Theme.muted; wrapMode: Text.Wrap }
     }
     MouseArea {
         LayoutMirroring.enabled: false // the drag grows width and height from the bottom-right corner in every direction
@@ -102,7 +103,7 @@ Window {
             enabled: window.active && appHost.keysLive && !appHost.chordPending && appHost.resolveKey(appHost.keyTable.firsts[modelData]).length > 0
             onActivated: {
                 const id=appHost.resolveKey(appHost.keyTable.firsts[modelData])
-                if(appHost.commandInfo[id].steps.length === 2) appHost.beginChord(modelData); else appHost.pressKey(id)
+                if(appHost.commandInfo[id].steps.length === 2 && appHost.commandInfo[id].steps[0] === modelData) appHost.beginChord(modelData); else appHost.pressKey(id)
             }
         }
     }
@@ -115,6 +116,6 @@ Window {
             onActivated: appHost.pressKey(appHost.resolveKey(appHost.keyTable.seconds[modelData],appHost.chordFirst))
         }
     }
-    Shortcut { sequence: "Escape"; context: Qt.WindowShortcut; enabled: window.active && !appHost.modalOpen && !appHost.editingText; onActivated: appHost.escapeContent() }
+    Shortcut { sequence: "Escape"; context: Qt.WindowShortcut; autoRepeat: false; enabled: window.active && !appHost.modalOpen && !appHost.editingText; onActivated: appHost.escapeContent() }
     Shortcut { sequence: "?"; context: Qt.WindowShortcut; enabled: window.active && appHost.keysLive; onActivated: { appHost.requestActivate(); appHost.openShortcutsHelp() } }
 }

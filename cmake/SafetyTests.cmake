@@ -1,0 +1,69 @@
+# SAFETY-01: bounds-safe metadata parsing and terminal launch.
+# Included from the root CMakeLists.txt inside the GLANCELOT_BUILD_VIEWER block.
+if(BUILD_TESTING)
+  # Hostile EXIF/TIFF, PNG and WebP payloads built in code, parsed through the header parser
+  # and once end to end through MetadataParser::parse.
+  qt_add_executable(metadata_safety_tests tests/metadata_safety_tests.cpp src/app/metadata_payload.hpp)
+  target_include_directories(metadata_safety_tests PRIVATE include src/app)
+  target_link_libraries(metadata_safety_tests PRIVATE glancelot_platform Qt6::Gui Qt6::Test)
+  add_test(NAME metadata_safety COMMAND metadata_safety_tests -o "${CMAKE_CURRENT_BINARY_DIR}/metadata_safety-results.txt,txt" -o -,txt)
+  set_tests_properties(metadata_safety PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+  # The "Open terminal here" launch plan for Windows and Unix, as pure data.
+  qt_add_executable(platform_terminal_launch_tests tests/terminal_launch_tests.cpp src/app/terminal_launch.hpp)
+  target_include_directories(platform_terminal_launch_tests PRIVATE src/app)
+  target_link_libraries(platform_terminal_launch_tests PRIVATE Qt6::Core Qt6::Test)
+  add_test(NAME platform_terminal_launch COMMAND platform_terminal_launch_tests -o "${CMAKE_CURRENT_BINARY_DIR}/platform_terminal_launch-results.txt,txt" -o -,txt)
+  set_tests_properties(platform_terminal_launch PROPERTIES TIMEOUT 30)
+
+  # SAFETY-02: ui/ shows text literally and the QML engine loads nothing remote. Sources mirror command_handlers_ui.
+  qt_add_executable(literal_text_ui_tests tests/literal_text_ui_tests.cpp src/app/offline_engine.hpp
+    src/app/selection_export_service.cpp src/app/selection_export_service.hpp
+    ${GLANCELOT_VIEWER_SOURCES}
+    ${GLANCELOT_VIEWER_CONTEXT_SOURCES}
+    src/app/pane_layout.cpp include/glancelot/pane_layout.hpp
+    src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp
+    src/app/theme_manager.cpp include/glancelot/theme_manager.hpp
+    src/app/filmstrip_model.cpp include/glancelot/filmstrip_model.hpp
+    src/app/folder_tree_model.cpp include/glancelot/folder_tree_model.hpp
+    src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp
+    src/render/image_canvas.cpp src/render/image_canvas.hpp)
+  target_include_directories(literal_text_ui_tests PRIVATE include src/app src/render)
+  target_compile_definitions(literal_text_ui_tests PRIVATE GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(literal_text_ui_tests PRIVATE glancelot_core glancelot_platform Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate Qt6::Test Qt6::Concurrent)
+  qt_add_resources(literal_text_ui_tests literal_text_theme_catalog PREFIX "/" BASE assets FILES assets/themes/catalog.json ${ui_fonts})
+  qt_add_resources(literal_text_ui_tests literal_text_brand_assets PREFIX "/" BASE assets FILES
+    assets/brand/icons/app/dark/glancelot-64.png assets/brand/icons/app/light/glancelot-64.png
+    assets/brand/mascots/transparent/01_mascot_standing.png)
+  qt_add_shaders(literal_text_ui_tests "literal_text_canvas_shaders" PREFIX "/shaders" FILES src/render/image.vert src/render/image.frag)
+  glancelot_attach_monitor_customization(literal_text_ui_tests)
+  add_dependencies(literal_text_ui_tests glancelot-decoder)
+  add_test(NAME literal_text_ui COMMAND literal_text_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/literal_text_ui-results.txt,txt" -o -,txt)
+  set_tests_properties(literal_text_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
+  glancelot_test_labels(literal_text_ui LABELS ui process)
+endif()
+
+# libFuzzer target for the metadata header parser. Off by default; never part of ctest.
+#   cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DGLANCELOT_FUZZ=ON -DBUILD_TESTING=OFF
+#   cmake --build build-fuzz --target metadata_fuzz
+option(GLANCELOT_FUZZ "Build the libFuzzer metadata target (clang only, ASan + UBSan)" OFF)
+if(GLANCELOT_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    message(FATAL_ERROR "GLANCELOT_FUZZ needs clang with the GNU-style driver (libFuzzer).")
+  endif()
+  # The parser is compiled into the target so libFuzzer's coverage instrumentation covers it.
+  qt_add_executable(metadata_fuzz tests/fuzz/metadata_fuzz.cpp
+    src/app/metadata_parser.cpp src/app/metadata_payload.hpp include/glancelot/metadata_parser.hpp
+    src/app/raw_preview.cpp include/glancelot/raw_preview.hpp)
+  target_include_directories(metadata_fuzz PRIVATE include src/app)
+  target_link_libraries(metadata_fuzz PRIVATE Qt6::Core Qt6::Gui)
+  set(glancelot_fuzz_flags -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+  target_compile_options(metadata_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1)
+  target_link_options(metadata_fuzz PRIVATE ${glancelot_fuzz_flags})
+  # C1A: the XMP sidecar engine, compiled in for the same reason.
+  qt_add_executable(xmp_fuzz tests/fuzz/xmp_fuzz.cpp src/app/xmp_engine.cpp src/app/xmp_engine.hpp)
+  target_include_directories(xmp_fuzz PRIVATE include src/app)
+  target_link_libraries(xmp_fuzz PRIVATE Qt6::Core)
+  target_compile_options(xmp_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1)
+  target_link_options(xmp_fuzz PRIVATE ${glancelot_fuzz_flags})
+endif()

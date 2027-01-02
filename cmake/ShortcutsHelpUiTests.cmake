@@ -1,0 +1,10 @@
+# CHEATSHEET-LABELS: shortcuts_help_tests (declared in the root CMakeLists.txt) also loads the shipped ui/ShortcutCheatSheet.qml.
+include_guard(GLOBAL)
+if(TARGET shortcuts_help_tests)
+  target_sources(shortcuts_help_tests PRIVATE src/app/theme_manager.cpp include/glancelot/theme_manager.hpp)
+  target_compile_definitions(shortcuts_help_tests PRIVATE GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(shortcuts_help_tests PRIVATE Qt6::Quick Qt6::QuickControls2)
+  qt_add_resources(shortcuts_help_tests shortcuts_help_catalog PREFIX "/" BASE assets FILES assets/themes/catalog.json ${ui_fonts})
+  set_tests_properties(shortcuts_help PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 120)
+  glancelot_test_labels(shortcuts_help LABELS ui)
+endif()

@@ -1,0 +1,13 @@
+********* Start testing of DecodeClientTests *********
+PASS   : DecodeClientTests::initTestCase()
+PASS   : DecodeClientTests::decodesThroughTheTransferSegment()
+PASS   : DecodeClientTests::malformedLineIsRejected()
+PASS   : DecodeClientTests::oversizedLineIsRejected()
+PASS   : DecodeClientTests::staleGenerationIsDropped()
+PASS   : DecodeClientTests::staleDecodedResultIsDropped()
+PASS   : DecodeClientTests::crashMidResponse()
+PASS   : DecodeClientTests::deadlineExpiry()
+PASS   : DecodeClientTests::decodeAndPrefetchDoNotCrossTalk()
+PASS   : DecodeClientTests::cleanupTestCase()
+Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 1298ms
+********* Finished testing of DecodeClientTests *********

@@ -1,4 +1,5 @@
 #pragma once
+#include "glancelot/photo_image.hpp"
 #include <QQuickWindow>
 #include <QImage>
 #include <QKeyEvent>
@@ -36,8 +37,10 @@ public:
     void setComparisonMode(bool comparison);
     bool isComparisonMode() const { return m_comparisonMode; }
 
-    void setPrimaryImage(const QImage& image);
-    void setSecondaryImage(const QImage& image);
+    void setPrimaryImage(const QImage& image) { setPrimaryPhoto(image); }
+    void setSecondaryImage(const QImage& image) { setSecondaryPhoto(image); }
+    void setPrimaryPhoto(const PhotoImage& photo);
+    void setSecondaryPhoto(const PhotoImage& photo);
     void setFitMode(const QString& mode);
     QString fitMode() const { return m_fitMode; }
     void setToggleBindingProvider(std::function<QString()> provider) { m_toggleBinding = std::move(provider); }

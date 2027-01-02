@@ -1,0 +1,304 @@
+// OWN-PLUGINS-FIRST: the viewer and the decoder use the image plugins that ship with the app, also when QT_PLUGIN_PATH
+// names another folder, and the viewer still finds plugins of other kinds there. cmake/OwnPluginsTests.cmake builds this
+// file as the plugins of that other folder, which note each use in a log, and as the test.
+#include <QCoreApplication>
+#include <QFile>
+#include <QFileInfo>
+
+namespace {
+[[maybe_unused]] void note(const QByteArray& what) {
+    QFile log(qEnvironmentVariable("OWN_PLUGINS_LOG"));
+    if (log.open(QIODevice::Append))
+        log.write(what + " in " + QFileInfo(QCoreApplication::applicationFilePath()).baseName().toUtf8() + "\n");
+}
+}
+
+#if defined(OWN_PLUGINS_IMAGEFORMATS)
+#include <QImageIOPlugin>
+#include <QList>
+class OtherImageHandler final : public QImageIOHandler { // only stands in for a reader
+public:
+    bool canRead() const override { return true; }
+    bool read(QImage*) override { return false; }
+};
+class OtherImagePlugin final : public QImageIOPlugin { // first: TIFF; second: PNG and BMP; third: a key of its own, and any content
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QImageIOHandlerFactoryInterface_iid FILE "keys.json")
+public:
+    OtherImagePlugin() { note(OWN_PLUGINS_NAME); }
+    Capabilities capabilities(QIODevice* device, const QByteArray& format) const override {
+        const QByteArray name = OWN_PLUGINS_NAME;
+        const auto formats = name == "first" ? QList<QByteArray>{"tiff", "tif"} : name == "second" ? QList<QByteArray>{"png", "bmp"} : QList<QByteArray>{"ownpluginstest"};
+        if (!format.isEmpty()) return formats.contains(format) ? CanRead : Capabilities();
+        if (!device) return {};
+        const auto start = device->peek(4);
+        const bool fits = name == "first" ? start == QByteArray("II*\0", 4) : name == "second" ? start == "\x89PNG" || start.startsWith("BM") : true;
+        return fits ? CanRead : Capabilities();
+    }
+    QImageIOHandler* create(QIODevice* device, const QByteArray& format) const override {
+        auto* handler = new OtherImageHandler;
+        handler->setDevice(device);
+        handler->setFormat(format);
+        return handler;
+    }
+};
+
+#elif defined(OWN_PLUGINS_GENERIC)
+#include <QAccessible>
+#include <QGenericPlugin>
+#include <QGuiApplication>
+#include <QTimer>
+#include <QWindow>
+#include <cstdio>
+#include <qpa/qwindowsysteminterface.h>
+// Inside the viewer, for lateLookups(): switches the screen-reader interface on, presses Ctrl+O, and notes the file dialog.
+class Driver final : public QObject {
+    QTimer timer;
+    bool pressed = false;
+public:
+    Driver() {
+        std::fputs("own-plugins: started\n", stderr);
+        std::fflush(stderr);
+        connect(&timer, &QTimer::timeout, this, [this] { step(); });
+        timer.start(100);
+    }
+    void step() {
+        auto* window = QGuiApplication::focusWindow();
+        if (!pressed) {
+            if (!window) {
+                for (auto* candidate : QGuiApplication::topLevelWindows()) if (candidate->isVisible()) candidate->requestActivate();
+                return;
+            }
+            pressed = true;
+            QAccessible::setActive(true);
+            if (auto* root = QAccessible::queryAccessibleInterface(window)) root->childCount();
+            QWindowSystemInterface::handleKeyEvent(window, QEvent::KeyPress, Qt::Key_O, Qt::ControlModifier, "\x0f");
+            QWindowSystemInterface::handleKeyEvent(window, QEvent::KeyRelease, Qt::Key_O, Qt::ControlModifier, "\x0f");
+            return;
+        }
+        for (auto* parent : QGuiApplication::topLevelWindows())
+            for (auto* child : parent->findChildren<QObject*>())
+                if (child->inherits("QQuickFileDialogImpl") && child->property("visible").toBool()) {
+                    note("dialog");
+                    timer.stop();
+                    return;
+                }
+    }
+};
+class OtherKindPlugin final : public QGenericPlugin {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QGenericPluginFactoryInterface_iid FILE "keys.json")
+public:
+    QObject* create(const QString&, const QString&) override {
+        note(OWN_PLUGINS_NAME);
+        QFile folder(qEnvironmentVariable("OWN_PLUGINS_LOG") + ".folder"); // the first one that Qt searches during startup
+        if (folder.open(QIODevice::WriteOnly)) folder.write(QCoreApplication::libraryPaths().value(0).toUtf8());
+        return qEnvironmentVariableIsSet("OWN_PLUGINS_DRIVE") ? new Driver : new QObject;
+    }
+};
+
+#elif defined(OWN_PLUGINS_PLATFORMINPUTCONTEXTS)
+#include <qpa/qplatforminputcontext.h>
+#include <qpa/qplatforminputcontextplugin_p.h>
+class OtherInputPlugin final : public QPlatformInputContextPlugin {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QPlatformInputContextFactoryInterface_iid FILE "keys.json")
+public:
+    QPlatformInputContext* create(const QString&, const QStringList&) override { note(OWN_PLUGINS_NAME); return new QPlatformInputContext; }
+};
+
+#else
+#include <QtTest>
+#include <QDir>
+#include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLibrary>
+#include <QPluginLoader>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+
+class OwnPluginsTests final : public QObject {
+    Q_OBJECT
+    QTemporaryDir work;
+    QProcess xvfb;
+    QString display;
+
+    QString logPath() const { return work.filePath("log.txt"); }
+    static QByteArray contents(const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+    // Which plugins of the other folder were used, and by which program.
+    QStringList log() const {
+        auto lines = QString::fromUtf8(contents(logPath())).split('\n', Qt::SkipEmptyParts);
+        lines.sort();
+        lines.removeDuplicates();
+        return lines;
+    }
+    QProcessEnvironment environment() const {
+        auto values = QProcessEnvironment::systemEnvironment();
+        values.insert("QT_PLUGIN_PATH", QDir::toNativeSeparators(OWN_PLUGINS_FOLDER));
+        values.insert("QT_QPA_PLATFORM", "offscreen"); // never on the user's screen
+        values.insert("QT_QPA_GENERIC_PLUGINS", "ownpluginstest"); // Qt loads these while the application object starts
+        values.insert("QT_IM_MODULE", "ownpluginstest");
+        values.remove("QT_IM_MODULES");
+        values.insert("OWN_PLUGINS_LOG", logPath());
+        values.insert("GLANCELOT_CONFIG_DIR", work.filePath("config"));
+        return values;
+    }
+    void usePlatform(QProcessEnvironment& values, const QString& platform) const {
+        if (platform != "xcb") return;
+        values.insert("QT_QPA_PLATFORM", platform);
+        values.insert("DISPLAY", display); // the test's own Xvfb
+        values.insert("LIBGL_ALWAYS_SOFTWARE", "1");
+        values.remove("WAYLAND_DISPLAY");
+    }
+    static void pictures() {
+        QTest::addColumn<QString>("picture");
+        for (const char* name : {"picture.tif", "picture.png", "picture.bmp"}) QTest::newRow(name) << QString(name);
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(work.isValid());
+        QImage image(40, 30, QImage::Format_RGB32);
+        image.fill(Qt::darkCyan);
+        for (const char* name : {"tif", "png", "bmp"}) {
+            QVERIFY(QDir(work.path()).mkpath(name));
+            QVERIFY(image.save(work.filePath(QStringLiteral("%1/picture.%1").arg(name))));
+        }
+#ifdef Q_OS_LINUX
+        if (const auto program = QStandardPaths::findExecutable("Xvfb"); !program.isEmpty()) {
+            xvfb.start(program, {"-displayfd", "1", "-screen", "0", "1280x900x24", "-nolisten", "tcp"});
+            QByteArray number;
+            while (!number.contains('\n') && xvfb.waitForReadyRead(30000)) number += xvfb.readAllStandardOutput();
+            QVERIFY2(number.contains('\n'), xvfb.readAllStandardError().constData());
+            display = ":" + QString::fromLatin1(number.trimmed());
+        }
+#endif
+    }
+    void cleanupTestCase() {
+        if (xvfb.state() == QProcess::NotRunning) return;
+        xvfb.terminate();
+        if (!xvfb.waitForFinished(10000)) { xvfb.kill(); xvfb.waitForFinished(10000); }
+    }
+    void init() { QFile::remove(logPath()); QFile::remove(logPath() + ".folder"); }
+
+    // Qt accepts the other folder's image plugins, so their absence from the logs below means something.
+    void otherImagePluginsLoad() {
+        qputenv("OWN_PLUGINS_LOG", QFile::encodeName(logPath()));
+        for (const auto& file : QDir(OWN_PLUGINS_FOLDER "/imageformats").entryInfoList(QDir::Files)) {
+            if (!QLibrary::isLibrary(file.fileName())) continue;
+            QPluginLoader loader(file.filePath());
+            QVERIFY2(loader.instance(), qPrintable(loader.errorString()));
+        }
+        qunsetenv("OWN_PLUGINS_LOG");
+        QCOMPARE(log(), QStringList({"first in own_plugins_tests", "second in own_plugins_tests", "third in own_plugins_tests"}));
+    }
+
+    void decoder_data() { pictures(); }
+    void decoder() {
+        QFETCH(QString, picture);
+        const auto path = work.filePath(QFileInfo(picture).suffix() + "/" + picture);
+        QProcess process;
+        process.setProcessEnvironment(environment());
+        process.start(QStringLiteral(GLANCELOT_DECODER_PATH), {"--thumbnail-server"});
+        QVERIFY(process.waitForStarted(30000));
+        process.write(QJsonDocument(QJsonObject{{"id", 1}, {"path", path}, {"edge", 64}}).toJson(QJsonDocument::Compact) + '\n');
+        process.closeWriteChannel();
+        const bool finished = process.waitForFinished(30000);
+        if (!finished) { process.kill(); process.waitForFinished(10000); }
+        QVERIFY(finished);
+        const auto output = process.readAllStandardOutput();
+        const auto reply = QJsonDocument::fromJson(output.left(output.indexOf('\n'))).object();
+        QCOMPARE(log(), QStringList());
+        QCOMPARE(reply.value("phase").toString(), QStringLiteral("thumb"));
+    }
+
+    // The viewer reads images in its own process too: its icons, animations, metadata. Its decoders inherit the variable.
+    void viewer_data() {
+        QTest::addColumn<QString>("platform");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("picture");
+        for (const char* mode : {"--no-resume", "--safe-mode"}) {
+            for (const char* picture : {"picture.tif", "picture.png", "picture.bmp"})
+                QTest::addRow("offscreen %s %s", mode, picture) << "offscreen" << mode << picture;
+#ifdef Q_OS_LINUX
+            QTest::addRow("xcb %s", mode) << "xcb" << mode << "picture.png";
+#endif
+        }
+    }
+    void viewer() {
+        QFETCH(QString, platform);
+        QFETCH(QString, mode);
+        QFETCH(QString, picture);
+        if (platform == "xcb" && display.isEmpty()) QSKIP("Xvfb is not installed");
+        auto values = environment();
+        usePlatform(values, platform);
+        QProcess process;
+        process.setProcessEnvironment(values);
+        const auto reportPath = work.filePath("report.json");
+        QFile::remove(reportPath);
+        process.start(QStringLiteral(GLANCELOT_APP_PATH), {mode, "--report", reportPath, "--quit-after", "2500", work.filePath(QFileInfo(picture).suffix() + "/" + picture)});
+        const bool finished = process.waitForFinished(60000);
+        if (!finished) { process.kill(); process.waitForFinished(10000); }
+        QVERIFY(finished);
+        QVERIFY2(process.exitCode() == 0, process.readAllStandardError().constData());
+        QCOMPARE(log(), QStringList({"generic in glancelot", "input in glancelot"}));
+        const auto folder = QString::fromUtf8(contents(logPath() + ".folder"));
+        QVERIFY2(QFileInfo(folder) == QFileInfo(QStringLiteral(OWN_PLUGINS_SHIPPED)), qPrintable(folder));
+        const auto report = QJsonDocument::fromJson(contents(reportPath)).object();
+        QCOMPARE(QFileInfo(report.value("image_path").toString()).fileName(), picture);
+        QVERIFY(report.value("decoded_ms").toDouble(-1) >= 0);
+    }
+
+    // What Qt looks up once the application object exists, with a file dialog open and a screen reader's interface on, it
+    // looks up in the app's folder only. The kinds are printed, because they are what QT_PLUGIN_PATH can't add.
+    void lateLookups_data() {
+        QTest::addColumn<QString>("platform");
+        QTest::newRow("offscreen") << "offscreen";
+#ifdef Q_OS_LINUX
+        QTest::newRow("xcb") << "xcb";
+#endif
+    }
+    void lateLookups() {
+        QFETCH(QString, platform);
+        if (platform == "xcb" && display.isEmpty()) QSKIP("Xvfb is not installed");
+        auto values = environment();
+        usePlatform(values, platform);
+        values.insert("OWN_PLUGINS_DRIVE", "1");
+        values.insert("QT_DEBUG_PLUGINS", "1");
+        values.insert("QT_FORCE_STDERR_LOGGING", "1");
+        QProcess process;
+        process.setProcessEnvironment(values);
+        process.start(QStringLiteral(GLANCELOT_APP_PATH), {"--no-resume", "--quit-after", "8000", work.filePath("png/picture.png")});
+        const bool finished = process.waitForFinished(60000);
+        if (!finished) { process.kill(); process.waitForFinished(10000); }
+        QVERIFY(finished);
+        const auto lines = QString::fromUtf8(process.readAllStandardError()).split('\n');
+        const auto started = lines.indexOf(QRegularExpression("own-plugins: started\\s*"));
+        QVERIFY(started >= 0);
+        QStringList early, late, elsewhere;
+        for (qsizetype i = 0; i < lines.size(); ++i) {
+            static const QRegularExpression lookup("checking directory path \"?([^\"]+?)/([a-z]+)\"? ");
+            const auto match = lookup.match(lines[i]);
+            if (!match.hasMatch()) continue;
+            auto& kinds = i < started ? early : late;
+            if (!kinds.contains(match.captured(2))) kinds << match.captured(2);
+            if (i > started && match.captured(1).endsWith("own-plugins")) elsewhere << lines[i].trimmed();
+        }
+        qInfo("During startup: %s", qPrintable(early.join(", ")));
+        qInfo("Later: %s", qPrintable(late.join(", ")));
+        QVERIFY(late.contains("imageformats"));
+        QCOMPARE(elsewhere, QStringList());
+        QCOMPARE(log(), QStringList({"dialog in glancelot", "generic in glancelot", "input in glancelot"}));
+    }
+};
+
+QTEST_GUILESS_MAIN(OwnPluginsTests)
+#endif
+
+#include "own_plugins_tests.moc"

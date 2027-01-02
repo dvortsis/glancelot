@@ -1,4 +1,5 @@
 #include "glancelot/viewer_controller.hpp"
+#include "decode_cache.hpp"
 #include "fs_monitor.hpp"
 #include <QScopeGuard>
 #include <QDir>
@@ -29,6 +30,14 @@ private slots:
     void crossFolderLookaheadPrefetch();
     void lookaheadCancellationOnReversal();
     void lookaheadCancellationOnFilterChange();
+    void aFullKeyIsTheSource();
+    void aHigherTierMeetsALowerRequest();
+    void insertNeverGoesDown();
+    void anotherTokenMissesAndIsReplaced();
+    void theCapacityCoversEveryTier();
+    void theLedgerCountsWhatIsKept();
+    void memoryPressureDropsWhatIsKept();
+    void aFullCacheLeavesRoomForThePhoto();
 };
 
 void CacheTests::cacheDefaults() {
@@ -71,7 +80,7 @@ void CacheTests::cacheHitOnRevisit() {
     QTRY_VERIFY(controller.imageReady());
     QVERIFY(controller.isLastDecodeCacheHit());
     QCOMPARE(controller.decodedCacheCount(), 2);
-    QVERIFY(controller.status().startsWith("Cached"));
+    QCOMPARE(controller.status(), QString()); // that it came from memory is no news
 }
 
 void CacheTests::bidirectionalNavigation() {
@@ -278,6 +287,141 @@ void CacheTests::lookaheadCancellationOnFilterChange() {
     QCOMPARE(controller.filterPattern(), QString("nonexistent"));
     controller.clearFilter();
     QCOMPARE(controller.filterPattern(), QString());
+}
+
+// DECODE-TIER: the tier is part of the key.
+using glancelot::DecodeTier;
+using glancelot::detail::DecodeCache;
+using glancelot::detail::DecodeCacheKey;
+namespace {
+const QString kOne = "r1:" + QString(64, 'a'), kTwo = "r1:" + QString(64, 'b');
+QImage pixels(int edge) { QImage image(edge, edge, QImage::Format_RGBA8888); image.fill(Qt::red); return image; }
+}
+
+void CacheTests::aFullKeyIsTheSource() {
+    QCOMPARE((DecodeCacheKey{"c:/photo.jpg"}.encoded()), QString("c:/photo.jpg"));
+    QCOMPARE((DecodeCacheKey{"c:/photo.jpg", DecodeTier::Fit, 2048}.encoded()), QString("c:/photo.jpg") + QChar(0x1f) + "fit:2048");
+}
+
+void CacheTests::aHigherTierMeetsALowerRequest() {
+    DecodeCache cache;
+    DecodeCacheKey hit;
+    glancelot::detail::DecodeFacts facts;
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 2048}, pixels(20), kOne, {QSize(80, 60), {{"tagged", true}}}));
+    QCOMPARE(cache.reuse({"p", DecodeTier::Fit, 1024}, kOne, &hit, &facts).width(), 20);
+    QCOMPARE(hit.tier, DecodeTier::Fit); QCOMPARE(hit.sizeBucket, 2048);
+    QCOMPARE(facts.sourceSize, QSize(80, 60)); QCOMPARE(facts.colour.value("tagged").toBool(), true);
+    QVERIFY(cache.contains({"p", DecodeTier::Preview}));
+    // Not good enough: a larger window, or the whole photo.
+    QVERIFY(!cache.contains({"p", DecodeTier::Fit, 4096})); QVERIFY(cache.reuse({"p", DecodeTier::Fit, 4096}, kOne).isNull());
+    QVERIFY(!cache.contains({"p"})); QVERIFY(cache.reuse({"p"}, kOne).isNull());
+    QVERIFY(cache.insert({"p"}, pixels(80), kOne));
+    QCOMPARE(cache.reuse({"p", DecodeTier::Fit, 1024}, kOne, &hit).width(), 80);
+    QCOMPARE(hit.tier, DecodeTier::Full);
+}
+
+void CacheTests::insertNeverGoesDown() {
+    DecodeCache cache;
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 1024}, pixels(10), kOne));
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 2048}, pixels(20), kOne));
+    QCOMPARE(cache.count(), 1);                                     // one bucket at a time
+    QVERIFY(cache.insert({"p"}, pixels(80), kOne));
+    QCOMPARE(cache.count(), 1);                                     // the full tier takes the place of the Fit
+    QVERIFY(!cache.insert({"p", DecodeTier::Fit, 2048}, pixels(20), kOne));
+    QCOMPARE(cache.reuse({"p"}, kOne).width(), 80);
+    QVERIFY(cache.insert({"other"}, pixels(8), kOne));
+    QCOMPARE(cache.removeSource("p"), 1); QCOMPARE(cache.count(), 1);
+}
+
+void CacheTests::anotherTokenMissesAndIsReplaced() {
+    DecodeCache cache;
+    QVERIFY(cache.insert({"p"}, pixels(80), kOne));
+    QVERIFY(cache.reuse({"p"}, kTwo).isNull()); QVERIFY(cache.reuse({"p", DecodeTier::Fit, 512}, kTwo).isNull());
+    QVERIFY(cache.reuse({"p"}, QString()).isNull());
+    QVERIFY(!cache.insert({"p"}, pixels(8), QString()));
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 512}, pixels(5), kTwo)); // a newer revision, though a lower tier
+    QCOMPARE(cache.count(), 1); QVERIFY(cache.reuse({"p"}, kOne).isNull());
+}
+
+void CacheTests::theCapacityCoversEveryTier() {
+    DecodeCache cache;
+    const qint64 capacity = qint64(DecodeCache::capacityKiB) * 1024;
+    for (int i = 0; i < 6; ++i) {
+        const auto name = QString::number(i);
+        QVERIFY(cache.insert(i % 2 ? DecodeCacheKey{name} : DecodeCacheKey{name, DecodeTier::Fit, 4096}, pixels(3200), kOne)); // 39 MiB
+        QVERIFY(cache.bytes() <= capacity);
+    }
+    QCOMPARE(cache.count(), 3);
+    // A full tier over the capacity is refused, and the Fit of the same revision stays; of an older revision it goes.
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 512}, pixels(5), kOne));
+    QVERIFY(!cache.insert({"p"}, pixels(6000), kOne));
+    QVERIFY(cache.contains({"p", DecodeTier::Fit, 512}));
+    QVERIFY(!cache.insert({"p"}, pixels(6000), kTwo));
+    QVERIFY(!cache.contains({"p", DecodeTier::Fit, 512}));
+}
+
+// E1B (CACHE-01, IO-01): the cache in the process ledger.
+namespace res = glancelot::resource;
+namespace {
+constexpr qint64 MiB = 1 << 20;
+struct LedgerScope {
+    res::ResourceLedger& ledger = res::ResourceLedger::instance();
+    res::OwnerId other = ledger.registerOwner("other");
+    const qint64 kept = ledger.snapshot().ledgers[int(res::Ledger::RetainedCache)].charged;
+    LedgerScope() { ledger.setThresholds({0.80, 0.65, 0.95, 0}); } // no cooldown
+    ~LedgerScope() { ledger.unregisterOwner(other); ledger.setLimitSources({}); ledger.setThresholds({}); }
+    qint64 cached() const { return ledger.snapshot().ledgers[int(res::Ledger::RetainedCache)].charged - kept; }
+    res::Reservation hold(qint64 bytes, res::Priority priority = res::Priority::Foreground, quint64 buffer = 0) {
+        return ledger.tryReserve({res::Ledger::CpuPixels, priority, other, bytes, buffer, 0, "other"});
+    }
+};
+}
+
+void CacheTests::theLedgerCountsWhatIsKept() {
+    LedgerScope scope;
+    {
+        DecodeCache cache;
+        const auto large = pixels(1024), tiny = pixels(64);
+        QVERIFY(cache.insert({"large"}, large, kOne) && cache.insert({"tiny"}, tiny, kOne));
+        QCOMPARE(scope.cached(), 4 * MiB);               // the small one isn't worth a reservation
+        {
+            const auto shown = scope.hold(4 * MiB, res::Priority::Foreground, quint64(large.cacheKey()));
+            QVERIFY(shown);
+            QCOMPARE(scope.cached(), 0);                 // one buffer, paid for by the photo on screen
+        }
+        QCOMPARE(scope.cached(), 4 * MiB);
+        QCOMPARE(cache.removeSource("large"), 1);
+        QCOMPARE(scope.cached(), 0);
+        QVERIFY(cache.insert({"large"}, large, kOne));
+    }
+    QCOMPARE(scope.cached(), 0);
+}
+
+void CacheTests::memoryPressureDropsWhatIsKept() {
+    LedgerScope scope;
+    res::LimitSources limit;
+    limit.userCapBytes = scope.ledger.snapshot().aggregate + 100 * MiB; limit.safetyReserveBytes = 0;
+    int told = 0;
+    DecodeCache cache([&] { ++told; });
+    for (const char* name : {"a", "b", "c"}) QVERIFY(cache.insert({name}, pixels(2048), kOne)); // 16 MiB each
+    QCOMPARE(scope.cached(), 48 * MiB);
+    scope.ledger.setLimitSources(limit);
+    auto photo = scope.hold(50 * MiB);                   // the limit is nearly reached, but the photo has its memory
+    QVERIFY(photo);
+    QVERIFY(!cache.insert({"d"}, pixels(8), kOne));      // nothing new is kept now
+    QTRY_COMPARE_WITH_TIMEOUT(cache.count(), 0, 10000);
+    QCOMPARE(scope.cached(), 0); QCOMPARE(told, 1);
+    photo.release();
+    QVERIFY(cache.insert({"d"}, pixels(2048), kOne));    // and now it is again
+}
+
+void CacheTests::aFullCacheLeavesRoomForThePhoto() {
+    LedgerScope scope;
+    DecodeCache cache;
+    for (const char* name : {"a", "b", "c"}) QVERIFY(cache.insert({name}, pixels(3200), kOne)); // 39 MiB each
+    QCOMPARE(scope.hold(512 * MiB, res::Priority::Speculative).refusal(), res::Refusal::AggregateLimit);
+    QVERIFY(scope.hold(256 * MiB));
+    QCOMPARE(cache.count(), 3);
 }
 
 int main(int argc, char** argv) {

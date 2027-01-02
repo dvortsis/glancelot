@@ -46,9 +46,16 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/mutation_service.cpp include/glancelot/mutation_service.hpp
     src/app/copy_move_service.cpp include/glancelot/copy_move_service.hpp
     src/app/raw_preview.cpp include/glancelot/raw_preview.hpp
-    src/app/display_manager.cpp include/glancelot/display_manager.hpp)
+    src/app/display_manager.cpp include/glancelot/display_manager.hpp
+    src/app/asset_group.cpp include/glancelot/asset_group.hpp src/app/asset_group_internal.hpp # B1
+    src/app/numbered_name.cpp src/app/numbered_name.hpp # B1
+    src/app/asset_snapshot.cpp src/app/file_name_rules.cpp # apart from the services, so that the decoder stays small
+    # E1: RESOURCE-LEDGER
+    src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp
+    src/app/resource_limit_probe.cpp src/app/resource_limit_probe.hpp)
   target_include_directories(glancelot_platform PUBLIC include)
   target_link_libraries(glancelot_platform PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent)
+  target_link_libraries(glancelot_platform PUBLIC glancelot_core) # B1: asset grouping uses snapshotTarget
   if(WIN32)
     target_link_libraries(glancelot_platform PUBLIC shell32 ole32)
   endif()
@@ -62,13 +69,18 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/window_slot.cpp include/glancelot/window_slot.hpp
     src/app/favorites_model.cpp include/glancelot/favorites_model.hpp
     src/app/folder_history.cpp include/glancelot/folder_history.hpp
-    src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp src/app/file_operation_wiring.hpp)
+    src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp src/app/file_operation_wiring.hpp
+    ${GLANCELOT_JOURNAL_SOURCES} src/app/restart_report.cpp src/app/restart_report.hpp) # B2-SLIM-B
   target_include_directories(glancelot PRIVATE include src/render src/app)
   target_link_libraries(glancelot PRIVATE glancelot_core glancelot_platform Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate Qt6::Concurrent)
   include(cmake/StartupWindowGeometryTests.cmake)
   set_source_files_properties(ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
   qt_add_qml_module(glancelot URI Glancelot VERSION 1.0 QML_FILES ui/Main.qml ui/Theme.qml ui/ThemePicker.qml ui/Filmstrip.qml ui/FolderTree.qml ui/PhotoGrid.qml
-    ui/PaneArrangement.qml ui/SettingsDialog.qml ui/SettingRow.qml ui/UiButton.qml ui/UiComboBox.qml ui/UiDialog.qml ui/UiIcon.qml ui/UiScrollBar.qml ui/UiSwitch.qml ui/UiTextField.qml ui/DeleteFlow.qml ui/ShortcutCheatSheet.qml ui/MetadataHud.qml ui/AnimationBar.qml ui/RenameFlow.qml ui/TransferHud.qml ui/CommandMenuItem.qml ui/ShortcutRecorder.qml)
+    ui/PaneArrangement.qml ui/SettingsDialog.qml ui/SettingRow.qml ui/UiButton.qml ui/UiComboBox.qml ui/UiDialog.qml ui/UiIcon.qml ui/UiScrollBar.qml ui/UiSwitch.qml ui/UiTextField.qml ui/DeleteFlow.qml ui/ShortcutCheatSheet.qml ui/MetadataHud.qml ui/AnimationBar.qml ui/RenameFlow.qml ui/TransferHud.qml ui/CommandMenuItem.qml ui/ShortcutRecorder.qml
+    ui/CompareFlow.qml ui/CompareView.qml # C3
+    ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml ui/RatingBadge.qml # B1, RATING-BADGE
+    ui/RestartReport.qml # B2-SLIM-B
+    ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml) # C2A
   # Interface typefaces (SIL OFL 1.1, assets/fonts/geist/OFL.txt), registered at startup.
   set(ui_fonts assets/fonts/geist/Geist-Light.ttf assets/fonts/geist/Geist-Regular.ttf assets/fonts/geist/Geist-Medium.ttf assets/fonts/geist/Geist-SemiBold.ttf assets/fonts/geist/GeistMono-Regular.ttf)
   qt_add_resources(glancelot ui_fonts PREFIX "/" BASE assets FILES ${ui_fonts})
@@ -81,6 +93,18 @@ if(GLANCELOT_BUILD_VIEWER)
   if(WIN32)
     enable_language(RC)
     target_sources(glancelot PRIVATE app/glancelot.rc)
+  endif()
+  # REL-01: build provenance (docs/RELEASING.md "Build provenance"). The version is project() plus GLANCELOT_VERSION_SUFFIX;
+  # the Git SHA, one UTC build time and the build kind live in one generated translation unit (src/app/build_info.*), so a
+  # new commit rebuilds that file only. A release or rc build without a SHA fails here, at configure time.
+  include(cmake/Provenance.cmake)
+  glancelot_add_build_info(glancelot_build_info)
+  target_link_libraries(glancelot PRIVATE glancelot_build_info)
+  qt_target_qml_sources(glancelot QML_FILES ui/AboutBuildInfo.qml)
+  qt_target_qml_sources(glancelot QML_FILES ui/ChangedPhotoNotice.qml)
+  if(WIN32)
+    glancelot_provenance_windows_rc(glancelot_version_rc)
+    target_sources(glancelot PRIVATE "${glancelot_version_rc}")
   endif()
   file(GLOB glancelot_ts "${CMAKE_CURRENT_SOURCE_DIR}/translations/glancelot_*.ts")
   if(GLANCELOT_LRELEASE AND glancelot_ts)
@@ -285,6 +309,7 @@ if(GLANCELOT_BUILD_VIEWER)
     qt_add_executable(animation_tests tests/animation_tests.cpp)
     target_include_directories(animation_tests PRIVATE include src/app)
     target_link_libraries(animation_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+    add_dependencies(animation_tests glancelot-decoder)
     add_test(NAME animation COMMAND animation_tests -o "${CMAKE_CURRENT_BINARY_DIR}/animation-results.txt,txt" -o -,txt)
     set_tests_properties(animation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     qt_add_executable(mutation_tests tests/mutation_tests.cpp src/app/folder_history.cpp include/glancelot/folder_history.hpp ${GLANCELOT_VIEWER_SOURCES})
@@ -300,6 +325,7 @@ if(GLANCELOT_BUILD_VIEWER)
     add_test(NAME copy_move COMMAND copy_move_tests -o "${CMAKE_CURRENT_BINARY_DIR}/copy_move-results.txt,txt" -o -,txt)
     set_tests_properties(copy_move PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     include(cmake/CopySafetyTests.cmake) # COPY-SAFETY-01 round 1
+    include(cmake/OperationJournalTests.cmake) # B2-SLIM-A
     qt_add_executable(format_tests tests/format_tests.cpp)
     target_include_directories(format_tests PRIVATE include src/app)
     target_compile_definitions(format_tests PRIVATE GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>")
@@ -319,6 +345,7 @@ if(GLANCELOT_BUILD_VIEWER)
     set_tests_properties(monitor_output PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     include(cmake/RecoveryTests.cmake)
     include(cmake/TabsRecoveryTests.cmake)
+    include(cmake/CloseCleanSlowTests.cmake) # CLOSE-CLEAN-SLOW
     include(cmake/Phase2ContractTests.cmake)
   endif()
   # MONITOR-CUSTOM-01 production wiring is required independently of BUILD_TESTING.
@@ -326,15 +353,90 @@ if(GLANCELOT_BUILD_VIEWER)
   if(BUILD_TESTING)
     include(cmake/CommandRoutingTests.cmake) # EN-06; needs the monitor-customization helper above
     include(cmake/CommandHandlersTests.cmake) # EN-07; needs the same helper
+    include(cmake/PerfEnumTests.cmake) # A1 PERF-ENUM + F016
   endif()
   include(cmake/ReferencePinTests.cmake)
+  include(cmake/LastingNoticeTests.cmake) # COPY-DURABLE
+  include(cmake/AssetGroupTests.cmake) # B1; also adds src/app/asset_group.cpp to glancelot_platform
+  include(cmake/B1FollowupTests.cmake)
   include(cmake/ExportUiTests.cmake) # B3 (F070)
+  include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
+  include(cmake/SingleInstanceTests.cmake) # B8A
+  include(cmake/ProvenanceTests.cmake) # REL-01
+  include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
+  include(cmake/ResourceLedgerTests.cmake) # E1
+  include(cmake/CapabilityTests.cmake) # D2
+  include(cmake/RecoveryUxTests.cmake) # E4
+  include(cmake/ReaderLimitsTests.cmake) # READER-LIMITS
+  include(cmake/LongPathsTests.cmake) # LONG-PATHS
+  include(cmake/SafetyTests.cmake) # SAFETY-01
+  include(cmake/DiagnosticsFolderTests.cmake) # DIAG-OPEN-FOLDER
+  include(cmake/En12Tests.cmake) # EN-12 (lead grant)
+  include(cmake/DecodeTierTests.cmake) # D1A
+  include(cmake/BudgetSelfTest.cmake) # GATE-HERMETIC
+  include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
+  include(cmake/XmpTests.cmake) # C1A
+  include(cmake/SidecarTests.cmake) # C1B; also adds src/app/sidecar_service.cpp to glancelot_platform
+  include(cmake/KeptFilesClearTests.cmake) # KEPT-FILES-CLEAR; needs the helper of OperationJournalTests.cmake
+  include(cmake/DiagnosticsTests.cmake) # DIAG
+  include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
+  include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
+  include(cmake/MetadataInspectorTests.cmake) # META-01-FULL; also adds src/app/metadata_inspector_model.cpp to glancelot_platform
+  include(cmake/DockerStartTests.cmake) # DOCKER-START
+  include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
+  include(cmake/MetaRolesTests.cmake) # A2; also adds src/app/metadata_keys.cpp to glancelot_platform
+  include(cmake/StepWithoutListingTests.cmake) # STEP-WITHOUT-LISTING
+  include(cmake/FormatGapsTests.cmake) # FORMAT-GAPS
+  include(cmake/OpenFilterTests.cmake) # OPEN-FILTER-STRINGS
+  include(cmake/CommandListTests.cmake) # COMMAND-LIST-ENTER
+  include(cmake/ShortcutsHelpUiTests.cmake) # CHEATSHEET-LABELS
+  include(cmake/GifClearPixelsTests.cmake) # GIF-CLEAR-PIXELS
+  include(cmake/AnimationStreamTests.cmake) # ANIMATION-STREAM
+  include(cmake/RatingBadgeTests.cmake) # RATING-BADGE
+  include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME
+  include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
+  include(cmake/BackdropKeepTests.cmake) # BACKGROUND-PRESET-KEEP
+  include(cmake/HiddenItemsTests.cmake) # A7A
+  include(cmake/InputLayoutTests.cmake) # E5-REQ; also adds src/app/key_input.cpp to glancelot_platform
+  include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
+  include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
+  include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
+  include(cmake/RawDatesTests.cmake) # RAW-DATES
+  include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
+  include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
+  include(cmake/ShownFileIdentityTests.cmake) # SHOWN-FILE-IDENTITY
+  include(cmake/ComparePanesTests.cmake) # C3
   include(cmake/B9Tests.cmake) # B9 (F057)
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-  qt_generate_deploy_qml_app_script(TARGET glancelot OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
+  if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
+    include(cmake/TiffPlugin.cmake)
+  endif()
+  # BUILD-HARDENING: the binaries that ship, and our own libraries in them. Call it when everything is linked.
+  include(cmake/BuildHardening.cmake)
+  glancelot_harden(glancelot glancelot-decoder glancelot_qtiff)
+  include(cmake/BuildHardeningTests.cmake)
+  if(WIN32)
+    set(deploy_options DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff) # qtiff is installed below, from this build
+  endif()
+  qt_generate_deploy_qml_app_script(TARGET glancelot OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR ${deploy_options})
   install(SCRIPT ${deploy_script})
+  if(WIN32 AND TARGET glancelot_qtiff) # the package holds exactly the listed image-format plugins
+    install(FILES "$<TARGET_FILE:glancelot_qtiff>" DESTINATION plugins/imageformats)
+    install(CODE "include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/ImagePlugins.cmake\")
+      glancelot_check_image_plugins(\"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/plugins/imageformats\" \"$<$<CONFIG:Debug>:d>\")
+      file(STRINGS \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/qt.conf\" build_paths REGEX \"^(Plugins|Prefix) *= *[^. ]\")
+      if(build_paths)
+        message(FATAL_ERROR \"The package's qt.conf points outside the package: \${build_paths}\")
+      endif()")
+  endif()
+  if(BUILD_TESTING)
+    add_test(NAME image_plugin_list COMMAND "${CMAKE_COMMAND}" "-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/cmake/ImagePlugins.cmake"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_plugin_list" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/packaging/image_plugins_test.cmake")
+    set_tests_properties(image_plugin_list PROPERTIES TIMEOUT 120)
+    glancelot_test_labels(image_plugin_list LABELS process)
+  endif()
 endif()
 # EN-03: computed fast label and declared labels/locks; must stay the last step.
 if(BUILD_TESTING)

@@ -1,4 +1,6 @@
 #pragma once
+#include "contracts.hpp"
+#include "photo_image.hpp"
 #include <QObject>
 #include <QString>
 #include <QRect>
@@ -62,6 +64,9 @@ public:
     virtual void setComparisonMode(bool comparison) = 0;
     virtual void setPrimaryImage(const QImage& image) = 0;
     virtual void setSecondaryImage(const QImage& image) = 0;
+    // The same with what places the pixels. A better tier of the photo already shown keeps the view.
+    virtual void setPrimaryPhoto(const PhotoImage& photo) { setPrimaryImage(photo.pixels); }
+    virtual void setSecondaryPhoto(const PhotoImage& photo) { setSecondaryImage(photo.pixels); }
     virtual void setFitMode(const QString& mode) = 0;
     virtual QVariantMap viewportState() const = 0;
     virtual void restoreViewport(const QVariantMap& state) = 0;
@@ -125,7 +130,13 @@ public:
 
     // Image routing. Every producer uses the controller's monotonic selection-generation
     // space (including pin/comparison requests), never an independent per-producer counter.
-    void updateImage(const QString& path, const QImage& image, quint64 generation);
+    // Same generation: rejected only when tierRank(tier) < tierRank(current tier) (a late lower tier). A refresh is never
+    // lower than what's shown, so it needs nothing more here. An equal tier is accepted: idempotent re-publishes stay valid
+    // (the currentImageRequested handler, timed publishing, the clears). A newer generation always resets the tier floor,
+    // and so does a clear (a null image). The defaults keep callers without tiers unchanged.
+    void updateImage(const QString& path, const QImage& image, quint64 generation,
+                     DecodeTier tier = DecodeTier::Full, QSize sourceSize = {});
+    void updatePhoto(const QString& path, const PhotoImage& photo, quint64 generation); // the same rules
     // MONITOR-CUSTOM-01: validated coordinator policy. One bounded latest-frame
     // slot for independent presentation cadence; no independent decode/scan.
     void setRoutingPolicy(const QVariantMap& policy);
@@ -134,6 +145,7 @@ public:
     quint64 outputGeneration() const;
     QString routingStatus() const;
     Q_INVOKABLE void pinCurrentImage();
+    void pinPhoto(const QString& path, const PhotoImage& photo, quint64 generation);
     Q_INVOKABLE void pinImage(const QString& path, const QImage& image, quint64 generation);
     Q_INVOKABLE void unpin();
     Q_INVOKABLE void setComparisonImage(const QString& path, const QImage& image, quint64 generation);
@@ -143,10 +155,18 @@ public:
     // aggregate retained-image budget. Callers pass an already decoded frame (shared, never re-decoded). Refused
     // (false, nothing changes) when stale or when it cannot fit beside the current and pinned-output frames.
     // Never changes the current frame, the output mode or the pinned output.
-    bool setReferenceImage(const QString& path, const QImage& image, quint64 generation);
+    bool setReferenceImage(const QString& path, const PhotoImage& image, quint64 generation);
     void clearReferenceImage();
     QImage referenceImage() const;
+    PhotoImage referencePhoto() const;
     QString referencePath() const;
+    // Photos that outlive the selection they were taken from: the reference, the output's pin, a held output and what it
+    // is compared with. Those listed are still scaled. `fits`: the image budget has room for all of its pixels.
+    struct HeldPhoto { QString path; PhotoImage photo; bool fits{}; };
+    QList<HeldPhoto> scaledHeld() const;
+    // Gives them the pixels of `photo` where it is the same picture with more of them. Nothing else changes: no mode, path,
+    // view or status. False if nothing took it, or if the budget has no room.
+    bool refineHeld(const PhotoImage& photo);
 
     // Per-output fit mode, remembered by display id and restored when that output reopens.
     Q_INVOKABLE void setOutputFitMode(const QString& mode);

@@ -42,6 +42,20 @@ glancelot::NavigationSnapshot snapshot(const QString& root, const QString& direc
     value.current = value.directory / "x.png";
     return value;
 }
+// Settings go to this folder until the end of the scope, also when the test fails early. The previous value comes back
+// then: without one, later tests would write to the account's real settings folder.
+class ConfigDirectory {
+public:
+    explicit ConfigDirectory(const QString& path) { qputenv("GLANCELOT_CONFIG_DIR", path.toUtf8()); }
+    ~ConfigDirectory() {
+        if (wasSet) qputenv("GLANCELOT_CONFIG_DIR", previous);
+        else qunsetenv("GLANCELOT_CONFIG_DIR");
+    }
+    Q_DISABLE_COPY_MOVE(ConfigDirectory)
+private:
+    const bool wasSet = qEnvironmentVariableIsSet("GLANCELOT_CONFIG_DIR");
+    const QByteArray previous = qgetenv("GLANCELOT_CONFIG_DIR");
+};
 QStringList names(const FolderTreeModel& model) {
     QStringList rows;
     for (int row = 0; row < model.count(); ++row) rows << model.data(model.index(row), FolderTreeModel::NameRole).toString();
@@ -87,6 +101,9 @@ private slots:
     void destroyingTheModelCancelsAndDoesNotHang();
     void wedgedListingDoesNotFreezeTeardown();
     void listingTruncationFlagIsReported();
+    void currentFolderBeyondTheListingLimitIsRevealed();
+    void unusableFolderBeyondTheListingLimitIsNotAdded();
+    void supersededRevealBeyondTheListingLimitAddsNothing();
     void rootRaiseAvailabilityFollowsParent();
     void windowsPathsCompareCaseInsensitively();
     void openFolderOpensFirstImageInSubtree();
@@ -364,6 +381,86 @@ void FolderTreeTests::listingTruncationFlagIsReported() {
     QCOMPARE(stateOf(model, 0), int(FolderTreeModel::Truncated));
 }
 
+// Lists `root` as a full, cut-off set of made-up folders m-10000..., as a folder with more than kMaxChildren
+// subfolders does; everything else is read from disk.
+FolderTreeModel::Lister cutOffLister(const QString& root) {
+    return [root = nativePath(root)](const fs::path& path, std::stop_token cancel) {
+        if (path != root) return glancelot::childFolders(path, cancel);
+        glancelot::FolderListing out;
+        for (int i = 0; i < FolderTreeModel::kMaxChildren; ++i) out.folders.push_back(path / ("m-" + std::to_string(10000 + i)));
+        out.truncated = true;
+        return out;
+    };
+}
+
+void FolderTreeTests::currentFolderBeyondTheListingLimitIsRevealed() {
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    make(dir, "Zeta Photos/Inner"); make(dir, "Alpha");
+    FolderTreeModel model;
+    model.setLister(cutOffLister(dir.path()));
+    const auto current = [&] { return model.pathAt(model.currentRow()); };
+    // The first listing of the parent stops before the folder on the way to the current one.
+    model.sync(snapshot(dir.path(), dir.filePath("Zeta Photos/Inner")));
+    QTRY_COMPARE_WITH_TIMEOUT(current(), QDir::toNativeSeparators(dir.filePath("Zeta Photos/Inner")), 10000);
+    QCOMPARE(model.pathAt(model.parentRow(model.currentRow())), QDir::toNativeSeparators(dir.filePath("Zeta Photos")));
+    QCOMPARE(model.count(), 1 + FolderTreeModel::kMaxChildren + 1); // the child limit holds; plus Inner
+    QCOMPARE(stateOf(model, 0), int(FolderTreeModel::Truncated));
+    // The parent is already open when the viewer moves to another folder that is not listed.
+    model.sync(snapshot(dir.path(), dir.filePath("Alpha")));
+    QTRY_COMPARE_WITH_TIMEOUT(current(), QDir::toNativeSeparators(dir.filePath("Alpha")), 10000);
+    QCOMPARE(model.currentRow(), 1);                 // natural order
+    QCOMPARE(model.count(), 1 + FolderTreeModel::kMaxChildren + 1);
+    QVERIFY(rowNamed(model, "Inner") >= 0);          // a collapsed folder made room, not the open one
+    // A closed, cut-off parent opens again for the next reveal.
+    model.collapse(0);
+    QCOMPARE(model.count(), 1);
+    model.sync(snapshot(dir.path(), dir.filePath("Zeta Photos")));
+    QTRY_COMPARE_WITH_TIMEOUT(current(), QDir::toNativeSeparators(dir.filePath("Zeta Photos")), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(model.pendingLoads(), 0, 10000);
+    QCOMPARE(model.count(), 1 + FolderTreeModel::kMaxChildren);
+}
+
+void FolderTreeTests::unusableFolderBeyondTheListingLimitIsNotAdded() {
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    make(dir, "real");
+    QFile file(dir.filePath("a file")); QVERIFY(file.open(QIODevice::WriteOnly)); file.close();
+    QStringList targets{"ghost", "ghost/deeper", "a file"};
+    std::error_code linked;
+    fs::create_directory_symlink(nativePath(dir.filePath("real")), nativePath(dir.filePath("link")), linked);
+    if (linked) qInfo() << "UNVERIFIED: directory link (cannot create one here)"; else targets << "link";
+    FolderTreeModel model;
+    model.setLister(cutOffLister(dir.path()));
+    for (const auto& target : targets) {
+        model.sync(snapshot(dir.path(), dir.filePath(target)));
+        QTRY_COMPARE_WITH_TIMEOUT(model.count(), 1 + FolderTreeModel::kMaxChildren, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(model.pendingLoads(), 0, 10000);
+        QVERIFY2(model.currentRow() == -1, qPrintable(target));
+        QVERIFY2(rowNamed(model, target.section('/', 0, 0)) < 0, qPrintable(target));
+    }
+}
+
+void FolderTreeTests::supersededRevealBeyondTheListingLimitAddsNothing() {
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    make(dir, "Zeta");
+    std::atomic<bool> release{false};
+    FolderTreeModel model;
+    model.setLister([&release, list = cutOffLister(dir.path()), root = nativePath(dir.path())](const fs::path& path, std::stop_token cancel) {
+        while (path != root && !release && !cancel.stop_requested()) QThread::msleep(5); // sleep-ok: holds a worker until released
+        return list(path, cancel);
+    });
+    model.sync(snapshot(dir.path(), dir.path()));
+    QTRY_COMPARE_WITH_TIMEOUT(model.count(), 1 + FolderTreeModel::kMaxChildren, 10000);
+    model.expand(1); model.expand(2);                // both workers are busy, so the check for Zeta has to wait
+    QCOMPARE(model.pendingLoads(), FolderTreeModel::kMaxConcurrentLoads);
+    model.sync(snapshot(dir.path(), dir.filePath("Zeta")));
+    model.sync(snapshot(dir.path(), dir.filePath("m-10005")));
+    QCOMPARE(model.currentRow(), rowNamed(model, "m-10005"));
+    release = true;
+    QTRY_COMPARE_WITH_TIMEOUT(model.pendingLoads(), 0, 10000);
+    QVERIFY(rowNamed(model, "Zeta") < 0);
+    QCOMPARE(model.pathAt(model.currentRow()), QDir::toNativeSeparators(dir.filePath("m-10005")));
+}
+
 void FolderTreeTests::rootRaiseAvailabilityFollowsParent() {
     QTemporaryDir dir; QVERIFY(dir.isValid());
     make(dir, "a/b");
@@ -395,7 +492,7 @@ void FolderTreeTests::windowsPathsCompareCaseInsensitively() {
 
 void FolderTreeTests::openFolderOpensFirstImageInSubtree() {
     QTemporaryDir files, config; QVERIFY(files.isValid() && config.isValid());
-    qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+    const ConfigDirectory settings(config.path());
     const auto start = writePng(files.path(), "p1.png"); // the opened file defines the browsing root
     const auto deep = writePng(make(files, "two/sub/deeper"), "p2.png");
     writePng(make(files, "two/sub"), "p3.png");
@@ -411,12 +508,11 @@ void FolderTreeTests::openFolderOpensFirstImageInSubtree() {
     QTRY_VERIFY_WITH_TIMEOUT(same(viewer.snapshot().current, deep), 15000);
     QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading(), 15000);
     QVERIFY(viewer.imageWidth() == 20 && viewer.imageHeight() == 12);
-    qunsetenv("GLANCELOT_CONFIG_DIR");
 }
 
 void FolderTreeTests::openFolderWithoutImagesReportsAndKeepsSelection() {
     QTemporaryDir files, config; QVERIFY(files.isValid() && config.isValid());
-    qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+    const ConfigDirectory settings(config.path());
     const auto start = writePng(files.path(), "p1.png");
     make(files, "bare/also-bare");
     for (int i = 0; i < 520; ++i) make(files, QString("wide/w%1").arg(1000 + i)); // before open(): the watcher would reload
@@ -445,12 +541,11 @@ void FolderTreeTests::openFolderWithoutImagesReportsAndKeepsSelection() {
     fresh.openFolder(files.path());
     QTRY_VERIFY_WITH_TIMEOUT(same(fresh.snapshot().current,start) && fresh.imageReady(),15000);
     QVERIFY(same(fresh.snapshot().root,files.path()));
-    qunsetenv("GLANCELOT_CONFIG_DIR");
 }
 
 void FolderTreeTests::newestOpenFolderWins() {
     QTemporaryDir files, config; QVERIFY(files.isValid() && config.isValid());
-    qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+    const ConfigDirectory settings(config.path());
     const auto start = writePng(files.path(), "p1.png");
     writePng(make(files, "alpha"), "a.png");
     const auto beta = writePng(make(files, "beta"), "b.png");
@@ -465,12 +560,11 @@ void FolderTreeTests::newestOpenFolderWins() {
     QTest::qWait(300);                               // a late older job must not replace the newest selection
     QVERIFY(same(viewer.snapshot().current, delta));
     Q_UNUSED(beta);
-    qunsetenv("GLANCELOT_CONFIG_DIR");
 }
 
 void FolderTreeTests::raiseRootWidensRootExplicitly() {
     QTemporaryDir files, config; QVERIFY(files.isValid() && config.isValid());
-    qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+    const ConfigDirectory settings(config.path());
     const auto start = writePng(make(files, "one/inner"), "p1.png");
     writePng(make(files, "two"), "p2.png");
     ViewerController viewer;
@@ -484,12 +578,11 @@ void FolderTreeTests::raiseRootWidensRootExplicitly() {
     QTRY_VERIFY_WITH_TIMEOUT(same(viewer.snapshot().root, files.path()), 15000);
     QTest::qWait(200);
     QVERIFY(same(viewer.snapshot().current, start));
-    qunsetenv("GLANCELOT_CONFIG_DIR");
 }
 
 void FolderTreeTests::treeSettingsPersistAndDoNotDisplaceBindings() {
     QTemporaryDir config; QVERIFY(config.isValid());
-    qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+    const ConfigDirectory settings(config.path());
     {
         ViewerController viewer;
         QCOMPARE(viewer.bindingFor("tree"), QString("Ctrl+B"));
@@ -500,11 +593,11 @@ void FolderTreeTests::treeSettingsPersistAndDoNotDisplaceBindings() {
         viewer.setTreePinned(true);
         viewer.trigger("tree"); QVERIFY(!viewer.treeVisible()); QCOMPARE(shown.size(), 1);
         viewer.trigger("tree");
-        QVERIFY(viewer.setBinding("fit", "X"));
+        QVERIFY(viewer.setBinding("fit", "V"));
     }
     ViewerController restored;
     QVERIFY(restored.treeVisible()); QVERIFY(restored.treePinned());
-    QCOMPARE(restored.bindingFor("fit"), QString("X"));
+    QCOMPARE(restored.bindingFor("fit"), QString("V"));
     // A user binding that already uses the new command's default key wins; the new command starts unassigned.
     QFile file(QDir(config.path()).filePath("settings.json"));
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -515,7 +608,6 @@ void FolderTreeTests::treeSettingsPersistAndDoNotDisplaceBindings() {
     QCOMPARE(collided.bindingFor("tree"), QString());
     QCOMPARE(collided.bindingFor("next"), QString("Right"));
     QVERIFY(collided.treeVisible());
-    qunsetenv("GLANCELOT_CONFIG_DIR");
 }
 
 void FolderTreeTests::auditRootRaiseKeepsMarker() {
@@ -601,7 +693,7 @@ void FolderTreeTests::reviewUnmappedUncRemainsAvailable() {
 
 void FolderTreeTests::reviewExplicitFolderDefinesTraversalRoot() {
     QTemporaryDir media,config; QVERIFY(media.isValid()&&config.isValid());
-    qputenv("GLANCELOT_CONFIG_DIR",config.path().toUtf8());
+    const ConfigDirectory settings(config.path());
     const QString album=make(media,"album");
     const QString first=writePng(make(media,"album/a"),"first.png");
     const QString second=writePng(make(media,"album/b"),"second.png");
@@ -627,12 +719,11 @@ void FolderTreeTests::reviewExplicitFolderDefinesTraversalRoot() {
     QObject::disconnect(connection);
     QTRY_VERIFY_WITH_TIMEOUT(same(viewer.snapshot().current,first),15000);
     QVERIFY2(same(viewer.snapshot().root,album),"Selecting a child folder discarded the selected album traversal root");
-    qunsetenv("GLANCELOT_CONFIG_DIR");
 }
 
 void FolderTreeTests::exactDirectoryVisitsAreAtomicAndKeepErrorsLocal() {
     QTemporaryDir media,config; QVERIFY(media.isValid()&&config.isValid());
-    qputenv("GLANCELOT_CONFIG_DIR",config.path().toUtf8());
+    const ConfigDirectory settings(config.path());
     const auto album=make(media,QString::fromUtf8("album ü space"));
     const auto empty=make(media,"empty");
     const auto png=writePng(album,"photo.png"); QVERIFY(!png.isEmpty());
@@ -687,5 +778,4 @@ void FolderTreeTests::exactDirectoryVisitsAreAtomicAndKeepErrorsLocal() {
     ViewerController restored;restored.setWindowSlot(9);restored.restoreWindow();
     QTRY_VERIFY_WITH_TIMEOUT(same(restored.snapshot().directory,empty),15000);
     QVERIFY(restored.filePath().isEmpty());QCOMPARE(restored.fileCount(),0);
-    qunsetenv("GLANCELOT_CONFIG_DIR");
 }

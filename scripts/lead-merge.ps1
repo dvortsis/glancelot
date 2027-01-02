@@ -2,7 +2,8 @@
 # Merges with a merge commit, pinned to the head that was checked, so a later push cannot slip in.
 #   ci-ok              required by branch protection; checked here too
 #   fresh-review       commit status on the head: a fresh Opus reviewer found nothing blocking
-#   local-gate         commit status on the head: full Windows plus Docker gate passed on this commit
+#   local-gate         commit status on the head: full Windows gate, plus Docker where scripts/ci/gate_scope.py asks for it
+#   linux-viewer       green on the head, unless the local-gate description says "Docker passed"
 # Needs local-gate unless the PR is only docs or CI tooling, and then main must hold no code the head lacks, so the
 # tree that lands is the tree that was gated. Lead bookkeeping (a lead/ branch that only touches the queue, handoffs,
 # decisions or evidence) needs ci-ok only. -Auto hands the wait for ci-ok to GitHub auto-merge; refused when the PR
@@ -12,14 +13,18 @@
 param(
     [Parameter(Mandatory)][int]$Pr,
     [switch]$Auto,
+    [switch]$Check, # report the merge gate's verdict and stop, without merging
     [string]$Repo = 'dvortsis/glancelot'
 )
 $ErrorActionPreference = 'Stop'
 
-function Test-DocsOnly([string]$Path, [string]$Status = 'modified') {
-    # Same rule as is_docs_only in scripts/ci/pr_guard.py. Dockerfile and scripts/build.ps1 copy the two root files.
-    if ($Path -in 'README.md', 'THIRD_PARTY_NOTICES.md') { return $Status -ne 'removed' }
-    $Path -like 'docs/*' -or $Path -like '*.md'
+function Select-Code([string[]]$Lines) {
+    # Of "<status><tab><path>" lines, the ones that aren't only documents. pr_guard.py uses the same rule, is_docs_only.
+    if (-not $Lines) { return }
+    $answer = @($Lines | python (Join-Path $PSScriptRoot 'ci/gate_scope.py') --code)
+    # The first line says how many it judged: no answer must not read as "only documents".
+    if ($LASTEXITCODE -or $answer[0] -ne "judged=$($Lines.Count)") { throw 'gate_scope.py could not tell code from documents.' }
+    $answer | Select-Object -Skip 1
 }
 function Test-Bookkeeping([string]$Path) { $Path -eq 'docs/WORK-QUEUE.yaml' -or $Path -like 'docs/verification/*' -or $Path -like 'docs/handoff/*' -or $Path -like 'docs/decisions/*' }
 function Test-CiTooling([string]$Path) { $Path -like '.github/*' -or $Path -like 'scripts/ci/*' -or $Path -like 'scripts/lead-*' }
@@ -48,22 +53,46 @@ function Test-Status([string]$Context) { [bool](@($statuses.statuses) | Where-Ob
 $checks = gh pr view $Pr --repo $Repo --json statusCheckRollup | ConvertFrom-Json
 $ciOk = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'ci-ok' } | Sort-Object { [datetime]$_.completedAt } -Descending | Select-Object -First 1
 
+# A queued rerun has no real start time yet, so an unfinished run counts before any date does.
+$linux = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'linux-viewer' } | Sort-Object { $_.status -eq 'COMPLETED' }, { -([datetime]$_.startedAt).Ticks } | Select-Object -First 1
+
 $bookkeeping = $headRef -like 'lead/*' -and -not @($paths | Where-Object { -not (Test-Bookkeeping $_) })
-$needsGate = [bool]@($entries | Where-Object { -not (Test-DocsOnly $_.Path $_.Status) -and -not (Test-CiTooling $_.Path) })
+$code = @(Select-Code @($entries | ForEach-Object { "$($_.Status)`t$($_.Path)" }))
+$needsGate = [bool]@($code | Where-Object { -not (Test-CiTooling ($_ -split "`t")[1]) })
 
 $problems = [System.Collections.Generic.List[string]]::new()
-if (-not $Auto -and (-not $ciOk -or $ciOk.conclusion -ne 'SUCCESS')) { $problems.Add("ci-ok is not green on $sha.") }
+if ((-not $Auto -or $Check) -and (-not $ciOk -or $ciOk.conclusion -ne 'SUCCESS')) { $problems.Add("ci-ok is not green on $sha.") }
 if (-not $bookkeeping -and -not (Test-Status 'fresh-review')) { $problems.Add("No fresh-review status on $sha.") }
+# Skills are documents for the builds, but agents follow them, so they are reviewed like code.
+if (($needsGate -or ($paths -match '^\.(claude|agents)/skills/')) -and
+    (@($statuses.statuses) | Where-Object { $_.context -eq 'fresh-review' -and $_.description -match '^\s*(not applicable|n/a|waived)' })) {
+    $problems.Add("fresh-review on $sha is waived, but the PR changes code or skills: get a review.")
+}
 if ($needsGate) {
     if ($Auto) { $problems.Add('-Auto is for PRs without code: main could move while it waits, and the landed tree would not be the gated one.') }
     if (-not (Test-Status 'local-gate')) { $problems.Add("No local-gate status on $sha.") }
+    elseif (@($statuses.statuses) | Where-Object { $_.context -eq 'local-gate' -and ($_.description -notmatch 'docs/verification/|https://github\.com/\S+/actions/runs/\d+' -or $_.description -match '^\s*not applicable') }) {
+        # A waiver is the lead's note for PRs without code (AGENTS.md); on code it would skip the gate.
+        $problems.Add("local-gate on $sha names no evidence (docs/verification/... or a run URL), but the PR changes code: run the full gate.")
+    }
+    # The hosted Linux run stands in for Docker, so the ci-known-red label can't excuse it
+    # (docs/decisions/2026-12-22-docker-gate-scope.md).
+    $dockerPassed = [bool](@($statuses.statuses) | Where-Object { $_.context -eq 'local-gate' -and $_.state -eq 'success' -and $_.description -match '\bDocker passed\b' })
+    if (-not $dockerPassed -and (-not $linux -or $linux.conclusion -ne 'SUCCESS')) {
+        $problems.Add("linux-viewer is not green on $sha, and local-gate doesn't say that Docker passed.")
+    }
     git fetch --quiet origin main $sha
     if ($LASTEXITCODE) { throw 'Could not fetch main and the head.' }
+    # The two halves of a gate can be two runs, so a run URL alone doesn't show that both passed.
+    $gateText = "$((@($statuses.statuses) | Where-Object { $_.context -eq 'local-gate' -and $_.state -eq 'success' }).description)"
+    if ($gateText -notmatch '\bWindows passed\b') { $problems.Add("local-gate on $sha doesn't say that Windows passed.") }
+    $scope = @(python (Join-Path $PSScriptRoot 'ci/gate_scope.py') --base origin/main --head $sha)
+    if (($LASTEXITCODE -ne 0 -or -not $scope.Count -or $scope[0] -ne 'docker=false') -and -not $dockerPassed) {
+        $problems.Add("gate_scope.py asks for Docker on $sha, and local-gate doesn't say that Docker passed.")
+    }
     $diff = @(git -c core.quotepath=off diff --name-status --no-renames "$sha...origin/main")
     if ($LASTEXITCODE) { throw 'Could not compare the head with main.' }
-    $drift = @($diff | Where-Object {
-        $status, $path = $_ -split "`t"
-        -not (Test-DocsOnly $path $(if ($status -eq 'D') { 'removed' } else { 'modified' })) })
+    $drift = @(Select-Code $diff)
     if ($drift.Count) { $problems.Add("main has code this head lacks ($($drift.Count) files): merge main in and gate the new head.") }
 }
 if ($headRef -like 'claude/*' -and @($pull.labels.name) -notcontains 'lead-grant') {
@@ -71,6 +100,7 @@ if ($headRef -like 'claude/*' -and @($pull.labels.name) -notcontains 'lead-grant
     @($paths | Where-Object { Test-LeadOnly $_ }) | ForEach-Object { $problems.Add("$_ is lead-owned and the PR has no lead-grant label.") }
 }
 if ($problems.Count) { $problems | ForEach-Object { Write-Host $_ }; throw "PR $Pr does not meet the merge gate." }
+if ($Check) { Write-Host "PR $Pr meets the merge gate at $sha. Nothing was merged."; return }
 
 if ($Auto) {
     gh pr merge $Pr --repo $Repo --merge --match-head-commit $sha --auto

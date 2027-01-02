@@ -1,0 +1,6 @@
+********* Start testing of FSWatchBudgetTests *********
+PASS   : FSWatchBudgetTests::initTestCase()
+PASS   : FSWatchBudgetTests::hundredThousandEntriesSustainedWriterKeepsGuiResponsive()
+PASS   : FSWatchBudgetTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 79994ms
+********* Finished testing of FSWatchBudgetTests *********

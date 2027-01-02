@@ -1,7 +1,13 @@
 #include "../core/perf_context.hpp"
+#include "../core/read_target.hpp"
+#include "../core/same_file.hpp"
+#include "name_guard.hpp"
 #include <QCoreApplication>
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
+#include "glancelot/seen_files.hpp"
+#include "asset_group_internal.hpp"
+#include "mutation_journal.hpp"
 #include "platform_trash.hpp"
 #include <QDir>
 #include <QFile>
@@ -11,7 +17,9 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
+#include <map>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <system_error>
 #ifdef Q_OS_WIN
@@ -55,6 +63,7 @@ bool stillPresent(const MutationTarget& target) {
 class RecycleOnlySink final : public IFileOperationProgressSink {
 public:
     bool refused{}, posted{}, recycled{};
+    std::string token;                      // the Recycle Bin item, for the operation journal
     HRESULT result{S_OK};
     ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
     ULONG STDMETHODCALLTYPE Release() override { const ULONG left = --references; if (left == 0) delete this; return left; }
@@ -83,6 +92,11 @@ public:
     HRESULT STDMETHODCALLTYPE PostDeleteItem(DWORD, IShellItem*, HRESULT hrDelete, IShellItem* newlyCreated) override {
         posted = true; result = hrDelete;
         recycled = newlyCreated != nullptr; // null means the item was deleted outright, not recycled
+        PWSTR name = nullptr;
+        if (newlyCreated && SUCCEEDED(newlyCreated->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &name))) {
+            token = QString::fromWCharArray(name).toStdString();
+            CoTaskMemFree(name);
+        }
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return E_FAIL; }
@@ -125,6 +139,7 @@ class ShellTrash final : public TrashBackend {
 public:
     DeleteResult moveToTrash(const MutationTarget& target) override {
         DeleteResult out{target.path, DeleteOutcome::Failed, {}};
+        if (name_guard::ambiguous({displayPath(target.path)})) { out.message = name_guard::text().toStdString(); return out; }
         // IFileOperation requires a single-threaded apartment; each call owns its own initialization.
         const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         if (init == RPC_E_CHANGED_MODE) { out.message = QCoreApplication::translate("Delete","the shell file operation is unavailable on this thread").toStdString(); return out; }
@@ -140,6 +155,12 @@ public:
         ComRef<IShellItem> item;
         hr = SHCreateItemFromParsingName(target.path.c_str(), nullptr, IID_PPV_ARGS(item.out()));
         if (FAILED(hr)) { out.outcome = outcomeFor(hr); out.message = hresultText(hr); return out; }
+        // The shell reads the path in its own way. What it found must be the very item that was checked.
+        if (!platform_trash::isTarget(item.p, target)) {
+            out.outcome = DeleteOutcome::Changed;
+            out.message = QCoreApplication::translate("Delete","Windows found a different item under this name").toStdString();
+            return out;
+        }
         auto* sink = new RecycleOnlySink;
         struct Release { RecycleOnlySink* s; ~Release() { s->Release(); } } release{sink};
         hr = operation.p->DeleteItem(item.p, sink);
@@ -158,6 +179,7 @@ public:
         if (!sink->recycled) { out.message = QCoreApplication::translate("Delete","Windows did not report a Recycle Bin item").toStdString(); return out; }
         if (stillPresent(target)) { out.message = QCoreApplication::translate("Delete","the item is still in place after the move").toStdString(); return out; }
         out.outcome = DeleteOutcome::Trashed;
+        out.trashToken = sink->token;
         return out;
     }
 };
@@ -173,6 +195,8 @@ public:
         if (file.moveToTrash()) {
             if (stillPresent(target)) { out.message = QCoreApplication::translate("Delete","a copy reached the Trash but the original could not be removed").toStdString(); return out; }
             out.outcome = DeleteOutcome::Trashed;
+            out.trashToken = file.fileName().toStdString(); // where it is now; Qt reports it when the platform does
+            if (file.fileName() == path) out.trashToken.clear();
             return out;
         }
         std::error_code error;
@@ -198,15 +222,137 @@ QString outcomeName(DeleteOutcome outcome) {
     default: return "failed";
     }
 }
-QString reasonName(PlanRejection reason) {
-    switch (reason) {
+QString reasonName(const RejectedTarget& rejected) {
+    switch (rejected.reason) {
     case PlanRejection::Missing: return "missing";
     case PlanRejection::Root: return "root";
     case PlanRejection::Duplicate: return "duplicate";
     case PlanRejection::ReadOnlyVolume: return "readOnlyVolume";
     case PlanRejection::Special: return "special";
+    case PlanRejection::UnsupportedPath: return glancelot::detail::ambiguousName(rejected.path) ? "unsupportedPath"
+        : rejected.message == glancelot::detail::kPathTooLong ? "pathTooLong" : rejected.message == glancelot::detail::kNotChecked ? "notChecked" : "pathInsideTooLong";
+    case PlanRejection::AnotherFile: return rejected.message == glancelot::detail::kAnotherFolder ? "anotherFolder" : "anotherFile";
+    case PlanRejection::ChangedSinceSeen: return "changedSinceSeen";
     default: return "inaccessible";
     }
+}
+// What a file that was asked for itself has to be: the one that was seen, or for a sidecar the one that is there now.
+SeenFile expectedOf(const fs::path& path, const SeenFiles& seen) {
+    const SeenFile was = seen.find(displayPath(path));
+    std::error_code error;
+    if (!was.known || !assets::detail::namedAsSidecar(path)) return was;
+    const auto now = snapshotTarget(path, error);
+    return now && assets::detail::requestedByName(was, *now) ? glancelot::detail::seenOf(*now) : was;
+}
+struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; assets::detail::LeftInPlace left{}; };
+// Worker: what the confirmation shows. A requested file that isn't the one that was seen takes its companions with it: they belong to
+// the photo that was meant. The rest is then planned anew, because a companion may belong to another requested file as well. A sidecar
+// doesn't come back that way: it stays when any photo that it may belong to stays, also if it was asked for itself.
+ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel) {
+    std::vector<RejectedTarget> refused;
+    assets::detail::LeftInPlace left;
+    for (;;) {
+        ScopedPlan result;
+        const auto expansion = assets::expand(requested, scope, assets::Operation::Trash, nullptr, cancel);
+        if (expansion.cancelled) { result.plan.cancelled = true; return result; }
+        assets::detail::addCompanionSummary(result.companions, expansion, scope);
+        std::vector<fs::path> included;
+        if (scope == assets::Scope::FileOnly) included = requested; // exactly the named items, whatever the lookups found
+        else for (const auto& item : expansion.included) included.push_back(item.member.path);
+        std::vector<SeenFile> expected;
+        expected.reserve(included.size());
+        for (std::size_t i = 0; i < included.size(); ++i) {
+            if (cancel.stop_requested()) { result.plan.cancelled = true; return result; }
+            const bool byName = scope != assets::Scope::FileOnly && assets::detail::goesByName(expansion.included[i]);
+            expected.push_back(byName ? SeenFile{} : expectedOf(included[i], seen));
+        }
+        result.plan = planDeletion(included, cancel, 100000, expected);
+        if (result.plan.cancelled) return result;
+        const auto before = refused.size();
+        if (std::any_of(expansion.included.begin(), expansion.included.end(), [](const auto& item) { return item.companion; })) {
+            std::map<QString, const RejectedTarget*> others; // by path, those that aren't the ones that were seen
+            for (const auto& rejected : result.plan.rejected)
+                if (rejected.reason == PlanRejection::AnotherFile || rejected.reason == PlanRejection::ChangedSinceSeen) others.emplace(displayPath(rejected.path), &rejected);
+            std::vector<fs::path> rest;
+            for (const auto& path : requested) {
+                if (cancel.stop_requested()) { result.plan.cancelled = true; return result; }
+                const auto other = others.empty() ? others.end() : others.find(displayPath(path.lexically_normal()));
+                if (other == others.end()) { rest.push_back(path); continue; }
+                if (other->second) refused.push_back(*other->second);
+                other->second = nullptr; // named once, however often it was asked for
+            }
+            requested = std::move(rest);
+        }
+        for (std::size_t i = before; i < refused.size(); ++i) left.photo(refused[i].path);
+        if (refused.size() == before) { // the last pass: also the companions that stay, and what can't be moved for another reason
+            for (const auto& rejected : result.plan.rejected)
+                if (rejected.reason != PlanRejection::Missing && rejected.reason != PlanRejection::Duplicate) left.photo(rejected.path);
+        }
+        std::erase_if(result.plan.targets, [&](const MutationTarget& target) {
+            return !cancel.stop_requested() && target.kind == TargetKind::File && assets::detail::namedAsSidecar(target.path) && left.sidecar(target.path);
+        });
+        if (cancel.stop_requested()) { result.plan = DeletionPlan{}; result.plan.cancelled = true; return result; }
+        if (refused.size() > before) continue;
+        // One that is a companion of what is left is in this plan's list already.
+        std::set<fs::path> named;
+        for (const auto& rejected : result.plan.rejected) named.insert(rejected.path);
+        std::erase_if(refused, [&](const RejectedTarget& r) { return named.contains(r.path); });
+        result.plan.rejected.insert(result.plan.rejected.begin(), refused.begin(), refused.end());
+        result.left = std::move(left);
+        return result;
+    }
+}
+struct Execution { std::vector<DeleteResult> results; QString notRecorded{}; }; // notRecorded: nothing ran, for this Journal::reason
+journal::Outcome journalOutcome(DeleteOutcome outcome) {
+    switch (outcome) {
+    case DeleteOutcome::Trashed: return journal::Outcome::Done;
+    case DeleteOutcome::Missing: return journal::Outcome::Missing;
+    case DeleteOutcome::Changed: return journal::Outcome::Changed;
+    case DeleteOutcome::Denied: return journal::Outcome::Denied;
+    case DeleteOutcome::InUse: return journal::Outcome::InUse;
+    case DeleteOutcome::TrashUnavailable: return journal::Outcome::TrashUnavailable;
+    case DeleteOutcome::Cancelled: return journal::Outcome::Cancelled;
+    default: return journal::Outcome::Failed;
+    }
+}
+// Trashes the plan, and records it when there is a journal: each batch is durable before its first item is touched.
+Execution execute(const DeletionPlan& plan, TrashBackend& backend, std::stop_token cancel, bool mayRunUnrecorded, const QString& origin,
+                  const QString& scope, const std::function<void(std::size_t, std::size_t)>& progress) {
+    using mutation_journal::Recording;
+    journal::OperationHeader header;
+    header.origin = origin; header.scope = scope; header.itemCount = quint32(plan.targets.size());
+    for (const MutationTarget& target : plan.targets) header.totalPathBytes += mutation_journal::pathBytes(displayPath(target.path));
+    Recording recording;
+    if (recording.begin(header) == Recording::Begin::Failed && !mayRunUnrecorded) return {{}, recording.why()};
+    if (!recording.on()) return {executeDeletion(plan, backend, cancel, progress), {}};
+    Execution out;
+    const std::size_t total = plan.targets.size();
+    out.results.reserve(total);
+    while (out.results.size() < total) {
+        const std::size_t from = out.results.size(), count = std::min(total - from, journal::kMaxIntentBatch);
+        DeletionPlan batch;
+        batch.targets.assign(plan.targets.begin() + std::ptrdiff_t(from), plan.targets.begin() + std::ptrdiff_t(from + count));
+        std::vector<journal::ItemIntent> intents(count);
+        for (std::size_t i = 0; i < count; ++i) intents[i].source = mutation_journal::snapshotOf(batch.targets[i]);
+        std::vector<Recording::Item> items;
+        const bool stopped = cancel.stop_requested();
+        if (stopped || !recording.plan(intents, items)) {
+            const std::string why = stopped ? std::string() : mutation_journal::stoppedText().toStdString();
+            for (std::size_t i = from; i < total; ++i) out.results.push_back({plan.targets[i].path, DeleteOutcome::Cancelled, why});
+            break;
+        }
+        for (DeleteResult& result : executeDeletion(batch, backend, cancel, [&](std::size_t done, std::size_t) { if (progress) progress(from + done, total); })) {
+            journal::ItemOutcome outcome;
+            outcome.outcome = journalOutcome(result.outcome);
+            outcome.trashToken = QString::fromStdString(result.trashToken); // undo stays None until restoring by token exists (1.1)
+            outcome.message = QString::fromStdString(result.message);
+            recording.outcome(items[out.results.size() - from], std::move(outcome));
+            out.results.push_back(std::move(result));
+        }
+    }
+    const bool cancelled = std::any_of(out.results.begin(), out.results.end(), [](const DeleteResult& r) { return r.outcome == DeleteOutcome::Cancelled; });
+    recording.finish(cancelled ? journal::State::Cancelled : journal::State::Completed);
+    return out;
 }
 QString leafName(const fs::path& path) {
     const QString leaf = displayPath(path.filename());
@@ -230,6 +376,16 @@ std::string trashName() {
 #endif
 }
 #ifdef Q_OS_WIN
+bool isTarget(IShellItem* item, const MutationTarget& target) {
+    PWSTR name{};
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) return false;
+    const fs::path found(name);
+    CoTaskMemFree(name);
+    if (glancelot::detail::ambiguousName(found)) return false; // the shell uses this name as it is, and could reach another item
+    std::error_code error;
+    const auto now = snapshotTarget(found, error);
+    return now && now->identity == target.identity && now->kind == target.kind && now->link == target.link;
+}
 long preDeleteDecision(unsigned long transferFlags) { return (transferFlags & TSF_DELETE_RECYCLE_IF_POSSIBLE) ? S_OK : E_FAIL; }
 #endif
 }
@@ -243,7 +399,7 @@ struct FileOperationService::Private {
     quint64 planningId{}, readyId{}, executingId{};
     std::stop_source planStop, executeStop;
     std::optional<DeletionPlan> ready;
-    QString readyOrigin;
+    QVariantMap readySummary;               // what the confirmation shows; `unrecorded` when it says that the journal can't record it
     bool busy{};
 
     Private(FileOperationService* owner, std::unique_ptr<TrashBackend> trash) : q(owner), backend(std::move(trash)) {
@@ -270,7 +426,7 @@ struct FileOperationService::Private {
                                        {"contentFolders", double(t.contentFolders)}, {"contentCountComplete", t.contentCountComplete}});
         }
         for (const auto& r : plan.rejected)
-            rejected.append(QVariantMap{{"path", displayPath(r.path)}, {"name", leafName(r.path)}, {"reason", reasonName(r.reason)},
+            rejected.append(QVariantMap{{"path", displayPath(r.path)}, {"name", leafName(r.path)}, {"reason", reasonName(r)},
                                         {"message", QString::fromStdString(r.message)}});
         return {{"id", id}, {"origin", origin}, {"targets", targets}, {"rejected", rejected}, {"fileCount", files},
                 {"folderCount", folders}, {"contentFiles", double(contentFiles)}, {"contentFolders", double(contentFolders)},
@@ -285,6 +441,10 @@ FileOperationService::~FileOperationService() = default;
 bool FileOperationService::busy() const { return d->busy; }
 
 quint64 FileOperationService::plan(const QStringList& paths, const QString& origin) {
+    return planScoped(paths, origin, QStringLiteral("file"));
+}
+
+quint64 FileOperationService::planScoped(const QStringList& paths, const QString& origin, const QString& scope, const QVariant& seen) {
     if (d->busy) return 0;
     // A newer request supersedes whatever was being planned or waiting for confirmation.
     d->planStop.request_stop(); d->planStop = std::stop_source{};
@@ -299,20 +459,27 @@ quint64 FileOperationService::plan(const QStringList& paths, const QString& orig
     std::vector<fs::path> requested;
     requested.reserve(std::size_t(paths.size()));
     for (const auto& path : paths) requested.push_back(nativePath(path));
-    auto* watcher = new QFutureWatcher<DeletionPlan>(this);
-    connect(watcher, &QFutureWatcher<DeletionPlan>::finished, this, [this, watcher, id, origin] {
-        auto plan = watcher->result(); watcher->deleteLater();
+    const assets::Scope assetScope = assets::detail::scopeFromName(scope);
+    auto* watcher = new QFutureWatcher<ScopedPlan>(this);
+    connect(watcher, &QFutureWatcher<ScopedPlan>::finished, this, [this, watcher, id, origin] {
+        auto scoped = watcher->result(); watcher->deleteLater();
         if (id != d->planningId) return; // superseded or cancelled
         d->planningId = 0;
-        if (plan.cancelled) { emit planFailed(id, QStringLiteral("Checking the items was stopped.")); return; }
-        d->ready = std::move(plan); d->readyId = id; d->readyOrigin = origin;
-        emit planReady(id, d->summary(id, origin, *d->ready));
+        if (scoped.plan.cancelled) { emit planFailed(id, QStringLiteral("Checking the items was stopped.")); return; }
+        d->ready = std::move(scoped.plan); d->readyId = id;
+        QVariantMap summary = d->summary(id, origin, *d->ready);
+        summary.insert(scoped.companions);
+        scoped.left.describe(summary);
+        mutation_journal::markUnrecorded(summary, scoped.unrecorded);
+        d->readySummary = summary;
+        emit planReady(id, summary);
     });
-    watcher->setFuture(QtConcurrent::run(d->pool, [requested = std::move(requested), cancel = d->planStop.get_token(), id] {
+    watcher->setFuture(QtConcurrent::run(d->pool, [requested = std::move(requested), assetScope, expected = SeenFiles::from(seen), cancel = d->planStop.get_token(), id] {
         glancelot::perf::ScopedSpan timing(glancelot::perf::Stage::Mutation,id);
-        auto result = planDeletion(requested, cancel);
-        timing.setBytes(result.targets.size());
-        if (result.cancelled) timing.setFlags(glancelot::perf::Cancelled);
+        ScopedPlan result = buildPlan(requested, assetScope, expected, cancel);
+        timing.setBytes(result.plan.targets.size());
+        if (result.plan.cancelled) timing.setFlags(glancelot::perf::Cancelled);
+        else result.unrecorded = mutation_journal::cannotRecord();
         return result;
     }));
     return id;
@@ -320,18 +487,36 @@ quint64 FileOperationService::plan(const QStringList& paths, const QString& orig
 
 bool FileOperationService::confirm(quint64 id) {
     if (d->busy || id == 0 || id != d->readyId || !d->ready || d->ready->targets.empty()) return false;
-    DeletionPlan plan = std::move(*d->ready);
+    auto plan = std::make_shared<const DeletionPlan>(std::move(*d->ready));
+    const QVariantMap summary = std::exchange(d->readySummary, {});
     d->ready.reset(); d->readyId = 0; // one confirmation per plan
     d->executingId = id;
     d->executeStop = std::stop_source{};
     d->setBusy(true);
-    const int total = int(plan.targets.size());
-    auto* watcher = new QFutureWatcher<std::vector<DeleteResult>>(this);
-    connect(watcher, &QFutureWatcher<std::vector<DeleteResult>>::progressValueChanged, this, [this, id, total](int done) {
+    const int total = int(plan->targets.size());
+    auto* watcher = new QFutureWatcher<Execution>(this);
+    connect(watcher, &QFutureWatcher<Execution>::progressValueChanged, this, [this, id, total](int done) {
         if (id == d->executingId) emit progress(id, done, total);
     });
-    connect(watcher, &QFutureWatcher<std::vector<DeleteResult>>::finished, this, [this, watcher, id] {
-        const auto results = watcher->result(); watcher->deleteLater();
+    connect(watcher, &QFutureWatcher<Execution>::finished, this, [this, watcher, id, plan, summary] {
+        auto [results, notRecorded] = watcher->result(); watcher->deleteLater();
+        const bool newer = d->planningId || d->readyId;
+        if (!notRecorded.isEmpty() && newer) { // something newer was asked for meanwhile, so this one is over
+            const std::string why = mutation_journal::unrecordedText(notRecorded).toStdString();
+            for (const auto& target : plan->targets) results.push_back({target.path, DeleteOutcome::Cancelled, why});
+        } else if (!notRecorded.isEmpty()) {
+            // Nothing was touched. Back to the confirmation once, which now says that this can't be recorded.
+            d->executingId = 0;
+            d->setBusy(false);
+            d->ready = *plan; d->readyId = ++d->nextId;
+            d->readySummary = summary;
+            d->readySummary.insert(QStringLiteral("id"), d->readyId);
+            d->readySummary.insert(QStringLiteral("replaces"), id);
+            mutation_journal::markUnrecorded(d->readySummary, notRecorded);
+            const QVariantMap again = d->readySummary; // a receiver may discard the plan while the next one still reads this
+            emit planReady(d->readyId, again);
+            return;
+        }
         QVariantList list; QStringList removed;
         for (const auto& r : results) {
             const QString path = displayPath(r.path);
@@ -343,10 +528,12 @@ bool FileOperationService::confirm(quint64 id) {
         emit finished(id, list);
         if (!removed.isEmpty()) emit pathsRemoved(removed);
     });
-    watcher->setFuture(QtConcurrent::run(d->pool, [backend = d->backend, plan = std::move(plan), cancel = d->executeStop.get_token(), id](QPromise<std::vector<DeleteResult>>& promise) {
+    watcher->setFuture(QtConcurrent::run(d->pool, [backend = d->backend, plan, cancel = d->executeStop.get_token(), id, mayRunUnrecorded = summary.value(QStringLiteral("unrecorded")).toBool(),
+                                                   origin = summary.value(QStringLiteral("origin")).toString(), scope = summary.value(QStringLiteral("scope")).toString()](QPromise<Execution>& promise) {
         glancelot::perf::ScopedSpan timing(glancelot::perf::Stage::Mutation,id);
-        promise.setProgressRange(0, int(plan.targets.size()));
-        auto results = executeDeletion(plan, *backend, cancel, [&promise](std::size_t done, std::size_t) { promise.setProgressValue(int(done)); });
+        promise.setProgressRange(0, int(plan->targets.size()));
+        auto execution = execute(*plan, *backend, cancel, mayRunUnrecorded, origin, scope, [&promise](std::size_t done, std::size_t) { promise.setProgressValue(int(done)); });
+        const auto& results = execution.results;
         timing.setBytes(results.size());
         std::uint8_t flags{};
         for (const auto& result : results) {
@@ -354,7 +541,7 @@ bool FileOperationService::confirm(quint64 id) {
             else if (result.outcome != DeleteOutcome::Trashed) flags |= glancelot::perf::Failed;
         }
         timing.setFlags(flags);
-        promise.addResult(std::move(results));
+        promise.addResult(std::move(execution));
     }));
     return true;
 }

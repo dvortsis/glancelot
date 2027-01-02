@@ -1,0 +1,125 @@
+********* Start testing of InputUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : InputUiTests::initTestCase()
+QWARN  : InputUiTests::precedenceMatrixForTheSameKey() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : InputUiTests::precedenceMatrixForTheSameKey() No QRhi found for window 0x213412989d0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::precedenceMatrixForTheSameKey() No QRhi found for window 0x213412989d0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::precedenceMatrixForTheSameKey() No QRhi found for window 0x213412989d0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::precedenceMatrixForTheSameKey() No QRhi found for window 0x213412989d0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::precedenceMatrixForTheSameKey()
+QWARN  : InputUiTests::chordPendingTimeoutEscapeAndFocusLoss() No QRhi found for window 0x21341e49840, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::chordPendingTimeoutEscapeAndFocusLoss() No QRhi found for window 0x21341e49840, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::chordPendingTimeoutEscapeAndFocusLoss() No QRhi found for window 0x21341e49840, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::chordPendingTimeoutEscapeAndFocusLoss() No QRhi found for window 0x21341e49840, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::chordPendingTimeoutEscapeAndFocusLoss() No QRhi found for window 0x21341e49840, QQuickRhiItem will not be functional
+PASS   : InputUiTests::chordPendingTimeoutEscapeAndFocusLoss()
+QWARN  : InputUiTests::gridSearchKeepsPrintableDefaultsWhileChordsCanArm() No QRhi found for window 0x21341e4b840, QQuickRhiItem will not be functional
+PASS   : InputUiTests::gridSearchKeepsPrintableDefaultsWhileChordsCanArm()
+QWARN  : InputUiTests::escapeCancelsAChordBeforeTheGridOrTreeActOnIt() No QRhi found for window 0x21341e4a040, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::escapeCancelsAChordBeforeTheGridOrTreeActOnIt() No QRhi found for window 0x21341e4a040, QQuickRhiItem will not be functional
+PASS   : InputUiTests::escapeCancelsAChordBeforeTheGridOrTreeActOnIt()
+QWARN  : InputUiTests::remapsBeatNativePaneKeysAndTreeOwnershipGatesCanvasKeys() No QRhi found for window 0x21340951aa0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::remapsBeatNativePaneKeysAndTreeOwnershipGatesCanvasKeys() No QRhi found for window 0x21340951aa0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::remapsBeatNativePaneKeysAndTreeOwnershipGatesCanvasKeys()
+QWARN  : InputUiTests::cancelledPointerGrabRestoresAKeyHold() No QRhi found for window 0x21342acbc20, QQuickRhiItem will not be functional
+PASS   : InputUiTests::cancelledPointerGrabRestoresAKeyHold()
+QWARN  : InputUiTests::treeDeleteKeyMatchesItsMenuOnARoot() No QRhi found for window 0x213439c3c90, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::treeDeleteKeyMatchesItsMenuOnARoot() No QRhi found for window 0x213439c3c90, QQuickRhiItem will not be functional
+PASS   : InputUiTests::treeDeleteKeyMatchesItsMenuOnARoot()
+QWARN  : InputUiTests::treeTrashRowRunsTheDeleteCommandOnTheCursorFolder() No QRhi found for window 0x21342601890, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::treeTrashRowRunsTheDeleteCommandOnTheCursorFolder() No QRhi found for window 0x21342601890, QQuickRhiItem will not be functional
+PASS   : InputUiTests::treeTrashRowRunsTheDeleteCommandOnTheCursorFolder()
+QWARN  : InputUiTests::treeTrashAndDeleteKeyShareBusyEligibility() No QRhi found for window 0x21341495db0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::treeTrashAndDeleteKeyShareBusyEligibility() No QRhi found for window 0x21341495db0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::treeTrashAndDeleteKeyShareBusyEligibility()
+QWARN  : InputUiTests::compactMenusScrollToTheCurrentRow() No QRhi found for window 0x2134a255ce0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::compactMenusScrollToTheCurrentRow() No QRhi found for window 0x2134a255ce0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::compactMenusScrollToTheCurrentRow()
+QWARN  : InputUiTests::holdActualRestoresOnEveryEnd() No QRhi found for window 0x21347221b60, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::holdActualRestoresOnEveryEnd() No QRhi found for window 0x21347221b60, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::holdActualRestoresOnEveryEnd() No QRhi found for window 0x21347221b60, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::holdActualRestoresOnEveryEnd() No QRhi found for window 0x21347221b60, QQuickRhiItem will not be functional
+PASS   : InputUiTests::holdActualRestoresOnEveryEnd()
+QWARN  : InputUiTests::navigatorPresetsAndZoomLock() No QRhi found for window 0x21344ae14b0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::navigatorPresetsAndZoomLock() No QRhi found for window 0x21344ae14b0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::navigatorPresetsAndZoomLock() No QRhi found for window 0x21344ae14b0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::navigatorPresetsAndZoomLock() No QRhi found for window 0x21344ae14b0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::navigatorPresetsAndZoomLock()
+QWARN  : InputUiTests::referenceWindowKeepsItsPhoto() No QRhi found for window 0x213419148a0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::referenceWindowKeepsItsPhoto() No QRhi found for window 0x213419148a0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::referenceWindowKeepsItsPhoto() No QRhi found for window 0x213434b0c70, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::referenceWindowKeepsItsPhoto() No QRhi found for window 0x213419148a0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::referenceWindowKeepsItsPhoto()
+QWARN  : InputUiTests::detailsModeListsRowsWithoutThumbnails() No QRhi found for window 0x21347441eb0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::detailsModeListsRowsWithoutThumbnails()
+QWARN  : InputUiTests::shortcutRecorderCapturesChordsAndExplainsRefusals() No QRhi found for window 0x2134206e820, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::shortcutRecorderCapturesChordsAndExplainsRefusals() No QRhi found for window 0x2134206e820, QQuickRhiItem will not be functional
+PASS   : InputUiTests::shortcutRecorderCapturesChordsAndExplainsRefusals()
+QWARN  : InputUiTests::highContrastIsAAAAndLargeTargetsReachFortyFourPixels() No QRhi found for window 0x21340eeffc0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::highContrastIsAAAAndLargeTargetsReachFortyFourPixels() No QRhi found for window 0x21340eeffc0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::highContrastIsAAAAndLargeTargetsReachFortyFourPixels()
+QWARN  : InputUiTests::layoutPresetsFromCommandAndSettings() No QRhi found for window 0x21340ef02c0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::layoutPresetsFromCommandAndSettings() No QRhi found for window 0x21340ef02c0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::layoutPresetsFromCommandAndSettings()
+QWARN  : InputUiTests::everyInteractiveControlIsNamedForAssistiveTechnology() No QRhi found for window 0x21343ed0870, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::everyInteractiveControlIsNamedForAssistiveTechnology() No QRhi found for window 0x21343ed0870, QQuickRhiItem will not be functional
+PASS   : InputUiTests::everyInteractiveControlIsNamedForAssistiveTechnology()
+QWARN  : InputUiTests::rightToLeftMirrorsTheWorkspace() No QRhi found for window 0x213409b8550, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::rightToLeftMirrorsTheWorkspace() No QRhi found for window 0x213409b8550, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::rightToLeftMirrorsTheWorkspace() No QRhi found for window 0x213409b8550, QQuickRhiItem will not be functional
+PASS   : InputUiTests::rightToLeftMirrorsTheWorkspace()
+QWARN  : InputUiTests::tabStripSwitchesLocationsAndHidesAtOneTab() No QRhi found for window 0x21345595ec0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::tabStripSwitchesLocationsAndHidesAtOneTab() No QRhi found for window 0x21345595ec0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::tabStripSwitchesLocationsAndHidesAtOneTab() No QRhi found for window 0x21345595ec0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::tabStripSwitchesLocationsAndHidesAtOneTab() No QRhi found for window 0x21345595ec0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::tabStripSwitchesLocationsAndHidesAtOneTab()
+QWARN  : InputUiTests::kindChipsFilterTheGridByType() No QRhi found for window 0x213408ca5e0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::kindChipsFilterTheGridByType() No QRhi found for window 0x213408ca5e0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::kindChipsFilterTheGridByType()
+QWARN  : InputUiTests::gridBadgesAreLabelledAndDoNotOverlap() No QRhi found for window 0x213417e4350, QQuickRhiItem will not be functional
+PASS   : InputUiTests::gridBadgesAreLabelledAndDoNotOverlap()
+QWARN  : InputUiTests::focusModeHidesChromeAndEscapeRestoresIt() No QRhi found for window 0x213417e3f50, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::focusModeHidesChromeAndEscapeRestoresIt() No QRhi found for window 0x213417e3f50, QQuickRhiItem will not be functional
+PASS   : InputUiTests::focusModeHidesChromeAndEscapeRestoresIt()
+QWARN  : InputUiTests::slideshowAdvancesAndEndsCleanly() No QRhi found for window 0x21342318440, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::slideshowAdvancesAndEndsCleanly() No QRhi found for window 0x21342318440, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::slideshowAdvancesAndEndsCleanly() No QRhi found for window 0x21342318440, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::slideshowAdvancesAndEndsCleanly() No QRhi found for window 0x21342318440, QQuickRhiItem will not be functional
+PASS   : InputUiTests::slideshowAdvancesAndEndsCleanly()
+QWARN  : InputUiTests::rightButtonClickIsTheMenuAndHoldIsTheLoupe() No QRhi found for window 0x21345e59480, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::rightButtonClickIsTheMenuAndHoldIsTheLoupe() No QRhi found for window 0x21345e59480, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::rightButtonClickIsTheMenuAndHoldIsTheLoupe() No QRhi found for window 0x21345e59480, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::rightButtonClickIsTheMenuAndHoldIsTheLoupe() No QRhi found for window 0x21345e59480, QQuickRhiItem will not be functional
+PASS   : InputUiTests::rightButtonClickIsTheMenuAndHoldIsTheLoupe()
+QWARN  : InputUiTests::wheelMatrixAndHighResolutionDeltas() No QRhi found for window 0x21341446930, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::wheelMatrixAndHighResolutionDeltas() No QRhi found for window 0x21341446930, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::wheelMatrixAndHighResolutionDeltas() No QRhi found for window 0x21341446930, QQuickRhiItem will not be functional
+PASS   : InputUiTests::wheelMatrixAndHighResolutionDeltas()
+QWARN  : InputUiTests::canvasMenuMatchesShortcutsAndOpensFromTheKeyboard() No QRhi found for window 0x2133fdd58f0, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::canvasMenuMatchesShortcutsAndOpensFromTheKeyboard() No QRhi found for window 0x2133fdd58f0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::canvasMenuMatchesShortcutsAndOpensFromTheKeyboard()
+QWARN  : InputUiTests::gridMenuNamesItsTargetAndOpensFromTheKeyboard() No QRhi found for window 0x2134912b420, QQuickRhiItem will not be functional
+PASS   : InputUiTests::gridMenuNamesItsTargetAndOpensFromTheKeyboard()
+QWARN  : InputUiTests::gridMenuTargetsTheItemUnderThePointerWhenScrolled(tiles) No QRhi found for window 0x2134412de30, QQuickRhiItem will not be functional
+PASS   : InputUiTests::gridMenuTargetsTheItemUnderThePointerWhenScrolled(tiles)
+QWARN  : InputUiTests::gridMenuTargetsTheItemUnderThePointerWhenScrolled(details) No QRhi found for window 0x2134093ca80, QQuickRhiItem will not be functional
+PASS   : InputUiTests::gridMenuTargetsTheItemUnderThePointerWhenScrolled(details)
+QWARN  : InputUiTests::treeRowAndPathBarMenusOpenAndMatch() No QRhi found for window 0x21341eafd90, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::treeRowAndPathBarMenusOpenAndMatch() No QRhi found for window 0x21341eafd90, QQuickRhiItem will not be functional
+PASS   : InputUiTests::treeRowAndPathBarMenusOpenAndMatch()
+QWARN  : InputUiTests::favoritesSectionLeavesFolderListTheHeight() No QRhi found for window 0x21348f43860, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::favoritesSectionLeavesFolderListTheHeight() No QRhi found for window 0x21348f43860, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::favoritesSectionLeavesFolderListTheHeight() No QRhi found for window 0x21348f43860, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::favoritesSectionLeavesFolderListTheHeight() No QRhi found for window 0x21348f43860, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::favoritesSectionLeavesFolderListTheHeight() No QRhi found for window 0x21348f43860, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::favoritesSectionLeavesFolderListTheHeight() No QRhi found for window 0x21348f43860, QQuickRhiItem will not be functional
+QWARN  : InputUiTests::favoritesSectionLeavesFolderListTheHeight() No QRhi found for window 0x21348f43860, QQuickRhiItem will not be functional
+PASS   : InputUiTests::favoritesSectionLeavesFolderListTheHeight()
+QWARN  : InputUiTests::menusStayReachableInCompactWindows() No QRhi found for window 0x21341495fb0, QQuickRhiItem will not be functional
+PASS   : InputUiTests::menusStayReachableInCompactWindows()
+SKIP   : InputUiTests::reviewCaptures() Set GLANCELOT_REVIEW_CAPTURE to write captures.
+<runner>\glancelot\glancelot\tests\input_ui_tests.cpp(1340) : failure location
+PASS   : InputUiTests::cleanupTestCase()
+Totals: 35 passed, 0 failed, 1 skipped, 0 blacklisted, 102182ms
+********* Finished testing of InputUiTests *********

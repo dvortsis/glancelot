@@ -1,0 +1,179 @@
+=== mutation r1-paste-bypasses-flow
+file: ui/TransferFlow.qml
+edit: if (dest.length > 0) flow.paste(dest)  ->  if (dest.length > 0) flow.service.pasteTo(dest)
+FAIL!  : CommandHandlersUiTests::pasteWithACollisionAsksFirst() Compared values are not the same
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 32725ms
+=== mutation r1-mark-twice
+file: ui/TransferFlow.qml
+edit: function markCut(paths) { clipboardPaths = paths; service.markCut(paths) }  ->  function markCut(paths) { clipboardPaths = paths; service.markCut(paths); service.markCut(paths) }
+FAIL!  : CommandHandlersUiTests::cutAndCopyMarkTheSelection() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1034ms
+=== mutation r1-mark-skips-flow
+file: ui/TransferFlow.qml
+edit: if (id === "cut-selection") flow.markCut(targets)  ->  if (id === "cut-selection") flow.service.markCut(targets)
+FAIL!  : CommandHandlersUiTests::cutAndCopyMarkTheSelection() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1049ms
+=== mutation r3-keyed-by-path
+file: src/app/asset_group.cpp
+edit: keyed.assetKeys.push_back(found != groupKeys.end() ? found->second  ->  keyed.assetKeys.push_back(false ? found->second
+FAIL!  : AssetGroupTests::fileScopeKeepsAFullNameSidecarWithItsFile() Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aLeftOutDerivedKeepsItsOwnSidecar() Compared values are not the same
+FAIL!  : AssetGroupTests::keepBothKeepsAnAssetTogether() Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::skipLeavesACollidingAssetWhole() 'out.exists("free.jpg") && !out.exists("IMG.CR2")' returned FALSE. ()
+Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 179ms
+=== mutation r3-asset-keyed-by-stem
+file: src/app/copy_move_service.cpp
+edit: const auto [slot, added] = assetOfKey.try_emplace(keyed.assetKeys[i], assetsInOrder.size());  ->  const auto [slot, added] = assetOfKey.try_emplace(scope == assets::Scope::Asset && snapshot->kind == TargetKind::File ? (transferKey(displayPath(planned.member.path.parent_path()) + "/" + splitAssetName(name, planned.member.sidecar).stem) + "/asset").toStdString() : keyed.assetKeys[i], assetsInOrder.size());
+FAIL!  : AssetGroupTests::unrelatedFilesThatShareAStemAreSeparateAssets() Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aLeftOutDerivedKeepsItsOwnSidecar() Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 33ms
+=== mutation r3-no-asset-check
+file: src/app/copy_move_service.cpp
+edit: skippedAsset = changed ? item.asset : -1;  ->  skippedAsset = -1;
+FAIL!  : AssetGroupTests::aNameTakenAfterThePlanSkipsTheWholeAsset() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 63ms
+=== mutation r2-stat-per-name
+file: src/app/numbered_name.cpp
+edit: const bool readable = lookup.readDirectory(  ->  const bool readable = false && lookup.readDirectory(
+FAIL!  : AssetGroupTests::theDestinationIsReadOnceWithEveryEntry() Compared values are not the same
+FAIL!  : AssetGroupTests::namesFollowTheVolumesCaseRule() Compared lists have different sizes.
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 24ms
+=== mutation r2-platform-case-rule
+file: src/app/numbered_name.cpp
+edit: set.caseSensitive_ = lookup.caseSensitive(directory, sample.empty() ? fs::path(".") : sample);  ->  set.caseSensitive_ = true;
+FAIL!  : AssetGroupTests::namesFollowTheVolumesCaseRule() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 12ms
+=== mutation r2-links-not-listed
+file: src/app/numbered_name.cpp
+edit: if (sample.empty()) sample = entry.path.filename();  ->  if (!entry.regularFile) return true; if (sample.empty()) sample = entry.path.filename();
+FAIL!  : AssetGroupTests::theDestinationIsReadOnceWithEveryEntry() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 12ms
+=== mutation r2-search-ignores-cancel
+file: src/app/numbered_name.cpp
+edit: if (cancel.stop_requested()) return 0;  ->  
+FAIL!  : AssetGroupTests::theNumberSearchStopsOnCancelAndAtItsLimit() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1ms
+=== mutation r2-read-ignores-cancel
+file: src/app/numbered_name.cpp
+edit: if (cancel.stop_requested()) { stopped = true; return false; }  ->  
+FAIL!  : AssetGroupTests::theDestinationReadStopsOnCancel() '!names.listed()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2ms
+=== mutation f007-truncate
+file: src/app/copy_move_service.cpp
+edit: if (directFile.open(QIODevice::WriteOnly | QIODevice::NewOnly)) { destFile = &directFile; break; }  ->  if (directFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) { destFile = &directFile; break; }
+FAIL!  : AssetGroupTests::aNameTakenJustBeforeTheOpenIsNeverTruncated() Compared values are not the same
+Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 279ms
+=== mutation f007-links-follow
+file: src/app/numbered_name.cpp
+edit: const fs::file_status status = fs::symlink_status(nativePath(path), error);  ->  const fs::file_status status = fs::status(nativePath(path), error);
+FAIL!  : AssetGroupTests::aDanglingLinkAtTheTargetIsNeverWrittenThrough() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 167ms
+=== mutation f007-exhausted-gives-target
+file: src/app/copy_move_service.cpp
+edit:     if (n == 0) {
+        if (exhausted) *exhausted = true;
+        return QString();
+    }  ->      if (n == 0) return targetPath;
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 64ms
+=== mutation f007-exhausted-gives-target
+file: src/app/copy_move_service.cpp
+edit:     if (n == 0) {
+        if (exhausted) *exhausted = true;
+        return QString();
+    }  ->      if (n == 0) return targetPath;
+FAIL!  : AssetGroupTests::anExhaustedNameSearchOverwritesNothing() 'failures[0].contains("No numbered name is free")' returned FALSE. (a.txt: Cannot open destination file for writing.)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 53ms
+=== mutation f007-pre-fix-pair
+file: src/app/copy_move_service.cpp
+edit:     if (n == 0) {
+        if (exhausted) *exhausted = true;
+        return QString();
+    }  ->      if (n == 0) return targetPath;
+FAIL!  : AssetGroupTests::anExhaustedNameSearchOverwritesNothing() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 53ms
+=== mutation r4-no-self-rule
+file: ui/TransferFlow.qml
+edit: if (first && (flow.nothingToDecide(plan) || flow.onlyDuplicatesHere(plan))) {  ->  if (first && (flow.nothingToDecide(plan))) {
+FAIL!  : AssetGroupUiTests::aCopyIntoItsOwnFolderDuplicatesWithNoDialog() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 31640ms
+=== mutation r4-self-ignores-the-rest
+file: ui/TransferFlow.qml
+edit: plan.collisions.every(c => c.self) && nothingElseToDecide(plan)  ->  plan.collisions.every(c => c.self)
+FAIL!  : AssetGroupUiTests::aCopyHereWithSomethingElseToDecideStillAsks(companion) 'dialogOpen(h, "transferConfirmation")' returned FALSE. ()
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 32983ms
+=== mutation r4-some-self
+file: ui/TransferFlow.qml
+edit: plan.collisions.every(c => c.self)  ->  plan.collisions.some(c => c.self)
+FAIL!  : AssetGroupUiTests::aCopyHereWithSomethingElseToDecideStillAsks(foreign collision) 'dialogOpen(h, "transferConfirmation")' returned FALSE. ()
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 32764ms
+=== mutation r4-self-always
+file: src/app/copy_move_service.cpp
+edit: {"self", member.sameFolder}  ->  {"self", true}
+FAIL!  : AssetGroupTests::aCopyIntoItsOwnFolderCollidesWithItself() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 12ms
+=== mutation r4-self-always-ui
+file: src/app/copy_move_service.cpp
+edit: {"self", member.sameFolder}  ->  {"self", true}
+FAIL!  : AssetGroupUiTests::aCopyHereWithSomethingElseToDecideStillAsks(foreign collision) 'dialogOpen(h, "transferConfirmation")' returned FALSE. ()
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 32716ms
+=== mutation f008-warnings-dropped
+file: ui/TransferFlow.qml
+edit: if (error.length > 0) flow.warnings = flow.warnings.concat([row])  ->  
+FAIL!  : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a failure and a warning) 'textIn(h.window->contentItem()).contains("Done, check it")' returned FALSE. ()
+FAIL!  : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a warning alone) 'dialogOpen(h, "transferResults")' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 63842ms
+=== mutation f008-summary-on-failures-only
+file: ui/TransferFlow.qml
+edit: if (flow.results.length > 0) resultsDialog.open()  ->  if (flow.failures.length > 0) resultsDialog.open()
+FAIL!  : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a warning alone) 'dialogOpen(h, "transferResults")' returned FALSE. ()
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 32672ms
+=== mutation f008-second-clean-report
+file: src/app/copy_move_service.cpp
+edit:                 if (self) emit self->itemFinished(src, destPath, true, warning);  ->                  if (self) { if (!warning.isEmpty()) emit self->itemFinished(src, destPath, true, warning); emit self->itemFinished(src, destPath, true, QString()); }
+FAIL!  : AssetGroupTests::aMoveThatKeptItsSourceIsOneWarnedSuccess() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 53ms
+=== mutation f008-warning-not-said
+file: src/app/copy_move_service.cpp
+edit:                 if (self) emit self->itemFinished(src, destPath, true, warning);  ->                  if (self) emit self->itemFinished(src, destPath, true, QString());
+FAIL!  : AssetGroupTests::aMoveThatKeptItsSourceIsOneWarnedSuccess() 'finished[0][3].toString().startsWith("SourceKept")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 53ms
+=== mutation r5-partial-read-grouped
+file: src/app/asset_group.cpp
+edit: if (stopped || !readable) { out.companionsIncomplete = true; continue; }  ->  if (!readable) { out.companionsIncomplete = true; continue; }
+FAIL!  : AssetGroupTests::aReadStoppedPartwayIsNotGrouped() 'e.companionsIncomplete' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1ms
+=== mutation r8-break-on-unreadable
+file: src/app/asset_group.cpp
+edit: if (outOfBudget()) { out.companionsIncomplete = true; break; }
+        const std::vector  ->  if (out.companionsIncomplete || outOfBudget()) { out.companionsIncomplete = true; break; }
+        const std::vector
+FAIL!  : AssetGroupTests::anUnreadableFolderDoesNotStopTheNext() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1ms
+=== mutation r7-clear-always
+file: ui/TransferFlow.qml
+edit: if (wasMove && sameList(clipboardPaths, pasted))  ->  if (wasMove)
+FAIL!  : AssetGroupUiTests::aNewerCutSurvivesTheMoveBeforeIt() 'service->hasClipboardTargets()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1236ms
+=== mutation r9-no-discard
+file: ui/TransferFlow.qml
+edit:             discardPlan() // with no dialog open  ->              // discardPlan() // with no dialog open
+FAIL!  : AssetGroupUiTests::aRefusedPasteThroughLeavesNoPlan() 'flowPhase(h, "transferFlow").isEmpty()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 32026ms
+=== mutation r6-sentinel-before-release
+file: tests/asset_group_ui_tests.cpp
+edit:         gate.release();
+        // A withdrawn plan reports nothing.  ->          // A withdrawn plan reports nothing.
+FAIL!  : AssetGroupUiTests::aSlowPlanCanBeCancelled() Compared values are not the same
+FAIL!  : AssetGroupUiTests::aSlowPlanCanBeCancelled() Received a fatal error.
+Totals: 1 passed, 1 failed, 0 skipped, 0 blacklisted, 300948ms
+=== mutation r6-withdraw-skipped
+file: ui/TransferFlow.qml
+edit:         if (planId !== 0) service.planTransfer([], "", 0, "file") // withdraws  ->          if (false) service.planTransfer([], "", 0, "file") // withdraws
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 1103ms
+NOTE: the two runs above tested a first R6 draft that waited on a sentinel plan. The second shows that draft could not catch a
+plan left un-withdrawn (the sentinel itself supersedes it), so R6 now waits for the plan's watcher to go. The run below is against the final test.
+=== mutation r6-withdraw-skipped
+file: ui/TransferFlow.qml
+edit:         if (planId !== 0) service.planTransfer([], "", 0, "file") // withdraws  ->          if (false) service.planTransfer([], "", 0, "file") // withdraws
+FAIL!  : AssetGroupUiTests::aSlowPlanCanBeCancelled() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 973ms

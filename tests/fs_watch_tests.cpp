@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "budget_assert.hpp"
 #include <QProcess>
 #include <QPointer>
 #include <QTemporaryDir>
@@ -7,6 +8,7 @@
 #include "fs_revision.hpp"
 #include "fs_source_token.hpp"
 #include "fs_monitor.hpp"
+#include "decode_client.hpp"
 #include "io_job_lease.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "glancelot/io_scheduler.hpp"
@@ -141,11 +143,18 @@ private slots:
         QVERIFY(fixture.configure({{"color","#00ff00"}}));viewer.open(fixture.path("b.png"));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),5000);
         QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::green));
+        QTemporaryDir traces;const auto traceFile=traces.filePath("trace.txt");const auto oldTrace=qgetenv("GLANCELOT_TRACE_FILE");
+        qputenv("GLANCELOT_TRACE_FILE",traceFile.toUtf8());
+        const auto restoreTrace=qScopeGuard([&]{if(oldTrace.isEmpty())qunsetenv("GLANCELOT_TRACE_FILE");else qputenv("GLANCELOT_TRACE_FILE",oldTrace);});
         QVERIFY(fixture.configure(reply));viewer.previous();
         QTRY_COMPARE_WITH_TIMEOUT(revisions,1,5000);QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading(),5000);
         QVERIFY(!viewer.imageReady());QVERIFY(!viewer.isLastDecodeCacheHit());
-        QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::green));
-        QVERIFY(viewer.status().contains("Invalid source revision"));
+        // FAILED-OPEN-CLEAR: previous() went to a.png while b.png was on screen, so this is a failed open: b.png's pixels go.
+        QVERIFY(viewer.image().isNull());
+        QCOMPARE(viewer.status(),QString("Something went wrong while opening this photo. Open it again, or choose another photo."));
+        // Several failures share that sentence; the trace says that the revision check is the one that refused.
+        QFile trace(traceFile);QVERIFY(trace.open(QIODevice::ReadOnly));
+        QVERIFY(trace.readAll().contains("failure detail: "+QByteArray::number(int(glancelot::detail::DecodeFailure::InvalidRevision))+" "));
         QVERIFY(fixture.configure({{"color","blue"}}));viewer.open(fixture.path("c.png"));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),5000);
         QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));
@@ -178,7 +187,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(held&&held->state()==QProcess::Running,5000);
         if(timeout) {
             QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading(),3000);QVERIFY(viewer.status().contains("timed out"));
-            QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::red));
+            QVERIFY(viewer.image().isNull()); // FAILED-OPEN-CLEAR: a failed open of a.png, so b.png's pixels are gone
         }
         QVERIFY(fixture.configure({{"color","blue"}}));viewer.open(fixture.path("c.png"));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),5000);
@@ -186,6 +195,26 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(),0,3000);
         QTest::qWait(750);QCOMPARE(viewer.filePath(),fixture.path("c.png"));
         QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));QVERIFY(!viewer.isLastDecodeCacheHit());
+    }
+    // A large picture is only made into a thumbnail if the PC has the memory for it. The others are made, and it can be asked for again.
+    void largeThumbnailNeedsFreeMemory() {
+        QTemporaryDir media;QVERIFY(media.isValid());const auto path=media.filePath("large.png"),other=media.filePath("a.png");QVERIFY(png(other,Qt::red));
+        QImage picture(6000,6000,QImage::Format_Mono);picture.fill(0);QVERIFY(picture.save(path)); // 137 MiB once it is read
+        auto& scheduler=glancelot::IoScheduler::instance();scheduler.reset();
+        using glancelot::detail::DecodeClient;
+        const auto cleanup=qScopeGuard([&]{scheduler.reset();DecodeClient::testMemory.reset();});
+        const quint64 mib=1024*1024;
+        DecodeClient::testMemory=DecodeClient::MemoryFigures{16384*mib,256*mib,8192*mib};
+        ThumbnailService service(decoder());QSignalSpy ready(&service,&ThumbnailService::ready),failed(&service,&ThumbnailService::failed);
+        const auto first=service.request(path,64,service.epoch()),second=service.request(other,64,service.epoch());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count()+failed.count()==2,20000);
+        QCOMPARE(failed.count(),1);QCOMPARE(failed.first().first().toULongLong(),first);
+        QCOMPARE(ready.first().first().toULongLong(),second);
+        QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(),0,20000);
+        DecodeClient::testMemory=DecodeClient::MemoryFigures{16384*mib,8192*mib,8192*mib};
+        service.request(path,64,service.epoch());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count()+failed.count()==3,20000);
+        QCOMPARE(failed.count(),1);service.shutdown();
     }
     void thumbnailMemoryReleaseWakesPendingWork() {
         QTemporaryDir media;QVERIFY(media.isValid());const auto path=media.filePath("a.png");QVERIFY(png(path,Qt::red));
@@ -267,9 +296,38 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(),5000);
         QElapsedTimer close;close.start();viewer.reset();
         const auto elapsed=close.elapsed();qInfo()<<"blocked discovery controller close ms"<<elapsed;
-        QVERIFY2(elapsed<2000,"Controller shutdown must remain bounded while discovery is blocked");
+        GLANCELOT_BUDGET_VERIFY2(elapsed<2000,"Controller shutdown must remain bounded while discovery is blocked");
         QVERIFY(!gate->finished.load());gate->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(gate->finished.load(),3000);
+    }
+    void aStepNeverWaitsForLookahead_data() {
+        QTest::addColumn<QByteArray>("from");QTest::addColumn<QByteArray>("to");
+        QTest::newRow("in the folder")<<QByteArray("1/a.png")<<QByteArray("1/b.png");
+        QTest::newRow("into the next folder")<<QByteArray("1/b.png")<<QByteArray("2/c.png");
+    }
+    // F-123: the search for the next folder hangs, as on a slow drive, and steps go on.
+    void aStepNeverWaitsForLookahead() {
+        QFETCH(QByteArray,from);QFETCH(QByteArray,to);
+        Fixture fixture;QVERIFY(fixture.media.isValid()&&fixture.configure());
+        for(const char* folder:{"1","2"})QVERIFY(QDir(fixture.media.path()).mkdir(folder));
+        QVERIFY(png(fixture.path("1/a.png"),Qt::red)&&png(fixture.path("1/b.png"),Qt::green)&&png(fixture.path("2/c.png"),Qt::blue));
+        struct Gate {std::atomic_bool entered{},release{true};};
+        auto gate=std::make_shared<Gate>();
+        fixture.hooks.discover=[gate](int,std::stop_token) -> std::optional<std::filesystem::path> {
+            gate->entered.store(true);
+            while(!gate->release.load())QThread::msleep(2); // sleep-ok: a gate the test opens
+            return std::nullopt;
+        };
+        HookScope scope(fixture.hooks);ViewerController viewer;
+        const auto unblock=qScopeGuard([gate]{gate->release.store(true);});
+        viewer.setBoundaryMode("continue");viewer.open(fixture.path(from.constData()));
+        QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load()&&viewer.imageReady()&&!viewer.navigating(),10000);
+        gate->release.store(false);gate->entered.store(false);
+        viewer.raiseRoot(); // an opened photo's own folder is all that steps cover at first, so "2" comes in here. It starts a new search
+        QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load()&&!viewer.navigating(),10000);
+        viewer.next();
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer.filePath()==fixture.path(to.constData())&&viewer.imageReady()&&!viewer.navigating(),qPrintable(viewer.filePath()+": "+viewer.status()),10000);
+        QVERIFY(!gate->release.load());
     }
     void metadataAdapterKeepsLatestSelectionAndClosesSafely() {
         Fixture fixture;QVERIFY(fixture.prepare());
@@ -293,7 +351,7 @@ private slots:
         gate->release.store(false);gate->finished.store(false);gate->calls.store(0);
         auto viewer=std::make_unique<ViewerController>();viewer->setBoundaryMode("stop");viewer->open(fixture.path("a.png"));
         QTRY_COMPARE_WITH_TIMEOUT(gate->calls.load(),1,5000);
-        QElapsedTimer close;close.start();viewer.reset();QVERIFY(close.elapsed()<2000);
+        QElapsedTimer close;close.start();viewer.reset();GLANCELOT_BUDGET_VERIFY(close.elapsed()<2000);
         QVERIFY(!gate->finished.load());gate->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(gate->finished.load(),3000);QTest::qWait(100);
     }
@@ -509,6 +567,39 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(process.state(),QProcess::NotRunning,5000);QCOMPARE(process.exitCode(),1);
         QVERIFY(!process.readAllStandardOutput().contains("\"decoded\""));
         QCOMPARE(hash(path),replacementHash);QCOMPARE(QImage(path).pixelColor(0,0),QColor(Qt::blue));
+    }
+    void failedDecodeNamesTheNewRevision_data() {
+        QTest::addColumn<QString>("name");QTest::addColumn<bool>("changed");QTest::addColumn<bool>("scaled");
+        for(const bool scaled:{false,true})for(const QString name:{"a.png","a.dng"})for(const bool changed:{false,true})
+            QTest::addRow("%s, %s%s",qPrintable(name),changed?"changed":"unchanged",scaled?", first step":"")<<name<<changed<<scaled;
+    }
+    // The pixels are cut off, so the decode fails after the size is announced. Only a file that was written meanwhile is worth another try.
+    void failedDecodeNamesTheNewRevision() {
+        QFETCH(QString,name);QFETCH(bool,changed);QFETCH(bool,scaled);QTemporaryDir files;QVERIFY(files.isValid());const auto path=files.filePath(name);
+        QImage image(64,64,QImage::Format_RGB32);for(int y=0;y<64;++y)for(int x=0;x<64;++x)image.setPixel(x,y,qRgb(x*31%256,y*57%256,x*y*13%256));
+        QByteArray bytes;QBuffer buffer(&bytes);QVERIFY(buffer.open(QIODevice::WriteOnly));
+        if(name.endsWith("png")) {
+            QVERIFY(image.save(&buffer,"PNG"));buffer.close();bytes.truncate(bytes.size()/2);
+        } else { // a preview without the tables for its numbers
+            QVERIFY(image.save(&buffer,"JPEG"));buffer.close();
+            for(qsizetype at=2;at+4<bytes.size()&&bytes[at+1]!='\xDA';at+=2+qFromBigEndian<quint16>(bytes.constData()+at+2))if(bytes[at+1]=='\xDB')bytes[at+1]='\xFE';
+            if(bytes.size()<4096)bytes.insert(bytes.size()-2,QByteArray(4096-bytes.size(),'\0'));
+            QByteArray raw;QDataStream stream(&raw,QIODevice::WriteOnly);stream.setByteOrder(QDataStream::LittleEndian);
+            stream.writeRawData("II",2);stream<<quint16(42)<<quint32(8)<<quint16(2)<<quint16(0x201)<<quint16(4)<<quint32(1)<<quint32(38)
+                <<quint16(0x202)<<quint16(4)<<quint32(1)<<quint32(bytes.size())<<quint32(0);
+            bytes=raw+bytes;
+        }
+        QVERIFY(write(path,bytes));QProcess process;
+        process.start(decoder(),scaled?QStringList{"--tier",name.endsWith("png")?"fit":"preview","--edge","1024",path}:QStringList{path});
+        const auto terminate=qScopeGuard([&]{if(process.state()!=QProcess::NotRunning){process.kill();process.waitForFinished(1000);}});
+        QTRY_VERIFY_WITH_TIMEOUT(process.canReadLine(),10000);const auto probe=QJsonDocument::fromJson(process.readLine()).object();
+        QCOMPARE(probe.value("phase").toString(),QString("probe"));QCOMPARE(probe.value("bytes").toInteger(),qint64(64*64*4));
+        if(changed)QVERIFY(write(path,bytes+"more"));
+        glancelot::detail::TransferSegment transfer("Glancelot-failed-test-"+QUuid::createUuid().toString(QUuid::WithoutBraces));QVERIFY(transfer.create(64*64*4));
+        process.write(QJsonDocument(QJsonObject{{"key",transfer.key()}}).toJson(QJsonDocument::Compact)+'\n');
+        QTRY_VERIFY_WITH_TIMEOUT(process.canReadLine(),10000);const auto reply=QJsonDocument::fromJson(process.readLine()).object();
+        QCOMPARE(reply.value("phase").toString(),QString("error"));const auto error=reply.value("error").toString();
+        QCOMPARE(error.contains("changed while decoding"),changed);QCOMPARE(error.contains("decode failed"),!changed);
     }
     void rawWorkerRevisionProtocol_data() {
         QTest::addColumn<bool>("changed");QTest::newRow("unchanged")<<false;QTest::newRow("replaced-after-probe")<<true;
@@ -976,7 +1067,7 @@ private slots:
             for(int i=0;i<150&&!stop.stop_requested();++i){write(path,QByteArray::number(i));QThread::msleep(10);}
         });
         QTRY_VERIFY_WITH_TIMEOUT(values.size()>initial,3000);
-        QVERIFY2(elapsed.elapsed()<1200,"continuous events postponed publication past maximum debounce plus scheduling allowance");
+        GLANCELOT_BUDGET_VERIFY2(elapsed.elapsed()<1200,"continuous events postponed publication past maximum debounce plus scheduling allowance");
         writer.request_stop();writer.join();QVERIFY(monitor.stats().maxHandles<=3);
     }
     void blockedProbeDoesNotBlockClose() {
@@ -989,7 +1080,7 @@ private slots:
         };
         auto monitor=std::make_unique<fs_watch::Monitor>(this,[](auto){},options);
         monitor->setScope(dir.path(),{});QTRY_VERIFY_WITH_TIMEOUT(entered->load(),5000);
-        QElapsedTimer elapsed;elapsed.start();monitor.reset();QVERIFY(elapsed.elapsed()<750);
+        QElapsedTimer elapsed;elapsed.start();monitor.reset();GLANCELOT_BUDGET_VERIFY(elapsed.elapsed()<750);
         QTRY_VERIFY_WITH_TIMEOUT(finished->load(),3000);
     }
     void rapidExplicitNavigationCannotRestoreOldPixels() {
@@ -1016,7 +1107,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(liveWorker(),5000);
             if(delay)QTest::qWait(delay);
             QElapsedTimer cancellation;cancellation.start();viewer.open(final);
-            QVERIFY2(cancellation.elapsed()<750,"cancelling a live decoder blocked the GUI");
+            GLANCELOT_BUDGET_VERIFY2(cancellation.elapsed()<750,"cancelling a live decoder blocked the GUI");
             QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&viewer.filePath()==final,10000);
             QTest::qWait(150);
             QCOMPARE(viewer.filePath(),final);QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));
@@ -1119,7 +1210,8 @@ private slots:
         ViewerController viewer;viewer.open(source);QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady(),10000);QTest::qWait(250);
         std::error_code error;std::filesystem::rename(fs_watch::native(source),fs_watch::native(target),error);QVERIFY2(!error,error.message().c_str());
         QTRY_COMPARE_WITH_TIMEOUT(viewer.filePath(),target,10000);
-        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&viewer.currentIndex()>=0,10000);QCOMPARE(hash(target),original);
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&viewer.snapshot().files.size()==1&&viewer.snapshot().files.front().filename()=="PHOTO.png",10000);
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.currentIndex(),1,10000);QCOMPARE(hash(target),original);
     }
     void localDeleteDoesNotAdvanceTwiceAndRefreshCommand() {
         QTemporaryDir dir;QVERIFY(dir.isValid());

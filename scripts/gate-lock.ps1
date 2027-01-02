@@ -1,13 +1,14 @@
 # Machine-wide gate lock: only one full gate (scripts/build.ps1 -Test or docker build) runs at a time, because
-# overlapping runs break timing-budget tests. The lock lives in the shared git common dir, so every worktree on this
-# machine sees it. The claim is an exclusive create of glancelot-gate-lock\owner.json whose handle the holder keeps
-# open (the directory itself is kept so older gate-lock.ps1 copies still see the lock). Requests are served first
+# overlapping runs break timing-budget tests. The lock lives in the machine-wide lock directory (lock-common.ps1),
+# so every checkout, worktree and the gate runner on this machine see it. The claim is an exclusive create of
+# glancelot-gate-lock\owner.json whose handle the holder keeps open (the directory itself is kept so older
+# gate-lock.ps1 copies still see the lock). Requests are served first
 # come, first served: each takes a ticket (a gate-pending file) and only the lowest live ticket may claim the gate.
 # A full gate also never overlaps a build: a waiting ticket stops new build slots (scripts/build-slot.ps1), and the
 # head of the queue starts only once no other process tree holds a build slot. Slots held by the requester's own
 # tree, or by a tree that is itself waiting for or holding the gate, are not waited for. Usage (one PowerShell process):
-#   & C:\src\Github\Glancelot\scripts\gate-lock.ps1 -Branch codex/x -Run { docker build -t glancelot-browser:main . }
-#   & C:\src\Github\Glancelot\scripts\gate-lock.ps1 -Status
+#   & <repo>\scripts\gate-lock.ps1 -Branch codex/x -Run { docker build -t glancelot-browser:main . }
+#   & <repo>\scripts\gate-lock.ps1 -Status
 param([scriptblock]$Run, [switch]$Status, [string]$Holder = $env:USERNAME, [string]$Branch = '',
       [int]$WaitMinutes = 180, [int]$StaleHours = 6, [int]$PollSeconds = 5)
 $ErrorActionPreference = 'Stop'

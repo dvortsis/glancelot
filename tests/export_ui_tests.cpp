@@ -112,9 +112,11 @@ bool dialogOpen(Harness& h) { QObject* dialog = dialogOf(h); return dialog && di
 QString phaseOf(Harness& h) { QObject* flow = flowOf(h); return flow ? flow->property("phase").toString() : QString(); }
 QString textOf(Harness& h, const char* name) { QQuickItem* found = item(h, name); return found ? found->property("text").toString() : QString(); }
 bool visibleItem(Harness& h, const char* name) { QQuickItem* found = item(h, name); return found && found->isVisible(); }
+bool justEnded(Harness& h) { QObject* dialog = dialogOf(h); return dialog && dialog->property("justEnded").toBool(); }
 void click(Harness& h, const char* name) {
     QQuickItem* button = item(h, name);
     QVERIFY2(button, name);
+    QTRY_VERIFY_WITH_TIMEOUT(!justEnded(h), kDeadline); // what comes after an export takes no press in its first moment (export_question_ui_tests.cpp)
     QVERIFY2(button->isVisible() && button->isEnabled(), name);
     (void)h.window->grabWindow(); // settles pending layout, so the click lands where the button is now
     QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(button));
@@ -605,18 +607,12 @@ private slots:
         const QString destination = out.filePath("list.csv");
         writeText(destination, "earlier export");
         QVERIFY(setDestination(d.h, destination));
-        (void)d.h.window->grabWindow();
-        const QPoint exportAt = sceneCenter(item(d.h, "exportStart"));
         click(d.h, "exportStart");
         QTRY_COMPARE_WITH_TIMEOUT(phaseOf(d.h), QString("replace"), 10000);
         QCOMPARE(readAll(destination), QByteArray("earlier export"));
-        // A double-click on Export lands on the safe answer, never on Replace.
+        // The safe answer comes first. That the press that started the export can't answer is in dialog_frame_ui_tests.cpp.
         (void)d.h.window->grabWindow();
-        QQuickItem* keep = item(d.h, "exportKeep");
-        QQuickItem* replace = item(d.h, "exportReplace");
-        const auto spanOf = [](QQuickItem* i) { return i->mapRectToScene(QRectF(0, 0, i->width(), i->height())); };
-        QVERIFY(spanOf(keep).left() <= exportAt.x() && exportAt.x() <= spanOf(keep).right());
-        QVERIFY(exportAt.x() < spanOf(replace).left() || exportAt.x() > spanOf(replace).right());
+        QVERIFY(sceneCenter(item(d.h, "exportKeep")).x() < sceneCenter(item(d.h, "exportReplace")).x());
         QCOMPARE(textOf(d.h, "exportReplaceQuestion"), QString("“list.csv” already exists. Replace it with this export?"));
         QVERIFY(visibleItem(d.h, "exportReplaceQuestion"));
         // The safe answer holds the focus, and Escape takes it.
@@ -629,6 +625,7 @@ private slots:
         // A held key can't confirm.
         click(d.h, "exportStart");
         QTRY_COMPARE_WITH_TIMEOUT(phaseOf(d.h), QString("replace"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!justEnded(d.h), kDeadline);
         item(d.h, "exportReplace")->forceActiveFocus(Qt::TabFocusReason);
         sendKey(d.h.window, Qt::Key_Return, true);
         QCOMPARE(phaseOf(d.h), QString("replace"));
@@ -873,6 +870,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(phaseOf(d.h), QString("done"), 10000);
         QVERIFY(QFile::exists(out.filePath("keys.csv")));
         // Enter closes the result, and the focus goes back to the content.
+        QTRY_VERIFY_WITH_TIMEOUT(!justEnded(d.h), kDeadline);
         QTest::keyClick(d.h.window, Qt::Key_Return);
         QTRY_VERIFY_WITH_TIMEOUT(!d.h.window->property("modalOpen").toBool(), 10000);
     }
@@ -903,6 +901,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), 10000);
         auto box = [](QQuickItem* i) { return i->mapRectToScene(QRectF(0, 0, i->width(), i->height())); };
         const auto check = [&] {
+            (void)d.h.window->grabWindow(); // lays the buttons out, as the first frame does
             const QRectF frame(dialog->property("x").toReal(), dialog->property("y").toReal(), dialog->property("width").toReal(), dialog->property("height").toReal());
             QVERIFY2(frame.left() >= 0 && frame.right() <= width, qPrintable(QString("dialog %1..%2 of %3").arg(frame.left()).arg(frame.right()).arg(width)));
             QVERIFY2(frame.top() >= 0 && frame.bottom() <= height, qPrintable(QString("dialog %1..%2 of %3").arg(frame.top()).arg(frame.bottom()).arg(height)));

@@ -1,16 +1,18 @@
 #include "glancelot/animation_controller.hpp"
-#include "shared_file_read.hpp"
-#include <QImageReader>
-#include <QThreadPool>
+#include "animation_stream.hpp"
+#include <QElapsedTimer>
 #include <QTimer>
-#include <QMutex>
-#include <QMutexLocker>
-#include <QFileInfo>
-#include <QColorSpace>
-#include <QPointer>
 #include <algorithm>
+#include <optional>
+#include <utility>
 
 namespace glancelot {
+
+using detail::AnimationLeftovers;
+using detail::AnimationPicture;
+using detail::AnimationProblem;
+using detail::AnimationStream;
+using detail::AnimationThread;
 
 struct AnimationController::Private {
     AnimationController* q{nullptr};
@@ -18,24 +20,62 @@ struct AnimationController::Private {
     bool isAnimated{false};
     bool playing{false};
     int currentFrame{0};
-    int frameCount{0};
+    int frameCount{0}; // 0 while it isn't known
     qreal speed{1.0};
     bool loop{true};
     QImage frameImage;
     QString frameLabel;
     int currentDelayMs{100};
-    QString filePath;
     quint64 currentGeneration{0};
-    QVector<int> frameDelays;
-    QVector<QImage> frameCache;
+
+    AnimationThread worker;
+    const std::shared_ptr<AnimationLeftovers> leftovers{std::make_shared<AnimationLeftovers>()};
+    std::shared_ptr<AnimationStream> stream;
+    quint64 serial{0};      // of the stream: a generation can repeat
+    quint64 token{0};       // the generation the stream was opened for
+    bool begun{false};      // the stream's first picture is shown, so others can be asked for
+    bool started{false};    // playback has gone on from the first picture
+    bool loadedSent{false};
+
+    // A picture that isn't ready yet. Until it is, the one before stays, and so does the counter.
+    struct Wanted {
+        int number;
+        int step; // 1 or -1 goes on to the next one if this one is damaged or past the end, 0 doesn't
+        bool playback;
+        int passed = 0; // damaged ones
+    };
+    std::optional<Wanted> wanted;
+
     QTimer playbackTimer;
-    mutable QMutex mutex;
+    QElapsedTimer clock;
+    qint64 shownAt{0}; // when the shown picture was due, by time(), so that small delays don't add up
+    bool visible{true};
+    qint64 hiddenAt{0}, hiddenFor{0};
+
+    QTimer check; // of the decoder process, only while it waits
+
+    // Closed files whose reading hasn't ended yet: the first one that is waited for, and the last one.
+    using Passed = std::shared_ptr<const std::atomic<bool>>;
+    QTimer patience;
+    Passed awaited, last;
+
+    QString problem;
+    void report(AnimationProblem why) {
+        const QString now = why == AnimationProblem::None ? QString() : why == AnimationProblem::File ? QStringLiteral("file")
+            : why == AnimationProblem::Memory ? QStringLiteral("memory") : QStringLiteral("decoder");
+        if (std::exchange(problem, now) != now) emit q->problemChanged();
+    }
 
     Private(AnimationController* parent) : q(parent) {
+        clock.start();
         playbackTimer.setTimerType(Qt::PreciseTimer);
-        QObject::connect(&playbackTimer, &QTimer::timeout, [this]() {
-            onTimerTimeout();
-        });
+        playbackTimer.setSingleShot(true);
+        QObject::connect(&playbackTimer, &QTimer::timeout, [this]() { showNext(); });
+        check.setInterval(100);
+        check.setTimerType(Qt::CoarseTimer);
+        QObject::connect(&check, &QTimer::timeout, [this]() { if (!stream->check()) check.stop(); });
+        patience.setSingleShot(true);
+        QObject::connect(&patience, &QTimer::timeout, [this]() { endPatience(); });
     }
 
     void updateFrameLabel() {
@@ -49,43 +89,194 @@ struct AnimationController::Private {
         emit q->frameLabelChanged();
     }
 
-    void onTimerTimeout() {
-        if (!playing || !active || frameCount <= 1) {
+    void openStream(const QString& path) {
+        // Never called after cancel(), so the controller is there.
+        stream = std::make_shared<AnimationStream>(worker.pool(), leftovers, path, loop, visible, [this, mine = serial] {
+            QMetaObject::invokeMethod(q, [this, mine] { if (mine == serial) update(); }, Qt::QueuedConnection);
+        });
+        stream->start();
+    }
+
+    // True if there was a problem, so problemChanged is due.
+    bool dropStream() {
+        ++serial;
+        playbackTimer.stop();
+        check.stop();
+        wanted.reset();
+        begun = started = loadedSent = false;
+        const bool hadProblem = !std::exchange(problem, {}).isEmpty();
+        if (!stream) return hadProblem;
+        last = stream->cancel();
+        stream.reset();
+        if (patience.isActive()) return hadProblem; // not put off by each further file
+        awaited = last;
+        beginPatience();
+        return hadProblem;
+    }
+    void beginPatience() { patience.start(detail::AnimationTestHooks::patience); }
+
+    // If the thread still hasn't come to the end of the file it was reading, another one takes over.
+    void endPatience() {
+        if (*awaited) {
+            awaited = last;
+            if (!*awaited) beginPatience();
             return;
         }
-
-        int nextIdx = currentFrame + 1;
-        if (nextIdx >= frameCount) {
-            if (loop) {
-                nextIdx = 0;
-            } else {
-                q->pause();
-                return;
-            }
+        if (!worker.mayBeLeft()) {
+            // Closed files' pictures don't wait with it. If no other thread is free now, the next look comes soon.
+            QThreadPool::globalInstance()->tryStart([old = leftovers] { old->free(); });
+            return beginPatience();
         }
+        auto* fresh = AnimationThread::create();
+        if (stream && !stream->moveTo(*fresh)) { // it has just come back
+            delete fresh;
+            return;
+        }
+        worker.replaceWith(fresh);
+        fresh->start([old = leftovers] { old->free(); });
+    }
 
-        currentFrame = nextIdx;
-        if (currentFrame < frameDelays.size() && frameDelays[currentFrame] > 0) {
-            currentDelayMs = frameDelays[currentFrame];
+    // Stands still while nobody sees the animation.
+    qint64 time() const { return visible ? clock.elapsed() - hiddenFor : hiddenAt; }
+
+    void setVisible(bool now) {
+        if (now) {
+            hiddenFor = clock.elapsed() - hiddenAt;
+            visible = true;
         } else {
-            currentDelayMs = 100;
+            hiddenAt = time();
+            visible = false;
+            playbackTimer.stop();
         }
+        if (!stream) return;
+        stream->watch(visible);
+        if (!visible) return;
+        if (playing && begun && !wanted) schedule(shownAt);
+        update();
+    }
 
-        {
-            QMutexLocker locker(&mutex);
-            if (currentFrame < frameCache.size() && !frameCache[currentFrame].isNull()) {
-                frameImage = frameCache[currentFrame];
-            }
+    // The worker has something new. Whoever listens to a signal may open another file, so look before going on.
+    void update() {
+        const AnimationStream::State state = stream->state();
+        if (state.waiting && !check.isActive()) check.start();
+        if (!visible) return; // setVisible() comes back to it
+        const quint64 mine = serial;
+        if (state.still || state.count == 1) {
+            const bool tell = !loadedSent;
+            const quint64 generation = token;
+            q->clear();
+            if (serial == mine + 1) report(state.problem); // no other file since
+            if (tell) emit q->loaded(generation);
+            return;
         }
+        if (!begun && state.begun) {
+            begin(state);
+        } else if (begun && state.count != frameCount) {
+            frameCount = state.count;
+            updateFrameLabel();
+            emit q->frameCountChanged();
+        }
+        if (mine != serial || !begun) return;
+        if (wanted) find(false);
+        if (mine != serial) return;
+        if (!started && state.ready && !playbackTimer.isActive()) showNext();
+        if (mine != serial) return;
+        if (state.broken && wanted) {
+            giveUp();
+            if (mine == serial) report(state.problem);
+        }
+        if (mine != serial || !state.settled || loadedSent) return;
+        loadedSent = true;
+        emit q->loaded(token);
+    }
 
+    void begin(const AnimationStream::State& state) {
+        const quint64 mine = serial;
+        const AnimationPicture first = stream->picture(0).value_or(AnimationPicture{}); // empty if it is damaged
+        const bool wasPlaying = playing;
+        begun = active = true;
+        isAnimated = playing = state.animated; // an animation plays when it is opened, pages have no timing
+        frameCount = state.count;
+        currentFrame = 0;
+        currentDelayMs = first.delay;
+        frameImage = first.image;
+        if (playing) schedule(time());
         updateFrameLabel();
+        emit q->activeChanged();
+        emit q->isAnimatedChanged();
+        emit q->frameCountChanged();
         emit q->currentFrameChanged();
         emit q->frameImageChanged();
+        if (mine == serial && playing != wasPlaying) emit q->playingChanged();
+    }
 
-        if (playing) {
-            const int interval = std::max(10, int(currentDelayMs / (speed > 0.01 ? speed : 1.0)));
-            playbackTimer.start(interval);
+    int interval() const { return std::max(10, int(currentDelayMs / (speed > 0.01 ? speed : 1.0))); }
+
+    void schedule(qint64 shown) {
+        shownAt = shown;
+        if (visible) playbackTimer.start(int(std::max(qint64(0), shownAt + interval() - time())));
+    }
+
+    // Playback: the time of the shown picture is over.
+    void showNext() {
+        if (!playing || !begun || wanted) return;
+        if (!started && !stream->state().ready) return; // update() comes back to it
+        started = true;
+        want({currentFrame + 1, 1, true});
+    }
+
+    void want(const Wanted& next) {
+        wanted = next;
+        find(true);
+    }
+
+    // Shows the wanted picture if it is ready, or has it read.
+    void find(bool isNew) {
+        for (bool ask = isNew;; ask = true) {
+            int number = wanted->number;
+            if (frameCount > 0 && number >= frameCount) {
+                if (wanted->step == 0 || number == AnimationStream::kLast) number = frameCount - 1;
+                else if (loop) number = 0;
+                else return giveUp();
+            }
+            if (!stream->unreadable(number)) {
+                ask |= number != wanted->number;
+                wanted->number = number;
+                if (const auto picture = stream->picture(number)) show(*picture);
+                else if (ask) stream->focus(number, wanted->step, loop, isNew);
+                return;
+            }
+            if (wanted->step == 0 || wanted->passed++ >= frameCount) return giveUp();
+            number += wanted->step;
+            if (number < 0 && !loop) return giveUp();
+            wanted->number = number < 0 ? frameCount - 1 : number;
         }
+    }
+
+    // The shown picture stays.
+    void giveUp() {
+        const bool playback = wanted->playback;
+        wanted.reset();
+        stream->focus(currentFrame, 0, loop, false);
+        if (playback) q->pause();
+        else if (playing && !playbackTimer.isActive()) schedule(time());
+    }
+
+    void show(const AnimationPicture& picture) {
+        const quint64 mine = serial;
+        const Wanted shown = *wanted;
+        wanted.reset();
+        const qint64 now = time(), due = shown.playback ? shownAt + interval() : now;
+        currentFrame = shown.number;
+        currentDelayMs = picture.delay;
+        frameImage = picture.image;
+        stream->focus(currentFrame, shown.step, loop, false);
+        // After a wait for the reader the pictures go on from now, not faster to catch up.
+        if (playing) schedule(now - due < interval() ? due : now);
+        updateFrameLabel();
+        if (mine == serial) emit q->currentFrameChanged();
+        if (mine == serial) emit q->frameImageChanged();
+        if (mine == serial) report(AnimationProblem::None);
     }
 };
 
@@ -93,8 +284,7 @@ AnimationController::AnimationController(QObject* parent)
     : QObject(parent), d(std::make_unique<Private>(this)) {}
 
 AnimationController::~AnimationController() {
-    d->currentGeneration++;
-    d->playbackTimer.stop();
+    d->dropStream(); // then the thread has a moment to end
 }
 
 bool AnimationController::isActive() const {
@@ -126,7 +316,6 @@ bool AnimationController::isLoop() const {
 }
 
 QImage AnimationController::frameImage() const {
-    QMutexLocker locker(&d->mutex);
     return d->frameImage;
 }
 
@@ -138,13 +327,18 @@ int AnimationController::currentDelayMs() const {
     return d->currentDelayMs;
 }
 
+QString AnimationController::problem() const {
+    return d->problem;
+}
+
+bool AnimationController::isVisible() const {
+    return d->visible;
+}
+
 void AnimationController::play() {
-    if (!d->active || !d->isAnimated || d->frameCount <= 1 || d->playing) {
-        return;
-    }
+    if (!d->begun || !d->isAnimated || d->playing) return;
     d->playing = true;
-    const int interval = std::max(10, int(d->currentDelayMs / (d->speed > 0.01 ? d->speed : 1.0)));
-    d->playbackTimer.start(interval);
+    d->schedule(d->time());
     emit playingChanged();
 }
 
@@ -152,6 +346,7 @@ void AnimationController::pause() {
     if (!d->playing) return;
     d->playing = false;
     d->playbackTimer.stop();
+    if (d->wanted && d->wanted->playback) d->giveUp();
     emit playingChanged();
 }
 
@@ -163,83 +358,59 @@ void AnimationController::togglePlayPause() {
     }
 }
 
+// Steps count from the picture that is waited for, so that none is lost when a key repeats.
 void AnimationController::nextFrame() {
-    if (d->frameCount <= 1) return;
+    if (!d->begun) return;
     pause();
-    int next = d->currentFrame + 1;
-    if (next >= d->frameCount) {
-        next = d->loop ? 0 : d->frameCount - 1;
-    }
-    jumpToFrame(next);
+    if (!d->begun) return;
+    const int from = d->wanted ? d->wanted->number : d->currentFrame;
+    const bool last = from == AnimationStream::kLast || (d->frameCount > 0 && from + 1 >= d->frameCount);
+    if (last && !d->loop) return;
+    d->want({last ? 0 : from + 1, 1, false});
 }
 
 void AnimationController::previousFrame() {
-    if (d->frameCount <= 1) return;
+    if (!d->begun) return;
     pause();
-    int prev = d->currentFrame - 1;
-    if (prev < 0) {
-        prev = d->loop ? d->frameCount - 1 : 0;
-    }
-    jumpToFrame(prev);
+    if (!d->begun) return;
+    const int from = d->wanted ? d->wanted->number : d->currentFrame;
+    if (from == AnimationStream::kLast || (from == 0 && !d->loop)) return;
+    d->want({from > 0 ? from - 1 : d->frameCount > 0 ? d->frameCount - 1 : AnimationStream::kLast, -1, false});
 }
 
 void AnimationController::jumpToFrame(int frame) {
-    if (!d->active || d->frameCount <= 0) return;
-    frame = std::clamp(frame, 0, d->frameCount - 1);
-    if (frame == d->currentFrame && !d->frameImage.isNull()) return;
-
-    d->currentFrame = frame;
-    if (frame < d->frameDelays.size() && d->frameDelays[frame] > 0) {
-        d->currentDelayMs = d->frameDelays[frame];
-    } else {
-        d->currentDelayMs = 100;
+    if (!d->begun) return;
+    frame = std::clamp(frame, 0, d->frameCount > 0 ? d->frameCount - 1 : AnimationStream::kLast - 1);
+    if (frame == d->currentFrame && !d->frameImage.isNull()) {
+        if (d->wanted) d->giveUp();
+        return;
     }
-
-    {
-        QMutexLocker locker(&d->mutex);
-        if (frame < d->frameCache.size() && !d->frameCache[frame].isNull()) {
-            d->frameImage = d->frameCache[frame];
-        } else {
-            // Lazy load frame on demand if not cached
-            QFile source;
-            detail::openSharedRead(source, d->filePath); // never blocks delete or rename-away (EN-11)
-            QImageReader reader(&source);
-            if (reader.jumpToImage(frame)) {
-                QImage img = reader.read();
-                if (!img.isNull()) {
-                    if (frame < d->frameCache.size()) {
-                        d->frameCache[frame] = img;
-                    }
-                    d->frameImage = img;
-                }
-            }
-        }
-    }
-
-    d->updateFrameLabel();
-    emit currentFrameChanged();
-    emit frameImageChanged();
+    d->want({frame, 0, false});
 }
 
 void AnimationController::setSpeed(qreal speedMultiplier) {
     const qreal clamped = std::clamp(speedMultiplier, 0.1, 4.0);
     if (qFuzzyCompare(clamped, d->speed)) return;
     d->speed = clamped;
+    if (d->playbackTimer.isActive()) d->schedule(d->time());
     emit speedChanged();
-    if (d->playing) {
-        const int interval = std::max(10, int(d->currentDelayMs / d->speed));
-        d->playbackTimer.start(interval);
-    }
 }
 
 void AnimationController::setLoop(bool loop) {
     if (d->loop == loop) return;
     d->loop = loop;
+    if (d->begun) d->stream->focus(d->wanted ? d->wanted->number : d->currentFrame, d->wanted ? d->wanted->step : 0, loop, false);
     emit loopChanged();
 }
 
+void AnimationController::setVisible(bool visible) {
+    if (d->visible == visible) return;
+    d->setVisible(visible);
+    emit visibleChanged();
+}
+
 void AnimationController::clear() {
-    d->playbackTimer.stop();
+    const bool hadProblem = d->dropStream();
     d->currentGeneration++;
     d->active = false;
     d->isAnimated = false;
@@ -247,13 +418,7 @@ void AnimationController::clear() {
     d->currentFrame = 0;
     d->frameCount = 0;
     d->currentDelayMs = 100;
-    d->filePath.clear();
-    {
-        QMutexLocker locker(&d->mutex);
-        d->frameImage = QImage();
-        d->frameCache.clear();
-        d->frameDelays.clear();
-    }
+    d->frameImage = QImage();
     d->updateFrameLabel();
     emit activeChanged();
     emit isAnimatedChanged();
@@ -261,10 +426,13 @@ void AnimationController::clear() {
     emit currentFrameChanged();
     emit frameCountChanged();
     emit frameImageChanged();
+    if (hadProblem) emit problemChanged();
 }
 
+// What was shown stays until the new file's first picture is ready. The first picture comes with activeChanged; loaded
+// comes when there is nothing left to read: all pictures are in memory, or as many as may be kept.
 void AnimationController::load(const QString& filePath, quint64 generation) {
-    d->playbackTimer.stop();
+    const bool hadProblem = d->dropStream();
     if (generation == 0) {
         d->currentGeneration++;
         generation = d->currentGeneration;
@@ -272,91 +440,15 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
         d->currentGeneration = generation;
     }
 
-    if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
+    if (filePath.isEmpty()) {
         clear();
+        if (hadProblem) emit problemChanged();
         emit loaded(d->currentGeneration);
         return;
     }
-
-    d->filePath = filePath;
-    const quint64 token = generation;
-    QPointer<AnimationController> self(this);
-
-    QThreadPool::globalInstance()->start([self, filePath, token]() {
-        if (!self) return;
-
-        // Frames are read for a while; a shared-delete handle never blocks delete or rename-away (EN-11).
-        QFile source;
-        detail::openSharedRead(source, filePath);
-        QImageReader reader(&source);
-        reader.setDecideFormatFromContent(true);
-        const QString fmt = QString::fromLatin1(reader.format()).toLower();
-        const int count = reader.imageCount();
-
-        if (count <= 1) {
-            QMetaObject::invokeMethod(self.data(), [self, token]() {
-                if (!self || token != self->d->currentGeneration) return;
-                self->clear();
-                emit self->loaded(token);
-            }, Qt::QueuedConnection);
-            return;
-        }
-
-        const bool isTiff = (fmt == "tiff" || fmt == "tif");
-        const bool animated = !isTiff && (reader.supportsAnimation() || fmt == "gif" || fmt == "webp" || fmt == "png");
-
-        // Pre-decode initial frames (up to 64 frames for bounded memory) and collect exact delays
-        const int predecodeCount = std::min(count, 64);
-        QVector<int> delays;
-        delays.reserve(count);
-        QVector<QImage> cache(count);
-
-        for (int i = 0; i < count; ++i) {
-            reader.jumpToImage(i);
-            int delay = reader.nextImageDelay();
-            if (i < predecodeCount) {
-                QImage frame = reader.read();
-                if (!frame.isNull()) {
-                    if (!frame.colorSpace().isValid()) frame.setColorSpace(QColorSpace::SRgb);
-                    cache[i] = frame;
-                }
-                const int dAfter = reader.nextImageDelay();
-                if (dAfter > 0) delay = dAfter;
-            }
-            if (delay <= 0) delay = 100;
-            delays.append(delay);
-        }
-
-        QMetaObject::invokeMethod(self.data(), [self, token, count, animated, delays = std::move(delays), cache = std::move(cache)]() mutable {
-            if (!self || token != self->d->currentGeneration) return;
-
-            self->d->active = true;
-            self->d->isAnimated = animated;
-            self->d->frameCount = count;
-            self->d->currentFrame = 0;
-            self->d->currentDelayMs = !delays.isEmpty() ? delays[0] : 100;
-            self->d->frameDelays = std::move(delays);
-
-            {
-                QMutexLocker locker(&self->d->mutex);
-                self->d->frameCache = std::move(cache);
-                self->d->frameImage = !self->d->frameCache.isEmpty() ? self->d->frameCache[0] : QImage();
-            }
-
-            self->d->updateFrameLabel();
-            emit self->activeChanged();
-            emit self->isAnimatedChanged();
-            emit self->frameCountChanged();
-            emit self->currentFrameChanged();
-            emit self->frameImageChanged();
-            emit self->loaded(token);
-
-            // Auto-play animated GIFs / WebPs by default
-            if (self->d->isAnimated) {
-                self->play();
-            }
-        }, Qt::QueuedConnection);
-    });
+    d->token = generation;
+    d->openStream(filePath);
+    if (hadProblem) emit problemChanged();
 }
 
 } // namespace glancelot

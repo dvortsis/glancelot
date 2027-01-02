@@ -1,0 +1,21 @@
+********* Start testing of PaneLayoutTests *********
+PASS   : PaneLayoutTests::initTestCase()
+PASS   : PaneLayoutTests::persistenceAndConcurrentFieldMerges()
+PASS   : PaneLayoutTests::layoutPresets()
+PASS   : PaneLayoutTests::centerContractAndWriteFailure()
+PASS   : PaneLayoutTests::newerVersionsCorruptionAndNoOps()
+PASS   : PaneLayoutTests::corruptSettingsFileFallsBackWithFeedback()
+PASS   : PaneLayoutTests::malformedVersionIsReplaceableAndOrdersRenumber()
+PASS   : PaneLayoutTests::contentModeRoundTripsPerSlot()
+PASS   : PaneLayoutTests::unknownContentModeFallsBackIndividually()
+PASS   : PaneLayoutTests::contentModeAllowedUnderLockAndFreeze()
+PASS   : PaneLayoutTests::resetRestoresPreviewAndMergesKeepOtherWindowsMode()
+PASS   : PaneLayoutTests::invalidAndUnknownFields()
+PASS   : PaneLayoutTests::presetWritePreservesUnknownAndNewerData()
+PASS   : PaneLayoutTests::presetWriteRetriesAndKeepsOtherSlotsAndLock()
+PASS   : PaneLayoutTests::presetsObeyLockAndFreezeAuthority()
+PASS   : PaneLayoutTests::presetStoreMalformedNewerAndNameScopes()
+PASS   : PaneLayoutTests::legacyCollidingPresetNameStaysUpdatable()
+PASS   : PaneLayoutTests::cleanupTestCase()
+Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 1477ms
+********* Finished testing of PaneLayoutTests *********

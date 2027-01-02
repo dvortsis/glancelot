@@ -1,0 +1,27 @@
+********* Start testing of MetadataSafetyTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : MetadataSafetyTests::initTestCase()
+PASS   : MetadataSafetyTests::firstIfdOffsetNearIntMax(INT_MAX)
+PASS   : MetadataSafetyTests::firstIfdOffsetNearIntMax(INT_MAX-1)
+PASS   : MetadataSafetyTests::subIfdPointerNearIntMax(INT_MAX)
+PASS   : MetadataSafetyTests::subIfdPointerNearIntMax(INT_MAX-1)
+PASS   : MetadataSafetyTests::asciiValueOffsetNearIntMax(0x7FFFFF00 x 0x200)
+PASS   : MetadataSafetyTests::asciiValueOffsetNearIntMax(0x7FFFFF00 x 0x100000)
+PASS   : MetadataSafetyTests::asciiValueOffsetNearIntMax(0x7FFFFFF0 x 0x20)
+PASS   : MetadataSafetyTests::asciiValueOffsetNearIntMax(0x7FFFFFFF x 8)
+PASS   : MetadataSafetyTests::countTimesTypeSizeWrapIsRejected(RATIONAL 0x20000001 -> 8)
+PASS   : MetadataSafetyTests::countTimesTypeSizeWrapIsRejected(RATIONAL 0x20000002 -> 16)
+PASS   : MetadataSafetyTests::countTimesTypeSizeWrapIsRejected(SHORT 0x80000001 -> 2)
+PASS   : MetadataSafetyTests::countTimesTypeSizeWrapIsRejected(LONG 0x40000001 -> 4)
+PASS   : MetadataSafetyTests::truncatedIfdKeepsCompleteEntries()
+PASS   : MetadataSafetyTests::pngChunkLengthWrapEnds()
+PASS   : MetadataSafetyTests::webpChunkLengthWrapEnds(XMP copies the wrapped length)
+PASS   : MetadataSafetyTests::webpChunkLengthWrapEnds(unknown chunk loops)
+PASS   : MetadataSafetyTests::webpChunkLengthWrapEnds(EXIF)
+PASS   : MetadataSafetyTests::outOfRangeRationalsFormatWithoutIntConversion()
+QWARN  : MetadataSafetyTests::parseFileWithHostileExifIsSafe() qt.gui.imageio.jpeg: JPEG datastream contains no image
+QWARN  : MetadataSafetyTests::parseFileWithHostileExifIsSafe() qt.gui.imageio.jpeg: JPEG datastream contains no image
+PASS   : MetadataSafetyTests::parseFileWithHostileExifIsSafe()
+PASS   : MetadataSafetyTests::cleanupTestCase()
+Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 17ms
+********* Finished testing of MetadataSafetyTests *********

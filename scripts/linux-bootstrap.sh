@@ -20,6 +20,7 @@ APT_PACKAGES=(
   libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libfontconfig1 libdbus-1-3
   libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0
   libxcb-image0 libxcb-render-util0 libxkbcommon-x11-0 libegl1 libglib2.0-0t64 xvfb
+  zlib1g-dev
 )
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -28,6 +29,8 @@ AQT_VENV=${GLANCELOT_AQT_VENV:-$HOME/.cache/glancelot/aqt-$AQT_VERSION}
 QT_BASE=${GLANCELOT_QT_BASE:-}
 BUILD_DIR=${GLANCELOT_BUILD_DIR:-$ROOT/build}
 JOBS=${GLANCELOT_JOBS:-4}
+# Verified source archives of the TIFF plugin (cmake/TiffSources.cmake), kept between builds.
+export GLANCELOT_SOURCE_CACHE=${GLANCELOT_SOURCE_CACHE:-$HOME/.cache/glancelot/sources}
 BUILD_TYPE=Release
 RUN_APT=1
 RUN_BUILD=1

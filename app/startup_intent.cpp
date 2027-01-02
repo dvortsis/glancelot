@@ -1,8 +1,10 @@
 #include "startup_intent.hpp"
+#include "../src/app/name_guard.hpp"
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
+#include <QUrl>
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #include <windows.h>
@@ -22,9 +24,9 @@ bool path(const QString& text) {return !text.isEmpty()&&!text.startsWith('-')&&!
 }
 void configure(QCommandLineParser& parser) {
     parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
-    parser.setApplicationDescription("A local-first native photo viewer. JPEG/PNG alpha.");
+    parser.setApplicationDescription("A local-first native photo viewer.");
     parser.addHelpOption();parser.addVersionOption();
-    parser.addPositionalArgument("image","Image to open.","[image]");
+    parser.addPositionalArgument("image","Photo or folder to open. Of several, the first one is shown.","[image...]");
     parser.addOption({"quit-after","Exit after the given milliseconds (test automation).","milliseconds"});
     parser.addOption({"screenshot","Save a canvas/window screenshot before timed exit.","path"});
     parser.addOption({"perf-report","Write a bounded, redacted local performance report on quit.","path"});
@@ -82,7 +84,7 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
         if(!parser.positionalArguments().isEmpty())return fail("Settings maintenance does not accept an image.");
         for(const auto& name:viewerOptions+qtValues+qtFlags)if(parser.isSet(name))return fail("Settings maintenance cannot use --"+name+".");
         const auto operand=parser.value(verb);if(!path(operand))return fail("Invalid or ambiguous package directory.");
-        result.packageDirectory=QDir::cleanPath(QFileInfo(operand).absoluteFilePath());
+        result.packageDirectory=QDir::cleanPath(name_guard::absolutePath(operand));
         result.mode=verb=="settings-backup"?Mode::Backup:verb=="settings-diff"?Mode::Diff:Mode::Restore;
         if(result.mode==Mode::Backup) {
             for(const auto& name:selectionOptions)if(parser.isSet(name))return fail("Backup does not accept selection or preview options.");
@@ -115,16 +117,16 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
     for(const auto& name:selectionOptions)if(parser.isSet(name))return fail("Orphan settings selection option: "+name);
     result.safeMode=parser.isSet("safe-mode");result.noResume=parser.isSet("no-resume");
     if(result.safeMode&&parser.isSet("reset-settings"))return fail("Safe mode cannot reset original settings.");
-    if(parser.positionalArguments().size()>1)return fail("Only one image may be opened.");
-    if(!parser.positionalArguments().isEmpty()) {
-        const auto image=parser.positionalArguments().first();
+    for(const auto& image:parser.positionalArguments()) {
         if(image.isEmpty()||image.contains(QChar(0))||image.size()>32768)return fail("Invalid image operand.");
+        const QUrl url(image);result.files.append(name_guard::absolutePath(url.isLocalFile()?url.toLocalFile():image));
     }
+    result.onlyFiles=!result.files.isEmpty()&&parser.optionNames().isEmpty();
     if(parser.isSet("quit-after")) {
         bool ok=false;const auto duration=parser.value("quit-after").toInt(&ok);
         if(!ok||duration<100||duration>3600000)return fail("Invalid quit-after duration.");
     }
-    for(const auto* option:{"screenshot","perf-report","report"})if(parser.isSet(option)&&!path(parser.value(option)))return fail("Invalid output path.");
+    for(const auto* option:{"screenshot","perf-report","report"})if(parser.isSet(option)&&(!path(parser.value(option))||name_guard::ambiguous({parser.value(option)})))return fail("Invalid output path.");
     if(parser.isSet("theme-mode")&&!QStringList{"system","dark","light"}.contains(parser.value("theme-mode")))return fail("Invalid theme mode.");
     if(parser.isSet("window-size")) {
         const auto parts=parser.value("window-size").split('x');

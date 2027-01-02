@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstdio>
 #include <memory>
+#include "drive_look.hpp"
 #include "fs_monitor.hpp"
 #include "fs_revision.hpp"
 #include "fs_source_token.hpp"
@@ -89,23 +90,26 @@ private slots:
         const auto restoreTrace=qScopeGuard([&]{if(hadTrace)qputenv("GLANCELOT_TRACE_FILE",oldTrace);else qunsetenv("GLANCELOT_TRACE_FILE");});
         auto scan=std::make_shared<Gate>(),navigation=std::make_shared<Gate>();
         fs_watch::ControllerTestHooks hooks;holdFirstScan(hooks,scan,media.path());
-        // Lookahead discovery shares the single navigation thread: holding it queues
-        // the user's folder open behind it, deterministically in flight.
-        hooks.discover=[navigation](int,std::stop_token) -> std::optional<std::filesystem::path> {
-            navigation->entered.store(true);
-            while(!navigation->release.load())QThread::msleep(2);
-            return std::nullopt;
+        // Closed from the user's folder open on, which is then held on the navigation
+        // thread: deterministically in flight.
+        navigation->release.store(true);
+        hooks.discover=[](int,std::stop_token) -> std::optional<std::filesystem::path> { return std::nullopt; };
+        hooks.beforeNavigation=[navigation] {
+            while(!navigation->release.load()){navigation->entered.store(true);QThread::msleep(2);} // sleep-ok: a gate the test opens
         };
         bool baseline=false;hooks.pending=[&](const fs_watch::Observation& value){baseline=baseline||value.baseline;};
+        glancelot::drive_look::testStuckMs=60000;const auto asInTheApp=qScopeGuard([]{glancelot::drive_look::testStuckMs=0;}); // a job that hangs isn't passed here
         HookScope override(hooks);ViewerController viewer;
         const auto unblock=qScopeGuard([scan,navigation]{scan->release.store(true);navigation->release.store(true);});
         viewer.setBoundaryMode("continue");viewer.open(start);
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading()&&same(viewer.snapshot().current,start),15000);
         QTRY_VERIFY_WITH_TIMEOUT(scan->entered.load(),15000);QVERIFY(!baseline);
-        QTRY_VERIFY_WITH_TIMEOUT(navigation->entered.load(),15000);
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating(),15000);
         QSignalSpy images(&viewer,&ViewerController::imageChanged);
+        navigation->release.store(false);
         viewer.openFolder(media.filePath("bare"));
         QVERIFY(viewer.status().contains("Opening folder"));
+        QTRY_VERIFY_WITH_TIMEOUT(navigation->entered.load(),15000);
         scan->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(baseline,15000);
         navigation->release.store(true);
@@ -192,7 +196,7 @@ private slots:
         scan->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),15000);
         QCOMPARE(decodes,2);QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));
-        QVERIFY2(viewer.status().contains("display profile"),qPrintable(viewer.status()));
+        QVERIFY2(viewer.status().isEmpty(),qPrintable(viewer.status()));
         QTRY_VERIFY_WITH_TIMEOUT(!first||first->state()==QProcess::NotRunning,5000);
     }
 

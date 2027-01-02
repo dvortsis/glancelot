@@ -1,0 +1,97 @@
+********* Start testing of LiteralTextUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : LiteralTextUiTests::initTestCase()
+PASS   : LiteralTextUiTests::everyTextElementIsLiteral()
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(literal)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(one line)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(missing)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(qualified type)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(inline component)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(set on a child only)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(set in a comment only)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(set in a string only)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(rich)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(chosen at run time)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(text editor)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(built-in label)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(own label)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(listed fixed text)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(own tooltip)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(combo without delegate)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(dialog title)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(group title)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(submenu)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(placeholder)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(placeholder with a name)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(fixed placeholder)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(animated image)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(shader)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(canvas image)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(canvas image in a handler)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(canvas without files)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(after a regular expression)
+PASS   : LiteralTextUiTests::sourceCheckFindsOmissions(unbalanced)
+QWARN  : LiteralTextUiTests::metadataAppearsLiterally() QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : LiteralTextUiTests::metadataAppearsLiterally() No QRhi found for window 0x225133d6b60, QQuickRhiItem will not be functional
+QWARN  : LiteralTextUiTests::metadataAppearsLiterally() No QRhi found for window 0x225133d6b60, QQuickRhiItem will not be functional
+PASS   : LiteralTextUiTests::metadataAppearsLiterally()
+QWARN  : LiteralTextUiTests::fileNamesAppearLiterally() No QRhi found for window 0x22513d3a6b0, QQuickRhiItem will not be functional
+QWARN  : LiteralTextUiTests::fileNamesAppearLiterally() No QRhi found for window 0x22513d3a6b0, QQuickRhiItem will not be functional
+PASS   : LiteralTextUiTests::fileNamesAppearLiterally()
+PASS   : LiteralTextUiTests::tooltipsAppearLiterally()
+QWARN  : LiteralTextUiTests::everyLiveLabelIsLiteral() No QRhi found for window 0x22513d396b0, QQuickRhiItem will not be functional
+QWARN  : LiteralTextUiTests::everyLiveLabelIsLiteral() No QRhi found for window 0x22513d396b0, QQuickRhiItem will not be functional
+PASS   : LiteralTextUiTests::everyLiveLabelIsLiteral()
+PASS   : LiteralTextUiTests::urlDecisions()
+PASS   : LiteralTextUiTests::urlDecisions(Page.qml)
+PASS   : LiteralTextUiTests::urlDecisions(qrc:/brand/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(image://thumb/1/a)
+PASS   : LiteralTextUiTests::urlDecisions(file:///C:/photos/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///c%3A/photos/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///C:/photos/../a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///home/me/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///C:a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%3F%3F/C:/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%5C%3F%3F%5CC:/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%3F%3F%5CC:%5Ca.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%3F%3F/UNC/server/share/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%3F%3F/GLOBALROOT/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///x/../%3F%3F/C:/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:////%3F/C:/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:////./C:/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:////%3F/GLOBALROOT/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:////%3F/UNC/server/share/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%5C%5C%3F%5CC:%5Ca.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%5C%5C.%5CC:%5Ca.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%5C/%3F/C:/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%2F.%5CC:/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:////C:/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file://server/share/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(FILE://server/share/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:////server/share/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file:///%5C%5Cserver/share/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file://server/apps/Glancelot/qml/QtQuick/qmldir)
+PASS   : LiteralTextUiTests::urlDecisions(file://server/apps/Glancelot/../a.png)
+PASS   : LiteralTextUiTests::urlDecisions(file://server/apps/Glancelot2/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(//server/a.png)
+PASS   : LiteralTextUiTests::urlDecisions(http)
+PASS   : LiteralTextUiTests::urlDecisions(https)
+PASS   : LiteralTextUiTests::urlDecisions(ftp)
+PASS   : LiteralTextUiTests::urlDecisions(ws)
+PASS   : LiteralTextUiTests::urlDecisions(smb)
+PASS   : LiteralTextUiTests::urlDecisions(data)
+PASS   : LiteralTextUiTests::applicationEngineRefusesRemoteUrls()
+PASS   : LiteralTextUiTests::engineOpensNoConnection(without the barrier the listener is reached)
+QWARN  : LiteralTextUiTests::engineOpensNoConnection(network requests alone) http://127.0.0.1:59271/Page.qml: Access denied
+QWARN  : LiteralTextUiTests::engineOpensNoConnection(network requests alone) void __cdecl QQuickFontObject::replyFinished(void): Unable to load font 'http://127.0.0.1:59271/font.ttf': Unknown error
+QWARN  : LiteralTextUiTests::engineOpensNoConnection(network requests alone) <Unknown File>:7:5: QML FontLoader: Cannot load font: "http://127.0.0.1:59271/font.ttf"
+PASS   : LiteralTextUiTests::engineOpensNoConnection(network requests alone)
+QWARN  : LiteralTextUiTests::engineOpensNoConnection(as shipped) <Unknown File>: Invalid empty URL
+QWARN  : LiteralTextUiTests::engineOpensNoConnection(as shipped) void __cdecl QQuickFontObject::replyFinished(void): Unable to load font '': Unknown error
+QWARN  : LiteralTextUiTests::engineOpensNoConnection(as shipped) <Unknown File>:7:5: QML FontLoader: Cannot load font: ""
+PASS   : LiteralTextUiTests::engineOpensNoConnection(as shipped)
+PASS   : LiteralTextUiTests::localImagesStillLoad()
+PASS   : LiteralTextUiTests::cleanupTestCase()
+Totals: 79 passed, 0 failed, 0 skipped, 0 blacklisted, 7768ms
+********* Finished testing of LiteralTextUiTests *********
