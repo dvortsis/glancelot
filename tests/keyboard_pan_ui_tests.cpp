@@ -66,7 +66,11 @@ class KeyboardPanUiTests : public QObject, private CullingWindow {
         return there ? compared(0) : nullptr;
     }
     static void views() { QTest::addColumn<QString>("where"); for (const char* where : {"the photo view", "beside the grid", "a comparison"}) QTest::newRow(where) << QString(where); }
-    bool zoomed(ImageCanvas* picture) const { picture->zoomTo(2); return QTest::qWaitFor([&] { return qAbs(picture->zoom() - 2) < 0.001; }, kWait); }
+    // Two pixels of the window for one of the photo, whatever the scale of the display is: zoom() counts the display's own pixels.
+    bool zoomed(ImageCanvas* picture) const {
+        const qreal zoom = 2 * h->window->devicePixelRatio();
+        picture->zoomTo(zoom); return QTest::qWaitFor([&] { return qAbs(picture->zoom() - zoom) < 0.001; }, kWait);
+    }
     // The row of the command in the list of commands, which has been opened once.
     QQuickItem* row(const QString& id) const {
         QList<QQuickItem*> pending{h->object("settingsDialog")->property("contentItem").value<QQuickItem*>()};
@@ -81,6 +85,7 @@ class KeyboardPanUiTests : public QObject, private CullingWindow {
 private slots:
     void initTestCase() {
         openWindow(); if (QTest::currentTestFailed()) return;
+        if (qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) QCOMPARE(h->window->devicePixelRatio(), qEnvironmentVariable("QT_SCALE_FACTOR").toDouble()); // keyboard_pan_scaled_ui
         for (const char* key : {"Shift+Left", "Shift+Right", "Shift+Up", "Shift+Down"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
