@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QUrl>
 #include <filesystem>
 #include <optional>

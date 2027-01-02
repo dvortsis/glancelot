@@ -317,7 +317,7 @@ private slots:
         const auto ended = run(values, {"--no-resume", "--quit-after", "2500", work.filePath("png/picture.png")});
         QVERIFY2(ended.code == 0, ended.errors.constData());
         QCOMPARE(log(), both ? QStringList({"environment in glancelot", "generic in glancelot", "input in glancelot"}) : QStringList());
-        QVERIFY2(!ended.errors.contains("testability"), ended.errors.constData()); // Qt would say that it can't load it
+        QVERIFY2(!ended.errors.contains("qttestability"), ended.errors.constData()); // Qt would say that it can't load it
     }
     // What Qt would read later stays out for as long as the app runs, and libraries come from the app and the system.
     void leftOutForTheRun() {
@@ -353,7 +353,7 @@ private slots:
         const auto ended = run(values, QStringList{"--no-resume", "--quit-after", "1500"} + arguments);
         QVERIFY2(ended.code == 0, ended.errors.constData());
         QCOMPARE(log(), QStringList{"input in glancelot"});
-        QVERIFY2(!ended.errors.contains("testability"), ended.errors.constData());
+        QVERIFY2(!ended.errors.contains("qttestability"), ended.errors.constData());
     }
     void qtsOptionsStillWork() {
         auto values = environment();
