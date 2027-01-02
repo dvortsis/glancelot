@@ -256,7 +256,8 @@ private slots:
         Media media(3, kBig);
         if (both) { QVERIFY(openPhotos(media)); QVERIFY(show("beside the grid", media)); QVERIFY(focusPane("grid")); } else QVERIFY(openGrid(media, 3));
         press(Qt::Key_Right, Qt::ShiftModifier);
-        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.selectedCount(), 2, kWait); QCOMPARE(h->fileGrid.cursorRow(), 1); QCOMPARE(canvasNotice(), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.selectedCount(), 2, kWait);
+        QCOMPARE(h->fileGrid.cursorRow(), 1); QCOMPARE(canvasNotice(), QString());
     }
     void aTextFieldKeepsThem() {
         Media media(2, kBig); QVERIFY(openPhotos(media)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
@@ -283,7 +284,8 @@ private slots:
         while (!pending.isEmpty() && !slider) { auto* item = pending.takeFirst(); if (item->inherits("QQuickSlider") && item->isVisible()) slider = item; pending << item->childItems(); }
         QVERIFY(slider); slider->forceActiveFocus(Qt::TabFocusReason); QTRY_VERIFY_WITH_TIMEOUT(slider->hasActiveFocus(), kWait);
         clearNotices(); press(Qt::Key_Right, Qt::ShiftModifier);
-        QTRY_COMPARE_WITH_TIMEOUT(animation->currentFrame(), 1, kWait); QCOMPARE(canvasNotice(), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(animation->currentFrame(), 1, kWait);
+        QCOMPARE(canvasNotice(), QString());
     }
     void anotherKeyTakesOver() {
         Media media(3, kBig); QVERIFY(openPhotos(media, 1)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
