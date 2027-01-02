@@ -126,6 +126,7 @@ The three programs ran there for the first time. The fixes are on that branch. I
 - `theNumbersAsTheyWereTellOfAnExchange` in `compare_panes`: a fault of the test. Its worker left out the key for the proof. The app takes that for a broken answer, so the photo never opened. A worker that can't prove anything sends an empty one. Lesson: a stand-in gives the answers that the real program can give; look in `src/worker/main.cpp`.
 
 - `theGridsMenuOffersIt` in `compare_panes_ui`, in the first run after these fixes: a click on a row of the menu did nothing, and the comparison never began. It had passed in the run before. By reading: the menu was visible, but its rows hadn't got their places yet, so the click went to where the row had been. The tests now click a row only when it has stayed in its place for two frames. Lesson: an open menu isn't a laid-out one; wait for the place before you click it.
+- `photosAreChosenInTheFilmstripToo` in `compare_panes_ui`, on Windows: a click with Ctrl marked nothing in a strip that had just been shown. By reading, the same as with the menu; it wasn't made to happen again. The strip's photos now have to stay in their place for two frames too, and a failure names the marked photos. Lesson: when one test clicks too early, look for the same wait in its neighbours.
 
 ## Grant check
 

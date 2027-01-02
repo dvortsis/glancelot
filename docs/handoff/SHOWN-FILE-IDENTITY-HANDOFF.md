@@ -192,6 +192,7 @@ ui/TransferFlow.qml
 - **For the photo on screen, export goes by its picture,** also when the grid has it selected.
 - **The protocol version is 4.** Any other open branch that changes the decoder's answers has to take the next free one.
 - **An export leaves out another photo** as the other commands do, although it writes only its name.
+- **A message about a copy that stays names the copy itself,** not only its folder: with "Keep both" the two names differ by a number. It says what is known about the original, and when that isn't enough, it asks to check both (`CopyDiffers`, `CopyNotCompared`). Such a copy is kept the way `OPERATION-JOURNAL.md` says for one without a name. Tests: `aCopyThatIsToBeChecked` and `aCopyThatIsToBeCheckedStays` in `operation_journal_service`, `whatCouldNotBeCheckedIsSaid` in `asset_group_ui`.
 
 ## Known limits
 
