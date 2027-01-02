@@ -1491,7 +1491,8 @@ ApplicationWindow {
                 visible: app.combinedMode || downloading
                 // Beside the button a narrow preview or large text leaves the sentence only a few letters. Then the button goes below it.
                 // The numbers come later and grow. Their room is there from the start, so that the button keeps its place.
-                readonly property real sentence: downloading ? Math.max(loadingText.implicitWidth, Math.ceil(longestSentence.advanceWidth)) : loadingText.implicitWidth
+                readonly property real sentence: downloading ? Math.max(loadingText.implicitWidth, Math.ceil(longestSentence.implicitWidth)) : loadingText.implicitWidth
+                readonly property real room: downloading ? Math.max(loadingText.implicitHeight, longestSentence.implicitHeight) : loadingText.implicitHeight // with large text they can need one more line
                 readonly property real beside: area.width - 3 * Theme.gapMd - Theme.gapXs - Theme.iconSize - 2 * Theme.gapSm - stopDownloadButton.implicitWidth
                 readonly property bool stacked: downloading && beside < Math.min(sentence, 14 * Theme.textSmall)
                 readonly property int lines: Math.max(1, Math.floor((area.height - 2 * Theme.gapXs - 2 * Theme.gapMd - (stacked ? stopDownloadButton.implicitHeight + Theme.gapSm : 0)) / (1.5 * Theme.textSmall)))
@@ -1508,14 +1509,19 @@ ApplicationWindow {
                 readonly property int end: downloading && !stacked ? Theme.gapXs : Theme.gapMd // beside the text, the button's own edge is the margin
                 width: Math.min(area.width - 2 * Theme.gapMd, Math.ceil(loadingRow.implicitWidth) + 1 + Theme.gapMd + end) // the spare pixel keeps a whole line from wrapping
                 height: !downloading ? Theme.controlHeight : stacked ? loadingRow.implicitHeight + 2 * Theme.gapMd
-                    : Math.max(stopDownloadButton.implicitHeight + 2 * Theme.gapXs, loadingText.implicitHeight + 2 * Theme.gapSm)
+                    : Math.max(stopDownloadButton.implicitHeight + 2 * Theme.gapXs, room + 2 * Theme.gapSm)
                 radius: downloading ? Theme.radiusCard : Theme.radiusControl // the button's corners are inside these
                 color: Theme.surface
                 border.width: Theme.borderWidth
                 border.color: Theme.border
-                TextMetrics {
+                Text { // never drawn, it only measures
                     id: longestSentence
+                    visible: false
+                    textFormat: Text.PlainText
+                    width: loadingText.width
                     font: loadingText.font
+                    wrapMode: loadingText.wrapMode
+                    maximumLineCount: loadingText.maximumLineCount
                     text: qsTranslate("Status", "Downloading this photo: %1 of %2 MB. Press Esc to stop.").arg("888").arg("888")
                 }
                 GridLayout {
@@ -1533,6 +1539,8 @@ ApplicationWindow {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.preferredWidth: progressBox.sentence
+                        Layout.preferredHeight: progressBox.room
+                        verticalAlignment: Text.AlignVCenter
                         horizontalAlignment: Text.AlignLeft // beside the icon, and mirrored with it
                         text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.shownName(app.previewSubject))
                         wrapMode: progressBox.downloading ? Text.Wrap : Text.NoWrap

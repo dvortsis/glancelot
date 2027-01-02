@@ -8,7 +8,7 @@
 #include <QAccessible>
 #include <QQmlContext>
 #include <QQmlExpression>
-#include <QFontMetricsF>
+#include <QFontDatabase>
 #include <QSignalSpy>
 #include <algorithm>
 #include <atomic>
@@ -115,6 +115,12 @@ class CloudFilesUiTests final : public QObject {
         QQmlExpression ask(qmlContext(hide), hide, "topBar.hovered || bottomHover.hovered");
         const QVariant said = ask.evaluate(); return ask.hasError() || said.toBool();
     }
+    // Takes the pointer off them and to the middle. A window that comes up can put it back at 10,10, where the offscreen platform has it, so
+    // this moves it until it stays away. It goes between two places, because a move to the same one is none.
+    static bool pointerOffBars(Harness& h) {
+        int step = 0;
+        return QTest::qWaitFor([&] { QTest::mouseMove(h.window, sceneCenter(h.window->contentItem()) + QPoint(++step % 2, 0)); return !overBars(h); }, kWait);
+    }
     static constexpr int kImageReady = 1, kImageError = 3; // Image.status in QML
     static QQuickItem* pictureOf(QQuickItem* tile) { // the tile's own preview
         QList<QQuickItem*> pending{tile};
@@ -124,6 +130,9 @@ class CloudFilesUiTests final : public QObject {
 private slots:
     void initTestCase() {
         QQuickStyle::setStyle("Basic");
+        // As the program does. Without them Windows has no font at all here, and each letter is a wide box.
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QVERIFY2(QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face))) >= 0, face);
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
     }
@@ -224,14 +233,12 @@ private slots:
         if (own) { // the photo is in a window of its own, and the main window has the grid alone or is in the photo view
             h.monitor.setControllerWindow(h.window);
             QVERIFY(h.monitor.detachPane("preview", h.viewer.displayManager()->displays().first().id));
-            QTRY_VERIFY_WITH_TIMEOUT(button->window() && button->window() != h.window, kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(button->window() && button->window() != h.window && button->window()->isExposed(), kWait);
             if (!photoView) { h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && gridSettled(h), kWait); }
         }
         if (photoView) {
             h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait);
-            // The pointer of the offscreen platform starts at 10,10, on the top bar, and there it keeps the controls.
-            QTest::mouseMove(h.window, sceneCenter(h.window->contentItem()));
-            QTRY_VERIFY_WITH_TIMEOUT(!overBars(h), kWait);
+            QVERIFY(pointerOffBars(h)); // on the top bar it keeps the controls
             h.window->setProperty("hudVisible", false); // the controls have gone, and come with the download
         }
         if (both) QTest::keyClick(h.window, Qt::Key_Right); else h.viewer.next();
@@ -245,14 +252,10 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.status().contains("3 of 8 MB"), qPrintable(now(h)), kWait);
         QVERIFY(atRest(button));
         QVERIFY(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
-        // The room for larger numbers is there already.
-        const QString longest = QString("Downloading this photo: 888 of 888 MB. Press Esc to stop.");
-        QQuickItem* text = named(button->window(), "previewProgressText"); QVERIFY(text); // with the preview in its own window it is there
-        QVERIFY(text->width() + 1 >= QFontMetricsF(text->property("font").value<QFont>()).horizontalAdvance(longest));
         // The window's controls are there and don't go, and the pointer that comes brings nothing that takes the button's place.
         QVERIFY2(flag(h, "hudVisible"), "the download didn't bring the controls");
         const QRectF rest = sceneRect(button); QObject* hide = h.object("hideHud"); QVERIFY(hide);
-        if (photoView) QVERIFY2(!overBars(h), "the pointer is over a bar and keeps the controls by itself");
+        if (photoView) QVERIFY2(pointerOffBars(h), "the pointer is over a bar and keeps the controls by itself");
         QVERIFY(QMetaObject::invokeMethod(hide, "triggered")); QVERIFY2(flag(h, "hudVisible"), "the controls went during the download");
         QQuickItem* pane = named(button->window(), "previewLoading"); QVERIFY(pane);
         const QPoint middle = sceneCenter(pane); QVERIFY(!sceneRect(box).contains(middle));
@@ -273,8 +276,45 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
         if (photoView) { // and then they go again
             QTest::mouseMove(button->window(), middle);
-            QTRY_VERIFY_WITH_TIMEOUT((QMetaObject::invokeMethod(hide, "triggered"), !flag(h, "hudVisible")), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT((pointerOffBars(h), QMetaObject::invokeMethod(hide, "triggered"), !flag(h, "hudVisible")), kWait);
         }
+    }
+    // The numbers grow while somebody reaches for the button. The box and the button stay, whether the sentence has one line, or gets one
+    // more. Where that happens depends on the font, so this looks at many widths of the window.
+    void growingNumbersLeaveTheButton_data() { QTest::addColumn<bool>("own"); QTest::newRow("both") << false; QTest::newRow("own window") << true; }
+    void growingNumbersLeaveTheButton() {
+        QFETCH(bool, own);
+        Place place(2); place.away(2); place.mode("hold");
+        const cloud_test::HookScope hooks(place.hooks); Harness h;
+        startBoth(h, place); if (QTest::currentTestFailed()) return;
+        QQuickItem *button = named(h.window, "stopDownload"), *box = named(h.window, "previewProgress"), *text = named(h.window, "previewProgressText"); QVERIFY(button && box && text);
+        if (own) {
+            h.monitor.setControllerWindow(h.window);
+            QVERIFY(h.monitor.detachPane("preview", h.viewer.displayManager()->displays().first().id));
+            QTRY_VERIFY_WITH_TIMEOUT(button->window() && button->window() != h.window && button->window()->isExposed() && !h.monitor.saving(), kWait);
+        }
+        h.viewer.next();
+        QTRY_VERIFY2_WITH_TIMEOUT(button->isVisible() && text->property("text").toString().contains("3 of 8 MB"), qPrintable(now(h)), kWait);
+        auto* window = button->window();
+        int oneLine = 0, oneMore = 0;
+        for (const double scale : {1.0, 1.5, 2.0}) {
+            h.viewer.setTextScale(scale);
+            for (int wide = own ? 900 : 1180; wide >= (own ? 420 : 760); wide -= 20) {
+                window->resize(wide, 780); QTRY_COMPARE_WITH_TIMEOUT(window->contentItem()->width(), qreal(wide), kWait);
+                QRectF boxThen, buttonThen; int linesThen = 0;
+                for (const char* numbers : {"3 of 8", "888 of 888"}) {
+                    text->setProperty("text", QString("Downloading this photo: %1 MB. Press Esc to stop.").arg(numbers)); // from here on not the app's
+                    QVERIFY(atRest(button));
+                    const int lines = text->property("lineCount").toInt(); const QString at = QString("text %1, window %2, %3 MB, %4 lines").arg(scale).arg(wide).arg(numbers).arg(lines);
+                    QVERIFY2(!text->property("truncated").toBool() && text->property("contentHeight").toReal() <= text->height() + 1, qPrintable(at + ": the sentence is cut off"));
+                    if (!linesThen) { boxThen = sceneRect(box); buttonThen = sceneRect(button); linesThen = lines; continue; }
+                    QVERIFY2(sceneRect(button) == buttonThen && sceneRect(box) == boxThen, qPrintable(at + QString(": the button was at %1,%2").arg(buttonThen.x()).arg(buttonThen.y()) + whereIs(button)));
+                    oneLine += lines == 1; oneMore += lines > linesThen;
+                }
+            }
+        }
+        QVERIFY2(oneLine > 0 && oneMore > 0, qPrintable(QString("%1 times one line, %2 times one more").arg(oneLine).arg(oneMore))); // it has seen both
+        h.viewer.trigger("stop-download"); QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
     }
     // The sentence is whole, with its numbers, and no other message lies over it or the button. One window for all of it.
     void nothingLiesOverTheDownload() {
