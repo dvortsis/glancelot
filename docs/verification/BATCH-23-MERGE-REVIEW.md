@@ -1,6 +1,8 @@
 # Batch 23: review of how it was joined
 
-**Second round, head `700873c224149f370e8d6dd2e76cf45b998df156`: APPROVED, by reading.** B1 is solved, and nothing else blocks; see "Second round" at the end. Its compile log was still empty, so the verdict counts only once that build is green.
+**Third round, `7f5e8913988728ff2ead93c5e6fcbdfd1417b44f`, and the merge after it, `6358fbceaea27a2b43214325b6235a13099c373a`: APPROVED on one condition.** The run that proves the tests of `fa266d4a` with faults put in was still waiting; its 14 rows must be red and its 4 controls green. See "Third round" at the end.
+
+**Second round, head `700873c224149f370e8d6dd2e76cf45b998df156`: APPROVED, by reading.** B1 is solved, and nothing else blocks; see "Second round" at the end. Its compile log was still empty then.
 
 First round, head `224d4bab`: **CHANGES REQUIRED**, one blocking point (B1). Its compile log was empty too, so nothing here rests on a build or a test run.
 
@@ -103,3 +105,40 @@ Read: `git diff 224d4bab18e37cafa7807061b1010f760c694f20 700873c224149f370e8d6dd
 
 - Compiling and every test at `700873c2`, on Linux and on Windows, and that the new tests fail without the fixes.
 - Real junctions, network shares and slow drives.
+
+## Third round
+
+Read: `git diff 700873c2 fa266d4a` and `git diff 89db4325 7f5e8913`, which are the commits `fa266d4a`, `2b38f140` and `7f5e8913`. The merge `6358fbce` was only checked for what it does to this batch.
+
+### The changes
+
+- **`fa266d4a`** (notes 2 and 3 of the second round): right. From the canvas, N now overtakes a folder that is asked for, and the message names the folder that the window goes to. In the grid it no longer searches the old list, and there it overtakes nothing. `goOnFromHere()` starts the listing and the `listAgain()` after it finds that job, so it still starts only once. A tab on its way is left as it is.
+- **`2b38f140`, `ui/Main.qml`:** right. The reviews had missed this one: with a lost folder the file count is 0, so "Open a photo" and its background covered the photo that is still shown. Every way to a view that needs the message clears `imageReady`: an empty folder, an unavailable tab, a photo that fails. So the message can't be missing where it is due. The message at the bottom still steps back for what the canvas says.
+- **`2b38f140`, tests:** right. `isCurrentImage()` is true only for a photo that is shown, so the two tests could not pass. The path says the same about a photo that failed, and the other conditions stay.
+- **`7f5e8913`, the lines of the details:** right. A line gives its Tab stop up when the keyboard has left it. It is the pattern of `RestartReport.qml`, and there is one stop again.
+- **`7f5e8913`, the two view buttons:** right. The height follows the text, never goes below the control height, and is unchanged at 100 %.
+- **The merge `6358fbce`:** it changes nothing of this batch. No conflict was resolved, and its added and removed lines in code, tests, QML and documents are the same as those of batch 22's own fixes. In the translations it adds two messages. Batch 22's fixes have their own review.
+
+### The runs
+
+| Run | Result |
+| --- | --- |
+| Linux, `fa266d4a`, whole suite | `theNextUnreviewedPhotoNeedsItsFolder` passes in both rows, as do the tests of the second round. `recovery_ux` and `metadata_inspector_ui` were red, and the two commits after it are the answer. |
+| Linux, `7f5e8913` | `recovery_ux` and `metadata_inspector_ui` pass. |
+| The same, with faults put in | All three are red in the right place: the welcome message over the photo (line 982), and the two tests of "Try again" (lines 414 and 428), which can now fail for their own reason. |
+| Linux, `b1f6f74c` (batches 21 to 24 together), without the speed tests | 137 of 142 pass, among them `recovery_ux`, `recovery_moves`, `metadata_inspector_ui`, `failed_open_ui`, `file_opening_ui`, `culling_controller` and `diagnostics`, which checks that the decoder stays small. |
+| Windows, `b1f6f74c` | Still running. `layout_presets_ui` passed, and the other programs of this batch had not reported. |
+
+The commits after `fa266d4a` have their proof in the runs as well: the lost folder in a small window, the Tab stop and the cut button text were red before them and are green after.
+
+Of the five red programs at `b1f6f74c`, `culling_ui` was looked at, because this batch changes the marks bar. Neither of its two failures comes from here: `theWindowIsSavedBeforeTheMarks` was already red at batch 22 (`c3bdd465`), and the other tests the comparison, which this batch doesn't have.
+
+### Condition
+
+The run with faults at `fa266d4a`: 14 rows red and 4 controls green. The row for the marks bar counts only if its problem is a "failed:" one under `cullingBar`. If a row stays green, its test can't fail and comes back.
+
+### Unverified
+
+- Windows, apart from the one program above.
+- The head `6358fbce` itself: no run of it was there.
+- Pictures, a real screen reader, and real junctions, network shares and slow drives.
