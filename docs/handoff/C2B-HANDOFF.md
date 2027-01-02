@@ -2,8 +2,8 @@
 
 - **Branch:** `claude/c2b`, PR [dvortsis/glancelot#186](https://github.com/dvortsis/glancelot/pull/186) (draft), against `claude/grid-look`
 - **Exact base:** `f4a8ead55ddfa98e3f20d7c139dca559396b4d21`, the tip of `claude/grid-look` (PR 184)
-- **Code tip:** `35481c781848d174e6a0f7e8933ac2a8387b2f40`. Only this document changed after it
-- **State:** nothing has been compiled or tested yet. A Linux test run and a fault run are queued on the code tip, and the Windows runs are planned. See "Tests"
+- **Code tip:** `c708df682653d893f92157a45d274448c4703d14`. Only this document changed after it
+- **State:** the findings of the review are fixed, and nothing has been compiled or tested yet. Linux runs are queued on the code tip, and the Windows runs are planned. See "Tests"
 
 | Commit | What |
 |---|---|
@@ -11,6 +11,23 @@
 | `57c59e43` | the file commands for the filtered photos, and marks that go before a file command |
 | `5c40afa2` | the dialog says when it reads the marks at the confirmation; a failed UI test leaves no dialog open |
 | `35481c78` | stars inside a photo that can't be read, or that nobody looks for; tests that cancel a waiting command |
+| `c11bc681` | photos planned together with their own sidecars (review) |
+| `9d3fdd68` | the three findings and the smaller points of the review |
+| `c708df68` | a sidecar that stays with its photo is no Stop; a lost mark protects both halves of a pair after a rename |
+
+## The review's findings
+
+| Finding | What was done | Tests |
+|---|---|---|
+| 1. A sidecar that is gone still rejects | `MetaKeys::ownRating` and the role `ownRating` hold what the photo itself says, and no sidecar ever has a say in them. The culling controller reads only that as "inside the photo". Once the sidecars have been read and none rates the photo (`noneInSidecars`), the tile takes it too | `mark_filter`: `anOldSidecarIsNoRejectionInsideThePhoto` (five rows); `mark_filter_ui`: `aSidecarThatGoesTakesItsRejectionAlong`, through the watcher, tile and filter |
+| 2. A lost mark | A photo whose last stars or flag were lost stays, with its other half, until the notice is closed or a later mark makes up for it. The question says "its last mark wasn't saved". It follows a rename | `mark_filter`: `aPhotoWithALostMarkStays` (five rows); `mark_filter_ui`: `aPhotoWhoseMarkWasLostStays` |
+| 3. Hidden stars | Stars in a further sidecar count when the first one rejects (`PhotoMarks::starsElsewhere`), and EXIF stars count when the photo's XMP rejects it | `mark_filter`: `starsBehindARejectionAreFound` (two rows); `meta_roles`: one row of `whetherTheRatingIsKnown` |
+| Sidecars | They go with the rejected photos, and the question counts them. One that another photo may need stays. Each goes right after the last of its photos, and only if all of these went | `asset_group`: `sidecarsGoAfterTheirPhotos` (two rows), `onlySidecarsGoWithThePhotos`, `sidecarsStayWhenTheirFolderCantBeRead`; `operation_journal_service`: `aSidecarThatStaysWithItsPhotoIsNoStop`; `mark_filter_ui`: `rejectedPhotosGoThroughTheConfirmation`, `aPhotoThatStaysKeepsItsSidecar` |
+| The title | "Move 3 rejected photos in “Holiday” to the Recycle Bin?" | `rejectedPhotosGoThroughTheConfirmation` |
+| The other half | Found by its name in what the plan read from the folder, so also when no list has shown it yet | `aHalfThatIsNotChosenKeepsItsPair` |
+| The keyboard focus | The switch keeps it while the list is made again. If nothing is left to switch, it goes to Cancel | `theSwitchKeepsTheKeyboard` |
+| The bar over a detached photo | Off while a question is open | `theBarOfADetachedPhotoWaitsForTheQuestion` |
+| 100,000 photos | Measured only: `aHundredThousandScatteredPhotos` logs the times and has no limit | |
 
 ## What a person sees
 
@@ -27,7 +44,7 @@
 **Commands for all photos that the filter shows**
 - "Move the rejected photos to the Recycle Bin" (**Ctrl+Backspace**), and without a key: move to the Recycle Bin, copy, cut, and copy the paths of all shown photos. They are in the filter's menu with their number, and in the command list. **Delete**, **Ctrl+C** and **Ctrl+X** mean what they meant.
 - They need the grid in view, a filter and no selection. Otherwise they say what is missing and do nothing. From the photo alone, Ctrl+Backspace opens the grid with the rejected photos; pressed again, it asks.
-- The confirmation is the existing one. It says how many photos stay and why, and has a switch for rejected photos that have stars or may have some. It is off each time. For CR3, RAF, ORF and RW2 it says for how many photos stars given in the camera aren't known.
+- The confirmation is the existing one. For rejected photos it says so, names the folder, and takes their .xmp files along. It says how many photos stay and why, and has a switch for rejected photos that have stars or may have some. It is off each time. For CR3, RAF, ORF and RW2 it says for how many photos stars given in the camera aren't known.
 - If a mark changes while the question is open, nothing is moved. The question stays with a new list and says so.
 
 **Marks and file commands at the same time**
@@ -50,6 +67,13 @@
 | A pair of which only one half is rejected stays whole if the person chooses the set | the other half was never rejected | take only the one file |
 | Hidden stars, from a rating before the rejection, count as stars | the person gave them | |
 | The marks are read again at the confirmation too, not only for the plan | the question can stay open for long | |
+| The sidecars go by default, with no choice offered when it would change nothing (decided by the lead) | they hold the marks, and alone they'd be litter | leave them, and say so |
+| Each sidecar goes right after its photos | after Stop at most one sidecar is left without its photo | all sidecars at the end, which could leave thousands |
+| A sidecar also stays for a photo that Glancelot only shows, such as `IMG.gif` beside `IMG.jpg`, and in a folder that can't be read a second time | in doubt nothing goes | |
+| A lost label doesn't keep a photo back | it says nothing about the rejection | |
+| A lost rejection doesn't keep a photo back from "Delete rejected photos", but it does from the other commands with a filter | there the file's older mark is what the person replaced | |
+| The tile takes the photo's own rating, instead of one more place that clears the cache | a value from a sidecar can't come back | |
+| A long folder name is shortened in the middle, to 40 characters | the title stays readable in a small window | |
 
 ### Stars inside a photo (decided by the lead)
 
@@ -87,27 +111,63 @@ Granted later, for the stars inside a photo: `src/app/metadata_keys.cpp` and `.h
 
 New: `src/app/mark_filter.hpp`, `ui/MarkFilterMenu.qml`, `ui/ShownPhotos.qml`, `cmake/MarkFilterTests.cmake` and two tests.
 
-**Added to a shared header**, `include/glancelot/directory_entry_model.hpp`: `setPhotoPass(std::shared_ptr<const QSet<QString>>)` and `Q_INVOKABLE QStringList photoPaths() const`. Nothing was changed or removed.
+For the review's findings, also outside the grant: `src/app/asset_group.cpp`, `src/app/asset_group_internal.hpp`, `src/app/file_operation_service.cpp`, `src/app/sidecar_service.cpp` and `.hpp`, `ui/AssetCompanions.qml`, one line of `ui/Main.qml`, `docs/contracts/ASSET-GROUP.md`, and `tests/asset_group_tests.cpp`, `tests/operation_journal_service_tests.cpp`, `tests/rating_badge_ui_tests.cpp`.
+
+**Added to shared headers**, for the lead to confirm:
+
+- `include/glancelot/directory_entry_model.hpp`: `setPhotoPass(std::shared_ptr<const QSet<QString>>)`, `Q_INVOKABLE QStringList photoPaths() const`, and the role `OwnRatingRole` after the last one
+- `include/glancelot/file_operation_service.hpp`: only the comment, which names two more values of `scope`, `sidecars` and `assetInOrder`
+
+Nothing was changed or removed. The journal stores the scope as text and nothing there reads it.
 
 ## Tests
 
-**Queued on Linux, on the code tip, expected green** (`ctest` names): `about_page_ui`, `animation_visibility_ui`, `asset_group_ui`, `b1_followup_opened_ui`, `b1_followup_targets_ui`, `b1_followup_ui`, `backdrop_keep_ui`, `cache`, `capability`, `capability_ui`, `close_clean_slow`, `command_handlers_ui`, `command_list_ui`, `command_routing`, `compare_panes`, `compare_panes_ui`, `contrast_ui`, `copy_move`, `culling_controller`, `culling_large_ui`, `culling_pairs_ui`, `culling_ui`, `decode_tier`, `diagnostics_folder_ui`, `dialog_frame_ui`, `directory_model`, `export_question_ui`, `export_ui`, `failed_open_ui`, `file_opening_ui`, `filter`, `folder_grid`, `folder_panel_ui`, `folder_tree`, `fs_watch_ui`, `grid_density`, `grid_header_ui`, `grid_search`, `handed_paths`, `hidden_items_ui`, `high_contrast_ui`, `info_pane_ui`, `input_layout_ui`, `input_ui`, `io_scheduler`, `kept_files_clear_ui`, `lasting_notice_ui`, `layout_presets_ui`, `literal_text_ui`, `long_paths`, `long_paths_ui`, `mark_filter`, `mark_filter_ui`, `menu_target_ui`, `meta_roles`, `meta_roles_ui`, `metadata_inspector_ui`, `monitor_customization`, `monitor_customization_ui`, `monitor_output`, `mutation`, `open_filter_ui`, `open_in_file_manager_ui`, `operation_journal_ui`, `pathbar_ui`, `perf_enum`, `perf_enum_ui`, `portable_settings`, `rating_badge_ui`, `raw_dates`, `recovery`, `recovery_controller`, `recovery_moves`, `recovery_ux`, `reference_pin`, `reference_pin_native`, `restart_report_ui`, `shortcuts_help`, `shown_file_identity`, `shown_file_identity_ui`, `sidecar_write`, `stack_confirm_ui`, `step_without_listing`, `tab_file_name_ui`, `tabs_recovery`, `tabs_recovery_slow`, `themes`, `translation_coverage_ui`, `ui_settings`, `viewer_acceptance`, `window_slots`, and the four split runs of `b1_followup_opened_ui`.
+**Queued on Linux, on the code tip.** Tag `run`, first in line, expected green: `asset_group`, `asset_group_ui`, `command_routing`, `contrast_ui`, `copy_move`, `culling_controller`, `culling_large_ui`, `culling_pairs_ui`, `culling_ui`, `diagnostics`, `dialog_frame_ui`, `file_operation_service`, `file_operations`, `literal_text_ui`, `mark_filter`, `mark_filter_ui`, `meta_roles`, `meta_roles_ui`, `mutation`, `operation_journal`, `operation_journal_service`, `operation_journal_ui`, `rating_badge_ui`, `raw_dates`, `sidecar_write`, `translation_coverage_ui`.
 
-That is every program that compiles a changed file, and the ones that only load the changed QML files.
+Tag `wide`, expected green, the other programs that compile a changed file or load a changed QML file: `about_page_ui`, `animation_visibility_ui`, `asset_group_ui`, `b1_followup_opened_ui`, `b1_followup_targets_ui`, `b1_followup_ui`, `backdrop_keep_ui`, `cache`, `capability`, `capability_ui`, `close_clean_slow`, `command_handlers_ui`, `command_list_ui`, `command_routing`, `compare_panes`, `compare_panes_ui`, `contrast_ui`, `copy_move`, `culling_controller`, `culling_large_ui`, `culling_pairs_ui`, `culling_ui`, `decode_tier`, `diagnostics_folder_ui`, `dialog_frame_ui`, `directory_model`, `export_question_ui`, `export_ui`, `failed_open_ui`, `file_opening_ui`, `filter`, `folder_grid`, `folder_panel_ui`, `folder_tree`, `fs_watch_ui`, `grid_density`, `grid_header_ui`, `grid_search`, `handed_paths`, `hidden_items_ui`, `high_contrast_ui`, `info_pane_ui`, `input_layout_ui`, `input_ui`, `io_scheduler`, `kept_files_clear_ui`, `lasting_notice_ui`, `layout_presets_ui`, `literal_text_ui`, `long_paths`, `long_paths_ui`, `mark_filter`, `mark_filter_ui`, `menu_target_ui`, `meta_roles`, `meta_roles_ui`, `metadata_inspector_ui`, `monitor_customization`, `monitor_customization_ui`, `monitor_output`, `mutation`, `open_filter_ui`, `open_in_file_manager_ui`, `operation_journal_ui`, `pathbar_ui`, `perf_enum`, `perf_enum_ui`, `portable_settings`, `rating_badge_ui`, `raw_dates`, `recovery`, `recovery_controller`, `recovery_moves`, `recovery_ux`, `reference_pin`, `reference_pin_native`, `restart_report_ui`, `shortcuts_help`, `shown_file_identity`, `shown_file_identity_ui`, `sidecar_write`, `stack_confirm_ui`, `step_without_listing`, `tab_file_name_ui`, `tabs_recovery`, `tabs_recovery_slow`, `themes`, `translation_coverage_ui`, `ui_settings`, `viewer_acceptance`, `window_slots`, `long_paths_journal`, and the four split runs of `b1_followup_opened_ui`.
 
-**Fail-before:** one fault run, tag `faults`, takes the code back piece by piece. These must be red:
+**Fail-before:** four fault runs take the code back piece by piece, so that one fault doesn't hide another. A run counts only if it compiled. Tag `faults`, these must be red:
 
 | Program | Red |
 |---|---|
 | `mark_filter` | `eachFilterShowsItsPhotos` (rows rejected and unmarked), `nothingCountsAsUnmarkedBeforeItIsRead`, `aTagIsInNoFile`, `aTagGoesWithItsPhoto`, `aMarkedPhotoStaysUntilThePersonGoesOn` (both rows), `aRefreshKeepsWhatShows`, `theFilterEndsWithTheFolderUnlessItIsPinned`, `theGridFollowsInPlace`, `onlyCertainRejectionsAreTaken`, `aFileCommandWaitsForTheMark`, `aPhotoOnItsWayTakesNoMark`, `aHalfThatIsNotChosenKeepsItsPair`, `whatNobodyKnowsAboutStars` (all nine rows) |
+| `asset_group` | `sidecarsGoAfterTheirPhotos` (a sidecar goes without its photo), `onlySidecarsGoWithThePhotos` (the RAW file goes too) |
 | `mark_filter_ui` | `aTagWritesNoFile`, `theGridShowsWhatTheFilterSays`, `nextGoesOnFromThePhotoThatWasMarked`, `oneKeyAfterTheOtherInTheGrid`, `theFilterIsInReach` (both rows), `rejectedPhotosGoThroughTheConfirmation`, `aPairIsNotTakenForOneHalf`, `theWordsSayWhatIsTaken`, `aMarkThatWaitsIsInTheList` (three rows), `theConfirmationSaysWhatNobodyKnows`, `aCancelledCommandStaysCancelled` (three rows), `cancelAfterAgreeingMovesNothing` |
 | `meta_roles` | `aMissingFileFails`, and of `whetherTheRatingIsKnown` the rows: CR3, RAF, ORF, RW2, no picture, the three damaged ones and the damaged JPEG, JPEG with its frame past the limit, another prefix, no whole number, EXIF 0 with an XMP rating that is no whole number, EXIF 99, PNG with its pixels past the limit, PNG with a text across the limit, WebP with XMP or EXIF announced and past the limit |
 
-Failure and cancellation: a contradiction, an unreadable sidecar, a mark taken back while the question is open, a write that doesn't get on, a selection, no filter, a set of which one half isn't rejected. Cancel while delete, move or rename waits for a mark, and after the person has agreed to a deletion.
+Tag `faults2`:
+
+| Program | Red |
+|---|---|
+| `mark_filter` | `anOldSidecarIsNoRejectionInsideThePhoto` (five rows), `aPhotoWithALostMarkStays` (five rows), `starsBehindARejectionAreFound` (two rows), `aHalfThatIsNotChosenKeepsItsPair` |
+| `mark_filter_ui` | `rejectedPhotosGoThroughTheConfirmation` (the title), `theSwitchKeepsTheKeyboard`, `aPhotoWhoseMarkWasLostStays`, `aSidecarThatGoesTakesItsRejectionAlong`, `theBarOfADetachedPhotoWaitsForTheQuestion` |
+| `meta_roles` | `whetherTheRatingIsKnown`, the row with a rejection in XMP and stars in EXIF; `theOverlayDecidesTheRating` |
+| `asset_group` | `sidecarsGoAfterTheirPhotos`, `onlySidecarsGoWithThePhotos`, `sidecarsStayWhenTheirFolderCantBeRead` |
+
+Tag `faults3`:
+
+| Program | Red |
+|---|---|
+| `mark_filter` | `aPhotoWithALostMarkStays`, the row with another name (the half that kept it) |
+| `mark_filter_ui` | `aSidecarThatGoesTakesItsRejectionAlong` (the tile), `rejectedPhotosGoThroughTheConfirmation` and `aPairIsNotTakenForOneHalf` (no sidecars), `aPhotoThatStaysKeepsItsSidecar`, `theSwitchKeepsTheKeyboard` (focus at Cancel) |
+| `meta_roles` | `whetherTheRatingIsKnown`, the rows with a rating |
+| `rating_badge_ui` | `aRatingComesAndChangesInPlace` |
+| `culling_controller` | `aRejectionEndsBeforeItsSidecarWasRead` (both rows), `aSidecarChangedOutsideIsReadAgain` |
+| `asset_group` | `sidecarsGoAfterTheirPhotos` (the order) |
+| `operation_journal_service` | `aSidecarThatStaysWithItsPhotoIsNoStop` |
+
+For the tile, `faults3` takes away two things: the tile's own rating, and the cache that is cleared when a sidecar changes. With the first alone the test may stay green, because the row is usually read again in time.
+
+Tag `faults4`: `mark_filter`, `aPhotoWithALostMarkStays`, the row with another name (the photo itself); `meta_roles`, `theRolesSayWhatIsKnown`.
+
+`aHundredThousandScatteredPhotos` has no fault of its own. It measures, and checks only that the number of rows is right.
+
+Failure and cancellation: a contradiction, an unreadable sidecar, a mark taken back while the question is open, a write that doesn't get on, a write that fails, a photo that can't be moved, a folder that can't be read, a selection, no filter, a set of which one half isn't rejected. Cancel while delete, move or rename waits for a mark, and after the person has agreed to a deletion.
 
 ## Unverified
 
 - Everything above, until the runs are in. No build has seen this code.
+- 100,000 photos with scattered matches: the line of `aHundredThousandScatteredPhotos` in the log of tag `run` has the times.
 - 20,000 photos: a test bounds the model's work for the filter at 2 s and logs the time. The time until a folder of that size has been read, and until a deletion of thousands has read its marks again, isn't measured.
 - Windows, a real Recycle Bin, and the keys on a real keyboard (`docs/runbooks/keyboards.md`, check 6).
 
@@ -115,8 +175,10 @@ Failure and cancellation: a contradiction, an unreadable sidecar, a mark taken b
 
 `ui/PhotoGrid.qml` and `src/app/viewer_controller.cpp` with PR 185; `ui/DeleteFlow.qml` and `src/app/directory_entry_model.cpp`, `src/app/metadata_keys.cpp`, `tests/meta_roles_tests.cpp` and `docs/contracts/META-ROLES.md` with PR 166; `ui/TransferFlow.qml` with PR 170; `ui/Main.qml` with PR 163. `translations/glancelot_en_XA.ts` with most: regenerate it.
 
+`ui/DeleteFlow.qml` changed in the question only, not in the code of its notices.
+
 ## Open questions for the lead
 
 None.
 
-UI skills: `application-interface-design`, `layout-spacing`, `responsive-layout` and `iconography-ui` were read.
+UI skills: `application-interface-design`, `layout-spacing`, `responsive-layout` and `iconography-ui` were read, and the first two again for the changed question.
