@@ -284,6 +284,10 @@
         <translation>[Ît stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
     </message>
     <message>
+        <source>A copy of it goes along. It also stays, because “%1” may need it.</source>
+        <translation>[À çõpý õf ît gõés àlõñg. Ît àlsõ stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
         <source>It stays, because “%1” is no longer there.</source>
         <translation>[Ît stàýs, béçàûsé “%1” îs ñõ lõñgér théré.]</translation>
     </message>
@@ -4326,6 +4330,10 @@
         <translation>[às %1]</translation>
     </message>
     <message>
+        <source>a copy, it also stays</source>
+        <translation>[à çõpý, ît àlsõ stàýs]</translation>
+    </message>
+    <message>
         <source>and %L1 more</source>
         <translation>[àñd %L1 mõré]</translation>
     </message>
@@ -4400,6 +4408,22 @@
     <message>
         <source>Skipped because the destination changed after you confirmed.</source>
         <translation>[Skîppéd béçàûsé thé déstîñàtîõñ çhàñgéd àftér ýõû çõñfîrméd.]</translation>
+    </message>
+    <message>
+        <source>It stays, because “%1” may need it.</source>
+        <translation>[Ît stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays, because none of its photos was moved.</source>
+        <translation>[Ît stàýs, béçàûsé ñõñé õf îts phõtõs wàs mõvéd.]</translation>
+    </message>
+    <message>
+        <source>It was copied and also stays, because “%1” may need it.</source>
+        <translation>[Ît wàs çõpîéd àñd àlsõ stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It was copied and also stays, because its folder couldn&apos;t be read again.</source>
+        <translation>[Ît wàs çõpîéd àñd àlsõ stàýs, béçàûsé îts fõldér çõûldñ&apos;t bé réàd àgàîñ.]</translation>
     </message>
     <message>
         <source>It was copied, but the original couldn&apos;t be removed, so it&apos;s now in both folders.</source>

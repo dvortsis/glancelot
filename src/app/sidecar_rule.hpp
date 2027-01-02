@@ -4,10 +4,12 @@
 #include "asset_group_internal.hpp"
 #include "glancelot/navigation.hpp"
 #include <algorithm>
+#include <array>
 #include <compare>
 #include <filesystem>
 #include <map>
 #include <stop_token>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -89,19 +91,22 @@ private:
     std::unordered_set<std::string> asked_;                  // the files of the command that have one of them, in any case
     std::unordered_set<std::filesystem::path::string_type> going_;        // and as they are written
 };
-// The sidecars of a folder right after the last file that goes from it, so that one look in between tells what is left there.
-// `targetOf` gives the MutationTarget of an item.
-template <class Item, class TargetOf>
-void putInOrder(std::vector<Item>& items, const TargetOf& targetOf) {
+// Each sidecar right after the last file that has one of its names, so that it is known by then what became of these files. `targetOf` gives
+// the MutationTarget of an item, and `namesOf` the names of a target: a sidecar has the first one.
+template <class Item, class TargetOf, class NamesOf>
+void putInOrder(std::vector<Item>& items, const TargetOf& targetOf, const NamesOf& namesOf) {
     if (std::none_of(items.begin(), items.end(), [&](const Item& item) { return isSidecar(targetOf(item)); })) return;
-    std::unordered_map<std::filesystem::path::string_type, std::size_t> last;
-    for (std::size_t i = 0; i < items.size(); ++i) if (!isSidecar(targetOf(items[i]))) last[targetOf(items[i]).path.parent_path().native()] = i;
+    using Name = typename std::invoke_result_t<NamesOf, const MutationTarget&>::value_type;
+    std::unordered_map<Name, std::size_t> last;
+    for (std::size_t i = 0; i < items.size(); ++i)
+        if (const MutationTarget& target = targetOf(items[i]); !isSidecar(target)) for (const Name& name : namesOf(target)) last[name] = i;
     struct Place { std::size_t after; bool sidecar; std::size_t was; auto operator<=>(const Place&) const = default; };
     std::vector<Place> places;
     places.reserve(items.size());
     for (std::size_t i = 0; i < items.size(); ++i) {
-        const bool sidecar = isSidecar(targetOf(items[i]));
-        const auto file = sidecar ? last.find(targetOf(items[i]).path.parent_path().native()) : last.end();
+        const MutationTarget& target = targetOf(items[i]);
+        const bool sidecar = isSidecar(target);
+        const auto file = sidecar ? last.find(namesOf(target)[0]) : last.end();
         places.push_back({file == last.end() ? i : file->second, sidecar, i});
     }
     std::sort(places.begin(), places.end());

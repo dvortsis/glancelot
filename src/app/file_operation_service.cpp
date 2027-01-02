@@ -437,7 +437,9 @@ ScopedPlan buildPlan(std::vector<fs::path> requested, const QString& scopeName, 
         for (const auto& rejected : result.plan.rejected) named.insert(rejected.path);
         std::erase_if(refused, [&](const RejectedTarget& r) { return named.contains(r.path); });
         result.plan.rejected.insert(result.plan.rejected.begin(), refused.begin(), refused.end());
-        assets::detail::putInOrder(result.plan.targets, [](const MutationTarget& target) -> const MutationTarget& { return target; });
+        // By folder, so that one look after its last file tells what is left there.
+        assets::detail::putInOrder(result.plan.targets, [](const MutationTarget& target) -> const MutationTarget& { return target; },
+            [](const MutationTarget& target) { return std::array{target.path.parent_path().native()}; });
         return result;
     }
 }

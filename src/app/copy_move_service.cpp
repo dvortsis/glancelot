@@ -9,6 +9,7 @@
 #include "numbered_name.hpp"
 #include "copy_safety.hpp"
 #include "mutation_journal.hpp"
+#include "sidecar_rule.hpp"
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -1825,7 +1826,8 @@ struct BatchItem {
     QString source;
     QString targetName;
     std::optional<MutationTarget> snapshot;
-    int asset{-1}; // planned items of one asset share it and run together; -1 for enqueueTransfer's items
+    int asset{-1}; // planned items of one asset share it, and all of them run or none; -1 for enqueueTransfer's items
+    bool copy{};   // a sidecar in a move that another file still needs: the original stays
 };
 struct PlannedItem {
     BatchItem item;
@@ -1880,7 +1882,8 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     if (!destinationExists) summary.insert(QStringLiteral("error"), QStringLiteral("destinationMissing"));
 
     struct Candidate { assets::Planned planned; MutationTarget snapshot; QString name; bool sameFolder{};
-                       QString chosen; bool taken{}; }; // the name it gets there, and whether its own is taken
+                       QString chosen; bool taken{}; // the name it gets there, and whether its own is taken
+                       QString neededBy{}; };        // the file that the original of a copied sidecar stays for
     std::vector<std::vector<Candidate>> assetsInOrder;
     std::map<std::string, std::size_t> assetOfKey;
     std::optional<copy_safety::EnclosingFolders> enclosing; // read once, for the first folder
@@ -2011,6 +2014,30 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         again = stays && leaveSidecars();
         if (stopped()) return plan;
     }
+    // A move with all that belongs to the files leaves a sidecar where another file may need it, as a delete does. The photo that goes gets a
+    // copy of it, so both keep their marks. What can't be read here is looked at again when it runs.
+    std::map<QString, QString> copied; // for which file the original stays
+    if (mode == CopyMoveService::TransferMode::Move && scope == assets::Scope::Asset) {
+        std::vector<MutationTarget> going;
+        for (const auto& asset : assetsInOrder) for (const auto& member : asset) going.push_back(member.snapshot);
+        SidecarRule rule(going, true);
+        LeftInPlace staying;
+        for (const auto& folder : rule.folders()) if (!rule.look(folder.first, true, staying, cancel)) summary.insert(QStringLiteral("companionsIncomplete"), true);
+        if (stopped()) return plan;
+        for (auto& asset : assetsInOrder) {
+            for (auto& member : asset) {
+                if (!isSidecar(member.snapshot)) continue;
+                const fs::path& path = member.snapshot.path;
+                member.neededBy = staying.neededBy(path).section(QLatin1Char('/'), -1);
+                if (member.neededBy.isEmpty()) continue;
+                if (rule.hasAsked(path)) { copied.emplace(displayPath(path), member.neededBy); continue; }
+                QVariantMap row = rejection(path, QStringLiteral("needed")); // none of its files goes
+                row.insert(QStringLiteral("neededBy"), member.neededBy);
+                rejected.append(row);
+            }
+            std::erase_if(asset, [&](const Candidate& member) { return !member.neededBy.isEmpty() && !rule.hasAsked(member.snapshot.path); });
+        }
+    }
     std::erase_if(assetsInOrder, [](const auto& asset) { return asset.empty(); });
 
     int files = 0, folders = 0, nextAsset = 0;
@@ -2029,8 +2056,8 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
                                               {"self", member.sameFolder}});
             }
             targets.append(QVariantMap{{"path", source}, {"name", member.name}, {"kind", member.snapshot.kind == TargetKind::Folder ? "folder" : "file"},
-                                       {"link", member.snapshot.link}, {"bytes", double(member.snapshot.bytes)}, {"renamedTo", chosen == member.name ? QString() : chosen}});
-            plan.items.push_back({{source, chosen, member.snapshot, assetIndex}, collides});
+                                       {"link", member.snapshot.link}, {"bytes", double(member.snapshot.bytes)}, {"renamedTo", chosen == member.name ? QString() : chosen}, {"copied", !member.neededBy.isEmpty()}});
+            plan.items.push_back({{source, chosen, member.snapshot, assetIndex, !member.neededBy.isEmpty()}, collides});
             (member.snapshot.kind == TargetKind::Folder ? folders : files) += 1;
             bytes += double(member.snapshot.bytes);
         }
@@ -2040,6 +2067,20 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     summary.insert(QStringLiteral("targets"), targets);
     summary.insert(QStringLiteral("rejected"), rejected);
     left.describe(summary);
+    if (!copied.empty()) {
+        QVariantList companions = summary.value(QStringLiteral("companions")).toList();
+        for (QVariant& value : companions) {
+            QVariantMap row = value.toMap();
+            const auto one = copied.find(row.value(QStringLiteral("path")).toString());
+            if (one == copied.end()) continue;
+            row.insert(QStringLiteral("exclusion"), QStringLiteral("copied"));
+            row.insert(QStringLiteral("neededBy"), one->second);
+            value = row;
+        }
+        summary.insert(QStringLiteral("companions"), companions);
+    }
+    if (mode == CopyMoveService::TransferMode::Move) putInOrder(plan.items, [](const PlannedItem& planned) -> const MutationTarget& { return *planned.item.snapshot; },
+        [](const MutationTarget& target) { return isSidecar(target) ? std::array{sidecarKeyOf(target.path), std::string()} : sidecarKeysOf(target.path); });
     summary.insert(QStringLiteral("collisions"), collisions);
     summary.insert(QStringLiteral("fileCount"), files);
     summary.insert(QStringLiteral("folderCount"), folders);
@@ -2376,7 +2417,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
     emit q->activeChanged();
     emit q->pausedChanged();
 
-    batchPool->start([state = this, self = owner, batchId, items, destinationDirectory, mode, collision, plan = std::move(plan)]() {
+    batchPool->start([state = this, self = owner, batchId, items, destinationDirectory, batchMode = mode, collision, plan = std::move(plan)]() {
+        TransferMode mode = batchMode; // of the item that runs: a sidecar that another file still needs is copied in a move, and recorded so
         // 1. Collect statistics (items and total bytes)
         int totalItemsCount = 0;
         qint64 totalBytesCount = 0;
@@ -2429,7 +2471,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return;
             }
         }
-        struct Entry { Recording::Item item; QString target, partial; journal::TargetSnapshot source; };
+        QSet<QString> copies; // the sidecars that a move copies, because another file still needs them
+        for (const auto& item : items) if (item.copy) copies.insert(item.source);
+        struct Entry { Recording::Item item; QString target, partial; journal::TargetSnapshot source; journal::Kind kind; };
         QHash<QString, Entry> ahead;  // recorded and not started yet, by source
         QString stopWhy;              // once set, nothing more runs, and this is the reason: an item couldn't be recorded, or a move wasn't confirmed
         const QString notRecorded = QStringLiteral("NotRecorded: ") + mutation_journal::stoppedText();
@@ -2446,7 +2490,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         // What the drive says about something new. A copy counts as finished when it reported no error; a move removes its original, so the
         // drive has to confirm it. When it never can, the rest isn't tried either: each file would be copied only to be removed again.
         // When only this one couldn't be checked, the next one may be confirmed.
-        const auto isSaved = [&stopWhy, &unconfirmed, &afterError, &cannotConfirm, mode](copy_safety::Saved answer) {
+        const auto isSaved = [&stopWhy, &unconfirmed, &afterError, &cannotConfirm, &mode](copy_safety::Saved answer) {
             if (mode == TransferMode::Move) {
                 if (answer == copy_safety::Saved::CannotTell && stopWhy.isEmpty()) stopWhy = cannotConfirm;
                 return answer == copy_safety::Saved::Yes;
@@ -2461,7 +2505,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                  : answer == copy_safety::Saved::NotAsked ? notConfirmed : kNotSaved;
         };
         // Confirms the names in `folder`. When the drive reports an error for a folder, or did so before, the rest of a move isn't tried.
-        const auto folderSaved = [&stopWhy, &afterError, mode](const QString& folder, bool lastCopy = false) {
+        const auto folderSaved = [&stopWhy, &afterError, &mode](const QString& folder, bool lastCopy = false) {
             const auto answer = copy_safety::syncFolder(folder, mode == TransferMode::Copy || lastCopy);
             afterError |= answer == copy_safety::Saved::NotAsked && copy_safety::isInUnsavedFolder(folder);
             if (mode == TransferMode::Move && answer == copy_safety::Saved::No && stopWhy.isEmpty()) stopWhy = kFolderNotSaved;
@@ -2503,7 +2547,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         const auto recordItems = [&](const QStringList& sources, std::vector<journal::ItemIntent> intents) {
             std::vector<Recording::Item> recorded;
             if (!recording.plan(intents, recorded)) { stopWhy = notRecorded; return false; }
-            for (qsizetype i = 0; i < sources.size(); ++i) ahead.insert(sources[i], {recorded[std::size_t(i)], intents[std::size_t(i)].target, intents[std::size_t(i)].partialPath, intents[std::size_t(i)].source});
+            for (qsizetype i = 0; i < sources.size(); ++i) ahead.insert(sources[i], {recorded[std::size_t(i)], intents[std::size_t(i)].target, intents[std::size_t(i)].partialPath, intents[std::size_t(i)].source, intents[std::size_t(i)].kind});
             return true;
         };
         // Records the files from `from` on together, up to the next folder, whose contents are recorded when its turn comes. Returns
@@ -2522,7 +2566,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if ((!info.isFile() && !copy_safety::isShortcut(info)) || ahead.contains(source) || sources.contains(source)
                     || copy_safety::presenceOf(target) != copy_safety::Presence::Gone) continue;
                 sources << source;
-                intents.push_back(intentFor(source, target, mode == TransferMode::Move ? journal::Kind::Move : journal::Kind::Copy, copy_safety::temporaryPathFor(target)));
+                intents.push_back(intentFor(source, target, batchMode == TransferMode::Move && !copies.contains(source) ? journal::Kind::Move : journal::Kind::Copy, copy_safety::temporaryPathFor(target)));
             }
             if (!intents.empty()) recordItems(sources, std::move(intents));
             return index;
@@ -2541,6 +2585,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         QSet<QString> targetFolders; // cleared of crash leftovers afterwards (COPY-SAFETY-01)
         QString recordedFolder; // the source folder looked at last, so that it isn't opened again for every file in it
         copy_safety::FileState recordedState;
+        QString copiedInstead; // why the item that runs is copied, when the confirmation said that it moves
+        bool originalStays = false; // a file was moved, and its original is still there
         QString plannedName; // the confirmed name of the top-level item about to start
         std::optional<MutationTarget> plannedFile; // and what it was
         const QString insideItself = QStringLiteral("InsideItself: a folder can't be copied or moved into itself.");
@@ -2581,14 +2627,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 const auto names = [](const journal::TargetSnapshot& a, const journal::TargetSnapshot& b) {
                     return a.kind == b.kind && a.link == b.link && a.identity == b.identity && a.bytes == b.bytes && a.modified == b.modified;
                 };
-                if (!recording.on() || (entry && entry->target == destPath && (!copied || names(entry->source, *copied)))) return true;
+                if (!recording.on() || (entry && entry->target == destPath && entry->kind == kind && (!copied || names(entry->source, *copied)))) return true;
                 // The new intent is on the disk before the old one is closed: a finished copy under its temporary name always has an
                 // open record, since it may be the only one left.
                 journal::ItemIntent intent = intentFor(src, destPath, kind, kind == journal::Kind::CreateFolder || !partial.isEmpty() ? partial : copy_safety::temporaryPathFor(destPath));
                 if (copied) intent.source = *copied;
                 if (!recordItems({src}, {std::move(intent)})) return false;
                 const Entry next = ahead.take(src);
-                settle(journal::Outcome::Collision, QStringLiteral("it goes on under another name"));
+                settle(journal::Outcome::Collision, entry && entry->target == destPath ? QStringLiteral("it goes on with another record") : QStringLiteral("it goes on under another name"));
                 entry = next;
                 return true;
             };
@@ -3312,18 +3358,53 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             if (!warning.isEmpty()) settle(copy_safety::whyNot(src, true), warning);
             settle(journal::Outcome::Done, {}, {copyState.volume, copyState.file}, mode == TransferMode::Move ? journal::UndoCapability::ReverseMove : journal::UndoCapability::TrashCopy);
             state->completedItems.fetch_add(1);
-            mutatedSources.append(src);
-            mutatedDestinations.append(destPath);
+            originalStays = !warning.isEmpty();
+            if (mode == batchMode) { // the original of a copied sidecar is still where it was
+                mutatedSources.append(src);
+                mutatedDestinations.append(destPath);
+            }
             ++successfulCount;
-            QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message = warning.isEmpty() ? notice() : warning]() {
+            QString message = warning.isEmpty() ? notice() : warning;
+            if (message.isEmpty()) message = copiedInstead;
+            QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message]() {
                 if (self) emit self->itemFinished(src, destPath, true, message);
             }, Qt::QueuedConnection);
             return true;
         };
 
         std::optional<copy_safety::EnclosingFolders> enclosing; // read once, for the first folder
-        QString skippedWhy;
-        int skippedAsset = -1; // an asset whose destination changed after the plan: none of it runs
+        std::unordered_map<int, std::vector<qsizetype>> members; // of each asset. They aren't always in a row (putInOrder)
+        for (qsizetype i = 0; i < items.size(); ++i) if (items[i].asset >= 0) members[items[i].asset].push_back(i);
+        std::unordered_map<int, QString> skippedWhy; // of each asset that was looked at. Not empty: its destination changed after the plan, and none of it runs
+        // Which sidecars a move takes (SidecarRule). The plan said so, and it is asked again right before each goes, which is when all of its
+        // files have run: one of these can have failed, and another file can have come. The folder is read again now and then, never for
+        // more than a small part of the time.
+        const bool wholeSets = plan && plan->summary.value(QStringLiteral("scope")).toString() == assets::detail::scopeName(assets::Scope::Asset);
+        std::vector<MutationTarget> targets;
+        if (batchMode == TransferMode::Move) for (const auto& item : items) if (item.snapshot) targets.push_back(*item.snapshot);
+        assets::detail::SidecarRule rule(targets, wholeSets);
+        struct Seen { assets::detail::LeftInPlace left; bool read{true}; QElapsedTimer since; qint64 took{}; };
+        std::map<std::filesystem::path, Seen> folders;  // what stays in each
+        std::unordered_set<std::string> gone;           // what the sidecars of the files that moved are called
+        const auto ran = [&](const MutationTarget& file, bool moved) {
+            if (rule.empty() || file.kind != TargetKind::File || assets::detail::isSidecar(file)) return;
+            if (moved) for (const std::string& key : assets::detail::sidecarKeysOf(file.path)) gone.insert(key);
+            if (!moved || originalStays) folders[file.path.parent_path()].left.photo(file.path, true);
+        };
+        // Nothing: it moves. Else the file that it stays for, or no name when that isn't known. A copy of it goes if one of its files did.
+        const auto staysFor = [&](const BatchItem& item) -> std::optional<QString> {
+            const std::filesystem::path& path = item.snapshot->path;
+            Seen& now = folders[path.parent_path()];
+            if (wholeSets && (!now.since.isValid() || now.since.elapsed() > 1000 + 20 * now.took)) {
+                now.since.start();
+                now.read = rule.look(path.parent_path(), true, now.left, {});
+                now.took = now.since.restart();
+            }
+            const QString name = now.left.neededBy(path).section(QLatin1Char('/'), -1);
+            const bool sure = name.isEmpty() && (!wholeSets || (now.read && rule.listed(path)));
+            if (sure && !item.copy && (!rule.hasAsked(path) || gone.contains(assets::detail::sidecarKeyOf(path)))) return std::nullopt;
+            return name;
+        };
         const auto topLevel = [&](qsizetype i) {
             const QString name = items[i].targetName.isEmpty() ? QFileInfo(items[i].source).fileName() : items[i].targetName;
             return std::pair(items[i].source, clean(QDir(destinationDirectory).filePath(name)));
@@ -3337,6 +3418,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (ahead.contains(item.source)) recording.outcome(ahead.take(item.source).item, {0, outcome, {}, {}, {}, 0, why});
                 ++failedCount;
                 state->completedItems.fetch_add(1);
+                if (item.snapshot && outcome != journal::Outcome::Missing) ran(*item.snapshot, false);
                 QMetaObject::invokeMethod(&state->relay, [self, source = item.source, dest, why]() {
                     if (self) emit self->itemFinished(source, dest, false, why);
                 }, Qt::QueuedConnection);
@@ -3344,19 +3426,18 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             if (!stopWhy.isEmpty()) { report(stopWhy, journal::Outcome::Cancelled); continue; }
             // Before an asset's first member: every member's confirmed name must still be free, or the whole asset stays
             // where it is. A name that appeared after the plan never splits an asset (contract, November 12).
-            const bool firstOfAsset = item.asset >= 0 && (index == 0 || items[index - 1].asset != item.asset);
-            if (firstOfAsset && collision != CollisionPolicy::Overwrite) {
-                skippedWhy.clear();
-                for (qsizetype member = index; member < items.size() && items[member].asset == item.asset && skippedWhy.isEmpty(); ++member) {
+            if (item.asset >= 0 && collision != CollisionPolicy::Overwrite) {
+                const auto [why, first] = skippedWhy.try_emplace(item.asset);
+                if (first) for (const qsizetype member : members[item.asset]) {
                     const auto taken = copy_safety::presenceOf(clean(QDir(destinationDirectory).filePath(items[member].targetName)));
-                    if (taken == copy_safety::Presence::Present) skippedWhy = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
-                    else if (taken == copy_safety::Presence::Unknown) skippedWhy = kCannotWrite;
+                    if (taken == copy_safety::Presence::Present) why->second = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
+                    else if (taken == copy_safety::Presence::Unknown) why->second = kCannotWrite;
+                    if (!why->second.isEmpty()) break;
                 }
-                skippedAsset = skippedWhy.isEmpty() ? -1 : item.asset;
-            }
-            if (item.asset >= 0 && item.asset == skippedAsset) {
-                report(skippedWhy, journal::Outcome::Collision);
-                continue;
+                if (!why->second.isEmpty()) {
+                    report(why->second, journal::Outcome::Collision);
+                    continue;
+                }
             }
             if (item.snapshot) {
                 // Reported, never substituted; the other members proceed (ASSET-GROUP, failure table).
@@ -3374,24 +3455,39 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (!enclosing) enclosing.emplace(destinationDirectory);
                 if (enclosing->contains(item.source)) { report(insideItself); continue; }
             }
+            copiedInstead.clear();
+            if (!rule.empty() && item.snapshot && assets::detail::isSidecar(*item.snapshot)) {
+                if (const auto name = staysFor(item)) {
+                    if (!gone.contains(assets::detail::sidecarKeyOf(item.snapshot->path))) {
+                        report(QStringLiteral("SidecarKept: ") + *name, journal::Outcome::Cancelled);
+                        continue;
+                    }
+                    if (!item.copy) copiedInstead = QStringLiteral("SidecarCopied: ") + *name;
+                    copies.insert(item.source);
+                }
+            }
             plannedName = item.targetName;
             plannedFile = item.snapshot;
-            processItem(item.source, destinationDirectory);
+            mode = copies.contains(item.source) ? TransferMode::Copy : batchMode;
+            originalStays = false;
+            const bool done = processItem(item.source, destinationDirectory);
+            mode = batchMode;
             plannedName.clear();
+            if (item.snapshot) ran(*item.snapshot, done);
         }
 
         recording.finish(state->cancelled.load() ? journal::State::Cancelled : journal::State::Completed, stopWhy); // files in a folder were recorded ahead
         state->sweepLater(targetFolders);
         state->active.store(false);
         state->paused.store(false);
-        QMetaObject::invokeMethod(&state->relay, [self, batchId, successfulCount, failedCount, mutatedSources, mutatedDestinations, mode]() {
+        QMetaObject::invokeMethod(&state->relay, [self, batchId, successfulCount, failedCount, mutatedSources, mutatedDestinations, batchMode]() {
             if (!self) return;
             emit self->activeChanged();
             emit self->pausedChanged();
             emit self->progressChanged();
             emit self->batchFinished(batchId, successfulCount, failedCount);
             if (!mutatedSources.isEmpty()) {
-                emit self->pathsMutated(mutatedSources, mutatedDestinations, mode == TransferMode::Move);
+                emit self->pathsMutated(mutatedSources, mutatedDestinations, batchMode == TransferMode::Move);
             }
         }, Qt::QueuedConnection);
     });

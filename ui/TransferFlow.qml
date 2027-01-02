@@ -236,7 +236,8 @@ Item {
         confirmWaits = false
         if (!awaitingBatch) viewer.culling.reserve("transfer", []) // else it is moving them
     }
-    function rejectionText(reason, path) {
+    function rejectionText(reason, path, neededBy) {
+        if (reason === "needed") return qsTr("It stays, because “%1” may need it.").arg(neededBy)
         const notShown = reason === "anotherFile" || reason === "anotherFolder" || reason === "changedSinceSeen"
         if (notShown && path && fileGrid.ticksBehind && fileGrid.standsForEarlier(path))
             return qsTr("It was replaced or changed after you selected it. Check it, select it again, then copy or cut it again.")
@@ -297,6 +298,10 @@ Item {
         if (error.startsWith("Changed")) return resultIsMove ? qsTr("It changed after you confirmed, so it was left in place.") : qsTr("It changed after you confirmed, so it wasn't copied.")
         if (error.startsWith("UnsupportedPath")) return rejectionText("unsupportedPath")
         if (error.startsWith("TargetTooLong")) return rejectionText("targetTooLong")
+        if (error.startsWith("SidecarKept: "))
+            return error.length > 13 ? qsTr("It stays, because “%1” may need it.").arg(error.substring(13)) : qsTr("It stays, because none of its photos was moved.")
+        if (error.startsWith("SidecarCopied: "))
+            return error.length > 15 ? qsTr("It was copied and also stays, because “%1” may need it.").arg(error.substring(15)) : qsTr("It was copied and also stays, because its folder couldn't be read again.")
         if (error.startsWith("TargetInsideTooLong")) return qsTr("The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
@@ -638,7 +643,7 @@ Item {
                                 textFormat: Text.PlainText
                                 objectName: "transferRenamedTo"
                                 visible: text.length > 0
-                                text: flow.renamed[modelData.path] ? qsTr("as %1").arg(flow.renamed[modelData.path]) : ""
+                                text: [flow.renamed[modelData.path] ? qsTr("as %1").arg(flow.renamed[modelData.path]) : "", modelData.copied ? qsTr("a copy, it also stays") : ""].filter(part => part).join(", ")
                                 elide: Text.ElideMiddle
                                 color: Theme.muted
                                 font.pixelSize: Theme.textCaption
@@ -728,7 +733,7 @@ Item {
                         spacing: 0
                         Layout.fillWidth: true
                         Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.path) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.path, modelData.neededBy) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %L1 more").arg(flow.rejected.length - flow.shownNames) }

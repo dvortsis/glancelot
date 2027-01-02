@@ -411,6 +411,24 @@ private slots:
         QVERIFY(QFile::exists(QDir(scene.target.path()).filePath("IMG.CR2")) && QFile::exists(QDir(scene.target.path()).filePath("IMG.xmp")));
         QVERIFY(!service->hasClipboardTargets()); // a finished cut is spent
     }
+    // The .xmp file is another program's too, so both files have their marks afterwards, and the question says so.
+    void aMoveLeavesTheSidecarWhereItIsNeeded() {
+        Scene scene;
+        const QString cr2 = scene.touch("IMG.CR2"), xmp = scene.touch("IMG.xmp"), other = scene.touch("IMG.psd");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QSignalSpy batch(h.viewer.copyMoveService(), &CopyMoveService::batchFinished);
+        paste(h, {cr2}, scene.target.path(), "markCut");
+        click(h, item(h, "assetScopeAsset"));
+        QTRY_VERIFY_WITH_TIMEOUT(h.object("transferFlow")->property("summary").toMap()["scope"].toString() == "asset", kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("A copy of it goes along. It also stays, because “IMG.psd” may need it."), kWait);
+        QCOMPARE(rowsOf(item(h, "assetCompanionList")).count("Included"), 1);
+        click(h, item(h, "transferConfirm"));
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QVERIFY(!QFile::exists(cr2) && QFile::exists(xmp) && QFile::exists(other));
+        QVERIFY(QFile::exists(QDir(scene.target.path()).filePath("IMG.CR2")) && QFile::exists(QDir(scene.target.path()).filePath("IMG.xmp")));
+        QVERIFY(!dialogOpen(h, "transferResults")); // all of it was said before
+    }
     void aCollisionTakesOneDecisionAndShowsTheNewNames() {
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
@@ -719,6 +737,10 @@ private slots:
         QTest::newRow("unfinished copy left, original unchecked") << "PartialLeft: an unfinished copy could not be removed. It is x/.~gl0123abcd.tmp." << "It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1/.~gl0123abcd.tmp” for it." << false;
         QTest::newRow("unfinished copy left, original there") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. It's “%1/a (2).jpg”." << true;
         QTest::newRow("last copy without a name") << "CopyUnconfirmed: the copy could not be confirmed. The copy is x/.~gl0123abcd.tmp." << "The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1/.~gl0123abcd.tmp”. Rename it to keep it." << false;
+        QTest::newRow("an .xmp file stays") << "SidecarKept: a.jpg" << "It stays, because “a.jpg” may need it." << true;
+        QTest::newRow("an .xmp file stays, its photo is gone") << "SidecarKept: " << "It stays, because none of its photos was moved." << true;
+        QTest::newRow("an .xmp file was copied") << "SidecarCopied: a.psd" << "It was copied and also stays, because “a.psd” may need it." << true;
+        QTest::newRow("an .xmp file was copied, nobody knows") << "SidecarCopied: " << "It was copied and also stays, because its folder couldn't be read again." << true;
         QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
         QTest::newRow("not tried after an error") << "FolderNotSaved: not moved, because the folder could not be saved to disk." << "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, free some space if the drive is full, then restart Glancelot." << true;

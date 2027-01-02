@@ -403,6 +403,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/BackdropKeepTests.cmake) # BACKGROUND-PRESET-KEEP
   include(cmake/HiddenItemsTests.cmake) # A7A
   include(cmake/SidecarTilesTests.cmake) # SIDECARS
+  include(cmake/SidecarMoveTests.cmake) # SIDECARS; needs the helper of OperationJournalTests.cmake
   include(cmake/InputLayoutTests.cmake) # E5-REQ; also adds src/app/key_input.cpp to glancelot_platform
   include(cmake/OpenInFileManagerTests.cmake) # OPEN-IN-FILE-MANAGER
   include(cmake/ExportQuestionTests.cmake) # EXPORT-QUESTION-TIMING
