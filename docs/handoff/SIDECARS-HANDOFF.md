@@ -1,6 +1,6 @@
 # SIDECARS: .xmp files out of sight, and with each file that needs them
 
-- Branch `claude/sidecars`, PR 195. Base: `lead/integrate-25` at `070c72c807096fe3ffb755d35f324178ce032317`, then merged with `2bdb234c704e4905715cd68b8cc782abfac5a185` and `b872b1673b189890bdb9622d48b5c4414a9a50ae`, and for the fixes of the review with `9274a7a4bbb328d2139c788395e054c0c07e5065` and `1ea9efbf77ce40c12835baf662f9ed8a2be4c896` (no conflict). The one conflict of the first was in `tests/asset_group_tests.cpp`: the new tests now write `assets::detail::` in full as well.
+- Branch `claude/sidecars`, PR 195. Base: `lead/integrate-25` at `070c72c807096fe3ffb755d35f324178ce032317`, then merged with `2bdb234c704e4905715cd68b8cc782abfac5a185` and `b872b1673b189890bdb9622d48b5c4414a9a50ae`, and for the fixes of the review with `9274a7a4bbb328d2139c788395e054c0c07e5065` `1ea9efbf77ce40c12835baf662f9ed8a2be4c896` and `8a2e297375381c1e79b0e573539fbaae67fd9b3e` (no conflict). The one conflict of the first was in `tests/asset_group_tests.cpp`: the new tests now write `assets::detail::` in full as well.
 - Nothing was built or run when this was written. The results of the Linux runs belong in the review.
 
 ## What a person notices
@@ -19,6 +19,8 @@
 A move gives an `.xmp` file to both sides when another file in the folder may need it: a copy goes along and the file stays. The question says so, or a notice afterwards when there was no question.
 
 | A photo and its `.xmp` file come to a folder where another photo has the same name | | It asks: the same photo, different photos, or skip |
+| A photo without an `.xmp` file comes to a folder that has one with its name | | The same question. It says whose ratings are there |
+| Files from two folders with the same name are pasted together, and one of them has ratings | | The same question |
 | A rename to a name that another photo or `.xmp` file has | | The dialog says so in one line, and the rename stays possible |
 | A rename or a move that was interrupted between a photo and its `.xmp` file | | The notice names both files and where they are, and "Show" opens the folder |
 
@@ -34,7 +36,7 @@ The titles and the results count what was selected. The question of a delete say
 6. **Files in no group** (`f849db96`, the lead's decision of January 2, 2027). `expand` finds the `.xmp` files of a requested file that no group has, in the listing that it has read anyway. `SidecarRule` still says which stay. Groups don't change. Contract: ASSET-GROUP, "Files in no group".
 7. **Rename** (`daf578cb` and the two small commits after it, the lead's decision of January 2, 2027). `planRename` has the scope `sidecars`. One rename is now a list of steps that all happen or are all taken back. Contract: ASSET-GROUP, "A rename takes its `.xmp` files along".
 
-8. **The review** (`docs/verification/SIDECARS-REVIEW.md`, the lead's decisions of January 2, 2027), from `0222c2ad` on. Copy, move and paste ask when a photo of the same name is already there, a rename says who shares the ratings, and the notice after an interruption names the photo and its ratings. With notes 1 (an `.xmp` file that comes while the rename dialog is open goes along), 5 (a copy that couldn't be removed again is named) and 6 (words). Contract: ASSET-GROUP, "An `.xmp` file lands beside another photo", and OPERATION-JOURNAL, "What the start-up check shows".
+8. **The review** (`docs/verification/SIDECARS-REVIEW.md`, the lead's decisions of January 2, 2027), from `0222c2ad` on. Copy, move and paste ask when a photo of the same name is already there, a rename says who shares the ratings, and the notice after an interruption names the photo and its ratings. With notes 1 (an `.xmp` file that comes while the rename dialog is open goes along), 5 (a copy that couldn't be removed again is named) and 6 (words). The lead's answer to the open points of that round added two cases: an `.xmp` file that is there already, and two folders in one command. `Namesakes` in `src/app/sidecar_rule.hpp` finds all three, in the plan and right before a file goes. Contract: ASSET-GROUP, "An `.xmp` file lands beside another photo", and OPERATION-JOURNAL, "What the start-up check shows".
 
 ## Decisions taken
 
@@ -44,6 +46,11 @@ The titles and the results count what was selected. The question of a delete say
 - **New names avoid a number that another photo has**, or the photo would share that one's ratings.
 - **The rename line can come too late to be read**, when somebody types a name and presses Enter at once. The rename goes on, because the line asks nothing.
 - **An `.xmp` file that was picked by itself asks as well.**
+- **An `.xmp` file that is there and that no photo uses asks too.** The photo that comes would show its ratings, and nobody can tell whose they were.
+- **Of two files from different folders the later one gets the number, or is skipped.** The first has its name by then, and the order is that of the selection.
+- **The question names one pair.** With more than one, the text says "such as". If both kinds are in one command, it speaks of the kind that comes first.
+- **A destination that can't be listed raises no question** (accepted by the lead). The names are still checked one by one right before each file goes.
+- **`enqueueTransfer`, `pasteTo` and `MutationService::renamePath` are called only by tests** (`enqueueTransfer` also by `pasteTo`). Nothing that a person can reach uses them, in QML or in C++, so they stay as they are and ask nothing.
 - **Interrupted: the numbers are left out when every operation is such a rename**, because the names say it better. For a move of many photos both are said. Only the first photo is named in the notice, and the others are counted.
 - **Words.** "Ratings" is what the person reads, and ".xmp" stands only where the file itself is meant: its name, the count in the question of a delete, and a name that is taken.
 
@@ -190,12 +197,32 @@ And in the second run:
 
 Of the tests that came with the review, only the rows named here count in the first two runs, because their other faults may reach more of them.
 
+**The open points of the review (January 2).** New tests: `ratingsOfTheSameNameAreThere`, `filesOfTwoFolders`, `aCardToAnEmptyFolderAsksNothing`, `ratingsOfTheSameNameComeLater` (`sidecar_move`), `theQuestionSaysWhatIsThere` with a RAW file and its JPEG in two steps, `whatCameLaterIsNamed` (`sidecar_default_ui`). In `aSidecarStaysWithAPhotoThatCantGo` (`asset_group`) the photo that goes alone in a move now gets a number, because an `.xmp` file with its name is there. Red, by run:
+
+| Run | Taken back | Red |
+| --- | --- | --- |
+| 1 | The question | `sidecar_move`: the eight rows of `ratingsOfTheSameNameAreThere` that ask, the five of `filesOfTwoFolders`, `ratingsOfTheSameNameComeLater`; `sidecar_default_ui`, `theQuestionSaysWhatIsThere`: every row but "all of a card"; `asset_group`, `aSidecarStaysWithAPhotoThatCantGo`: "no number is free" |
+| 2 | Two folders in one command | `sidecar_move`: the same five rows of `filesOfTwoFolders`; `sidecar_default_ui`: "two folders", "two folders, two photos" |
+| 2 | The text for ratings that are there, and the button (above) | `sidecar_default_ui`, `theQuestionSaysWhatIsThere`: every row but "all of a card" |
+| 3 | What one folder shared already is no question | `sidecar_move`, `filesOfTwoFolders`: "one folder, files of no set"; `aCardToAnEmptyFolderAsksNothing` |
+| 3 | A number that an `.xmp` file has is no free one | `sidecar_move`, `ratingsOfTheSameNameAreThere`: "the number has ratings too" |
+| 3 | A video beside a photo has its own | the same: "a video beside a photo" |
+| 3 | Which files never have one | the same: "a file that never has one" |
+| 3 | Its own counts first | the same: "it brings its own" |
+| 3 | A name that is taken is an ordinary collision | the same: "its name is taken"; `filesOfTwoFolders`: "both have their own" |
+| 3 | The names of "the same photo", and what the command itself put there | the same: "the same photo"; `filesOfTwoFolders`: the two rows "the same photo"; `sidecar_default_ui`, `theQuestionSaysWhatIsThere`: every row but "all of a card" |
+| 3 | Looked at again before the photo goes | `sidecar_move`: `ratingsOfTheSameNameComeLater` |
+| 3 | The sentence for an `.xmp` file | `sidecar_default_ui`: `whatCameLaterIsNamed` |
+
+The other rows of these tests stay green in runs 2 and 3.
+
 ## Notes of the review that stay as they are
 
 - Note 2: two choices that do the same, where the whole set would take nothing more than the first choice.
 - Note 3: the two halves of a pair moved one after the other. The second one's `.xmp` file finds the name taken.
 - Note 4: a stop between a photo and its `.xmp` file leaves them apart, and says so.
 - Links: nothing changes, as the lead decided.
+- For 1.1, accepted for 1.0 by the lead: the notice after an interruption is lost if the program is closed before somebody has read it.
 
 ## Files and grant
 
@@ -207,6 +234,7 @@ Inside the brief, except: `CollisionPolicy::KeepNames` in `include/glancelot/cop
 - The wait of the window while 20,000 `.xmp` files stay: `manyThatStay` logs it and sets no limit.
 - How long the preview of a rename takes in a very large folder on a slow network drive: it lists the folder once more to say whose ratings are shared, also for a photo without an `.xmp` file and for "Rename only this file". It runs on a worker, and right before the rename a photo without an `.xmp` file asks for four names only.
 - How a rename with an `.xmp` copy feels on a slow network drive: it reads the folder once more right before the rename, and saves the copy to the drive. Nothing of that runs for a photo without an `.xmp` file.
+- How long a paste takes in a very large folder on a slow network drive: the destination is listed once for the plan, as before, and now again right before the first file goes, also for photos without an `.xmp` file. Both run on a worker.
 - No test covers the timing flag in the performance log (an `.xmp` file that stays is no cancelled delete).
 - A real drive that can't confirm that files are saved, with an `.xmp` copied in a move on one drive.
 

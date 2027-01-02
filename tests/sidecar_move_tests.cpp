@@ -70,9 +70,9 @@ struct Place {
         copy_safety::setFaultHookForTesting({});
         mutation_journal::install(nullptr);
     }
-    QString file(const QString& name) const { return from + "/" + name; }
+    QString file(const QString& name) const { return QDir::cleanPath(from + "/" + name); } // "../other/a.jpg" is in another folder
     bool make(const QStringList& names) const {
-        return std::all_of(names.begin(), names.end(), [this](const QString& name) { return writeBytes(file(name), name.toUtf8()); });
+        return std::all_of(names.begin(), names.end(), [this](const QString& name) { return QDir().mkpath(QFileInfo(file(name)).path()) && writeBytes(file(name), name.toUtf8()); });
     }
     // In the folder that they go to.
     bool put(const QStringList& names) const {
@@ -297,6 +297,134 @@ private slots:
         QCOMPARE(entriesIn(place.to), now);
         QCOMPARE(entriesIn(place.from), left);
         for (const QString& name : there) QCOMPARE(filesIn(place.to)[name], name);
+    }
+    // The same, the other way round: the .xmp file is there, and a photo that brings none would show those ratings.
+    void ratingsOfTheSameNameAreThere_data() {
+        QTest::addColumn<QStringList>("files");    // all but the .xmp files are picked
+        QTest::addColumn<QStringList>("there");
+        QTest::addColumn<QString>("ratings");      // what it would read there. Empty: it doesn't ask that
+        QTest::addColumn<QStringList>("with");     // the files there that read it
+        QTest::addColumn<int>("policy");
+        QTest::addColumn<QStringList>("come");
+        const int skip = int(CopyMoveService::CollisionPolicy::Skip), number = int(CopyMoveService::CollisionPolicy::RenameBoth), share = int(CopyMoveService::CollisionPolicy::KeepNames);
+        const QStringList photo{"a.jpg"}, rated{"a.CR2", "a.xmp"}, raw{"a.CR2"}, none{}, numbered{"a (2).jpg"};
+        QTest::newRow("the same photo") << photo << rated << "a.xmp" << raw << share << photo;
+        QTest::newRow("different photos") << photo << rated << "a.xmp" << raw << number << numbered;
+        QTest::newRow("skip") << photo << rated << "a.xmp" << raw << skip << none;
+        QTest::newRow("no photo uses them") << photo << QStringList{"a.xmp"} << "a.xmp" << none << number << numbered;
+        QTest::newRow("its whole name") << photo << QStringList{"a.jpg.xmp"} << "a.jpg.xmp" << none << number << numbered;
+        QTest::newRow("the number has ratings too") << photo << QStringList{"a (2).xmp", "a.CR2", "a.xmp"} << "a.xmp" << raw << number << QStringList{"a (3).jpg"};
+        QTest::newRow("a RAW file and its JPEG") << QStringList{"a.CR2", "a.jpg"} << QStringList{"a.xmp"} << "a.xmp" << none << number << QStringList{"a (2).CR2", "a (2).jpg"};
+        QTest::newRow("a video, and no photo") << QStringList{"a.mov"} << QStringList{"a.xmp"} << "a.xmp" << none << number << QStringList{"a (2).mov"};
+        QTest::newRow("a video beside a photo") << QStringList{"a.mov"} << QStringList{"a.jpg", "a.xmp"} << "" << none << number << QStringList{"a.mov"};
+        QTest::newRow("it brings its own") << QStringList{"a.jpg", "a.jpg.xmp"} << rated << "" << none << number << QStringList{"a.jpg", "a.jpg.xmp"};
+        QTest::newRow("its name is taken") << photo << QStringList{"a.jpg", "a.xmp"} << "" << none << number << numbered;
+        QTest::newRow("a file that never has one") << QStringList{"a.pp3"} << rated << "" << none << number << QStringList{"a.pp3"};
+        QTest::newRow("another photo's whole name") << photo << QStringList{"a.CR2", "a.CR2.xmp", "b.xmp"} << "" << none << number << photo;
+    }
+    void ratingsOfTheSameNameAreThere() {
+        QFETCH(QStringList, files);
+        QFETCH(QStringList, there);
+        QFETCH(QString, ratings);
+        QFETCH(QStringList, with);
+        QFETCH(int, policy);
+        QFETCH(QStringList, come);
+        Place place;
+        QVERIFY(place.make(files) && place.put(there));
+        QStringList picked;
+        for (const QString& name : files) if (!name.endsWith(".xmp")) picked << name;
+        QVERIFY(place.ask(picked, "sidecars"));
+        QVariantList asks;
+        for (const QVariant& row : place.plan["collisions"].toList()) if (row.toMap().contains("sharedWith")) asks << row;
+        QCOMPARE(asks.size(), ratings.isEmpty() ? 0 : 1); // one for the files of a set
+        if (!asks.isEmpty()) {
+            QCOMPARE(asks[0].toMap()["ratings"].toString(), ratings);
+            QCOMPARE(asks[0].toMap()["sharedWith"].toStringList(), with);
+            QVERIFY(!asks[0].toMap().contains("arriving"));
+        }
+        QVERIFY(place.go(CopyMoveService::CollisionPolicy(policy)));
+        QVERIFY2(place.errors.isEmpty(), qPrintable(place.errors.values().join(", ")));
+        QStringList now = there + come;
+        now.sort();
+        QCOMPARE(entriesIn(place.to), now);
+        for (const QString& name : there) QCOMPARE(filesIn(place.to)[name], name);
+    }
+    // Two folders, such as two memory cards, can have the same numbers. What shared its ratings in one folder already is no question.
+    void filesOfTwoFolders_data() {
+        QTest::addColumn<QStringList>("files");    // in this order, all but the .xmp files are picked
+        QTest::addColumn<QString>("arriving");     // the file that the question is about. Empty: it doesn't ask that
+        QTest::addColumn<QStringList>("with");
+        QTest::addColumn<int>("policy");
+        QTest::addColumn<QStringList>("come");
+        const int skip = int(CopyMoveService::CollisionPolicy::Skip), number = int(CopyMoveService::CollisionPolicy::RenameBoth), share = int(CopyMoveService::CollisionPolicy::KeepNames);
+        const QStringList second{"a.jpg", "a.xmp", "../other/a.CR2"}, first{"../other/a.CR2", "a.jpg", "a.xmp"}, photo{"a.jpg"}, raw{"a.CR2"}, none{}, together{"a.CR2", "a.jpg", "a.xmp"};
+        QTest::newRow("the second has none, the same photo") << second << "a.CR2" << photo << share << together;
+        QTest::newRow("the second has none, different photos") << second << "a.CR2" << photo << number << QStringList{"a (2).CR2", "a.jpg", "a.xmp"};
+        QTest::newRow("the second has none, skip") << second << "a.CR2" << photo << skip << QStringList{"a.jpg", "a.xmp"};
+        QTest::newRow("the first has none, the same photo") << first << "a.jpg" << raw << share << together;
+        QTest::newRow("the first has none, different photos") << first << "a.jpg" << raw << number << QStringList{"a (2).jpg", "a (2).xmp", "a.CR2"};
+        QTest::newRow("both have their own") << QStringList{"a.jpg", "a.xmp", "../other/a.CR2", "../other/a.xmp"} << "" << none << number << QStringList{"a (2).CR2", "a (2).xmp", "a.jpg", "a.xmp"};
+        QTest::newRow("neither has one") << QStringList{"a.jpg", "../other/a.CR2"} << "" << none << number << QStringList{"a.CR2", "a.jpg"};
+        QTest::newRow("whole names") << QStringList{"a.jpg", "a.jpg.xmp", "../other/a.CR2"} << "" << none << number << QStringList{"a.CR2", "a.jpg", "a.jpg.xmp"};
+        QTest::newRow("one folder, a RAW file and its JPEG") << together << "" << none << number << together;
+        QTest::newRow("one folder, files of no set") << QStringList{"a.jpg", "a.psd", "a.tif", "a.xmp"} << "" << none << number << QStringList{"a.jpg", "a.psd", "a.tif", "a.xmp"};
+    }
+    void filesOfTwoFolders() {
+        QFETCH(QStringList, files);
+        QFETCH(QString, arriving);
+        QFETCH(QStringList, with);
+        QFETCH(int, policy);
+        QFETCH(QStringList, come);
+        Place place;
+        QVERIFY(place.make(files));
+        QStringList picked;
+        for (const QString& name : files) if (!name.endsWith(".xmp")) picked << name;
+        QVERIFY(place.ask(picked, "sidecars"));
+        QVariantList asks;
+        for (const QVariant& row : place.plan["collisions"].toList()) if (row.toMap().contains("sharedWith")) asks << row;
+        QCOMPARE(asks.size(), arriving.isEmpty() ? 0 : 1);
+        if (!asks.isEmpty()) {
+            QCOMPARE(asks[0].toMap()["arriving"].toString(), arriving);
+            QCOMPARE(asks[0].toMap()["sharedWith"].toStringList(), with);
+        }
+        QVERIFY(place.go(CopyMoveService::CollisionPolicy(policy)));
+        QVERIFY2(place.errors.isEmpty(), qPrintable(place.errors.values().join(", ")));
+        QCOMPARE(entriesIn(place.to), come);
+    }
+    // A whole card, with all that cameras put side by side, comes to an empty folder without a question.
+    void aCardToAnEmptyFolderAsksNothing() {
+        Place place;
+        QStringList files;
+        for (int i = 0; i < 40; ++i) {
+            const QString photo = QString("../DCIM/%1CANON/IMG_%2").arg(100 + i / 20).arg(i, 4, 10, QLatin1Char('0'));
+            files << photo + ".CR2" << photo + ".JPG" << photo + ".xmp";
+            if (i % 2) files << photo + ".MOV" << photo + ".THM" << photo + ".JPG.xmp";
+            if (i % 3 == 0) files << photo + ".tif" << photo + ".WAV";
+        }
+        QVERIFY(place.make(files));
+        QStringList picked, names;
+        for (const QString& name : files) {
+            names << QFileInfo(name).fileName();
+            if (!name.endsWith(".xmp")) picked << name;
+        }
+        names.sort();
+        QVERIFY(place.ask(picked, "sidecars"));
+        QVERIFY(place.plan["collisions"].toList().isEmpty());
+        QVERIFY(place.go());
+        QVERIFY2(place.errors.isEmpty(), qPrintable(place.errors.values().join(", ")));
+        QCOMPARE(entriesIn(place.to), names);
+    }
+    // Ratings that came after the question: the photo that would show them stays, and the others go.
+    void ratingsOfTheSameNameComeLater() {
+        Place place;
+        QVERIFY(place.make({"a.jpg", "b.jpg"}));
+        QVERIFY(place.ask({"a.jpg", "b.jpg"}, "sidecars"));
+        QVERIFY(place.plan["collisions"].toList().isEmpty());
+        QVERIFY(place.put({"a.xmp"}));
+        QVERIFY(place.go());
+        QCOMPARE(place.errors, (QMap<QString, QString>{{"a.jpg", "DestinationShares: a.xmp"}}));
+        QCOMPARE(entriesIn(place.from), QStringList{"a.jpg"});
+        QCOMPARE(entriesIn(place.to), (QStringList{"a.xmp", "b.jpg"}));
     }
     // It is looked at again right before the photo goes. Nobody was asked about one that came after the question, so the photo stays.
     void aPhotoOfTheSameNameComesLater_data() {

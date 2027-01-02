@@ -118,7 +118,7 @@ public:
         target_(assets::detail::nativePath(clean(QDir(parent_).filePath(newName)))), was_(assets::detail::sidecarKeysOf(assets::detail::nativePath(photo))),
         willBe_(assets::detail::sidecarKeysOf(target_)), withPhoto_(assets::detail::isPhotoToo(assets::detail::nativePath(photo))), reads_(!assets::detail::neverHasSidecar(target_)) {
         sidecar_ = target_.parent_path() / assets::detail::nativePath(assets::detail::splitAssetName(newName, assets::SidecarStyle::None).stem + QStringLiteral(".xmp"));
-        if (brings && willBe_[1] != was_[1]) namesakes_.expect(sidecar_); // else they share it already
+        if (brings && willBe_[1] != was_[1]) namesakes_.expect({sidecar_, {}, true, true}); // else they share it already
     }
     void add(const assets::ListingInput& entry) {
         const QString name = assets::detail::displayPath(entry.path.filename()), path = clean(QDir(parent_).filePath(name));

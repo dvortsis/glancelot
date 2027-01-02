@@ -27,7 +27,7 @@ Item {
     property bool onlyRatings: false
     property bool takesRatings: false
     property bool keepBoth: true
-    // A photo that is there would read the .xmp file of one that comes. Only the person knows whether they are the same photo, so
+    // Two files with the same name would read one .xmp file. Only the person knows whether they are the same photo, so
     // nothing is chosen at first, and the button waits for it.
     property bool shareRatings: false
     property bool answered: false
@@ -330,6 +330,8 @@ Item {
         if (error.startsWith("TargetInsideTooLong")) return qsTr("The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
+        if (error.startsWith("DestinationShares: ") && error.toLowerCase().endsWith(".xmp"))
+            return qsTr("Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.").arg(error.substring(19))
         if (error.startsWith("DestinationShares: "))
             return qsTr("Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.").arg(error.substring(19))
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
@@ -735,8 +737,13 @@ Item {
                     objectName: "transferCollisionText"
                     textFormat: Text.PlainText
                     readonly property var first: flow.collisions.find(c => c.sharedWith !== undefined) // the one that the answer is about
-                    text: first && flow.collisions.length > 1 ? qsTr("Files with the same name are already in this folder, such as “%1”.").arg(first.sharedWith[0])
-                        : flow.collisions.length === 1 ? qsTr("“%1” is already in this folder.").arg(first ? first.sharedWith[0] : flow.collisions[0].name)
+                    readonly property string other: first ? first.sharedWith[0] || first.ratings : "" // what it would share them with
+                    readonly property bool more: flow.collisions.length > 1
+                    text: first && first.arriving ? flow.host.fillText(more ? qsTr("Files from different folders have the same name, such as “%1” and “%2”.")
+                                                                            : qsTr("“%1” and “%2” are from different folders and have the same name."), [other, first.arriving])
+                        : first && more ? qsTr("Files with the same name are already in this folder, such as “%1”.").arg(other)
+                        : first && first.ratings && other !== first.ratings ? flow.host.fillText(qsTr("“%1”, the ratings of “%2”, is already in this folder."), [first.ratings, other])
+                        : !more && flow.collisions.length > 0 ? qsTr("“%1” is already in this folder.").arg(first ? other : flow.collisions[0].name)
                                                        : qsTr("%L1 of these names are already in this folder.").arg(flow.collisions.length)
                     color: Theme.text
                     font.pixelSize: Theme.textSmall

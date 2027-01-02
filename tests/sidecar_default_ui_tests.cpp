@@ -294,6 +294,85 @@ private slots:
         }
         QVERIFY2(isSaid && said.toString().startsWith(QStringLiteral("Skipped, because “a.psd” came into the folder after you confirmed")), qPrintable(said.toString()));
     }
+    // One question at most, which says what is there. "Same photo" keeps every name.
+    void theQuestionSaysWhatIsThere_data() {
+        QTest::addColumn<QStringList>("files");    // below the folder of the test; "to" is where they go
+        QTest::addColumn<QStringList>("before");   // pasted first, which asks nothing
+        QTest::addColumn<QStringList>("rated");    // .xmp files that come to "to" after that
+        QTest::addColumn<QStringList>("picked");
+        QTest::addColumn<QString>("says");         // empty: no question
+        QTest::addColumn<QStringList>("there");
+        const QStringList none{}, together{"a.CR2", "a.jpg", "a.xmp"}, both{"a.CR2", "a.jpg", "a.xmp", "b.CR2", "b.jpg", "b.xmp"};
+        QTest::newRow("the ratings of a photo") << QStringList{"from/a.jpg", "to/a.CR2", "to/a.xmp"} << none << none << QStringList{"from/a.jpg"}
+            << QStringLiteral("“a.xmp”, the ratings of “a.CR2”, is already in this folder.") << together;
+        QTest::newRow("ratings that no photo uses") << QStringList{"from/a.jpg", "to/a.xmp"} << none << none << QStringList{"from/a.jpg"}
+            << QStringLiteral("“a.xmp” is already in this folder.") << QStringList{"a.jpg", "a.xmp"};
+        QTest::newRow("the ratings of two photos") << QStringList{"from/a.jpg", "from/b.jpg", "to/a.CR2", "to/a.xmp", "to/b.CR2", "to/b.xmp"} << none << none << QStringList{"from/a.jpg", "from/b.jpg"}
+            << QStringLiteral("Files with the same name are already in this folder, such as “a.CR2”.") << both;
+        QTest::newRow("two folders") << QStringList{"from/a.jpg", "from/a.xmp", "card/a.CR2"} << none << none << QStringList{"from/a.jpg", "card/a.CR2"}
+            << QStringLiteral("“a.jpg” and “a.CR2” are from different folders and have the same name.") << together;
+        QTest::newRow("two folders, two photos") << QStringList{"from/a.jpg", "from/a.xmp", "from/b.jpg", "from/b.xmp", "card/a.CR2", "card/b.CR2"} << none << none
+            << QStringList{"from/a.jpg", "from/b.jpg", "card/a.CR2", "card/b.CR2"}
+            << QStringLiteral("Files from different folders have the same name, such as “a.jpg” and “a.CR2”.") << both;
+        QTest::newRow("a RAW file, and its JPEG later") << QStringList{"from/a.CR2", "from/a.jpg"} << QStringList{"from/a.CR2"} << QStringList{"a.xmp"} << QStringList{"from/a.jpg"}
+            << QStringLiteral("“a.xmp”, the ratings of “a.CR2”, is already in this folder.") << together;
+        QTest::newRow("all of a card") << QStringList{"from/a.jpg", "from/a.xmp", "from/b.jpg", "from/b.jpg.xmp", "from/c.mov", "from/d.jpg"} << none << none
+            << QStringList{"from/a.jpg", "from/b.jpg", "from/c.mov", "from/d.jpg"} << "" << QStringList{"a.jpg", "a.xmp", "b.jpg", "b.jpg.xmp", "c.mov", "d.jpg"};
+    }
+    void theQuestionSaysWhatIsThere() {
+        QFETCH(QStringList, files); QFETCH(QStringList, before); QFETCH(QStringList, rated); QFETCH(QStringList, picked); QFETCH(QString, says); QFETCH(QStringList, there);
+        const QString work = root.filePath(QString("case%1").arg(++cases));
+        QVERIFY(QDir().mkpath(work + "/to"));
+        for (const QString& name : files) QVERIFY(QDir().mkpath(QFileInfo(work + '/' + name).path()) && writeBytes(work + '/' + name, name.toUtf8()));
+        const std::shared_ptr<OperationJournal> journal = OperationJournal::open(work + "/journal", nullptr);
+        QVERIFY(journal);
+        mutation_journal::install(mutation_journal::adapt(journal, work + "/journal"));
+        QObject* flow = h->object("transferFlow");
+        QObject* dialog = h->object("transferConfirmation");
+        QSignalSpy shown(dialog, SIGNAL(visibleChanged())), pasted(h->viewer.copyMoveService(), &CopyMoveService::batchFinished);
+        const auto paste = [&](const QStringList& names) {
+            QStringList paths;
+            for (const QString& name : names) paths << work + '/' + name;
+            return QMetaObject::invokeMethod(flow, "markCopy", Q_ARG(QVariant, paths)) && QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, work + "/to"));
+        };
+        // A JPEG that isn't taken along is a choice of its own, so the first step takes it as it is offered: the files that were picked.
+        int batches = 0;
+        if (!before.isEmpty()) {
+            QVERIFY(paste(before));
+            QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool() && flow->property("phase").toString() == "confirm", kWait);
+            QVERIFY(!seen("transferCollisionText"));
+            press("transferConfirm"); if (QTest::currentTestFailed()) return;
+            QTRY_VERIFY_WITH_TIMEOUT(pasted.size() == 1 && !dialog->property("visible").toBool() && copy_safety::sweepsPendingForTesting == 0, 30000);
+            batches = 1;
+            shown.clear();
+        }
+        for (const QString& name : rated) QVERIFY(writeBytes(work + "/to/" + name, "rated"));
+        QVERIFY(paste(picked));
+        QTRY_VERIFY_WITH_TIMEOUT((dialog->property("opened").toBool() && flow->property("phase").toString() == "confirm") || pasted.size() > batches, kWait);
+        QCOMPARE(pasted.size() > batches, says.isEmpty());
+        if (!says.isEmpty()) {
+            QCOMPARE(seen("transferCollisionText")->property("text").toString(), says);
+            QVERIFY(!seen("transferConfirm")->isEnabled());
+            press("transferShare"); if (QTest::currentTestFailed()) return;
+            press("transferConfirm"); if (QTest::currentTestFailed()) return;
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(pasted.size() == batches + 1 && copy_safety::sweepsPendingForTesting == 0, 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
+        QCOMPARE(shown.size(), says.isEmpty() ? 0 : 2);  // opened and closed once, or never
+        QVERIFY(!h->object("transferResults")->property("visible").toBool());
+        QCOMPARE(entriesIn(work + "/to"), there);
+    }
+    // The results say of a file that stayed what came while the question was open.
+    void whatCameLaterIsNamed() {
+        const QMap<QString, QString> said{
+            {"DestinationShares: a.xmp", QStringLiteral("Skipped, because “a.xmp” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.")},
+            {"DestinationShares: a.CR2", QStringLiteral("Skipped, because “a.CR2” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.")}};
+        for (auto one = said.begin(); one != said.end(); ++one) {
+            QVariant text;
+            QVERIFY(QMetaObject::invokeMethod(h->object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, text), Q_ARG(QVariant, one.key()), Q_ARG(QVariant, QString())));
+            QCOMPARE(text.toString(), one.value());
+        }
+    }
     // One line says who shares ratings under the new name. One that came after that line isn't shared without a word, and the next press is the answer.
     void aRenameSaysWhoSharesTheRatings_data() {
         QTest::addColumn<QStringList>("files");

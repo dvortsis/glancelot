@@ -1856,7 +1856,7 @@ struct BatchItem {
     bool copy{};   // a sidecar in a move that another file still needs: the original stays
     bool picked{}; // a sidecar that was asked for itself, where the others go along with their photos
     bool describesAll{};   // an IMG.xmp, which every file called IMG shares
-    QStringList besides{}; // the files at the destination that the person said it may be shared with
+    QStringList besides{}; // the files at the destination that the person said it may share marks with
 };
 struct PlannedItem {
     BatchItem item;
@@ -1924,7 +1924,12 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
                        QString chosen; bool taken{}; // the name it gets there, and whether its own is taken
                        QString neededBy{};           // the file that the original of a copied sidecar stays for
                        QString kept{};               // the name it gets when the marks are shared
-                       QStringList besides{};        // the files there that would share this sidecar under its own name
+                       // Under its own name it would share marks: with these files there, or with one that the command brings from
+                       // another folder (`arriving`). `ratings`: the sidecar, if that isn't this one. `users`: whose it is.
+                       QStringList besides{}, users{};
+                       QString ratings{};
+                       bool arriving{};
+                       bool shares() const { return arriving || !besides.isEmpty(); }
                        bool describesAll() const { return assets::detail::isSidecar(snapshot) && planned.member.sidecar != assets::SidecarStyle::FullName; } };
     std::vector<std::vector<Candidate>> assetsInOrder;
     std::map<std::string, std::size_t> assetOfKey;
@@ -2026,29 +2031,50 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
 
     const QDir target(destinationDir);
     const fs::path destinationPath = nativePath(destinationDir);
+    const auto arrival = [&](const Candidate& member, const QString& name) { return Arrival{destinationPath / nativePath(name), member.snapshot.path, isSidecar(member.snapshot), member.describesAll()}; };
+    const auto isFile = [](const Candidate& member) { return member.snapshot.kind == TargetKind::File; };
     Namesakes namesakes; // found in the same read
-    for (const auto& asset : assetsInOrder) for (const auto& member : asset) if (member.describesAll()) namesakes.expect(destinationPath / nativePath(member.name));
+    for (const auto& asset : assetsInOrder) for (const auto& member : asset) if (isFile(member)) namesakes.expect(arrival(member, member.name));
     const NameSet present = destinationExists ? NameSet::read(destinationPath, cancel, [&](const assets::ListingInput& entry) { namesakes.add(destinationPath, entry); }) : NameSet(true);
     if (stopped()) return plan;
-    // The files there that would share the marks of this one under that name, and aren't part of the command.
-    const auto besides = [&](const std::vector<Candidate>& asset, const Candidate& member, const QString& name) {
-        QStringList found;
-        if (!member.describesAll()) return found;
-        const bool withPhoto = std::any_of(asset.begin(), asset.end(), [](const Candidate& one) { return !isSidecar(one.snapshot) && isPhotoToo(one.snapshot.path); });
-        for (const fs::path& path : namesakes.of(destinationPath / nativePath(name), withPhoto)) found << displayPath(path.filename());
-        return found;
+    // The asset under the names that it would get, and the members that share marks there: with what is there, else with what the command
+    // brings from another folder under the names given out so far (`given`).
+    const auto arrivalsOf = [&](const std::vector<Candidate>& asset, const auto& nameOf) {
+        std::vector<Arrival> arrivals;
+        for (const Candidate& member : asset) if (isFile(member)) arrivals.push_back(arrival(member, nameOf(member)));
+        return arrivals;
+    };
+    const auto meets = [&](const Arrival& one, const std::vector<Arrival>& arrivals, const Namesakes& given) {
+        auto there = namesakes.metBy(one, arrivals, given.hasPhoto(one.at));
+        const bool arriving = there.empty();
+        if (arriving) there = given.metBy(one, arrivals, namesakes.hasPhoto(one.at));
+        return std::pair(std::move(there), arriving);
+    };
+    const auto findShared = [&](std::vector<Candidate>& asset, const Namesakes& given) {
+        const auto names = [](const std::vector<fs::path>& paths) { QStringList list; for (const fs::path& path : paths) list << displayPath(path.filename()); return list; };
+        const auto arrivals = arrivalsOf(asset, [](const Candidate& member) { return member.name; });
+        for (Candidate& member : asset) if (isFile(member)) {
+            const auto [found, arriving] = meets(arrival(member, member.name), arrivals, given);
+            if (found.empty()) continue;
+            member.arriving = arriving;
+            if (!arriving) member.besides = names(found);
+            if (isSidecar(member.snapshot)) { member.users = names(found); continue; }
+            const Namesakes& where = arriving ? given : namesakes;
+            member.ratings = displayPath(found.front().filename());
+            member.users = names(where.of(found.front(), where.hasPhoto(found.front())));
+        }
     };
     const auto partsOf = [](const std::vector<Candidate>& asset, const Candidate& member) {
         const bool folder = member.snapshot.kind == TargetKind::Folder;
         return asset.size() > 1 && !folder ? splitAssetName(member.name, member.planned.member.sidecar) : nameParts(member.name, folder);
     };
     // The first number with which no name of the asset is taken and no other photo shares its marks.
-    const auto freeNumber = [&](const std::vector<Candidate>& asset, const NameSet& names) {
+    const auto freeNumber = [&](const std::vector<Candidate>& asset, const NameSet& names, const Namesakes& given) {
         return firstFreeNumber([&](int n) {
-            return std::none_of(asset.begin(), asset.end(), [&](const Candidate& member) {
-                const QString name = numberedName(partsOf(asset, member), n);
-                return names.contains(name) || !besides(asset, member, name).isEmpty();
-            });
+            const auto nameOf = [&](const Candidate& member) { return numberedName(partsOf(asset, member), n); };
+            if (std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(nameOf(member)); })) return false;
+            const auto arrivals = arrivalsOf(asset, nameOf);
+            return std::all_of(arrivals.begin(), arrivals.end(), [&](const Arrival& one) { return meets(one, arrivals, given).first.empty(); });
         }, cancel);
     };
     // The names. An asset stays as a whole when one of its names is too long there or has no free number, and so does every sidecar that
@@ -2056,14 +2082,15 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     for (bool again = true; again;) {
         bool stays = false;
         NameSet names = present; // those this plan gives out join the set, so two sources can't aim at one target
+        Namesakes given;         // and these, so that two from different folders don't share marks unasked
         for (auto& asset : assetsInOrder) {
             if (stopped()) return plan;
             for (auto& member : asset) member.taken = names.contains(member.name);
             const bool taken = std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.taken; });
-            // With a name that is taken it gets another one anyway.
-            for (auto& member : asset) member.besides = taken ? QStringList{} : besides(asset, member, member.name);
-            const bool collides = taken || std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return !member.besides.isEmpty(); });
-            const int shared = collides ? freeNumber(asset, names) : 0;
+            for (auto& member : asset) { member.besides.clear(); member.users.clear(); member.ratings.clear(); member.arriving = false; }
+            if (!taken) findShared(asset, given); // with a name that is taken it gets another one anyway
+            const bool collides = taken || std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.shares(); });
+            const int shared = collides ? freeNumber(asset, names, given) : 0;
             if (stopped()) return plan;
             for (auto& member : asset) member.chosen = shared ? numberedName(partsOf(asset, member), shared) : member.name;
             const bool unnamed = collides && !shared; // keep both can't name it, and skip leaves it: either way it doesn't run
@@ -2075,23 +2102,30 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
                 asset.clear();
                 stays = true;
             }
-            for (const auto& member : asset) names.insert(member.chosen);
+            for (const auto& member : asset) {
+                names.insert(member.chosen);
+                if (isFile(member)) given.arrives(arrival(member, member.chosen));
+            }
         }
         again = stays && leaveSidecars();
         if (stopped()) return plan;
     }
     // The names once more for the answer that the marks may be shared. Then only a name that is taken gets a number.
     const bool shares = std::any_of(assetsInOrder.begin(), assetsInOrder.end(), [](const auto& asset) {
-        return std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return !member.besides.isEmpty(); }); });
+        return std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.shares(); }); });
     if (shares) {
         NameSet names = present;
+        Namesakes given;
         for (auto& asset : assetsInOrder) {
             const bool taken = std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(member.name); });
-            const int number = taken ? freeNumber(asset, names) : 0;
+            const int number = taken ? freeNumber(asset, names, given) : 0;
             if (stopped()) return plan;
             // Without a number there, the one from above. What is taken is never replaced.
             for (auto& member : asset) member.kept = !taken ? member.name : number ? numberedName(partsOf(asset, member), number) : member.chosen;
-            for (const auto& member : asset) names.insert(member.kept);
+            for (const auto& member : asset) {
+                names.insert(member.kept);
+                if (isFile(member)) given.arrives(arrival(member, member.kept));
+            }
         }
     }
     // A move with all that belongs to the files leaves a sidecar where another file may need it, as a delete does. The photo that goes gets a
@@ -2124,8 +2158,9 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     double bytes = 0;
     for (const auto& asset : assetsInOrder) {
         if (stopped()) return plan;
-        const bool collides = std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.taken || !member.besides.isEmpty(); });
+        const bool collides = std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.taken || member.shares(); });
         const int assetIndex = nextAsset++;
+        bool said = false; // an asset shares marks as a whole, so it is one row
         for (const auto& member : asset) {
             const QString& chosen = member.chosen;
             const QString source = displayPath(member.planned.member.path);
@@ -2135,9 +2170,16 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
                                               {"requestedBy", displayPath(member.planned.requestedBy)}, {"name", member.name},
                                               {"self", member.sameFolder}});
             }
-            if (!member.besides.isEmpty()) // no name is taken, but the file there would share its marks
-                collisions.append(QVariantMap{{"path", source}, {"target", clean(target.filePath(member.besides.front()))}, {"requestedBy", displayPath(member.planned.requestedBy)},
-                                              {"name", member.name}, {"self", false}, {"sharedWith", member.besides}});
+            if (member.shares() && !std::exchange(said, true)) { // no name is taken, but the two would share their marks
+                QVariantMap row{{"path", source}, {"target", clean(target.filePath(member.arriving ? member.name : member.besides.front()))}, {"requestedBy", displayPath(member.planned.requestedBy)},
+                                {"name", member.name}, {"self", false}, {"sharedWith", member.users}};
+                if (!member.ratings.isEmpty()) row.insert(QStringLiteral("ratings"), member.ratings);
+                if (member.arriving) {
+                    const auto photo = std::find_if(asset.begin(), asset.end(), [](const Candidate& one) { return !isSidecar(one.snapshot); });
+                    row.insert(QStringLiteral("arriving"), photo == asset.end() ? member.name : photo->name);
+                }
+                collisions.append(row);
+            }
             QVariantMap row{{"path", source}, {"name", member.name}, {"kind", member.snapshot.kind == TargetKind::Folder ? "folder" : "file"},
                             {"link", member.snapshot.link}, {"bytes", double(member.snapshot.bytes)}, {"renamedTo", chosen == member.name ? QString() : chosen}, {"copied", !member.neededBy.isEmpty()}};
             if (ownSidecars && member.planned.companion) {
@@ -3505,25 +3547,28 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             if (sure && !item.copy && (!rule.hasAsked(path) || gone.contains(assets::detail::sidecarKeyOf(path)))) return std::nullopt;
             return name;
         };
-        // Nor does a sidecar land beside a photo that nobody was asked about. What this command put there itself doesn't count. The folder is
-        // read again now and then, as above. One that can't be listed says nothing, as for the plan.
+        // Nor does a file come to share marks with one that nobody was asked about. What this command put there itself doesn't count: the plan
+        // knew it. The folder is read again now and then, as above. One that can't be listed says nothing, as for the plan.
         assets::detail::Namesakes namesakes;
         const std::filesystem::path destinationPath = assets::detail::nativePath(clean(destinationDirectory));
-        for (const auto& item : items) if (item.snapshot && item.describesAll) namesakes.expect(destinationPath / assets::detail::nativePath(item.targetName));
+        const auto arrival = [&](const BatchItem& item) { return assets::detail::Arrival{destinationPath / assets::detail::nativePath(item.targetName), item.snapshot->path, assets::detail::isSidecar(*item.snapshot), item.describesAll}; };
+        const auto isFile = [](const BatchItem& item) { return item.snapshot && item.snapshot->kind == TargetKind::File; };
+        for (const auto& item : items) if (isFile(item)) namesakes.expect(arrival(item));
         QSet<QString> placed;
         QElapsedTimer destinationRead;
         qint64 destinationTook = 0;
         const auto landsBeside = [&](const std::vector<qsizetype>& asset) -> QString {
-            if (std::none_of(asset.begin(), asset.end(), [&](qsizetype i) { return items[i].describesAll; })) return {};
+            std::vector<assets::detail::Arrival> arrivals;
+            for (const qsizetype i : asset) if (isFile(items[i])) arrivals.push_back(arrival(items[i]));
+            if (namesakes.empty() || arrivals.empty()) return {};
             if (!destinationRead.isValid() || destinationRead.elapsed() > 1000 + 20 * destinationTook) {
                 destinationRead.start();
                 namesakes.forget();
                 assets::detail::activeLookupBackend().readDirectory(destinationPath, [&](const assets::ListingInput& entry) { namesakes.add(destinationPath, entry); return !state->cancelled.load(); });
                 destinationTook = destinationRead.restart();
             }
-            const bool withPhoto = std::any_of(asset.begin(), asset.end(), [&](qsizetype i) { return items[i].snapshot && !assets::detail::isSidecar(*items[i].snapshot) && assets::detail::isPhotoToo(items[i].snapshot->path); });
-            for (const qsizetype i : asset) if (items[i].describesAll)
-                for (const auto& path : namesakes.of(destinationPath / assets::detail::nativePath(items[i].targetName), withPhoto))
+            for (const qsizetype i : asset) if (isFile(items[i]))
+                for (const auto& path : namesakes.metBy(arrival(items[i]), arrivals, false))
                     if (const QString name = assets::detail::displayPath(path.filename()); !placed.contains(name) && !items[i].besides.contains(name)) return name;
             return {};
         };

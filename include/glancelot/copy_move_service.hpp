@@ -41,7 +41,7 @@ public:
         Skip,
         Overwrite,
         RenameBoth,
-        KeepNames   // only for confirmTransfer: as RenameBoth, but what would only share its .xmp file with a photo that is there keeps its name
+        KeepNames   // only for confirmTransfer: as RenameBoth, but what would only share an .xmp file with another photo keeps its name
     };
     Q_ENUM(CollisionPolicy)
 
@@ -70,7 +70,8 @@ public:
 
     // scope: "file" | "asset" | "sidecars". Summary as planScoped, plus collisions [{path, target, requestedBy}] and, from B2, replaceFate
     // "trash" | "permanent" per the trash probe. confirmTransfer executes exactly the snapshotted list; one collision policy per plan.
-    // A collision with `sharedWith` has no name that is taken: the files named there would read the same .xmp file (ASSET-GROUP).
+    // A collision with `sharedWith` has no name that is taken: the files named there would read the same .xmp file. `ratings` names that
+    // file when it isn't the one that comes, and `arriving` is there when they come from different folders in one command (ASSET-GROUP).
     // seen: a SeenFiles (glancelot/seen_files.hpp) of the files the person saw under these paths, or nothing; as in planScoped.
     Q_INVOKABLE quint64 planTransfer(const QStringList& sourcePaths, const QString& destinationDirectory,
                                      glancelot::CopyMoveService::TransferMode mode, const QString& scope, const QVariant& seen = {});

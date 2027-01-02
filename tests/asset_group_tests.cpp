@@ -2095,7 +2095,8 @@ private slots:
             QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), (QStringList{"targetTooLong", "targetTooLong"}));
         }
     }
-    // A sidecar that may belong to two photos stays with the one that can't go, and the other one then gets the name it has without it.
+    // A sidecar that may belong to two photos stays with the one that can't go, and the other one then gets the name it has without it: its own,
+    // or a number where the sidecar of another photo has that name.
     void aSidecarStaysWithAPhotoThatCantGo_data() {
         QTest::addColumn<bool>("tooLong"); // otherwise no number is free for it
         QTest::newRow("its path would be too long") << true;
@@ -2118,7 +2119,7 @@ private slots:
             const bool move = mode == CopyMoveService::TransferMode::Move;
             const QVariantMap summary = planOf(service, {raw, other}, target.path(), "asset", mode);
             QCOMPARE(namesIn(summary["targets"].toList()), move ? QStringList{"IMG.CR2"} : (QStringList{"IMG.CR2", "IMG.xmp"}));
-            QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), move ? QStringList{""} : tooLong ? (QStringList{"", ""}) : (QStringList{"IMG (2).CR2", "IMG (2).xmp"}));
+            QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), move ? QStringList{tooLong ? "" : "IMG (2).CR2"} : tooLong ? (QStringList{"", ""}) : (QStringList{"IMG (2).CR2", "IMG (2).xmp"}));
             QCOMPARE(namesIn(summary["rejected"].toList()), QStringList{"IMG.tiff"});
             QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), QStringList{tooLong ? "targetTooLong" : "noFreeName"});
             QCOMPARE(summary["rejected"].toList().value(0).toMap()["sidecars"].toString(), move ? QString("IMG.xmp") : QString());

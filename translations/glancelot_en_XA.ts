@@ -4418,6 +4418,18 @@
         <translation>[Fîlés wîth thé sàmé ñàmé àré àlréàdý îñ thîs fõldér, sûçh às “%1”.]</translation>
     </message>
     <message>
+        <source>“%1”, the ratings of “%2”, is already in this folder.</source>
+        <translation>[“%1”, thé ràtîñgs õf “%2”, îs àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>“%1” and “%2” are from different folders and have the same name.</source>
+        <translation>[“%1” àñd “%2” àré frõm dîfféréñt fõldérs àñd hàvé thé sàmé ñàmé.]</translation>
+    </message>
+    <message>
+        <source>Files from different folders have the same name, such as “%1” and “%2”.</source>
+        <translation>[Fîlés frõm dîfféréñt fõldérs hàvé thé sàmé ñàmé, sûçh às “%1” àñd “%2”.]</translation>
+    </message>
+    <message>
         <source>%L1 of these names are already in this folder.</source>
         <translation>[%L1 õf thésé ñàmés àré àlréàdý îñ thîs fõldér.]</translation>
     </message>
@@ -4500,6 +4512,10 @@
     <message>
         <source>Skipped, because “%1” came into the folder after you confirmed, and the two would share their ratings. Paste again to choose.</source>
         <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé twõ wõûld shàré théîr ràtîñgs. Pàsté àgàîñ tõ çhõõsé.]</translation>
+    </message>
+    <message>
+        <source>Skipped, because “%1” came into the folder after you confirmed, and the file would show those ratings. Paste again to choose.</source>
+        <translation>[Skîppéd, béçàûsé “%1” çàmé îñtõ thé fõldér àftér ýõû çõñfîrméd, àñd thé fîlé wõûld shõw thõsé ràtîñgs. Pàsté àgàîñ tõ çhõõsé.]</translation>
     </message>
     <message>
         <source>It stays, because “%1” may need it.</source>
