@@ -1,7 +1,8 @@
 # Ratings of a large folder: one listing for all portions (C2B)
 
-- Branch `claude/marks-portions`. Base: `lead/integrate-27` at `5952c9a48b0dd92d66261bf9a43be44cd49d80ae`. Code tip: `76dae6c78246fe00c2b6f35ed3c8bb6f7c149ebc`; after it only this file.
-- Nothing was built or run when this was written. Both Linux runs are queued on the code tip: the logs are `marks-portions-76dae6c7.log` and `marks-portions-76dae6c7-faults.log`.
+- Branch `claude/marks-portions`. Base: `lead/integrate-27` at `5952c9a48b0dd92d66261bf9a43be44cd49d80ae`. Code tip: `1df1017170291a0709da857bdd554a9a39a674cf`; after it only this file.
+- The first Linux run, on `76dae6c7`, didn't compile: `metadata_keys.hpp` declares a `FolderPass` in the outer namespace, so the same name in `sidecar` was ambiguous. It is `SidecarPass` now. Lesson: before naming a type, search the headers of the outer namespace for the name.
+- No run with a result was there when this was written. Both Linux runs are queued on the code tip: the logs are `marks-portions-1df10171.log` and `marks-portions-1df10171-faults.log`.
 
 ## What was found
 
@@ -28,7 +29,7 @@ These numbers come from the code. The tests count the listings; the looks at fil
 
 ## What changed
 
-- `sidecar::FolderPass` in `src/app/sidecar_service.hpp`. `reader(pass)` lists the folder for the first portion, and the later ones go by that listing. Reads of a few photos in that folder use it as well, as long as the pass lives, and still check each answer.
+- `sidecar::SidecarPass` in `src/app/sidecar_service.hpp`. `reader(pass)` lists the folder for the first portion, and the later ones go by that listing. Reads of a few photos in that folder use it as well, as long as the pass lives, and still check each answer.
 - `CullingController` has one pass for each reading of a folder. `folderChanged()` and `sidecarsChanged()` end its listing.
 - The helper (`src/worker/sidecar_server.hpp`): with `pass`, what the listing says of a file holds. A photo without an `.xmp` file is answered at once with `none`. The protocol is version 5.
 - When the person goes to another folder, the rest of the portion isn't read. Before, the new folder's rows waited for it.
