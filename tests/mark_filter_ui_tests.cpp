@@ -297,7 +297,7 @@ private slots:
         QVERIFY(both && both->hasActiveFocus() && !both->property("checked").toBool());
         QCOMPARE(focus.size(), 0); QCOMPARE(seen.size(), 0);
         // With nothing left to switch it goes, and the keyboard is at Cancel, not nowhere.
-        QVERIFY(QFile::remove(media.dir.filePath("p2.xmp")));
+        QVERIFY(QFile::remove(media.dir.filePath("p2.png.xmp")));
         press(Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(deletion()->property("withStars").toBool(), kWait); QVERIFY(asks());
         press(Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(!deletion()->property("withStars").toBool(), kWait); QVERIFY(asks());
         QVERIFY(!seenPart("deleteWithStars"));
