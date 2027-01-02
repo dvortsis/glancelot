@@ -77,6 +77,7 @@ if(GLANCELOT_BUILD_VIEWER)
   set_source_files_properties(ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
   qt_add_qml_module(glancelot URI Glancelot VERSION 1.0 QML_FILES ui/Main.qml ui/Theme.qml ui/ThemePicker.qml ui/Filmstrip.qml ui/FolderTree.qml ui/PhotoGrid.qml
     ui/PaneArrangement.qml ui/SettingsDialog.qml ui/SettingRow.qml ui/UiButton.qml ui/UiComboBox.qml ui/UiDialog.qml ui/UiIcon.qml ui/UiScrollBar.qml ui/UiSwitch.qml ui/UiTextField.qml ui/DeleteFlow.qml ui/ShortcutCheatSheet.qml ui/MetadataHud.qml ui/AnimationBar.qml ui/RenameFlow.qml ui/TransferHud.qml ui/CommandMenuItem.qml ui/ShortcutRecorder.qml
+    ui/CompareFlow.qml ui/CompareView.qml # C3
     ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml ui/RatingBadge.qml # B1, RATING-BADGE
     ui/RestartReport.qml # B2-SLIM-B
     ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml) # C2A
@@ -405,6 +406,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
   include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
   include(cmake/ShownFileIdentityTests.cmake) # SHOWN-FILE-IDENTITY
+  include(cmake/ComparePanesTests.cmake) # C3
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

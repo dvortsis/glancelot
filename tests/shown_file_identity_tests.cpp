@@ -1274,6 +1274,43 @@ private slots:
         if (how == "all of them") QCOMPARE(reads, before);
         else QTRY_VERIFY_WITH_TIMEOUT(reads > before, kWait); // the numbers mean something there, and another one is another file
     }
+    // What is told of such a drive has the look as it was with it, for whoever compares two looks by itself (C3).
+    void theLookAsItWasComesAlong_data() { QTest::addColumn<bool>("lasting"); QTest::newRow("numbers that last") << true; QTest::newRow("made up at each look") << false; }
+    void theLookAsItWasComesAlong() {
+        QFETCH(bool, lasting);
+        detail::numbersForTesting = lasting ? kLasting : kUnsure;
+        QTemporaryDir root;
+        const QString photos = root.filePath("photos"), a = photos + "/a.png";
+        QVERIFY(root.isValid() && QDir().mkpath(photos) && picture(a, Qt::red));
+        std::atomic<int> looks{0};
+        int heard = 0, wrong = 0, other = 0;
+        fs_watch::ControllerTestHooks hooks;
+        hooks.options.read = [&, photos](const QString& path, std::stop_token stop) {
+            auto found = fs_watch::snapshot(path, stop);
+            if (path != photos || lasting) return found;
+            const int look = ++looks;
+            for (auto entry = found.entries.begin(); entry != found.entries.end(); ++entry) entry->revision.object += std::uint64_t(look) << 40;
+            return found;
+        };
+        hooks.pending = [&](const fs_watch::Observation& seen) {
+            if (!seen.after || !seen.after->complete) return;
+            ++heard;
+            const auto was = fs_watch::asItWas(seen.after);
+            wrong += seen.after->numbersLast != lasting || was->numbersLast != lasting || was->really || was->entries.size() != seen.after->entries.size();
+            other += was != seen.after && was->entries[fs_watch::key(a)].revision.object != seen.after->entries[fs_watch::key(a)].revision.object;
+        };
+        HookScope scope(hooks);
+        ViewerController viewer;
+        viewer.open(a);
+        QTRY_VERIFY_WITH_TIMEOUT(showing(viewer, a) && heard > 0, kWait);
+        for (int i = 0; i < 2; ++i) {
+            const int already = heard;
+            QVERIFY(writeBytes(photos + QString("/note%1.txt").arg(i), "a note"));
+            QTRY_VERIFY_WITH_TIMEOUT(heard > already, kWait);
+        }
+        QCOMPARE(wrong, 0);
+        if (lasting) QCOMPARE(other, 0); else QTRY_VERIFY_WITH_TIMEOUT(other > 0, kWait);
+    }
     void aNumberThatAnotherFileHadCounts() {
         fs_watch::Revision file;
         file.known = file.regular = true;

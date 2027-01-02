@@ -157,7 +157,9 @@ class Monitor {
                 if(!dirty||(!forced&&now-lastDirty<120&&now-firstDirty<500))return;
                 dirty=false;lastProbe=now;
                 const auto cancellation=state->stop.get_token();
-                auto lookedAt=std::make_shared<const Snapshot>(state->options.read(scope.directory,cancellation));
+                auto read=std::make_shared<Snapshot>(state->options.read(scope.directory,cancellation));
+                read->numbersLast=read->revision.known&&numbersLast(scope.directory);
+                std::shared_ptr<const Snapshot> lookedAt=std::move(read);
                 // Normalize before probing: on POSIX, missing-folder/.. cannot
                 // be traversed after the folder was renamed or deleted.
                 const auto parentPath=QDir::cleanPath(QDir(scope.directory).absolutePath()+"/..");
@@ -249,7 +251,9 @@ class Monitor {
     private:
         static std::shared_ptr<const Snapshot> tell(Look& last,std::shared_ptr<const Snapshot> now) {
             auto told=last.was?withNumbersTold(*last.was,*last.told,*now):nullptr;
-            last={now,told?std::move(told):now};
+            if(told)told->really=now;
+            last.was=now;
+            if(told)last.told=std::move(told);else last.told=std::move(now);
             return last.told;
         }
         void keepImageNumber(Revision& image,const Request& of) {

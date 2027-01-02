@@ -1630,6 +1630,22 @@
         <translation>[Théré àré ñõ képt fîlés.]</translation>
     </message>
     <message>
+        <source>Comparing photos</source>
+        <translation>[Çõmpàrîñg phõtõs]</translation>
+    </message>
+    <message>
+        <source>Only while you compare photos</source>
+        <translation>[Õñlý whîlé ýõû çõmpàré phõtõs]</translation>
+    </message>
+    <message>
+        <source>Compare</source>
+        <translation>[Çõmpàré]</translation>
+    </message>
+    <message>
+        <source>Photos side by side</source>
+        <translation>[Phõtõs sîdé bý sîdé]</translation>
+    </message>
+    <message>
         <source>This display system can&apos;t show a second window, so the reference photo can&apos;t open.</source>
         <translation>[Thîs dîsplàý sýstém çàñ&apos;t shõw à séçõñd wîñdõw, sõ thé référéñçé phõtõ çàñ&apos;t õpéñ.]</translation>
     </message>
@@ -1827,6 +1843,10 @@
     <message>
         <source>All details</source>
         <translation>[Àll détàîls]</translation>
+    </message>
+    <message>
+        <source>Details of %1, which was open before you compared photos.</source>
+        <translation>[Détàîls õf %1, whîçh wàs õpéñ béfõré ýõû çõmpàréd phõtõs.]</translation>
     </message>
 </context>
 <context>
@@ -3356,6 +3376,10 @@
         <translation>[Dõñé]</translation>
     </message>
     <message>
+        <source>Compare photos</source>
+        <translation>[Çõmpàré phõtõs]</translation>
+    </message>
+    <message>
         <source>In the grid, any other character starts a search by name. For a name that begins with one of these keys, use %1 first.</source>
         <translation>[Îñ thé grîd, àñý õthér çhàràçtér stàrts à séàrçh bý ñàmé. Fõr à ñàmé thàt bégîñs wîth õñé õf thésé kéýs, ûsé %1 fîrst.]</translation>
     </message>
@@ -4242,12 +4266,12 @@
         <translation>[Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît&apos;s à lîñk tõ àñõthér fõldér, sõ ît wàs léft whéré ît wàs. Ýõû çàñ çõpý ît îñstéàd.]</translation>
     </message>
     <message>
-        <source>The original couldn&apos;t be checked after copying. The copy is in “%1”. Check the original before you delete anything.</source>
-        <translation>[Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd àftér çõpýîñg. Thé çõpý îs îñ “%1”. Çhéçk thé õrîgîñàl béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The original couldn&apos;t be checked after copying. The copy is “%1”. Check the original before you delete anything.</source>
+        <translation>[Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd àftér çõpýîñg. Thé çõpý îs “%1”. Çhéçk thé õrîgîñàl béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
-        <source>The copy in “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
-        <translation>[Thé çõpý îñ “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The copy “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
+        <translation>[Thé çõpý “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
         <source>The original wasn&apos;t found or couldn&apos;t be checked, and the copy couldn&apos;t get its own name. It&apos;s “%1”. Rename it to keep it.</source>
@@ -4262,36 +4286,48 @@
         <translation>[Àñõthér prõgràm wàs ûsîñg thé ñéw çõpý, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd. Trý àgàîñ.]</translation>
     </message>
     <message>
-        <source>The copy is complete, but Glancelot couldn&apos;t check whether it was saved, and couldn&apos;t remove it. It&apos;s in “%1”. The original is unchanged. Check the copy before you delete anything.</source>
-        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s îñ “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The copy is complete, but Glancelot couldn&apos;t check whether it was saved, and couldn&apos;t remove it. It&apos;s “%1”. The original is unchanged. Check the copy before you delete anything.</source>
+        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
-        <source>The drive reported an error when the copy was saved, so the copy may be damaged. It couldn&apos;t be removed. Check “%1” for it. The original is still where it was. Keep that one.</source>
-        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd. Ît çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
+        <source>The drive reported an error when the copy was saved, so the copy may be damaged. It couldn&apos;t be removed. It&apos;s “%1”. The original is still where it was. Keep that one.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd. Ît çõûldñ&apos;t bé rémõvéd. Ît&apos;s “%1”. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
     </message>
     <message>
-        <source>Glancelot stopped before the copy was finished and checked, and couldn&apos;t remove it. Check “%1” for it. The original is still where it was. Keep that one.</source>
-        <translation>[Glàñçélõt stõppéd béfõré thé çõpý wàs fîñîshéd àñd çhéçkéd, àñd çõûldñ&apos;t rémõvé ît. Çhéçk “%1” fõr ît. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
+        <source>Glancelot stopped before the copy was finished and checked, and couldn&apos;t remove it. It&apos;s “%1”. The original is still where it was. Keep that one.</source>
+        <translation>[Glàñçélõt stõppéd béfõré thé çõpý wàs fîñîshéd àñd çhéçkéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s “%1”. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
     </message>
     <message>
-        <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
-        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+        <source>What&apos;s at the original place now isn&apos;t what was copied. The copy was left there, because it may be all that is left of the file. It&apos;s “%1”.</source>
+        <translation>[Whàt&apos;s àt thé õrîgîñàl plàçé ñõw îsñ&apos;t whàt wàs çõpîéd. Thé çõpý wàs léft théré, béçàûsé ît màý bé àll thàt îs léft õf thé fîlé. Ît&apos;s “%1”.]</translation>
+    </message>
+    <message>
+        <source>The original and its copy couldn&apos;t be compared, so the copy was left there. It&apos;s “%1”.</source>
+        <translation>[Thé õrîgîñàl àñd îts çõpý çõûldñ&apos;t bé çõmpàréd, sõ thé çõpý wàs léft théré. Ît&apos;s “%1”.]</translation>
+    </message>
+    <message>
+        <source>The drive reported an error when the copy was saved, so the copy may be damaged.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd.]</translation>
+    </message>
+    <message>
+        <source>It has a temporary name. Rename it to use it.</source>
+        <translation>[Ît hàs à témpõràrý ñàmé. Réñàmé ît tõ ûsé ît.]</translation>
+    </message>
+    <message>
+        <source>Check both before you delete anything.</source>
+        <translation>[Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. It&apos;s “%1”.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Ît&apos;s “%1”.]</translation>
     </message>
     <message>
         <source>It changed after you confirmed, so it was left in place. An older copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé. Àñ õldér çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
     </message>
     <message>
-        <source>It changed while it was being copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
-        <translation>[Ît çhàñgéd whîlé ît wàs béîñg çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
-    </message>
-    <message>
         <source>It changed after you confirmed, so it wasn&apos;t copied.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàsñ&apos;t çõpîéd.]</translation>
-    </message>
-    <message>
-        <source>It couldn&apos;t be compared with its copy, so the copy was removed. Try again.</source>
-        <translation>[Ît çõûldñ&apos;t bé çõmpàréd wîth îts çõpý, sõ thé çõpý wàs rémõvéd. Trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>
@@ -6455,6 +6491,265 @@
     <message>
         <source>No metadata available</source>
         <translation>[Ñõ métàdàtà àvàîlàblé]</translation>
+    </message>
+</context>
+<context>
+    <name>Compare</name>
+    <message>
+        <source>There isn&apos;t enough free memory for this photo beside the others. Remove another photo or close other programs, then try again. Two photos need less than four.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý fõr thîs phõtõ bésîdé thé õthérs. Rémõvé àñõthér phõtõ õr çlõsé õthér prõgràms, théñ trý àgàîñ. Twõ phõtõs ñééd léss thàñ fõûr.]</translation>
+    </message>
+    <message>
+        <source>There isn&apos;t enough free memory for this photo beside the other one. Close other programs, then try again.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý fõr thîs phõtõ bésîdé thé õthér õñé. Çlõsé õthér prõgràms, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is too large to compare with three others, where each can have 16 megapixels. Compare two photos, which can have 32 each, or open it on its own.</source>
+        <translation>[Thîs phõtõ îs tõõ làrgé tõ çõmpàré wîth thréé õthérs, whéré éàçh çàñ hàvé 16 mégàpîxéls. Çõmpàré twõ phõtõs, whîçh çàñ hàvé 32 éàçh, õr õpéñ ît õñ îts õwñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is too large to compare, as each of two photos can have 32 megapixels. Open it on its own.</source>
+        <translation>[Thîs phõtõ îs tõõ làrgé tõ çõmpàré, às éàçh õf twõ phõtõs çàñ hàvé 32 mégàpîxéls. Õpéñ ît õñ îts õwñ.]</translation>
+    </message>
+    <message>
+        <source>The part of Glancelot that reads photos is from another version. Install Glancelot again.</source>
+        <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs îs frõm àñõthér vérsîõñ. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is no longer available. Check that it still exists, that its drive is connected and that you have permission to open it.</source>
+        <translation>[Thîs phõtõ îs ñõ lõñgér àvàîlàblé. Çhéçk thàt ît stîll éxîsts, thàt îts drîvé îs çõññéçtéd àñd thàt ýõû hàvé pérmîssîõñ tõ õpéñ ît.]</translation>
+    </message>
+    <message>
+        <source>This photo changed while it was opening. Try again when the other program has finished saving.</source>
+        <translation>[Thîs phõtõ çhàñgéd whîlé ît wàs õpéñîñg. Trý àgàîñ whéñ thé õthér prõgràm hàs fîñîshéd sàvîñg.]</translation>
+    </message>
+    <message>
+        <source>This RAW file has no preview that Glancelot can show, or it is damaged.</source>
+        <translation>[Thîs RÀW fîlé hàs ñõ prévîéw thàt Glàñçélõt çàñ shõw, õr ît îs dàmàgéd.]</translation>
+    </message>
+    <message>
+        <source>This photo is damaged, or it isn&apos;t a photo that Glancelot can read.</source>
+        <translation>[Thîs phõtõ îs dàmàgéd, õr ît îsñ&apos;t à phõtõ thàt Glàñçélõt çàñ réàd.]</translation>
+    </message>
+    <message>
+        <source>Something went wrong while opening this photo. Try again, or choose another photo.</source>
+        <translation>[Sõméthîñg wéñt wrõñg whîlé õpéñîñg thîs phõtõ. Trý àgàîñ, õr çhõõsé àñõthér phõtõ.]</translation>
+    </message>
+    <message>
+        <source>Opening this photo took too long. Its drive may be slow or disconnected.</source>
+        <translation>[Õpéñîñg thîs phõtõ tõõk tõõ lõñg. Îts drîvé màý bé slõw õr dîsçõññéçtéd.]</translation>
+    </message>
+    <message>
+        <source>A part of Glancelot is missing (glancelot-decoder), so photos can&apos;t be opened. Install Glancelot again.</source>
+        <translation>[À pàrt õf Glàñçélõt îs mîssîñg (glàñçélõt-déçõdér), sõ phõtõs çàñ&apos;t bé õpéñéd. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t open this photo. It has more than 67 megapixels, or a side longer than 32,768 pixels.</source>
+        <translation>[Glàñçélõt çàñ&apos;t õpéñ thîs phõtõ. Ît hàs mõré thàñ 67 mégàpîxéls, õr à sîdé lõñgér thàñ 32,768 pîxéls.]</translation>
+    </message>
+    <message>
+        <source>Glancelot is still waiting for a drive that isn&apos;t answering. Check that the drive is connected, then try again.</source>
+        <translation>[Glàñçélõt îs stîll wàîtîñg fõr à drîvé thàt îsñ&apos;t àñswérîñg. Çhéçk thàt thé drîvé îs çõññéçtéd, théñ trý àgàîñ.]</translation>
+    </message>
+</context>
+<context>
+    <name>CompareFlow</name>
+    <message>
+        <source>These photos are being compared already. Close the comparison (Esc) to choose others.</source>
+        <translation>[Thésé phõtõs àré béîñg çõmpàréd àlréàdý. Çlõsé thé çõmpàrîsõñ (Ésç) tõ çhõõsé õthérs.]</translation>
+    </message>
+    <message>
+        <source>This doesn&apos;t work while you compare photos. Close the comparison first (Esc).</source>
+        <translation>[Thîs dõésñ&apos;t wõrk whîlé ýõû çõmpàré phõtõs. Çlõsé thé çõmpàrîsõñ fîrst (Ésç).]</translation>
+    </message>
+    <message>
+        <source>The selected photo isn&apos;t shown. Wait for it, or select another one.</source>
+        <translation>[Thé séléçtéd phõtõ îsñ&apos;t shõwñ. Wàît fõr ît, õr séléçt àñõthér õñé.]</translation>
+    </message>
+    <message>
+        <source>Open this photo on its own first (Enter), then copy it.</source>
+        <translation>[Õpéñ thîs phõtõ õñ îts õwñ fîrst (Éñtér), théñ çõpý ît.]</translation>
+    </message>
+    <message>
+        <source>You can compare up to 4 photos. Select fewer, then compare them.</source>
+        <translation>[Ýõû çàñ çõmpàré ûp tõ 4 phõtõs. Séléçt féwér, théñ çõmpàré thém.]</translation>
+    </message>
+    <message>
+        <source>Select 2 to 4 photos to compare them (Ctrl+click adds one).</source>
+        <translation>[Séléçt 2 tõ 4 phõtõs tõ çõmpàré thém (Çtrl+çlîçk àdds õñé).]</translation>
+    </message>
+    <message>
+        <source>Select 2 to 4 photos in the grid to compare them, or Ctrl+click them in the filmstrip.</source>
+        <translation>[Séléçt 2 tõ 4 phõtõs îñ thé grîd tõ çõmpàré thém, õr Çtrl+çlîçk thém îñ thé fîlmstrîp.]</translation>
+    </message>
+    <message>
+        <source>Open a photo first. Then select the photos to compare it with.</source>
+        <translation>[Õpéñ à phõtõ fîrst. Théñ séléçt thé phõtõs tõ çõmpàré ît wîth.]</translation>
+    </message>
+    <message>
+        <source>Select 1 to 3 other photos to compare with the open one.</source>
+        <translation>[Séléçt 1 tõ 3 õthér phõtõs tõ çõmpàré wîth thé õpéñ õñé.]</translation>
+    </message>
+    <message>
+        <source>You can compare up to 4 photos. Select no more than 3 to compare with the open one.</source>
+        <translation>[Ýõû çàñ çõmpàré ûp tõ 4 phõtõs. Séléçt ñõ mõré thàñ 3 tõ çõmpàré wîth thé õpéñ õñé.]</translation>
+    </message>
+    <message>
+        <source>Put the grid and the preview back into this window to compare photos.</source>
+        <translation>[Pût thé grîd àñd thé prévîéw bàçk îñtõ thîs wîñdõw tõ çõmpàré phõtõs.]</translation>
+    </message>
+    <message>
+        <source>There is no later photo in this folder to show here.</source>
+        <translation>[Théré îs ñõ làtér phõtõ îñ thîs fõldér tõ shõw héré.]</translation>
+    </message>
+    <message>
+        <source>There is no earlier photo in this folder to show here.</source>
+        <translation>[Théré îs ñõ éàrlîér phõtõ îñ thîs fõldér tõ shõw héré.]</translation>
+    </message>
+    <message>
+        <source>This is the last photo. Press Esc to close the comparison, or Enter to open the photo.</source>
+        <translation>[Thîs îs thé làst phõtõ. Préss Ésç tõ çlõsé thé çõmpàrîsõñ, õr Éñtér tõ õpéñ thé phõtõ.]</translation>
+    </message>
+    <message>
+        <source>These photos can&apos;t be compared now. Select them again.</source>
+        <translation>[Thésé phõtõs çàñ&apos;t bé çõmpàréd ñõw. Séléçt thém àgàîñ.]</translation>
+    </message>
+</context>
+<context>
+    <name>CompareView</name>
+    <message>
+        <source>Photos side by side</source>
+        <translation>[Phõtõs sîdé bý sîdé]</translation>
+    </message>
+    <message>
+        <source>%1, …</source>
+        <translation>[%1, …]</translation>
+    </message>
+    <message>
+        <source>One photo left</source>
+        <translation>[Õñé phõtõ léft]</translation>
+    </message>
+    <message numerus="yes">
+        <source>Comparing %Ln photos</source>
+        <translation>
+            <numerusform>[Çõmpàrîñg %Ln phõtõs]</numerusform>
+            <numerusform>[Çõmpàrîñg %Ln phõtõs]</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Show the previous photo of this folder in the selected place</source>
+        <translation>[Shõw thé prévîõûs phõtõ õf thîs fõldér îñ thé séléçtéd plàçé]</translation>
+    </message>
+    <message>
+        <source>Show the next photo of this folder in the selected place</source>
+        <translation>[Shõw thé ñéxt phõtõ õf thîs fõldér îñ thé séléçtéd plàçé]</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation>[Fît]</translation>
+    </message>
+    <message>
+        <source>Fit without enlarging</source>
+        <translation>[Fît wîthõût éñlàrgîñg]</translation>
+    </message>
+    <message>
+        <source>100%</source>
+        <translation>[100%]</translation>
+    </message>
+    <message>
+        <source>Actual size: one image pixel per display pixel</source>
+        <translation>[Àçtûàl sîzé: õñé îmàgé pîxél pér dîsplàý pîxél]</translation>
+    </message>
+    <message>
+        <source>Actual size</source>
+        <translation>[Àçtûàl sîzé]</translation>
+    </message>
+    <message>
+        <source>Move together</source>
+        <translation>[Mõvé tõgéthér]</translation>
+    </message>
+    <message>
+        <source>Zoom, move and turn all photos together</source>
+        <translation>[Zõõm, mõvé àñd tûrñ àll phõtõs tõgéthér]</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>[Çlõsé]</translation>
+    </message>
+    <message>
+        <source>Close the comparison (Esc)</source>
+        <translation>[Çlõsé thé çõmpàrîsõñ (Ésç)]</translation>
+    </message>
+    <message>
+        <source>Close the comparison</source>
+        <translation>[Çlõsé thé çõmpàrîsõñ]</translation>
+    </message>
+    <message>
+        <source>Photo %1 of %2: %3</source>
+        <translation>[Phõtõ %1 õf %2: %3]</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>[Lõàdîñg…]</translation>
+    </message>
+    <message>
+        <source>Scaled: shown with fewer pixels than the photo has</source>
+        <translation>[Sçàléd: shõwñ wîth féwér pîxéls thàñ thé phõtõ hàs]</translation>
+    </message>
+    <message>
+        <source>Scaled</source>
+        <translation>[Sçàléd]</translation>
+    </message>
+    <message>
+        <source>Shown with fewer pixels than the photo has. Zoom in for more.</source>
+        <translation>[Shõwñ wîth féwér pîxéls thàñ thé phõtõ hàs. Zõõm îñ fõr mõré.]</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>[%1%]</translation>
+    </message>
+    <message>
+        <source>Remove %1 from the comparison</source>
+        <translation>[Rémõvé %1 frõm thé çõmpàrîsõñ]</translation>
+    </message>
+    <message>
+        <source>Remove from the comparison. The file stays. (Del)</source>
+        <translation>[Rémõvé frõm thé çõmpàrîsõñ. Thé fîlé stàýs. (Dél)]</translation>
+    </message>
+    <message>
+        <source>Open on its own</source>
+        <translation>[Õpéñ õñ îts õwñ]</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Open this photo on its own (Enter)</source>
+        <translation>[Õpéñ thîs phõtõ õñ îts õwñ (Éñtér)]</translation>
+    </message>
+    <message>
+        <source>Try again (Enter)</source>
+        <translation>[Trý àgàîñ (Éñtér)]</translation>
+    </message>
+    <message>
+        <source>RAW preview: shows the preview inside the file</source>
+        <translation>[RÀW prévîéw: shõws thé prévîéw îñsîdé thé fîlé]</translation>
+    </message>
+    <message>
+        <source>RAW preview</source>
+        <translation>[RÀW prévîéw]</translation>
+    </message>
+    <message>
+        <source>Shows the preview inside the file. The RAW data can have more detail.</source>
+        <translation>[Shõws thé prévîéw îñsîdé thé fîlé. Thé RÀW dàtà çàñ hàvé mõré détàîl.]</translation>
+    </message>
+</context>
+<context>
+    <name>Filmstrip</name>
+    <message>
+        <source>, selected to compare</source>
+        <translation>[, séléçtéd tõ çõmpàré]</translation>
     </message>
 </context>
 </TS>

@@ -37,7 +37,10 @@ OPTIONAL = {"fixed_in", "expected"}
 
 PREFIX = re.compile(r"^(?:\ufeff)?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?(?:#\d+ [\d.]+ )?")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+NUMBER = re.compile(r"^(\d+): ")        # ctest -V puts the test's number in front of its output
+START = re.compile(r"^\s*Start\s+(\d+): (\S+)$")
 FAIL = re.compile(r"^(?:FAIL!|XPASS)\s*:\s*(\w+)::(\w+)\((.*?)\)\s*(.*)$")
+RECOVERY = re.compile(r"^(Recovery process verification FAILED: .*?)(?:; evidence: .*)?$")    # scripts/verify-recovery.py
 NAMED = re.compile(r"\b([A-Z]\w*)::(\w+)\(")
 REPORTED = re.compile(r"^##\[error\](\w+)(?:$|: (?=(?:first attempt: )?[A-Z]\w*::\w+\())")
 CTEST = re.compile(r"Test\s+#\d+: (\S+) \.*\s*(?:Passed|.*?\*\*\*(Failed|Timeout|Exception|Not Run))")
@@ -62,18 +65,36 @@ def failures(text):
     named = OrderedDict()   # "test Suite::function" that only the report's summary names
     programs, explained = OrderedDict(), set()
     current = None          # CTest prints a program's line, then its output
+    started, held = {}, {}  # with -V the output comes first, so it waits for the line that says how the program ended
 
     def add(kind, where, message=""):
         message = re.sub(r"\s+", " ", message).strip()
         found.setdefault((kind, where, re.sub(r"\d+", "N", message)), f"{kind} {where}: {message}".rstrip())
 
+    def add_test(program, where, message):
+        add("test", where, message)
+        explained.add(program)
+
     for line in clean(text):
-        if match := FAIL.match(line):
-            suite, function, row, message = match.groups()
-            add("test", f"{suite}::{function}", (f"({row}) " if row else "") + message)
-            explained.add(current)
+        number = NUMBER.match(line)
+        said = line[number.end():] if number else line
+        if (fail := FAIL.match(said)) or (match := RECOVERY.match(said)):
+            if fail:
+                suite, function, row, message = fail.groups()
+                what = (f"{suite}::{function}", (f"({row}) " if row else "") + message)
+            else:
+                what = ("recovery_process", match[1])
+            if number and number[1] in started:
+                held.setdefault(started[number[1]], []).append(what)
+            else:
+                add_test(current if fail else "recovery_process", *what)
+        elif match := START.match(line):
+            started[match[1]] = match[2]
         elif match := CTEST.search(line):
             current = match[1]
+            for what in held.pop(current, []):
+                if match[2]:    # a program that passed may print a failure on purpose
+                    add_test(current, *what)
             if match[2] and programs.get(current, "Failed") == "Failed":    # a repeat doesn't undo a crash
                 programs[current] = match[2]
         elif match := REPORTED.match(line):
@@ -91,6 +112,9 @@ def failures(text):
             add("machine", "runner", line.replace("##[error]", ""))
         elif line.startswith("##[error]") and not NOISE.search(line):
             add("rule", "check", line[len("##[error]"):])
+    for program, kept in held.items():    # the log ends before the program does
+        for what in kept:
+            add_test(program, *what)
     for name in named:
         if not any(failure.startswith(name) for failure in found.values()):
             add("test", name[len("test "):-1])
@@ -232,7 +256,9 @@ def file_runs(paths, seen):
         found = failures(text)
         # Without a failure, a run is red if it ended with an error of its own (130 and 255: someone stopped it), or if it
         # has said nothing for three hours.
-        passed = ended[-1] in ("0", "130", "255") if ended else "100% tests passed" in text or not text.strip()
+        # A run that only compiles selects no test, and tt.sh then ends with 93, as it also does when the image isn't built.
+        built = ended[-1:] == ["93"] and re.search(r"^built in \d+ s$", text, re.M) and re.search(r"^no test matches$", text, re.M)
+        passed = bool(built) or ended[-1] in ("0", "130", "255") if ended else "100% tests passed" in text or not text.strip()
         silent = not ended and time.time() - path.stat().st_mtime > 3 * 3600
         if name in seen or not found and (passed or not ended and not silent):
             continue

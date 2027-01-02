@@ -4,12 +4,15 @@
 #include "metadata_inspector_test_support.hpp"
 #include "metadata_payload.hpp"
 #include "metadata_text.hpp"
+#include "shared_file_read.hpp" // windows.h
 #include <QClipboard>
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -380,10 +383,15 @@ private slots:
     void aFileThatCannotBeRead() {
         QTemporaryDir dir; QVERIFY(dir.isValid()); const QString path = dir.filePath("photo.jpg"); QVERIFY(write(path, fullPhoto()));
         QVERIFY(!glancelot::detail::readMetadata(path, {}, 1).unopened);
-        QVERIFY(QFile::setPermissions(path, {}));
-        const bool readable = [&] { QFile file(path); return file.open(QIODevice::ReadOnly); }(); // Windows, and a system administrator, can still read it
+#ifdef Q_OS_WIN // where a file can't lose the right to be read this way, but another program can have it to itself
+        const HANDLE other = CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(other != INVALID_HANDLE_VALUE); const auto closed = qScopeGuard([other] { CloseHandle(other); });
+        const bool readable = false;
+#else
+        QVERIFY(QFile::setPermissions(path, {})); const auto back = qScopeGuard([&] { QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner); });
+        const bool readable = [&] { QFile file(path); return file.open(QIODevice::ReadOnly); }(); // a system administrator still can
+#endif
         QCOMPARE(glancelot::detail::readMetadata(path, {}, 1).unopened, !readable);
-        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
         MetadataRecord record; record.valid = record.unopened = true; record.fileName = "photo.jpg";
         const QStringList lines = Details(record).lines();
         QCOMPARE(lines.value(0), QString("!This file can't be read, so its details aren't known.")); QVERIFY(!lines.value(1).startsWith('!')); QVERIFY(lines.contains("File name=photo.jpg"));

@@ -1,4 +1,5 @@
 #include "capability_service.hpp"
+#include "compare_controller.hpp"
 #include "decode_client.hpp"
 #include "file_grid_wiring.hpp"
 #include "glancelot/navigation.hpp"
@@ -104,6 +105,12 @@ CapabilityService::CapabilityService(ViewerController& viewer, Options options, 
         m_askTimer.start(m_options.askAfterPhotoMs);
     });
 
+    if (const auto* compare = qobject_cast<CompareController*>(m_viewer.compare())) // C3
+        connect(compare, &CompareController::changed, this, [this, compare, was = false]() mutable {
+            const bool now = compare->isOpen();
+            if (std::exchange(was, now) != now) publishColour();
+        });
+
     m_sourceDeadline.setSingleShot(true);
     connect(&m_sourceDeadline, &QTimer::timeout, this, [this] {
         m_silent.insert(m_questionScope);
@@ -184,7 +191,8 @@ void CapabilityService::publishColour() {
     const auto add = [&](const char* id, Support support, Evidence evidence, const QString& label, const QString& detail = {}, const QString& value = {}) {
         items.append(CapabilityItem{QLatin1String(id), Section::Colour, support, evidence, label, detail, value});
     };
-    if (!m_viewer.image().isNull()) {
+    // While photos are compared, "this photo" would be one of several, or none of them.
+    if (!m_viewer.image().isNull() && !m_viewer.compare()->property("open").toBool()) {
         // Read only after the controller took the photo over, so it is never that of another one.
         const QVariantMap colour = m_viewer.imageColour();
         const QString label = QCoreApplication::translate("Capabilities", "Colours of this photo");

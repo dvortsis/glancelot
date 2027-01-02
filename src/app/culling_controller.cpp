@@ -338,6 +338,7 @@ struct CullingController::Private {
     int lastTold{};
     QString leaving;                            // the photo that keyboard advance has already left, while its picture still shows
     QString shownKey;
+    QSet<QString> together;                     // the keys of the photos that are compared
     std::vector<std::pair<QString, QString>> insideAgain; // their sidecars say nothing about the rating any more
     QVariantMap shownMarks;
     QSet<quint64> keysDown;                     // by scan code, or by key code with kNoScanCode
@@ -614,11 +615,12 @@ struct CullingController::Private {
         announce();
         continueSearch();
     }
-    // The open photo and its other half go first. The others end with their folder, and many of them wait behind the rows on screen.
+    // The photos on screen and the open one's other half go first. The others end with their folder, and many of them wait behind the rows
+    // on screen.
     void lookInside(std::vector<std::pair<QString, QString>> wanted) {
         const auto shown = photos.constFind(shownKey);
         const Photo* other = shown == photos.constEnd() ? nullptr : otherHalf(*shown);
-        const auto rest = std::stable_partition(wanted.begin(), wanted.end(), [&](const auto& one) { return one.first == shownKey || (other && one.second == other->path); });
+        const auto rest = std::stable_partition(wanted.begin(), wanted.end(), [&](const auto& one) { return one.first == shownKey || together.contains(one.first) || (other && one.second == other->path); });
         const std::vector<std::pair<QString, QString>> others(rest, wanted.end());
         wanted.erase(rest, wanted.end());
         look(wanted, MetaPass::Window, {});
@@ -650,7 +652,12 @@ struct CullingController::Private {
         sidecarsDone = insideDone = false;
         // The files may be others now. What was read counts until it is read again, but the grid's own reading is newer.
         for (Photo& photo : photos) photo.insideKnown = false;
-        if (const auto shown = photos.constFind(shownKey); shown != photos.constEnd()) lookInside({{shownKey, shown->path}});
+        std::vector<std::pair<QString, QString>> onScreen;
+        QSet<QString> seen = together;
+        seen.insert(shownKey);
+        for (const QString& key : std::as_const(seen))
+            if (const auto photo = photos.constFind(key); photo != photos.constEnd()) onScreen.emplace_back(key, photo->path);
+        lookInside(std::move(onScreen));
         folder = std::make_shared<Folder>();
         folder->id = ++lastFolder;
         folder->files = files;
@@ -658,7 +665,7 @@ struct CullingController::Private {
         folderPool->start([this, link = link, folder = folder, read = service.reader(), current] { readFolder(this, link, *folder, folder, read, current); });
     }
     void leaveFolder() {
-        photos.removeIf([this](QHash<QString, Photo>::iterator photo) { return photo.key() != shownKey && !waits.contains(photo->path); });
+        photos.removeIf([this](QHash<QString, Photo>::iterator photo) { return photo.key() != shownKey && !together.contains(photo.key()) && !waits.contains(photo->path); });
         for (Photo& photo : photos) photo.counted = false;
         if (folder) folder->stop.request_stop();
         folder.reset();
@@ -1135,6 +1142,25 @@ struct CullingController::Private {
         emit q->noneUnreviewed(before > 0 ? QCoreApplication::translate("Culling", "No unreviewed photo after this one. Still unreviewed before it: %1.").arg(before)
                              : itself ? QCoreApplication::translate("Culling", "This is the last photo that isn't reviewed.") : QCoreApplication::translate("Culling", "Every photo here has been reviewed."));
     }
+    // Photos that have come on screen beside others. Nobody watches another folder, so what was read of a photo there can be old.
+    void show(const QStringList& paths) {
+        QSet<QString> now;
+        QStringList asked;
+        std::vector<std::pair<QString, QString>> inside;
+        for (const QString& path : paths) {
+            const QString key = keyFor(path);
+            if (now.contains(key)) continue;
+            now.insert(key);
+            if (together.contains(key)) continue;
+            Photo& photo = entry(key, path);
+            const bool watched = listing && listing->rows.contains(key);
+            if (!watched || (!photo.looked && !photo.asked)) { photo.asked = true; asked << photo.path; }
+            if (!watched || !photo.insideKnown) inside.emplace_back(key, photo.path);
+        }
+        together = std::move(now);
+        readAgain(asked);
+        lookInside(std::move(inside));
+    }
     bool overtaken() const { return search && search->move != 0 && viewer.newest && viewer.newest() != search->move; }
     void endSearch() { search.reset(); lookingTimer.stop(); }
 };
@@ -1351,7 +1377,8 @@ void CullingController::follow() {
     }
     const QString shown = d->viewer.shown(), key = keyFor(shown), current = keyFor(d->viewer.current());
     if (!d->leaving.isEmpty() && (key != d->leaving || (current == d->leaving && d->viewer.settled()))) d->leaving.clear();
-    if (d->search && (d->search->current != current || d->overtaken())) d->endSearch();
+    d->show(d->viewer.together ? d->viewer.together() : QStringList());
+    if (d->search && (d->search->current != current || d->overtaken() || !d->together.isEmpty())) d->endSearch(); // nothing takes the place of a comparison
     if (key != d->shownKey) {
         d->shownKey = key;
         if (!shown.isEmpty()) {

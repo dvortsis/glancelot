@@ -321,6 +321,15 @@ void ImageCanvas::watchVisibility(QQuickWindow* current) {
         if (!visible && window) window->releaseResources();
     });
 }
+qint64 ImageCanvas::releaseHiddenTextures() {
+    auto* const at=window();
+    const qint64 before=admittedTextureBytes();
+    if (!at || before==0 || (at->isExposed() && !(at->windowStates() & Qt::WindowMinimized))) return 0;
+    // Only a scene graph that isn't persistent is taken down (see watchVisibility). The render thread has done so when this returns.
+    const bool persistent=at->isPersistentSceneGraph();
+    at->setPersistentSceneGraph(false); at->releaseResources(); at->setPersistentSceneGraph(persistent);
+    return before-admittedTextureBytes();
+}
 QQuickRhiItemRenderer* ImageCanvas::createRenderer() { return new ImageRenderer; }
 qreal ImageCanvas::dpr() const { return window()?window()->effectiveDevicePixelRatio():1; }
 void ImageCanvas::setImageValue(const QVariant& value) {
