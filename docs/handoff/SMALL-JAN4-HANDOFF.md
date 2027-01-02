@@ -6,7 +6,7 @@
 | Base | `64738daf` of `lead/integrate-27` |
 | Status | Not yet compiled. One Linux run and one run with faults are queued; the lead adds their results. A Windows plan is ready |
 
-One commit for each point, so that each can be taken out alone.
+Points 2 and 3 are one commit each. Point 1 has several, all with `ui` or `test(ui)` in the subject, and they can only be taken out together.
 
 ## 1. What a command from the command list acts on
 
@@ -17,7 +17,6 @@ One commit for each point, so that each can be taken out alone.
 | Settings is opened with its button while the folder tree has the keys | A click on that button no longer takes the keys. Tab still reaches it. Escape gives the keys back to the tree |
 | The grid or the preview has a window of its own | `focusBack()` in `ui/Main.qml` keeps that pane as the one with the keys until its window is active |
 | The main window's folder tree had the keys last, and another pane has them now | `focusBack()` no longer leaves the tree as the pane for commands |
-| The list asks which pane a command is for, while it has the keys itself | `currentSelectedFolder()` in `ui/FolderTree.qml` still names the folder that the keys come back to |
 
 Nothing waits for a delay: the list closes, the pane is set, then the command runs.
 
@@ -58,12 +57,11 @@ Granted: the files above, new tests with their cmake file, one line in `CMakeLis
 | `cfl_fault_0` | Nothing | Green |
 | `cfl_fault_1` | The pane in its own window stays the one with the keys | Red: own window, single view |
 | `cfl_fault_2` | A click on the Settings button leaves the keys | Red: the tree, opened by button, and `escapeGivesTheKeysBack` |
-| `cfl_fault_4` | The tree's folder while the list is open | See below |
-| `cfl_fault_8` | The tree is no longer the pane for commands | See below |
-| `cfl_fault_15` | All four, which is the state before | Red. Its lines say what each command took |
-| `cfl_fault_16` | The tree gets the keys back at all | Red: the tree, all rows |
+| `cfl_fault_8` | The tree is no longer the pane for commands | Red: own window, Both view |
+| `cfl_fault_11` | All three | Red: the tree opened by button, and the panes in their own window. Green: the tree opened by key |
+| `cfl_fault_16` | The tree gets the keys back at all | Red: the tree, all rows, and `escapeGivesTheKeysBack` |
 
-Faults 4 and 8 depend on whether Qt keeps the focus mark of the tree while a dialog has the keys. If it doesn't, 4 is red in the rows of the tree ("the list speaks of the …"). If it does, 8 is red in the own-window rows of the Both view. **If one of the two stays green, its line in the app has no effect and should be removed before the review.**
+Fault 8 depends on whether Qt gives the focus back to the tree by itself when a dialog closes. If it stays green, the line that sets `focusRegion` in `focusBack()` has no effect and should go.
 
 Point 2 has no new test here. The race exists only on Windows, and `make_folder` in PR 193 tests the function.
 
@@ -72,21 +70,21 @@ Point 2 has no new test here. The race exists only on Windows, and `make_folder`
 | PR | Where | What to do |
 | --- | --- | --- |
 | 193 | `src/app/make_folder.hpp` | The same file on both sides, so no conflict |
-| 193 | `ui/FolderTree.qml` | No lines in common. `lent` and its `listKeepsKeys` say the same, so after the join `currentSelectedFolder()` can use `listKeepsKeys` |
 | 193 | `tests/path_writes_tests.cpp` | 193 replaces `mkpath()` too, but doesn't change this list. After the join the numbers of `settings_file.cpp`, `settings_recovery.cpp`, `window_slot.cpp` and `instance_router_line.cpp` have to follow |
-| 205 | `ui/Main.qml` | No lines in common. Its `holdsBack()` asks `namingPane()`, which is right for the tree while the list is open only with point 1 |
+| 205 | `ui/Main.qml` | No lines in common. Its `holdsBack()` asks `namingPane()` for "Copy path" and "Copy file", also while the list is open. Check then that a folder of the tree isn't held back; `listKeepsKeys` of PR 193 can answer that in `currentSelectedFolder()` |
 | 206 | `tests/path_writes_tests.cpp`, `kept_marks.cpp` | 206 says 7 there and this branch 5; together it is 6 |
 | 204, 210 | `CMakeLists.txt`, `ui/Main.qml` | Different lines |
 
 ## Decisions taken
 
-1. **A click on the Settings button doesn't take the keys.** Otherwise the button's bar would be the pane before the list, and the tree's folder would be lost. The marks in the culling bar work the same way. The other buttons of the top bar are unchanged.
+1. **A click on the Settings button doesn't take the keys.** So the list belongs to the pane that was in use. The marks in the culling bar work the same way. The other buttons of the top bar are unchanged.
 2. **Whoever goes to the Settings button with Tab has left the tree.** The command then acts on the grid or the preview, as from any other button of the bar.
 3. **`kept_marks` no longer fails on warnings of other threads.** Its pattern names `QThread`, and such a warning is now only printed. That is what the shared check does in the other programs.
 
 ## Unverified
 
 - Everything until the runs are in, and everything on Windows.
+- Windows, if it makes the main window active before the dialog has the keys: then the list could give reasons for the tree. The command would still be right. The own-window rows would show it ("the list speaks of the …").
 - A system that refuses to activate the pane's own window after the list closes.
 
 No new strings, so the test translation is unchanged. Of the ui-design-skills, application-interface-design was read for its rules on focus: focus goes back to where it came from. Nothing changes in looks, text or layout.

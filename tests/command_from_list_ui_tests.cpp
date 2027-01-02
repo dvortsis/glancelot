@@ -154,11 +154,10 @@ class CommandFromListUiTests final : public QObject {
                 if (opening == "key") QTest::keyClick(h->window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier); else h->viewer.trigger("palette");
                 QVERIFY(listOpen());
             }
-            // What the list says about a command comes from these two.
-            QVariant spoken, reason;
-            QVERIFY(QMetaObject::invokeMethod(h->window, "namingPane", Q_RETURN_ARG(QVariant, spoken)));
+            // The reasons in the list are for the pane that a command acts on.
+            QVariant reason;
             QVERIFY(QMetaObject::invokeMethod(settings(), "unavailableReason", Q_RETURN_ARG(QVariant, reason), Q_ARG(QVariant, command)));
-            if (spoken.toString() != pane) problems << QString("%1: the list speaks of the %2").arg(command, spoken.toString());
+            if (text("actionPane") != pane) problems << QString("%1: the list speaks of the %2").arg(command, text("actionPane"));
             if (!reason.toString().isEmpty()) problems << QString("%1: %2").arg(command, reason.toString());
             QVERIFY(choose(command, byMouse));
             if (!QTest::qWaitFor([&] { return !took(command).isEmpty() || !h->object("deleteFlow")->property("noticeText").toString().isEmpty(); }, kWait))
