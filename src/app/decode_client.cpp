@@ -61,9 +61,25 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
     cancel(process?ioChanged:std::function<void()>{});
     request=std::move(next);
     handlers=std::make_shared<const Handlers>(std::move(nextHandlers));
+    waited=Waited::None;
+    launch(true);
+}
+
+// The one that waited can have ended unnoticed, and nobody has heard of this photo's file then. So its request goes to a fresh
+// decoder, once, before anything is said about the photo.
+bool DecodeClient::replaceWaiting(const QProcess* candidate) {
+    if(!owns(candidate)||waited!=Waited::Silent)return false;
+    cancel(ioChanged);
+    waited=Waited::Replaced;
+    launch(false);
+    return true;
+}
+
+void DecodeClient::launch(bool takeWaiting) {
     const bool scaled=request.edge>0&&!request.revisionOnly;
-    auto* ready=request.ahead&&scaled&&request.program.isEmpty()&&request.leadingArguments.isEmpty()?request.ahead->take(request.file,owner):nullptr;
+    auto* ready=takeWaiting&&request.ahead&&scaled&&request.program.isEmpty()&&request.leadingArguments.isEmpty()?request.ahead->take(request.file,owner):nullptr;
     process=ready?ready:new QProcess(owner);
+    if(ready)waited=Waited::Silent;
     if(!ready)process->setStandardErrorFile(QProcess::nullDevice()); // bound memory even if a codec floods diagnostics
     auto* candidate=process;
     if(request.admitBeforeStart) {
@@ -81,12 +97,12 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
     });
     QObject::connect(candidate,&QProcess::readyReadStandardOutput,owner,[this,candidate]{readOutput(candidate);});
     QObject::connect(candidate,&QProcess::errorOccurred,owner,[this,candidate](QProcess::ProcessError error){
-        if(!current(candidate))return;
+        if(!current(candidate)||replaceWaiting(candidate))return;
         const auto keep=handlers;
         if(keep->processError)keep->processError(error);
     });
     QObject::connect(candidate,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),owner,[this,candidate](int code,QProcess::ExitStatus exit){
-        if(!current(candidate))return;
+        if(!current(candidate)||replaceWaiting(candidate))return;
         deadline.stop(); // nothing is left to time out, whether or not the caller is waiting for this session
         const auto finish=[this,candidate,code,exit] {
             lease.reset();
@@ -139,6 +155,9 @@ void DecodeClient::readOutput(QProcess* candidate) {
     while(output.contains('\n')) {
         const auto newline=output.indexOf('\n');
         const auto line=output.left(newline);output.remove(0,newline+1);
+        // Counted only now: if the fresh one had ended without an answer too, it would have been the file's fault.
+        if(waited==Waited::Replaced)request.ahead->failed();
+        waited=waited==Waited::Silent||waited==Waited::Answered?Waited::Answered:Waited::None;
         QJsonParseError parse;
         const auto document=QJsonDocument::fromJson(line,&parse);
         const auto message=document.object();
@@ -198,6 +217,7 @@ void DecodeClient::deliver(Result result) {
     if(!result.pixels.isNull())result.pixels.setColorSpace(QColorSpace::SRgb);
     const auto keep=handlers;
     auto* ahead=request.ahead;
+    if(waited==Waited::Answered)ahead->served();
     keep->decoded(std::move(result));
     if(ahead)ahead->prepareSoon();
 }
