@@ -115,7 +115,7 @@ class CommandFromListUiTests final : public QObject {
         return nullptr;
     }
     QString label(const QString& command) const {
-        for (const QVariant& one : h->viewer.commands()) if (one.toMap().value("id") == command) return one.toMap().value("label").toString();
+        for (const QVariant& one : h->viewer.commands()) if (one.toMap().value("id").toString() == command) return one.toMap().value("label").toString();
         return {};
     }
     bool choose(const QString& command, bool byMouse) const {
