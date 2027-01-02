@@ -107,6 +107,25 @@ private slots:
         if (opens) { QVERIFY(photo.message.value("incomplete").isBool()); QCOMPARE(photo.message.value("incomplete").toBool(), Seen(seen) == Seen::Part); }
         else QCOMPARE(photo.error, "Image decode failed: " + QString(Seen(seen) == Seen::EndsEarly ? detail::kEndsEarly : detail::kNoValidSize));
     }
+    // The header of a BMP file may name any sides. Of those that no photo has it isn't said that the file ends early.
+    void sidesOfABitmapAreChecked_data() {
+        QTest::addColumn<quint32>("width"); QTest::addColumn<quint32>("height"); QTest::addColumn<bool>("endsEarly");
+        const quint32 most = detail::kMaxPictureSide;
+        QTest::newRow("as wide as it can be") << most << 1u << true;
+        QTest::newRow("as high as it can be") << 1u << most << true;
+        QTest::newRow("too wide") << most + 1 << 1u << false;
+        QTest::newRow("too high") << 1u << most + 1 << false;
+        QTest::newRow("too high, from the top") << 1u << 0u - (most + 1) << false;
+        QTest::newRow("both") << 40000u << 40000u << false;
+        QTest::newRow("the largest numbers") << 0x7FFFFFFFu << 0x80000000u << false;
+    }
+    void sidesOfABitmapAreChecked() {
+        QFETCH(quint32, width); QFETCH(quint32, height); QFETCH(bool, endsEarly);
+        QByteArray header = "BM" + number(0, 4) + number(0, 4) + number(54, 4) + number(40, 4) + number(width, 4) + number(height, 4) + number(1, 2) + number(32, 2) + QByteArray(24, '\0');
+        QCOMPARE(header.size(), 54);
+        QBuffer source(&header); QVERIFY(source.open(QIODevice::ReadOnly));
+        QCOMPARE(detail::bmpEndsEarly(source), endsEarly);
+    }
     // A smaller picture comes from the same data.
     void aScaledPictureSaysItToo() {
         const QByteArray jpeg = saved(noise({1400, 1000}), "jpg");

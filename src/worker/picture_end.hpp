@@ -2,6 +2,7 @@
 // INCOMPLETE-PHOTO: whether the data of a picture ends early. For the decoder process, which asks only about the photo on the canvas.
 // What the codecs say themselves comes first; the rest is where the file's own numbers say that it ends. Nothing is guessed from the
 // pixels, and nothing is decoded again. An icon, a TGA or WBMP file and a run-length BMP file don't say it.
+#include "decode_protocol.hpp"
 #include "picture_count.hpp"
 #include "picture_reader.hpp"
 #include <QByteArray>
@@ -46,7 +47,8 @@ inline bool bmpEndsEarly(QIODevice& source) {
     const bool old = number(14) == 12;
     const qint64 width = old ? half(18) : qint64(qint32(number(18))), height = old ? half(20) : std::abs(qint64(qint32(number(22))));
     const qint64 bits = old ? half(24) : half(28), packing = old ? 0 : number(30);
-    if (width <= 0 || height <= 0 || bits > 32 || packing == 1 || packing == 2) return false;
+    if (width <= 0 || height <= 0 || width > kMaxPictureSide || height > kMaxPictureSide) return false; // not the sides of a photo
+    if (bits > 32 || packing == 1 || packing == 2) return false;
     return number(10) + (width * bits + 31) / 32 * 4 * (height - 1) + (width * bits + 7) / 8 > source.size(); // some leave out what fills up the last row
 }
 
