@@ -85,7 +85,7 @@ private slots:
         QVERIFY(viewer.largeTargets());
         QCOMPARE(viewer.boundaryMode(), "loop");
         QCOMPARE(viewer.wheelMode(), "pan");
-        QCOMPARE(viewer.wheelModifiers(), (QVariantMap{{"ctrl", "navigate"}, {"shift", "zoom"}, {"alt", "pan-horizontal"}}));
+        QCOMPARE(viewer.wheelModifiers(), (QVariantMap{{"none", "pan"}, {"ctrl", "navigate"}, {"shift", "zoom"}, {"alt", "pan-horizontal"}}));
         QVERIFY(!viewer.filmstripVisible());
         QVERIFY(viewer.treeVisible());
         QVERIFY(viewer.treePinned());
