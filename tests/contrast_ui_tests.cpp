@@ -506,7 +506,10 @@ private slots:
         if (!list) QVERIFY(QMetaObject::invokeMethod(h->object(menu.toUtf8().constData()), "open"));
         QObject* popup = list ? item(menu)->property("popup").value<QObject*>() : h->object(menu.toUtf8().constData());
         QVERIFY(popup);
-        const auto closed = qScopeGuard([&] { QMetaObject::invokeMethod(popup, "close"); (void)QTest::qWaitFor([&] { return !popup->property("visible").toBool(); }, kWait); });
+        const auto closed = qScopeGuard([&] {
+            QMetaObject::invokeMethod(popup, "close"); (void)QTest::qWaitFor([&] { return !popup->property("visible").toBool(); }, kWait);
+            if (menu == "gridContextMenu") QMetaObject::invokeMethod(h->window, "invoke", Q_ARG(QVariant, QStringLiteral("view-preview"))); // where each row begins
+        });
         QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(), kWait);
         const auto ringed = [&] {
             QList<QQuickItem*> rows;

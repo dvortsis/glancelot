@@ -48,6 +48,7 @@ UiDialog {
     readonly property bool asking: resetConfirm.visible
     function askReset(what) { resetConfirm.ask(what) }
     readonly property bool wide: availableWidth >= Math.max(600, 400 * Theme.textScale) // large text needs the sidebar's room for the settings
+    readonly property bool cramped: !wide && tight && parent.height < 480 && Theme.textScale > 1.25 // smaller gaps, so that the page shows a whole row
     readonly property var sections: [
         { id: "appearance", label: qsTr("Appearance"), icon: "appearance" },
         { id: "viewing", label: qsTr("Viewing"), icon: "eye" },
@@ -345,7 +346,7 @@ UiDialog {
     GridLayout {
         anchors.fill: parent
         columns: dialog.wide ? 2 : 1
-        rowSpacing: Theme.gapMd
+        rowSpacing: dialog.cramped ? Theme.gapXs : Theme.gapMd
         columnSpacing: Theme.gapXl
 
         ColumnLayout {
@@ -353,7 +354,7 @@ UiDialog {
             Layout.preferredWidth: dialog.wide ? 200 : -1
             Layout.fillWidth: !dialog.wide
             Layout.fillHeight: dialog.wide
-            spacing: Theme.gapSm
+            spacing: dialog.cramped ? Theme.gapXs : Theme.gapSm
 
             UiTextField {
                 id: settingsSearch
@@ -857,7 +858,7 @@ UiDialog {
             // The heading and the search field stay above the scrolling part, so the field that has the focus never scrolls
             // out of sight while the highlight moves down a long list.
             ColumnLayout {
-                spacing: Theme.gapSm
+                spacing: dialog.cramped ? Theme.gapXs : Theme.gapSm
                 PageHeading { text: qsTr("Controls") }
                 UiTextField {
                     id: commandSearch
@@ -943,6 +944,8 @@ UiDialog {
                                     id: runButton
                                     Layout.fillWidth: true
                                     alignment: Qt.AlignLeft
+                                    leftPadding: commandRow.stacked ? Theme.gapSm : Theme.gapMd
+                                    rightPadding: leftPadding
                                     text: commandRow.label
                                     selected: commandRow.highlighted
                                     foreground: commandRow.reason.length ? Theme.muted : Theme.text // muted, not opacity: keeps 4.5:1
@@ -953,6 +956,7 @@ UiDialog {
                                     Accessible.selected: selected
                                     Accessible.onPressAction: clicked()
                                     onActiveFocusChanged: if (activeFocus) commandRow.follow()
+                                    onVisualFocusChanged: if (visualFocus && commandRow.stacked) Qt.callLater(commandRow.settings.revealItem, runButton) // back from the shortcut
                                     onClicked: dialog.run(commandRow.commandId)
                                     Keys.onUpPressed: commandRow.step(-1)
                                     Keys.onDownPressed: commandRow.step(1)

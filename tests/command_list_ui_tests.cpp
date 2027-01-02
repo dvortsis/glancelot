@@ -373,6 +373,8 @@ private slots:
             press(h, Qt::Key_Tab); press(h, Qt::Key_Tab);
             auto* shortcut = named(h.window, "shortcutRecorder-reference-pin");
             if (!QTest::qWaitFor([&] { return shortcut && shortcut->hasActiveFocus() && inside(shortcut, scroller(h)); }, kWait)) problems << QString("%1 px at %2%: the shortcut is out of view").arg(size.width()).arg(int(scale * 100));
+            QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier); // and back
+            if (!QTest::qWaitFor([&] { return rows(h).first().button->hasActiveFocus() && markedRowInView(h); }, kWait)) problems << QString("%1 px at %2%: out of view after Shift+Tab").arg(size.width()).arg(int(scale * 100));
             press(h, Qt::Key_Escape); QVERIFY(closed(h));
         }
         h.viewer.setTextScale(1.0);
