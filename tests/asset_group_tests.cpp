@@ -2368,10 +2368,10 @@ private slots:
         QTest::addColumn<bool>("changed"); // the source was edited, so the copy is outdated; otherwise the sync failed
         QTest::addColumn<bool>("heldOpen");
         QTest::newRow("outdated, unreadable") << true << false;
-        QTest::newRow("unfinished, unreadable") << false << false;
+        QTest::newRow("not saved, unreadable") << false << false;
 #ifdef Q_OS_WIN
         QTest::newRow("outdated, open in another program") << true << true;
-        QTest::newRow("unfinished, nobody can hold it") << false << true;
+        QTest::newRow("not saved, nobody can hold it") << false << true;
 #endif
     }
     void aCopyThatStaysBehindIsSaid() {
@@ -2401,9 +2401,9 @@ private slots:
         });
         QVERIFY(armed);
         QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
-                                                    : "a.xmp: CopyLeft: an unfinished copy could not be removed. Source not removed." + whereIs(partialIn(target))});
+                                                    : "a.xmp: CopyNotSaved: the copy is complete, but the drive reported an error when it was saved, and it could not be removed. Source not removed." + whereIs(partialIn(target))});
         QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
-        QCOMPARE(QFile::exists(copy), changed); // an unfinished one never has the final name
+        QCOMPARE(QFile::exists(copy), changed); // one that isn't saved never has the final name
         if (heldOpen && !changed) QVERIFY(partialIn(target).isEmpty());
         else QCOMPARE(contents(changed ? copy : partialIn(target)), QByteArray("rating=1"));
     }

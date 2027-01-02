@@ -2591,12 +2591,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             };
             // The original, or what it links to, couldn't be reached or read. That says nothing about whether it is still there.
             const QString unreadable = QStringLiteral("Unreadable: it couldn't be checked.");
-            const QString notConfirmed = QStringLiteral("Changed: it isn't the file you confirmed.");
+            const QString anotherFile = QStringLiteral("Changed: it isn't the file you confirmed.");
             // Right before a rename, after the journal was written: what has the name must still be what the confirmation named.
             // Empty: it is.
             const auto whyNotConfirmed = [&] {
                 const auto now = confirmed ? assets::detail::compareToSnapshot(*confirmed) : assets::detail::SnapshotState::Same;
-                return now == assets::detail::SnapshotState::Same ? QString() : now == assets::detail::SnapshotState::Changed ? notConfirmed
+                return now == assets::detail::SnapshotState::Same ? QString() : now == assets::detail::SnapshotState::Changed ? anotherFile
                     : now == assets::detail::SnapshotState::Missing ? QStringLiteral("Missing: it no longer exists.") : unreadable;
             };
             const QString notComparable = QStringLiteral("Unreadable: it couldn't be compared with its copy."); // whichever of the two it was
@@ -2869,7 +2869,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const copy_safety::Recorded before{firstLook, recordedState, false};
             const copy_safety::FileState& sourceState = before.item;
             if (!sourceState.known) return fail(unreadable);
-            if (!replaceTarget && confirmed && !isConfirmed(sourceState, *confirmed)) return fail(notConfirmed); // from here on, `before` proves it
+            if (!replaceTarget && confirmed && !isConfirmed(sourceState, *confirmed)) return fail(anotherFile); // from here on, `before` proves it
             const auto sourceIsThere = [&] {
                 const auto now = copy_safety::conditionOf(src, before);
                 return now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
@@ -2887,7 +2887,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             };
             if (!held && !(proven ? glancelot::detail::openSharedRead(srcFile, src) : srcFile.open(QIODevice::ReadOnly))) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
 
-            if (proven && !isPlanned(srcFile, *confirmed, sourceState)) return fail(notConfirmed);
+            if (proven && !isPlanned(srcFile, *confirmed, sourceState)) return fail(anotherFile);
 
             const copy_safety::FileState opened = copy_safety::stateOf(srcFile, src); // a copy compares it after the last read
             const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);
@@ -3029,6 +3029,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return fail(copyUnconfirmed);
             };
             const QString inUse = QStringLiteral("InUse: another program is using the new copy. Source preserved.");
+            const QString mismatch = QStringLiteral("Copy verification failed. Source preserved.");
             // Reports `why`, and takes our own copy back. A complete one goes only while the original is proven to be there.
             const auto takeBack = [&](const QString& why) {
                 const auto now = copy_safety::conditionOf(src, before);
@@ -3038,9 +3039,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (placed ? copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) != copy_safety::Removal::Removed : !temporary->discard()) {
                     // Its temporary name goes with the message, or nobody could find it.
                     const QString name = placed ? QString() : QStringLiteral(" It is %1.").arg(QDir::toNativeSeparators(temporary->path()));
+                    const bool whole = complete && why != mismatch; // then it is never called unfinished, whatever stopped the item
                     return fail((there && why == sourceChanged ? changedCopyLeft
                               : there && why == inUse ? QStringLiteral("CopyInUse: another program is using the new copy, so it could not be finished or removed. Source not removed.")
                               : there && placed && (why == notConfirmed || why == cannotConfirm) ? QStringLiteral("CopyNotChecked: the copy is complete, but it could not be checked whether it is saved, and it could not be removed. Source not removed.")
+                              : there && whole && why == kNotSaved ? QStringLiteral("CopyNotSaved: the copy is complete, but the drive reported an error when it was saved, and it could not be removed. Source not removed.")
+                              : there && whole ? QStringLiteral("CopyStays: the copy is complete, but it could not be removed. Source not removed.")
                               : there ? QStringLiteral("CopyLeft: an unfinished copy could not be removed. Source not removed.")
                               : gone  ? QStringLiteral("PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found.")
                                       : QStringLiteral("PartialLeft: an unfinished copy could not be removed, and the source could not be checked.")) + name);
@@ -3130,7 +3134,6 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (!held) srcFile.close();
 
                 // Verification (META-07). Whatever fails before the copy has its name leaves nothing in the destination.
-                const QString mismatch = QStringLiteral("Copy verification failed. Source preserved.");
                 if (!synced || state->cancelled.load() || !complete) {
                     return takeBack(state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source preserved.")
                                   : gaveUp ? whyNotSaved(*gaveUp) : complete ? whyNotSaved(*contents) : mismatch);

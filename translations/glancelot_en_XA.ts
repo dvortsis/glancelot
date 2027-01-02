@@ -4146,6 +4146,14 @@
         <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s îñ “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
+        <source>The drive reported an error when the copy was saved, so the copy may be damaged. It couldn&apos;t be removed. Check “%1” for it. The original is still where it was.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd. Ît çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît. Thé õrîgîñàl îs stîll whéré ît wàs.]</translation>
+    </message>
+    <message>
+        <source>The copy is complete, but Glancelot stopped after making it and couldn&apos;t remove it. Check “%1” for it. The original is still where it was.</source>
+        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt stõppéd àftér màkîñg ît àñd çõûldñ&apos;t rémõvé ît. Çhéçk “%1” fõr ît. Thé õrîgîñàl îs stîll whéré ît wàs.]</translation>
+    </message>
+    <message>
         <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
     </message>

@@ -2630,6 +2630,80 @@ private slots:
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Failed);
     }
 #endif
+    // A copy that stays is called unfinished only when it isn't whole, whatever stopped the move and whether it has its name yet.
+    void aWholeCopyThatStaysIsNotCalledUnfinished_data() {
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<bool>("named");
+#ifndef Q_OS_WIN // there aWholeCopyThatCannotBeChecked does it, with another program
+        QTest::newRow("nobody can say whether it is saved") << "not asked" << "CopyNotChecked: " << true;
+#endif
+        QTest::newRow("the drive reports an error for its name") << "name" << "CopyNotSaved: " << true;
+        QTest::newRow("the drive reports an error for its contents") << "contents" << "CopyNotSaved: " << false;
+        QTest::newRow("cancelled while it is compared") << "compared" << "CopyStays: " << true;
+        QTest::newRow("cancelled while it is saved") << "saved" << "CopyStays: " << false;
+        QTest::newRow("another program wrote to it") << "longer" << "CopyLeft: " << true;
+        QTest::newRow("not all of it was read") << "part" << "CopyLeft: " << false;
+    }
+    void aWholeCopyThatStaysIsNotCalledUnfinished() {
+        QFETCH(QString, what);
+        QFETCH(QString, code);
+        QFETCH(bool, named);
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QString source = rig.photos(1, 100000).at(0), copy = t.to + "/p000.jpg", folder = QDir(t.to).canonicalPath();
+        const QByteArray bytes = bytesOf(source);
+        const auto back = qScopeGuard([] {
+            copy_safety::setFaultHookForTesting({});
+            copy_safety::forgetUnsavedFoldersForTesting();
+            copy_safety::noChangeTimeHookForTesting = nullptr;
+            copy_safety::heldRestLimitForTesting = 10000;
+        });
+        if (what == "compared") { // a drive without a change time, and a source that isn't held: it is compared before it goes
+            copy_safety::noChangeTimeHookForTesting = [](const QString&) { return true; };
+            copy_safety::heldRestLimitForTesting = -1;
+        }
+        bool placed = false, grown = false, reached = false; // used by the copying thread, read after it is done
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64 at) {
+            const auto stop = [&](bool here) { reached |= here; return here; };
+            switch (point) {
+            case FaultPoint::BeforeRename: return true;
+            case FaultPoint::RemovePartial: return true;
+            case FaultPoint::Place: placed = true; return false;
+            case FaultPoint::Read: return stop(what == "part" && at > 0);
+            case FaultPoint::Sync:
+                if (stop(what == "saved")) t.service.cancel();
+                return stop(what == "contents");
+            case FaultPoint::OpenFolder: return stop(what == "not asked" && QDir(path).canonicalPath() == folder);
+            case FaultPoint::SyncFolder: return stop(what == "name" && QDir(path).canonicalPath() == folder);
+            case FaultPoint::ReadAgain:
+                if (stop(what == "compared")) t.service.cancel();
+                return false;
+            case FaultPoint::ReadState:
+                if (what == "longer" && placed && path == source) stop(grown); // it is about to be taken back
+                if (path != copy || !placed) return false;
+                if (what == "longer" && !grown) { // on Windows not while it is still open
+                    QFile file(copy);
+                    grown = file.open(QIODevice::Append) && file.write("more") == 4;
+                }
+                return reached; // from then on it can't be looked at, so it isn't removed
+            default: return false;
+            }
+        });
+        QVERIFY(t.run({source}, CopyMoveService::TransferMode::Move));
+        copy_safety::setFaultHookForTesting({});
+        QVERIFY(reached);
+        QCOMPARE(t.succeeded, 0);
+        QCOMPARE(bytesOf(source), bytes);
+        const QString said = t.errors.value("p000.jpg");
+        QVERIFY2(said.startsWith(code), qPrintable(said));
+        const QStringList there = entriesIn(t.to);
+        QCOMPARE(there.size(), 1);
+        QCOMPARE(there.at(0) == "p000.jpg", named);
+        QCOMPARE(said.contains(there.at(0)), !named); // a temporary name is said, or nobody could find it
+        QCOMPARE(bytesOf(t.to + '/' + there.at(0)) == bytes, code != "CopyLeft: ");
+    }
 #ifndef Q_OS_WIN
     void aMoveNeedsTheNewFolderConfirmed_data() {
         QTest::addColumn<bool>("error");
