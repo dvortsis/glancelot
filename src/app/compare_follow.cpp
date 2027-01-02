@@ -37,6 +37,7 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
         const Entry *was{}, *now{};          // what the pane's name meant, and means now
         const Entry* found{};                // what its file is called now
         bool stayed{};                       // and that is the same
+        bool listed{};                       // its folder is the one that was listed
     };
     std::vector<Look> looks(panes.size());
     std::vector<Answer> answers(panes.size());
@@ -59,6 +60,7 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
         static_cast<PaneFile&>(answers[i]) = pane;
         answers[i].contents = pane.contents;
         if (key(QFileInfo(pane.path).path()) != folder) continue;
+        look.listed = true;
         look.was = entryOf(before, key(pane.path));
         look.now = entryOf(&after, key(pane.path));
         look.stayed = look.was && look.now && same(look.was->revision, look.now->revision);
@@ -78,6 +80,7 @@ std::vector<Answer> follow(const std::vector<Pane>& panes, const Snapshot* befor
         const auto& pane = panes[i];
         auto& look = looks[i];
         auto& answer = answers[i];
+        if (!look.listed) continue;          // a listing says nothing about the photos of other folders
         if (look.found && key(look.found->path) == key(pane.readAs) && key(pane.path) != key(pane.readAs) && pane.older < kOlderListings) {
             ++answer.older;                  // the app has renamed it since this listing was made, and one of the next has the new name
             look.found = nullptr;

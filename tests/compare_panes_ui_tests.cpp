@@ -503,7 +503,8 @@ private slots:
         WAIT_FOR(h->object("renameFlow")->property("renameFailure").toString().startsWith("It's another file by now")); QVERIFY(QMetaObject::invokeMethod(h->object("renameDialog"), "close"));
         WAIT_FOR(!flag(*h, "modalOpen")); auto* transfer = h->object("transferFlow"); QVERIFY(QMetaObject::invokeMethod(transfer, "paste", Q_ARG(QVariant, away.path())));
         WAIT_FOR(refused(transfer)); QVERIFY(QMetaObject::invokeMethod(h->object("transferConfirmation"), "close")); WAIT_FOR(!flag(*h, "modalOpen"));
-        run("export-selection"); auto* exporting = h->object("exportFlow")->property("item").value<QObject*>(); QVERIFY(exporting);
+        run("export-selection"); auto* exporting = h->object("exportFlow")->property("item").value<QObject*>();
+        QVERIFY2(exporting, qPrintable(QString("the window says \"%1\", the pane is %2: %3").arg(notice(), row(active())["state"].toString(), row(active())["message"].toString())));
         WAIT_FOR(exporting->property("phase").toString() != "checking" && !exporting->property("summary").toMap().isEmpty());
         QCOMPARE(exporting->property("summary").toMap()["files"].toInt(), 0); QCOMPARE(exporting->property("summary").toMap()["notSeen"].toInt(), 1);
         QVERIFY(QMetaObject::invokeMethod(exporting->findChild<QObject*>("exportDialog"), "close")); WAIT_FOR(!flag(*h, "modalOpen"));
