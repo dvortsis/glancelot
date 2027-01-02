@@ -476,6 +476,9 @@ int decodeAhead() {
 }
 
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    SetDllDirectoryW(L""); // libraries come from the app and from Windows, as in app/main.cpp
+#endif
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
     QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says

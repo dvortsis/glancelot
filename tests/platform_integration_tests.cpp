@@ -3,6 +3,7 @@
 #include "system_path_test_support.hpp"
 #endif
 #include "glancelot/platform_integration.hpp"
+#include "../src/app/own_parts.hpp"
 #include <QTest>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -11,6 +12,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QUrl>
 #include <filesystem>
 #include <optional>
@@ -485,6 +487,29 @@ private slots:
         QCOMPARE(reveal(file.fileName()), shown);
         verifyLaunch("xdg-open", {url}, QDir::currentPath());
     }
+    // What the app itself leaves out is there for the programs that are opened from it, and gone again afterwards.
+    void openedProgramsGetWhatTheAppLeavesOut_data() { QTest::addColumn<bool>("terminal"); QTest::newRow("a folder") << false; QTest::newRow("a terminal") << true; }
+    void openedProgramsGetWhatTheAppLeavesOut() {
+        QFETCH(bool, terminal);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QByteArray value = QString::fromUtf8("a folder \u00e9").toLocal8Bit();
+        qputenv("GLANCELOT_TEST_LEFT_OUT", value);
+        glancelot::own_parts::forTheRun().emplace({"GLANCELOT_TEST_LEFT_OUT", "GLANCELOT_TEST_NOT_SET"});
+        const auto over = qScopeGuard([] { glancelot::own_parts::forTheRun().reset(); qunsetenv("GLANCELOT_TEST_LEFT_OUT"); });
+        QVERIFY(!qEnvironmentVariableIsSet("GLANCELOT_TEST_LEFT_OUT"));
+        {
+            const glancelot::own_parts::OpeningAProgram one;
+            { const glancelot::own_parts::OpeningAProgram another; }
+            QCOMPARE(qgetenv("GLANCELOT_TEST_LEFT_OUT"), value); QVERIFY(!qEnvironmentVariableIsSet("GLANCELOT_TEST_NOT_SET"));
+        }
+        QVERIFY(!qEnvironmentVariableIsSet("GLANCELOT_TEST_LEFT_OUT"));
+        if (terminal) QVERIFY(glancelot::PlatformIntegration::openTerminal(root.path())); else QCOMPARE(reveal(root.path()), shown);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(capturePath), 10000);
+        QFile file(capturePath); QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(file.readAll()).object().value("kept").toString().toLocal8Bit(), value);
+        file.close(); QVERIFY(QFile::remove(capturePath));
+        QVERIFY(!qEnvironmentVariableIsSet("GLANCELOT_TEST_LEFT_OUT"));
+    }
     // DiagnosticsFolder's way, on a worker of its own.
     void theWaitingWayDoesTheSame() {
         QTemporaryDir root; QVERIFY(root.isValid());
@@ -550,7 +575,7 @@ int main(int argc, char** argv) {
         QSaveFile file(destination);
         const auto bytes = QJsonDocument(QJsonObject{{"launcher", name},
             {"arguments", QJsonArray::fromStringList(app.arguments().mid(1))},
-            {"cwd", QDir::currentPath()}}).toJson();
+            {"cwd", QDir::currentPath()}, {"kept", qEnvironmentVariable("GLANCELOT_TEST_LEFT_OUT")}}).toJson();
         return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit() ? 0 : 92;
     }
 #endif

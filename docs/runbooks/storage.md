@@ -54,9 +54,9 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 8. Drag `photo-01.jpg` from `glancelot-usb` on the stick onto the window.
 9. Click the picture once.
 10. Check that the picture shows the number 1. Press **G**, and check that the path in the folder panel ends in `glancelot-usb`. If not, stop here and note a fail.
-11. Press **Ctrl+V**. This moves `photo-11.jpg` to the stick.
+11. Press **Ctrl+V**. A question appears, because you opened another folder since you cut the file. Check that it names `photo-11.jpg`, the folder `storage` and the folder on the stick, and select **Move here**.
 
-**You should see:** `photo-11.jpg` on the stick, and no longer in `storage`. There is no question, because nothing with that name was there.
+**You should see:** `photo-11.jpg` on the stick, and no longer in `storage`.
 
 12. Click `photo-11.jpg` in the grid.
 13. Check that `photo-11.jpg` is selected, that no other file is, and that the path in the folder panel ends in `glancelot-usb`. If not, stop here and note a fail.

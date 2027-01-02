@@ -7,6 +7,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <algorithm>
+#include <utility>
 #include <private/qkeymapper_p.h> // possibleKeys(): what the shortcut lookup tries for a press. No public function tells it.
 
 namespace glancelot::keys {
@@ -65,7 +66,24 @@ void endComposition(QObject* field, bool keep) {
 
 QString stepFor(int key, Qt::KeyboardModifiers modifiers) { return text(meaning(pressOf(key, modifiers))); }
 
-KeyInput::KeyInput(const QObject* commands, QObject* parent) : QObject(parent), commands_(commands) { qApp->installEventFilter(this); }
+KeyInput::KeyInput(const QObject* commands, QObject* parent) : QObject(parent), commands_(commands) {
+    qApp->installEventFilter(this);
+    connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, &KeyInput::release); // the release goes to the other window
+}
+
+void KeyInput::hold() { held_ = Held{lastPress().key, pressedScanCode, lastPress().modifiers & kShortcutModifiers}; }
+void KeyInput::release() { if (std::exchange(held_, std::nullopt)) emit released(); }
+
+// Before anyone else sees the event. Each press asks for shortcuts first, so the repeats of a key that is one are seen there.
+void KeyInput::follow(const QKeyEvent& event) {
+    if (!held_ || event.type() == QEvent::KeyPress) return;
+    const bool repeat = event.isAutoRepeat();
+    if (isModifier(event.key())) { if (!repeat) release(); return; }
+    const bool same = held_->scanCode && event.nativeScanCode() ? held_->scanCode == event.nativeScanCode() : held_->key == event.key();
+    if (event.type() == QEvent::KeyRelease) { if (!repeat && (same || !event.nativeScanCode())) release(); } // without a scan code "!" comes up as "1"
+    else if (!repeat || !same || (event.modifiers() & kShortcutModifiers) != held_->modifiers) release();
+    else emit repeated();
+}
 
 QVariantMap KeyInput::press(int key, int modifiers) const {
     if (isModifier(key)) return {{"step", QString()}, {"reason", QString()}, {"others", QStringList()}};
@@ -114,10 +132,11 @@ QVariantList KeyInput::owners(const QString& id, const QVariantList& presses) co
 
 bool KeyInput::eventFilter(QObject* watched, QEvent* event) {
     const auto type = event->type();
-    if (type != QEvent::KeyPress && type != QEvent::ShortcutOverride) return false; // this sees every mouse move too
+    if (type != QEvent::KeyPress && type != QEvent::ShortcutOverride && type != QEvent::KeyRelease) return false; // this sees every mouse move too
     if (!watched->isWindowType()) return false; // Qt Quick sends the same event on to the focused item
     auto& key = static_cast<QKeyEvent&>(*event);
-    if (isModifier(key.key())) return false;
+    follow(key);
+    if (type == QEvent::KeyRelease || isModifier(key.key())) return false;
     remember(key);
     // Qt asks first whether the focused item wants the key for itself (ShortcutOverride). "Yes" keeps every shortcut quiet, and the key
     // itself still comes. It is answered here in full, because the item would answer again and could say no.

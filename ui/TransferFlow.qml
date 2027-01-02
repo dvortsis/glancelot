@@ -28,7 +28,11 @@ Item {
     property var clipboardPaths: []
     property var clipboardSeen          // the files that were shown under them when they were cut or copied (SeenFiles)
     property string clipboardFilter: "" // C2B: the filter by marks that showed them, if it was a command for all of those
-    property var request: null // {paths, destination, move, seen, filter}
+    property int clipboardVisit: 0      // CLIPBOARD-FIX: during which visit to a folder they were cut
+    property int visit: 0
+    readonly property string folderShown: viewer.directory
+    onFolderShownChanged: ++visit
+    property var request: null // {paths, destination, move, seen, filter, old}
     property int settleId: 0            // C2B: the marks of these files are still being saved or read
     // The outcome of the batch this flow started, kept until the user closes its summary (F-008).
     property var failures: []          // [{name, path, destination, error}]: not copied or moved
@@ -90,9 +94,39 @@ Item {
 
     function markCut(paths) { markCutSeen(paths, undefined) }
     function markCopy(paths) { markCopySeen(paths, undefined) }
-    function markCutSeen(paths, seen, filter) { clipboardPaths = paths; clipboardSeen = seen; clipboardFilter = filter || ""; service.markCut(paths) }
-    function markCopySeen(paths, seen, filter) { clipboardPaths = paths; clipboardSeen = seen; clipboardFilter = filter || ""; service.markCopy(paths) }
+    // CLIPBOARD-FIX: the system's clipboard gets each list too, and the list counts only for as long as it is there. False: it isn't, and that is said.
+    function markCutSeen(paths, seen, filter) { return mark(true, paths, seen, filter) }
+    function markCopySeen(paths, seen, filter) { return mark(false, paths, seen, filter) }
+    function mark(cut, paths, seen, filter) {
+        if (paths.length === 0) return false
+        if (!fileClipboard.put(paths, cut)) {
+            letGo()
+            noticeRequested(cut ? qsTr("Nothing was cut, because another program is using the clipboard. Try again.") : qsTr("Nothing was copied, because another program is using the clipboard. Try again."))
+            return false
+        }
+        remember(cut, paths, seen, filter)
+        return true
+    }
+    function copied(paths, seen) { fileClipboard.adopt(); remember(false, paths, seen, "") } // the viewer has written them already
+    function remember(cut, paths, seen, filter) {
+        clipboardPaths = paths
+        clipboardSeen = seen
+        clipboardFilter = filter || ""
+        clipboardVisit = visit
+        if (cut) service.markCut(paths); else service.markCopy(paths)
+    }
+    function letGo() { service.clearClipboard(); clipboardPaths = []; clipboardSeen = undefined; clipboardFilter = "" }
+    function cutAgain() { // what a paste has used up and didn't move. Whatever was copied meanwhile stays
+        if (service.hasClipboardTargets || !fileClipboard.vacant()) return
+        if (markCutSeen(request.paths, request.seen, request.filter)) clipboardVisit = request.visit
+    }
+    Connections { target: fileClipboard; function onLost() { flow.letGo() } }
     function paste(destination) {
+        if (!fileClipboard.ours()) {
+            letGo()
+            if (fileClipboard.otherWindows()) noticeRequested(qsTr("Paste in the window where you cut or copied the files."))
+            else if (fileClipboard.othersFiles()) noticeRequested(qsTr("Glancelot can paste only what was cut or copied in Glancelot."))
+        }
         if (!service.hasClipboardTargets || clipboardPaths.length === 0) return
         if (service.active) { noticeRequested(qsTr("Wait for the current copy or move to finish.")); return }
         summary = null
@@ -101,7 +135,8 @@ Item {
         scope = "file" // never remembered: every operation starts file-only
         keepBoth = true
         replanning = false
-        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen, filter: clipboardFilter }
+        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen, filter: clipboardFilter, visit: clipboardVisit,
+                    old: service.clipboardMode === "cut" && clipboardVisit !== visit }
         phase = "planning"
         plan()
         progressDelayTimer.interval = progressDelay
@@ -191,7 +226,7 @@ Item {
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
         cutSpent = wasMove && sameList(clipboardPaths, pasted)
-        if (cutSpent) { service.clearClipboard(); clipboardPaths = []; clipboardSeen = undefined; clipboardFilter = "" }
+        if (cutSpent) letGo()
         phase = ""
         confirmDialog.close()
         if (unseen.length > 0) trashFlow.showNotice(unseen, "warning")
@@ -200,7 +235,7 @@ Item {
     function offerAgain(id, plan) {
         confirmedId = 0
         awaitingBatch = false
-        if (cutSpent && !service.hasClipboardTargets) markCutSeen(request.paths, request.seen, request.filter) // still there to paste
+        if (cutSpent) cutAgain() // still there to paste
         cutSpent = false
         held = true
         summary = plan
@@ -467,8 +502,9 @@ Item {
             if (id === "cut-selection" || id === "copy-selection") {
                 const targets = flow.host.actionTarget().paths
                 if (targets.length === 0) { flow.host.nothingToTake(); return }
-                if (id === "cut-selection") flow.markCutSeen(targets, flow.host.actionSeen())
-                else flow.markCopySeen(targets, flow.host.actionSeen())
+                if (id === "copy-selection") flow.markCopySeen(targets, flow.host.actionSeen())
+                else if (flow.markCutSeen(targets, flow.host.actionSeen()) && !(flow.host.paneAvailable("grid") && targets.some(path => fileGrid.rowOf(path) >= 0))) // no tile shows it
+                    flow.noticeRequested(qsTr("Cut. Open another folder and paste to move it there."))
             } else if (id === "paste") {
                 let dest = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
                 const treeFolder = flow.treePane.currentSelectedFolder()
@@ -480,6 +516,7 @@ Item {
 
     Connections {
         target: flow.service
+        function onClipboardChanged() { if (!flow.service.hasClipboardTargets) fileClipboard.forget() } // the cut is spent: no other program finds it either
         function onActiveChanged() { // a paste that was still being checked has started, so there is something to stop now
             if (!flow.service.active || !(flow.closePhase === "waiting" || (flow.closePhase === "asking" && flow.closeWhenDone))) return
             flow.closeWhenDone = false
@@ -503,7 +540,7 @@ Item {
             }
             if (first && (flow.nothingToDecide(plan) || flow.onlyDuplicatesHere(plan))) {
                 flow.keepBoth = true
-                if (!flow.needsAgreement) { flow.confirmPlan(true); return }
+                if (!flow.needsAgreement && !flow.request.old) { flow.confirmPlan(true); return }
             }
             if (!confirmDialog.visible || closeDialog.visible) { flow.openConfirm(); return }
             // Not destructive, so the action holds the focus once it can act; a scope change leaves focus on the choice.
@@ -535,7 +572,7 @@ Item {
             flow.awaitingBatch = false
             flow.confirmedId = 0
             // Cancelled before it began: what was cut stays cut.
-            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCutSeen(flow.request.paths, flow.request.seen, flow.request.filter)
+            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0) flow.cutAgain()
             flow.cutSpent = false
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
@@ -561,7 +598,7 @@ Item {
         objectName: "transferConfirmation"
         // Copying and moving replace nothing, so the button that the user came for is first when it can be pressed.
         initialFocus: flow.canConfirm && !flow.needsAgreement ? confirmAction : cancelAction
-        message: flow.phase === "confirm" ? (transferUnrecorded.said + " " + transferDestination.text).trim() : ""
+        message: flow.phase === "confirm" ? [transferUnrecorded.said, transferOrigin.text, transferDestination.text].filter(text => text.length > 0).join(" ") : ""
         title: {
             const n = flow.targets.length
             if (flow.phase === "confirm" && (n === 0 || flow.destinationMissing)) return flow.isMove ? qsTr("Nothing can be moved") : qsTr("Nothing can be copied")
@@ -657,6 +694,13 @@ Item {
                         font.pixelSize: Theme.textBody
                     }
                 }
+            }
+            Caption { // a cut from before this visit: the person may have forgotten where from
+                id: transferOrigin
+                objectName: "transferOrigin"
+                visible: flow.phase === "confirm" && text.length > 0
+                text: flow.request && flow.request.old ? qsTr("From %1").arg(flow.folderOf(flow.request.paths[0])) : ""
+                wrapMode: Text.WrapAnywhere
             }
             Caption {
                 id: transferDestination

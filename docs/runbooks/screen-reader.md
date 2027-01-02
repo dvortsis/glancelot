@@ -49,7 +49,7 @@ Known today: the row of small pictures needs one **Tab** for each photo. That is
 
 ## 4. Messages
 
-1. Press **Ctrl+C** (Copy file path). A later build may use another key; **F1** shows the current one.
+1. Press **Ctrl+Shift+C** (Copy file path).
 2. Drag `C:\GlancelotTest\broken\2-empty.jpg` onto the window.
 
 **You should hear:** "Copied path to clipboard.", and then that the file is empty, without pressing **Tab**.

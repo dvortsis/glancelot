@@ -52,8 +52,7 @@ QtObject {
         if (photos.length === 0) { say(qsTr("No photo matches the filter any more.")); return }
         const filter = culling.filter
         if (then === "copy-shown-paths") viewer.copyFilePath(photos)
-        else if (then === "cut-shown") transferFlow.markCutSeen(photos, seen, filter)
-        else transferFlow.markCopySeen(photos, seen, filter)
+        else if (!(then === "cut-shown" ? transferFlow.markCutSeen(photos, seen, filter) : transferFlow.markCopySeen(photos, seen, filter))) return // it says why
         const one = photos.length === 1
         say((then === "copy-shown-paths" ? (one ? qsTr("Copied the path of 1 photo.") : qsTr("Copied the paths of %1 photos."))
              : then === "cut-shown" ? (one ? qsTr("Cut 1 photo. Paste it into another folder.") : qsTr("Cut %1 photos. Paste them into another folder."))

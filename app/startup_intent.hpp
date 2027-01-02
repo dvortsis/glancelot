@@ -1,4 +1,5 @@
 #pragma once
+#include <QByteArrayList>
 #include <QCommandLineParser>
 #include <QStringList>
 #include "glancelot/settings_recovery.hpp"
@@ -23,5 +24,6 @@ struct Intent {
 void configure(QCommandLineParser&);
 Intent parse(const QStringList& arguments,QCommandLineParser&);
 QStringList originalArguments(int argc,char** argv);
+QByteArrayList argumentsForQt(const QCommandLineParser&); // after parse(): the options that are Qt's, and no file and no value of another option
 void showRunning(); // F6: the installer and the uninstaller ask the person to close the app while this is held, which is until it ends
 }

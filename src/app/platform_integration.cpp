@@ -1,5 +1,6 @@
 #include "glancelot/platform_integration.hpp"
 #include "name_guard.hpp"
+#include "own_parts.hpp"
 #include "system_programs.hpp"
 #include "terminal_launch.hpp"
 #include <QFileInfo>
@@ -80,6 +81,7 @@ bool reveal(const QString& path) {
     const DWORD attributes = GetFileAttributesW(detail::systemPath(item).c_str()); // not QFileInfo, which follows .lnk files
     if (attributes == INVALID_FILE_ATTRIBUTES) return false;
 
+    const own_parts::OpeningAProgram opening;
     const Apartment apartment;
     constexpr SFGAOF asked = SFGAO_FOLDER | SFGAO_FILESYSTEM | SFGAO_STREAM | SFGAO_LINK, plain = SFGAO_FOLDER | SFGAO_FILESYSTEM;
     PIDLIST_ABSOLUTE parsed = nullptr;
@@ -112,6 +114,7 @@ bool reveal(const QString& path) {
     // The path is absolute and clean. With "//" at the start, a URL would take the first name for a computer.
     const QString folder = item.isDir() ? path : item.absolutePath();
     const QString opener = detail::findInstalledProgram(QStringLiteral("xdg-open"));
+    const own_parts::OpeningAProgram opening;
     return !opener.isEmpty() && QProcess::startDetached(opener, {QUrl::fromLocalFile(folder).toString(QUrl::FullyEncoded)});
 }
 #endif
@@ -237,6 +240,10 @@ bool PlatformIntegration::openTerminal(const QString& directoryPath) {
         if (!exec.isEmpty()) found.append(exec);
     }
     const auto launches = detail::unixTerminalLaunches(targetDir, detail::findInstalledProgram(qEnvironmentVariable("TERMINAL")), found);
+#endif
+    const own_parts::OpeningAProgram opening;
+#ifdef Q_OS_WIN
+    const own_parts::StartingDirectly directly;
 #endif
     for (const auto& launch : launches) {
         if (QProcess::startDetached(launch.program, launch.arguments, launch.workingDirectory)) return true;
