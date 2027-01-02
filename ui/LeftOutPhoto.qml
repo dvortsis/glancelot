@@ -21,7 +21,7 @@ Rectangle {
     anchors.centerIn: place
     width: place ? Math.max(0, Math.min(place.width - 2 * Theme.gapMd, content.implicitWidth + 2 * Theme.gapLg)) : 0
     height: content.implicitHeight + 2 * Theme.gapLg
-    scale: place ? Math.min(1, Math.max(0.5, (place.height - 2 * Theme.gapXs) / Math.max(1, height))) : 1 // large text in a small pane
+    scale: place ? Math.min(1, Math.max(0.7, (place.height - 2 * Theme.gapXs) / Math.max(1, height))) : 1 // large text in a small pane; the button stays large enough to hit
     radius: Theme.radiusCard
     color: Theme.surface
     border.width: Theme.borderWidth
