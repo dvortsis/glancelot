@@ -808,3 +808,67 @@ causes:
     lesson: "Send a made-up key press as a spontaneous event, as the system does, and compare it once with a real one on the desktop."
     fix: "The test sends spontaneous events."
     fixed_in: "91870ec1"
+
+  - id: one-texture-two-samplers
+    match: "RenderReuseTests::anotherColourTableIsOnlyUploaded: 'farthest"
+    example: "test RenderReuseTests::anotherColourTableIsOnlyUploaded: 'farthest(green, blue) > 200' returned FALSE. ()"
+    cause: "A fault of the app. The monitor's colour table was also bound in the place of the smaller levels, with their sampler. OpenGL keeps one sampler for each texture, so the table read as black."
+    lesson: "Never bind one texture with two different samplers. Compare a colour with the one that is expected, not only with itself."
+    fix: "The stand-in uses the table's own sampler."
+    fixed_in: "7db4f67a"
+
+  - id: each-window-ended-the-same-wait
+    match: "RenderReuseTests::threeLossesAMinute: \\(one window fails\\)"
+    example: "test RenderReuseTests::threeLossesAMinute: (one window fails) 'one.canvas->photoWaiting() != two.canvas->photoWaiting()' returned FALSE. ()"
+    cause: "A fault of the app. The news of two windows' frames could arrive together, and each counted as a whole step, so two held-back photos returned at once."
+    lesson: "When several windows or threads report the end of one request, close the request with the first complete answer."
+    fix: "The frames that were asked for count once."
+    fixed_in: "7db4f67a"
+
+  - id: window-gone-before-its-first-device
+    match: "RenderReuseTests::aDestroyedWindowHasFailedToo: Compared values"
+    example: "test RenderReuseTests::aDestroyedWindowHasFailedToo: Compared values are not the same"
+    cause: "A small fault of the app. A window was destroyed before the news of its first device arrived, so its failure didn't count as a loss of its own."
+    lesson: "Where news comes from another thread, play the order in which the object is gone before it arrives."
+    fix: "It counts as a loss, and the test plays this order every time."
+    fixed_in: "7db4f67a"
+
+  - id: played-return-asked-only-the-item
+    match: "RenderReuseTests::(aSecondWindowFailsOnItsOwn: 'two\\.comeBack|onlyOneOfTwoPhotosIsLeftOut: 'bothBack)"
+    example: "test RenderReuseTests::aSecondWindowFailsOnItsOwn: 'two.comeBack()' returned FALSE. ()"
+    cause: "The test played the return of the graphics card and asked only the canvas for a frame. The canvas was waiting for one already, so nothing was drawn."
+    lesson: "QQuickItem::update() asks for nothing when the item waits for a frame already. To play a return, ask the window."
+    fix: "The played return asks the window too."
+    fixed_in: "7db4f67a"
+
+  - id: done-is-also-true-before-the-start
+    match: "RenderReuseTests::theShippedWindow: 'decodes\\.of"
+    example: "test RenderReuseTests::theShippedWindow: 'decodes.of(unseen) > 0' returned FALSE. ()"
+    cause: "The test waited for imageFinal, which was still true for the photo before, and counted decoders before the decode began."
+    lesson: "A state that means 'nothing is open any more' is also true before the work begins. Wait for the result too."
+    fix: "The test waits for imageReady too."
+    fixed_in: "7db4f67a"
+
+  - id: focus-came-between-press-and-release
+    match: "ViewQualityUi::settingsShowsTheSameChoice: 'h\\.viewer\\.exactPixels"
+    example: "test ViewQualityUi::settingsShowsTheSameChoice: 'h.viewer.exactPixels() && h.canvas()->nearest()' returned FALSE. ()"
+    cause: "The dialog gives its section list the focus a moment after it opened. That came between the press and the release of Space."
+    lesson: "QTest::keyClick runs the event loop between press and release. Wait until a dialog has given its focus before you move it."
+    fix: "The test waits for that focus first."
+    fixed_in: "7db4f67a"
+
+  - id: failures-used-up-the-time-limit
+    match: "^test render_reuse: Timeout"
+    example: "test render_reuse: Timeout"
+    cause: "Four failures waited 20 seconds each, so the program reached its limit of 200 seconds with two tests to come."
+    lesson: "Trace the failures of a program before its time limit: waits that fail are long. Split a program whose green run is near the limit."
+    fix: "The program runs in two parts, and the failures are fixed."
+    fixed_in: "7db4f67a"
+
+  - id: helper-program-lacked-an-include-folder
+    match: "^compile same_file\\.hpp: glancelot/file_operations\\.hpp"
+    example: "compile same_file.hpp: glancelot/file_operations.hpp: No such file or directory"
+    cause: "Two packets met in batch 24: a header that a test's helper program includes began to include another one, and the program has its own list of include folders. The joined run built only the programs whose lines had changed."
+    lesson: "Build ALL targets of a joined head once. A helper program can break without any change to its own lines."
+    fix: "One line in cmake/FSWatchTests.cmake."
+    fixed_in: "bfbc8038"
