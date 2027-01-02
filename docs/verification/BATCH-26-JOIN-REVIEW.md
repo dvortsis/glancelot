@@ -69,13 +69,13 @@ It shows that a ready decoder accepts a request that starts with `--opened`. It 
 
 ## The questions of the review
 
-**Downloads.** Only a person's act starts one in the photo view: opening, a step, a pick, Back and Forward, "Try again", F5. What the app opens by itself, a new name, and a change on disk start none. Each one ends: when it is done, with a reason, with Escape or "Stop", and when another photo is opened. Finding 1 is the exception in a comparison. Reading ahead, thumbnails, metadata, ratings and sidecars ask first whether the content is here, and the ready decoder gets the same word as the others. One exception is in the handoff: writing a mark into a sidecar that is only online downloads it.
+**Downloads.** Only a person's act starts one in the photo view: opening, a step, a pick, Back and Forward, "Try again", F5. What the app opens by itself, a new name, and a change on disk start none. Each one ends: when it is done, with a reason, with Escape or "Stop", and when another photo is opened. One that the system never answers waits for the person. In a comparison, findings 1 and 6 are the exceptions. Reading ahead, thumbnails, metadata, ratings and sidecars ask first whether the content is here, and the ready decoder gets the same word as the others. One exception is in the handoff: writing a mark into a sidecar that is only online downloads it.
 
 **File commands.** The check before the Recycle Bin is used with and without the journal, for a file and for what is in a folder.
 
 **Marks.** While a photo is downloaded, the photo before it is covered wherever `shown()` names the new one. When the cursor of the grid is on another photo, the keys belong to the grid and mark that one. The exception is at most the 120 ms before the preview follows. No mark goes to a photo that is held back, by key or by button.
 
-**Closing.** Each way through `onClosing` was followed: nothing open, files being copied or moved, a rename or a new folder, marks that are saved, that fail and that hang, and something still to be read. None hangs, and none closes without a word while something is unsaved. What closes too easily is in findings 2 and 3.
+**Closing.** Each way through `onClosing` was followed: nothing open, files being copied or moved, a rename or a new folder, marks that are saved, that fail and that hang, and something still to be read. None hangs, and none closes without a word while something is unsaved. What closes too easily is in findings 2 and 3. As before the join, a list of files that had a problem isn't mentioned again if it was open already when the graphics card was lost.
 
 **After the graphics card was lost.** The photo view, the panes and the window of a detached preview all use the same canvas and the same watch, so each comes back in the same way. The keyboard returns to where it was. That is from reading. How the notice and the download's box look in a detached window wasn't seen.
 
@@ -89,12 +89,12 @@ It shows that a ready decoder accepts a request that starts with `--opened`. It 
 
 Right, and enough by reading. The size is set before either pool starts a thread, and the limit of 100 folders stays. At the old limit of 1 MB, 100 folders need more than 10 KB each. Now there are about 80 KB for each, as on Linux.
 
-Nothing else in `src/app` or `src/core` goes into folders by calling itself on a small stack. `processItem` and `collectStats` are the two that do, and they run in the two pools that got the larger stack. The sweep for leftovers looks at one folder only, and the look into a folder before it is deleted keeps its own list instead of calling itself. `targetPresence` goes up through parents that are missing, in the same two pools.
+Nothing else in `src/app` or `src/core` goes into folders by calling itself on a small stack. `processItem` and `collectStats` are the two that do, and they run in the two pools that got the larger stack. The sweep for leftovers looks at one folder only, and the look into a folder before it is deleted keeps its own list instead of calling itself. `targetPresence` goes up through parents that are missing, on the copying thread.
 
 ## What the lead checks
 
 1. **The base is merged in**, and the head compiles on Linux and on Windows.
-2. **The whole Linux suite**, above all `batch26_join`, `cloud_files`, `cloud_files_ui`, `render_reuse`, `render_reuse_app`, `view_quality`, `compare_panes` and its UI tests, the culling tests, `recovery_ux` and its UI tests, `command_routing`, `persisted_format`, `path_writes`, `folder_grid` and `input_ui`.
+2. **The whole Linux suite**, above all `batch26_join`, `cloud_files`, `cloud_files_ui`, `render_reuse`, `render_reuse_app`, `view_quality`, `compare_panes` and its UI tests, the culling tests, `recovery_ux`, `command_routing`, `persisted_format`, `path_writes`, `folder_grid` and `input_ui`.
 3. **`diagnostics`**, because `src/worker` changed: the decoder has to stay small.
 4. **On Windows**, `cloud_files` with `aFreedFileIsAnotherVersion` and its line "ALLOCATED", the tests of copying with folders 100 deep, and the full gate.
 5. **The run with the faults.** All thirteen are in one build, so a red test alone proves little: it can fail for another fault, or because of the test before it. Compare the line that failed.
