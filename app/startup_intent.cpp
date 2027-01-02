@@ -154,6 +154,18 @@ QStringList originalArguments(int argc,char** argv) {
 #endif
     return result;
 }
+QByteArrayList argumentsForQt(const QCommandLineParser& parser) {
+    static const QRegularExpression option("\\A-+[a-z]"); // Qt doesn't know all of these everywhere, and would then read the value as an option
+    QByteArrayList result;
+    for(const auto& name:parser.optionNames()) {
+        if(qtFlags.contains(name)){result<<"-"+name.toLocal8Bit();continue;}
+        const auto value=parser.value(name);
+        if(!qtValues.contains(name)||option.match(value).hasMatch())continue;
+        if(name=="qmljsdebugger")result<<"-qmljsdebugger="+value.toLocal8Bit();
+        else result<<"-"+name.toLocal8Bit()<<value.toLocal8Bit();
+    }
+    return result;
+}
 void showRunning() {
 #ifdef Q_OS_WIN
     CreateMutexW(nullptr,FALSE,L"Glancelot-is-running"); // AppMutex in tools/platform/installer.iss; Windows closes it with the process

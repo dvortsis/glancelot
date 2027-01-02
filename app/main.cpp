@@ -23,6 +23,7 @@
 #include "thumbnail_provider.hpp"
 #include "native_title_bar.hpp"
 #include "startup_intent.hpp"
+#include "own_parts.hpp"
 #include "startup_window_geometry.hpp"
 #include "startup_environment.hpp"
 #include "settings_maintenance.hpp"
@@ -56,10 +57,7 @@
 #include <QJsonArray>
 #include <array>
 #include <algorithm>
-#include <cstdlib>
-#include <cstring>
 #include <limits>
-#include <string>
 #include <vector>
 #include <QTimer>
 #include <QLocale>
@@ -182,34 +180,6 @@ void useOwnPluginsFirst(char* program) {
     }
     QCoreApplication::setLibraryPaths(paths);
 }
-// Qt reads this folder once, while the application object starts. It starts without it, and the value is put back for the programs that
-// are opened from here.
-class WithoutPlatformFolder {
-    static constexpr const char* kName="QT_QPA_PLATFORM_PLUGIN_PATH";
-#ifdef Q_OS_WIN
-    const std::wstring value=qEnvironmentVariable(kName).toStdWString(); // qputenv() would lose characters here
-#else
-    const QByteArray value=qgetenv(kName);
-#endif
-    const bool present=qEnvironmentVariableIsSet(kName);
-public:
-    WithoutPlatformFolder(){if(present)qunsetenv(kName);}
-    void putBack()const {
-        if(!present)return;
-#ifdef Q_OS_WIN
-        _wputenv_s(L"QT_QPA_PLATFORM_PLUGIN_PATH",value.c_str());
-#else
-        qputenv(kName,value);
-#endif
-    }
-};
-// The program's arguments without that folder.
-std::vector<char*> argumentsForQt(int argc,char** argv) {
-    std::vector<char*> kept;
-    for(int i=0;i<argc;++i)if(std::strcmp(argv[i],"-platformpluginpath")!=0&&std::strcmp(argv[i],"--platformpluginpath")!=0)kept.push_back(argv[i]);
-    kept.push_back(nullptr);
-    return kept;
-}
 // The modules that ship with the app, in Qt's own order (the last one added is searched first), and each module's plugin from its own folder.
 void useOwnModules(QQmlEngine& engine) {
     engine.setImportPathList({});
@@ -219,6 +189,7 @@ void useOwnModules(QQmlEngine& engine) {
 }
 }
 int main(int argc,char** argv) {
+    glancelot::own_parts::ownLibrariesOnly();
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
@@ -252,10 +223,13 @@ int main(int argc,char** argv) {
     else if(router.handOver(intent.files,newWindow))return 0;
     glancelot::startup::showRunning();
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
-    const WithoutPlatformFolder platformFolder;
-    auto qtArguments=argumentsForQt(argc,argv);int qtArgumentCount=int(qtArguments.size())-1;
+    glancelot::own_parts::forTheRun().emplace({"QT_OPENGL_DLL","QT_VULKAN_LIB","QML_DISK_CACHE"}); // with the last one, Qt could compile our QML again
+    const glancelot::own_parts::LeftOut atTheStart{"QT_QPA_PLATFORM_PLUGIN_PATH","QT_LOAD_TESTABILITY"}; // Qt reads them once, in the next lines
+    auto qtTexts=glancelot::startup::argumentsForQt(parser);qtTexts.prepend(argv[0]);
+    std::vector<char*> qtArguments;for(auto& text:qtTexts)qtArguments.push_back(text.data());
+    int qtArgumentCount=int(qtArguments.size());qtArguments.push_back(nullptr);
     QGuiApplication app(qtArgumentCount,qtArguments.data());
-    platformFolder.putBack();
+    atTheStart.putBack();
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
     // Input methods and themes from QT_PLUGIN_PATH are loaded by now; from here on, only the plugins that ship with the app.
     if(!qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)});

@@ -46,6 +46,7 @@ public:
 #elif defined(OWN_PLUGINS_GENERIC)
 #include <QAccessible>
 #include <QGenericPlugin>
+#include <QLibrary>
 #include <QGuiApplication>
 #include <QTimer>
 #include <QWindow>
@@ -93,10 +94,22 @@ public:
         note(OWN_PLUGINS_NAME);
         QFile folder(qEnvironmentVariable("OWN_PLUGINS_LOG") + ".folder"); // the first one that Qt searches during startup
         if (folder.open(QIODevice::WriteOnly)) folder.write(QCoreApplication::libraryPaths().value(0).toUtf8());
+        if (qEnvironmentVariableIsSet("OWN_PLUGINS_OUT")) { // once the window is there
+            auto* look = new QTimer;
+            QObject::connect(look, &QTimer::timeout, look, [look] {
+                if (QGuiApplication::topLevelWindows().isEmpty()) return;
+                look->stop();
+                for (const char* name : {"QT_OPENGL_DLL", "QT_VULKAN_LIB", "QML_DISK_CACHE"}) if (qEnvironmentVariableIsSet(name)) note(name);
+                if (QLibrary("ownpluginstest_folder").load()) note("another library");
+                note("looked");
+            });
+            look->start(50);
+            return look;
+        }
         if (qEnvironmentVariableIsSet("OWN_PLUGINS_KEPT")) { // what a program that is opened from the viewer gets
             auto* look = new QTimer;
             QObject::connect(look, &QTimer::timeout, look, [look] {
-                if (qEnvironmentVariable("QT_QPA_PLATFORM_PLUGIN_PATH") != qEnvironmentVariable("OWN_PLUGINS_KEPT")) return;
+                if (qEnvironmentVariable("QT_QPA_PLATFORM_PLUGIN_PATH") != qEnvironmentVariable("OWN_PLUGINS_KEPT") || qEnvironmentVariable("QT_LOAD_TESTABILITY") != "1") return;
                 note("environment");
                 look->stop();
             });
@@ -180,8 +193,9 @@ class OwnPluginsTests final : public QObject {
         for (const char* name : {"picture.tif", "picture.png", "picture.bmp"}) QTest::newRow(name) << QString(name);
     }
     struct Ended { int code; QByteArray errors; };
-    static Ended run(const QProcessEnvironment& values, const QStringList& arguments) {
+    static Ended run(const QProcessEnvironment& values, const QStringList& arguments, const QString& folder = {}) {
         QProcess process;
+        if (!folder.isEmpty()) process.setWorkingDirectory(folder);
         process.setProcessEnvironment(values);
         process.start(QStringLiteral(GLANCELOT_APP_PATH), arguments);
         const bool finished = process.waitForFinished(60000);
@@ -297,10 +311,63 @@ private slots:
         askForOtherPlatform(values);
         values.insert("QT_QPA_PLATFORM_PLUGIN_PATH", QDir::toNativeSeparators(OWN_PLUGINS_PLATFORM_FOLDER));
         values.insert("OWN_PLUGINS_KEPT", values.value("QT_QPA_PLATFORM_PLUGIN_PATH"));
+        values.insert("QT_LOAD_TESTABILITY", "1");
+        values.insert("QT_FORCE_STDERR_LOGGING", "1");
         if (!both) values.remove("QT_PLUGIN_PATH");
         const auto ended = run(values, {"--no-resume", "--quit-after", "2500", work.filePath("png/picture.png")});
         QVERIFY2(ended.code == 0, ended.errors.constData());
         QCOMPARE(log(), both ? QStringList({"environment in glancelot", "generic in glancelot", "input in glancelot"}) : QStringList());
+        QVERIFY2(!ended.errors.contains("testability"), ended.errors.constData()); // Qt would say that it can't load it
+    }
+    // What Qt would read later stays out for as long as the app runs, and libraries come from the app and the system.
+    void leftOutForTheRun() {
+        const QDir folder(work.filePath("working")); QVERIFY(QDir().mkpath(folder.path()));
+        int copied = 0;
+        for (const auto& file : QDir(OWN_PLUGINS_FOLDER "/generic").entryInfoList(QDir::Files)) {
+            if (QLibrary::isLibrary(file.fileName()) && QFile::copy(file.filePath(), folder.filePath("ownpluginstest_folder." + file.suffix()))) ++copied;
+        }
+        QVERIFY(copied > 0);
+        auto values = environment();
+        values.insert("OWN_PLUGINS_OUT", "1");
+        for (const char* name : {"QT_OPENGL_DLL", "QT_VULKAN_LIB"}) values.insert(name, "ownpluginstest_missing");
+        values.insert("QML_DISK_CACHE", "aot");
+        const auto ended = run(values, {"--no-resume", "--quit-after", "2500", work.filePath("png/picture.png")}, folder.path());
+        QVERIFY2(ended.code == 0, ended.errors.constData());
+        QCOMPARE(log(), QStringList({"generic in glancelot", "input in glancelot", "looked in glancelot"}));
+    }
+    // Files and the values of other options are no options of Qt.
+    void onlyQtsOptionsReachQt_data() {
+        QTest::addColumn<QStringList>("arguments");
+        const QString picture = work.filePath("png/picture.png");
+        QTest::newRow("-plugin among the files") << QStringList{"--", picture, "-plugin", "ownpluginstest"};
+        QTest::newRow("-platform among the files") << QStringList{"--", picture, "-platform", "ownpluginstest_missing"};
+        QTest::newRow("-testability among the files") << QStringList{"--", picture, "-testability"};
+        QTest::newRow("-testability as a value") << QStringList{"--theme", "-testability", picture};
+        QTest::newRow("-testability as a value of Qt") << QStringList{"-name", "-testability", picture};
+    }
+    void onlyQtsOptionsReachQt() {
+        QFETCH(QStringList, arguments);
+        auto values = environment();
+        values.remove("QT_QPA_GENERIC_PLUGINS");
+        values.insert("QT_FORCE_STDERR_LOGGING", "1");
+        const auto ended = run(values, QStringList{"--no-resume", "--quit-after", "1500"} + arguments);
+        QVERIFY2(ended.code == 0, ended.errors.constData());
+        QCOMPARE(log(), QStringList{"input in glancelot"});
+        QVERIFY2(!ended.errors.contains("testability"), ended.errors.constData());
+    }
+    void qtsOptionsStillWork() {
+        auto values = environment();
+        values.insert("QT_QPA_PLATFORM", "ownpluginstest_missing"); values.remove("QT_QPA_GENERIC_PLUGINS");
+        const auto ended = run(values, {"-platform", "offscreen", "-plugin", "ownpluginstest", "--no-resume", "--quit-after", "1500", work.filePath("png/picture.png")});
+        QVERIFY2(ended.code == 0, ended.errors.constData());
+        QCOMPARE(log(), QStringList({"generic in glancelot", "input in glancelot"}));
+    }
+    void aNameWithADashOpens() {
+        const QDir folder(work.filePath("dash")); QVERIFY(QDir().mkpath(folder.path()));
+        QVERIFY(QFile::copy(work.filePath("png/picture.png"), folder.filePath("-plugin.png")));
+        const auto ended = run(environment(), {"--no-resume", "--report", folder.filePath("report.json"), "--quit-after", "2500", "--", "-plugin.png"}, folder.path());
+        QVERIFY2(ended.code == 0, ended.errors.constData());
+        QCOMPARE(QFileInfo(QJsonDocument::fromJson(contents(folder.filePath("report.json"))).object().value("image_path").toString()).fileName(), QString("-plugin.png"));
     }
     // Nor does it come as an argument: it is no option, and among the files it is a file's name.
     void platformPluginArgument_data() {
