@@ -481,3 +481,54 @@ private slots:
 
 QTEST_MAIN(ContrastUiTests)
 #include "contrast_ui_tests.moc"
+    // MENU-ROW-CONTRAST: the fill of the row that a key has chosen is faint in every palette. The focus ring around it isn't.
+    void theMenuRowChosenByKeyStandsOut_data() {
+        QTest::addColumn<QString>("menu");
+        for (const char* menu : {"markFilterMenu", "gridContextMenu", "folderRowMenu", "favoriteItemMenu", "fileOrder"}) QTest::newRow(menu) << QString(menu);
+    }
+    void theMenuRowChosenByKeyStandsOut() {
+        QFETCH(QString, menu);
+        const bool list = menu == "fileOrder"; // a UiComboBox in the settings
+        if (list) {
+            QVERIFY(QMetaObject::invokeMethod(h->object("settingsDialog"), "openSection", Q_ARG(QVariant, QStringLiteral("browsing")), Q_ARG(QVariant, false)));
+            QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool() && item(menu), kWait);
+            item(menu)->forceActiveFocus(Qt::TabFocusReason);
+            QTest::keyClick(h->window, Qt::Key_Space);
+        } else if (menu == "folderRowMenu") h->object("folderRowMenu")->setProperty("path", files.path()); // its rows need a folder
+        if (!list) QVERIFY(QMetaObject::invokeMethod(h->object(menu.toUtf8().constData()), "open"));
+        QObject* popup = list ? item(menu)->property("popup").value<QObject*>() : h->object(menu.toUtf8().constData());
+        QVERIFY(popup);
+        const auto closed = qScopeGuard([&] { QMetaObject::invokeMethod(popup, "close"); (void)QTest::qWaitFor([&] { return !popup->property("visible").toBool(); }, kWait); });
+        QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(), kWait);
+        const auto ringed = [&] {
+            QList<QQuickItem*> rows;
+            for (auto* back : namedAll(h->window, "menuRowBack")) if (back->isVisible() && back->height() > 0 && outlineOf(back).width >= 2) rows << back;
+            return rows;
+        };
+        if (!list) QCOMPARE(ringed().size(), 0); // no key yet
+        for (int i = 0; i < 12 && (i == 0 || ringed().isEmpty()); ++i) { QTest::keyClick(h->window, Qt::Key_Down); QCoreApplication::processEvents(); }
+        QCOMPARE(ringed().size(), 1);
+        QQuickItem* row = ringed().first();
+        double weakest = 100;
+        QStringList misses;
+        const auto look = [&](const QString& palette) {
+            const QImage image = h->window->grabWindow();
+            const QRectF box = sceneRect(row);
+            const int y = int(box.center().y()), left = int(std::ceil(box.left()));
+            if (left < 3 || !image.rect().contains(left, y)) { misses << palette + ": outside the window"; return; }
+            const QColor line = image.pixelColor(left + 1, y), around = image.pixelColor(left - 2, y);
+            weakest = std::min(weakest, contrastRatio(line, around));
+            if (line != token("focusRing") || contrastRatio(line, around) < kMinimum) misses << QString("%1 %2 on %3").arg(palette, line.name(), around.name());
+        };
+        for (const bool dark : {false, true}) for (const auto& entry : h->theme.families()) {
+            const QString family = entry.toMap().value("id").toString();
+            if (menu != "markFilterMenu" && std::find(std::begin(kFamilies), std::end(kFamilies), family) == std::end(kFamilies)) continue; // all draw the same item
+            setTheme(family, dark);
+            if (QTest::currentTestFailed()) return;
+            look(family + (dark ? " dark" : " light"));
+        }
+        QVERIFY(h->viewer.setProperty("highContrast", true)); QCoreApplication::processEvents();
+        look("high contrast");
+        qInfo("%s: the ring has at least %.2f:1", qPrintable(menu), weakest);
+        QVERIFY2(misses.isEmpty(), qPrintable(misses.join("; ")));
+    }

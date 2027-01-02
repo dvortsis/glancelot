@@ -66,7 +66,7 @@ Menu {
                 wrapMode: Text.Wrap
             }
         }
-        background: Rectangle { radius: Theme.radiusSmall; color: choice.highlighted || choice.hovered ? Theme.hover : "transparent" }
+        background: CommandMenuItem.Back { row: choice }
     }
     Choice { filter: "" }
     CommandMenuItem.Rule {}

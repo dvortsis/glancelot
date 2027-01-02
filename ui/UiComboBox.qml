@@ -63,10 +63,7 @@ ComboBox {
                 color: Theme.text
             }
         }
-        background: Rectangle {
-            radius: Theme.radiusSmall
-            color: option.highlighted || option.hovered ? Theme.hover : "transparent"
-        }
+        background: CommandMenuItem.Back { row: option; chosen: option.highlighted }
     }
     popup: Popup {
         y: control.height + Theme.gapXs

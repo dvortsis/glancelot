@@ -863,7 +863,7 @@ Rectangle {
                             Layout.fillWidth: true
                         }
                     }
-                    background: Rectangle { radius: Theme.radiusSmall; color: favoriteItem.highlighted ? Theme.hover : "transparent" }
+                    background: CommandMenuItem.Back { row: favoriteItem }
                 }
                 CommandMenuItem { host: panel.host; commandId: "tree-open-folder"; available: rowMenu.path.length > 0 }
                 CommandMenuItem.Rule {}
@@ -908,55 +908,60 @@ Rectangle {
         property bool handedOff: false // the alias dialog owns the focus after that choice
         onOpened: { handedOff = false; panel.focusedControls += 1 }
         onClosed: { panel.focusedControls -= 1; if (!handedOff && panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason); handedOff = false }
-        background: Rectangle {
-            implicitWidth: 200
-            radius: Theme.radiusControl
-            color: Theme.surface
-            border.width: Theme.borderWidth
-            border.color: Theme.border
+        margins: Theme.gapSm // stays inside a narrow window
+        background: CommandMenuItem.Backdrop { menu: favMenu; least: 200 }
+        component FavoriteRow: MenuItem {
+            id: favoriteRow
+            property bool available: true // with fullWidth for the Backdrop
+            readonly property real fullWidth: leftPadding + rightPadding + rowText.implicitWidth
+            visible: available
+            implicitHeight: Theme.controlHeight
+            height: available ? implicitHeight : 0
+            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
+            indicator: null
+            contentItem: Label {
+                id: rowText
+                textFormat: Text.PlainText
+                text: favoriteRow.text
+                color: Theme.text
+                opacity: favoriteRow.enabled ? 1 : Theme.disabledOpacity
+                font.pixelSize: Theme.textBody
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+            background: CommandMenuItem.Back { row: favoriteRow }
         }
-        MenuItem {
+        FavoriteRow {
             id: miOpen
             text: "Open folder"
             enabled: favMenu.available
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: viewer.openFolder(favMenu.path)
-            background: Rectangle { radius: Theme.radiusSmall; color: miOpen.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miUp
             text: "Move up (Alt+Up)"
             enabled: favMenu.row > 0
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: {
                 if (typeof favoritesModel !== "undefined") {
                     favoritesModel.moveUp(favMenu.row)
                     favoritesList.currentIndex = favMenu.row - 1
                 }
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miUp.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miDown
             text: "Move down (Alt+Down)"
             enabled: favMenu.row >= 0 && favMenu.row + 1 < (typeof favoritesModel !== "undefined" ? favoritesModel.count : 0)
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: {
                 if (typeof favoritesModel !== "undefined") {
                     favoritesModel.moveDown(favMenu.row)
                     favoritesList.currentIndex = favMenu.row + 1
                 }
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miDown.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miAlias
             text: favMenu.alias.length > 0 ? "Edit alias…" : "Set alias…"
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             objectName: "favoriteSetAlias"
             onTriggered: {
                 favMenu.handedOff = true
@@ -964,40 +969,30 @@ Rectangle {
                 aliasField.text = favMenu.alias
                 aliasDialog.open()
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miAlias.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miRemoveAlias
-            visible: favMenu.alias.length > 0
+            available: favMenu.alias.length > 0
             text: "Remove alias"
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: {
                 if (typeof favoritesModel !== "undefined") {
                     favoritesModel.setAlias(favMenu.path, "")
                 }
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miRemoveAlias.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miCopy
             text: "Copy path"
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: viewer.copyFilePath([favMenu.path])
-            background: Rectangle { radius: Theme.radiusSmall; color: miCopy.highlighted ? Theme.hover : "transparent" }
         }
-        MenuItem {
+        FavoriteRow {
             id: miRemove
             text: "Remove from Favorites"
-            implicitHeight: Theme.controlHeight
-            leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: {
                 if (typeof favoritesModel !== "undefined") {
                     favoritesModel.removeAt(favMenu.row)
                 }
             }
-            background: Rectangle { radius: Theme.radiusSmall; color: miRemove.highlighted ? Theme.hover : "transparent" }
         }
     }
 

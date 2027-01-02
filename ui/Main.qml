@@ -1150,7 +1150,7 @@ ApplicationWindow {
                 font.pixelSize: Theme.textSmall
             }
         }
-        background: Rectangle { radius: Theme.radiusSmall; color: modeItem.highlighted || modeItem.hovered ? Theme.hover : "transparent" }
+        background: CommandMenuItem.Back { row: modeItem }
     }
     component BarDivider: Rectangle {
         implicitWidth: Theme.borderWidth
