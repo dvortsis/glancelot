@@ -61,7 +61,7 @@ Until A2 lands both keys are unreachable, and they give natural order: `sortKeyN
 -                SelectedRole, CursorRole, CurrentRole };
 +                SelectedRole, CursorRole, CurrentRole,
 +                // META-ROLES (appended; existing values unchanged). Undefined QVariant while unknown.
-+                CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole };
++                CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole, OwnRatingRole };
 +    Q_PROPERTY(bool sortPending READ sortPending NOTIFY sortStateChanged)   // keys still being read; old order shown
 +    Q_PROPERTY(bool sortPartial READ sortPartial NOTIFY sortStateChanged)   // budget ended; unread files are last until the rest is read
 @@
@@ -84,7 +84,7 @@ Until A2 lands both keys are unreachable, and they give natural order: `sortKeyN
 +    void sortStateChanged();
 ```
 
-Role names, added to `DirectoryEntryModel::roleNames` (`directory_entry_model.cpp:454`): `captureTime` (QDateTime, `Qt::LocalTime` built from the wall-clock fields), `pixelWidth`, `pixelHeight` (int), `rating` (int), `metaState` (`"unrequested" | "pending" | "ready" | "unavailable" | "failed"`).
+Role names, added to `DirectoryEntryModel::roleNames` (`directory_entry_model.cpp:454`): `captureTime` (QDateTime, `Qt::LocalTime` built from the wall-clock fields), `pixelWidth`, `pixelHeight` (int), `rating` (int), `ownRating` (int, C2B: what the file itself says, whatever a sidecar says), `metaState` (`"unrequested" | "pending" | "ready" | "unavailable" | "failed"`).
 
 New `src/app/metadata_keys.hpp` (Track A owned, not a shared header):
 
@@ -97,6 +97,9 @@ New `src/app/metadata_keys.hpp` (Track A owned, not a shared header):
 #include <stop_token>
 namespace glancelot {
 enum class MetaState : std::uint8_t { Unrequested, Pending, Ready, Unavailable, Failed };
+// Unreadable: something in the file points to a rating that can't be read, its metadata goes on past the part that is read, or the file is
+// damaged or can't be read. NotSearched: nobody looks for stars in this format, such as CR3, RAF, ORF and RW2.
+enum class OwnStars : std::uint8_t { None, Some, Unreadable, NotSearched };
 // Lightweight per-file keys, not the HUD's MetadataRecord. Parsed from at most kMaxReadBytes of the file header
 // with a direct JPEG/TIFF/PNG/WebP header reader. No QImageReader, no pixel decode, never on the GUI thread.
 struct MetaKeys {
@@ -109,9 +112,13 @@ struct MetaKeys {
     // -1 = rejected, 0 = explicitly unrated, 1..5 stars; nullopt = no rating found. Embedded EXIF 0x4746 or the
     // embedded XMP packet's xmp:Rating, overridden by the sidecar overlay when one is installed.
     std::optional<std::int8_t> rating;
+    // What the file itself says, in the same numbers. A sidecar never has a say in it, so it stays right when the sidecar changes or goes (C2B).
+    std::optional<std::int8_t> ownRating;
     // Whether the file's own rating is known, also that it has none (C2A). False for a format that isn't searched, past the read limit,
     // and where something looks like a rating that can't be read. `state` doesn't tell. Writing a rating beside the photo needs it.
     bool ratingKnown{};
+    // What the file itself says about stars, also behind a rejection of its own, and when a sidecar has the say in `rating` (C2B).
+    OwnStars ownStars{OwnStars::None};
     MetaState state{MetaState::Unrequested};
 };
 // Thread-safe (internal mutex), bounded LRU keyed by (path key, size, modified). A stale revision is a miss.

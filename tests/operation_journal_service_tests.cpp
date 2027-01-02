@@ -500,6 +500,26 @@ private slots:
         QCOMPARE(report.operations[0].notStarted, 2u);
         QVERIFY(QFile::exists(rig.file("p002.jpg")));
     }
+    // C2B: a sidecar that stays with its photo is no Stop, and the journal says what ran.
+    void aSidecarThatStaysWithItsPhotoIsNoStop() {
+        Rig rig;
+        rig.install();
+        const QStringList photos = rig.photos(2);
+        for (const char* name : {"p000.xmp", "p001.xmp"}) QVERIFY(writeBytes(rig.file(name), "generated"));
+        auto service = rig.deleter();
+        rig.trash->refuse["p000.jpg"] = DeleteOutcome::InUse;
+        QSignalSpy ready(service.get(), &FileOperationService::planReady), done(service.get(), &FileOperationService::finished);
+        service->planScoped(photos, "grid", "sidecars");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 20000);
+        QVERIFY(service->confirm(ready.at(0).at(0).toULongLong()));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+        QVERIFY(QFile::exists(rig.file("p000.xmp")) && !QFile::exists(rig.file("p001.xmp")));
+        const auto all = read(*rig.journal);
+        QCOMPARE(all.size(), 1u);
+        QCOMPARE(all[0].summary.state, State::Completed);
+        QCOMPARE(all[0].items.size(), 4u);
+        QCOMPARE(all[0].items.at(2).outcome->outcome, Outcome::Cancelled); // p000.xmp, the first one after the photos
+    }
     void trashCancelledBetweenBatches() {
         Rig rig;
         rig.install();

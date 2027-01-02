@@ -58,6 +58,7 @@ inline void holdWrites(QSemaphore& gate) {
 struct CullingWindow {
     QTemporaryDir profile;
     std::shared_ptr<OperationJournal> journal;
+    std::unique_ptr<TrashBackend> trash;       // for a test that deletes: set it before openWindow()
     std::unique_ptr<Harness> h;
     CullingController* culling{};
 
@@ -149,7 +150,7 @@ struct CullingWindow {
         QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
         journal = OperationJournal::open(journalDir(), nullptr); QVERIFY(journal);
         installJournal();
-        h = std::make_unique<Harness>(); QVERIFY(h->window);
+        h = std::make_unique<Harness>(std::move(trash)); QVERIFY(h->window);
         culling = qobject_cast<CullingController*>(h->viewer.culling()); QVERIFY(culling);
         h->viewer.setFilmstripVisible(false);
         qGuiApp->setQuitOnLastWindowClosed(false);

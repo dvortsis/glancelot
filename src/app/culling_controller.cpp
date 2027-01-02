@@ -3,6 +3,7 @@
 #include "asset_group_internal.hpp"
 #include "directory_scan.hpp"
 #include "glancelot/asset_group.hpp"
+#include "glancelot/navigation.hpp"
 #include "glancelot/settings_file.hpp"
 #include "metadata_keys.hpp"
 #include "mutation_journal.hpp"
@@ -24,6 +25,7 @@
 #include <atomic>
 #include <deque>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <numeric>
 #include <stop_token>
@@ -54,7 +56,9 @@ constexpr int kStalledMs = 60000;                 // without a finished portion.
 constexpr std::size_t kReasons = 3;               // different reasons that one notice gives
 constexpr int kKeptNames = 5;                     // files that one notice names
 constexpr quint64 kNoScanCode = quint64(1) << 32;
+constexpr int kPassMs = 200;                      // C2B: how often the grid hears what the filter shows while the folder is read
 const QString kAdvanceKey = QStringLiteral("cullingAdvance");
+const QString kTag = QStringLiteral("toggle-tag"); // C2B
 
 QString nameOf(const QString& path) { return QFileInfo(path).fileName(); } // text only
 QString stemKeyOf(const QString& path) {
@@ -122,6 +126,7 @@ struct One {
     int reason{-1};                                  // in Told::reasons, if it is there
     quint64 mark{};                                  // which command it was,
     int lost{};                                      // and what of it is lost, as in Kinds. A later mark that is saved makes up for it
+    QStringList before{};                            // the keys that the photo had until it was renamed or moved
 };
 struct Told {
     About about{};
@@ -227,7 +232,7 @@ struct Folder {
     std::shared_ptr<const Listing> listing;
     std::vector<char> insideDone;       // also set where the sidecar decides
 };
-struct InsideRow { QString key; std::optional<std::int8_t> rating; };
+struct InsideRow { QString key; std::optional<std::int8_t> rating; OwnStars own{OwnStars::Unreadable}; }; // both whatever a sidecar says
 
 // The next rows that aren't done, from where the user is and around.
 std::vector<int> takeRows(Folder& folder, std::vector<char>& done, int most, int& at) {
@@ -242,7 +247,7 @@ std::vector<int> takeRows(Folder& folder, std::vector<char>& done, int most, int
     }
     return rows;
 }
-// The ratings inside these photos, for those that have one. A photo that can't be read has none.
+// The ratings inside these photos, for those that have one.
 std::vector<InsideRow> readInside(const std::vector<std::pair<QString, QString>>& photos, MetaPass pass, std::stop_token stop) {
     std::vector<InsideRow> found;
     std::vector<MetaFile> files;
@@ -257,7 +262,7 @@ std::vector<InsideRow> readInside(const std::vector<std::pair<QString, QString>>
     loadMetaKeys(files, pass, stop, [](const QString&) {});
     for (const MetaFile& file : files) {
         const auto keys = knownMetaKeys(file.key, file.size, file.modified);
-        found.push_back({file.key, keys ? keys->rating : std::nullopt});
+        found.push_back({file.key, keys ? keys->ownRating : std::nullopt, keys ? keys->ownStars : OwnStars::Unreadable});
     }
     return found;
 }
@@ -270,8 +275,10 @@ struct CullingController::Private {
         bool hasStars{}, hasFlag{}, hasLabel{};
         bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{}; // the sidecars disagree about it, or one contradicts itself
         bool looked{}, asked{};         // the sidecars have been read, or are being read for this photo alone
+        bool unreadable{};              // C2B: the last time, one of them couldn't be read, so what stands here may not be all
         bool insideKnown{};
-        std::optional<std::int8_t> inside{};
+        bool insideSeen{}, insideFailed{}; // C2B: it was known once, and a refresh changes nothing about that; and what is there can't be read
+        std::optional<std::int8_t> inside{}; // what the photo itself says, whatever the sidecars say
         bool filesKnown{};              // what its sidecars are:
         bool own{}, shared{};           // IMG.CR2.xmp, and IMG.xmp
         QString half{};                 // the key of the other photo that IMG.xmp belongs to
@@ -344,6 +351,42 @@ struct CullingController::Private {
     QSet<quint64> keysDown;                     // by scan code, or by key code with kNoScanCode
     bool leftover{};                            // the key of the last press was down already
     bool advanceOn{}, saving{}, stalled{}, queueClosed{};
+    // C2B
+    enum class Verdict : char { Open, No, Yes, Unclear }; // Open: not known yet. Unclear: nobody can say
+    QSet<QString> tags;                         // by key, in all folders, until the app ends
+    QString filter;
+    QHash<QString, Verdict> verdicts;           // while there is a filter: of every photo in `listing`
+    QSet<QString> passing, unknown;             // those with Yes, and those with Open
+    int unclear{};
+    QSet<QString> kept;                         // photos that were marked while they matched, until the person goes on
+    QString currentKey, cursorKey;              // where that is measured from: the viewer's photo, and the grid's item
+    MarkPassPtr passNow;
+    bool passStale{true};
+    quint64 passNumber{};
+    QTimer passTimer;
+    // Files of one command, with what shares a sidecar with them.
+    struct Files {
+        QSet<QString> keys{}, stems{};
+        explicit Files(const QStringList& paths) { for (const QString& path : paths) { keys.insert(keyFor(path)); stems.insert(stemKeyOf(path)); } }
+        bool cover(const QString& path) const {
+            const QString key = keyFor(path);
+            if (keys.contains(key) || stems.contains(stemKeyOf(path))) return true;
+            for (qsizetype end = key.size(); (end = key.lastIndexOf(QLatin1Char('/'), end - 1)) > 0;) if (keys.contains(key.left(end))) return true; // a folder around it
+            return false;
+        }
+    };
+    struct Settle {
+        QStringList paths{};
+        QString filter{};
+        bool withStars{};
+        Files files;
+        QSet<QString> open{};                   // the photos whose marks it waits for
+        quint64 read{};                         // what is being read for it, in the service
+        bool looking{};                         // and inside the photos
+    };
+    std::map<int, Settle> settles;              // by number
+    int lastSettle{};
+    QHash<QString, Files> reserved;             // by owner
     int stalledMs{kStalledMs};
     bool putOff{};                              // the end of the session: it was asked for and got a no, and there is still a reason for one
     int toldBefore{};                           // the last notice before that. Whoever ends the session has had the time to read it
@@ -371,7 +414,8 @@ struct CullingController::Private {
         link->receiver = owner;
         folderPool->setMaxThreadCount(1);
         photoPool->setMaxThreadCount(2);
-        for (QTimer* timer : {&folderTimer, &failureTimer, &lookingTimer, &askTimer, &stallTimer}) timer->setSingleShot(true);
+        for (QTimer* timer : {&folderTimer, &failureTimer, &lookingTimer, &askTimer, &stallTimer, &passTimer}) timer->setSingleShot(true);
+        QObject::connect(&passTimer, &QTimer::timeout, owner, [this] { emit q->passChanged(); });
         folderTimer.setInterval(kFolderMs);
         lookingTimer.setInterval(kLookingMs);
         QObject::connect(&folderTimer, &QTimer::timeout, owner, [this] { startFolder(); });
@@ -450,6 +494,7 @@ struct CullingController::Private {
         addTheirs(lastOrder + 1);
         return all;
     }
+    static bool sidecarRates(const Photo& photo) { return photo.hasStars || photo.marks.flag == xmp::Flag::Reject; }
     // What the photo has: the sidecar, else the rating inside.
     static xmp::Marks savedMarks(const Photo& photo) {
         xmp::Marks marks = photo.marks;
@@ -457,7 +502,7 @@ struct CullingController::Private {
         if (photo.starsInDoubt) marks.stars = marks.starsBeforeReject = 0;
         if (photo.flagInDoubt) marks.flag = xmp::Flag::None;
         if (photo.labelInDoubt) { marks.label = xmp::Label::None; marks.labelText.clear(); }
-        if (!photo.hasStars && marks.flag != xmp::Flag::Reject && photo.inside) {
+        if (!sidecarRates(photo) && photo.inside) {
             if (*photo.inside > 0) marks.stars = *photo.inside;
             else if (*photo.inside < 0 && !photo.hasFlag) marks.flag = xmp::Flag::Reject;
         }
@@ -485,16 +530,16 @@ struct CullingController::Private {
         if (const auto other = photos.find(photo.half); other != photos.end()) count(photo.half, *other); // it shows the same keys
     }
     void count(const QString& key, Photo& photo) {
+        judge(key);
         const bool now = listing && listing->rows.contains(key) && isReviewed(photo);
         if (now == photo.counted) return;
         photo.counted = now;
         reviewed += now ? 1 : -1;
     }
-    template <typename Marks> void know(Photo& photo, const xmp::Marks& marks, const Marks& said, bool written) { // a PhotoMarks or a PhotoResult
-        const auto decided = [&photo] { return photo.hasStars || photo.marks.flag == xmp::Flag::Reject; }; // the sidecar, for the rating
-        // A rejection that was taken for one inside may be a sidecar's, through the overlay, as long as no sidecar had been read.
-        const bool doubtful = decided() || (written && !photo.looked && photo.inside && *photo.inside < 0);
+    template <typename Marks> void know(Photo& photo, const xmp::Marks& marks, const Marks& said) { // a PhotoMarks or a PhotoResult
+        const bool rated = sidecarRates(photo);
         photo.looked = true;
+        photo.unreadable = false;
         photo.marks = marks;
         photo.hasStars = said.hasStars;
         photo.hasFlag = said.hasFlag;
@@ -502,11 +547,8 @@ struct CullingController::Private {
         photo.starsInDoubt = said.starsInDoubt;
         photo.flagInDoubt = said.flagInDoubt;
         photo.labelInDoubt = said.labelInDoubt;
-        if (decided() || doubtful) photo.inside.reset();
-        if (!decided() && doubtful) {           // it counts again. The grid's rows read it themselves
-            photo.insideKnown = false;
-            insideAgain.emplace_back(keyFor(photo.path), photo.path);
-        }
+        // What is inside counts again, and perhaps nobody has looked there yet. The grid's rows read it themselves.
+        if (rated && !sidecarRates(photo) && !photo.insideKnown) insideAgain.emplace_back(keyFor(photo.path), photo.path);
         const QStringList& files = said.sidecars;
         const QString name = nameOf(photo.path) + QStringLiteral(".xmp");
         photo.filesKnown = true;
@@ -538,10 +580,15 @@ struct CullingController::Private {
         Photo& photo = entry(said.photo);
         if (photo.settled > at) return false;
         photo.looked = true;
-        if (!said.known) { couldNotRead(photo.path); return false; } // what was known stays for now
+        if (!said.known) {                      // what was known stays for now
+            photo.unreadable = true;
+            couldNotRead(photo.path);
+            judge(keyFor(said.photo));
+            return false;
+        }
         const bool news = !(photo.marks == said.marks) || photo.hasStars != said.hasStars || photo.hasFlag != said.hasFlag || photo.hasLabel != said.hasLabel
             || photo.starsInDoubt != said.starsInDoubt || photo.flagInDoubt != said.flagInDoubt || photo.labelInDoubt != said.labelInDoubt;
-        know(photo, said.marks, said, false);
+        know(photo, said.marks, said);
         recount(keyFor(said.photo), photo);
         return news;
     }
@@ -579,8 +626,10 @@ struct CullingController::Private {
         for (auto one = unread.begin(); one != unread.end();) {
             if (!one->due.hasExpired()) { ++one; continue; }
             if (one->asked == kAsks) {          // no save takes this long. Whoever shows the photo next asks from the beginning
-                MetadataKeyCache::instance().invalidate(one.key());
+                const QString key = one.key();
+                MetadataKeyCache::instance().invalidate(key);
                 one = unread.erase(one);
+                judge(key);
                 continue;
             }
             now << one->path;
@@ -607,9 +656,9 @@ struct CullingController::Private {
         for (const InsideRow& row : rows) {
             const auto photo = photos.find(row.key);
             if (photo == photos.end()) continue;
-            photo->insideKnown = true;
-            const bool decided = photo->hasStars || (photo->hasFlag && photo->marks.flag == xmp::Flag::Reject);
-            photo->inside = decided ? std::nullopt : row.rating;
+            photo->insideKnown = photo->insideSeen = true;
+            photo->insideFailed = row.own == OwnStars::Unreadable;
+            photo->inside = row.rating;
             recount(row.key, *photo);
         }
         announce();
@@ -662,6 +711,7 @@ struct CullingController::Private {
         folder->id = ++lastFolder;
         folder->files = files;
         const QString current = viewer.current();
+        if (!filter.isEmpty() && !listing) tellPass(0);
         folderPool->start([this, link = link, folder = folder, read = service.reader(), current] { readFolder(this, link, *folder, folder, read, current); });
     }
     void leaveFolder() {
@@ -675,6 +725,8 @@ struct CullingController::Private {
         firstFile = middleFile = lastFile = fs::path();
         reviewed = 0;
         engaged = false;
+        kept.clear();
+        judgeAll();
         endSearch();
         announce();
     }
@@ -737,6 +789,7 @@ struct CullingController::Private {
         post(link, [d, id = work.id] {
             if (!d->isCurrent(id)) return;
             d->insideDone = true;
+            d->judgeAll();
             emit d->q->progressChanged();
             d->continueSearch();
         });
@@ -748,6 +801,7 @@ struct CullingController::Private {
         if (search) search->at = 0;
         for (auto photo = photos.begin(); photo != photos.end(); ++photo) photo->half = listing->halves.value(photo.key());
         for (auto photo = photos.begin(); photo != photos.end(); ++photo) recount(photo.key(), photo.value());
+        judgeAll();
         emit q->progressChanged();
         continueSearch();
     }
@@ -762,6 +816,7 @@ struct CullingController::Private {
     void folderDone(const std::shared_ptr<Folder>& done) {
         if (!isCurrent(done->id)) return;
         sidecarsDone = true;
+        judgeAll();
         if (engaged) startInside();
         else if (reviewed > 0) engage();        // it was culled before, so its progress is of interest
         emit q->progressChanged();
@@ -773,6 +828,12 @@ struct CullingController::Private {
         engaged = true;
         if (sidecarsDone) startInside();
         emit q->progressChanged();
+    }
+    // C2B: a filter needs the marks of the whole folder, now and not after the first photo has shown for a while.
+    void readForFilter() {
+        if (filter.isEmpty()) return;
+        if (filter != QLatin1String("tagged")) engage();
+        if (folderTimer.isActive()) startFolder();
     }
     void startInside() {
         folderPool->start([this, link = link, folder = folder] { readFolderInside(this, link, *folder); });
@@ -922,6 +983,7 @@ struct CullingController::Private {
     }
     // After every change of what is being written. `sign`: the drive works.
     void written(bool sign) {
+        goOnSettling();
         emit q->unsavedChanged();
         watchWrites(sign);
         if (sent.isEmpty() && untold()) failureTimer.start(kFailureMs);
@@ -945,7 +1007,7 @@ struct CullingController::Private {
             const bool landed = sidecar::landed(one.code) && one.marks;
             drop(photo.path, [id = result.id](const Wait& wait) { return wait.sent == id; });
             if (landed) {
-                know(photo, *one.marks, one, true);
+                know(photo, *one.marks, one);
                 saved.insert(key);
                 const bool otherHalf = std::any_of(one.sidecars.begin(), one.sidecars.end(), [&files](const QString& file) { return files.contains(file); });
                 for (const QString& file : one.sidecars) files.insert(file);
@@ -964,7 +1026,7 @@ struct CullingController::Private {
             Photo& photo = entry(key, half.photo);
             if (!half.known) { again << photo.path; continue; }
             photo.settled = now;
-            know(photo, half.marks, half, true);
+            know(photo, half.marks, half);
             unread.remove(key);
             // It has the mark as well, unless it has a sidecar of its own that this write left alone.
             if (std::all_of(half.sidecars.begin(), half.sidecars.end(), [&files](const QString& file) { return files.contains(file); })) saved.insert(key);
@@ -1099,6 +1161,198 @@ struct CullingController::Private {
         followSaving();
     }
 
+    // ---- C2B: before a file command
+    QSet<QString> waitingAmong(const Files& files) const {
+        QSet<QString> open;
+        for (auto photo = waits.keyBegin(); photo != waits.keyEnd(); ++photo) if (files.cover(*photo)) open.insert(*photo);
+        return open;
+    }
+    void goOnSettling() {
+        std::vector<int> ids;
+        for (const auto& [id, one] : settles) ids.push_back(id);
+        for (const int id : ids) goOnSettling(id); // whoever hears the answer may ask again
+    }
+    void goOnSettling(int id) {
+        const auto at = settles.find(id);
+        if (at == settles.end() || at->second.read || at->second.looking) return;
+        Settle& one = at->second;
+        while (!one.open.isEmpty()) {
+            const auto first = one.open.begin();
+            if (waits.contains(*first)) return;
+            one.open.erase(first);
+        }
+        if (one.open = waitingAmong(one.files); !one.open.isEmpty()) return; // another mark came meanwhile
+        if (one.filter.isEmpty()) return settled(id, {{QStringLiteral("paths"), one.paths}});
+        if (one.filter == QLatin1String("tagged")) return settledWith(id, {}, {});
+        one.read = readAgain(one.paths);
+        if (!one.read) settledWith(id, {}, {});  // the app is closing, or there is too much to do: nothing is known
+    }
+    void settled(int id, const QVariantMap& now) { settles.erase(id); emit q->marksSettled(id, now); }
+    void settleRead(quint64 read, const std::vector<sidecar::PhotoMarks>& marks) {
+        const auto at = std::find_if(settles.begin(), settles.end(), [read](const auto& one) { return one.second.read == read; });
+        if (at == settles.end()) return;
+        at->second.read = 0;
+        at->second.looking = true;
+        std::vector<std::pair<QString, QString>> wanted;
+        for (const auto& said : marks) if (said.known) wanted.emplace_back(keyFor(said.photo), said.photo);
+        photoPool->start([this, link = link, id = at->first, marks, wanted = std::move(wanted)] {
+            QHash<QString, InsideRow> inside;
+            for (std::size_t from = 0; from < wanted.size(); from += kInsideBatch) { // in small parts: what was read isn't kept for ever
+                const auto first = wanted.begin() + std::ptrdiff_t(from);
+                for (InsideRow& row : readInside({first, first + std::ptrdiff_t(std::min(std::size_t(kInsideBatch), wanted.size() - from))}, MetaPass::Window, {})) inside.insert(row.key, row);
+            }
+            post(link, [this, id, marks, inside = std::move(inside)] { settledWith(id, marks, inside); });
+        });
+    }
+    // Strict, because files are moved after this: what nobody can say is left out, and so is what hasn't been read.
+    void settledWith(int id, const std::vector<sidecar::PhotoMarks>& marks, const QHash<QString, InsideRow>& inside) {
+        const auto at = settles.find(id);
+        if (at == settles.end()) return;
+        const Settle one = at->second;
+        if (!waitingAmong(one.files).isEmpty()) { at->second.looking = false; return goOnSettling(id); }
+        QHash<QString, const sidecar::PhotoMarks*> said;
+        for (const auto& photo : marks) if (photo.known) said.insert(keyFor(photo.photo), &photo);
+        // A mark that the person gave last and that was lost: what is in the files isn't what they want now.
+        QSet<QString> lost;
+        const int counts = Kinds::Stars | Kinds::Flag | (one.filter == QLatin1String("rejected") ? 0 : Kinds::Reject); // a lost rejection changes nothing there
+        const auto collect = [&lost, counts](const Told& part) { // both halves of a pair, also one that stayed behind when the other got a new name
+            for (const One& mark : part.photos) if (mark.lost & counts) for (const QString& name : mark.before + QStringList(mark.key)) lost.insert(stemKeyOf(name));
+        };
+        collect(failure);
+        for (const Told& part : told) if (part.about == About::Lost) collect(part);
+        QStringList left, notSearched;
+        int stars = 0, starsUnread = 0, conflicting = 0, unread = 0, others = 0, unsaved = 0;
+        for (const QString& path : one.paths) {
+            const QString key = keyFor(path);
+            if (one.filter == QLatin1String("tagged")) { if (tags.contains(key)) left << path; else ++others; continue; }
+            const auto* now = said.value(key);
+            const auto in = inside.constFind(key);
+            if (!now || in == inside.constEnd()) { ++unread; continue; }
+            Photo photo;
+            photo.path = path;
+            photo.marks = now->marks;
+            photo.hasStars = now->hasStars; photo.hasFlag = now->hasFlag; photo.hasLabel = now->hasLabel;
+            photo.starsInDoubt = now->starsInDoubt; photo.flagInDoubt = now->flagInDoubt; photo.labelInDoubt = now->labelInDoubt;
+            photo.looked = photo.insideKnown = photo.insideSeen = true;
+            photo.insideFailed = in->own == OwnStars::Unreadable;
+            photo.inside = in->rating;
+            const bool rejects = one.filter == QLatin1String("rejected");
+            const Verdict verdict = verdictOf(one.filter, key, photo);
+            if (verdict == Verdict::No) ++others;
+            else if (!lost.isEmpty() && lost.contains(stemKeyOf(path))) ++unsaved;
+            else if (photo.starsInDoubt || photo.flagInDoubt || (rejects && photo.labelInDoubt)) ++conflicting;
+            else if (verdict != Verdict::Yes) ++unread;
+            else if (const bool inSidecar = photo.marks.stars > 0 || photo.marks.starsBeforeReject > 0 || now->starsElsewhere; rejects && !one.withStars && (inSidecar || in->own == OwnStars::Some)) ++stars;
+            else if (rejects && !one.withStars && in->own == OwnStars::Unreadable) ++starsUnread;
+            else {
+                left << path;
+                if (rejects && !inSidecar && in->own == OwnStars::NotSearched) notSearched << path;
+            }
+        }
+        settled(id, {{QStringLiteral("paths"), left}, {QStringLiteral("stars"), stars}, {QStringLiteral("starsUnread"), starsUnread},
+                     {QStringLiteral("notSearched"), notSearched}, {QStringLiteral("conflicting"), conflicting},
+                     {QStringLiteral("unread"), unread}, {QStringLiteral("unsaved"), unsaved}, {QStringLiteral("others"), others}});
+    }
+
+    // ---- C2B: the filter
+    Verdict verdictOf(const QString& key) const {
+        static const Photo nothing{};
+        const auto found = photos.constFind(key);
+        return verdictOf(filter, key, found == photos.constEnd() ? nothing : *found);
+    }
+    Verdict verdictOf(const QString& wanted, const QString& key, const Photo& photo) const {
+        if (wanted == QLatin1String("tagged")) return tags.contains(key) ? Verdict::Yes : Verdict::No;
+        // Another program may be saving the sidecar. While it is asked for again, what was known counts, as it does on the tile.
+        if (photo.unreadable && !(photo.filesKnown && unread.contains(key))) return Verdict::Unclear;
+        if (!photo.looked && !sidecarsDone) return Verdict::Open;
+        const auto edit = pendingEdit(photo);
+        const xmp::Marks marks = effective(photo);
+        const bool flagDoubt = photo.flagInDoubt && !(edit && edit->flag), starsDoubt = photo.starsInDoubt && !(edit && edit->stars);
+        // Where neither a sidecar nor a key has a say, it is the rating inside the photo that counts. A format that Glancelot doesn't search
+        // for one has none, as everywhere else. One that is there and can't be read is unclear.
+        const bool inside = !photo.hasStars && marks.flag != xmp::Flag::Reject && !(edit && edit->stars);
+        const Verdict none = !inside ? Verdict::No : !photo.insideSeen && !insideDone ? Verdict::Open : photo.insideFailed ? Verdict::Unclear : Verdict::No;
+        if (wanted == QLatin1String("picked")) return marks.flag == xmp::Flag::Pick ? Verdict::Yes : flagDoubt ? Verdict::Unclear : Verdict::No;
+        if (wanted == QLatin1String("rejected")) {
+            if (marks.flag == xmp::Flag::Reject) return Verdict::Yes;
+            return flagDoubt ? Verdict::Unclear : photo.hasFlag || (edit && edit->flag) ? Verdict::No : none;
+        }
+        if (wanted == QLatin1String("unmarked")) {
+            if (marks.stars > 0 || marks.flag != xmp::Flag::None) return Verdict::No;
+            return flagDoubt || starsDoubt ? Verdict::Unclear : none == Verdict::No ? Verdict::Yes : none;
+        }
+        return marks.stars >= wanted.back().digitValue() ? Verdict::Yes : starsDoubt ? Verdict::Unclear : none;
+    }
+    void enter(const QString& key, Verdict verdict) {
+        if (verdict == Verdict::Yes) passing.insert(key);
+        else if (verdict == Verdict::Open) unknown.insert(key);
+        else if (verdict == Verdict::Unclear) ++unclear;
+    }
+    void judge(const QString& key) {
+        if (filter.isEmpty()) return;
+        const auto at = verdicts.find(key);
+        if (at == verdicts.end()) return;       // not of this folder
+        const Verdict now = verdictOf(key), before = *at;
+        if (now == before) return;
+        *at = now;
+        if (before == Verdict::Yes) passing.remove(key);
+        else if (before == Verdict::Open) unknown.remove(key);
+        else if (before == Verdict::Unclear) --unclear;
+        enter(key, now);
+        tellPass(kPassMs);
+    }
+    void judgeAll() {
+        verdicts.clear(); passing.clear(); unknown.clear(); unclear = 0;
+        if (filter.isEmpty()) return;
+        if (listing) {
+            verdicts.reserve(qsizetype(listing->keys.size()));
+            for (const QString& key : listing->keys) enter(key, *verdicts.insert(key, verdictOf(key)));
+        }
+        tellPass(kPassMs);
+    }
+    void tellPass(int ms) {
+        passStale = true;
+        if (!passTimer.isActive() || ms < passTimer.remainingTime()) passTimer.start(ms);
+    }
+    bool isUnlisted() const { return !listing && !viewer.files().empty(); }
+    const MarkPassPtr& currentPass() {
+        if (filter.isEmpty()) passNow.reset();
+        else if (!passNow || passStale || passNow->unlisted != isUnlisted()) {
+            auto keys = std::make_shared<QSet<QString>>(passing);
+            keys->unite(kept);
+            passNow = std::make_shared<const MarkPass>(MarkPass{std::move(keys), unknown, isUnlisted(), ++passNumber});
+        }
+        passStale = false;
+        return passNow;
+    }
+    void letGo() {
+        if (kept.isEmpty()) return;
+        kept.clear();
+        tellPass(0);                            // not now: whoever moved the cursor still counts rows
+    }
+    void keep(const std::vector<QString>& keys) {
+        if (filter.isEmpty()) return;
+        for (const QString& key : keys) {
+            if (passing.contains(key)) kept.insert(key);
+            const auto photo = photos.constFind(key); // the other half of a pair gets the mark as well
+            if (photo != photos.constEnd() && passing.contains(photo->half)) kept.insert(photo->half);
+        }
+    }
+    int tag(const QStringList& photos) {
+        std::vector<QString> keys;
+        keys.reserve(std::size_t(photos.size()));
+        for (const QString& path : photos) keys.push_back(keyFor(path));
+        const bool adds = !std::all_of(keys.begin(), keys.end(), [this](const QString& key) { return tags.contains(key); });
+        keep(keys);
+        for (const QString& key : keys) {
+            if (adds) tags.insert(key); else tags.remove(key);
+            judge(key);
+        }
+        announce();
+        emit q->marked(adds ? QCoreApplication::translate("Culling", "Tagged") : QCoreApplication::translate("Culling", "Tag removed"), photos.front(), int(photos.size()));
+        return adds && advanceOn ? 2 : 1;
+    }
+
     // ---- the next photo without a mark
     enum class State { Unknown, Reviewed, Unreviewed };
     State stateOf(int row) const {
@@ -1113,7 +1367,13 @@ struct CullingController::Private {
         if (!search || !listing) return;
         const int count = int(listing->keys.size());
         const int start = search->from.isEmpty() ? -1 : listing->rows.value(search->from, -1);
-        const auto passes = [this](int row) { return viewer.passes(nameOf(listing->paths[std::size_t(row)])); };
+        const auto passes = [this](int row) {
+            if (!filter.isEmpty()) {            // one that isn't known yet is waited for below
+                const Verdict verdict = verdicts.value(listing->keys[std::size_t(row)]);
+                if (verdict != Verdict::Yes && verdict != Verdict::Open) return false;
+            }
+            return viewer.passes(nameOf(listing->paths[std::size_t(row)]));
+        };
         for (int row = std::max(start + 1, search->at); row < count; ++row) {
             search->at = row;
             if (!passes(row)) continue;
@@ -1167,7 +1427,7 @@ struct CullingController::Private {
 
 CullingController::CullingController(SidecarService& service, Viewer viewer, QObject* parent)
     : QObject(parent), d(std::make_unique<Private>(this, service, std::move(viewer))) {
-    connect(&service, &SidecarService::marksRead, this, [this](quint64 id, const std::vector<sidecar::PhotoMarks>& marks) { d->sidecarsRead(id, marks); });
+    connect(&service, &SidecarService::marksRead, this, [this](quint64 id, const std::vector<sidecar::PhotoMarks>& marks) { d->sidecarsRead(id, marks); d->settleRead(id, marks); });
     connect(&service, &SidecarService::finished, this, [this](const sidecar::WriteResult& result) { d->finished(result); });
     connect(&service, &SidecarService::pendingChanged, this, [this](const QStringList& paths) {
         if (d->handing) return;
@@ -1222,6 +1482,93 @@ void CullingController::noticeClosed(int id) {
     std::erase_if(d->told, [id, about = last->about](const Told& one) { return one.about == about && one.id <= id; });
     d->followEnd();
 }
+QString CullingController::filter() const { return d->filter; }
+void CullingController::setFilter(const QString& filter) {
+    static const QStringList known{QString(), QStringLiteral("tagged"), QStringLiteral("picked"), QStringLiteral("rejected"), QStringLiteral("unmarked"),
+                                   QStringLiteral("stars-1"), QStringLiteral("stars-2"), QStringLiteral("stars-3"), QStringLiteral("stars-4"), QStringLiteral("stars-5")};
+    if (filter == d->filter || !known.contains(filter)) return;
+    d->filter = filter;
+    d->kept.clear();
+    d->judgeAll();
+    d->readForFilter();
+    d->passTimer.stop();
+    d->passStale = true;
+    emit filterChanged();
+    emit passChanged();
+}
+bool CullingController::filling() const { return !d->filter.isEmpty() && (!d->unknown.isEmpty() || d->isUnlisted()); }
+int CullingController::unclear() const { return d->filter.isEmpty() ? 0 : d->unclear; }
+int CullingController::tagged() const { return int(d->tags.size()); }
+MarkPassPtr CullingController::pass() const { return d->currentPass(); }
+QString CullingController::filterName(const QString& filter) const {
+    if (filter == QLatin1String("tagged")) return QCoreApplication::translate("Culling", "Tagged");
+    if (filter == QLatin1String("picked")) return QCoreApplication::translate("Culling", "Picked");
+    if (filter == QLatin1String("rejected")) return QCoreApplication::translate("Culling", "Rejected");
+    if (filter == QLatin1String("unmarked")) return QCoreApplication::translate("Culling", "Unreviewed");
+    if (filter == QLatin1String("stars-5")) return QCoreApplication::translate("Culling", "5 stars");
+    if (!filter.startsWith(QLatin1String("stars-"))) return {};
+    const int stars = filter.back().digitValue();
+    return stars == 1 ? QCoreApplication::translate("Culling", "1 star or more") : QCoreApplication::translate("Culling", "%1 stars or more").arg(stars);
+}
+void CullingController::wentOn(const QString& path) {
+    if (const QString key = keyFor(path); path.isEmpty() || std::exchange(d->cursorKey, key) == key) return;
+    d->letGo();
+}
+void CullingController::filesMoved(const QStringList& from, const QStringList& to) {
+    if (d->tags.isEmpty() && d->failure.photos.empty() && d->told.empty()) return;
+    QHash<QString, QString> moves;
+    for (qsizetype i = 0; i < from.size(); ++i) moves.insert(keyFor(from[i]), to.isEmpty() || to.value(i).isEmpty() ? QString() : keyFor(to[i]));
+    const auto moved = [&moves](const QString& key) -> std::optional<QString> { // where it is now, or empty. Nothing if it stayed
+        auto move = moves.constFind(key);       // the file, or the folder that it is in, or the one around that
+        for (qsizetype end = key.size(); move == moves.constEnd() && (end = key.lastIndexOf(QLatin1Char('/'), end - 1)) > 0;) move = moves.constFind(key.left(end));
+        if (move == moves.constEnd()) return std::nullopt;
+        return move->isEmpty() ? QString() : *move + key.mid(move.key().size());
+    };
+    const auto carry = [&moved](Told& part) { for (One& one : part.photos) if (const auto now = moved(one.key); now && !now->isEmpty() && *now != one.key) one.before << std::exchange(one.key, *now); }; // a lost mark is this photo's still
+    carry(d->failure);
+    for (Told& part : d->told) carry(part);
+    QSet<QString> now;
+    bool news = false;
+    for (const QString& key : std::as_const(d->tags)) {
+        const auto there = moved(key);
+        news = news || there;
+        if (const QString next = there.value_or(key); !next.isEmpty()) now.insert(next);
+    }
+    if (!news) return;
+    d->tags = std::move(now);
+    d->judgeAll();
+    d->announce();
+}
+int CullingController::settle(const QStringList& paths, const QString& filter, bool withStars) {
+    Private::Settle one{paths, filter, withStars, Private::Files(filter.isEmpty() && d->waits.isEmpty() ? QStringList() : paths)};
+    one.open = d->waitingAmong(one.files);
+    if (paths.isEmpty() || (filter.isEmpty() && one.open.isEmpty())) return 0;
+    const int id = ++d->lastSettle;
+    d->settles.emplace(id, std::move(one));
+    QMetaObject::invokeMethod(this, [this, id] { d->goOnSettling(id); }, Qt::QueuedConnection); // the caller has the number first
+    return id;
+}
+void CullingController::reserve(const QString& owner, const QStringList& paths) {
+    if (paths.isEmpty()) d->reserved.remove(owner);
+    else d->reserved.insert(owner, Private::Files(paths));
+}
+QStringList CullingController::withoutOtherHalves(const QStringList& chosen, const QStringList& taken) const {
+    QSet<QString> mine, others;
+    for (const QString& path : chosen) mine.insert(keyFor(path));
+    for (const QString& path : taken) // from a look at the folder, so also one that isn't in the list yet
+        if (const fs::path file = assets::detail::nativePath(path); !mine.contains(keyFor(path)) && (assets::detail::namedAsPhoto(file) || isSupportedImage(file))) others.insert(stemKeyOf(path));
+    QStringList left;
+    for (const QString& path : chosen) if (!others.contains(stemKeyOf(path))) left << path;
+    return left;
+}
+void CullingController::clearTags() {
+    if (d->tags.isEmpty()) return;
+    d->tags.clear();
+    d->judgeAll();
+    d->announce();
+}
+bool MarkPass::shows(const QString& path) const { return keys->contains(keyFor(path)); }
+bool MarkPass::isOpen(const QString& path) const { return unlisted || open.contains(keyFor(path)); }
 int CullingController::reviewed() const { return d->reviewed; }
 int CullingController::total() const { return d->listing ? int(d->listing->keys.size()) : 0; }
 
@@ -1256,8 +1603,9 @@ void CullingController::installOverlay() {
 }
 
 QVariantMap CullingController::marksOf(const QString& path) const {
-    const auto found = d->photos.constFind(keyFor(path));
-    QVariantMap result{{QStringLiteral("picked"), false}, {QStringLiteral("rejected"), false}, {QStringLiteral("label"), QString()},
+    const QString key = keyFor(path);
+    const auto found = d->photos.constFind(key);
+    QVariantMap result{{QStringLiteral("tagged"), d->tags.contains(key)}, {QStringLiteral("picked"), false}, {QStringLiteral("rejected"), false}, {QStringLiteral("label"), QString()},
                        {QStringLiteral("labelInitial"), QString()}, {QStringLiteral("labelId"), QString()}, {QStringLiteral("conflicting"), false}};
     if (found == d->photos.constEnd()) return result;
     const xmp::Marks marks = d->effective(*found);
@@ -1274,6 +1622,7 @@ QVariantMap CullingController::marksOf(const QString& path) const {
     if (rejected || found->hasStars || found->insideKnown || (found->hasFlag && found->marks.flag == xmp::Flag::Reject) || (edit && edit->stars))
         result[QStringLiteral("rating")] = rejected ? -1 : marks.stars;
     result[QStringLiteral("rejectionEnds")] = edit && !rejected && (edit->flag || edit->stars);
+    result[QStringLiteral("noneInSidecars")] = found->filesKnown && !Private::sidecarRates(*found);
     result[QStringLiteral("onlyInside")] = !found->hasStars && !found->hasFlag && !(edit && (edit->stars || edit->flag));
     return result;
 }
@@ -1286,7 +1635,7 @@ QString CullingController::toldSince(int id) {
     std::copy_if(d->told.begin(), d->told.end(), std::back_inserter(same), [about](const Told& one) { return one.about == about; });
     return say(same);
 }
-bool CullingController::isMark(const QString& command) const { return editFor(command).has_value(); }
+bool CullingController::isMark(const QString& command) const { return command == kTag || editFor(command).has_value(); }
 bool CullingController::isLeftover() const { return d->leftover; }
 bool CullingController::eventFilter(QObject* watched, QEvent* event) {
     const auto type = event->type();
@@ -1296,8 +1645,13 @@ bool CullingController::eventFilter(QObject* watched, QEvent* event) {
 }
 
 int CullingController::mark(const QString& command, const QStringList& photos) {
+    if (command == kTag) return photos.isEmpty() ? 0 : d->tag(photos); // nothing below: what follows writes files
     auto edit = editFor(command);
     if (!edit || photos.isEmpty()) return 0;
+    for (const auto& files : std::as_const(d->reserved)) for (const QString& path : photos) if (files.cover(path)) { // C2B
+        emit notice(QCoreApplication::translate("Culling", "Nothing was marked, because %1 is being moved, renamed or deleted. Mark it when that is done.").arg(nameOf(path)), true);
+        return 0;
+    }
     if (photos.size() > SidecarService::kMaxPhotos) {
         emit notice(QCoreApplication::translate("Culling", "Nothing was marked. Select at most %L1 photos at a time.").arg(SidecarService::kMaxPhotos), true);
         return 0;
@@ -1328,6 +1682,7 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
     }
     // Known before the write ends, the rating inside keeps showing while the grid reads its row again.
     if (inside.size() <= kFewPhotos) d->lookInside(std::move(inside));
+    d->keep(keys);
     d->holdTogether(std::move(paths), *edit, Kinds(*edit)); // only what was asked for: the service finds the stars that go with it
     d->handOver();
     for (const QString& key : keys) d->recount(key, *d->photos.find(key));
@@ -1374,9 +1729,13 @@ void CullingController::follow() {
     if (const QString folder = keyFor(d->viewer.folder()); folder != d->folderKey) {
         d->folderKey = folder;
         d->leaveFolder();
+        if (!d->filter.isEmpty()) { // C2B: this is the one place that ends it, whichever way the person took to the other folder
+            if (d->viewer.filterStays && d->viewer.filterStays()) d->readForFilter(); else setFilter(QString());
+        }
     }
     const QString shown = d->viewer.shown(), key = keyFor(shown), current = keyFor(d->viewer.current());
     if (!d->leaving.isEmpty() && (key != d->leaving || (current == d->leaving && d->viewer.settled()))) d->leaving.clear();
+    if (std::exchange(d->currentKey, current) != current) d->letGo();
     d->show(d->viewer.together ? d->viewer.together() : QStringList());
     if (d->search && (d->search->current != current || d->overtaken() || !d->together.isEmpty())) d->endSearch(); // nothing takes the place of a comparison
     if (key != d->shownKey) {

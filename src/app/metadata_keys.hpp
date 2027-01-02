@@ -11,6 +11,9 @@
 
 namespace glancelot {
 enum class MetaState : std::uint8_t { Unrequested, Pending, Ready, Unavailable, Failed };
+// Unreadable: something in the file points to a rating that can't be read, its metadata goes on past the part that is read, or the file is
+// damaged or can't be read. NotSearched: nobody looks for stars in this format, such as CR3, RAF, ORF and RW2.
+enum class OwnStars : std::uint8_t { None, Some, Unreadable, NotSearched };
 // Lightweight per-file keys, not the HUD's MetadataRecord. Parsed from at most kMaxReadBytes of the file header
 // with a direct header reader. No QImageReader, no pixel decode, never on the GUI thread.
 struct MetaKeys {
@@ -21,12 +24,16 @@ struct MetaKeys {
     std::optional<std::int16_t> captureOffsetMinutes;   // display only, when OffsetTimeOriginal exists
     std::uint32_t pixelWidth{}, pixelHeight{};          // display-oriented (EXIF orientation applied); 0 = unknown
     // -1 = rejected, 0 = explicitly unrated, 1..5 stars; nullopt = no rating found. The embedded XMP packet's xmp:Rating,
-    // else embedded EXIF 0x4746.
+    // else embedded EXIF 0x4746. An overlay that has an answer replaces it, and nothing tells afterwards that it did.
     std::optional<std::int8_t> rating;
+    // What the file itself says, in the same numbers. A sidecar never has a say in it, so it stays right when the sidecar changes or goes (C2B).
+    std::optional<std::int8_t> ownRating;
     // What the file itself says about its rating is known: the XMP packet has one, or every place that can hold one was read to its end.
     // False for a format that isn't searched for one, past the read limit, and where something looks like a rating that can't be read.
     // `state` doesn't tell: a photo can be Ready without this. Whoever writes a rating needs it, because "none found" may hide one.
     bool ratingKnown{};
+    // What the file itself says about stars, also behind a rejection of its own, and when a sidecar has the say in `rating` (C2B).
+    OwnStars ownStars{OwnStars::None};
     MetaState state{MetaState::Unrequested};
     std::uint32_t overlay{};                            // the rating overlay that has been asked; 0 for none
     bool operator==(const MetaKeys&) const = default;

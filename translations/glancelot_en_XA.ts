@@ -279,6 +279,14 @@
         <source>Companions couldn&apos;t all be checked.</source>
         <translation>[Çõmpàñîõñs çõûldñ&apos;t àll bé çhéçkéd.]</translation>
     </message>
+    <message>
+        <source>It stays, because “%1” may need it.</source>
+        <translation>[Ît stàýs, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays, because its folder couldn&apos;t be read.</source>
+        <translation>[Ît stàýs, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
+    </message>
 </context>
 <context>
     <name>Delete</name>
@@ -317,6 +325,18 @@
     <message>
         <source>you don&apos;t have permission to change its folder</source>
         <translation>[ýõû dõñ&apos;t hàvé pérmîssîõñ tõ çhàñgé îts fõldér]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because “%1” is still there and may need it.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” îs stîll théré àñd màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because its folder couldn&apos;t be read again.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé îts fõldér çõûldñ&apos;t bé réàd àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because “%1” was gone before it could be moved.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” wàs gõñé béfõré ît çõûld bé mõvéd.]</translation>
     </message>
 </context>
 <context>
@@ -416,6 +436,166 @@
     <message>
         <source>Its edits stay with it: %1.</source>
         <translation>[Îts édîts stàý wîth ît: %1.]</translation>
+    </message>
+    <message>
+        <source>1 photo stays, because its marks can&apos;t be read or contradict each other.</source>
+        <translation>[1 phõtõ stàýs, béçàûsé îts màrks çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
+    </message>
+    <message>
+        <source>%1 photos stay, because their marks can&apos;t be read or contradict each other.</source>
+        <translation>[%1 phõtõs stàý, béçàûsé théîr màrks çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
+    </message>
+    <message>
+        <source>1 photo stays, because the other file of its pair doesn&apos;t match the filter.</source>
+        <translation>[1 phõtõ stàýs, béçàûsé thé õthér fîlé õf îts pàîr dõésñ&apos;t màtçh thé fîltér.]</translation>
+    </message>
+    <message>
+        <source>%1 photos stay, because the other files of their pairs don&apos;t match the filter.</source>
+        <translation>[%1 phõtõs stàý, béçàûsé thé õthér fîlés õf théîr pàîrs dõñ&apos;t màtçh thé fîltér.]</translation>
+    </message>
+    <message>
+        <source>1 photo stays, because it doesn&apos;t match the filter any more.</source>
+        <translation>[1 phõtõ stàýs, béçàûsé ît dõésñ&apos;t màtçh thé fîltér àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>%1 photos stay, because they don&apos;t match the filter any more.</source>
+        <translation>[%1 phõtõs stàý, béçàûsé théý dõñ&apos;t màtçh thé fîltér àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>Some marks have changed meanwhile, so this is a new list.</source>
+        <translation>[Sõmé màrks hàvé çhàñgéd méàñwhîlé, sõ thîs îs à ñéw lîst.]</translation>
+    </message>
+    <message>
+        <source>Reading the marks again…</source>
+        <translation>[Réàdîñg thé màrks àgàîñ…]</translation>
+    </message>
+    <message>
+        <source>Waiting until your marks are saved…</source>
+        <translation>[Wàîtîñg ûñtîl ýõûr màrks àré sàvéd…]</translation>
+    </message>
+    <message>
+        <source>Include 1 rejected photo that has stars</source>
+        <translation>[Îñçlûdé 1 réjéçtéd phõtõ thàt hàs stàrs]</translation>
+    </message>
+    <message>
+        <source>Include %1 rejected photos that have stars</source>
+        <translation>[Îñçlûdé %1 réjéçtéd phõtõs thàt hàvé stàrs]</translation>
+    </message>
+    <message>
+        <source>1 photo stays, because Glancelot can&apos;t read whether it has stars.</source>
+        <translation>[1 phõtõ stàýs, béçàûsé Glàñçélõt çàñ&apos;t réàd whéthér ît hàs stàrs.]</translation>
+    </message>
+    <message>
+        <source>%1 photos stay, because Glancelot can&apos;t read whether they have stars.</source>
+        <translation>[%1 phõtõs stàý, béçàûsé Glàñçélõt çàñ&apos;t réàd whéthér théý hàvé stàrs.]</translation>
+    </message>
+    <message>
+        <source>For 1 photo, Glancelot doesn&apos;t know about stars given in the camera.</source>
+        <translation>[Fõr 1 phõtõ, Glàñçélõt dõésñ&apos;t kñõw àbõût stàrs gîvéñ îñ thé çàmérà.]</translation>
+    </message>
+    <message>
+        <source>For %1 photos, Glancelot doesn&apos;t know about stars given in the camera.</source>
+        <translation>[Fõr %1 phõtõs, Glàñçélõt dõésñ&apos;t kñõw àbõût stàrs gîvéñ îñ thé çàmérà.]</translation>
+    </message>
+    <message>
+        <source>Rejected photos that have or may have stars are included</source>
+        <translation>[Réjéçtéd phõtõs thàt hàvé õr màý hàvé stàrs àré îñçlûdéd]</translation>
+    </message>
+    <message>
+        <source>Include 1 rejected photo that may have stars</source>
+        <translation>[Îñçlûdé 1 réjéçtéd phõtõ thàt màý hàvé stàrs]</translation>
+    </message>
+    <message>
+        <source>Include %1 rejected photos that have or may have stars</source>
+        <translation>[Îñçlûdé %1 réjéçtéd phõtõs thàt hàvé õr màý hàvé stàrs]</translation>
+    </message>
+    <message>
+        <source>1 photo stays, because its last mark wasn&apos;t saved.</source>
+        <translation>[1 phõtõ stàýs, béçàûsé îts làst màrk wàsñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>%1 photos stay, because their last marks weren&apos;t saved.</source>
+        <translation>[%1 phõtõs stàý, béçàûsé théîr làst màrks wéréñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>photo</source>
+        <translation>[phõtõ]</translation>
+    </message>
+    <message>
+        <source>photos</source>
+        <translation>[phõtõs]</translation>
+    </message>
+    <message>
+        <source>%1 and %2</source>
+        <translation>[%1 àñd %2]</translation>
+    </message>
+    <message>
+        <source>.xmp file</source>
+        <translation>[.xmp fîlé]</translation>
+    </message>
+    <message>
+        <source>.xmp files</source>
+        <translation>[.xmp fîlés]</translation>
+    </message>
+    <message>
+        <source>Move the rejected photos in “%1” to the %2?</source>
+        <translation>[Mõvé thé réjéçtéd phõtõs îñ “%1” tõ thé %2?]</translation>
+    </message>
+    <message>
+        <source>Move %1 rejected photo in “%2” to the %3?</source>
+        <translation>[Mõvé %1 réjéçtéd phõtõ îñ “%2” tõ thé %3?]</translation>
+    </message>
+    <message>
+        <source>Move %1 rejected photos in “%2” to the %3?</source>
+        <translation>[Mõvé %1 réjéçtéd phõtõs îñ “%2” tõ thé %3?]</translation>
+    </message>
+    <message>
+        <source>The photos and their .xmp files</source>
+        <translation>[Thé phõtõs àñd théîr .xmp fîlés]</translation>
+    </message>
+    <message>
+        <source>Only the selected files</source>
+        <translation>[Õñlý thé séléçtéd fîlés]</translation>
+    </message>
+    <message>
+        <source>The photos and all files that belong with them</source>
+        <translation>[Thé phõtõs àñd àll fîlés thàt bélõñg wîth thém]</translation>
+    </message>
+    <message>
+        <source>The selected files and the files that belong with them</source>
+        <translation>[Thé séléçtéd fîlés àñd thé fîlés thàt bélõñg wîth thém]</translation>
+    </message>
+    <message>
+        <source>Some .xmp files may stay, because not everything could be checked.</source>
+        <translation>[Sõmé .xmp fîlés màý stàý, béçàûsé ñõt évérýthîñg çõûld bé çhéçkéd.]</translation>
+    </message>
+    <message>
+        <source>Only these photos are moved.</source>
+        <translation>[Õñlý thésé phõtõs àré mõvéd.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because “%1” may need it.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>It stays in place, because its folder couldn&apos;t be read.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé îts fõldér çõûldñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>“%1” stays, because another file may need it.</source>
+        <translation>[“%1” stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>%1 .xmp files stay, because other files may need them.</source>
+        <translation>[%1 .xmp fîlés stàý, béçàûsé õthér fîlés màý ñééd thém.]</translation>
+    </message>
+    <message>
+        <source>Its edits stay in the folder: %1.</source>
+        <translation>[Îts édîts stàý îñ thé fõldér: %1.]</translation>
+    </message>
+    <message>
+        <source>Each .xmp file goes with its photo, unless another file needs it too.</source>
+        <translation>[Éàçh .xmp fîlé gõés wîth îts phõtõ, ûñléss àñõthér fîlé ñééds ît tõõ.]</translation>
     </message>
 </context>
 <context>
@@ -1753,6 +1933,14 @@
         <source>There are only hidden photos in this folder. You can show them in Settings, under Browsing.</source>
         <translation>[Théré àré õñlý hîddéñ phõtõs îñ thîs fõldér. Ýõû çàñ shõw thém îñ Séttîñgs, ûñdér Brõwsîñg.]</translation>
     </message>
+    <message>
+        <source>Tag these photos, or remove the tag</source>
+        <translation>[Tàg thésé phõtõs, õr rémõvé thé tàg]</translation>
+    </message>
+    <message>
+        <source>Tag this photo, or remove the tag</source>
+        <translation>[Tàg thîs phõtõ, õr rémõvé thé tàg]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -2539,6 +2727,38 @@
     <message>
         <source>Saved marks contradict each other</source>
         <translation>[Sàvéd màrks çõñtràdîçt éàçh õthér]</translation>
+    </message>
+    <message>
+        <source>Marks</source>
+        <translation>[Màrks]</translation>
+    </message>
+    <message>
+        <source>Show only photos with a mark, or without one</source>
+        <translation>[Shõw õñlý phõtõs wîth à màrk, õr wîthõût õñé]</translation>
+    </message>
+    <message>
+        <source>Marks: %1</source>
+        <translation>[Màrks: %1]</translation>
+    </message>
+    <message>
+        <source>1 photo isn&apos;t shown, because its marks can&apos;t be read or contradict each other.</source>
+        <translation>[1 phõtõ îsñ&apos;t shõwñ, béçàûsé îts màrks çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
+    </message>
+    <message>
+        <source>%1 photos aren&apos;t shown, because their marks can&apos;t be read or contradict each other.</source>
+        <translation>[%1 phõtõs àréñ&apos;t shõwñ, béçàûsé théîr màrks çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
+    </message>
+    <message>
+        <source>No photos match “%1” and “%2”</source>
+        <translation>[Ñõ phõtõs màtçh “%1” àñd “%2”]</translation>
+    </message>
+    <message>
+        <source>Reading the marks…</source>
+        <translation>[Réàdîñg thé màrks…]</translation>
+    </message>
+    <message>
+        <source>Photos show here as soon as it is known that they match.</source>
+        <translation>[Phõtõs shõw héré às sõõñ às ît îs kñõwñ thàt théý màtçh.]</translation>
     </message>
 </context>
 <context>
@@ -3916,6 +4136,14 @@
         <source>Shift does nothing with a key of the number pad. Press the key alone.</source>
         <translation>[Shîft dõés ñõthîñg wîth à kéý õf thé ñûmbér pàd. Préss thé kéý àlõñé.]</translation>
     </message>
+    <message>
+        <source>No other photo here matches the filter.</source>
+        <translation>[Ñõ õthér phõtõ héré màtçhés thé fîltér.]</translation>
+    </message>
+    <message>
+        <source>The marks of this folder are still being read. Try again in a moment.</source>
+        <translation>[Thé màrks õf thîs fõldér àré stîll béîñg réàd. Trý àgàîñ îñ à mõméñt.]</translation>
+    </message>
 </context>
 <context>
     <name>Theme</name>
@@ -4548,6 +4776,14 @@
     <message>
         <source>Its edits stay with it: %1.</source>
         <translation>[Îts édîts stàý wîth ît: %1.]</translation>
+    </message>
+    <message>
+        <source>1 photo was left out, because its marks don&apos;t match the filter any more, can&apos;t be read or weren&apos;t saved.</source>
+        <translation>[1 phõtõ wàs léft õût, béçàûsé îts màrks dõñ&apos;t màtçh thé fîltér àñý mõré, çàñ&apos;t bé réàd õr wéréñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>%1 photos were left out, because their marks don&apos;t match the filter any more, can&apos;t be read or weren&apos;t saved.</source>
+        <translation>[%1 phõtõs wéré léft õût, béçàûsé théîr màrks dõñ&apos;t màtçh thé fîltér àñý mõré, çàñ&apos;t bé réàd õr wéréñ&apos;t sàvéd.]</translation>
     </message>
 </context>
 <context>
@@ -5476,6 +5712,30 @@
         <source>The saved marks of this photo contradict each other. Set its stars, flag and label again to settle that.</source>
         <translation>[Thé sàvéd màrks õf thîs phõtõ çõñtràdîçt éàçh õthér. Sét îts stàrs, flàg àñd làbél àgàîñ tõ séttlé thàt.]</translation>
     </message>
+    <message>
+        <source>No photo is tagged.</source>
+        <translation>[Ñõ phõtõ îs tàggéd.]</translation>
+    </message>
+    <message>
+        <source>The tag of 1 photo is removed.</source>
+        <translation>[Thé tàg õf 1 phõtõ îs rémõvéd.]</translation>
+    </message>
+    <message>
+        <source>The tags of %1 photos are removed.</source>
+        <translation>[Thé tàgs õf %1 phõtõs àré rémõvéd.]</translation>
+    </message>
+    <message>
+        <source>Next and Previous show only: %1</source>
+        <translation>[Ñéxt àñd Prévîõûs shõw õñlý: %1]</translation>
+    </message>
+    <message>
+        <source>Remove the tag</source>
+        <translation>[Rémõvé thé tàg]</translation>
+    </message>
+    <message>
+        <source>Tag for this session. Nothing is written to a file</source>
+        <translation>[Tàg fõr thîs séssîõñ. Ñõthîñg îs wrîttéñ tõ à fîlé]</translation>
+    </message>
 </context>
 <context>
     <name>Culling</name>
@@ -5729,6 +5989,34 @@
     <message>
         <source>Your marks for %1 and %2 other photos are saved without stars, because Glancelot can&apos;t read the stars in all of their files. If they had stars, set them again.</source>
         <translation>[Ýõûr màrks fõr %1 àñd %2 õthér phõtõs àré sàvéd wîthõût stàrs, béçàûsé Glàñçélõt çàñ&apos;t réàd thé stàrs îñ àll õf théîr fîlés. Îf théý hàd stàrs, sét thém àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Tagged</source>
+        <translation>[Tàggéd]</translation>
+    </message>
+    <message>
+        <source>Tag removed</source>
+        <translation>[Tàg rémõvéd]</translation>
+    </message>
+    <message>
+        <source>Unreviewed</source>
+        <translation>[Ûñrévîéwéd]</translation>
+    </message>
+    <message>
+        <source>5 stars</source>
+        <translation>[5 stàrs]</translation>
+    </message>
+    <message>
+        <source>1 star or more</source>
+        <translation>[1 stàr õr mõré]</translation>
+    </message>
+    <message>
+        <source>%1 stars or more</source>
+        <translation>[%1 stàrs õr mõré]</translation>
+    </message>
+    <message>
+        <source>Nothing was marked, because %1 is being moved, renamed or deleted. Mark it when that is done.</source>
+        <translation>[Ñõthîñg wàs màrkéd, béçàûsé %1 îs béîñg mõvéd, réñàméd õr délétéd. Màrk ît whéñ thàt îs dõñé.]</translation>
     </message>
 </context>
 <context>
@@ -6822,6 +7110,92 @@
     <message>
         <source>, selected to compare</source>
         <translation>[, séléçtéd tõ çõmpàré]</translation>
+    </message>
+</context>
+<context>
+    <name>MarkFilterMenu</name>
+    <message>
+        <source>All photos and files</source>
+        <translation>[Àll phõtõs àñd fîlés]</translation>
+    </message>
+    <message>
+        <source>Copy all shown photos (%1)</source>
+        <translation>[Çõpý àll shõwñ phõtõs (%1)]</translation>
+    </message>
+    <message>
+        <source>Cut all shown photos (%1)</source>
+        <translation>[Çût àll shõwñ phõtõs (%1)]</translation>
+    </message>
+    <message>
+        <source>Copy the paths of all shown photos (%1)</source>
+        <translation>[Çõpý thé pàths õf àll shõwñ phõtõs (%1)]</translation>
+    </message>
+    <message>
+        <source>Move all shown photos (%1) to the %2…</source>
+        <translation>[Mõvé àll shõwñ phõtõs (%1) tõ thé %2…]</translation>
+    </message>
+    <message>
+        <source>Move the rejected photos to the %1…</source>
+        <translation>[Mõvé thé réjéçtéd phõtõs tõ thé %1…]</translation>
+    </message>
+</context>
+<context>
+    <name>ShownPhotos</name>
+    <message>
+        <source>Some photos are selected, and this command is for all that the filter shows. Clear the selection first.</source>
+        <translation>[Sõmé phõtõs àré séléçtéd, àñd thîs çõmmàñd îs fõr àll thàt thé fîltér shõws. Çléàr thé séléçtîõñ fîrst.]</translation>
+    </message>
+    <message>
+        <source>These are the rejected photos of this folder. Use the command again to move them to the %1.</source>
+        <translation>[Thésé àré thé réjéçtéd phõtõs õf thîs fõldér. Ûsé thé çõmmàñd àgàîñ tõ mõvé thém tõ thé %1.]</translation>
+    </message>
+    <message>
+        <source>Open the grid first, so that you see which photos are meant.</source>
+        <translation>[Õpéñ thé grîd fîrst, sõ thàt ýõû séé whîçh phõtõs àré méàñt.]</translation>
+    </message>
+    <message>
+        <source>No filter is on. Filter the photos first, or select the ones you want.</source>
+        <translation>[Ñõ fîltér îs õñ. Fîltér thé phõtõs fîrst, õr séléçt thé õñés ýõû wàñt.]</translation>
+    </message>
+    <message>
+        <source>The marks of this folder are still being read. Try again in a moment.</source>
+        <translation>[Thé màrks õf thîs fõldér àré stîll béîñg réàd. Trý àgàîñ îñ à mõméñt.]</translation>
+    </message>
+    <message>
+        <source>No photo matches the filter for certain. The marks of %1 can&apos;t be read or contradict each other.</source>
+        <translation>[Ñõ phõtõ màtçhés thé fîltér fõr çértàîñ. Thé màrks õf %1 çàñ&apos;t bé réàd õr çõñtràdîçt éàçh õthér.]</translation>
+    </message>
+    <message>
+        <source>No photo matches the filter.</source>
+        <translation>[Ñõ phõtõ màtçhés thé fîltér.]</translation>
+    </message>
+    <message>
+        <source>No photo matches the filter any more.</source>
+        <translation>[Ñõ phõtõ màtçhés thé fîltér àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>Copied the path of 1 photo.</source>
+        <translation>[Çõpîéd thé pàth õf 1 phõtõ.]</translation>
+    </message>
+    <message>
+        <source>Copied the paths of %1 photos.</source>
+        <translation>[Çõpîéd thé pàths õf %1 phõtõs.]</translation>
+    </message>
+    <message>
+        <source>Cut 1 photo. Paste it into another folder.</source>
+        <translation>[Çût 1 phõtõ. Pàsté ît îñtõ àñõthér fõldér.]</translation>
+    </message>
+    <message>
+        <source>Cut %1 photos. Paste them into another folder.</source>
+        <translation>[Çût %1 phõtõs. Pàsté thém îñtõ àñõthér fõldér.]</translation>
+    </message>
+    <message>
+        <source>Copied 1 photo. Paste it into a folder.</source>
+        <translation>[Çõpîéd 1 phõtõ. Pàsté ît îñtõ à fõldér.]</translation>
+    </message>
+    <message>
+        <source>Copied %1 photos. Paste them into a folder.</source>
+        <translation>[Çõpîéd %1 phõtõs. Pàsté thém îñtõ à fõldér.]</translation>
     </message>
 </context>
 </TS>
