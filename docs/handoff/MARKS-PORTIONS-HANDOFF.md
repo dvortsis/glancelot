@@ -157,9 +157,11 @@ The two that were red, both repaired in the tests:
 | the same | faults 14-18, 21, 24, 25, and the tests of 19 and 22 that had run out of time | Each red as in the table. Of 25 only the watcher's own row counts, and of 26 nothing, because of that test |
 
 - **`aMarkDuringALookKeepsTheDecodedPhotos` never got to its mark.** It opened one photo and waited for two decoded ones. The second one never came, in three times the time it had. Now the test opens both photos, and waits for the watcher's first look before it decodes, as the other tests of that cache do. Lesson: a test makes the state that it starts from itself, and doesn't wait for the app to get there by looking ahead.
-- `fs_watch` took 176 s there and has 180. About 60 s of that are the two red rows, because Qt waits three times as long before it gives up. So about 115 s are expected.
+- `fs_watch` took 176 s there and has 180. About 60 s of that were the two red rows, because Qt waits three times as long before it gives up. With the corrected test it takes 120 s.
 
-**Queued on `623a5916fc1112d403b62a4f8892f6b216cfa321`, not run yet:** on Linux `fs_watch`, and faults 25 and 26. On Windows the watcher, recovery and marks programs, the faults and `fs_watch_cost` run on `7176763f`, which was first in the line already. So there the two rows of that test are red for the same reason, and `fs_watch` has to run once more.
+**On `623a5916fc1112d403b62a4f8892f6b216cfa321`, Linux:** `fs_watch` is green with all its rows. Faults 25 and 26 are red in exactly the rows of the table: no decoded photo was left.
+
+**Not finished on Windows:** the run on `7176763f` compiled there, and the connection to the machine broke during `fs_watch`, the first program. Until then the other new tests of the third review were green, and the one that is corrected since was red for the same reason as on Linux. The run is queued again, on `ea7c0551`: the watcher, recovery and marks programs, the faults and `fs_watch_cost`.
 
 **The filter itself isn't faster on the Windows machine:** `culling_question_ui` takes the same 75 s with and without the packet, when it runs alone on a local drive. On Linux it was 50 s against 59 s. There the listing is a small part of the time, and each of the 4,000 `.xmp` files still has a request of its own. What the packet brings is that the reading gets to its end beside a busy folder, and fewer listings on a slow drive. The next step for speed is many `.xmp` files in one request.
 
@@ -230,7 +232,6 @@ None that holds this up. Two things that are left: many `.xmp` files in one requ
 
 ## Unverified
 
-- `aMarkDuringALookKeepsTheDecodedPhotos` as corrected, and the faults 25 and 26 in it.
-- On Windows: the code for the third review, which hasn't been compiled there, and the corrected tests.
+- On Windows: the corrected tests, the faults 24 to 26, and every program but `fs_watch` with the code for the third review.
 - A real network drive, a drive whose file numbers don't last, and one that can't list the numbers with the names.
 - No test shows that the check of kept marks passes `strict`, that the viewer calls `watchBegan()`, that looks come more rarely on a slow drive, or what happens when a folder goes from above the limit to below it.
