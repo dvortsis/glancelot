@@ -1,7 +1,6 @@
 // E4 (F061, NAV-08): a photo, a folder or a drive that can't be opened, through the shipped Main.qml with the real decoder. The person
 // sees what happened for as long as it's true, with the next step at hand, and the window never waits for a drive. Everything happens
 // in folders that are made here. With GLANCELOT_RECOVERY_SHOTS set, pictures go to the log as text.
-#include "qml_warnings.hpp"
 #include "ui_test_support.hpp"
 #include "culling_controller.hpp"
 #include "drive_look.hpp"
@@ -198,7 +197,7 @@ private slots:
         mode = app->theme.property("mode").toString();
     }
     void init() {
-        failOnQmlWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(Main|RecoveryState)\\.qml:.*[Bb]inding loop"));
+        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(Main|RecoveryState)\\.qml:.*[Bb]inding loop"));
         App& h = *app; deferred = false; *away = false;
         h.window->resize(1180, 780); h.viewer.setTextScale(1); h.viewer.setHighContrast(false); h.theme.setMode(mode); h.viewer.setFilmstripVisible(true); h.viewer.setBoundaryMode("stop");
         while (h.viewer.tabs().size() > 1) QVERIFY(h.viewer.closeTab(0));

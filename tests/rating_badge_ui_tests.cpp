@@ -1,4 +1,3 @@
-#include "qml_warnings.hpp"
 #include "culling_controller.hpp"
 #include "ui_test_support.hpp"
 #include "meta_roles_test_support.hpp"
@@ -86,7 +85,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
         QAccessible::setActive(true);
     }
-    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); glancelot::MetadataKeyCache::instance().clear(); failOnQmlWarning(QRegularExpression("RatingBadge.qml|PhotoGrid.qml")); }
+    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); glancelot::MetadataKeyCache::instance().clear(); QTest::failOnWarning(QRegularExpression("RatingBadge.qml|PhotoGrid.qml")); }
     void cleanup() { directory_scan::testSeam = {}; glancelot::setRatingOverlay({}); qunsetenv("GLANCELOT_CONFIG_DIR"); config.reset(); }
 
     void aRatedPhotoShowsItsStars() {

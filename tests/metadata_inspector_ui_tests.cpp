@@ -1,5 +1,4 @@
 // META-01-FULL: the list of all details in the metadata panel, through the shipped Main.qml with the real decoder.
-#include "qml_warnings.hpp"
 #include "ui_test_support.hpp"
 #include "fs_monitor.hpp"
 #include "metadata_inspector_model.hpp"
@@ -156,7 +155,7 @@ private slots:
     }
     void init() {
         config = std::make_unique<QTemporaryDir>(); QVERIFY(config->isValid()); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8());
-        failOnQmlWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(MetadataInspector|MetadataHud)\\.qml:.*[Bb]inding loop"));
+        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(MetadataInspector|MetadataHud)\\.qml:.*[Bb]inding loop"));
     }
 
     void aLongListIsSortedAndSaysWhereItEnds() {

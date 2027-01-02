@@ -2,7 +2,6 @@
 // C2A: the shipped Main.qml in one window, with the real sidecar service, journal and decoder, for the tests about culling.
 #include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
 #include "ui_test_support.hpp"
-#include "qml_warnings.hpp"
 #include "copy_safety.hpp"
 #include "culling_controller.hpp"
 #include "directory_scan.hpp"
@@ -147,7 +146,7 @@ struct CullingWindow {
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
         QAccessible::setActive(true);
-        failOnQmlWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
+        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
         journal = OperationJournal::open(journalDir(), nullptr); QVERIFY(journal);
         installJournal();
         h = std::make_unique<Harness>(); QVERIFY(h->window);

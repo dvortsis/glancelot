@@ -1,4 +1,3 @@
-#include "qml_warnings.hpp"
 #include "glancelot/monitor_customization.hpp"
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/filmstrip_model.hpp"
@@ -267,7 +266,7 @@ private slots:
     }
     // REVIEWER (topbar-review): compact cells snap to whole rows for every pane size; delegates stay bounded.
     void reviewCompactCellsSnapToWholeRows() {
-        failOnQmlWarning(QRegularExpression("[Bb]inding loop"));
+        QTest::failOnWarning(QRegularExpression("[Bb]inding loop"));
         Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
         h.fill(500); h.showGrid();
         QTRY_VERIFY(!h.fileGrid.loading() && h.fileGrid.count() == 500);
