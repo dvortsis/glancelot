@@ -97,3 +97,5 @@ Conflicts: none in trial merges with `claude/f3-gps-handoff` (`0add5973`) and `c
 ## After the review
 
 An icon that stops turning stands upright again (`ui/SpinnerMotion.qml`): a check mark that took the place of a spinner could stay tilted. `anIconTurnsWhileItIsASpinner` checks it; the run `tilt` takes the line away and must be red at the rotation. `lead/integrate-27` is merged in at `02ea8a22`.
+
+The first Linux run (`cf67543d`) was green in 29 of 31 programs. `cloud_files_ui` was red for the fault of batch 27 that `b7fac684` repairs (the Stop button). `window_start_ui` was red in `anIconTurnsWhileItIsASpinner`, a mistake of the test: its icon had no parent, and Qt never counts such an item as visible again once it was hidden. It has one now. The window is made of 28,011 objects.

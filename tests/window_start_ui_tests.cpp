@@ -149,9 +149,11 @@ private slots:
     }
     void anIconTurnsWhileItIsASpinner() {
         QQmlComponent component(&h->engine, QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/UiIcon.qml")));
+        QQuickItem place; // without a parent an item that was hidden never counts as visible again
         for (const bool first : {false, true}) { // it becomes a spinner, or is one from the start
             std::unique_ptr<QObject> icon(component.createWithInitialProperties({{"name", first ? "spinner" : "check"}}));
             QVERIFY2(icon, qPrintable(component.errorString()));
+            qobject_cast<QQuickItem*>(icon.get())->setParentItem(&place);
             const auto running = [&] {
                 const auto all = animationsOf(icon.get());
                 return int(std::count_if(all.begin(), all.end(), [](const QObject* one) { return one->property("running").toBool(); }));
