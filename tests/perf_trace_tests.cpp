@@ -16,7 +16,9 @@ int main(int argc, char**) {
         const double disabledNs = double(Recorder::nowNs() - begin) / iterations;
         check(disabledNs < 1000, "disabled span exceeds 1000 ns mean budget");
         check(recorder.drain().empty(), "disabled recorder retained spans");
+        check(detail::roomForSpans() == 0, "memory was set aside while the trace was off");
         recorder.setEnabled(true);
+        check(detail::roomForSpans() == Recorder::capacity(), "no memory was set aside for the trace");
         { ScopedSpan scope(Stage::Decode, 42); scope.setBytes(4096); scope.setFlags(Cold | Failed); }
         auto single = recorder.drain();
         check(single.size() == 1 && single[0].generation == 42 && single[0].thread > 0

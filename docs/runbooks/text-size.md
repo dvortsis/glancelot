@@ -15,10 +15,14 @@
 
 In every check, look for text that is cut off, text on top of other text, and buttons you can't reach. A long name that ends in "…" is fine.
 
+Text sizes 200% needs a build with it (packet E6-PART2). If the largest choice is 150%, do these checks with 150% and write that down.
+
 ## 1. The largest text in the smallest window
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Press **Ctrl+,** and select **Appearance**.
-2. At **Text size**, select **150%**.
+2. At **Text size**, select **200%**.
 
 **You should see:** text and buttons grow at once.
 
@@ -34,7 +38,9 @@ In every check, look for text that is cut off, text on top of other text, and bu
 
 ## 2. Settings and questions
 
-Keep 150% and the smallest window.
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
+Keep 200% and the smallest window.
 
 1. Press **Ctrl+,** and go through **Appearance**, **Viewing**, **Browsing**, **Controls** and **About**. Scroll to the end of each.
 2. Close Settings with **Escape**.
@@ -49,15 +55,19 @@ Keep 150% and the smallest window.
 
 ## 3. A normal window, and a restart
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Press **G** to go back to the photo.
 2. Maximize the window and look at each view again, as in check 1.
 3. Close Glancelot and start it again.
 
-**You should see:** a tidy layout at 150%, and still 150% after the restart.
+**You should see:** a tidy layout at 200%, and still 200% after the restart.
 
-4. Set **Text size** to **125%** and look once more.
+4. Set **Text size** to **150%** and then **125%**, and look once more.
 
 ## 4. Together with Windows
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Write down **Scale** in Windows **Settings > System > Display**, then set it to 150%, or 175% if you use 150% already.
 2. Drag `photo-01.jpg` from `text-test` onto the Glancelot window.
@@ -73,7 +83,7 @@ Keep 150% and the smallest window.
 
 ## Good to know
 
-150% is the largest size that Settings offers today. Better layouts for small windows are planned (packet E6-PART2), so a problem here is useful for that work.
+A problem here is useful: write which view and which button.
 
 ## Clean up
 

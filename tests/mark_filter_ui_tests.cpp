@@ -263,14 +263,22 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList({"p2", "p3"}), kWait);
         h->viewer.trigger("delete-rejected");
         QVERIFY(asks());
+        QCOMPARE(targets(), QStringList({"p2.png", "p2.png.xmp", "p3.png", "p3.png.xmp"})); // so each sidecar was found before the question
         clickSeen("deleteConfirm"); if (QTest::currentTestFailed()) return;
         const auto closed = qScopeGuard([this] { QMetaObject::invokeMethod(h->object("deleteResults"), "close"); });
         QTRY_VERIFY_WITH_TIMEOUT(h->object("deleteResults")->property("opened").toBool(), kWait);
         QCOMPARE(bin->taken(), QStringList({"p3.png", "p3.png.xmp"}));
         QVERIFY(QFile::exists(media.path(1)) && QFile::exists(media.dir.filePath("p2.png.xmp")));
-        QStringList reasons;
-        for (auto* reason : namedAll(h->window, "deleteFailureReason")) reasons << reason->property("text").toString();
-        QCOMPARE(reasons.size(), 2);
+        QStringList stayed, reasons;
+        for (const QVariant& one : plain(deletion()->property("failures")).toList()) stayed << one.toMap()["name"].toString() + " " + one.toMap()["kept"].toString();
+        stayed.sort();
+        QCOMPARE(stayed, QStringList({"p2.png ", "p2.png.xmp needed"}));
+        const auto shown = [&] { // the list makes a row when it has the room for it, and its room grows with the rows
+            reasons.clear();
+            for (auto* reason : namedAll(h->window, "deleteFailureReason")) reasons << reason->property("text").toString();
+            return reasons.size();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(shown(), 2, kWait);
         QVERIFY2(reasons.contains(QStringLiteral("It stays in place, because “p2.png” may need it.")), qPrintable(reasons.join(" | ")));
     }
     // The switch is pressed with the keyboard, which stays there while the list is made again, and the next press goes back.

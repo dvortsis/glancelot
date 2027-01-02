@@ -421,9 +421,11 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/OpenFasterTests.cmake) # NO-NEEDLESS-RESTART, OPEN-BEFORE-THUMBNAILS, GRID-KEEPS-LIST, DECODER-AHEAD
   include(cmake/B9Tests.cmake) # B9 (F057)
   include(cmake/KeptMarksTests.cmake) # MARKS-AT-FORCED-EXIT
+  include(cmake/MarksWaitingTests.cmake) # MARKS-AT-FORCED-EXIT
   include(cmake/PersistedFormatTests.cmake) # F6
   include(cmake/ViewQualityTests.cmake) # VIEW-05-07
   include(cmake/RenderReuseTests.cmake) # D3
+  include(cmake/OutputColourTests.cmake) # D4
   include(cmake/CloudFilesTests.cmake) # CLOUD-FILES
   include(cmake/Batch26JoinTests.cmake) # batch 26
   include(cmake/QmlMemoryStartTests.cmake) # QML-GC-CRASH
@@ -435,6 +437,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/IncompletePhotoTests.cmake) # INCOMPLETE-PHOTO
   include(cmake/DisplayNamesTests.cmake) # CLEAN-TEXT; also adds src/app/display_names.hpp to glancelot_platform
   include(cmake/UnreadablePresetsTests.cmake) # PRESETS-UNREADABLE
+  include(cmake/MarksPortionsTests.cmake) # C2B, portions
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

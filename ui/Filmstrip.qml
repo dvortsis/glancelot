@@ -18,6 +18,7 @@ Rectangle {
     signal menuRequested(string path, Item cell, real x, real y)
     // On Windows the open photo's path can have other separators than the same photo's path in the strip. Set by the host.
     property var pathKey: path => String(path)
+    property var openPicked: path => viewer.open(path) // the same as in the grid. Set by the host
     function markOf(path, paths) { const key = pathKey(path); return paths.findIndex(one => pathKey(one) === key) }
     function isMarked(path) { return markOf(path, marked) >= 0 }
     function toggleMark(path) {
@@ -125,7 +126,7 @@ Rectangle {
             ToolTip.visible: hovered
             ToolTip.delay: 600
             ToolTip.text: previewFailed ? shownName + " (preview unavailable)" : shownName
-            onClicked: { strip.marked = []; viewer.open(path); strip.itemActivated(path) }
+            onClicked: { strip.marked = []; strip.openPicked(path); strip.itemActivated(path) }
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) { if (!event.isAutoRepeat) strip.toggleMark(path); event.accepted = true }
                 else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) { strip.menuRequested(path, cell, width / 2, height / 2); event.accepted = true }

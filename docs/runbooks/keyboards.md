@@ -25,6 +25,8 @@
 
 ## 1. AltGr
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Switch to **German**. Press **Ctrl+Shift+P** and press **AltGr+Q**.
 2. Press **Escape**. Record **AltGr+Q** as a shortcut and try it.
 3. Record **left Ctrl+left Alt+Q** and try it. Then press **AltGr+Q** on the photo.
@@ -36,6 +38,8 @@
 
 ## 2. Other layouts
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Switch to **French**. Record the key **1** without Shift and try it. Then record the same key with **Shift** and try that.
 2. Switch to **Russian**. Record the **K** key, and try it. Switch to **US** and press **K**.
 3. Switch to **Dvorak**. Record the **K** key, which types `t` there, and try it.
@@ -43,9 +47,11 @@
 
 When Glancelot asks because another command has the key, choose **Take it over**.
 
-**You should see:** step 1 shows `&`, which works. The second time Glancelot asks about `1`, which "Actual size" has. After **Take it over** the field shows `1`, and Shift with the key works. In step 2 the field shows `K`, and it works on both layouts. Step 3 asks about `T`, which the filmstrip has, and then shows `T`. Step 4 says that `?` opens the list of shortcuts, and saves nothing.
+**You should see:** step 1 shows `&`, which works. The second time Glancelot asks about `1`, which "Rate 1 star" has. After **Take it over** the field shows `1`, and Shift with the key works. In step 2 the field shows `K`, and it works on both layouts. Step 3 asks about `T`, which the filmstrip has, and then shows `T`. Step 4 says that `?` opens the list of shortcuts, and saves nothing.
 
 ## 3. Actual size while the key is held
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Switch to **Russian** and click the photo.
 2. Hold the **Z** key for two seconds, then let go.
@@ -57,6 +63,8 @@ When Glancelot asks because another command has the key, choose **Take it over**
 
 ## 4. An input method
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Switch to **Japanese** and turn on Hiragana.
 2. Press **Ctrl+Shift+P** and type `nihon`. Press **Space**, then **Enter**.
 3. Type `nihon` again and press **Escape** until the underlined text is gone.
@@ -66,6 +74,8 @@ When Glancelot asks because another command has the key, choose **Take it over**
 
 ## 5. What Windows keeps
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Switch to **US** and start recording a shortcut.
 2. Press **Alt+Tab** and come back.
 3. Start again and press **Win+D**. Press it again to come back.
@@ -74,19 +84,21 @@ When Glancelot asks because another command has the key, choose **Take it over**
 
 Leave out **Alt+F4**: Windows closes the app before it sees the key, and that is right. **Print Screen** gives no message either, because the app only hears that the key goes up.
 
-## 6. Tags and the marks filter
+## 6. A key that stays down after Ctrl or Shift
 
-Use a folder with a few photos you can spare. On a laptop, **Insert** may need the **Fn** key.
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
-1. Open a photo and press **Insert**, then the right arrow key and **Insert** again.
-2. Press **Ctrl+Shift+M** and choose **Tagged**.
-3. Press **Ctrl+Shift+M** again and choose **Unreviewed**. Press **X** on one photo, then the right arrow key.
-4. Press **Ctrl+Shift+M** and choose **All photos and files**.
-5. Press **Ctrl+Backspace**. If the grid wasn't open, press it once more. Then press **Escape**.
+Use a copy of a photo that has no stars. Switch to **US**.
 
-**You should see:** in step 2 only the two tagged photos. In step 3 the photo you rejected stays until you go on, and then it's gone from the view. In step 4 every photo is back. In step 5 the grid shows only the rejected photos, and Glancelot asks whether to move them to the Recycle Bin. **Escape** leaves them where they are. A tag makes no file beside the photo; **X** makes an `.xmp` file.
+First press **Ctrl+,**, select **Controls** and restore the default shortcuts: checks 2 and 3 gave **1** to another command.
 
-**If the keyboard has no Insert key:** use the tag button in the bar over the photo, or the menu of a photo in the grid. Any other key can be set in Settings, under Controls.
+1. Open it, press **Ctrl+1** (Actual size), let **Ctrl** go first, keep **1** down for two seconds, then let go.
+
+**You should see:** actual size. The photo gets no star, and no `.xmp` file appears beside it.
+
+2. Hold the **Right** arrow key in a folder with many photos. While it runs, press **Shift**.
+
+**You should see:** the stepping stops at once. Let go of both keys: nothing else happens.
 
 ## Clean up
 
@@ -102,4 +114,4 @@ Use a folder with a few photos you can spare. On a laptop, **Insert** may need t
 | 3. Actual size while the key is held | | | | | |
 | 4. An input method | | | | | |
 | 5. What Windows keeps | | | | | |
-| 6. Tags and the marks filter | | | | | |
+| 6. A key that stays down after Ctrl or Shift | | | | | |

@@ -199,6 +199,35 @@ private slots:
         const auto reads = place.of("decode").count("p3.png");
         QVERIFY(enter()); QTRY_VERIFY2_WITH_TIMEOUT(place.of("decode").count("p3.png") > reads && failed(), qPrintable(now(h)), kWait);
     }
+    // The same with a click in the filmstrip.
+    void aClickInTheFilmstripTakesTheOpenPhoto() {
+        Place place(3); place.away(2); place.mode("hold"); QVERIFY(place.media.isValid() && cloud_test::put(place.path(3), "not a photo"));
+        const cloud_test::HookScope hooks(place.hooks); Harness h;
+        QVERIFY(h.window); h.window->resize(1180, 780); h.viewer.setFilmstripVisible(true);
+        h.viewer.open(place.path(1)); VERIFY_SHOWS(h, place.path(1)); QVERIFY(activate(h));
+        auto* strip = named(h.window, "filmstripList"); QVERIFY(strip);
+        const auto click = [&](int photo) {
+            QPoint last(-1, -1); // the strip brings the open photo into sight, and a click on its way goes beside the cell
+            if (!QTest::qWaitFor([&] {
+                QMetaObject::invokeMethod(h.window, "wakeHud");
+                QQuickItem* cell = nullptr; QMetaObject::invokeMethod(strip, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, cell), Q_ARG(int, photo - 1));
+                if (!cell || !cell->isVisible() || cell->width() <= 0 || !cell->property("isCurrent").toBool()) return false;
+                const QPoint at = sceneCenter(cell); const bool still = at == last; last = at; return still;
+            }, kWait)) return false;
+            QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, last); return true;
+        };
+        h.viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "fetching") && place.fetching(), qPrintable(now(h)), kWait);
+        QSignalSpy clicked(named(h.window, "filmstrip"), SIGNAL(itemActivated(QString)));
+        QVERIFY2(click(2), qPrintable(now(h))); QCOMPARE(clicked.size(), 1);
+        place.mode({}); VERIFY_SHOWS(h, place.path(2));
+        QCOMPARE(place.fetches(), QStringList{"p2.png"}); // it didn't begin anew
+        h.viewer.next();
+        const auto failed = [&] { return h.viewer.isOpenPhoto(place.path(3)) && !h.viewer.loading() && !h.viewer.imageReady() && settled(h); };
+        QTRY_VERIFY2_WITH_TIMEOUT(failed(), qPrintable(now(h)), kWait);
+        const auto reads = place.of("decode").count("p3.png");
+        QVERIFY2(click(3), qPrintable(now(h))); QCOMPARE(clicked.size(), 2);
+        QTRY_VERIFY2_WITH_TIMEOUT(place.of("decode").count("p3.png") > reads && failed(), qPrintable(now(h)), kWait);
+    }
     void escapeStopsTheDownloadFirst_data() { QTest::addColumn<QString>("where"); QTest::newRow("grid") << "grid"; QTest::newRow("preview") << "preview"; QTest::newRow("photo view") << "photo"; }
     void escapeStopsTheDownloadFirst() {
         QFETCH(QString, where);

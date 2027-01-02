@@ -1,8 +1,10 @@
 # Trackpad and wheel
 
-**You need:** a laptop with a trackpad for checks 1 to 5, and a mouse with a wheel for check 6. **Time:** 10 minutes.
+**You need:** a laptop with a trackpad. **Time:** 10 minutes.
 
-**Something missing?** Write `not runnable without a trackpad` or `not runnable without a mouse wheel`.
+**List C** (good to have): the whole runbook. A mouse wheel is left to the automated tests.
+
+**Something missing?** Write `not runnable without a trackpad`.
 
 **What this checks:** a trackpad sends many tiny movements where a wheel sends a few large ones. The tests imitate both; only a real trackpad shows how it feels.
 
@@ -70,16 +72,6 @@ Note what happens. There is no own pinch gesture in this version. Windows often 
 
 **You should see:** the grid follows your fingers without jumps. The click selects the photo you clicked and stops the movement.
 
-## 6. A mouse wheel
-
-1. Press **G** to go back to the photo.
-2. Press **F**.
-3. Turn the wheel by one notch, five times, with a pause between.
-4. Hold **Ctrl** and turn the wheel.
-5. Run **Zoom to 200%**, hold **Shift** and turn the wheel.
-
-**You should see:** exactly one photo for each notch. **Ctrl** zooms at the pointer. **Shift** moves the photo sideways.
-
 ## Clean up
 
 Check that **Mouse wheel** is back to **Next / previous photo**.
@@ -93,4 +85,3 @@ Check that **Mouse wheel** is back to **Next / previous photo**.
 | 3. Zoom | | | | | |
 | 4. Sideways and drag | | | | | |
 | 5. The grid | | | | | |
-| 6. A mouse wheel | | | | | |

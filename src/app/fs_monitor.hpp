@@ -17,6 +17,9 @@
 class QProcess;
 
 namespace fs_watch {
+// What a look at a folder says about the one before, if they aren't both complete. Later: nothing, and one of the next looks will. Unknown:
+// something couldn't be read, so it may have changed.
+enum class Change { Later, None, Unknown, Seen };
 struct Observation {
     quint64 scope{}, revision{};
     QString directory,image;
@@ -26,6 +29,7 @@ struct Observation {
     // to compare.
     bool folderEvent{}, newFolder{};
     bool looked{}; // `after` is new, not the last look again
+    Change change{}; // for complete looks `before` and `after` say it, and this is Seen where they can't
     Revision imageBefore,imageAfter;
     QString renamedImage,renamedDirectory;
 };
@@ -41,6 +45,13 @@ struct MonitorOptions {
     std::shared_ptr<std::atomic_bool> registrationGate;
     std::function<Snapshot(const QString&,std::stop_token)> read=[](const QString& path,std::stop_token stop){return snapshot(path,stop);};
 };
+// Until the next look that nothing asks for. `last`: the wait before this look, `took`: how long it took, `watched`: events tell of the rest.
+// Only a folder that is too large for a look waits for as long as a slow drive needs. One that is away comes back at any moment, and then it
+// was the system that took its time.
+inline qint64 nextWait(qint64 last,qint64 took,bool watched,const Snapshot& look) {
+    const auto wait=watched&&look.complete?2000:std::min<qint64>(30000,last*2);
+    return look.end==Snapshot::End::Limit?std::max(wait,std::min<qint64>(300000,took*10)):wait;
+}
 struct MonitorStats {quint64 snapshots{},publications{};int maxHandles{};};
 #ifdef GLANCELOT_FS_WATCH_TESTING
 // Construction overrides are copied by the controller. No viewer/runtime API.
@@ -77,7 +88,7 @@ class Monitor {
         Revision acceptedImage;
         QObject* receiver{};
         std::function<void(Observation)> accept;
-        std::stop_source stop;
+        std::stop_source stop,sumStop; // the second one ends only a checksum(), when somebody waits for the worker
         MonitorOptions options;
         MonitorStats stats;
         QString acceptedFolder;
@@ -115,13 +126,17 @@ class Monitor {
             bool covered{};        // both are being watched, so their events can be relied on
             bool folderCoverage{}; // `coverage` without the photo: what can be watched is
             quint64 revision{};
-            const auto mark=[&](bool file) {
+            bool onlyAbove{}; // a look is due because of the parent, and of nothing else
+            std::optional<std::uint64_t> sum; // the checksum() of scope.directory when it was last compared
+            bool gap{}; // since its last complete look, one didn't get to the end
+            const auto mark=[&](bool file,bool above=false) {
                 const auto now=clock.elapsed();if(!dirty)firstDirty=now;
+                onlyAbove=above&&(!dirty||onlyAbove);
                 dirty=true;lastDirty=now;fileEvent=fileEvent||file;
             };
             QObject::connect(&watcher,&QFileSystemWatcher::fileChanged,&context,[&]{mark(true);});
             QObject::connect(&watcher,&QFileSystemWatcher::directoryChanged,&context,[&](const QString& path){
-                folderEvent=folderEvent||path==scope.directory;mark(false);
+                folderEvent=folderEvent||path==scope.directory;mark(false,path!=scope.directory);
             });
             QObject::connect(&poll,&QTimer::timeout,&context,[&] {
                 Request latest;bool changed=false;
@@ -141,7 +156,7 @@ class Monitor {
                     }
                     if(newScope) {
                         newFolder=newFolder||latest.directory!=scope.directory;
-                        if(latest.directory!=scope.directory)folderEvent=false;
+                        if(latest.directory!=scope.directory){folderEvent=false;sum.reset();gap=false;}
                         scope=latest;fileEvent=false;baselinePending=true;
                         retryDelay=2000;
                         if(!watcher.files().isEmpty())watcher.removePaths(watcher.files());
@@ -153,20 +168,38 @@ class Monitor {
                 }
                 if(scope.directory.isEmpty())return;
                 const auto now=clock.elapsed();
-                if(!dirty&&now-lastProbe>=retryDelay)mark(false);
+                if((!dirty||onlyAbove)&&now-lastProbe>=retryDelay)mark(false);
                 if(!dirty||(!forced&&now-lastDirty<120&&now-firstDirty<500))return;
-                dirty=false;lastProbe=now;
+                dirty=false;
                 const auto cancellation=state->stop.get_token();
-                auto read=std::make_shared<Snapshot>(state->options.read(scope.directory,cancellation));
-                read->numbersLast=read->revision.known&&numbersLast(scope.directory);
-                std::shared_ptr<const Snapshot> lookedAt=std::move(read);
+                // Other programs may change the parent all the time, for example a folder for temporary files. A folder that is too large
+                // for a look isn't read again for that while it is there, and the same one with the same names. If it was renamed, moved,
+                // deleted, replaced or is back, it isn't.
+                const bool same=std::exchange(onlyAbove,false)&&!forced&&folderNow&&folderNow->directory==scope.directory&&!folderNow->complete&&isAsBefore(scope.directory);
+                if(!same)lastProbe=now;
+                std::shared_ptr<const Snapshot> lookedAt;
+                if(!same) {
+                    auto read=std::make_shared<Snapshot>(state->options.read(scope.directory,cancellation));
+                    read->numbersLast=read->revision.known&&numbersLast(scope.directory);
+                    lookedAt=std::move(read);
+                }
                 // Normalize before probing: on POSIX, missing-folder/.. cannot
                 // be traversed after the folder was renamed or deleted.
                 const auto parentPath=QDir::cleanPath(QDir(scope.directory).absolutePath()+"/..");
                 auto parentLookedAt=std::make_shared<const Snapshot>(state->options.read(parentPath,cancellation));
                 if(cancellation.stop_requested())return;
-                const auto current=tell(folderLook,std::move(lookedAt)),currentParent=tell(parentLook,std::move(parentLookedAt));
-                folderNow=current;parentNow=currentParent;
+                const auto current=same?folderNow:tell(folderLook,std::move(lookedAt)),currentParent=tell(parentLook,std::move(parentLookedAt));
+                const auto last=std::exchange(folderNow,current);parentNow=currentParent;
+                const bool readable=current->revision.known&&!current->missing,first=!same&&(!last||last->directory!=current->directory);
+                Change change{};
+                if(!same&&!first&&!current->complete) {
+                    if(folderEvent||last->complete||last->revision!=current->revision||last->entryRevision!=current->entryRevision) {
+                        // What is written while this is told isn't missed: the next look has nothing to compare with, and tells it once more.
+                        change=Change::Seen;sum.reset();
+                    } else change=readable?compare(sum,scope.directory,current->numbersLast):Change::Unknown;
+                    // Something was written during the look, for example a mark. A complete look follows, and says by itself what it was.
+                    if(current->end==Snapshot::End::Whole)change=std::min(change,Change::Unknown);
+                }
                 // At most directory, its parent and current image. Remove obsolete native
                 // registrations, then rearm names dropped after an atomic replace.
                 QStringList wanted;
@@ -215,8 +248,10 @@ class Monitor {
                 for(const auto& path:wanted)coverage=coverage&&registered.contains(path);
                 // Delay is measured from completion, so an expensive/stalled
                 // scan cannot turn periodic recovery into a continuously busy loop.
-                lastProbe=lastRead=clock.elapsed();
-                retryDelay=coverage&&current->complete?2000:std::min<qint64>(30000,retryDelay*2);
+                if(!same) {
+                    lastProbe=lastRead=clock.elapsed();
+                    retryDelay=nextWait(retryDelay,lastProbe-now,coverage,*current);
+                }
                 std::shared_ptr<const Snapshot> before,parentBefore;
                 Revision imageBefore;
                 {
@@ -230,11 +265,17 @@ class Monitor {
                     if(!state->acceptedParent&&currentParent->complete)state->acceptedParent=currentParent;
                     if(!state->acceptedImage.known)state->acceptedImage=currentImage;
                 }
+                // `before` says what has changed since. Not if a look in between didn't get to the end: then it can be long ago, and somebody
+                // may have been told of what has gone again.
+                if(!same&&current->complete) {
+                    if(!first&&!last->complete&&(gap||!before))change=Change::Seen;
+                    gap=false;
+                } else if(!same)gap=gap||current->end!=Snapshot::End::Whole;
                 Observation result{scope.scope,++revision,scope.directory,scope.image,
                     before,current,parentBefore,currentParent,fileEvent,forced,coverage};
                 result.imageBefore=imageBefore;result.imageAfter=currentImage;
                 result.subsequent=!baselinePending;result.baseline=baselinePending;baselinePending=false;
-                result.looked=true;
+                result.looked=!same;result.change=change;
                 result.folderEvent=std::exchange(folderEvent,false);result.newFolder=std::exchange(newFolder,false);
                 // Identity matching is worker work too. Retain only the two paths
                 // needed by the controller, not another unbounded history/map.
@@ -244,7 +285,9 @@ class Monitor {
                 if(parentBefore)
                     result.renamedDirectory=renames(*parentBefore,*currentParent).value(key(scope.directory));
                 fileEvent=forced=false;
-                publish(std::move(result),int(registered.size()),true);
+                publish(std::move(result),int(registered.size()),!same);
+                // The next look compares with this. Nobody waits for it, so what the first look found was told before.
+                if(first&&!current->complete&&readable){compare(sum,scope.directory,current->numbersLast);lastProbe=lastRead=clock.elapsed();}
             });
             poll.start(50);exec();
         }
@@ -255,6 +298,24 @@ class Monitor {
             last.was=now;
             if(told)last.told=std::move(told);else last.told=std::move(now);
             return last.told;
+        }
+        Change compare(std::optional<std::uint64_t>& sum,const QString& directory,bool numbers) {
+            std::stop_token stop;
+            {
+                std::lock_guard guard(state->mutex);
+                if(state->closed||state->changed)return Change::Later;
+                state->sumStop=std::stop_source{};stop=state->sumStop.get_token();
+            }
+            const auto now=checksum(directory,numbers,stop);
+            if(!now&&stop.stop_requested())return Change::Later; // `sum` stays, so nothing is lost
+            const bool as=now&&sum&&*now==*sum,known=now&&sum;
+            sum=now;
+            return as?Change::None:known?Change::Seen:Change::Unknown;
+        }
+        bool isAsBefore(const QString& directory) const {
+            if(!folderLook.was||folderLook.was->directory!=directory||!folderLook.was->revision.known)return false;
+            Revision entry;
+            return directoryProbe(native(directory),&entry)==folderLook.was->revision&&entry==folderLook.was->entryRevision;
         }
         void keepImageNumber(Revision& image,const Request& of) {
             if(!folderLook.was)return;
@@ -309,6 +370,7 @@ class Monitor {
                 result.folderEvent=result.folderEvent||state->publication->folderEvent;
                 result.newFolder=result.newFolder||state->publication->newFolder;
                 result.looked=result.looked||state->publication->looked;
+                result.change=std::max(result.change,state->publication->change);
             }
             state->publication=std::move(result);
             if(!state->publicationQueued) {
@@ -343,7 +405,7 @@ public:
     }
     ~Monitor() {
         {
-            std::lock_guard guard(state->mutex);state->closed=true;state->stop.request_stop();
+            std::lock_guard guard(state->mutex);state->closed=true;state->stop.request_stop();state->sumStop.request_stop();
             state->publication.reset();state->accept={};
         }
         worker->quit();
@@ -354,11 +416,11 @@ public:
     quint64 setScope(const QString& folder,const QString& file,bool restart=false) {
         if(!restart&&key(folder)==key(directory)&&key(file)==key(image))return scope;
         directory=folder;image=file;++scope;
-        std::lock_guard guard(state->mutex);state->request={folder,file,scope,false};state->changed=true;
+        std::lock_guard guard(state->mutex);state->request={folder,file,scope,false};state->changed=true;state->sumStop.request_stop();
         return scope;
     }
     void refresh() {
-        std::lock_guard guard(state->mutex);state->request={directory,image,scope,true};state->changed=true;
+        std::lock_guard guard(state->mutex);state->request={directory,image,scope,true};state->changed=true;state->sumStop.request_stop();
     }
     // A busy controller acknowledges only after reconciliation. Later worker
     // matches then still use the earliest unprocessed identity baseline.

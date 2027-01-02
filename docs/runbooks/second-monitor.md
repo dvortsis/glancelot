@@ -20,19 +20,26 @@
 
 ## Part A
 
+**List A** (you): checks 1 to 3.
+
 ### 1. Unplug and plug in again
 
 1. Press **F8**. The photo shows alone on the second monitor.
-2. Click the main Glancelot window.
-3. Unplug the second monitor's cable. Turning the monitor off is not the same on every model.
+2. Click the main Glancelot window and press the **Right** arrow key twice.
+3. Press **Ctrl+,** to open Settings.
+
+**You should see:** the second monitor shows only the photo, and followed both steps. Settings opens on the main monitor.
+
+4. Close Settings with **Escape**.
+5. Unplug the second monitor's cable. Turning the monitor off is not the same on every model.
 
 **You should see:** the photo's extra window closes. The main window still shows the photo and reacts to the arrow keys. No window is out of reach.
 
-4. Plug the cable in again and wait until Windows shows both monitors.
+6. Plug the cable in again and wait until Windows shows both monitors.
 
 **You should see:** the second monitor stays free. Glancelot doesn't open there by itself.
 
-5. Press **F8** twice, to open and close it.
+7. Press **F8** twice, to open and close it.
 
 **You should see:** the photo on the second monitor again, then not.
 
@@ -48,41 +55,19 @@
 ### 3. Exact pixels on both monitors
 
 1. Drag `C:\GlancelotTest\pixels\grid-800x600.png` onto the window.
-2. Do check 1 of [Exact pixels and display scaling](pixels-and-scaling.md).
+2. Do check 1 of [Exact pixels and display scaling](pixels-and-scaling.md), from its step 2 on. If **HDR** is on in Windows, turn it off for this check: it changes the colours in screenshots.
 3. Drag the window to the other monitor. Don't press **Ctrl+1** again.
 4. Wait three seconds without moving the mouse.
 5. Take the screenshot and count again.
-6. Drag the window back to your main display.
+6. Drag the window back to your main display. Turn **HDR** on again if it was on.
 
 **You should see:** `100%`, pure black and white dots and a difference of 799, on both monitors.
 
-### 4. A clean picture for the audience
-
-1. Drag `photo-01.jpg` onto the main window.
-2. Click the picture once.
-3. Press **F8**.
-4. Click the main window.
-5. Press the **Right** arrow key a few times.
-6. Press **Ctrl+,** to open Settings.
-7. Close Settings with **Escape**.
-8. Click the photo on the second monitor and press **Escape**.
-
-**You should see:** the second monitor shows only the photo and follows each step. Settings opens on the main monitor. The last **Escape** closes the extra window and nothing else.
-
-Note which window reacts to the arrow keys directly after **F8**, before you click. There is no right answer; we want to know.
-
-### 5. Close there, start with one monitor
-
-1. Drag the Glancelot window to the second monitor and close it there.
-2. Unplug the second monitor.
-3. Start Glancelot again with **Open Last Test Build.cmd**.
-
-**You should see:** the window opens completely on the remaining monitor.
-
-4. Plug the second monitor in again.
-5. If the window isn't on your main display, drag it there.
+There are no checks 4 and 5: check 1 and automated tests cover them.
 
 ## Part B (optional)
+
+**List C** (good to have).
 
 These checks use one page: press **Ctrl+,**, select **Browsing**, then **Displays and workspaces…**. Press the keys in the main Glancelot window: click it first if the photo on the second monitor was the last thing you used. Close the page with **Escape** when a step needs the main window.
 
@@ -145,7 +130,7 @@ Before you start, drag `photo-01.jpg` onto the main window and click the picture
 
 ## Later, not now
 
-Colours for each monitor, HDR, smoothness at high refresh rates, and sleep and wake come with packet F5B. On Linux with Wayland, the desktop decides where windows go, so choosing a monitor in Glancelot isn't available there.
+Colours for each monitor have a [runbook of their own](monitor-colours.md), smoothness has [Smoothness at 60 and 144 Hz](frame-pacing.md), and sleep, wake and HDR are in [Graphics driver restart](graphics-driver.md). On Linux with Wayland, the desktop decides where windows go, so choosing a monitor in Glancelot isn't available there.
 
 ## Clean up
 
@@ -161,8 +146,6 @@ Write the setup once: main monitor ____% at ____ Hz, second monitor ____% at ___
 | 1. Unplug and plug in again | | | | | |
 | 2. Move the window between the scales | | | | | |
 | 3. Exact pixels on both monitors | | | | | |
-| 4. A clean picture for the audience | | | | | |
-| 5. Close there, start with one monitor | | | | | |
 | 6. The list of displays | | | | | |
 | 7. A panel on the second monitor | | | | | |
 | 8. Swap, scale and presets | | | | | |

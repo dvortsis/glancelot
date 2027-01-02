@@ -5,7 +5,6 @@
 #include "../worker/decode_protocol.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/raw_preview.hpp"
-#include "../worker/decode_protocol.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>

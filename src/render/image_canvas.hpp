@@ -68,6 +68,7 @@ public:
     ~ImageCanvas() override;
     QImage image() const { return m_photo.pixels; }
     void setImage(const QImage& image) { setPhoto(image); }
+    const QImage& outputColorLut() const { return m_outputColorLut; }
     const glancelot::PhotoImage& photo() const { return m_photo; }
     void setPhoto(const glancelot::PhotoImage& photo);
     QVariant imageValue() const { return QVariant::fromValue(m_photo); }
@@ -113,7 +114,8 @@ public:
     Q_INVOKABLE void panBy(qreal dx, qreal dy);
     Q_INVOKABLE QVariantMap viewState() const;
     Q_INVOKABLE void setViewState(const QVariantMap& state);
-    // Fixed 33-cube RGB atlas, shared by presentation canvases; null means identity.
+    // A table of output_color.hpp; null means sRGB. The canvas takes that of its window's monitor by itself (monitor_colour.hpp).
+    // This is for one that is to show something else: from then on it keeps what it was given.
     void setOutputColorLut(const QImage& atlas);
     // Continuous source coordinates, including points outside the image bounds.
     Q_INVOKABLE QPointF imagePointAt(qreal x, qreal y) const;
@@ -182,7 +184,10 @@ private:
     void keepDrawable(const glancelot::PhotoImage& photo);
     glancelot::PhotoImage m_drawable;
     glancelot::resource::Reservation m_drawableBytes;
+    void followMonitor(QQuickWindow* window);
+    void useColorLut(const QImage& atlas);
     QImage m_outputColorLut;
+    bool m_ownColorLut{};
     qreal m_zoom{1};
     qreal m_lastDpr{1};
     QPointF m_pan;

@@ -1,7 +1,7 @@
 # D3: what the canvas makes on the graphics card, when it draws, and what happens after the card was lost. Like view_quality it draws
 # with the graphics card and, on Linux, starts an X server of its own. render_reuse_app is the same program with the app's own windows.
 include_guard(GLOBAL)
-qt_target_qml_sources(glancelot QML_FILES ui/LeftOutPhoto.qml ui/UnseenClosing.qml)
+qt_target_qml_sources(glancelot QML_FILES ui/LeftOutPhoto.qml ui/UnseenClosing.qml ui/SpinnerMotion.qml)
 if(BUILD_TESTING)
   qt_add_executable(render_reuse_tests tests/render_reuse_tests.cpp
     ${GLANCELOT_VIEWER_SOURCES}

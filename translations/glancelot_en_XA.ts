@@ -347,8 +347,8 @@
         <translation>[Ît stàýs îñ plàçé, béçàûsé “%1” wàs gõñé béfõré ît çõûld bé mõvéd.]</translation>
     </message>
     <message>
-        <source>it is only online, and the Recycle Bin takes only files that are on this computer. Open it first, or delete it with the app or website that syncs it</source>
-        <translation>[ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Õpéñ ît fîrst, õr délété ît wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
+        <source>it is only online, and the Recycle Bin takes only files that are on this computer. Download it first, or delete it with the app or website that syncs it</source>
+        <translation>[ît îs õñlý õñlîñé, àñd thé Réçýçlé Bîñ tàkés õñlý fîlés thàt àré õñ thîs çõmpûtér. Dõwñlõàd ît fîrst, õr délété ît wîth thé àpp õr wébsîté thàt sýñçs ît]</translation>
     </message>
     <message>
         <source>“%1” in it is only online, and the Recycle Bin takes only files that are on this computer. Download such files first, or delete the folder with the app or website that syncs it</source>
@@ -2316,8 +2316,8 @@
         <translation>[Wéàk îdéñtîtý: réséléçt sîmîlàr dîsplàýs àftér réçõññéçt]</translation>
     </message>
     <message>
-        <source>Connection type unavailable · Color: %1</source>
-        <translation>[Çõññéçtîõñ týpé ûñàvàîlàblé · Çõlõr: %1]</translation>
+        <source>Connection type unavailable</source>
+        <translation>[Çõññéçtîõñ týpé ûñàvàîlàblé]</translation>
     </message>
     <message>
         <source>No display is available.</source>
@@ -2866,6 +2866,10 @@
     <message>
         <source>Renaming a whole set of files together isn&apos;t available yet. If one file failed partway, the others couldn&apos;t be put back automatically.</source>
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
+    </message>
+    <message>
+        <source>The folder couldn&apos;t be read, so the ratings in “%1” may belong to another file as well. This one then needs a copy of them, and “%1” is only online. Download it, then try again.</source>
+        <translation>[Thé fõldér çõûldñ&apos;t bé réàd, sõ thé ràtîñgs îñ “%1” màý bélõñg tõ àñõthér fîlé às wéll. Thîs õñé théñ ñééds à çõpý õf thém, àñd “%1” îs õñlý õñlîñé. Dõwñlõàd ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>The ratings in “%1” also belong to another file, so this one needs a copy of them, and “%1” is only online. Download it, then try again.</source>
@@ -6685,24 +6689,8 @@
         <translation>[Çõlõûrs màtçhéd tõ thé mõñîtõr]</translation>
     </message>
     <message>
-        <source>The main window shows sRGB and doesn&apos;t use the monitor&apos;s colour profile.</source>
-        <translation>[Thé màîñ wîñdõw shõws sRGB àñd dõésñ&apos;t ûsé thé mõñîtõr&apos;s çõlõûr prõfîlé.]</translation>
-    </message>
-    <message>
         <source>Colours matched in a presentation</source>
         <translation>[Çõlõûrs màtçhéd îñ à préséñtàtîõñ]</translation>
-    </message>
-    <message>
-        <source>Uses the monitor&apos;s profile: %1</source>
-        <translation>[Ûsés thé mõñîtõr&apos;s prõfîlé: %1]</translation>
-    </message>
-    <message>
-        <source>The monitor&apos;s colour profile is being read.</source>
-        <translation>[Thé mõñîtõr&apos;s çõlõûr prõfîlé îs béîñg réàd.]</translation>
-    </message>
-    <message>
-        <source>Shown in sRGB, because the monitor&apos;s colour profile couldn&apos;t be used.</source>
-        <translation>[Shõwñ îñ sRGB, béçàûsé thé mõñîtõr&apos;s çõlõûr prõfîlé çõûldñ&apos;t bé ûséd.]</translation>
     </message>
     <message>
         <source>Known once a presentation is open.</source>
@@ -6795,10 +6783,6 @@
     <message>
         <source>Colour profile</source>
         <translation>[Çõlõûr prõfîlé]</translation>
-    </message>
-    <message>
-        <source>Glancelot found none that it can read.</source>
-        <translation>[Glàñçélõt fõûñd ñõñé thàt ît çàñ réàd.]</translation>
     </message>
     <message>
         <source>Glancelot couldn&apos;t check this folder.</source>
@@ -7911,6 +7895,37 @@
     <message>
         <source>Something didn&apos;t work. What happened is here when this window can be shown again. Close again to leave without it.</source>
         <translation>[Sõméthîñg dîdñ&apos;t wõrk. Whàt hàppéñéd îs héré whéñ thîs wîñdõw çàñ bé shõwñ àgàîñ. Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
+    </message>
+</context>
+<context>
+    <name>MonitorColour</name>
+    <message>
+        <source>The monitor&apos;s colour profile is being read.</source>
+        <translation>[Thé mõñîtõr&apos;s çõlõûr prõfîlé îs béîñg réàd.]</translation>
+    </message>
+    <message>
+        <source>Photos use the monitor&apos;s colour profile: %1.</source>
+        <translation>[Phõtõs ûsé thé mõñîtõr&apos;s çõlõûr prõfîlé: %1.]</translation>
+    </message>
+    <message>
+        <source>The monitor&apos;s colour profile is sRGB, so photos already fit it.</source>
+        <translation>[Thé mõñîtõr&apos;s çõlõûr prõfîlé îs sRGB, sõ phõtõs àlréàdý fît ît.]</translation>
+    </message>
+    <message>
+        <source>Windows matches the colours to this monitor.</source>
+        <translation>[Wîñdõws màtçhés thé çõlõûrs tõ thîs mõñîtõr.]</translation>
+    </message>
+    <message>
+        <source>This monitor has no colour profile, so photos are shown in sRGB.</source>
+        <translation>[Thîs mõñîtõr hàs ñõ çõlõûr prõfîlé, sõ phõtõs àré shõwñ îñ sRGB.]</translation>
+    </message>
+    <message>
+        <source>This monitor&apos;s colour profile can&apos;t be used, so photos are shown in sRGB.</source>
+        <translation>[Thîs mõñîtõr&apos;s çõlõûr prõfîlé çàñ&apos;t bé ûséd, sõ phõtõs àré shõwñ îñ sRGB.]</translation>
+    </message>
+    <message>
+        <source>The system doesn&apos;t tell Glancelot this monitor&apos;s colour profile, so photos are shown in sRGB.</source>
+        <translation>[Thé sýstém dõésñ&apos;t téll Glàñçélõt thîs mõñîtõr&apos;s çõlõûr prõfîlé, sõ phõtõs àré shõwñ îñ sRGB.]</translation>
     </message>
 </context>
 </TS>

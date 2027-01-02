@@ -85,8 +85,8 @@ causes:
     match: "^machine runner: The runner has received a shutdown signal"
     example: "machine runner: The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled."
     cause: "The runner was stopped, here because its window was closed. No test failed."
-    lesson: "Check that the machine is up, then run the gate again; don't look for a fault in the code. The test machine runs its runner as a service, so no window can close it."
-    fix: "Gates move to test machines that run it as a service."
+    lesson: "Check that the machine is up, then run the gate again; don't look for a fault in the code. If the runner isn't back by itself, start it as docs/CI-GATE-RUNNER.md says for Windows and docs/CI-GATE-LINUX-VM.md for Linux."
+    fix: "Gates move to test machines where nobody works. The one with Linux runs it as a service. The one with Windows starts it when its desktop session signs in, and never as a service, because the window tests need the desktop."
 
   - id: modal-question-has-no-window
     match: "GridUiTests::paneCommandsLockIndicatorAndDragCancellation:( .*modalOpen|$)"
