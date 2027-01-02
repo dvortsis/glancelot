@@ -224,7 +224,9 @@ void leaveOutOwn(Shared& shared, const std::vector<Along>& along, const QString&
 QString whyNoCopy(const std::vector<Along>& along) {
     for (const Along& one : along)
         if (one.copy && !one.stays && !one.gone && one.from != one.to && glancelot::detail::isOnlineOnly(assets::detail::nativePath(one.from)))
-            return QCoreApplication::translate("Rename", "The ratings in “%1” also belong to another file, so this one needs a copy of them, and “%1” is only online. Download it, then try again.").arg(shownName(one.from));
+            return (one.neededBy.isEmpty() // whoNeedsThem() couldn't read the folder
+                ? QCoreApplication::translate("Rename", "The folder couldn't be read, so the ratings in “%1” may belong to another file as well. This one then needs a copy of them, and “%1” is only online. Download it, then try again.")
+                : QCoreApplication::translate("Rename", "The ratings in “%1” also belong to another file, so this one needs a copy of them, and “%1” is only online. Download it, then try again.")).arg(shownName(one.from));
     return {};
 }
 // Why the .xmp files can't get their names, or empty. `collisions` gets each name that is taken.
