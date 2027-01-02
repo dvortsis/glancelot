@@ -49,7 +49,8 @@ public:
     enum Role { NameRole = Qt::UserRole + 1, PathRole, KindRole, LinkRole, HiddenRole, SizeRole, ModifiedRole,
                 SelectedRole, CursorRole, CurrentRole,
                 // META-ROLES (appended; existing values unchanged). Undefined QVariant while unknown.
-                CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole };
+                CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole,
+                OwnRatingRole }; // C2B: the rating inside the file, whatever a sidecar says
     enum SelectMode { Replace, Toggle, Range, ExtendRange };
     Q_ENUM(SelectMode)
     explicit DirectoryEntryModel(QObject* parent = nullptr);

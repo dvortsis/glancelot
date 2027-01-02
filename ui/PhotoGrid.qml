@@ -1215,6 +1215,7 @@ Rectangle {
             required property var modified
             required property bool isCurrent
             required property var rating // -1 to 5; undefined until it is known, and for a photo without one
+            required property var ownRating // the same, inside the photo
             readonly property bool selected: isSelected
             readonly property bool image: kind === "image"
             property bool pictureShown: false // set like the next one
@@ -1228,8 +1229,10 @@ Rectangle {
             readonly property string extension: panel.fileExtension(name)
             // C2A: what the user marked shows here before it is written, and before the row's rating is read again.
             readonly property var marks: image ? (viewer.culling.revision, viewer.culling.marksOf(path)) : null
-            readonly property var knownRating: marks && marks.rating !== undefined && !(marks.onlyInside && rating !== undefined) ? marks.rating
-                                              : rating < 0 && marks && marks.rejectionEnds ? undefined : rating
+            // The row's rating may still be a sidecar's that has changed or gone since. Once it is known that none has a say, only the photo's counts.
+            readonly property var rowRating: marks && marks.noneInSidecars ? ownRating : rating
+            readonly property var knownRating: marks && marks.rating !== undefined && !(marks.onlyInside && rowRating !== undefined) ? marks.rating
+                                              : rowRating < 0 && marks && marks.rejectionEnds ? undefined : rowRating
             readonly property string markText: panel.markText(marks)
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
             readonly property int stars: image && knownRating >= -1 && knownRating <= 5 ? knownRating : 0
