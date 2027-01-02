@@ -834,15 +834,16 @@ Rectangle {
                 focusPolicy: Qt.NoFocus
                 Accessible.checkable: true
                 Accessible.checked: selected
-                // Again closes the line, if nothing is typed in it.
-                onClicked: { if (filterBar.visible && fileGrid.filterPattern.length === 0) { panel.filterExpanded = false; panel.focusGrid() } else panel.openFilter() }
+                // Again closes the line, if no filter keeps it there. Else every click ends in the field.
+                onClicked: { if (filterBar.visible && !filterBar.kept) { panel.filterExpanded = false; panel.focusGrid() } else panel.openFilter() }
             }
         }
         // FILTER-01: the filter's line, below the other. A type chip doesn't open it, unless the chips have no room.
         Rectangle {
             id: filterBar
             objectName: "gridFilterBar"
-            visible: fileGrid.filterPattern.length > 0 || filterInput.activeFocus || panel.filterExpanded || (fileGrid.hasFilter && !kindChips.visible) || viewer.culling.filter.length > 0
+            readonly property bool kept: fileGrid.filterPattern.length > 0 || (fileGrid.hasFilter && !kindChips.visible) || viewer.culling.filter.length > 0
+            visible: kept || filterInput.activeFocus || panel.filterExpanded
             anchors.left: parent.left // mirrored like the line above it
             y: header.lineHeight
             height: Theme.controlHeight - Theme.gapXs
@@ -887,6 +888,8 @@ Rectangle {
                     font.pixelSize: Theme.textSmall
                     selectByMouse: true
                     clip: true
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Filter by name")
                     onTextEdited: fileGrid.setFilter(text, fileGrid.filterPersistent)
                     Keys.onEscapePressed: {
                         if (panel.host.stopWaiting()) return // E4: a folder that is waited for goes first

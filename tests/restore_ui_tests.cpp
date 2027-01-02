@@ -195,7 +195,7 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(problem(hasToShow).isEmpty(), qPrintable(problem(hasToShow)), kWait);
         h->viewer.trigger("view-preview"); QTRY_VERIFY2_WITH_TIMEOUT(problem(true).isEmpty(), qPrintable(problem(true)), kWait); // it has only waited
     }
-    // With the photo below the grid, its pane says that the filter hides everything. That is lower than what the grid says.
+    // With the photo below the grid, its pane says that nothing matches the filter. That is lower than what the grid says.
     void itStaysOffWhatThePreviewSaysOfTheFilter() {
         look(kLarge, 2); if (QTest::currentTestFailed()) return;
         recover({{other.filePath(kLongName), {}}}, 0); QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNotice"), kWait);
@@ -212,7 +212,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(stacked(), kWait);
         h->fileGrid.setFilter("nothing has this name", false);
         QTRY_VERIFY_WITH_TIMEOUT(shown("gridStateClearFilter") && shown("previewStateDetail"), kWait);
-        QCOMPARE(part("previewStateDetail")->property("text").toString(), QString("The filter hides everything in this folder."));
+        QCOMPARE(part("previewStateDetail")->property("text").toString(), QString("Nothing here matches the filter."));
         QVERIFY(place(part("previewStateDetail")).top() > place(part("gridState")).bottom());
         h->window->grabWindow();
         QTRY_VERIFY2_WITH_TIMEOUT(problem(false).isEmpty(), qPrintable(problem(false)), kWait);

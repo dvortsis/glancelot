@@ -1470,10 +1470,6 @@
         <translation>[Séléçt à phõtõ îñ thé grîd tõ prévîéw ît héré.]</translation>
     </message>
     <message>
-        <source>The filter hides everything in this folder.</source>
-        <translation>[Thé fîltér hîdés évérýthîñg îñ thîs fõldér.]</translation>
-    </message>
-    <message>
         <source>This folder is empty.</source>
         <translation>[Thîs fõldér îs émptý.]</translation>
     </message>
@@ -1908,6 +1904,14 @@
     <message>
         <source>Tag this photo, or remove the tag</source>
         <translation>[Tàg thîs phõtõ, õr rémõvé thé tàg]</translation>
+    </message>
+    <message>
+        <source>Nothing here matches the filter.</source>
+        <translation>[Ñõthîñg héré màtçhés thé fîltér.]</translation>
+    </message>
+    <message>
+        <source>Reading the marks…</source>
+        <translation>[Réàdîñg thé màrks…]</translation>
     </message>
 </context>
 <context>
@@ -2727,6 +2731,10 @@
     <message>
         <source>Photos show here as soon as it is known that they match.</source>
         <translation>[Phõtõs shõw héré às sõõñ às ît îs kñõwñ thàt théý màtçh.]</translation>
+    </message>
+    <message>
+        <source>Filter by name</source>
+        <translation>[Fîltér bý ñàmé]</translation>
     </message>
 </context>
 <context>
