@@ -1,6 +1,7 @@
 # FS-WATCH-01 backend, budget and real-QML routing test targets.
 qt_add_executable(fs_watch_decoder_fixture tests/fs_watch_decoder_fixture.cpp)
 target_link_libraries(fs_watch_decoder_fixture PRIVATE Qt6::Gui)
+target_include_directories(fs_watch_decoder_fixture PRIVATE include)
 set(fs_watch_backend_sources
   src/app/thumbnail_service.cpp include/glancelot/thumbnail_service.hpp
   ${GLANCELOT_VIEWER_SOURCES}
