@@ -4,7 +4,7 @@
 #include "file_grid_wiring.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/viewer_controller.hpp"
-#include "monitor_colour.hpp"
+#include "../render/monitor_colour.hpp"
 #include "window_placement.hpp"
 #include <QCoreApplication>
 #include <QGuiApplication>

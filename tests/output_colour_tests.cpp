@@ -26,7 +26,7 @@ namespace output_color = glancelot::output_color;
 
 namespace {
 // A display: what it makes of linear sRGB, and its curve. The white is that of sRGB, so no adaptation is needed.
-struct Display {
+struct MadeUpDisplay {
     std::array<std::array<double, 3>, 3> from;
     double gamma; // 0: the curve of sRGB
     QColorSpace space;
@@ -49,9 +49,9 @@ struct Display {
 };
 const std::array<std::array<double, 3>, 3> kToP3{{{0.8224621, 0.1775380, 0}, {0.0331941, 0.9668058, 0}, {0.0170827, 0.0723974, 0.9105199}}};
 const std::array<std::array<double, 3>, 3> kToAdobe{{{0.7151256, 0.2848744, 0}, {0, 1, 0}, {0, 0.0411619, 0.9588381}}};
-Display wide() { return {kToP3, 0, QColorSpace(QColorSpace::DisplayP3)}; }
-Display plainGamma() { return {kToP3, 2.2, QColorSpace(QColorSpace::Primaries::DciP3D65, 2.2f)}; }
-Display adobe() { return {kToAdobe, 2.19921875, QColorSpace(QColorSpace::AdobeRgb)}; }
+MadeUpDisplay wide() { return {kToP3, 0, QColorSpace(QColorSpace::DisplayP3)}; }
+MadeUpDisplay plainGamma() { return {kToP3, 2.2, QColorSpace(QColorSpace::Primaries::DciP3D65, 2.2f)}; }
+MadeUpDisplay adobe() { return {kToAdobe, 2.19921875, QColorSpace(QColorSpace::AdobeRgb)}; }
 
 QImage filled(QSize size, const QColor& colour) { QImage image(size, QImage::Format_RGBA8888); image.fill(colour); return image; }
 // 300 x 200 colours: first every grey, then the corners of the cube and some of skin, sky and leaves, then dark and then any colours.
@@ -81,7 +81,11 @@ class OutputColourTests : public QObject {
     std::unique_ptr<Stage> stage;
     int name{};
     QString next() { return QStringLiteral("display %1").arg(++name); } // never seen before
-    void show(GeneratedDisplays& displays, const QString& display) { displays.here = display; MonitorColours::all().refresh(); }
+    // Waits for the answer: until then the window keeps the table of the display before, which may be that of the test before.
+    bool show(GeneratedDisplays& displays, const QString& display) {
+        displays.here = display; MonitorColours::all().refresh();
+        return QTest::qWaitFor([this] { return WindowColours::of(stage->window.get())->look().state != MonitorState::Reading; }, kWait);
+    }
 private slots:
     void initTestCase() {
         stage = std::make_unique<Stage>(); QVERIFY2(stage->ready, "No graphics device for drawing off screen.");
@@ -96,8 +100,8 @@ private slots:
         QTest::newRow("Display P3") << 0; QTest::newRow("a plain gamma of 2.2") << 1; QTest::newRow("Adobe RGB") << 2;
     }
     void aPhotoMatchesTheReference() {
-        QFETCH(int, which); const Display display = which == 0 ? wide() : which == 1 ? plainGamma() : adobe();
-        GeneratedDisplays displays(next(), display.profile()); show(displays, displays.here);
+        QFETCH(int, which); const MadeUpDisplay display = which == 0 ? wide() : which == 1 ? plainGamma() : adobe();
+        GeneratedDisplays displays(next(), display.profile()); QVERIFY(show(displays, displays.here));
         QVERIFY(tableIs(stage->canvas, true));
         // The patch: Display P3, as a photo is tagged with it, and sRGB once it is decoded.
         QImage patch = filled(kView, QColor(180, 120, 70)); patch.setColorSpace(QColorSpace::DisplayP3);
@@ -126,8 +130,10 @@ private slots:
         QImage photo(2400, 1600, QImage::Format_RGBA8888); // stripes, and half of it lets the backdrop through
         for (int y = 0; y < photo.height(); ++y) for (int x = 0; x < photo.width(); ++x) { auto* at = photo.scanLine(y) + x * 4; at[0] = x / 7 % 2 ? 230 : 20; at[1] = uchar(y * 255 / 1599); at[2] = 60; at[3] = x < 1200 ? 255 : 0; }
         stage->canvas->setImage(photo); stage->canvas->zoomTo(zoom); stage->canvas->setNearest(nearest);
+        GeneratedDisplays displays(next(), QByteArray()); displays.set(displays.here, GeneratedDisplays::Answer{MonitorState::NoProfile, {}});
+        QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, false));
         const QImage plain = stage->settle();
-        const Display display = wide(); GeneratedDisplays displays(next(), display.profile()); show(displays, displays.here); QVERIFY(tableIs(stage->canvas, true));
+        const MadeUpDisplay display = wide(); displays.set(displays.here, display.profile()); QVERIFY(tableIs(stage->canvas, true));
         const Since since; const QImage shown = stage->settle();
         QCOMPARE(since.uploads(), 0); QCOMPARE(since.pipelines(), 0); // the photo and its smaller levels stay as they are
         const QColor backdrop = stage->canvas->background(); const uchar behind[]{uchar(backdrop.red()), uchar(backdrop.green()), uchar(backdrop.blue())};
@@ -157,33 +163,33 @@ private slots:
     void withoutAProfileNothingChanges() {
         QFETCH(int, state); QFETCH(QByteArray, profile); QFETCH(int, found);
         const QImage photo = manyColours(); stage->canvas->setImage(photo);
-        GeneratedDisplays displays(next(), wide().profile()); show(displays, displays.here); QVERIFY(tableIs(stage->canvas, true));
+        GeneratedDisplays displays(next(), wide().profile()); QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
         QVERIFY(farthest(stage->settle(), photo) > 4);
-        const QString plain = next(); displays.set(plain, GeneratedDisplays::Answer{MonitorState(state), profile}); show(displays, plain);
+        const QString plain = next(); displays.set(plain, GeneratedDisplays::Answer{MonitorState(state), profile}); QVERIFY(show(displays, plain));
         QTRY_COMPARE_WITH_TIMEOUT(int(WindowColours::of(stage->window.get())->look().state), found, kWait);
         QVERIFY(stage->canvas->outputColorLut().isNull());
         QCOMPARE(farthest(stage->settle(), photo), 0); // what was decoded, to the bit
     }
     void aLostCardKeepsTheColours() {
-        const Display display = plainGamma(); GeneratedDisplays displays(next(), display.profile()); show(displays, displays.here); QVERIFY(tableIs(stage->canvas, true));
+        const MadeUpDisplay display = plainGamma(); GeneratedDisplays displays(next(), display.profile()); QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
         const QImage photo = filled(kView, QColor(200, 120, 70)); stage->canvas->setImage(photo);
         QVERIFY(farthest(stage->settle(), display.of(photo)) <= kWithin);
         const int asked = displays.asked(); QVERIFY(stage->loseDevice());
         QVERIFY(farthest(stage->settle(), display.of(photo)) <= kWithin); QCOMPARE(displays.asked(), asked); // from the table that is kept
         // Another profile while there is no frame: the next one has it.
-        const Display other = wide(); const auto before = stage->canvas->outputColorLut().cacheKey(); displays.set(displays.here, other.profile());
+        const MadeUpDisplay other = wide(); const auto before = stage->canvas->outputColorLut().cacheKey(); displays.set(displays.here, other.profile());
         QTRY_VERIFY_WITH_TIMEOUT(stage->canvas->outputColorLut().cacheKey() != before, kWait);
         QVERIFY(stage->loseDevice()); QVERIFY(farthest(stage->settle(), other.of(photo)) <= kWithin);
     }
     void aTableOfItsOwnStays() {
         ImageCanvas own(stage->window->contentItem()); own.setSize(QSizeF(10, 10));
         QImage table = filled(output_color::atlasSize, Qt::green); own.setOutputColorLut(table);
-        GeneratedDisplays displays(next(), wide().profile()); show(displays, displays.here); QVERIFY(tableIs(stage->canvas, true));
+        GeneratedDisplays displays(next(), wide().profile()); QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
         QCOMPARE(own.outputColorLut().cacheKey(), table.cacheKey());
     }
     // A profile that comes back gets the table it had, so nothing is uploaded anew. Only so many are kept.
     void onlySoManyTablesAreKept() {
-        GeneratedDisplays displays(next(), wide().profile()); show(displays, displays.here); QVERIFY(tableIs(stage->canvas, true));
+        GeneratedDisplays displays(next(), wide().profile()); QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
         const auto key = [this] { return stage->canvas->outputColorLut().cacheKey(); };
         const auto change = [&](const QByteArray& profile) { const auto before = key(); displays.set(displays.here, profile); return QTest::qWaitFor([&] { return key() != before; }, kWait); };
         const auto first = key();
@@ -221,7 +227,7 @@ private slots:
     }
     // One window for all of it: the main canvas, a profile that changes, the reference window, the panes of a comparison and the presentation.
     void everyWindowWithAPhoto() {
-        const Display first = plainGamma(), second = wide();
+        const MadeUpDisplay first = plainGamma(), second = wide();
         GeneratedDisplays displays("the app's", first.profile());
         QTemporaryDir config; QVERIFY(config.isValid()); qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
         Decodes decodes; const Media media(3, QSize(1200, 800));
@@ -301,7 +307,7 @@ private slots:
         window.setScreen(right); QCOMPARE(window.screen(), right); window.setX(6001); window.setScreen(left); window.setX(5101);
         QCOMPARE(canvas->outputColorLut().cacheKey(), first); QVERIFY(tables.isEmpty());
         // It goes there and keeps moving: the colours wait until it stops.
-        QElapsedTimer moving; int steps = 0; window.setScreen(right);
+        QElapsedTimer moving; moving.start(); int steps = 0; window.setScreen(right);
         const bool kept = QTest::qWaitFor([&] { window.setX(6100 + ++steps); moving.restart(); return steps >= 20 || !tables.isEmpty(); }, kWait);
         QVERIFY(kept); QVERIFY2(tables.isEmpty(), "the colours changed while the window moved");
         {
