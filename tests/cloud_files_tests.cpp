@@ -170,11 +170,38 @@ class CloudFilesTests : public QObject {
     Q_OBJECT
 #ifdef Q_OS_WIN
     std::unique_ptr<SyncedFolder> synced; // for all cases that need one; each has photos of its own
+    QString syncRefused, syncBroken; // what came of the first download, if it isn't the content
+    // Without a desktop, as over SSH, Windows lets a sync program register its folder and then refuses every download from it. So this
+    // process reads one small file first. Only a refusal by Windows skips the cases. Anything else that goes wrong is a fault.
+    void readOne() {
+        const QString name = "probe.png", path = synced->path(name);
+        const auto wanted = cloud_test::contentsOf(synced->content.filePath(name));
+        QByteArray bytes(64 * 1024, Qt::Uninitialized); DWORD read = 0, error = 0;
+        const HANDLE file = CreateFileW(native(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) error = GetLastError();
+        else { if (!ReadFile(file, bytes.data(), DWORD(bytes.size()), &read, nullptr)) error = GetLastError(); CloseHandle(file); }
+        switch (error) {
+        case 0: break;
+        case ERROR_CLOUD_FILE_ACCESS_DENIED: case ERROR_CLOUD_FILE_REQUEST_CANCELED: case ERROR_CLOUD_FILE_REQUEST_ABORTED: case ERROR_ACCESS_DENIED: // as the worker's "refused"
+            syncRefused = QString("SYNC-ROOT-REFUSED: Windows refuses to download from the test's own sync folder (error %1), as it does without a desktop. Run this on the desktop.").arg(error);
+            return;
+        default: syncBroken = QString("The test's sync program didn't bring the first file: error %1").arg(error); return;
+        }
+        if (wanted.isEmpty() || bytes.left(qsizetype(read)) != wanted) { syncBroken = "The first file from the test's sync program has other content"; return; }
+        // The cases find the folder as if nobody had read in it.
+        if (!QFile::remove(path) || !synced->tell("ping") || !synced->said.removeAll("fetch " + name)) syncBroken = "The first file couldn't be cleared away";
+    }
     bool sync() {
-        if (!synced) synced = std::make_unique<SyncedFolder>(QStringList{"browse1.png", "browse2.png", "browse3.png", "open.png", "stop.png", "fail.png", "copy.png", "move.png", "trash.png", "shell.png", "free.png", "Album/inside.png"});
+        if (synced) return synced->problem.isEmpty();
+        synced = std::make_unique<SyncedFolder>(QStringList{"probe.png", "browse1.png", "browse2.png", "browse3.png", "open.png", "stop.png", "fail.png", "copy.png", "move.png", "trash.png", "shell.png", "free.png", "Album/inside.png"});
+        if (synced->problem.isEmpty()) readOne();
         return synced->problem.isEmpty();
     }
-#define NEED_SYNC_ROOT if (!sync()) QSKIP(qPrintable("This system doesn't let a test manage a folder as a sync program: " + synced->problem))
+#define NEED_SYNC_ROOT do { \
+    if (!sync()) QSKIP(qPrintable("SYNC-ROOT-MISSING: This system doesn't let a test manage a folder as a sync program: " + synced->problem)); \
+    if (!syncRefused.isEmpty()) QSKIP(qPrintable(syncRefused)); \
+    QVERIFY2(syncBroken.isEmpty(), qPrintable(syncBroken)); \
+} while (false)
 #endif
 private slots:
     void init() { OnlineFetch::restMs = 30; }
@@ -463,7 +490,7 @@ private slots:
 
     // The viewer reads one photo ahead: the first one of the next folder, when steps go on into it.
     void theViewerLooksAheadOnlyAtPhotosThatAreHere() {
-        Place place(1); QDir media(place.media.path()); QVERIFY(media.mkdir("next"));
+        Place place(2); QDir media(place.media.path()); QVERIFY(media.mkdir("next")); // the second photo is here, and isn't read ahead either
         QImage image(QSize(65, 48), QImage::Format_RGB32); image.fill(Qt::green); QVERIFY(image.save(media.filePath("next/n1.png")));
         place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
         int looked = 0; bool looking = false;
@@ -473,10 +500,14 @@ private slots:
         Viewer viewer(place); viewer->setBoundaryMode("continue");
         viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
         QTRY_VERIFY_WITH_TIMEOUT(looked > 0 && !looking, kWait);
+        // The look ends right before a worker starts, and the worker is heard of a moment later.
+        QTest::qWait(300); // sleep-ok: nothing may come now
         QCOMPARE(place.of("prefetch"), QStringList());
         detail::contentHookForTesting = nullptr;       // now it is here
         viewer->trigger("refresh");
-        QTRY_COMPARE_WITH_TIMEOUT(place.of("prefetch"), QStringList{"n1.png"}, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!place.of("prefetch").isEmpty(), kWait);
+        auto ahead = place.of("prefetch"); ahead.removeAll("n1.png"); // a second look may have started over
+        QCOMPARE(ahead, QStringList());
         QCOMPARE(place.fetches(), QStringList());
     }
 
@@ -673,10 +704,23 @@ private slots:
         const auto give = qScopeGuard([&] { synced->tell("mode give"); });
         viewer->open(synced->path("stop.png"));
         QVERIFY(synced->until([&] { return synced->said.contains("fetch stop.png"); }));
+        HANDLE reader = nullptr; // the process that reads, asked by itself and not through QProcess
+        for (const auto& start : place.starts) if (start.purpose == "fetch" && start.process && !reader) reader = OpenProcess(SYNCHRONIZE, FALSE, DWORD(start.process->processId()));
+        QVERIFY(reader);
+        const auto closeReader = qScopeGuard([&] { CloseHandle(reader); });
+        QCOMPARE(WaitForSingleObject(reader, 0), DWORD(WAIT_TIMEOUT)); // it waits for the sync program
         viewer->trigger("stop-download");
         QVERIFY2(!viewer->loading() && viewer->status().contains("stopped the download"), qPrintable(viewer.now()));
         QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait); // the worker ends, although the sync program gives nothing
-        QVERIFY(synced->until([&] { return synced->said.contains("cancel stop.png"); }));
+        QCOMPARE(WaitForSingleObject(reader, 0), DWORD(WAIT_OBJECT_0));
+        QVERIFY(!viewer->imageReady() && viewer->isOpenPhoto(synced->path("stop.png"))); // nothing was opened in its place
+        // The sync program still holds that photo, and the next one doesn't wait for it.
+        viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+        QVERIFY(detail::isOnlineOnly(native(synced->path("stop.png"))));
+        // Windows doesn't promise to tell the sync program that nobody reads any more (CF_CALLBACK_TYPE_CANCEL_FETCH_DATA), so this only
+        // reports it. Without that, the program may finish the download by itself.
+        QVERIFY(synced->tell("ping"));
+        qInfo("CANCEL-FETCH: Windows %s the sync program that the download was stopped", synced->said.contains("cancel stop.png") ? "has told" : "hasn't told");
     }
     void aSyncedDownloadThatFailsSaysWhy() {
         NEED_SYNC_ROOT;
