@@ -100,9 +100,9 @@ private slots:
             QVERIFY2(difference(photo.image, wanted) <= 1, qPrintable(QString::number(difference(photo.image, wanted))));
             QCOMPARE(photo.message.value("color").toString(), QString(detail::kAdobeRgbByExif)); QCOMPARE(photo.message.value("tagged").toBool(true), false);
             QVERIFY(before.message.value("color").toString() != QLatin1String(detail::kAdobeRgbByExif));
-            const auto small = decoder_process::thumbnail(path);
-            QVERIFY2(small.ended && !small.image.isNull(), qPrintable(small.error));
-            QVERIFY2(difference(small.image, wanted) <= 1, qPrintable(QString::number(difference(small.image, wanted))));
+            const auto thumb = decoder_process::thumbnail(path);
+            QVERIFY2(thumb.ended && !thumb.image.isNull(), qPrintable(thumb.error));
+            QVERIFY2(difference(thumb.image, wanted) <= 1, qPrintable(QString::number(difference(thumb.image, wanted))));
         }
     }
     void othersStay_data() {
