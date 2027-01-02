@@ -66,3 +66,36 @@ The fixes are small. A re-review of the fix diff is enough.
 - *Fault runs 1 to 3*: exactly the red rows of the tables in `docs/handoff/SIDECARS-HANDOFF.md`.
 - *Windows*: the build with MSVC, and the same rows.
 - After the fixes: the new rows for B1, B2 and B3, red without the fix.
+
+# The fixes of B1 to B3
+
+**No compile or run evidence exists for this head either: the logs of `2ac95a16` were still empty when this was written.**
+
+- Reviewed: `git diff e76fc762 2ac95a16` and nothing else, by the same reviewer, by reading only
+- Reviewed head: `2ac95a166fc77d94ce17b199283e3dac0a82a4e0`
+
+## Verdict: APPROVED, conditional on the build and the runs
+
+| Point | Result |
+| --- | --- |
+| B1 | Fixed. The whole record is read page by page, each page looks for a cancel first, and the `.xmp` files are found by key. Each page starts from the scan that is kept in memory, so the time grows with the length of the record and not with its square. |
+| B2, B3 | Fixed, in the question, in the look right before the files go, in the line of the rename dialog and in the look right before the rename. |
+| Note 1 | Fixed for the order that the new test has. See below for the other order. |
+| Note 2 | Fixed, with both sentences in the catalog. |
+
+Nothing blocking was found, and no compile error by reading, tests included. The three fault patches apply to this head.
+
+## Not blocking
+
+1. **(1.0, one sentence and one row) The table of the handoff has no row for two files of one name where nobody has an `.xmp` file that both read yet.** No question comes then, as was decided and as the tests expect. But the first mark can make one that both read. The rule in ASSET-GROUP.md now says "never", so it should name this as the limit of the rule.
+2. **(1.1) Note 1 in the other order of the files.** Nobody can reach it today. The lead has the details.
+3. **(1.1) The table doesn't name the files that the start-up check puts back.** They return to their own old name and replace nothing. One row that says so would complete it.
+
+## For the lead to check in the logs of `2ac95a16`
+
+- *Plain run*, all green, no new QML warnings. The rows listed above, and these new or changed ones:
+  - `sidecar_move`: every row of `ratingsOfTheSameNameAreThere`, `filesOfTwoFolders`, `ratingsOfTheSameNameComeLater`, `aRenameSaysWhoSharesTheRatings`, `aRenameStaysWhenTheyWouldShareUnsaid`, `anXmpFileComesByItself`; `theAnswerIsForWhatWasAsked`; `aPhotoOfTheSameNameIsThere`: "ratings with its whole name are there too"
+  - `sidecar_default_ui`: `theQuestionSaysWhatIsThere`: "it brings its own of the other kind"; `whatCameLaterIsNamed`; `aRenameSaysWhoSharesTheRatings`: "another photo's ratings, beside its own"
+  - `restart_report`: `aPhotoAtTheEndOfALongRecordIsNamed`, and how long it takes
+- *Fault runs*: exactly the red rows of the handoff. Above all in run 3: `aPhotoAtTheEndOfALongRecordIsNamed`; the two rows "it brings its own of the other kind"; "a.xmp, and it brings its own of the other kind"; "the second has the other kind"; "its own is of the other kind"; "a.xmp goes along, and there is one with its whole name"; `theAnswerIsForWhatWasAsked`.
+- *Windows*: the build with MSVC, and the same rows.
