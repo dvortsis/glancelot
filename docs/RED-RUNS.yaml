@@ -145,8 +145,8 @@ causes:
     fixed_in: "5d627d28"
 
   - id: labels-differ-from-menus
-    match: "ShortcutsHelpTests::(aPlusBetweenKeysSeparatesAndThePlusKeyIsOneCap|theSearchFindsTheNameTheIdAndTheKey)"
-    example: "test ShortcutsHelpTests::theSearchFindsTheNameTheIdAndTheKey: Compared lists have different sizes."
+    match: "ShortcutsHelpTests::aPlusBetweenKeysSeparatesAndThePlusKeyIsOneCap"    # shortcut-of-a-new-command has the other one
+    example: "test ShortcutsHelpTests::aPlusBetweenKeysSeparatesAndThePlusKeyIsOneCap: Compared lists differ at index 2."
     cause: "The shortcut sheet drew internal key names (Del) where the menus say Delete, so the search found nothing. A fault in the app."
     lesson: "Text the user sees comes from the same function everywhere. Don't rebuild a label from internal names."
     fix: "PR 95: the sheet uses the text of the menus."
@@ -241,7 +241,7 @@ causes:
     fixed_in: "d345646e"
 
   - id: click-area-left-the-view
-    match: "PerfEnumUiTests::(aPressDecides|aDoubleClick\\w*|aCancelledPressSelectsNothing|aClick\\w*|modifiersApplyToTheFileThatWasPressed|scrollbarDuringArrivalKeepsTheView|twoClicksOnTwoFilesOpenNothing|aTapThatStopsAFlick):"
+    match: "PerfEnumUiTests::(aPressDecides|aDoubleClick\\w*|aCancelledPressSelectsNothing|aClick\\w*|modifiersApplyToTheFileThatWasPressed|scrollbarDuringArrivalKeepsTheView|twoClicksOnTwoFilesOpenNothing|aTapThatStopsAFlick):(?!.*'f\\.startStepped)"
     example: "test PerfEnumUiTests::aPressDecides: (tiles, rows 0, before, click) 'grid.selectedPaths() == expected' returned FALSE. (click: , not /tmp/f02392.txt)"
     cause: "The click area was moved along with the scroll position. A child declared in a GridView stays on the view and doesn't scroll, so the area slid away, and it lay over the scroll bar. The four failures of run 51072669356 had another cause: a row that arrived took the press away (93060bef)."
     lesson: "A child declared in a GridView or ListView stays on the view: fill the view with it, and don't add contentX or contentY. When many tests of one program fail together, look for one cause."
@@ -260,7 +260,7 @@ causes:
     match: "^rule check: tests/\\S+: deadline under 10000 ms: .*QPoint"
     example: "rule check: tests/perf_enum_ui_tests.cpp: deadline under 10000 ms: QVERIFY(QTest::qWaitFor([&] { move(at -= QPoint(0, 5)); return f.contentY() > y + 30; }, 10000));"
     cause: "guard took the 5 of a drag step for a deadline."
-    lesson: "Give other numbers in a waiting line a name, such as a constant for the step."
+    lesson: "Give other numbers in a waiting line a name, such as a constant for the step. Put nothing behind a QTRY_* in its line: guard takes a number of the second statement for the time limit."
     fix: "PR 7: the step has a name."
     fixed_in: "ecd43d6e"
 
@@ -551,14 +551,12 @@ causes:
     fixed_in: "566de138"
 
   - id: a-window-test-without-a-screen
-    # The tool doesn't read the program's own sentence yet, only "test recovery_process: Failed". Until it does, each
-    # failure of this program is NEW: read the sentence in the log.
-    match: "^test recovery_process: .*verification FAILED: No actual software device evidence"
+    match: "^test recovery_process: .*verification FAILED: No actual software device evidence|ReferencePinTests::nativeTextureReleasedOn(Close|Shed): 'QTest::qWaitForWindowExposed"
     example: "test recovery_process: Recovery process verification FAILED: No actual software device evidence: rhi={'backend': 3, 'device_name': 'Microsoft Basic Render Driver'"
     cause: "The test was started over SSH. That session has no screen on Windows (Qt names it WinDisc), so the window was never shown and drew nothing. The app was right."
     lesson: "A test that needs a window on a real screen runs on the test machine's own desktop, never over SSH. Leave it out of a targeted run over SSH, and name the run on the desktop instead."
     fix: "Targeted runs leave it out, and a small script starts it on the desktop. The full gate always ran it there."
-    fixed_in: "0052c1b7"    # batch 19. No fix, but a later one is looked at again
+    fixed_in: "89e800ca"    # batch 21. No fix, but a later one is looked at again
 
   - id: slow-period-on-the-gate-machine
     match: "^test FSWatchBudgetTests::hundredThousandEntriesSustainedWriterKeepsGuiResponsive: 'value\\.totalMs<250' returned FALSE"
@@ -834,7 +832,7 @@ causes:
     fixed_in: "7db4f67a"
 
   - id: played-return-asked-only-the-item
-    match: "RenderReuseTests::(aSecondWindowFailsOnItsOwn: 'two\\.comeBack|onlyOneOfTwoPhotosIsLeftOut: 'bothBack)"
+    match: "RenderReuseTests::(aSecondWindowFailsOnItsOwn: 'two\\.comeBack|onlyOneOfTwoPhotosIsLeftOut: 'bothBack|threeLossesAMinute: \\(two fail together each time\\) 'back\\()"
     example: "test RenderReuseTests::aSecondWindowFailsOnItsOwn: 'two.comeBack()' returned FALSE. ()"
     cause: "The test played the return of the graphics card and asked only the canvas for a frame. The canvas was waiting for one already, so nothing was drawn."
     lesson: "QQuickItem::update() asks for nothing when the item waits for a frame already. To play a return, ask the window."
@@ -904,3 +902,310 @@ causes:
     lesson: "The height of a control with text follows the text size. Check it at 200 %."
     fix: "The button in ui/MetadataHud.qml grows with the text. UiButton itself is part of E6-PART2."
     fixed_in: "7f5e8913"
+
+  - id: shortcut-of-a-new-command
+    match: "ShortcutsHelpTests::theSearchFindsTheNameTheIdAndTheKey: Compared lists have different sizes"
+    example: "test ShortcutsHelpTests::theSearchFindsTheNameTheIdAndTheKey: Compared lists have different sizes."
+    cause: "The comparison got a command with the key Delete, and the filter by marks got one to delete rejected photos. The test searches the shortcut sheet for 'delete' and knew only the three commands of before."
+    lesson: "A packet that adds a command or gives it a key looks for tests that search the sheet by that word or key."
+    fix: "The test names the new commands, and checks that the one of the comparison says that the file stays."
+    fixed_in: "c5935752"
+
+  - id: two-constants-with-one-name
+    match: "OperationJournalServiceTests::aWholeCopyThatCannotBeChecked: 'said\\.startsWith"
+    example: "test OperationJournalServiceTests::aWholeCopyThatCannotBeChecked: 'said.startsWith(\"CopyNotChecked: \")' returned FALSE."
+    cause: "A fault of the app: a message named the wrong one of two reasons. A constant had the same name as one further out, and the nearer one counts."
+    lesson: "Give no constant a name that is used further out. Test each reason that a message can name, on both systems."
+    fix: "The constant has a name of its own."
+    fixed_in: "040dd1e7"
+
+  - id: another-limit-came-first
+    match: "AssetGroupTests::aDeepTreeIsCopiedAndABottomlessOneIsReported: \\((deepest allowed|one too many)\\)"
+    example: "test AssetGroupTests::aDeepTreeIsCopiedAndABottomlessOneIsReported: (deepest allowed) Compared values are not the same"
+    cause: "The test is about the depth of a folder tree. On Windows the temporary folder was so long that the deepest path reached 260 characters, and the app refused it for that."
+    lesson: "A test about one limit lifts the others, or makes sure that it stays away from them wherever the temporary folder is."
+    fix: "The test lifts the limit for long paths, which has tests of its own."
+    fixed_in: "29835c94"
+
+  - id: last-branch-took-another-case
+    match: "CompareFollowTests::photosOfOtherFoldersAreLeftAlone: Compared values|ComparePanesUiTests::fileCommandsLeaveAnotherFileAlone: '(exporting|refused\\(deleteFlow\\(\\)\\))'"
+    example: "test CompareFollowTests::photosOfOtherFoldersAreLeftAlone: Compared values are not the same"
+    cause: "A fault of the app, in a packet that hadn't landed. A new listing of the open folder also decided about compared photos from other folders, because they fell into the last branch of the rules. They were read again and then called gone, and commands refused them."
+    lesson: "The last 'else' of a list of rules says for which cases it is meant. Test each kind of item against a report that isn't about it."
+    fix: "A listing says nothing about photos of other folders."
+    fixed_in: "4c76f684"
+
+  - id: stand-in-gave-an-impossible-answer
+    match: "ComparePanesTests::theNumbersAsTheyWereTellOfAnExchange: 'desk\\.open"
+    example: "test ComparePanesTests::theNumbersAsTheyWereTellOfAnExchange: 'desk.open(\"open.jpg\", 3)' returned FALSE. ()"
+    cause: "The test's stand-in for the decoder gave an answer that the real one never gives, so the photo didn't open."
+    lesson: "A stand-in gives only answers that the real program can give."
+    fix: "The stand-in gives a whole answer."
+    fixed_in: "4c76f684"
+
+  - id: name-of-a-sidecar-written-by-hand
+    match: "CullingUiTests::theWindowIsSavedBeforeTheMarks: 'contentOf\\(sidecar\\)|MarkFilterUiTests::(rejectedPhotosGoThroughTheConfirmation|aPhotoThatStaysKeepsItsSidecar): Compared lists differ at index 1"
+    example: "test CullingUiTests::theWindowIsSavedBeforeTheMarks: 'contentOf(sidecar).contains(\"xmp:Rating=\\\"5\\\"\")' returned FALSE. ()"
+    cause: "The tests looked for p2.xmp. The app names the sidecar of a PNG p2.png.xmp, because only a RAW file and its JPEG share a short name. Other tests asked that such a file is absent, under the wrong name, and passed."
+    lesson: "Take the name of a file from the rule that makes it. To show that nothing was written, compare the whole list of files, not one name."
+    fix: "The tests use the app's names."
+    fixed_in: "06e2c199"
+
+  - id: menu-clicked-before-its-rows-had-a-place
+    match: "ComparePanesUiTests::theGridsMenuOffersIt: 'comparing\\(\\)"
+    example: "test ComparePanesUiTests::theGridsMenuOffersIt: 'comparing() && allReady()' returned FALSE. ()"
+    cause: "A menu counts as visible before its rows are laid out. In one of two runs the click went beside the row."
+    lesson: "An open menu isn't a laid-out one. Wait until the row has its place, then click."
+    fix: "The test does so."
+    fixed_in: "8fc2c23e"
+
+  - id: strip-clicked-while-it-moved
+    match: "ComparePanesUiTests::photosAreChosenInTheFilmstripToo: 'stripCell"
+    example: "test ComparePanesUiTests::photosAreChosenInTheFilmstripToo: 'stripCell(0)->property(\"chosen\").toBool() && stripCell(2)->property(\"chosen\").toBool()' returned FALSE. ()"
+    cause: "Likely, from the code: the filmstrip had just been shown, and a photo that moves between press and release isn't clicked."
+    lesson: "Before a click into a strip or list that has just appeared, wait until the item stays in its place. Let the failure name what was marked instead."
+    fix: "The test waits for the place, and names the marked photos."
+    fixed_in: "142a7aeb"
+
+  - id: moc-lost-its-place-in-a-raw-string
+    match: "^link program: undefined reference to `vtable for GridHeaderUiTests'"
+    example: "link program: undefined reference to `vtable for GridHeaderUiTests'"
+    cause: "moc had written nothing for the test's class. Likely because a raw string in front of it holds an odd number of quotation marks. Ten other test files with raw strings link fine."
+    lesson: "In a file with Q_OBJECT, write a pattern with an odd number of quotation marks as an ordinary string. 'undefined reference to vtable' means that moc wrote nothing for the class."
+    fix: "The patterns are ordinary strings."
+    fixed_in: "118d903d"
+
+  - id: somebody-else-had-just-made-the-folder
+    match: "SingleInstanceTests::(startedAtOnceMakeOneWindow: '(child\\.running|others\\.isEmpty)|aHundredFilesAtOnce: \\((one window\\) Compared values|with the times of the app\\) 'handed)|everyoneHasTheFolderWhenManyMakeIt: 'without)"
+    example: "test SingleInstanceTests::aHundredFilesAtOnce: (one window) Compared values are not the same"
+    cause: "A fault of the app, in a packet that hadn't landed. 100 photos opened at once made 100 windows on Windows. QDir::mkpath() answers no when another process makes the same folder at the same moment, and each process then went on alone."
+    lesson: "On Windows a no from mkpath() can mean that somebody else has just made the folder. Look again before you believe it, and test a start with many processes at once."
+    fix: "The app looks again, and a test starts many at once."
+    fixed_in: "8e50a2ef"
+
+  - id: separators-of-the-system
+    match: "RecoveryUxUiTests::(tryAgainOnTheWayMeansTheTab|aPlaceThatHasNotArrivedIsKept: \\(\\w[\\w ]*\\)):? Compared values"
+    example: "test RecoveryUxUiTests::aPlaceThatHasNotArrivedIsKept: (a tab) Compared values are not the same"
+    cause: "The tests compared folder paths as text. The app gives a folder without a photo with the separators of the system, so on Windows they differed. The app itself compares such paths by key."
+    lesson: "Bring both paths into one form before comparing them in a test."
+    fix: "The tests do so."
+    fixed_in: "1c41d6d8"
+
+  - id: case-left-to-the-font
+    match: "CapabilityUiTests::theKeyboardReachesEveryLine: 'tall > 0"
+    example: "test CapabilityUiTests::theKeyboardReachesEveryLine: 'tall > 0 || scale < 2' returned FALSE. ()"
+    cause: "The test needs a line that is higher than its page. Whether there was one depended on the widths of the system's font."
+    lesson: "Build the case that a test needs; don't hope that the font or the window makes it."
+    fix: "The test makes such a line."
+    fixed_in: "a6591c70"
+
+  - id: tall-line-came-back-in-steps
+    match: "CapabilityUiTests::theKeyboardReachesEveryLine: 'h\\.window->activeFocusItem\\(\\) == expected\\["
+    example: "test CapabilityUiTests::theKeyboardReachesEveryLine: 'h.window->activeFocusItem() == expected[expected.size() - 2]' returned FALSE. ()"
+    cause: "Inferred from the code, a small fault of the app: after the last line, more presses of Down scroll the page on. Up then came back to a line higher than the page in several steps, with nothing on screen that had the keys."
+    lesson: "Where a key scrolls and moves the focus, test the way back too, with a line higher than the page. Let the failure say where everything was."
+    fix: "One press shows the nearest part of the line."
+    fixed_in: "1d090bbc"
+
+  - id: new-rule-refuses-what-a-test-did
+    match: "LongPathsJournalTests::aNewFolderAtALongPath: 'finished"
+    example: "test LongPathsJournalTests::aNewFolderAtALongPath: 'finished[0][1].toMap()[\"success\"].toBool() && pathtest::exists(parent + \"/new\")' returned FALSE. ()"
+    cause: "The app refuses a new folder whose path is too long on Windows. This test still expected it to be made."
+    lesson: "A packet with a rule that refuses something looks for tests that do just that, also in programs that it doesn't touch."
+    fix: "The test expects the refusal, and tests the longest path that is allowed."
+    fixed_in: "aead3179"
+
+  - id: unreadable-on-windows
+    match: "MetadataInspectorTests::aFileThatCannotBeRead: 'QFile::setPermissions"
+    example: "test MetadataInspectorTests::aFileThatCannotBeRead: 'QFile::setPermissions(path, {})' returned FALSE. ()"
+    cause: "QFile can't take away the right to read a file on Windows."
+    lesson: "To get a file that can't be read on Windows, open it for yourself alone in the test."
+    fix: "The test does so on Windows."
+    fixed_in: "d0958709"
+
+  - id: asked-one-of-two-queues
+    match: "CullingUiTests::twentyQuickKeys: \\(each when its photo shows\\) (Compared values|photo \\d+ has -100)"
+    example: "test CullingUiTests::twentyQuickKeys: (each when its photo shows) Compared values are not the same"
+    cause: "The controller hands its marks to the writing service a few at a time and holds the rest. The test asked only the service whether everything was written, and read the files 7 to 139 ms too early. The app asks both."
+    lesson: "A test that waits for 'saved' asks the one that counts everything that still waits."
+    fix: "The test waits for the controller too."
+    fixed_in: "41504d5e"
+
+  - id: warning-of-another-thread
+    # CTest mostly writes this crash as "Exit code 0xc0000374" and "***Exception" on two lines, and the tool doesn't see it
+    # then. Look for that number in a log that ends without a cause.
+    match: "^test culling_ui: Exception"
+    example: "test culling_ui: Exception"
+    cause: "QTest::failOnWarning() keeps its patterns in a list without a lock. The thread that watches folders gave a warning while the end of a test emptied that list, and the program crashed."
+    lesson: "Don't call QTest::failOnWarning() directly in a program in which other threads can warn. Use tests/main_thread_warnings.hpp."
+    fix: "Only warnings of the main thread reach the list; the others go to the log."
+    fixed_in: "33288355"
+
+  - id: qml-memory-clean-up
+    match: "^test restart_report_ui: Exception"
+    example: "test restart_report_ui: Exception"
+    cause: "Not proven: the program crashed while Qt 6.8.3 cleaned up QML memory (0xc0000005 on Windows). Two kinds of known faults fit. Some need a clean-up in slices, others come from compiled JavaScript."
+    lesson: "A crash inside Qt's QML engine isn't a flake. Keep the call stack, and repeat the program with QV4_GC_TIMELIMIT=0 and with QV4_FORCE_INTERPRETER=1 to see which kind it is."
+    fix: "open: PR 190. So far each clean-up runs in one go, which isn't enough by itself."
+    fixed_in: "ea6a0185"
+
+  - id: rows-that-are-no-photos
+    match: "CullingUiTests::theNextUnreviewed: .*count\\(\\) == 4|MarkFilterUiTests::aSidecarThatGoesTakesItsRejectionAlong: 'openGrid"
+    example: "test CullingUiTests::theNextUnreviewed: 'flag(*h, \"gridScope\") && !h->fileGrid.loading() && h->fileGrid.count() == 4 && h->fileGrid.cursorRow() >= 0' returned FALSE. (grid in front 1, grid mode 1, loading 0, 5 photos, cursor at 3, notice \"\")"
+    cause: "The tests waited for as many rows as there are photos. The grid lists a sidecar as well once its folder is listed again, and when that happens depends on the machine."
+    lesson: "A test that counts rows first says what may be a row. Better, wait for the photo that the test needs."
+    fix: "The tests wait for the photo, or count the sidecar."
+    fixed_in: "e95f81ec"
+
+  - id: two-namespaces-called-detail
+    match: "^compile asset_group_tests\\.cpp: (reference to 'detail' is ambiguous|C2872: 'detail'|.*(LookupBackend|ListingInput|displayPath|nativePath|NumberLimitForTests|FakeVolume|GatedVolume|CountingRealVolume|'(directories|readDirectory|snapshot|caseSensitive|now|backend|real)')|C2143: .*before '&'|C4430: |C2238: )"
+    example: "compile asset_group_tests.cpp: reference to 'detail' is ambiguous"
+    cause: "The test file uses two namespaces as a whole. Another header brought a second inner namespace called detail into it, so the compiler couldn't choose. All other errors in this file follow from that."
+    lesson: "A test file with two 'using namespace' writes the names of inner namespaces in full."
+    fix: "The test names glancelot::assets::detail."
+    fixed_in: "ca378f10"
+
+  - id: kept-the-rows-but-not-the-tiles
+    match: "GridKeepsListUiTests::theGridKeepsItsRows: 'tile'"
+    example: "test GridKeepsListUiTests::theGridKeepsItsRows: 'tile' returned FALSE. (view-combined)"
+    cause: "The packet wasn't complete. The rows stayed between the Grid and Both views, but the view let go of its model as soon as the grid was hidden, so every tile was made anew."
+    lesson: "Check what the person sees, here the same tile, not only the data behind it."
+    fix: "The model stays with the view for as long as the rows do."
+    fixed_in: "07b25491"
+
+  - id: plain-case-missing-from-a-map
+    match: "PersistedFormatTests::thePreferencesAreRead: Compared values"
+    example: "test PersistedFormatTests::thePreferencesAreRead: Compared values are not the same"
+    cause: "The test expected the actions of the wheel with a key. The viewer has always listed the wheel without a key as well."
+    lesson: "A check of a whole map lists the plain case too. Take the expected value from the function that makes it."
+    fix: "The test expects the plain wheel."
+    fixed_in: "d0cf374b"
+
+  - id: no-git-in-the-test-image
+    # The line doesn't name the test. A later failure is shown as CAME BACK: read the log.
+    match: "^test docker_build_args: Failed"
+    example: "test docker_build_args: Failed"
+    cause: "A new test called Git, and the Linux test image has none."
+    lesson: "A test that needs Git, or another program that isn't part of the build, says so and is skipped without it."
+    fix: "The test is skipped there, like the others."
+    fixed_in: "d0cf374b"
+
+  - id: keys-arrived-after-the-first-letter
+    match: "GridHeaderUiTests::aFilterThatHidesEverythingSaysSo: \\(a name[\\w ,]*\\) Compared values"
+    example: "test GridHeaderUiTests::aFilterThatHidesEverythingSaysSo: (a name) Compared values are not the same"
+    cause: "'Show the grid' gives the keyboard to the grid one turn of the event loop later, also when the grid shows already. That came after the first letter, so the filter's field got only that one."
+    lesson: "After a command that moves the keyboard, wait until it has arrived. Only then give it to a field and type."
+    fix: "The test waits for the grid's focus."
+    fixed_in: "fe72fbd2"
+
+  - id: damaged-photo-is-never-the-shown-one
+    match: "RestoreUiTests::itLiesOverNothing: .*'openBroken\\(\\)'|^test restore_ui: Timeout"
+    example: "test RestoreUiTests::itLiesOverNothing: (1180 at 100) 'openBroken()' returned FALSE. ()"
+    cause: "The same as shown-photo-asked-for-a-failed-one, in another test: isCurrentImage() is true only for a photo with a picture. 16 rows waited to their end, and the program ran out of time."
+    lesson: "When a helper waits for something that can't come, every row pays the whole wait. After a lesson about a function, search all open branches for it."
+    fix: "The helper waits for what a damaged photo shows, and says what is missing."
+    fixed_in: "bd772510"
+
+  - id: pointers-last-place
+    match: "PerfEnumUiTests::\\w+: .*'(f\\.startStepped\\(\\w+\\)|rows\\.prepare\\(f\\))' returned FALSE"
+    example: "test PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView: (item) 'f.startStepped(10)' returned FALSE. ()"
+    cause: "The program reuses one window and compares it with a fresh one before each row. The pointer's last place over the photo was left from an earlier row. That was the only difference in all 37 failures."
+    lesson: "What the next event replaces anyway isn't a leftover. A comparison of a used window with a fresh one prints each difference, and names what it leaves out."
+    fix: "The comparison leaves the pointer's place out."
+    fixed_in: "48475b51"
+
+  - id: one-more-button-in-the-bar
+    match: "CullingUiTests::theBarFits: \\(smallest window\\) Compared doubles"
+    example: "test CullingUiTests::theBarFits: (smallest window) Compared doubles are not the same (fuzzy compare)"
+    cause: "The bar for marks got a fourteenth button, so in the smallest window its counter goes into a second row."
+    lesson: "A packet that adds a button to a bar runs the tests of that bar in the smallest window."
+    fix: "The test says how many rows each window may have."
+    fixed_in: "c421b391"
+
+  - id: cursor-without-the-keys
+    match: "DialogFrameUiTests::(whatStartedTheExportNeverReplaces|longerButtonsStayInTheSmallestWindow): .*'exportFlow\\(\\)"
+    example: "test DialogFrameUiTests::longerButtonsStayInTheSmallestWindow: 'exportFlow() && exportFlow()->property(\"phase\").toString() == \"ready\"' returned FALSE. ()"
+    cause: "A fault of the app, in a packet that hadn't landed. The keys were in the favorites, but the folder list's own cursor stood on a drive. So export, Copy path and Show in folder found nothing to act on."
+    lesson: "A pane has a cursor also while it doesn't have the keys. Ask for both before a command takes its target from it."
+    fix: "The command goes on to the next pane."
+    fixed_in: "25a038e7"
+
+  - id: region-set-without-the-keys
+    match: "CommandHandlersUiTests::deleteSelectionShowsTheBlockedReason: 'flow->property"
+    example: "test CommandHandlersUiTests::deleteSelectionShowsTheBlockedReason: 'flow->property(\"noticeText\").toString().contains(\"can't be moved\")' returned FALSE. (Select items in the grid to move them to the Trash.)"
+    cause: "The test set the window's region to the folder list by hand, without giving it the keys. The command now looks at that list only while it has them."
+    lesson: "A test gives a pane the keys as a person does. Don't set the property that follows from it."
+    fix: "The test gives the list the keys."
+    fixed_in: "debbf89a"
+
+  - id: expected-a-moment-without-stars
+    match: "CullingControllerTests::whatIsInsideShowsAgain: '!rig\\.culling->marksOf"
+    example: "test CullingControllerTests::whatIsInsideShowsAgain: '!rig.culling->marksOf(other).contains(\"rating\")' returned FALSE. ()"
+    cause: "What was read inside a photo is now kept while a sidecar rejects it, so its stars are back at once. The test expected a moment without them."
+    lesson: "Don't make a passing state a requirement. Test what the person has at the end, and give each way that leads there a row."
+    fix: "The test has a row for each of the two ways."
+    fixed_in: "3f236687"
+
+  - id: dialog-jumped-with-its-switch
+    match: "MarkFilterUiTests::theSwitchKeepsTheKeyboard: Compared values"
+    example: "test MarkFilterUiTests::theSwitchKeepsTheKeyboard: Compared values are not the same"
+    cause: "A small fault of the app, in a packet that hadn't landed. When the switch for photos with stars went off, it was hidden until the new list was there, so the dialog jumped twice."
+    lesson: "While a dialog makes its list again, it keeps the last numbers and its controls. Test a switch in both directions."
+    fix: "The switch keeps its place and the last number."
+    fixed_in: "04e8dfe6"
+
+  - id: asked-the-bars-surface
+    match: "MarkFilterUiTests::theBarOfADetachedPhotoWaitsForTheQuestion: 'h->canvas"
+    example: "test MarkFilterUiTests::theBarOfADetachedPhotoWaitsForTheQuestion: 'h->canvas()->window() && h->canvas()->window() != h->window && bar->property(\"detached\").toBool()' returned FALSE. ()"
+    cause: "The test asked the bar's surface for a property that only the bar itself has. A property that isn't there reads as false."
+    lesson: "Before reading a property of an item in a test, check that the item has it. Ask for each part of a condition on its own."
+    fix: "The test asks the bar."
+    fixed_in: "e95f81ec"
+
+  - id: new-place-that-writes
+    match: "PathWritesTests::everyPlaceAsksOrHasAReason: 'problems"
+    example: "test PathWritesTests::everyPlaceAsksOrHasAReason: 'problems.isEmpty()' returned FALSE. ()"
+    cause: "The test counts each place in the code that writes, moves or deletes, and wants a check or a reason for it. Two joined packets had changed such places."
+    lesson: "A packet that adds or moves a place that writes a file runs path_writes, and gives the place its check or its reason. Don't only raise the number."
+    fix: "Both places have their reason in the list."
+    fixed_in: "9b1f393c"
+
+  - id: over-before-the-first-look
+    match: "MarkFilterTests::aRefreshKeepsWhatShows: 'rig\\.culling->counting"
+    example: "test MarkFilterTests::aRefreshKeepsWhatShows: 'rig.culling->counting()' returned FALSE. ()"
+    cause: "Three photos are read within milliseconds. The test looked too late to see that the reading had begun."
+    lesson: "To see a state that passes, note it from its signal. Don't look for it from time to time."
+    fix: "The test notes it from the signal."
+    fixed_in: "666957b0"
+
+  - id: key-with-a-new-owner
+    match: "GridUiTests::gridKeysBeatRemappedShortcutsAndCommandsAreScoped: 'h\\.viewer\\.setBinding"
+    example: "test GridUiTests::gridKeysBeatRemappedShortcutsAndCommandsAreScoped: 'h.viewer.setBinding(\"palette\", \"Right\")' returned FALSE. ()"
+    cause: "The comparison got a command on the right arrow. The test freed the key from the commands of before and not from that one, so it couldn't give it away."
+    lesson: "A test that gives a key to another command frees it from every command that has it, as the settings do. A packet that takes a key looks for such tests."
+    fix: "The test frees the key from the comparison too."
+    fixed_in: "abcb90ff"
+
+  - id: second-decoder-started-late
+    match: "ThumbnailTests::largePhotosAreDecodedAlone: Compared values"
+    example: "test ThumbnailTests::largePhotosAreDecodedAlone: Compared values are not the same"
+    cause: "On a busy machine the second decoder process started late. It was still reading the size of its photo while the first one was being decoded, and the test counted two at once."
+    lesson: "A process that only reads a size counts as running too. Wait until each has come that far before you count."
+    fix: "The test waits until both photos have been looked at."
+    fixed_in: "9eee3a80"
+
+  - id: counted-from-the-middle-of-a-frame
+    match: "RenderReuseAppTests::theShippedWindow: Compared values"
+    example: "test RenderReuseAppTests::theShippedWindow: Compared values are not the same"
+    cause: "The test counted new pipelines from the moment the first photo's bytes were admitted. The first pipeline is made later in the same frame, so it counted as one of the next step."
+    lesson: "Count only from a moment when the step before is complete. A reservation is the beginning of a frame, not its end."
+    fix: "The test waits for the first upload."
+    fixed_in: "6b25c501"
+
+  - id: active-window-without-the-keyboard
+    match: "RenderReuseAppTests::theWayBackFromALeftOutPhoto: 'button->hasActiveFocus"
+    example: "test RenderReuseAppTests::theWayBackFromALeftOutPhoto: 'button->hasActiveFocus()' returned FALSE. ()"
+    cause: "Qt calls a window active as soon as the window that it belongs to is. So the test pressed Tab before its window had the keyboard."
+    lesson: "Before a test sends keys to a window, wait for QGuiApplication::focusWindow(). QWindow::isActive() isn't enough."
+    fix: "The test does so."
+    fixed_in: "6b25c501"

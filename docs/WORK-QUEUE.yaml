@@ -15,9 +15,7 @@ operating_model: "AGENTS.md (October 22, 2026): lead plus track and fresh-contex
 phase0_memory_action: act_mvk70jg4_e555f0e2e57c
 current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
-  TEST-MACHINE: "CI queue, December 31, 2026, still so on January 1, 2027: the Linux machine's queue is full. It holds every ready slice that has to be built, except small ones: each of those may be written now and queue one targeted run. Started that way: VIEW-05-07 (PR 141), EXPORT-QUESTION-TIMING (PR 142), CONTRAST-AFTER-E6 (PR 143), BACKGROUND-PRESET-KEEP (PR 150) and CLOSE-CLEAN-SLOW (PR 151). Also written and waiting for their runs: C3, D2, E4, META-01-FULL, SHOWN-FILE-IDENTITY, D3, B8A and CLOUD-FILES. PARALLEL-TESTS isn't held, because it shortens the queue. Ends when the queue has room."
-  CLIPBOARD-FIX: "File conflict with a running slice: C2A (PR 134) is changing ui/PhotoGrid.qml. Starts when that has merged."
-  BUTTON-SPACE: "File conflict with a running slice: C2A (PR 134) is changing what Space does at a photo, in ui/Main.qml. Starts when that has merged."
+  TEST-MACHINE: "CI queue, December 31, 2026, still so on January 2, 2027: the Linux machine's queue is full, with about 35 runs. It holds every ready slice that has to be built, except small ones: each of those may be written now and queue one targeted run. Started that way: VIEW-05-07 (PR 141), EXPORT-QUESTION-TIMING (PR 142), CONTRAST-AFTER-E6 (PR 143), BACKGROUND-PRESET-KEEP (PR 150) and CLOSE-CLEAN-SLOW (PR 151). Also written and waiting for their runs: C3, D2, E4, META-01-FULL, SHOWN-FILE-IDENTITY, D3, B8A and CLOUD-FILES. PARALLEL-TESTS isn't held, because it shortens the queue. Ends when the queue has room."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -1726,7 +1724,9 @@ tasks:
     state_note: "Stacked on part (a) of FILE-SAFETY-02 (PR 155), which is all that it needs of that row. In batch 22 (PR 176), approved by reading there (BATCH-22-MERGE-REVIEW.md on claude/review-batch-22). PR 177 adds the cases that came up when it was joined with C2A."
   - id: SIDECAR-STAYS-AT-RUN
     title: "A sidecar stays with a photo that stays"
-    state: planned
+    state: review
+    branch: "claude/c2b"
+    pr: 186
     wave: 5
     owner: "track"
     depends: ["SHOWN-FILE-IDENTITY"]
@@ -1734,7 +1734,7 @@ tasks:
     outcome: "A sidecar stays when its photo couldn't be moved or deleted during the run."
     acceptance: "Tests for a move and for a delete, and the line in the failure table of docs/contracts/ASSET-GROUP.md. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
-    state_note: "May move to 1.1."
+    state_note: "1.0. Built with C2B."
   # ---------------------------------------------------------------- Wave 3
   - id: DEP-01-DECISION
     title: Record the XMP engine decision and the Qt line for 1.0
@@ -1798,7 +1798,9 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
   - id: KEY-REPEAT-PAN
     title: "Holding an arrow key keeps moving; sideways swipes pan sideways"
-    state: "planned"
+    state: "review"
+    branch: "claude/keys"
+    pr: 191
     wave: 3
     owner: "track"
     depends: ["B1-FOLLOWUP", "D1A"]
@@ -1832,7 +1834,9 @@ tasks:
     granted_files: ["src/core/perf_trace.*", tests/*]
   - id: BUTTON-SPACE
     title: "Space presses the top bar's buttons at a photo too"
-    state: "ready"
+    state: "review"
+    branch: "claude/keys"
+    pr: 191
     wave: 4
     owner: "track"
     depends: []
@@ -1840,7 +1844,7 @@ tasks:
     outcome: "With a photo open, Space on a focused button of the top bar presses it. Today nothing happens, because Space is also the shortcut that plays an animation. UiButton takes the key for all its buttons; without a focused button, Space still plays."
     acceptance: "A UI test at a photo for Space and Return on a top bar button, and for Space on the photo; the first fails on the base. Fresh review and a full gate."
     granted_files: ["ui/UiButton.qml", "tests (a file of its own)", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "Lead, December 30, 2026: 1.0, keyboard access. Small; it can go together with KEY-REPEAT-PAN or B3-FOLLOWUPS. COPY-DURABLE solves it for the button of a notice."
+    state_note: "Lead, December 30, 2026: 1.0, keyboard access. Small; it can go together with KEY-REPEAT-PAN or B3-FOLLOWUPS. COPY-DURABLE solves it for the button of a notice. The app does this already (841c011d), so the packet brings only its tests."
   - id: EXPORT-QUESTION-TIMING
     title: "A question that appears during an export takes no press in its first moment"
     state: "done"
@@ -2292,7 +2296,9 @@ tasks:
     title: Accessibility and strings, second part (plural forms, 540x360, large text)
     requirements: [UX-11, UX-06]
     owner: lead
-    state: ready
+    state: implementing
+    branch: "claude/text"
+    pr: 193
     depends: [E6]
     wave: 4
     outcome: "December 17 F-024: plural forms and the remaining strings; the 540x360 layout with large targets; fixes found by the screen-reader and text-scale runbooks that F5A writes. From the visual audit (V1-10, reports not yet published): the filmstrip is one Tab stop with Left and Right inside it and keeps the focused tile in view; the Photo, Grid and Both switch is one Tab stop; a focus ring is visible after every Tab press."
@@ -2321,7 +2327,9 @@ tasks:
     granted_files: [src/app/settings_*, ui/ShortcutConflictView.qml, "ui/SettingsDialog.qml (one page registration line and the reset handlers)", tests/input_layout_ui_tests.cpp, cmake/InputLayoutTests.cmake, "CMakeLists.txt (one include line)", ui/ShortcutRecorder.qml, "ui/SettingsDialog.qml (also the command row's recorder and message on the Controls page)", src/app/key_rules.hpp, "src/app/key_input.{hpp,cpp}", "src/app/viewer_context.hpp (one include, one line)", "src/app/viewer_controller.cpp (one include, the body of keyStep(), one line in setBinding())", "src/app/command_registry.cpp (the candidate lines of resolveCommandBindings() and below)", "src/app/favorites_model.cpp (paths of the other system)", "ui/FolderTree.qml (a favorite that isn't available here)", "src/render/image_canvas.{cpp,hpp} (the release that ends a hold: eventFilter() and the key that it compares)", "ui/UiButton.qml (key handlers)", "docs/runbooks (the check on real keyboards)", "translations/glancelot_en_XA.ts (new strings)"]
   - id: PRESETS-UNREADABLE
     title: "Saved presets that can't be read don't block new ones"
-    state: planned
+    state: review
+    branch: "claude/honest"
+    pr: 196
     wave: 5
     owner: "track"
     depends: ["FILE-SAFETY-02"]
@@ -2380,7 +2388,9 @@ tasks:
     state_note: "Lead, January 1, 2027."
   - id: CLEAN-TEXT
     title: "Show unusual characters in names"
-    state: planned
+    state: review
+    branch: "claude/honest"
+    pr: 196
     wave: 5
     owner: "track"
     depends: ["META-01-FULL"]
@@ -2391,7 +2401,9 @@ tasks:
     state_note: "After PR 160."
   - id: ADOBE-RGB-EXIF
     title: "Photos that name Adobe RGB only in their details have the right colours"
-    state: planned
+    state: review
+    branch: "claude/honest"
+    pr: 196
     wave: 5
     owner: "track"
     depends: ["D1B", "D2"]
@@ -2404,13 +2416,15 @@ tasks:
     title: Cut, copy and paste that agree with the OS clipboard (December 17 F-009)
     requirements: [META-09, IN-01]
     owner: lead
-    state: ready
+    state: review
+    branch: "claude/keys"
+    pr: 191
     depends: [B1, B2-SLIM-B]
     wave: 4
     outcome: "Cut items are visibly marked; a paste of a cut set older than the current folder visit asks first; the model and the OS clipboard do not disagree. The rest follows the user's decision."
     acceptance: "tests/clipboard_ui_tests.cpp (runs under the gate lock, as clipboard tests do): after cut-selection the cut tiles carry a mark with an accessible name; navigate away and back, paste, and a question appears before anything moves; copying in another application clears the cut mark; the default keys are the decided ones and the registry reports no conflict. Fails on main. Fresh review and a full gate"
     granted_files: ["src/app/copy_move_service.cpp (clipboard state; after B2-SLIM-B merges)", ui/TransferFlow.qml, "ui/PhotoGrid.qml (the cut mark on a tile; after RATING-BADGE)", "src/app/command_registry.cpp (CLIPBOARD-FIX block)", tests/clipboard_ui_tests.cpp, cmake/ClipboardUiTests.cmake, "CMakeLists.txt (one include line)"]
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): Ctrl+C copies the file, Ctrl+Shift+C its path; an old cut asks before it moves anything. Update the keys in docs/runbooks in the same PR."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): Ctrl+C copies the file, Ctrl+Shift+C its path; an old cut asks before it moves anything. Update the keys in docs/runbooks in the same PR. January 1, 2027: a paste in another Glancelot window says where to paste. Between windows is 1.1."
   - id: OPEN-IN-FILE-MANAGER
     title: "Show in folder works with unusual names"
     state: "done"
@@ -2501,7 +2515,7 @@ tasks:
     owner: "track"
     depends: ["FMT-ICO"]
     requirements: ["FMT-11"]
-    outcome: "A damaged PNG header inside an icon gives an error, not a smaller picture."
+    outcome: "A damaged PNG header inside an icon gives an error if that picture could be the largest. A damaged smaller one doesn't matter."
     acceptance: "Tests for a wrong header checksum, for a file whose content is replaced between two reads, and for the size limit in testIconLargerThanItsDirectoryCanSay with a right checksum. Fresh review and a full gate."
     granted_files: ["the files that the handoff names", "docs/SUPPORTED-CAPABILITIES.md (the sentence about icons)"]
     branch: "claude/ico-followup"
@@ -2702,7 +2716,9 @@ tasks:
     title: Dates and sizes follow the system locale (December 17 F-029)
     requirements: []  # F-029 has no requirement row; UX-11 is the nearest
     owner: lead
-    state: planned
+    state: implementing
+    branch: "claude/text"
+    pr: 193
     depends: []
     wave: 5
     outcome: "Dates, times and file sizes formatted through QLocale. If 1.0 is not English-only: the delete dialog and the grid's untranslated strings (audit F-128, A-13) are wrapped and added to the translation coverage test. If it is English-only: the decision file records those surfaces as excluded."
@@ -2908,7 +2924,7 @@ tasks:
     state: implementing
     branch: "claude/contrast-after-e6"
     pr: 143
-    state_note: "PR 143 brings all but the filter pin, and the row stays open for that: ui/PhotoGrid.qml is in work on another branch. The pin's marker and its row in everySelectedItemHasAPrimaryMark (tests/contrast_ui_tests.cpp) come after that. Visual audit VIS-10: V2-06, V2-09 (the colour), and the filter pin (reports not yet published). Measured against PR 25 (claude/e6-contrast @ a37c08a), which fixes control borders in all 80 palettes and the fixed hover colour (V1-28): only what it leaves is here. It brings the selection and hover fills to within 1.10:1 of each other, so every selected state now rests on its primary ring or bar. Waits for E6 (PR 25) to merge. The dot's position and the rows that never show it are in SETTINGS-PAGES-POLISH."
+    state_note: "PR 143 brings all but the filter pin, and the row stays open for that: ui/PhotoGrid.qml is in work on another branch. The pin's marker and its row in everySelectedItemHasAPrimaryMark (tests/contrast_ui_tests.cpp) come after that. Visual audit VIS-10: V2-06, V2-09 (the colour), and the filter pin (reports not yet published). Measured against PR 25 (claude/e6-contrast @ a37c08a), which fixes control borders in all 80 palettes and the fixed hover colour (V1-28): only what it leaves is here. It brings the selection and hover fills to within 1.10:1 of each other, so every selected state now rests on its primary ring or bar. Waits for E6 (PR 25) to merge. The dot's position and the rows that never show it are in SETTINGS-PAGES-POLISH. January 1, 2027: the filter pin comes with PR 193."
     depends: ["E6"]
     wave: 4
     outcome: "The keyboard focus ring on a primary or danger button is drawn outside the fill, where it is at least 3:1 against what surrounds it in every palette. The changed-from-default dot is at least 3:1 against the surface in every light palette. The filter pin shows a primary marker when it is on. A test keeps every selected state marked by a primary ring or bar."
@@ -3202,12 +3218,12 @@ tasks:
     pr: 183
     wave: 5
     owner: "lead"
-    depends: ["PARALLEL-TESTS"]
+    depends: []
     requirements: []
     outcome: "Test programs link one shared object library instead of compiling the viewer's sources themselves. In batch 16's Windows gate, viewer_controller.cpp was compiled 50 times, and the build took 36 of 95 minutes."
     acceptance: "The same tests in the same number of programs; build times before and after on both gate machines. A target that needs its own compile definitions keeps its own objects. Fresh review and a full gate."
     granted_files: ["CMakeLists.txt", "cmake/*.cmake"]
-    state_note: "After PARALLEL-TESTS, so that the gain of each is measured by itself."
+    state_note: "Approved at 46f85060 (BUILD-ONCE-REVIEW.md on claude/review-build-once). Lands before PARALLEL-TESTS, an exception that the lead made on January 1, 2027. Batch 25 is built on it. Windows: everything from an empty folder took 1092 s, building 8 at a time. Batch 21's gate took about 54 minutes until its tests, building 4 at a time."
   - id: MERGE-RULES-REST
     title: "The merge scripts know the files that newer packets build in"
     state: "done"
@@ -3243,10 +3259,12 @@ tasks:
     granted_files: ["app/main.cpp", "src/worker/main.cpp", "tests/own_plugins_tests.cpp"]
     branch: "claude/own-plugins-first"
     pr: 61
-    state_note: "Merged December 23, 2026 in PR 70 (55f646d) after the full gate on 8f3525b: Windows 76 of 76, Docker 75 of 75 (docs/verification/INTEGRATE-6/README.md)."
+    state_note: "Merged December 23, 2026 in PR 70 (55f646d) after the full gate on 8f3525b: Windows 76 of 76, Docker 75 of 75 (docs/verification/INTEGRATE-6/README.md). PR 191 carries a second part under the same name."
   - id: INCOMPLETE-PHOTO
     title: "Say so when a photo is incomplete"
-    state: "planned"
+    state: "review"
+    branch: "claude/honest"
+    pr: 196
     wave: 5
     owner: "track"
     depends: ["FAILED-OPEN-CLEAR", "READER-FOLLOWUP", "TIFF-READER-UPDATE"]
@@ -3351,7 +3369,9 @@ tasks:
     state_note: "1.1."
   - id: BACK-STOPS-FOLDER-STEP
     title: "Back after Next folder and Next does not show the next folder"
-    state: "ready"
+    state: "review"
+    branch: "claude/keys"
+    pr: 191
     wave: 4
     owner: "track"
     depends: []
@@ -3362,7 +3382,9 @@ tasks:
     state_note: "1.0, small. Goes in the bundle \"keys\"."
   - id: LOST-FOLDER-STATUS
     title: "The status bar stays right while the photo of a lost folder is shown"
-    state: "ready"
+    state: "implementing"
+    branch: "claude/text"
+    pr: 193
     wave: 4
     owner: "track"
     depends: []
@@ -3382,6 +3404,126 @@ tasks:
     acceptance: "A test with generated files. Fresh review and a full gate"
     granted_files: ["agreed with the lead at the start"]
     state_note: "1.0 if real files show it."
+  - id: QML-GC-CRASH
+    title: "Qt's clean-up of QML memory doesn't crash the app"
+    state: implementing
+    branch: "claude/qml-gc-crash"
+    pr: 190
+    wave: 4
+    owner: "track"
+    depends: []
+    requirements: ["SYS-02"]
+    outcome: "A test program crashed once inside Qt 6.8.3's clean-up of QML memory. The app and the tests run with settings of Qt with which that doesn't happen."
+    acceptance: "A program that forces the clean-up crashes without the change and not with it. The pauses are measured. Fresh review and a full gate; docs/handoff/QML-GC-CRASH-HANDOFF.md"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0. Running each clean-up in one go isn't enough by itself, so Qt's interpreter is measured next. A newer Qt would be a download, which the user decides."
+  - id: MARKS-AT-FORCED-EXIT
+    title: "Offer marks again that could not be saved"
+    state: implementing
+    branch: "claude/marks-exit"
+    pr: 192
+    wave: 4
+    owner: "track"
+    depends: ["C2A"]
+    requirements: ["META-05"]
+    outcome: "Marks that could not be written, for example because a drive was missing, are offered again at the next start."
+    acceptance: "Tests. Fresh review and a full gate; docs/handoff/MARKS-AT-FORCED-EXIT-HANDOFF.md"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0."
+  - id: SIDECARS-NOT-TILES
+    title: "Ratings files aren't shown as files of their own, and stay with their photos"
+    state: implementing
+    branch: "claude/sidecars"
+    pr: 195
+    wave: 4
+    owner: "track"
+    depends: ["C2B"]
+    requirements: ["UX-16", "META-07"]
+    outcome: "The .xmp files with ratings and edits don't show in the grid, in its counts or in Select all. \"Show hidden files and folders\" shows them. Ratings files stay with their photos."
+    acceptance: "UI tests for the grid, its counts and the setting. Fresh review and a full gate; docs/handoff/SIDECARS-HANDOFF.md"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0. The bundle \"sidecars\", with small points from the reviews of C2B. Decision: docs/decisions/2027-01-01-sidecars-in-the-grid.md, which comes with the pull request."
+  - id: MKPATH-RACE
+    title: "Two windows can make the settings folder at the same moment"
+    state: implementing
+    branch: "claude/text"
+    pr: 193
+    wave: 4
+    owner: "track"
+    depends: ["B8A"]
+    requirements: ["UX-08"]
+    outcome: "A folder of the app that two processes make at the same moment on Windows counts as made, through one shared helper."
+    acceptance: "A test in which several processes make one folder at once. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0, small. Found in B8A (8e50a2ef)."
+  - id: MENU-ROW-CONTRAST
+    title: "The menu row that the keys have chosen stands out"
+    state: implementing
+    branch: "claude/text"
+    pr: 193
+    wave: 4
+    owner: "track"
+    depends: ["MENU-TARGET"]
+    requirements: ["UX-11"]
+    outcome: "The row of a menu that is chosen by key has a ring. Today only its fill tells it apart, with 1.23 to 1.50:1."
+    acceptance: "tests/contrast_ui_tests.cpp over all palettes, failing on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0, small. From the review of PR 184."
+  - id: BUILD-ONCE-NOTES
+    title: "Small points of the shared test objects"
+    state: planned
+    wave: "1.1"
+    owner: "lead"
+    depends: ["BUILD-ONCE"]
+    requirements: []
+    outcome: "A target's option that the shared objects don't take is named instead of dropped. Two headers of the same name in different subfolders are told apart. BUILDING.md says what to do after a header gets its first test hook. scripts/build.ps1 has a switch for the number of jobs."
+    acceptance: "A configure step with such an option and with two such headers. Fresh review and a full gate"
+    granted_files: ["CMakeLists.txt", "cmake/*.cmake", "scripts/build.ps1", "BUILDING.md"]
+    state_note: "1.1, unless somebody trips over one of them. From BUILD-ONCE-REVIEW.md on claude/review-build-once."
+  - id: B9-KEEP-OFFER
+    title: "The offer of the earlier tabs stays until it is answered"
+    state: planned
+    wave: "1.1"
+    owner: "track"
+    depends: ["B9"]
+    requirements: ["SYS-03"]
+    outcome: "The offer to bring back the tabs of before a crash is still there after another crash, and after closing without an answer."
+    acceptance: "A test for each of the two. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1. N1 in the review of PR 27 (claude/review-b9)."
+  - id: PASTE-FROM-OTHERS
+    title: "Files copied in another program can be pasted"
+    state: planned
+    wave: "1.1"
+    owner: "track"
+    depends: ["CLIPBOARD-FIX"]
+    requirements: ["META-09"]
+    outcome: "Files that were copied in another program are pasted into the open folder as copies."
+    acceptance: "UI tests with files on the clipboard from outside. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: CUT-ENDS-WITH-WINDOW
+    title: "A cut ends when its window closes"
+    state: planned
+    wave: "1.1"
+    owner: "track"
+    depends: ["CLIPBOARD-FIX"]
+    requirements: ["META-09"]
+    outcome: "When the window in which files were cut closes, the cut is cleared."
+    acceptance: "A UI test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: CAPABILITY-PAGE-KEYS
+    title: "Page Up, Page Down and Home work on the capability page"
+    state: planned
+    wave: "1.1"
+    owner: "track"
+    depends: ["D2"]
+    requirements: ["UX-11"]
+    outcome: "On the page in Settings that says what this computer supports, Page Up, Page Down and Home move through the lines, as the arrow keys do."
+    acceptance: "A UI test at 100 and 200 percent text. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
 next_milestone: "1.0; milestone records are row MILESTONES, order is in docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 # History: priority_order to priority_amendment are the October 2026 order. The current order is current_cycle.
 priority_order: [PATH-BAR-01, PANES-01, GRID-PREVIEW-01, FILE-GRID-01, DELETE-01, DELETE-KEYS-01, GRID-SEARCH-01, GRID-DENSITY-01, UI-SETTINGS-01, TOPBAR-THEME-01, PLATFORM-01, CACHE-01, IO-01, FAVORITES-01, FILTER-01, META-HUD-01, ANIM-01, RENAME-01, COPY-MOVE-01, INPUT-02, FORMAT-02, MONITOR-OUTPUT-01]
