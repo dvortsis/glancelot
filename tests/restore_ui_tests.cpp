@@ -200,7 +200,10 @@ private slots:
         look(kLarge, 2); if (QTest::currentTestFailed()) return;
         recover({{other.filePath(kLongName), {}}}, 0); QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNotice"), kWait);
         h->viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && part("photoGridView")->hasActiveFocus() && !h->fileGrid.loading() && h->fileGrid.pathAt(h->fileGrid.cursorRow()) == here->path(0), kWait);
-        press(Qt::Key_Right); QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.cursorRow(), 1, kWait); // so the pane goes with the cursor
+        // The pane goes with a cursor that somebody has moved, until that opens another photo. So there and back.
+        press(Qt::Key_Right); QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.cursorRow(), 1, kWait);
+        press(Qt::Key_Left); QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.cursorRow(), 0, kWait);
+        QCOMPARE(h->window->property("previewSource").toString(), QString("cursor"));
         h->viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "combinedMode"), kWait);
         const auto stacked = [&] { return h->layout.centerSplit().value("orientation").toString() == "vertical"; };
         const bool before = stacked();
@@ -213,7 +216,7 @@ private slots:
         QVERIFY(place(part("previewStateDetail")).top() > place(part("gridState")).bottom());
         h->window->grabWindow();
         QTRY_VERIFY2_WITH_TIMEOUT(problem(false).isEmpty(), qPrintable(problem(false)), kWait);
-        h->fileGrid.clearFilter(); QTRY_VERIFY2_WITH_TIMEOUT(problem(true).isEmpty(), qPrintable(problem(true)), kWait); // it has only waited
+        h->fileGrid.clearFilter(); h->viewer.trigger("view-preview"); QTRY_VERIFY2_WITH_TIMEOUT(problem(true).isEmpty(), qPrintable(problem(true)), kWait); // it has only waited
     }
     // Where it would cover the buttons of a failed photo, it waits, and it lets go of the keyboard. What went wrong doesn't wait.
     void itWaitsUntilThereIsRoom() {
