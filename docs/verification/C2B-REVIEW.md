@@ -17,12 +17,14 @@ The marks are read again for the plan and at the confirmation, but the second ha
 - With the overlay installed, as in the app, `MetaKeys::rating` holds the sidecar's rating, so -1 for a rejected photo (`culling_controller.cpp:1576`, `metadata_keys.cpp:829`). The cache is keyed by the photo's path, size and time. A change of the sidecar alters none of them, and `loadMetaKeys` returns the entry as it is (`metadata_keys.cpp:800`).
 - `settleRead` gets that value through `readInside` as the rating "inside the photo" (`culling_controller.cpp:249-267`, `1205`).
 - If the sidecar now has neither stars nor a flag, `settledWith` takes it over: `photo.inside = in->rating` (`:1233`). `savedMarks` makes a rejection of -1 (`:504`), the verdict is Yes, and `ownStars` is None. The photo is in the plan. The confirmation reads the same way and agrees.
-- Nothing clears the entry. `takeRow` only does so for a change that was reported as one on disk (`:602`), and `readAgain` for a file command isn't.
+- This reading doesn't clear the entry. `takeRow` only does so for a change that was reported as one on disk (`:602`), and `readAgain` for a file command isn't (`:1190`).
 
-**Scenario, without any race:** reject a photo. Delete its `.xmp` in another program or in the grid, or remove its rating there. Then "Delete rejected photos", and confirm. The photo goes to the Recycle Bin although no file rejects it.
+**Scenario, without any race:** reject a photo. Delete its `.xmp` in another program or in the grid. Then "Delete rejected photos", and confirm. The photo goes to the Recycle Bin although no file rejects it.
 
 - When the `.xmp` is *removed*, the file watcher doesn't help: `onlySidecars` has no value then (`viewer_controller.cpp:1419`), the folder is read again, and that path passes `changedOnDisk = false` (`culling_controller.cpp:814`). The tile and the Rejected filter go on showing the photo as rejected until F5.
+- A sidecar that is *edited* so that it has no rating is normally handled: the watcher reports it, and `sidecarsChanged` clears the entry (`:1748`). The old value stays when the watcher doesn't report, as on some network drives, when the file command's reading comes before the report and uses up the news, or when so many sidecars change at once that the whole folder is read (`:1747`).
 - The same happens when the sidecar goes while the question is open, and for star filters with an old 1 to 5.
+- The old tile and filter come from C2A's code. This packet makes a deletion of it.
 - `onlyCertainRejectionsAreTaken` doesn't find it, because it replaces the sidecar by one that has a rating. Then the value inside isn't used.
 
 **Needed:** the settle read uses what is inside the photo itself, kept apart from the overlay's answer as `ownStars` already is, or it drops these entries before it reads. `takeRow` drops the entry on any news about the rating. Tests, with the overlay installed and after a first `settled()`: the sidecar removed; the sidecar replaced by one with only a label; and the removal through the file watcher, with the tile and the filter.
