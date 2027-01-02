@@ -589,7 +589,7 @@ public:
     }
     ~TemporaryCopy() {
         if (path_.isEmpty()) return;
-        discard();
+        if (!discard() && may_ && !may_()) keepUnnamed();
         QMutexLocker locker(&safetyMutex());
         inFlightTemporaries().remove(inFlightKey(path_));
     }
@@ -612,9 +612,13 @@ public:
     Saved nameSaved() const { return nameSaved_; }
     // What the copy was right after it got its name, if it was still open then.
     const std::optional<FileState>& placedState() const { return placedState_; }
+    // From now on the file is removed only while `may` says so. It is asked right before each try, since waiting for another program takes time.
+    // When it says no at once, the file stays open, so that it can still be saved.
+    void removeOnlyWhile(std::function<bool()> may) { may_ = std::move(may); }
     // Removes the file now. False when it is still there.
     bool discard() {
         const bool allowed = released_ || !injectFault(FaultPoint::RemovePartial, path_, 0);
+        if (!released_ && allowed && may_ && !may_()) return false;
 #ifdef Q_OS_WIN
         if (!released_ && allowed && file_.isOpen()) {
             FILE_DISPOSITION_INFO gone{TRUE};
@@ -624,7 +628,10 @@ public:
         file_.close();
         if (released_ || !allowed) return released_;
 #ifdef Q_OS_WIN
-        released_ = patiently([&] { return DeleteFileW(winPath(path_).c_str()) ? ERROR_SUCCESS : GetLastError(); });
+        released_ = patiently([&]() -> DWORD {
+            if (may_ && !may_()) return ERROR_ACCESS_DENIED;
+            return DeleteFileW(winPath(path_).c_str()) ? ERROR_SUCCESS : GetLastError();
+        });
 #else
         released_ = QFile::remove(path_);
 #endif
@@ -658,6 +665,7 @@ private:
     QString path_;
     std::optional<FileState> placedState_;
     Saved nameSaved_{Saved::Yes};
+    std::function<bool()> may_;
     bool released_{false};
 };
 
@@ -1093,6 +1101,39 @@ Removal removeIfUnchanged(const QString& source, const Recorded& before, const R
     case Condition::Unknown: break;
     }
     return Removal::Unknown;
+}
+
+// What is at a copied file's place now. A copy of ours that is whole goes only while the original is there.
+enum class Original {
+    Unchanged,
+    Edited,  // proven to be the same file, with other contents
+    Another, // another file has the name, or nobody can tell: a changed file where the drive's numbers prove nothing, or a changed link
+    Gone,    // proven, see presenceIn
+    Unknown,
+};
+constexpr bool isThere(Original now) { return now == Original::Unchanged || now == Original::Edited; }
+// `seen` is the same file as `before`, by the rule in same_file.hpp. The number alone isn't enough: many drives give it to the next file.
+Original originalAt(const QString& path, const Recorded& before, const std::optional<MutationTarget>& seen) {
+    const Condition condition = conditionOf(path, before);
+    if (condition == Condition::Gone) return Original::Gone;
+    if (condition == Condition::Unknown) return Original::Unknown;
+    if (condition == Condition::Unchanged) {
+        // Without a change time, another file with the same number, size and modified time looks the same. Its creation time can tell.
+        if (before.item.changed != 0 || !seen) return Original::Unchanged;
+        std::error_code error;
+        const auto now = glancelot::detail::readTarget(assets::detail::nativePath(path), error);
+        return now && glancelot::detail::matchSeen(glancelot::detail::seenOf(*seen), *now) == glancelot::detail::SeenMatch::Other ? Original::Another : Original::Unchanged;
+    }
+    if (!seen || before.item.file == 0 || seen->identity != glancelot::FileIdentity{before.item.volume, before.item.file}) return Original::Another;
+    std::error_code error;
+    const auto now = glancelot::detail::readTarget(assets::detail::nativePath(path), error);
+    if (!now || now->identity != seen->identity) return Original::Another;
+#ifdef Q_OS_WIN
+    const bool link = now->link && glancelot::detail::whereItLeads(now->path) != glancelot::detail::Leads::Nowhere; // a cloud service marks its files too
+#else
+    const bool link = now->link;
+#endif
+    return !link && glancelot::detail::matchSeen(glancelot::detail::seenOf(*seen), *now) == glancelot::detail::SeenMatch::Same ? Original::Edited : Original::Another;
 }
 
 // Why `path` couldn't be read, or removed, in the operation journal's words. Asked after it failed.
@@ -2620,8 +2661,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const QString destinationChanged = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
             const QString sourceChanged = mode == TransferMode::Move ? QStringLiteral("Changed: it changed while it was being moved, so it was left in place.")
                                                                      : QStringLiteral("Changed: it changed while it was being copied, so it was not copied.");
-            const QString changedCopyLeft = mode == TransferMode::Move ? QStringLiteral("ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.")
-                                                                       : QStringLiteral("ChangedCopyLeft: it changed while it was being copied, and the unfinished copy could not be removed.");
+            const QString changedCopyLeft = QStringLiteral("ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination."); // only after an Overwrite
             // Nothing was removed: the copy couldn't be read, or isn't the one that was made, or it may be the only one left.
             const QString copyUnconfirmed = QStringLiteral("CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed.");
 
@@ -2870,10 +2910,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const copy_safety::FileState& sourceState = before.item;
             if (!sourceState.known) return fail(unreadable);
             if (!replaceTarget && confirmed && !isConfirmed(sourceState, *confirmed)) return fail(anotherFile); // from here on, `before` proves it
-            const auto sourceIsThere = [&] {
-                const auto now = copy_safety::conditionOf(src, before);
-                return now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
-            };
+            std::error_code unseen;
+            const auto seen = glancelot::detail::readTarget(assets::detail::nativePath(src), unseen); // with its creation time
+            const auto original = [&] { return copy_safety::originalAt(src, before, seen); };
+            using copy_safety::Original;
             // A move from a drive without a change time holds its source from before the first read until it is removed, where that can be
             // had. Then nobody can have changed it, and it isn't read again.
             const bool noChangeTime = mode == TransferMode::Move && !copy_safety::keepsChangeTime(src, sourceState);
@@ -2885,7 +2925,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 rest.ends();
                 return !rest.tooLong() && sourceState.file != 0 && copy_safety::stateOf(srcFile, src) == sourceState;
             };
-            if (!held && !(proven ? glancelot::detail::openSharedRead(srcFile, src) : srcFile.open(QIODevice::ReadOnly))) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
+            if (!held && !(proven ? glancelot::detail::openSharedRead(srcFile, src) : srcFile.open(QIODevice::ReadOnly))) {
+                const auto now = original();
+                return fail(now == Original::Gone || now == Original::Unknown ? unreadable : QStringLiteral("Cannot open source file."));
+            }
 
             if (proven && !isPlanned(srcFile, *confirmed, sourceState)) return fail(anotherFile);
 
@@ -2988,8 +3031,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const bool flushed = !copyFailed && destFile->flush();
             if (flushed && modified.isValid()) destFile->setFileTime(modified, QFileDevice::FileModificationTime);
 
-            // Every byte was read and written, so this may be the only copy left if the original can't be found again.
+            // Every byte was read and written, so this may be the only copy left if the original can't be found again. It is complete when that
+            // was as much as the source had at the start. An edit can have made it longer or shorter; a drive that fails can only seem to end early.
             const bool complete = flushed && bytesCopied == sourceState.size;
+            const bool whole = complete || (flushed && (bytesCopied > sourceState.size || copy_safety::stateOf(srcFile, src).size == bytesCopied));
+            if (whole) temporary->removeOnlyWhile([&original] { return copy_safety::isThere(original()); });
             copy_safety::FileState copyState; // our copy, once it is closed
             bool placed = false; // under its own name, no longer the temporary's
             // Before it gets its name, so that a file with that name is always whole, also after a power cut.
@@ -2997,13 +3043,26 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             // Not once cancelled: the copy goes then, and a slow drive could take long.
             const auto saveContents = [&] {
                 if (!contents) {
-                    contents = !complete || copy_safety::injectFault(copy_safety::FaultPoint::Sync, writePath, bytesCopied) ? copy_safety::Saved::No : copy_safety::syncToDisk(*destFile);
+                    contents = !whole || copy_safety::injectFault(copy_safety::FaultPoint::Sync, writePath, bytesCopied) ? copy_safety::Saved::No : copy_safety::syncToDisk(*destFile);
                     measureFlush(); // many files are smaller than a step, and this is their only flush
                 }
                 return *contents;
             };
-            // A complete copy that may be all that is left never stays under a temporary's name, which a later sweep would remove.
-            const auto keepCopy = [&] {
+            const QString inUse = QStringLiteral("InUse: another program is using the new copy. Source preserved.");
+            const QString mismatch = QStringLiteral("Copy verification failed. Source preserved.");
+            const auto itIs = [&] { return QStringLiteral(" It is %1.").arg(QDir::toNativeSeparators(temporary->path())); }; // or nobody could find it
+            // Neither message vouches for the copy or for what has the source's name.
+            const auto copyDiffers = [](bool unsaved) {
+                return unsaved ? QStringLiteral("CopyDiffers: NotSaved: what has the source's name now isn't what was copied. The copy stays. The drive reported an error when it was saved.")
+                               : QStringLiteral("CopyDiffers: what has the source's name now isn't what was copied. The copy stays.");
+            };
+            const auto copyNotCompared = [](bool unsaved) {
+                return unsaved ? QStringLiteral("CopyNotCompared: NotSaved: source and copy could not be compared. The copy stays. The drive reported an error when it was saved.")
+                               : QStringLiteral("CopyNotCompared: source and copy could not be compared. The copy stays.");
+            };
+            // A whole copy that may be all that is left never stays under a temporary's name, which a later sweep would remove.
+            const auto keepCopy = [&](const QString& why, Original now) {
+                bool unsaved = why == kNotSaved;
                 if (!placed) {
                     if (temporary->file().isOpen()) saveContents(); // kept whatever the drive says
                     placed = temporary->place(destPath);
@@ -3017,37 +3076,46 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                             if (!placed) destPath = first;
                         }
                     }
-                    if (placed) temporary->release();
-                    else {
-                        temporary->keepUnnamed();
-                        const QString message = QStringLiteral("CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed. The copy is %1.").arg(QDir::toNativeSeparators(temporary->path()));
-                        settle(journal::Outcome::Unknown, message); // keeps the record, and with it the name: the sweep leaves a recorded file alone
-                        return fail(message);
-                    }
-                    folderSaved(targetDir, true);
+                    if (placed) {
+                        temporary->release();
+                        unsaved |= temporary->nameSaved() == copy_safety::Saved::No;
+                        unsaved |= folderSaved(targetDir, true) == copy_safety::Saved::No;
+                    } else temporary->keepUnnamed();
                 }
-                return fail(copyUnconfirmed);
+                unsaved |= contents == copy_safety::Saved::No;
+                const bool there = copy_safety::isThere(now);
+                const QString said = (there ? copyNotCompared(unsaved) : now == Original::Another ? copyDiffers(unsaved) : copyUnconfirmed) + (placed ? QString() : itIs());
+                // This keeps the record, and with it the name: the sweep leaves a recorded file alone. Not when the original is there, only
+                // unreadable: recovery would take the copy for one that can go.
+                if (!placed && !there) settle(journal::Outcome::Unknown, said);
+                return fail(said);
             };
-            const QString inUse = QStringLiteral("InUse: another program is using the new copy. Source preserved.");
-            const QString mismatch = QStringLiteral("Copy verification failed. Source preserved.");
-            // Reports `why`, and takes our own copy back. A complete one goes only while the original is proven to be there.
+            // Reports `why`, and takes our own copy back. A whole one goes only while the original is there, and could be compared if it had to be.
             const auto takeBack = [&](const QString& why) {
-                const auto now = copy_safety::conditionOf(src, before);
-                const bool gone = now == copy_safety::Condition::Gone, there = !gone && now != copy_safety::Condition::Unknown;
-                if (!there && complete) return keepCopy();
+                auto now = original();
+                const auto stays = [&] { return whole && (!copy_safety::isThere(now) || why == notComparable); };
+                if (stays()) return keepCopy(why, now);
                 if (entry) settle(outcomeOf(why), why); // before the copy goes: while it is there, it shows that this item didn't finish
-                if (placed ? copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) != copy_safety::Removal::Removed : !temporary->discard()) {
-                    // Its temporary name goes with the message, or nobody could find it.
-                    const QString name = placed ? QString() : QStringLiteral(" It is %1.").arg(QDir::toNativeSeparators(temporary->path()));
-                    const bool whole = complete && why != mismatch; // all bytes are there. That doesn't say that they are saved, or still what the source holds
-                    return fail((there && why == sourceChanged ? changedCopyLeft
+                // Looked at again right before it goes, since recording that can take a while. discard() does so itself.
+                const bool removed = placed ? copy_safety::isThere(original()) && copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) == copy_safety::Removal::Removed
+                                            : temporary->discard();
+                if (!removed) now = original();
+                if (!removed && stays()) return keepCopy(why, now);
+                const bool gone = now == Original::Gone, there = copy_safety::isThere(now);
+                if (!removed) {
+                    // The source is known to differ from a whole copy. Then the message vouches for neither, and the copy is kept, as reconcile
+                    // keeps one: no second try to remove it, and no sweep.
+                    const bool differs = complete && (why == sourceChanged || now == Original::Edited);
+                    if (!placed && differs) temporary->keepUnnamed();
+                    const bool sound = complete && why != mismatch; // all bytes are there. That doesn't say that they are saved, or still what the source holds
+                    return fail((differs ? copyDiffers(why == kNotSaved)
                               : there && why == inUse ? QStringLiteral("CopyInUse: another program is using the new copy, so it could not be finished or removed. Source not removed.")
                               : there && placed && (why == notConfirmed || why == cannotConfirm) ? QStringLiteral("CopyNotChecked: the copy is complete, but it could not be checked whether it is saved, and it could not be removed. Source not removed.")
-                              : there && whole && why == kNotSaved ? QStringLiteral("CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed.")
-                              : there && whole ? QStringLiteral("CopyStays: all of it was copied, but the copy was not finished and checked, and it could not be removed. Source not removed.")
+                              : there && sound && why == kNotSaved ? QStringLiteral("CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed.")
+                              : there && sound ? QStringLiteral("CopyStays: all of it was copied, but the copy was not finished and checked, and it could not be removed. Source not removed.")
                               : there ? QStringLiteral("CopyLeft: an unfinished copy could not be removed. Source not removed.")
                               : gone  ? QStringLiteral("PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found.")
-                                      : QStringLiteral("PartialLeft: an unfinished copy could not be removed, and the source could not be checked.")) + name);
+                                      : QStringLiteral("PartialLeft: an unfinished copy could not be removed, and the source could not be checked.")) + (placed ? QString() : itIs()));
                 }
                 return fail(there ? why
                           : gone  ? QStringLiteral("InterruptedSourceGone: the source was not found. The unfinished copy was removed.")
@@ -3077,6 +3145,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
             if (replaceTarget) {
                 const bool synced = !state->cancelled.load() && isSaved(saveContents());
+                if (!contents && whole && !copy_safety::isThere(original())) saveContents(); // cancelled, but the copy stays
                 destFile->close();
                 if (!held) srcFile.close();
 
@@ -3094,19 +3163,33 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 QString replaceError;
                 bool originalDisplaced = false;
                 if (!verified || !copy_safety::replaceFileAtomically(writePath, destPath, &replaceError, &originalDisplaced)) {
-                    // The target was never opened: discard the temporary and leave target and source untouched. A complete copy
-                    // whose original can't be found gets a name of its own instead, since temporaries are swept.
+                    // The target was never opened: discard the temporary and leave target and source untouched. A whole copy whose original
+                    // isn't there, or couldn't be compared with it, gets a name of its own instead, since temporaries are swept.
+                    auto nowThere = original();
+                    const auto stays = [&] { return whole && (!copy_safety::isThere(nowThere) || (notCompared && !state->cancelled.load())); };
+                    bool kept = stays();
+                    if (!kept && !temporary->discard()) {
+                        nowThere = original();
+                        kept = stays();
+                    }
                     QString keptAs;
-                    if (complete && !sourceIsThere()) {
+                    if (kept) {
+                        if (!contents) { // cancelled before it was saved, and the source went only then
+                            QFile closed(writePath);
+                            contents = closed.open(QIODevice::ReadWrite | QIODevice::ExistingOnly) ? copy_safety::syncToDisk(closed) : copy_safety::Saved::NotAsked;
+                        }
                         QString failure;
                         keptAs = resolveCollision(destPath, CollisionPolicy::RenameBoth, failure);
                         if (keptAs.isEmpty() || !copy_safety::renameNoReplace(writePath, keptAs)) keptAs = writePath;
                         if (keptAs == writePath) temporary->keepUnnamed();
                         else temporary->release();
                     }
-                    temporary->discard();
                     ++failedCount;
-                    const QString message = !keptAs.isEmpty() ? QStringLiteral("Could not replace the destination file, and the source could not be checked. The copy is kept as %1.%2")
+                    // Said of the copy, not of the file that it was to replace. When that one lost its name, the message has to say so as well.
+                    const bool aboutTheCopy = kept && !originalDisplaced && (copy_safety::isThere(nowThere) || nowThere == Original::Another);
+                    const bool unsaved = contents == copy_safety::Saved::No;
+                    const QString message = aboutTheCopy ? (nowThere == Original::Another ? copyDiffers(unsaved) : copyNotCompared(unsaved)) + (keptAs == writePath ? itIs() : QString())
+                        : kept ? QStringLiteral("Could not replace the destination file, and the source could not be checked. The copy is kept as %1.%2")
                               .arg(QDir::toNativeSeparators(keptAs), originalDisplaced ? QStringLiteral(" (%1)").arg(replaceError) : QString())
                         : !verified
                         ? (state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source and destination preserved.")
@@ -3118,8 +3201,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         : originalDisplaced
                             ? QStringLiteral("Could not replace the destination file (%1).").arg(replaceError)
                             : QStringLiteral("Could not replace the destination file (%1). Original kept.").arg(replaceError);
-                    QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message]() {
-                        if (self) emit self->itemFinished(src, destPath, false, message);
+                    QMetaObject::invokeMethod(&state->relay, [self, src, where = aboutTheCopy ? keptAs : destPath, message]() {
+                        if (self) emit self->itemFinished(src, where, false, message);
                     }, Qt::QueuedConnection);
                     return false;
                 }
@@ -3144,7 +3227,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     const NextName next = nextName();
                     const bool recorded = next != NextName::Found || claim(transferKind, temporary->path());
                     if (next == NextName::Found && recorded) continue;
-                    if (next == NextName::Skip && sourceIsThere()) {
+                    if (next == NextName::Skip && copy_safety::isThere(original())) {
                         settle(journal::Outcome::Skipped);
                         if (temporary->discard()) return skip();
                     }
@@ -3184,12 +3267,18 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (copyState.size != sourceState.size || !copy_safety::stateOf(destPath).sameContents(copyState)) return fail(copyUnconfirmed);
                 const QString sourceUnknown = QStringLiteral("SourceUnknown: copied successfully, but the original source could not be checked.");
                 const QString stopped = QStringLiteral("Cancelled: stopped before it finished. Source preserved."); // while it was compared
+                // Ours is older than the source now. A replaced target can't be put back, so there it stays.
+                const auto outdated = [&] {
+                    if (!replaceTarget) return takeBack(sourceChanged);
+                    const auto now = original();
+                    return copy_safety::isThere(now) ? fail(changedCopyLeft) : keepCopy(sourceChanged, now);
+                };
                 const bool sure = untouched();
                 const copy_safety::Recheck recheck{sure ? QString() : destPath, noChangeTime && !sure, goOnComparing};
                 if (recheck.always) state->updateStatus(targetName, checking);
                 if (match == copy_safety::FileIdentityMatch::Unknown) {
                     const auto now = recheck.always || copy_safety::isOpenForWriting(src) ? copy_safety::conditionOf(src, before, recheck) : copy_safety::conditionOf(src, before);
-                    if (now == copy_safety::Condition::Changed) return replaceTarget ? fail(changedCopyLeft) : takeBack(sourceChanged);
+                    if (now == copy_safety::Condition::Changed) return outdated();
                     if (now == copy_safety::Condition::Unknown && stoppedComparing && !replaceTarget) return takeBack(stopped);
                     if (now == copy_safety::Condition::Unknown) warning = sourceUnknown;
                     else if (now != copy_safety::Condition::Gone) {
@@ -3198,9 +3287,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 } else {
                     switch (refused ? copy_safety::Removal::Kept : copy_safety::removeIfUnchanged(src, before, recheck)) {
                     case copy_safety::Removal::Removed: srcFile.close(); break; // a held one keeps its name until then
-                    case copy_safety::Removal::Changed:
-                        // Ours is older than the source now. A replaced target can't be put back, so there it stays.
-                        return replaceTarget ? fail(changedCopyLeft) : takeBack(sourceChanged);
+                    case copy_safety::Removal::Changed: return outdated();
                     case copy_safety::Removal::Kept:
                         warning = QStringLiteral("SourceKept: copied successfully, but could not delete original source.");
                         break;

@@ -4,12 +4,14 @@
 // pre-fix service for fail-before evidence.
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QStringList>
 #include "glancelot/copy_move_service.hpp"
+#include "../src/core/read_target.hpp"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -41,6 +43,21 @@ inline QByteArray makeData(int size, quint32 seed) {
 inline bool writeBytes(const QString& path, const QByteArray& data) {
     QFile f(path);
     return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(data) == data.size();
+}
+
+// Removes the file and writes another one under its name. Many drives give that one the number of the first, and the system's clock moves in
+// steps, so it is done again until the two can be told apart.
+inline bool writeAnew(const QString& path, const QByteArray& data) {
+    const auto now = [&] { std::error_code error; return glancelot::detail::readTarget(std::filesystem::path(path.toStdU16String()), error); };
+    const auto was = now();
+    QElapsedTimer timer;
+    timer.start();
+    while (was && timer.elapsed() < 10000) {
+        if (!QFile::remove(path) || !writeBytes(path, data)) return false;
+        const auto is = now();
+        if (is && (is->identity != was->identity || is->born != was->born || was->born == 0)) return true;
+    }
+    return false;
 }
 
 inline QByteArray sha256Of(const QString& path) {

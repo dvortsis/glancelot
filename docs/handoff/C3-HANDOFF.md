@@ -119,11 +119,14 @@ Part 2, more than mechanical:
 
 ## Red tests on `lead/integrate-24`, with their lesson
 
-The three programs ran there for the first time. The fixes are on that branch. Their runs hadn't ended when this was written.
+The three programs ran there for the first time. The fixes are on that branch. In the run at `72cc7ef7` all three were green on Linux.
 
 - `photosOfOtherFoldersAreLeftAlone` in `compare_follow`: a fault of the app. The last rule of `follow()` reads a photo again when no listing says which file it is, and that was also so for each photo from a folder other than the open one. The watcher reports every few seconds, also without a change. So such a photo was read again at the first report, and at the next one its pane said that it was gone. A listing now says nothing about other folders. The test goes through several reports, and `aPhotoOfAnotherFolderStays` in `compare_panes` does so with the real watcher. Lesson: the last "else" of a list of rules says which cases it is for, and what is asked again and again is tested more than once.
 - `fileCommandsLeaveAnotherFileAlone` in `compare_panes_ui`: by reading, the same fault. The selected photo is from another folder. Once its pane says that it is gone, a command answers "The selected photo isn't shown. Wait for it, or select another one." and the export isn't asked. The test now prints that text and the state of the pane. Lesson: when a command does nothing in a test, print what the window says.
 - `theNumbersAsTheyWereTellOfAnExchange` in `compare_panes`: a fault of the test. Its worker left out the key for the proof. The app takes that for a broken answer, so the photo never opened. A worker that can't prove anything sends an empty one. Lesson: a stand-in gives the answers that the real program can give; look in `src/worker/main.cpp`.
+
+- `theGridsMenuOffersIt` in `compare_panes_ui`, in the first run after these fixes: a click on a row of the menu did nothing, and the comparison never began. It had passed in the run before. By reading: the menu was visible, but its rows hadn't got their places yet, so the click went to where the row had been. The tests now click a row only when it has stayed in its place for two frames. Lesson: an open menu isn't a laid-out one; wait for the place before you click it.
+- `photosAreChosenInTheFilmstripToo` in `compare_panes_ui`, on Windows: a click with Ctrl marked nothing in a strip that had just been shown. By reading, the same as with the menu; it wasn't made to happen again. The strip's photos now have to stay in their place for two frames too, and a failure names the marked photos. Lesson: when one test clicks too early, look for the same wait in its neighbours.
 
 ## Grant check
 

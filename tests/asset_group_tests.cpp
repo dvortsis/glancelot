@@ -196,6 +196,7 @@ const QString kChangedCopyLeft = "a.xmp: ChangedCopyLeft: it changed while it wa
 const QString kUnconfirmed = "CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed.";
 const QString kSourceUnknown = "SourceUnknown: copied successfully, but the original source could not be checked.";
 const QString kUnreadable = "Unreadable: it couldn't be checked.";
+const QString kDiffers = "CopyDiffers: what has the source's name now isn't what was copied. The copy stays.";
 const QString kCannotWrite = "Cannot open destination file for writing.";
 struct Ran { QStringList failures, warnings; int succeeded{-1}; };
 // One transfer that copies file by file, with `hook` called at every point.
@@ -2044,8 +2045,9 @@ private slots:
         service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(contents(a), QByteArray("rating=5"));
-        QCOMPARE(failuresOf(finished).size(), 1);
-        QVERIFY(QDir(target.path()).isEmpty());
+        QCOMPARE(failuresOf(finished), QStringList{"a.xmp: " + kDiffers}); // what was copied is nowhere else any more
+        QCOMPARE(cstest::entriesIn(target.path()), QStringList{"a.xmp"});
+        QCOMPARE(contents(target.filePath("a.xmp")), QByteArray("rating=1"));
     }
     void aSourceGoneBeforeTheDeleteLeavesItsCopy() { // the copy may be the only one left
         using copy_safety::FaultPoint;
@@ -2400,7 +2402,7 @@ private slots:
             return armed && !heldOpen && point == FaultPoint::ReadState && path == copy && ++reads > 1; // after the check before the delete
         });
         QVERIFY(armed);
-        QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
+        QCOMPARE(ran.failures, QStringList{changed ? "a.xmp: " + kDiffers : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
                                                     : "a.xmp: CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed." + whereIs(partialIn(target))});
         QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
         QCOMPARE(QFile::exists(copy), changed); // one that isn't saved never has the final name
