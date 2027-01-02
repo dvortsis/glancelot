@@ -1,14 +1,68 @@
 # F6 review: PR 187
 
-**Verdict: CHANGES REQUIRED at `699a1211a4e21a48cadc1ab53550e7d9d036d5a0`.** Three faults, all in the scripts and steps around the installer, and all small to fix. I found no blocking fault in the installer's own script, the app's code, the notices or the tests, but nothing of it has run on Windows.
+**Verdict: APPROVED at `9ce2bde5dc074b6b68633ed420c02f9b1dc59f04`, on the condition that the runs under "Re-review" below come out as named there.** When this was written, those runs had no result. The three blocking faults are fixed.
+
+**First round, at `699a1211a4e21a48cadc1ab53550e7d9d036d5a0`: CHANGES REQUIRED.** Three faults, all in the scripts and steps around the installer, and all small to fix. I found no blocking fault in the installer's own script, the app's code, the notices or the tests, but nothing of it had run on Windows.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet.
-- **Reviewed:** `git diff bfbc80384285be11da441cc126ea12e97a600d55 699a1211a4e21a48cadc1ab53550e7d9d036d5a0`, by reading. Also how it is joined in `118d903d` (batch 25).
+- **Reviewed in the first round:** `git diff bfbc80384285be11da441cc126ea12e97a600d55 699a1211a4e21a48cadc1ab53550e7d9d036d5a0`, by reading. Also how it is joined in `118d903d` (batch 25).
 - **Compiled:** on Linux only, as part of the joined head `09424bdf`. One program of another packet didn't link there. No Windows line has been compiled: the name that the app holds while it runs, the registry part behind `--file-associations`, and the install block in `CMakeLists.txt`.
-- **No test result exists yet** for this packet. Its two Linux runs are queued.
+- **No test result existed** for this packet in either round. Its runs are queued.
 - **What I ran:** short PowerShell probes of single language rules, and `notices.py`'s reading of Qt's own Windows documents. Nothing was built, installed or downloaded.
 
-## Blocking
+## Re-review of the fix round
+
+Reviewed: `git diff 699a1211 9ce2bde5`, by the same reviewer and by reading. The tip `ecc59134ca447752c73e0f943f1a502dec7734b3` adds only the handoff. It joins batch 25 (`118d903d`) without a conflict.
+
+### The blocking points
+
+| Point | Fix | Confirmed |
+| --- | --- | --- |
+| B-1, `Assert` | The parameter is `$Condition`. A test runs the script's own line in PowerShell with a true and a false condition | Yes |
+| B-2, refusal after the smoke test | Only `Glancelot\cache` is allowed. Any other file, the program folder, the uninstall entry, the shortcut, a file type or an entry under "Open with" still stops the script. A test runs the function that decides it | Yes, by reading. The package run has to show that a start leaves nothing else |
+| B-3, the suffix | The quotes are in every place, and `windows_package.ps1` refuses a cut suffix before it builds | Yes |
+
+### What is more than mechanical
+
+- **Import reader.** Each read goes through a bounds check, the loop has a limit, and a damaged file stops the package. I ran it on all 270 libraries of Qt's Windows folders without an error. Of 300 damaged copies of one library, 255 were refused, 45 could still be read, and none ended in another kind of error. It finds the five runtime files that Qt needs.
+- **What the reader doesn't look at:** libraries that are loaded later (delay-loaded), and libraries other than the C++ runtime. That is enough here. The smoke test starts the app with only the Windows folders in its search path, so a missing library of another kind shows there. Only the C++ runtime could hide, because a build machine has it in the Windows folder.
+- **Safe mode.** The step needs a drawn photo with the right colours, and a report that says "safe mode" and names a drawing device without a graphics card. A report without any device fails. On a virtual machine without a graphics card the normal start uses such a device too. So there the step proves that safe mode works without `opengl32sw.dll`, and not that it avoids a real card.
+- **The deleted settings file.** The script deletes one file by its full name, the one that it wrote, and no folder. It can't be a person's file, because the script refuses to start where there is one.
+- **PowerShell tests.** They take the functions and the line out of the real scripts, so they can't drift apart from them. They are skipped where PowerShell 7 is missing, which includes the Linux test image.
+- **Release candidates.** The build kind `rc` and the suffix `-rc.N` alone both stop without the licence texts, in both staging scripts. `dev` and local builds only name what is missing.
+- **Saved settings.** The three names from the first round are now tested through a change in the app, and the waits are on a condition with 10 s. `nearest` is tested through the reset.
+- **Dropped step.** The foreign plugin folder is gone from the smoke test. `own_plugins` covers the rule.
+
+### Runs that the verdict depends on
+
+All on `ecc59134`.
+
+1. **Linux, `f6-packaging`, tag `final`:** compiles, and all 15 tests are green: `persisted_format`, `shell_associations`, `recovery_startup`, `file_opening_ui`, `single_instance`, `about_page_ui`, `build_info`, `path_writes`, `handed_paths`, `open_filter_ui`, `provenance_configure`, `docker_build_args`, `packaging_checks`, `build_hardening`, `build_hardening_tool`. In `persisted_format`, `aResetTakesNearestAway`, `theOptionsOfEachDisplayAreKept` and `theChosenPresetIsKept` pass and aren't skipped.
+2. **Linux, tag `faults`:** compiles, and these are red:
+   - `persisted_format` in all ten test functions
+   - `shell_associations` in `theInstallersSteps`
+   - `recovery_startup` in `earlyParserTakesTheInstallersSteps` and the rows `association-step`, `association-image`, `association-safe`, `association-help` and `association-maintenance`
+   - `provenance_configure`, `docker_build_args` and `packaging_checks`
+3. **Windows, the same list as in 1, and `image_plugin_list`:** compiles with MSVC and is green. `shell_associations` `theInstallersSteps` isn't skipped. `packaging_checks` says "Ran 30 tests" and "OK" without "skipped", so that the three PowerShell tests have run.
+4. **Windows, the package of build kind `dev`:**
+   - "suffix without quotes" is refused with "is not a version suffix".
+   - The steps build, package, archive, extract, tree and hardening end with 0.
+   - `bin` has `msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`, and has neither `opengl32sw.dll` nor `d3dcompiler_47.dll`.
+   - The smoke test ends with 0. Its safe mode part names `d3d11-warp` and `cpu-device-type`, with more than 0 frames.
+   - The settings folder wasn't there before. Afterwards it holds only `Glancelot` and `Glancelot\cache` with its contents. If it was there before, compare the two lists. Anything else means that B-2 isn't fixed yet.
+
+If safe mode is red, `opengl32sw.dll` comes back into the package, as the handoff says, and with it a notice for that file.
+
+### Not blocking
+
+1. `docs/INSTALLING.md` names Windows 10, but "Open in Terminal" is a menu entry of Windows 11. On Windows 10, people hold **Shift**, right-click and select **Open PowerShell window here**.
+2. Only `SECURITY.md` links to that page. `README.md`, and the text for the download page in `docs/RELEASING.md`, should do so too, or nobody finds it.
+3. `SECURITY.md` says that the page shows how to make sure that a download "is the real one". The checksum is in the same place as the file, so it shows that the file arrived unchanged. The page itself says it right.
+4. A damaged program file stops the staging without naming the file. One more word in the message helps.
+
+Still open from the first round, as the handoff lists: notes 5, 6, 7 and 11. The installer, `windows_installer_check.ps1`, the Linux package and the release job have still never run. They have to before the first release, not before this packet lands.
+
+## Blocking (first round, all fixed)
 
 ### B-1. The installer's check can never pass
 
@@ -34,7 +88,7 @@ Fixing B-1 alone would only bring this one to light.
 
 **Fix:** `-Suffix '-rc.1'` in both places. The job passes a variable, which works.
 
-## Not blocking
+## Not blocking (first round)
 
 **Package**
 
@@ -64,7 +118,7 @@ Fixing B-1 alone would only bring this one to light.
 12. The test's first comment says that a key that is "read no more" fails. `nearest` is in the fixture, and no code reads it any more, only the reset removes it. `selectedPreset` and `outputsByDisplay` aren't compared with what the app reads. The other settings are.
 13. `everySettingIsInTheFile` and four command line rows have not been shown to fail. The handoff names them.
 
-## Checked and in order
+## Checked and in order (first round)
 
 - **What the installer touches:** one folder for the person, a Start menu entry, and the entries that the app itself writes. "Remove" leaves the entry of another copy that still exists, and an upgrade doesn't bring back an entry that the person switched off. Settings stay unless the person selects No, and always in a silent uninstall.
 - **A running copy:** the app holds the name that the installer looks for until it ends, and the three `--file-associations` steps don't hold it. They write no message box that could block the installer.
@@ -79,7 +133,7 @@ Fixing B-1 alone would only bring this one to light.
 
 I'm not a lawyer. Naming the exact source archives on Qt's and libtiff's servers looks right for the GPL and the LGPL, as long as they stay reachable; `docs/RELEASING.md` has the check before each release. Open, as the handoff says: Microsoft's runtime beside a GPL program, ICU's text, and the missing texts for the parts inside Qt. A build of the kind `release` stops on the last two and on the runtime's unconfirmed entry.
 
-## Unverified
+## Unverified (first round)
 
 - Everything on Windows: compile, package, smoke test, installer, its check, and the runbook. Before the full gate, the joined head needs a Windows build, and `windows_package.ps1` needs one run.
 - The Linux package for real, with ICU's file names and Qt's Linux documents.
