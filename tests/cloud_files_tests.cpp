@@ -753,7 +753,7 @@ private slots:
         QVERIFY(result.outcome != DeleteOutcome::Trashed); QVERIFY(QString::fromStdString(result.message).contains("only online"));
         QVERIFY(QString::fromStdString(result.message).contains("Download it first")); // an .xmp file can't be opened
         QVERIFY(QFileInfo::exists(synced->path("trash.png"))); QVERIFY(synced->fetched("trash.png").isEmpty());
-        if (!QFileInfo::exists(synced->path("Album/inside.png"))) QSKIP(qPrintable("The folder with such a file couldn't be made: " + synced->said.filter("Album: ").join(", ")));
+        QVERIFY2(QFileInfo::exists(synced->path("Album/inside.png")), qPrintable("The folder with such a file couldn't be made: " + synced->said.filter("Album: ").join(", ")));
         std::atomic<int> calls{0}; Bin bin(calls);
         const auto folder = executeDeletion(planDeletion({native(synced->path("Album"))}), bin); QCOMPARE(int(folder.size()), 1);
         QCOMPARE(QString::fromStdString(folder[0].message), QString(detail::kOnlineInside) + "inside.png"); QCOMPARE(calls.load(), 0);
@@ -770,7 +770,7 @@ private slots:
         }
         const auto here = cloud_test::versionOf(file);
         QVERIFY(synced->tell("free free.png"));
-        if (!synced->said.contains("freed free.png")) QSKIP(qPrintable("The test's sync program couldn't free the file: " + synced->said.filter("not freed").join(", ")));
+        QVERIFY2(synced->said.contains("freed free.png"), qPrintable("The test's sync program couldn't free the file: " + synced->said.filter("not freed").join(", ")));
         const auto freed = cloud_test::versionOf(file);
         qInfo("ALLOCATED (size:time:room on the drive): online %s, downloaded %s, freed up %s", qPrintable(online), qPrintable(here), qPrintable(freed));
         QVERIFY(detail::isOnlineOnly(native(file))); QVERIFY(!here.isEmpty() && !freed.isEmpty());
