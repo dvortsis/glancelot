@@ -6,7 +6,7 @@ Some things can't be proved by an automated test: how sharp a pixel is on your s
 
 The checks are sorted into three lists:
 
-- **List A: you, before 1.0.** What can lose photos, or needs a real graphics card, monitor, drive, ear or your own account. **About 3 hours** (173 minutes) with all the hardware, about 2 hours without a second monitor, a colour profile, a screen reader and OneDrive.
+- **List A: you, before 1.0.** What can lose photos, or needs a real graphics card, monitor, drive, ear or your own account. **About 3 hours** (178 minutes) with all the hardware, about 2 hours without a second monitor, a colour profile, a screen reader and OneDrive.
 - **List B: an agent, before 1.0,** on the desktop of the Windows test machine, with the release candidate. Nothing for you to do except start that machine. The steps are in [BY-AGENT.md](BY-AGENT.md).
 - **List C: good to have.** About 2 hours more, whenever you like.
 
@@ -24,12 +24,12 @@ Do it top to bottom. Stop at any row; the next time go on there. A row that says
 | A4 | [Graphics driver restart, comparison, sleep and lock](graphics-driver.md), checks 1 to 3 (save your work first) | Your graphics card | 20 min | ☐ | ☐ | ☐ |
 | A5 | One sitting with a stick: [storage](storage.md) checks 1, 2, 6 and 7: pulled drive, move and delete, marks | A USB stick you can spare | 30 min | ☐ | ☐ | ☐ |
 | A6 | [Second monitor](second-monitor.md), part A | Two monitors (if you have them) | 15 min | ☐ | ☐ | ☐ |
-| A7 | [Colours of each monitor](monitor-colours.md) (arrives with packet D4) | A monitor with a colour profile (if you have one) | 15 min | ☐ | ☐ | ☐ |
+| A7 | [Colours of each monitor](monitor-colours.md) | A monitor with a colour profile (if you have one). For check 7 also a second PC, and Windows Pro on yours | 20 min | ☐ | ☐ | ☐ |
 | A8 | [Screen reader](screen-reader.md), checks 1, 2 and 7: what you hear | NVDA, free (if you have it) | 10 min | ☐ | ☐ | ☐ |
 | A9 | [Final try-out](F7-UX-RETEST.md), your ten tasks by keyboard | Any PC | 20 min | ☐ | ☐ | ☐ |
 | A10 | [Photos that are only in OneDrive](ONEDRIVE.md) | OneDrive (if you have it) | 10 min | ☐ | ☐ | ☐ |
 
-Together 173 minutes.
+Together 178 minutes.
 
 ### List B: an agent on the test machine
 

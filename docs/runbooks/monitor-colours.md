@@ -1,14 +1,14 @@
 # Colours of each monitor
 
-**Draft for packet F5B.** Nothing here has been tried on real hardware yet.
+Nothing here has been tried on real hardware yet.
 
-**You need:** a Windows PC and a monitor with a colour profile of its own. Most useful is a wide-gamut monitor beside a normal one. **Time:** 15 minutes.
+**You need:** a Windows PC and a monitor with a colour profile of its own. Most useful is a wide-gamut monitor beside a normal one. **Time:** 15 minutes, and 5 more for check 7.
 
 **No such monitor?** Write `not runnable without a monitor with a colour profile`. With one monitor, leave out check 3.
 
 **What this checks:** photos get the colours of the monitor they are on, once and not twice. How exact the colours are can only be told with a measuring device.
 
-First do "Prepare once" in the [README](README.md). The build must contain D4.
+First do "Prepare once" in the [README](README.md).
 
 ## Set up
 
@@ -19,6 +19,8 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 
 ## 1. What Glancelot says
 
+**List A** (you).
+
 1. Open the photo.
 2. Press **Ctrl+,** and open **Capabilities**. Read "Colours matched to the monitor".
 3. Press **Ctrl+Shift+P**, type `displays`, choose **Displays and workspaces** and then each monitor in the list.
@@ -27,6 +29,8 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 
 ## 2. The colours
 
+**List A** (you).
+
 1. Show the photo beside the same file in a program that is known to use monitor profiles, on the same monitor.
 2. Compare the red, the skin and the darkest parts.
 
@@ -34,12 +38,16 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 
 ## 3. From one monitor to the other
 
+**List A** (you).
+
 1. Drag the window slowly over the border. Stop in the middle, then go on.
 2. Do it again, back and forth, without letting go.
 
 **You should see:** the colours change once, shortly after the window stops with most of it on the other monitor. Nothing flickers while it moves, and the photo doesn't load again.
 
 ## 4. Another profile while the photo is shown
+
+**List A** (you).
 
 1. In **Color Management**, set another profile as default for the monitor. `sRGB IEC61966-2.1` is always there.
 2. Go back to Glancelot and wait up to ten seconds.
@@ -49,6 +57,8 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 3. Set the profile from your notes as default again.
 
 ## 5. HDR or automatic colour management
+
+**List A** (you).
 
 1. Turn on HDR, or automatic colour management, for a monitor that has it.
 2. Go back to Glancelot and wait up to ten seconds. For up to five seconds the colours can be converted twice and look wrong, until Glancelot has noticed the change.
@@ -60,11 +70,15 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 
 ## 6. Lock and unlock
 
+**List A** (you).
+
 1. With a photo on a monitor whose profile Glancelot names, press **Windows+L**. Wait ten seconds and sign in again.
 
 **You should see:** the same colours at once. They don't change a few seconds later.
 
 ## 7. A remote desktop session
+
+**List A** (you).
 
 **You need:** a second computer, and Windows Pro on this one. Otherwise write `not runnable without a remote desktop session`.
 
