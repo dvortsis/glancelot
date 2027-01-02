@@ -289,6 +289,11 @@ Granted by the lead for D1B. It adds to the protocol and to the limits; the rule
 - **A photo that can't be decoded in full** keeps its Fit, with the status "Scaled preview: the photo is too large to be shown in full detail." No Full decode of it is started while it is on screen.
 - **Damaged or unknown.** Content that starts like a supported format but can't be read is reported as damaged. Only other content gets the list of supported formats.
 
+### Protocol versions 4 and 5
+
+- **Version 4 (SHOWN-FILE-IDENTITY).** `decoded` adds `"seen"`, the identity of the file that was read. It is an empty object if the file changed while it was read.
+- **Version 5 (D2).** The new argument `--capabilities`, alone: the worker opens no file, answers once with `{"phase": "capabilities", "formats", "missing", "qt"}` and ends. In `decoded`, `"color"` has a text of its own for a CMYK photo without a usable profile (`kPlainInk`).
+
 ### Decoder ahead (DECODER-AHEAD, protocol version 6)
 
 argv `[--ahead]`. 100 milliseconds after the pixels of a photo are there, so that it is drawn first, the viewer starts one decoder for the next one. It loads the codecs and waits for one line, `{"arguments": [...]}`, with the arguments of a scaled decode and an absolute path. Then it goes on as if it had been started with them: probe, reply, decoded, end. It refuses every other request and ends. So no process sees two files, and there is no state to reset and no request id.
