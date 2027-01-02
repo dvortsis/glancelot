@@ -402,6 +402,7 @@ private slots:
     void everySelectedItemHasAPrimaryMark_data() {
         QTest::addColumn<QStringList>("kinds");
         QTest::newRow("in the grid") << QStringList{"grid item", "folder", "favourite", "view button", "button that stays on", "type chip"};
+        QTest::newRow("in the filter's line") << QStringList{"filter pin"};
         QTest::newRow("in the settings") << QStringList{"palette card"};
         QTest::newRow("beside the photo") << QStringList{"filmstrip photo"}; // the last one, because it leaves the grid
     }
@@ -409,6 +410,8 @@ private slots:
         QFETCH(QStringList, kinds);
         item("settingsButton")->forceActiveFocus(Qt::TabFocusReason); // a focused item shows the focus ring instead
         if (kinds.contains("type chip")) h->fileGrid.setKindFilter("image");
+        if (kinds.contains("filter pin")) { h->fileGrid.setFilter("p", true); QTRY_VERIFY_WITH_TIMEOUT(item("gridFilterBar")->isVisible(), kWait); }
+        const auto unfiltered = qScopeGuard([&] { if (kinds.contains("filter pin")) { h->fileGrid.setFilterPersistent(false); h->fileGrid.clearFilter(); } });
         h->fileGrid.select(h->fileGrid.rowOf(photo(2)));
         if (kinds.contains("favourite")) h->favorites.setCurrentDirectory(files.path()); // as app/main.cpp does
         if (kinds.contains("palette card")) {
@@ -429,6 +432,7 @@ private slots:
         const auto one = [&](const QString& kind, bool selected) -> QQuickItem* {
             if (kind == "grid item") return cell(selected ? 2 : 3);
             if (kind == "button that stays on") return item(selected ? "foldersToggle" : "openButton");
+            if (kind == "filter pin") return item(selected ? "gridFilterPersistenceButton" : "gridFilterClearButton");
             if (kind == "palette card" || kind == "filmstrip photo") {
                 const bool card = kind == "palette card";
                 for (auto* candidate : within(item(card ? "paletteGrid" : "filmstripList"))) {
@@ -477,10 +481,6 @@ private slots:
         }
         QVERIFY2(misses.isEmpty(), qPrintable(QString("%1 misses:\n").arg(misses.size()) + misses.join("\n")));
     }
-};
-
-QTEST_MAIN(ContrastUiTests)
-#include "contrast_ui_tests.moc"
     // MENU-ROW-CONTRAST: the fill of the row that a key has chosen is faint in every palette. The focus ring around it isn't.
     void theMenuRowChosenByKeyStandsOut_data() {
         QTest::addColumn<QString>("menu");
@@ -532,3 +532,7 @@ QTEST_MAIN(ContrastUiTests)
         qInfo("%s: the ring has at least %.2f:1", qPrintable(menu), weakest);
         QVERIFY2(misses.isEmpty(), qPrintable(misses.join("; ")));
     }
+};
+
+QTEST_MAIN(ContrastUiTests)
+#include "contrast_ui_tests.moc"

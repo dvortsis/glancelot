@@ -927,10 +927,7 @@ Rectangle {
                     focusPolicy: Qt.NoFocus
                     implicitHeight: Theme.controlHeight - Theme.gapSm
                     implicitWidth: implicitHeight
-                    background: Rectangle {
-                        radius: Theme.radiusControl
-                        color: fileGrid.filterPersistent ? Theme.selection : (filterPinButton.hovered ? Theme.hover : "transparent")
-                    }
+                    selected: fileGrid.filterPersistent
                     onClicked: fileGrid.toggleFilterPersistence()
                 }
                 UiButton {
