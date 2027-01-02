@@ -923,7 +923,7 @@ ApplicationWindow {
             else { stopSlideshow(); return }
         }
         slideshowTabs = tabs
-        if (viewer.directory !== slideshowDirectory) {
+        if (pathKey(viewer.directory) !== pathKey(slideshowDirectory)) {
             if (!slideshowStepFrom.length) { stopSlideshow(); return } // not the slideshow's own step across a folder boundary
             slideshowDirectory = viewer.directory
         }
@@ -2598,6 +2598,7 @@ ApplicationWindow {
     Filmstrip {
         id: filmstripPanel
         objectName: "filmstrip"
+        pathKey: app.pathKey
         compact: app.height < 480
         x: app.paneRect("filmstrip").x; y: app.paneRect("filmstrip").y
         width: app.paneRect("filmstrip").width; height: app.paneRect("filmstrip").height
