@@ -1,13 +1,13 @@
 # Review, round 4: a folder that is away, and marks during a look (C2B)
 
-**Verdict: APPROVED, provided that the head is compiled on both systems and the rows under "Runs" come out as listed.** Nothing blocking. By reading only; no run of this code has been seen.
+**Verdict: APPROVED, provided that the head is compiled on both systems and the rows under "Runs" come out as listed.** Nothing blocking. By reading only; no run of this head has been seen.
 
 | | |
 |---|---|
 | Reviewed | `git diff 58ce181f6150defefe56bc8471e46dadc2156ecb 7176763f528494b05f8fdb618a96961400fdbf79` of `claude/marks-portions` (PR 204). The code is that of `bbb209a1d0878804aaa3283032524ac4a80a2f31`; the last commit is only the handoff |
 | Before | `MARKS-PORTIONS-REVIEW-R3.md` on `claude/review-marks-portions-r3` |
 | Compiled | Not yet. I found no compile error by reading, on either system. The fault patch applies to this head |
-| Trial merges | No conflict with `main` (`29b209a3`), `lead/integrate-27` (`64738daf`) or `claude/marks-waiting` (`83e16388`, PR 206) |
+| Trial merges | No conflict with `main` (`29b209a3`), `lead/integrate-27` (`64738daf`) or `claude/marks-waiting` (`83e16388`, PR 206). With PR 206 there is still something to change by hand, see point 4 |
 
 Both points of round 3 are corrected: the folder that is away (1, blocking) and the decoded photos (2).
 
@@ -21,6 +21,10 @@ Both points of round 3 are corrected: the folder that is away (1, blocking) and 
 - Simple remedy: the viewer remembers that a look which wasn't complete was told. At the next complete look it then sends `filesInvalidated()` even if nothing or only sidecars differ, but leaves the decoded photos. Point 2 of round 3 was about those, and one more listing is cheap. The row "the look is told" would then allow two reports. For the second case alone it is enough to set `Whole` only if every entry and the folder at the end could be read.
 
 **2. The comment on `End` says a little too much** (`fs_revision.hpp:188`). "Broken: the folder can't be reached" isn't so when it goes after its last names were read: that is `Whole`. The wait is right all the same, because only `Limit` makes it longer.
+
+**3. A large folder that goes away just before its limit still gets the long wait** (`fs_revision.hpp:216`). `Limit` is set whatever could be read up to there. If a share drops while the last names before the limit are looked at, those fail, the look still ends at its limit, and the time of the failures counts ten times. So the next look can come up to five minutes later. That needs a folder above the limit and a drop within its last batch of names, and a step to another photo or "Try again" looks at once. Remedy: the long wait only if everything up to the limit could be read.
+
+**4. For the join with PR 206,** as in round 3, and still open there at `83e16388`: Git joins the branches without a word, and `lookAtWaiting()` then has `service.reader()`. It should be `service.reader({}, true)`, so that kept marks are checked by a listing of their own.
 
 ## The questions
 
@@ -41,7 +45,7 @@ Both points of round 3 are corrected: the folder that is away (1, blocking) and 
 
 **Can a real change be taken for "only marks"?** A new or replaced photo can't: the complete look has it, and its entry differs from the last complete one. That also clears the decoded photos, so none of a changed file is kept. A photo that is gone is found if the last complete look had it. What is left is point 1.
 
-**Is a folder that is away looked at as soon as before?** Yes. Without `Limit`, `nextWait()` is the expression from before this packet: at most 30 s, counted from the end of the look. That holds for a slow failure and for a listing that breaks off. A wait of up to five minutes from a large folder drops to 30 s at the first look that fails. If a large, slow folder goes away during such a wait, the next step to a photo in it has it looked at once, because that photo can't be found (`nextImage()` returns false).
+**Is a folder that is away looked at as soon as before?** Yes, apart from point 3. Without `Limit`, `nextWait()` is the expression from before this packet: at most 30 s, counted from the end of the look. That holds for a slow failure and for a listing that breaks off. A wait of up to five minutes from a large folder drops to 30 s at the first look that fails. If a large, slow folder goes away during such a wait, the next step to a photo in it has it looked at once, because that photo can't be found (`nextImage()` returns false).
 
 **Does anything decide about files by this?** No. `Snapshot::end`, `gap` and `folderChange` are used only for the wait and for what is told. The reject action, moves and marks read the files themselves, strictly, and what a command compares with (`seenFiles()`) hasn't changed.
 
@@ -74,9 +78,11 @@ At `bbb209a1` or later, with the same code.
 
 **Linux, left from round 3:** 19 red in the second row of `aChangeDoesntHoldUpTheFilter`, and 22 red there and in `aMarkThatChangedJustBeforeTheReportDecides`.
 
-**Windows, once:** `fs_watch_cost`. The sum has to take clearly less time for each file than the look.
+**Seen on Windows with the code before this fix** (`d749caff`), and not touched by it:
 
-The other Windows programs of round 3's list were green with the code before this fix. The full gate runs them on the joined head.
+- `culling_ui`, `culling_pairs_ui`, `mark_filter`, `sidecar_write`, `sidecar_tiles_ui`, `kept_marks`, `rating_badge_ui`, `diagnostics` and `path_writes` are green. The full gate runs them again.
+- `fs_watch_cost`, which round 3 asked for: a look takes about 75 µs for each file and the sum about 6 µs, so 1.5 s for a look at 20,000 files and 1.1 to 1.2 s for the sum of 200,000. That point is settled. The program always reports a failure, because that is how it shows its times.
+- Faults 14-17 and 21 are red in the rows of round 3.
 
 ## Unverified
 
