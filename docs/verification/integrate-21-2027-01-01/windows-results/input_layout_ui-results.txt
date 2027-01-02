@@ -1,0 +1,39 @@
+********* Start testing of InputLayoutUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : InputLayoutUiTests::initTestCase()
+PASS   : InputLayoutUiTests::eachLayoutNamesItsKeys()
+PASS   : InputLayoutUiTests::theSystemsOwnCombinations()
+QWARN  : InputLayoutUiTests::whatIsRecordedIsShownAndRuns() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : InputLayoutUiTests::whatIsRecordedIsShownAndRuns() No QRhi found for window 0x25b407c6f40, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::whatIsRecordedIsShownAndRuns()
+QWARN  : InputLayoutUiTests::altGrTypesAndRunsNothing() No QRhi found for window 0x25b45347d70, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::altGrTypesAndRunsNothing()
+QWARN  : InputLayoutUiTests::aRecordedQuestionMarkIsRefused() No QRhi found for window 0x25b41e93e40, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::aRecordedQuestionMarkIsRefused()
+QWARN  : InputLayoutUiTests::aSavedQuestionMarkLeavesTheWindowItsKey() No QRhi found for window 0x25b4534c270, QQuickRhiItem will not be functional
+QWARN  : InputLayoutUiTests::aSavedQuestionMarkLeavesTheWindowItsKey() No QRhi found for window 0x25b41e91540, QQuickRhiItem will not be functional
+QWARN  : InputLayoutUiTests::aSavedQuestionMarkLeavesTheWindowItsKey() No QRhi found for window 0x25b40b3c340, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::aSavedQuestionMarkLeavesTheWindowItsKey()
+QWARN  : InputLayoutUiTests::aHoldEndsWithItsPhysicalKey() No QRhi found for window 0x25b41e92c40, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::aHoldEndsWithItsPhysicalKey()
+QWARN  : InputLayoutUiTests::aHeldKeyRunsNothingElse() No QRhi found for window 0x25b41cae1b0, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::aHeldKeyRunsNothingElse()
+QWARN  : InputLayoutUiTests::anOldShiftedSymbolWorksAgain() No QRhi found for window 0x25b41e91740, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::anOldShiftedSymbolWorksAgain()
+PASS   : InputLayoutUiTests::anOldShortcutTakesNoOtherOnesKey()
+QWARN  : InputLayoutUiTests::aCompositionKeepsItsKeys() No QRhi found for window 0x25b41cadeb0, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::aCompositionKeepsItsKeys()
+QWARN  : InputLayoutUiTests::aSystemCombinationSaysSoAndBindsNothing() No QRhi found for window 0x25b473b4290, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::aSystemCombinationSaysSoAndBindsNothing()
+QWARN  : InputLayoutUiTests::aTakenShortcutAsksOnce() No QRhi found for window 0x25b41cad8b0, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::aTakenShortcutAsksOnce()
+QWARN  : InputLayoutUiTests::whatCountsAsTaken() No QRhi found for window 0x25b41e93e40, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::whatCountsAsTaken()
+PASS   : InputLayoutUiTests::aSettingsFileOfEachSystem()
+QWARN  : InputLayoutUiTests::aFavoriteOfTheOtherSystemIsNotOpened() No QRhi found for window 0x25b41cad7b0, QQuickRhiItem will not be functional
+PASS   : InputLayoutUiTests::aFavoriteOfTheOtherSystemIsNotOpened()
+PASS   : InputLayoutUiTests::theGeneratedKeysAreTheSystemsOwn()
+PASS   : InputLayoutUiTests::cleanupTestCase()
+Totals: 19 passed, 0 failed, 0 skipped, 0 blacklisted, 36196ms
+********* Finished testing of InputLayoutUiTests *********

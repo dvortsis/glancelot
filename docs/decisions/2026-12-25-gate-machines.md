@@ -5,7 +5,7 @@ Decided by the user on December 25, 2026.
 ## Decision
 
 - Nothing is built, tested or measured on the user's Windows PC any more. A Linux and a Windows virtual machine, set up by the user, do it.
-- The two machines are not meant to run at the same time. The Windows machine is normally off; the user turns it on when it's needed.
+- The two machines are not meant to run at the same time. The Windows machine is normally off; the user turns it on when it's needed. (Since January 1, 2027 they may work at the same time: [the trial](2027-01-01-both-gate-machines.md).)
 - The full gate stays the rule: `scripts/build.ps1 -Test` on Windows and, where `scripts/ci/gate_scope.py` asks for it, `docker build` on Linux, both on the exact commit to be merged. They may be two runs of `windows-gate.yml` (`part=windows`, `part=linux`).
 
 ## Consequences (lead)

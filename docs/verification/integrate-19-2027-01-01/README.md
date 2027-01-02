@@ -32,7 +32,7 @@ The first run was slower as a whole, on the same commit:
 - In the second run, half of the programs took at most 1.02 times as long as in batch 18.
 - **The cause of the slow period isn't known.** The same commit passed in the second run, so the code alone doesn't explain it.
 
-Slower than in batch 18 in both runs are programs that test what this batch changed, above all `operation_journal_service` (2.5 times in the second run) and `animation_stream` (2.1 times). A copy now waits until the drive has it, and animations are read by another process.
+Slower than in batch 18 in both runs are programs that test what this batch changed, above all `operation_journal_service` (2.5 times in the second run), `thumbnails` (2.2 times) and `animation_stream` (2.1 times). A copy now waits until the drive has it, and animations are read by another process.
 
 ## Skipped test functions
 
