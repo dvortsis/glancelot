@@ -6,7 +6,7 @@ The user also gave the two machines processor cores of their own, so that neithe
 
 ## First result
 
-Batch 20 was the first full gate with both halves side by side. Both passed without a retry ([evidence](../verification/integrate-20-2027-01-01/README.md)), compared with [batch 19](../verification/integrate-19-2027-01-01/README.md), whose halves ran one after the other:
+Batch 20 was the first full gate with both halves side by side. Both passed without a retry ([evidence](../verification/integrate-20-2027-01-01/README.md)), compared with [batch 19](../verification/integrate-19-2027-01-01/README.md), whose halves ran one after the other. For Linux that is batch 19's second run; in its first run, `fs_watch_budget` failed in a slow period:
 
 | | Windows | Linux |
 | --- | --- | --- |
@@ -15,8 +15,8 @@ Batch 20 was the first full gate with both halves side by side. Both passed with
 | `folder_grid` | 290.7 s (was 298.9 s) | 211.2 s (was 222.5 s) |
 | The whole job | 127 min (was 111) | 96 min (was 79) |
 
-- The speed tests are as steady as before.
-- The whole jobs took longer. Eight new test programs account for about 7 minutes of it on Windows and 5 on Linux. The rest is mostly the build, which uses all cores and may well be slowed down by the other machine.
+- The speed tests weren't slower in this run. One run doesn't show how steady they are.
+- The whole jobs took longer. Eight new test programs account for about 7 minutes of it on Windows and 5 on Linux. The rest is the build: 49 minutes instead of 41 on Windows, and 50 instead of 37 on Linux. Part of that is more to build (9 % more steps on Windows), and the other machine may slow it down too.
 - Both halves together took 127 minutes instead of the 223 they would have taken one after the other.
 
 The trial goes on with the next batches.

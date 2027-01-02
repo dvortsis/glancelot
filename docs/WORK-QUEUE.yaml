@@ -15,12 +15,9 @@ operating_model: "AGENTS.md (October 22, 2026): lead plus track and fresh-contex
 phase0_memory_action: act_mvk70jg4_e555f0e2e57c
 current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
-  B3-FOLLOWUPS: "File conflict with a running slice: its Export item for the context menu needs ui/PhotoGrid.qml, which C2A (PR 134) is changing. Starts when that has merged."
-  TEST-MACHINE: "CI queue, December 31, 2026, still so on January 1, 2027: one gate machine works at a time, and its queue is full. It holds every ready slice that has to be built, except small ones: each of those may be written now and queue one targeted run. Started that way: VIEW-05-07 (PR 141), EXPORT-QUESTION-TIMING (PR 142), CONTRAST-AFTER-E6 (PR 143), A7A (PR 144), E5-REQ (PR 147), RAW-DATES (PR 149), BACKGROUND-PRESET-KEEP (PR 150) and CLOSE-CLEAN-SLOW (PR 151). Also written and waiting for their runs: E1B, FILE-SAFETY-02, C3, D2, E4, META-01-FULL, SHOWN-FILE-IDENTITY, D3, B8A and CLOUD-FILES. PARALLEL-TESTS isn't held, because it shortens the queue. Ends when the queue has room."
+  TEST-MACHINE: "CI queue, December 31, 2026, still so on January 1, 2027: the Linux machine's queue is full. It holds every ready slice that has to be built, except small ones: each of those may be written now and queue one targeted run. Started that way: VIEW-05-07 (PR 141), EXPORT-QUESTION-TIMING (PR 142), CONTRAST-AFTER-E6 (PR 143), A7A (PR 144), E5-REQ (PR 147), RAW-DATES (PR 149), BACKGROUND-PRESET-KEEP (PR 150) and CLOSE-CLEAN-SLOW (PR 151). Also written and waiting for their runs: E1B, FILE-SAFETY-02, C3, D2, E4, META-01-FULL, SHOWN-FILE-IDENTITY, D3, B8A and CLOUD-FILES. PARALLEL-TESTS isn't held, because it shortens the queue. Ends when the queue has room."
   CLIPBOARD-FIX: "File conflict with a running slice: C2A (PR 134) is changing ui/PhotoGrid.qml. Starts when that has merged."
-  DETACHED-KEYS: "File conflict with a running slice: C2A (PR 134) and C3 (PR 157) are changing ui/Main.qml. Starts when those have merged."
   BUTTON-SPACE: "File conflict with a running slice: C2A (PR 134) is changing what Space does at a photo, in ui/Main.qml. Starts when that has merged."
-  GRID-HEADER-STATES: "File conflict with a running slice: C2A (PR 134) is changing ui/PhotoGrid.qml. Starts when that has merged."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -1689,10 +1686,11 @@ tasks:
     pr: 59
   - id: MENU-TARGET
     title: "Grid menu commands act on the photo that was right-clicked"
-    state: "planned"
+    state: implementing
     wave: 2
     owner: "track"
-    branch: "claude/menu-target"
+    branch: "claude/grid-look"
+    pr: 184
     depends: ["A1", "B1-FOLLOWUP"]
     requirements: ["UX-15"]
     outcome: "In a multi-selection, one-file commands act on the file under the pointer and the others on the whole selection, with a count. Empty grid space offers no row that acts on the selection. The menu gains Rename, Show in folder and Copy path. A command whose file has gone says so."
@@ -1787,7 +1785,9 @@ tasks:
     state_note: "1.1 by rule 2 of docs/decisions/2026-12-25-scope-and-build-rules.md. From docs/verification/D1A-REVIEW-R5.md."
   - id: NO-NEEDLESS-RESTART
     title: "The folder watcher doesn't restart the decode of an unchanged file"
-    state: "planned"
+    state: implementing
+    branch: "claude/open-faster"
+    pr: 185
     wave: 3
     owner: "track"
     depends: ["D1A", "FAILED-OPEN-RACE"]
@@ -1808,7 +1808,9 @@ tasks:
     state_note: "Lead, December 23, from the F5A runbooks."
   - id: GRID-KEEPS-LIST
     title: "The grid keeps its list when the view changes"
-    state: planned
+    state: implementing
+    branch: "claude/open-faster"
+    pr: 185
     wave: 5
     owner: "track"
     depends: ["C2A"]
@@ -1853,7 +1855,9 @@ tasks:
     state_note: "Merged January 1, 2027 in PR 167 (05e557d0) after the full gate on aaa37163 (docs/verification/integrate-20-2027-01-01/README.md). Note 3 of docs/verification/DIALOG-FRAME-REVIEW.md. The lead added the end and the failure of an export on December 31, 2026, and allowed tests/export_ui_tests.cpp and tests/dialog_frame_ui_tests.cpp for the waits that this needs."
   - id: OPEN-BEFORE-THUMBNAILS
     title: "The photo the user opens goes before thumbnail work"
-    state: "planned"
+    state: implementing
+    branch: "claude/open-faster"
+    pr: 185
     wave: 3
     owner: "track"
     depends: ["D1A"]
@@ -1863,7 +1867,9 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
   - id: DECODER-AHEAD
     title: "Start a decoder ahead of the next photo"
-    state: "planned"
+    state: implementing
+    branch: "claude/open-faster"
+    pr: 185
     wave: 3
     owner: "track"
     depends: ["D1A"]
@@ -2118,21 +2124,23 @@ tasks:
     title: Session tag, filters and file actions on the filtered photos (second half of C2)
     requirements: [META-06, META-07]
     owner: lead
-    state: planned
+    state: implementing
+    branch: "claude/c2b"
+    pr: 186
     depends: ["C2A"]
     wave: 4
     outcome: "A session tag command that writes no file; a filter by tag, pick, reject or rating; delete, copy, move and copy path act on the filtered photos, with a count and the existing confirmation."
     acceptance: "A UI test: a session tag writes no file (source and sidecar hashes unchanged); filter to rejects, delete them through the existing confirmation, and only those files are in the plan. Fresh review and a full gate; docs/handoff/C2B-HANDOFF.md"
     granted_files: ["agreed with the lead at the start"]
-    state_note: "Also to settle here: rating and moving a large selection at the same time (N4 of BATCH-22-MERGE-REVIEW.md on claude/review-batch-22). The rules for deleting rejected photos are in the note of C2."
+    state_note: "The rules for deleting rejected photos are in the note of C2."
   - id: MARKS-BY-IDENTITY
-    title: "Stars, flags and labels carry the identity of the shown photo"
+    title: "Stars, flags and labels use the same checks as the file commands"
     state: planned
     wave: 1.1
     owner: "track"
     depends: ["C2A", "SHOWN-FILE-IDENTITY"]
     requirements: ["META-05"]
-    outcome: "A mark goes by the identity of the shown photo, as the file commands do since SHOWN-FILE-IDENTITY."
+    outcome: "A mark goes through the checks that the file commands have since SHOWN-FILE-IDENTITY."
     acceptance: "A test for each way to mark a photo. Fresh review and a full gate"
     granted_files: ["agreed with the lead at the start"]
     state_note: "From the review of batch 22. 1.0.x or 1.1."
@@ -2844,7 +2852,9 @@ tasks:
     title: "Grid header that tells the truth and holds still (no-match state, fixed control positions, fit in the Both view)"
     requirements: ["UX-16", "UX-02"]
     owner: "lead"
-    state: "ready"
+    state: implementing
+    branch: "claude/grid-look"
+    pr: 184
     state_note: "Visual audit VIS-3, the 1.0 part: V1-03, V1-07, V1-13, V1-37 (reports not yet published). Waits for A1 (PR 7) and E6 (PR 25), which both rewrite ui/PhotoGrid.qml. The rest of VIS-3 is GRID-HEADER-POLISH. A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file."
     depends: ["A1", "E6"]
     wave: 4
@@ -2868,7 +2878,9 @@ tasks:
     title: "An unpinned folder panel does not cover the grid"
     requirements: ["UX-03", "UX-14"]
     owner: "lead"
-    state: "ready"
+    state: implementing
+    branch: "claude/grid-look"
+    pr: 184
     state_note: "Visual audit VIS-6, the 1.0 part: V1-09 (reports not yet published), observed on c326602. In grid view the bars do not hide, so an unpinned panel stays over the grid's up button, folder name and first column. The finding that the tree does not expand to the current folder is withdrawn. The rest of VIS-6 is FOLDER-PANEL-POLISH."
     depends: []
     wave: 4
@@ -2901,7 +2913,9 @@ tasks:
     granted_files: ["ui/UiButton.qml (the focus ring)", "ui/SettingRow.qml (the dot's colour)", "ui/UiSwitch.qml (the dot's colour)", "ui/PhotoGrid.qml (the filter pin's on-state; after GRID-HEADER-STATES merges)", "ui/Theme.qml (only if a ring or marker token is needed)", "tests/theme_tests.cpp", "tests/contrast_ui_tests.cpp", "cmake/ContrastUiTests.cmake", "CMakeLists.txt (one include line)"]
   - id: ACCENT-TEXT-CONTRAST
     title: "Text and marks in the accent colour are readable on light surfaces"
-    state: "planned"
+    state: implementing
+    branch: "claude/grid-look"
+    pr: 184
     wave: 5
     owner: "track"
     depends: ["CONTRAST-AFTER-E6"]
@@ -3180,7 +3194,9 @@ tasks:
     state_note: "Approved by reading at abecb903 (docs/verification/PARALLEL-TESTS-REVIEW.md). Nothing is measured yet. Calculated from batch 17: Windows 3645 s to between 1726 and 1966 s, Linux 2151 s to between 1018 and 1159 s. Head 6ef536a7 has batch 18 in it and gives animation_stream its cost. The five runs wait for a free gate machine. Batch 19 changed cmake/AnimationStreamTests.cmake too: take its time limit when main is merged. A new lock or limit that they ask for needs a look at its diff. The labels budget and clipboard with their locks, and a settings folder for each test, exist already. In 1.0 because the gate limits how fast packets land; it also saves GitHub minutes."
   - id: BUILD-ONCE
     title: "The app's sources are compiled once for all test programs"
-    state: "planned"
+    state: implementing
+    branch: "lead/build-once"
+    pr: 183
     wave: 5
     owner: "lead"
     depends: ["PARALLEL-TESTS"]
