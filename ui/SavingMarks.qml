@@ -21,16 +21,18 @@ Item {
     signal closed()
     signal leftToRead() // the marks are done, and a notice keeps the window open
 
+    // D3: the warning can't have been read yet. This stays true for a second only, so that closing again also works once the card is back.
+    function saidJustNow() { return askedUnseen > 0 && Math.abs(Date.now() - askedUnseen) < 1000 }
     function mayClose() {
         if (!viewer.culling.saving) return true
-        if (dialog.visible && (closeAnyway || viewer.culling.stalled)) { stopWaiting(); dialog.close(); return true }
+        if (dialog.visible && (closeAnyway || (viewer.culling.stalled && !saidJustNow()))) { stopWaiting(); dialog.close(); return true }
         if (!waiting) { wentWrong = false; lostId = 0; waiting = true; patience.restart() }
         return false
     }
     // D3: nothing can be drawn in the window, so UnseenClosing.qml says the question elsewhere, at once. Closing again is the answer,
     // but not by a key that is held or pressed twice.
     function mayCloseUnseen() {
-        if (askedUnseen > 0 && Math.abs(Date.now() - askedUnseen) >= 1000) { stopWaiting(); dialog.close(); return true }
+        if (askedUnseen > 0 && !saidJustNow()) { stopWaiting(); dialog.close(); return true }
         if (askedUnseen === 0) askedUnseen = Date.now()
         if (!dialog.visible) { patience.stop(); patience.triggered() }
         return false

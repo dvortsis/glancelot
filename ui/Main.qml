@@ -534,7 +534,7 @@ ApplicationWindow {
     }
     onClosing: close => {
         const unseen=canvas.windowIsBlind(app) // D3: a question can't be seen here, so the message of the graphics card says it (UnseenClosing.qml)
-        if(!transferFlow.mayClose() && !(unseen && unseenClosing.mayClose())) { close.accepted=false; return } // files are being moved: ask first
+        if((unseen && unseenClosing.tooSoon()) || (!transferFlow.mayClose() && !(unseen && unseenClosing.mayClose()))) { close.accepted=false; return } // files are being moved: ask first
         if(!savingMarks.mayClose() && !(unseen && unseenClosing.mayCloseMarks())) { close.accepted=false; return } // C2A
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {

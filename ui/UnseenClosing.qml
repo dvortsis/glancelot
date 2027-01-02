@@ -3,7 +3,8 @@ import QtQuick
 // D3: closing the window while nothing can be drawn in it. Nobody can see a question there (TransferFlow, SavingMarks). So the message
 // of the graphics card (src/render/graphics_message.hpp) says what closing would stop, or what it waits for, and closing asks nothing
 // more: files are stopped safely, a rename or a mark is waited for, and the window closes after that. Closing again warns, and the
-// time after that doesn't wait. No step here needs a Timer, which can stand still while nothing is drawn.
+// time after that doesn't wait. What is waited for, or still to be read, can be read for a second first: a key that is held or pressed
+// twice closes nothing. No step here needs a Timer, which can stand still while nothing is drawn.
 Item {
     id: unseen
     required property var flow   // TransferFlow
@@ -15,6 +16,10 @@ Item {
     property bool asked: false   // it was said that closing waits for a rename, a new folder or a paste that is being checked
     property string toRead: ""   // what was said about something that is still to be read, which keeps the window open
     property bool marksProblem: false // the same for marks that couldn't be saved
+    property real saidAt: 0      // when one of these three was first said
+    onAskedChanged: if (asked) saidAt = Date.now()
+    onToReadChanged: if (toRead.length > 0) saidAt = Date.now()
+    onMarksProblemChanged: if (marksProblem) saidAt = Date.now()
     readonly property bool inTrash: !(flow.service && flow.service.active)
     readonly property bool onlyNames: inTrash && !fileOperations.busy // nothing that can be stopped
     readonly property bool listWaits: flow.needsAttention || trash.needsAttention
@@ -43,6 +48,12 @@ Item {
         return listWaits ? qsTr("Some files had a problem. The list is here when this window can be shown again. Close again to leave without it.")
             : textWaits.length > 0 ? textWaits + " " + qsTr("Close again to leave without it.")
             : qsTr("Something didn't work. What happened is here when this window can be shown again. Close again to leave without it.")
+    }
+    // Asked before TransferFlow, which lets the second press through by itself when its question is open or nothing runs any more.
+    function tooSoon() {
+        if (!(asked || toRead.length > 0 || marksProblem) || Math.abs(Date.now() - saidAt) >= 1000) return false
+        say()
+        return true
     }
     // The window was asked to close, and TransferFlow has a question that nobody can see. True: it was answered by closing again.
     function mayClose() {

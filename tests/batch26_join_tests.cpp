@@ -62,6 +62,12 @@ class Batch26JoinTests final : public QObject, private CullingWindow {
     bool lose() const { emit h->window->sceneGraphInvalidated(); return QTest::qWaitFor([&] { return watch()->lost(); }, kWait); }
     bool comeBack() const { emit h->window->sceneGraphInitialized(); return QTest::qWaitFor([&] { return !watch()->lost(); }, kWait); }
     static void playLosses() { GraphicsCard::testLost = true; GraphicsCard::testFirstWait = GraphicsCard::testHolds = kNever; GraphicsCard::testNow = std::max(GraphicsCard::testNow.load(), qint64(0)); }
+    bool goBlind() const { // no more than one loss in this minute
+        GraphicsCard::testNow = std::max(GraphicsCard::testNow.load(), qint64(0)) + GraphicsCard::kMinute + 1;
+        playLosses();
+        return lose() && watch()->blind() && !GraphicsCard::card().stopped();
+    }
+    static constexpr int kReadable = 950; // the second in which closing again closes nothing, less what two clocks may differ by
     // The last line of the message of the card: what closing would stop or wait for.
     static QString closingSays() { const auto* message = GraphicsCard::message(); return message && message->isVisible() ? message->words().text.section('\n', -1) : QString(); }
 private slots:
@@ -77,6 +83,7 @@ private slots:
         files.mode({});
         QMetaObject::invokeMethod(compare(), "end");
         if (!h->window->isVisible()) { h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window)); } // a test closed it
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen") && h->object("transferFlow")->property("closePhase").toString().isEmpty(), kWait);
         h->viewer.open(files.path(1)); VERIFY_SHOWS(files.path(1));
         QVERIFY(photoView());
         clearNotices(); files.starts.clear();
@@ -265,42 +272,102 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait); QCOMPARE(inFile(files.path(4)), 2);
     }
     // The window is asked to close while nothing can be drawn in it and a mark is still being written. The message of the card says so.
-    // It closes when the mark is there, or when it is closed again after a moment, and a mark that failed keeps it open once.
+    // It closes when the mark is there, or when it is closed again after a moment, and a mark that failed keeps it open once. On a drive
+    // that doesn't answer the moment is the same, and closing again also works when the card is back by then.
     void closingUnseenWaitsForTheMarks_data() {
         QTest::addColumn<QString>("end"); QTest::newRow("they are saved") << "saved"; QTest::newRow("closed again") << "again"; QTest::newRow("they fail") << "fails";
+        QTest::newRow("no answer, closed again") << "stuck"; QTest::newRow("no answer, closed again when the card is back") << "stuck, back";
     }
     void closingUnseenWaitsForTheMarks() {
         QFETCH(QString, end);
+        const bool stuck = end.startsWith("stuck");
         QSemaphore gate{0};
-        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); copy_safety::setFaultHookForTesting({}); });
+        const auto calm = qScopeGuard([this] { journal::detail::setHookForTesting({}); copy_safety::setFaultHookForTesting({}); culling->setStalledAfterForTesting(60000); });
         const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
         holdWrites(gate);
         if (end == "fails") copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::Replace; });
         const int before = inFile(files.path(1)), stars = before == 5 ? 1 : 5;
         QTRY_COMPARE_WITH_TIMEOUT(std::max(0, shownStars()), std::max(0, before), kWait); // the marks of the photo have been read
+        if (stuck) culling->setStalledAfterForTesting(20);
         press(stars == 5 ? Qt::Key_5 : Qt::Key_1);
         QTRY_COMPARE_WITH_TIMEOUT(shownStars(), stars, kWait); QVERIFY(culling->saving());
-        GraphicsCard::testNow = std::max(GraphicsCard::testNow.load(), qint64(0)) + GraphicsCard::kMinute + 1; // no more than one loss in this minute
-        playLosses();
+        QTRY_COMPARE_WITH_TIMEOUT(culling->stalled(), stuck, kWait);
         const auto over = qScopeGuard([&] { GraphicsCard::testLost = false; GraphicsCard::testHolds = 20; (void)comeBack(); });
-        QVERIFY(lose()); QVERIFY(watch()->blind()); QVERIFY(!GraphicsCard::card().stopped());
+        QVERIFY(goBlind());
         QElapsedTimer since; since.start();
         h->window->close(); QVERIFY(h->window->isVisible());
         QVERIFY2(closingSays().startsWith("The marks of 1 photo aren't saved yet."), qPrintable(closingSays()));
-        if (end == "again") {
-            h->window->close(); QVERIFY(h->window->isVisible() || since.elapsed() >= 1000); // a key that is pressed twice
+        QCOMPARE(closingSays().contains("isn't answering"), stuck);
+        if (end == "stuck, back") { QVERIFY(comeBack()); QVERIFY(!watch()->blind()); }
+        if (end == "again" || stuck) {
+            h->window->close(); QVERIFY(h->window->isVisible() || since.elapsed() >= kReadable); // a key that is pressed twice
             QTRY_VERIFY_WITH_TIMEOUT((h->window->close(), !h->window->isVisible()), kWait);
-            QVERIFY(since.elapsed() >= 1000); QVERIFY(culling->saving());
+            QVERIFY(since.elapsed() >= kReadable); QVERIFY(culling->saving());
             gate.release(1000); QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
         } else {
+            since.restart();
             gate.release(1000); QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
             if (end == "fails") {
                 QTRY_VERIFY2_WITH_TIMEOUT(closingSays().startsWith("Some marks couldn't be saved."), qPrintable(closingSays()), kWait); QVERIFY(h->window->isVisible());
-                h->window->close();
+                h->window->close(); QVERIFY(h->window->isVisible() || since.elapsed() >= kReadable);
+                QTRY_VERIFY_WITH_TIMEOUT((h->window->close(), !h->window->isVisible()), kWait);
             }
             QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
         }
         QCOMPARE(inFile(files.path(1)), end == "fails" ? before : stars);
+    }
+    // The same moment for what else closing waits for, and for what is still to be read: a second press that comes at once closes nothing.
+    void closingUnseenCanBeReadFirst_data() {
+        QTest::addColumn<QString>("what"); QTest::addColumn<QString>("says");
+        QTest::newRow("a rename") << "rename" << "is still being renamed.";
+        QTest::newRow("a new folder") << "folder" << "is still being created.";
+        QTest::newRow("a paste that is being checked") << "paste" << "The items you pasted are still being checked.";
+        QTest::newRow("a message that waits") << "message" << "A test has something to say. Close again to leave without it.";
+        QTest::newRow("a rename that failed") << "failure" << "Something didn't work.";
+    }
+    void closingUnseenCanBeReadFirst() {
+        QFETCH(QString, what); QFETCH(QString, says);
+        const QTemporaryDir other; QVERIFY(other.isValid());
+        const QString file = other.filePath("a.jpg"); QVERIFY(cloud_test::put(file, "mine"));
+        auto* names = h->object("renameFlow"); auto* flow = h->object("transferFlow"); QVERIFY(names && flow);
+        const auto call = [names](const char* function, const QVariant& with) { return QMetaObject::invokeMethod(names, function, Q_ARG(QVariant, with)); };
+        const bool folder = what == "folder" || what == "message", runs = what != "message";
+        const auto over = qScopeGuard([&] { GraphicsCard::testLost = false; GraphicsCard::testHolds = 20; (void)comeBack(); });
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
+        const auto tidy = qScopeGuard([&] { // nothing of this is left for the next row
+            gate.release(1000); flow->setProperty("phase", "");
+            (void)QTest::qWaitFor([&] { return !names->property("running").toBool() && !flow->property("working").toBool(); }, kWait);
+            for (const char* dialog : {"renameDialog", "newFolderDialog", "closeWhileWorking"}) QMetaObject::invokeMethod(h->object(dialog), "close");
+            (void)QTest::qWaitFor([&] { return flow->property("closePhase").toString().isEmpty(); }, kWait);
+        });
+        holdWrites(gate);
+        QVERIFY(call(folder ? "openNewFolder" : "openRename", folder ? other.path() : file));
+        if (!folder) QVERIFY(h->object("renameField")->setProperty("text", "b.jpg"));
+        if (runs) {
+            QVERIFY(call(folder ? "executeCreateFolder" : "executeRename", false));
+            QTRY_VERIFY_WITH_TIMEOUT(names->property(folder ? "folderRunning" : "renameRunning").toDouble() != 0, kWait);
+        } else { // it waits for the dialog to close
+            QVERIFY(QMetaObject::invokeMethod(names, "tellLater", Q_ARG(QVariant, QVariant("A test has something to say.")), Q_ARG(QVariant, QVariant(true)), Q_ARG(QVariant, QVariant())));
+            QVERIFY(!names->property("waitingText").toString().isEmpty());
+        }
+        if (what == "paste") QVERIFY(flow->setProperty("phase", "planning")); // as while the paste is checked
+        QVERIFY(goBlind());
+        QElapsedTimer since; since.start();
+        h->window->close(); QVERIFY(h->window->isVisible());
+        if (what == "paste") { gate.release(1000); QTRY_VERIFY_WITH_TIMEOUT(!names->property("running").toBool(), kWait); } // the rename ends first
+        if (what == "failure") { // and then the message comes by itself
+            QVERIFY(QFile::remove(file));
+            since.restart(); gate.release(1000);
+        }
+        QTRY_VERIFY2_WITH_TIMEOUT(closingSays().contains(says), qPrintable(closingSays()), kWait);
+        h->window->close(); QVERIFY(h->window->isVisible() || since.elapsed() >= kReadable); // a key that is pressed twice
+        QTRY_VERIFY_WITH_TIMEOUT((h->window->close(), !h->window->isVisible()), kWait);
+        QVERIFY(since.elapsed() >= kReadable);
+        QCOMPARE(names->property("running").toBool(), what == "rename" || what == "folder"); // it didn't just wait for the end
+        gate.release(1000); QTRY_VERIFY_WITH_TIMEOUT(!names->property("running").toBool(), kWait);
+        QCOMPARE(QFile::exists(other.filePath("b.jpg")), what == "rename" || what == "paste");
+        QCOMPARE(QDir(other.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), qsizetype(what == "folder" ? 1 : 0));
     }
 };
 

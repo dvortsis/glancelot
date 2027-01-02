@@ -962,7 +962,8 @@ private slots:
             goOn.release();
             if (!trash) return;                                                       // the window closes by itself
             (void)QTest::qWaitFor([&] { return says().startsWith("Some files had a problem."); }, kWait);
-            problem = says(); h.window->close();
+            problem = says();
+            (void)QTest::qWaitFor([&] { h.window->close(); return !h.window->isVisible(); }, kWait); // not before it can be read
         });
         connect(h.window, &QWindow::visibleChanged, &other.window, [](bool visible) { if (!visible) QCoreApplication::exit(7); });
         QTimer::singleShot(2 * kWait, &other.window, [] { QCoreApplication::exit(99); });
