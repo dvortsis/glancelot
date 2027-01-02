@@ -1429,7 +1429,7 @@ struct CullingController::Private {
         if (!store || filing || queueClosed) return;
         const qint64 now = running.elapsed(), rested = now - filedAt;
         std::optional<qint64> due;
-        if (fileFirst > 0) due = std::max<qint64>(kKeepAfterMs, keepTook) - rested; // it may have rested long enough, or a key is held
+        if (fileFirst > 0) due = std::clamp<qint64>(keepTook, kKeepAfterMs, kKeepMostMs) - rested; // it may have rested long enough, or a key is held
         else {
             std::optional<qint64> since;
             if (lastOrder > keptUpTo) for (const auto& edits : std::as_const(waits)) for (const Wait& one : edits) if (one.order > keptUpTo) since = std::min(since.value_or(one.since), one.since);
