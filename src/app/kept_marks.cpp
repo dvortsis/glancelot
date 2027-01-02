@@ -15,6 +15,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QThread>
@@ -135,7 +136,9 @@ QByteArray encode(const Found& kept) {
         if (mark.clock > 0) one["clock"] = double(mark.clock);
         marks.append(one);
     }
-    const QByteArray body = QJsonDocument(QJsonObject{{"folders", folders}, {"marks", marks}, {"left", kept.left}}).toJson(QJsonDocument::Compact);
+    QJsonObject root{{"folders", folders}, {"marks", marks}, {"left", kept.left}};
+    if (kept.waiting) root["waiting"] = true;
+    const QByteArray body = QJsonDocument(root).toJson(QJsonDocument::Compact);
     return kMagic + QByteArray::number(kVersion) + ' ' + sumOf(body) + '\n' + body;
 }
 std::optional<Found> decode(const QByteArray& bytes, bool* newer) {
@@ -153,6 +156,7 @@ std::optional<Found> decode(const QByteArray& bytes, bool* newer) {
     const QJsonArray folders = root["folders"].toArray(), marks = root["marks"].toArray();
     Found found;
     found.left = wholeNumber(root["left"], std::numeric_limits<int>::max());
+    found.waiting = root["waiting"].toBool();
     if (found.left < 0 || marks.isEmpty() || std::size_t(marks.size()) > kMost) return std::nullopt;
     found.marks.reserve(std::size_t(marks.size()));
     for (const auto& value : marks) {
@@ -225,6 +229,13 @@ qint64 Store::lastLate() const {
     return good ? at : std::numeric_limits<qint64>::max(); // another window may be writing it, and until it can be read it may be now
 }
 Found Store::load() {
+    // What a window has left that ended while it was writing its file: the new one, before it got its name. It names photos too. Such a name
+    // ends in six random letters. One without a capital stays, because a person can have chosen it.
+    static const QRegularExpression unnamed(QStringLiteral("^%1([1-9][0-9]{0,2})\\.json\\.(?=[a-z]*[A-Z])[A-Za-z]{6}$").arg(kName));
+    for (const QString& name : QDir(folder_).entryList({kName + QStringLiteral("*.json.*")}, QDir::Files | QDir::Hidden)) {
+        const auto match = unnamed.match(name);
+        if (match.hasMatch() && lockOf(match.captured(1).toInt())) QFile::remove(QDir(folder_).filePath(name)); // else its window is still there
+    }
     std::vector<Found> all;
     for (const int number : numbers()) {
         auto lock = lockOf(number);
@@ -249,15 +260,17 @@ Found Store::load() {
     }
     for (Found& one : all) {
         loaded_.left = sumOf(loaded_.left, one.left);
+        loaded_.waiting = loaded_.waiting || one.waiting;
         std::move(one.marks.begin(), one.marks.end(), std::back_inserter(loaded_.marks));
     }
     inOrder(loaded_.marks);                         // mark by mark: the windows were open at the same time
     if (all.size() > 1) save(nullptr, {});          // if that doesn't work, each stays where it is
     return loaded_;
 }
-bool Store::save(const Found* before, const std::vector<Mark>& now) {
+bool Store::save(const Found* before, const std::vector<Mark>& now, bool waiting) {
     if (beforeSaveForTesting) beforeSaveForTesting();
     Found all = before ? *before : loaded_;
+    all.waiting = all.waiting || waiting;
     std::copy_if(now.begin(), now.end(), std::back_inserter(all.marks), [](const Mark& mark) { return isPhotoPath(mark.photo); }); // or none of them could be read
     inOrder(all.marks);
     if (all.marks.size() > kMost) {
@@ -286,7 +299,9 @@ bool Store::save(const Found* before, const std::vector<Mark>& now) {
     for (int attempt = 0; attempt < 5 && !written; ++attempt) { // another program may have it open for a moment
         if (attempt > 0) QThread::msleep(quint32(20 * attempt + QRandomGenerator::global()->bounded(20)));
         QSaveFile file(pathOf(mine_.begin()->first)); // its commit() waits for the drive
-        written = file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+        written = file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        if (beforeNameForTesting) beforeNameForTesting();
+        written = written && file.commit();
     }
     if (!written) return false;
     if (!copy_safety::saveNamesIn(folder_)) return false; // the other files stay, and the next time may do better
@@ -503,5 +518,18 @@ Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read,
         }
     }
     return answer;
+}
+std::vector<Mark> withoutSaved(const std::vector<Mark>& marks, const Answer& answer, const std::function<QString(const QString&)>& stemOf) {
+    if (answer.marks.size() != marks.size()) return marks;
+    std::vector<QString> stems;
+    stems.reserve(marks.size());
+    QSet<QString> open;
+    for (std::size_t i = 0; i < marks.size(); ++i) {
+        stems.push_back(stemOf(marks[i].photo));
+        if (answer.marks[i].verdict != Verdict::Saved) open.insert(stems.back());
+    }
+    std::vector<Mark> left;
+    for (std::size_t i = 0; i < marks.size(); ++i) if (open.contains(stems[i])) left.push_back(marks[i]);
+    return left;
 }
 }

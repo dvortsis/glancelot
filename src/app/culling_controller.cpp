@@ -65,6 +65,13 @@ constexpr std::size_t kReasons = 3;               // different reasons that one 
 constexpr int kKeptNames = 5;                     // files that one notice names
 constexpr quint64 kNoScanCode = quint64(1) << 32;
 constexpr int kKeepMs = 3000;                     // MARKS-AT-FORCED-EXIT: what the app that closes gives the file with unsaved marks, all in all
+constexpr int kKeepAfterMs = 1000;                // a mark that has waited so long is written into that file. At least so long lies between two saves of it
+constexpr int kKeepShare = 10;                    // and so many times as long as the last one took
+constexpr int kKeepLessMs = 5000;                 // how soon what is saved by now goes from it, while others still wait
+constexpr int kKeepAgainMs = 30000;               // after a save of it that didn't work
+constexpr int kFileFirstMs = 2000;                // how long a sidecar waits for that file
+constexpr int kLookMs = 5000;                     // how long an offer waits for the look at marks that can be saved by now
+constexpr int kManyMarked = 1000;                 // photos in one command that aren't remembered one by one
 constexpr int kCheckingMs = 500;                  // how long the look at kept marks goes on before it says so
 constexpr int kSayDateDays = 7;                   // marks that were kept for so long are offered with their date
 constexpr int kPassMs = 200;                      // C2B: how often the grid hears what the filter shows while the folder is read
@@ -135,6 +142,19 @@ struct Kinds {
 };
 // MARKS-AT-FORCED-EXIT: how a mark was given, for when it has to be kept. Each stands for itself, also where one write has several of them.
 struct Line { quint64 order{}; xmp::Edit edit{}; qint64 at{}; SeenFiles seen{}; kept_marks::Before before{}; qint64 clock{}; };
+struct Open { QString path, seenAs; Line line{}; };  // one that isn't saved: where the photo is now, and under which path the person saw it
+// For the file, in the order of the keys. Any thread.
+std::vector<kept_marks::Mark> toKeep(const std::vector<Open>& open) {
+    std::vector<std::pair<quint64, kept_marks::Mark>> all;
+    all.reserve(open.size());
+    for (const auto& [path, seenAs, line] : open)
+        all.emplace_back(line.order, kept_marks::Mark{QDir::cleanPath(QDir::fromNativeSeparators(path)), line.edit, line.at, line.seen.find(seenAs), line.before, line.clock});
+    std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first < b.first : a.second.photo < b.second.photo; });
+    std::vector<kept_marks::Mark> marks;
+    marks.reserve(all.size());
+    for (auto& one : all) marks.push_back(std::move(one.second));
+    return marks;
+}
 bool isNothing(const xmp::Edit& edit) { return !edit.stars && !edit.flag && !edit.label; }
 // These go into one write, so nobody will ever write what a later one replaces.
 void append(std::vector<Line>& lines, const std::vector<Line>& later) {
@@ -353,7 +373,7 @@ struct CullingController::Private {
         xmp::Edit edit{};
         Kinds kinds{};
     };
-    struct Wait { quint64 order{}, held{}, sent{}; xmp::Edit edit{}; std::vector<Line> lines{}; }; // an edit that a photo waits for: in `held`, or the service has it
+    struct Wait { quint64 order{}, held{}, sent{}; xmp::Edit edit{}; std::vector<Line> lines{}; qint64 since{}; }; // an edit that a photo waits for: in `held`, or the service has it. `since`: its first key, by `running`
     struct Unread { QString path; int asked{}; QDeadlineTimer due{}; };
 
     CullingController* q;
@@ -440,6 +460,20 @@ struct CullingController::Private {
     quint64 keptUpTo{};                         // the newest mark that is in it
     bool keptLate{};                            // the app closes, and the drive with the file didn't answer in time
     qint64 keepLeft{kKeepMs};                   // the time that it still gets then
+    // Marks that wait longer than a moment are written there while the app goes on.
+    QElapsedTimer running;
+    QTimer keepTimer;
+    bool filing{}, fileAgain{};                 // it is being written, and somebody has asked for that once more
+    bool keptRefused{};                         // the last time, that didn't work
+    bool keptLess{};                            // something that is in it has been saved since
+    qint64 filingAt{}, filedAt{-kKeepAgainMs}, keepGap{kKeepAfterMs}; // when that began and ended, and how long it rests then
+    // A photo is marked again whose earlier mark may be in the file. Before the later one is written to the sidecar, the file has it too: else
+    // the next start could take the earlier one for the last. 0: nothing waits for that.
+    quint64 fileFirst{};
+    QTimer firstTimer;
+    QSet<QString> recent;                       // what can share a sidecar with a photo that was marked since the file was there
+    bool recentMany{};                          // and it can be any other photo
+    bool looking{};                             // whether kept marks were saved after the file was written. Until that is known, nothing is offered
     // Files of one command, with what shares a sidecar with them.
     struct Files {
         QSet<QString> keys{}, stems{};
@@ -491,7 +525,10 @@ struct CullingController::Private {
         folderPool->setMaxThreadCount(1);
         photoPool->setMaxThreadCount(2);
         keptPool->setMaxThreadCount(1);
-        for (QTimer* timer : {&folderTimer, &failureTimer, &lookingTimer, &askTimer, &stallTimer, &passTimer, &checkTimer}) timer->setSingleShot(true);
+        running.start();
+        for (QTimer* timer : {&folderTimer, &failureTimer, &lookingTimer, &askTimer, &stallTimer, &passTimer, &checkTimer, &keepTimer, &firstTimer}) timer->setSingleShot(true);
+        QObject::connect(&keepTimer, &QTimer::timeout, owner, [this] { keepWaiting(); });
+        QObject::connect(&firstTimer, &QTimer::timeout, owner, [this] { goOnWriting(); });
         QObject::connect(&passTimer, &QTimer::timeout, owner, [this] { emit q->passChanged(); });
         folderTimer.setInterval(kFolderMs);
         lookingTimer.setInterval(kLookingMs);
@@ -951,11 +988,12 @@ struct CullingController::Private {
         for (const auto& [begin, end] : here) {
             if (next < begin) {
                 held.push_back({++lastHeld, lastCommand, lastMark, next, 0, paths.mid(next, begin - next), {groups.begin() + next, groups.begin() + begin}, edit, kinds});
-                for (const QString& path : std::as_const(held.back().photos)) waits[path].push_back({order, lastHeld, 0, edit, lineOf(path)});
+                for (const QString& path : std::as_const(held.back().photos)) waits[path].push_back({order, lastHeld, 0, edit, lineOf(path), running.elapsed()});
                 heldPhotos += begin - next;
             }
             next = end;
         }
+        if (store && !keepTimer.isActive()) keepTimer.start(kKeepAfterMs);
     }
     // Photos that can share a sidecar stand together, so that one write has them: a rejection keeps the stars that only one of them has
     // inside. They don't in a selection that is sorted by type.
@@ -990,7 +1028,7 @@ struct CullingController::Private {
             if (!which(one)) continue;
             const xmp::Edit all = sidecar::combined(gone.edit, one.edit);
             append(gone.lines, one.lines);
-            gone = {one.order, one.held, one.sent, all, std::move(gone.lines)};
+            gone = {one.order, one.held, one.sent, all, std::move(gone.lines), one.since};
         }
         std::erase_if(*edits, which);
         if (edits->empty()) waits.erase(edits);
@@ -1021,6 +1059,7 @@ struct CullingController::Private {
     void handOverAll() {
         fold();
         keepUnsaved(true);                      // first: nobody knows how long the system lets the app go on
+        fileFirst = 0;
         portion = std::max(portion, pace.most);
         handOver(true);
     }
@@ -1072,7 +1111,7 @@ struct CullingController::Private {
     }
     // Gives the service as much as it should have, or `all` if the app closes. Each write that ends calls it again.
     void handOver(bool all = false) {
-        if (queueClosed || (probing && !all)) return;
+        if (queueClosed || ((probing || fileFirst > 0) && !all)) return;
         qsizetype open = 0;
         for (const auto& write : std::as_const(sent)) open += write.weight;
         const bool before = std::exchange(handing, true);
@@ -1143,7 +1182,7 @@ struct CullingController::Private {
         QSet<QString> saved, files;
         Wait wrote;                             // the same for all its photos
         const qint64 clock = QDateTime::currentMSecsSinceEpoch();
-        bool late = false;
+        bool late = false, less = false;
         const auto goOnWith = [&](const Photo& photo) { if (const auto later = waits.find(photo.path); later != waits.end()) for (Wait& one : *later) goOn(one.lines, wrote.edit, photo.marks); };
         const auto keep = [this](Told& about, const QString& key, const sidecar::PhotoResult& one) {
             about.photos.push_back({key, one.photo});
@@ -1161,6 +1200,7 @@ struct CullingController::Private {
                 know(photo, *one.marks, one);
                 goOnWith(photo);
                 late = late || std::any_of(was.lines.begin(), was.lines.end(), [clock](const Line& line) { return clock - line.at > kept_marks::kLateMs; });
+                less = less || filing || (keptMore && was.order > 0 && was.order <= keptUpTo);
                 saved.insert(key);
                 const bool otherHalf = std::any_of(one.sidecars.begin(), one.sidecars.end(), [&files](const QString& file) { return files.contains(file); });
                 for (const QString& file : one.sidecars) files.insert(file);
@@ -1193,6 +1233,10 @@ struct CullingController::Private {
         }
         if (!halves.isEmpty()) endKept(halves, wrote.edit, wrote.lines.back().at);
         if (late) keptPool->start([store = store, clock] { store->noteLate(clock); });
+        if (less && store) {
+            keptLess = true;
+            if (!keepTimer.isActive()) keepTimer.start(kKeepAfterMs);
+        }
         if (!saved.isEmpty()) {
             learn(result.photos.size(), took);
             makeUpFor(saved, done.mark, done.kinds.makesUp, wrote.edit);
@@ -1288,22 +1332,19 @@ struct CullingController::Private {
         if (!photo.labelInDoubt) before.label = photo.marks.labelText;
         return before;
     }
-    // All that isn't saved, in the order of the keys: what waits, and what was lost and may still be of interest to the person.
-    std::vector<kept_marks::Mark> unsavedMarks() const {
-        std::vector<std::pair<quint64, kept_marks::Mark>> all;
+    // All that isn't saved: what waits, and what was lost and may still be of interest to the person. toKeep() does the rest, which takes
+    // longer with many photos.
+    std::vector<Open> unsavedMarks() const {
+        std::vector<Open> all;
+        all.reserve(std::size_t(waits.size()));
         const auto add = [&all](const QString& path, const QString& seenAs, const std::vector<Line>& lines) {
-            for (const Line& line : lines)
-                if (!isNothing(line.edit)) all.emplace_back(line.order, kept_marks::Mark{QDir::cleanPath(QDir::fromNativeSeparators(path)), line.edit, line.at, line.seen.find(seenAs), line.before, line.clock});
+            for (const Line& line : lines) if (!isNothing(line.edit)) all.push_back({path, seenAs, line});
         };
         for (auto photo = waits.constBegin(); photo != waits.constEnd(); ++photo) for (const Wait& one : *photo) add(photo.key(), photo.key(), one.lines);
         const auto addLost = [&add](const Told& part) { for (const One& one : part.photos) add(one.now.isEmpty() ? one.path : one.now, one.path, one.lines); };
         addLost(failure);
         for (const Told& part : told) if (part.about == About::Lost) addLost(part);
-        std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first < b.first : a.second.photo < b.second.photo; });
-        std::vector<kept_marks::Mark> marks;
-        marks.reserve(all.size());
-        for (auto& one : all) marks.push_back(std::move(one.second));
-        return marks;
+        return all;
     }
     // These photos have been marked again, so older kept marks end. What is kept follows when the saving ends, or the app.
     void endKept(const QHash<QString, SeenFile>& marked, const xmp::Edit& edit, qint64 at) {
@@ -1314,33 +1355,87 @@ struct CullingController::Private {
         offer(std::move(left));
         keptMore = keptStale = true;
     }
-    // Brings the file up to date. When the app closes, it waits for that: all such waits share kKeepMs, and a drive that hangs is waited for
-    // once.
+    // Brings the file up to date, one save at a time: what is asked for meanwhile follows as one. When the app closes, it waits for that: all
+    // such waits share kKeepMs, and a drive that hangs is waited for once.
     void keepUnsaved(bool closing = false) {
         if (!store) return;
+        if (filing && !closing) { fileAgain = true; return; }
         keptStale = !waits.isEmpty();           // these will be saved, or fail
         auto now = unsavedMarks();
         if (now.empty() && !keptMore) return;   // nearly always
         keptMore = !now.empty();
+        keptLess = false;
+        filing = true;
+        filingAt = running.elapsed();
         const auto done = std::make_shared<std::promise<void>>();
         auto written = done->get_future();
-        keptPool->start([this, link = link, store = store, before = keptBefore, early = early, now = std::move(now), order = lastOrder, done] {
+        keptPool->start([this, link = link, store = store, before = keptBefore, early = early, now = std::move(now), waiting = !closing && keptStale, order = lastOrder, done] {
+            QElapsedTimer took;
+            took.start();
             kept_marks::Found found;            // if nobody here has heard of it yet
             if (!before) found = store->found();
             for (const Ended& one : early) kept_marks::endOlder(found.marks, one.photos, one.edit, one.at);
-            const bool good = store->save(before ? before.get() : &found, now);
+            const bool good = store->save(before ? before.get() : &found, toKeep(now), waiting);
             done->set_value();
-            post(link, [this, good, order] {
-                if (!good) { keptMore = keptStale = true; return; }
-                keptUpTo = order;
-                emit q->unsavedChanged();
-            });
+            post(link, [this, good, order, ms = took.elapsed()] { filed(good, order, ms); });
         });
         if (!closing) return;
         QElapsedTimer waited;
         waited.start();
         keptLate = written.wait_for(std::chrono::milliseconds(keptLate ? 0 : keepLeft)) != std::future_status::ready;
         keepLeft = std::max<qint64>(0, keepLeft - waited.elapsed());
+    }
+    void filed(bool good, quint64 order, qint64 ms) {
+        filing = false;
+        keptRefused = !good;
+        filedAt = running.elapsed();
+        keepGap = good ? std::max<qint64>(kKeepAfterMs, kKeepShare * ms) : kKeepAgainMs;
+        if (good) { keptUpTo = order; emit q->unsavedChanged(); }
+        else keptMore = keptStale = true;
+        if (!good || fileFirst <= keptUpTo) goOnWriting();
+        if (std::exchange(fileAgain, false) && !queueClosed) keepUnsaved(); else keepWaiting();
+    }
+    // Writes the file when a mark has waited long enough, or when something has to go from it, and else looks again when that will be so. A
+    // mark that is saved in time never gets there.
+    void keepWaiting() {
+        if (!store || filing || queueClosed) return;
+        const qint64 now = running.elapsed(), rested = now - filedAt;
+        std::optional<qint64> due;
+        if (fileFirst > 0) due = kKeepAfterMs - rested; // it may have rested long enough, or a key is held
+        else {
+            std::optional<qint64> since;
+            if (lastOrder > keptUpTo) for (const auto& edits : std::as_const(waits)) for (const Wait& one : edits) if (one.order > keptUpTo) since = std::min(since.value_or(one.since), one.since);
+            if (since) due = std::max(*since + kKeepAfterMs - now, keepGap - rested);
+            if (keptLess && keptMore) due = std::min(due.value_or(kKeepAgainMs), std::max<qint64>(kKeepLessMs, keepGap) - rested);
+        }
+        if (!due) return;                       // the next mark starts the timer
+        if (*due > 0) keepTimer.start(int(*due)); else keepUnsaved();
+    }
+    // The marks that were just given wait here until the file has them.
+    void fileBeforeWriting() {
+        if (keptRefused || (filing && running.elapsed() - filingAt > kFileFirstMs)) return; // it doesn't work now, and the marks are more important
+        fileFirst = lastOrder;
+        if (!firstTimer.isActive()) firstTimer.start(kFileFirstMs);
+        keepWaiting();
+    }
+    void goOnWriting() {
+        firstTimer.stop();
+        if (std::exchange(fileFirst, 0) == 0 || queueClosed) return;
+        handOver();
+        announce();
+        written(false);
+    }
+    // Whether the file may have an earlier mark for one of these photos, or for another one with the same sidecar. It rather says so once too
+    // often: that costs one save of the file.
+    bool isMarkedAgain(const QStringList& paths) {
+        if (waits.isEmpty() && !filing && !keptMore) { recent.clear(); recentMany = false; } // there is none
+        const bool many = paths.size() > kManyMarked;
+        bool again = recentMany || (many && !recent.isEmpty());
+        QStringList stems;
+        if (!many) for (const QString& path : paths) { stems << stemOf(path); again = again || recent.contains(stems.last()); }
+        for (const QString& stem : std::as_const(stems)) recent.insert(stem);
+        recentMany = recentMany || many;
+        return again && (filing || keptMore);
     }
     static bool isOne(const kept_marks::Found& found) { // stars, a flag or a label, for one photo
         const auto& first = found.marks.front();
@@ -1378,8 +1473,29 @@ struct CullingController::Private {
         keptBefore = std::make_shared<const kept_marks::Found>(std::move(found));
         emit q->keptChanged();
     }
+    // Some of these marks were on their way when the file was written. Those that are saved by now aren't offered.
+    void lookAtWaiting() {
+        photoPool->start([this, link = link, store = store, asked = keptBefore, read = service.reader(), stop = checkStop.get_token()] {
+            const auto answer = kept_marks::check(asked->marks, read, insideNow, stemKeyOf, [&store] { return store->lastLate(); }, stop);
+            auto open = kept_marks::withoutSaved(asked->marks, answer, stemKeyOf);
+            if (!stop.stop_requested()) post(link, [this, asked, open = std::move(open)] { lookedAtWaiting(asked, open); });
+        }, 1);
+    }
+    void lookedAtWaiting(const std::shared_ptr<const kept_marks::Found>& asked, const std::vector<kept_marks::Mark>& open) {
+        if (queueClosed || checking) return;    // the person has answered the offer, and that looks at all of them
+        if (asked != keptBefore) { if (looking) lookAtWaiting(); return; } // some were marked again or renamed meanwhile
+        looking = false;
+        const bool fewer = open.size() < asked->marks.size();
+        kept_marks::Found left = *asked;
+        left.marks = open;
+        left.waiting = false;
+        offer(std::move(left));
+        if (!fewer) return;
+        keptMore = true;
+        keepUnsaved();
+    }
     void checkKept() {
-        if (!keptBefore || keptBefore->marks.empty() || checking || queueClosed) return;
+        if (!keptBefore || keptBefore->marks.empty() || checking || looking || queueClosed) return;
         checking = true;
         checkTimer.start();
         emit q->keptChanged();
@@ -1417,7 +1533,7 @@ struct CullingController::Private {
         for (const auto& said : answer.said) take(said, at);
         // What the person has marked since, here or in another window, and isn't saved. That goes for the photo and for its other half, because
         // the two can have one sidecar. A key here has mostly ended the kept mark of the photo itself, but not where it seemed to be another one.
-        const auto ours = unsavedMarks();
+        const auto ours = toKeep(unsavedMarks());
         QHash<QString, std::vector<const kept_marks::Mark*>> byStem;
         for (const auto* marks : {&ours, others ? &*others : nullptr}) if (marks) for (const auto& mark : *marks) byStem[stemKeyOf(mark.photo)].push_back(&mark);
         const auto isOpen = [&byStem, unknown = !others](const kept_marks::Mark& mark) {
@@ -1456,6 +1572,7 @@ struct CullingController::Private {
         }
         QHash<QString, SeenFile> files;
         for (const auto& [path, mark] : go) files.insert(path, mark->seen);
+        isMarkedAgain(files.keys());            // the next time they are
         const SeenFiles theseFiles([files](const QString& path) { return files.value(path); });
         QStringList chunk;
         QSet<QString> inIt;
@@ -1891,7 +2008,12 @@ void CullingController::keepIn(const QString& folder) {
             bool news = false;
             for (const auto& one : std::exchange(d->early, {})) news = kept_marks::endOlder(left.marks, one.photos, one.edit, one.at) || news;
             if (!left.marks.empty()) d->lastAt = std::max(d->lastAt, left.marks.back().at);
+            d->looking = left.waiting && !left.marks.empty();
             d->offer(std::move(left));
+            if (d->looking) {
+                d->lookAtWaiting();
+                QTimer::singleShot(kLookMs, d->q, [d] { if (std::exchange(d->looking, false)) emit d->q->keptChanged(); }); // a slow drive. Then all are offered
+            }
             if (!news) return;
             d->keptMore = true;
             d->keepUnsaved();
@@ -1901,7 +2023,7 @@ void CullingController::keepIn(const QString& folder) {
 void CullingController::setSeen(std::function<SeenFiles()> seen) { d->seen = std::move(seen); }
 void CullingController::keepUnsaved() { d->keepUnsaved(); }
 bool CullingController::unsavedKept() const { return d->keptMore && d->keptUpTo > 0 && d->keptUpTo == d->lastOrder; }
-bool CullingController::keptOffered() const { return d->keptBefore && !d->keptBefore->marks.empty() && !d->checking; }
+bool CullingController::keptOffered() const { return d->keptBefore && !d->keptBefore->marks.empty() && !d->checking && !d->looking; }
 QString CullingController::keptDamaged() const { return d->keptBefore ? d->keptBefore->damaged.join(QStringLiteral(", ")) : QString(); }
 void CullingController::saveKept() { d->checkKept(); }
 void CullingController::discardKept() {
@@ -1956,6 +2078,7 @@ void CullingController::wentOn(const QString& path) {
 void CullingController::filesMoved(const QStringList& from, const QStringList& to) {
     const bool kept = d->keptBefore && std::any_of(from.begin(), from.end(), [this](const QString& path) { return d->keptKeys.contains(keyFor(path)); });
     if (d->tags.isEmpty() && d->failure.photos.empty() && d->told.empty() && !kept) return;
+    d->recentMany = true;                       // the file can have marks of these, and under another name now
     QHash<QString, QString> moves, paths;
     for (qsizetype i = 0; i < from.size(); ++i) {
         moves.insert(keyFor(from[i]), to.isEmpty() || to.value(i).isEmpty() ? QString() : keyFor(to[i]));
@@ -2151,20 +2274,24 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
     // Known before the write ends, the rating inside keeps showing while the grid reads its row again.
     if (inside.size() <= kFewPhotos) d->lookInside(std::move(inside));
     d->keep(keys);
+    bool again = false;
     if (d->store) {
         const qint64 now = QDateTime::currentMSecsSinceEpoch(), sinceStart = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         d->lastAt = std::max(d->lastAt, now);
         d->given = {d->lastAt, d->seen ? d->seen() : SeenFiles(), {}, now - sinceStart};
-        QHash<QString, SeenFile> again;
+        QHash<QString, SeenFile> marked;
         for (const QString& key : keys) {
             const Private::Photo& photo = photoOf(key);
             d->given.before.insert(photo.path, Private::whatItSaid(photo));
-            if (!d->keptBefore || d->keptKeys.contains(key)) again.insert(key, d->given.seen.find(photo.path));
+            if (!d->keptBefore || d->keptKeys.contains(key)) marked.insert(key, d->given.seen.find(photo.path));
         }
-        if (!again.isEmpty()) d->endKept(again, *edit, std::numeric_limits<qint64>::max()); // all that is kept is from before this run
+        const auto kept = d->keptBefore;
+        if (!marked.isEmpty()) d->endKept(marked, *edit, std::numeric_limits<qint64>::max()); // all that is kept is from before this run
+        again = d->isMarkedAgain(paths) || kept != d->keptBefore;
     }
     d->holdTogether(std::move(paths), *edit, Kinds(*edit)); // only what was asked for: the service finds the stars that go with it
     d->given.before.clear();
+    if (again) d->fileBeforeWriting();
     d->handOver();
     for (const QString& key : keys) d->recount(key, *d->photos.find(key));
     d->announce();
