@@ -231,26 +231,28 @@ Item {
         const place = unfinished ? folder + (/[\\/]$/.test(folder) ? "" : folder.includes("\\") ? "\\" : "/") + unfinished[0]
             : Qt.platform.os === "windows" ? (destination || "").replace(/\//g, "\\") : destination || "" // with its name, which can have a number
         if (error.startsWith("SourceUnknown"))
-            return qsTr("The original couldn't be checked after copying. The copy is in “%1”. Check the original before you delete anything.").arg(folder)
+            return qsTr("The original couldn't be checked after copying. The copy is “%1”. Check the original before you delete anything.").arg(place)
         if (error.startsWith("CopyUnconfirmed") && unfinished)
             return qsTr("The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1”. Rename it to keep it.").arg(place)
         if (error.startsWith("CopyInUse"))
             return qsTr("Another program is using the new copy, so it couldn't be finished. It's “%1”. The original is unchanged. Delete the copy when the other program is done.").arg(place)
         if (error.startsWith("InUse")) return qsTr("Another program was using the new copy, so it was removed. The original is unchanged. Try again.")
         if (error.startsWith("CopyUnconfirmed"))
-            return qsTr("The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything.").arg(folder)
+            return qsTr("The copy “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything.").arg(place)
         if (error.startsWith("CopyNotChecked"))
             return qsTr("The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's “%1”. The original is unchanged. Check the copy before you delete anything.").arg(place)
         if (error.startsWith("CopyNotSaved"))
             return qsTr("The drive reported an error when the copy was saved, so the copy may be damaged. It couldn't be removed. It's “%1”. The original is still where it was. Keep that one.").arg(place)
         if (error.startsWith("CopyStays"))
             return qsTr("Glancelot stopped before the copy was finished and checked, and couldn't remove it. It's “%1”. The original is still where it was. Keep that one.").arg(place)
-        if (error.startsWith("CopyDiffers: NotSaved"))
-            return qsTr("What's at the original place now isn't what was copied. The copy is “%1”. It couldn't be removed, and may be all that is left of the file. The drive reported an error when it was saved, so it may be damaged. Check both before you delete anything.").arg(place)
-        if (error.startsWith("CopyDiffers"))
-            return qsTr("What's at the original place now isn't what was copied. The copy is “%1”. It couldn't be removed, and may be all that is left of the file. Check both before you delete anything.").arg(place)
-        if (error.startsWith("CopyNotCompared"))
-            return qsTr("The original and its copy couldn't be compared, and the copy couldn't be removed. The copy is “%1”. Check both before you delete anything.").arg(place)
+        if (error.startsWith("CopyDiffers") || error.startsWith("CopyNotCompared")) {
+            const said = [error.startsWith("CopyDiffers") ? qsTr("What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1”.").arg(place)
+                                                          : qsTr("The original and its copy couldn't be compared, so the copy was left there. It's “%1”.").arg(place)]
+            if (error.includes(": NotSaved")) said.push(qsTr("The drive reported an error when the copy was saved, so the copy may be damaged."))
+            if (unfinished) said.push(qsTr("It has a temporary name. Rename it to use it."))
+            said.push(qsTr("Check both before you delete anything."))
+            return said.join(" ")
+        }
         if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. It's “%1”.").arg(place)
         if (error.startsWith("ChangedCopyLeft"))
             return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(folder)
@@ -260,7 +262,6 @@ Item {
             return qsTr("It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("InterruptedSourceGone")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original wasn't found.")
         if (error.startsWith("Interrupted")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked.")
-        if (error.startsWith("Unreadable: it couldn't be compared")) return qsTr("It couldn't be compared with its copy, so the copy was removed. Try again.")
         if (error.startsWith("Unreadable")) return qsTr("It couldn't be read.")
         if (error.startsWith("Changed: it changed while it was being copied")) return qsTr("It changed while it was being copied, so it wasn't copied. Try again.")
         if (error.startsWith("Changed")) return resultIsMove ? qsTr("It changed after you confirmed, so it was left in place.") : qsTr("It changed after you confirmed, so it wasn't copied.")
@@ -481,7 +482,7 @@ Item {
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
             // An error of the drive is the reason to give, whether it came before or after a milder one.
-            if (/^((SavedUnconfirmed: |Incomplete: )?FolderNotSaved|Could not save the copy|CopyNotSaved|CopyDiffers: NotSaved)/.test(error)) flow.unconfirmedAfterError = true
+            if (/^((SavedUnconfirmed: |Incomplete: )?FolderNotSaved|Could not save the copy|CopyNotSaved|Copy(Differs|NotCompared): NotSaved)/.test(error)) flow.unconfirmedAfterError = true
             if (success && error.startsWith("SavedUnconfirmed")) { // done all the same, and said once
                 flow.unconfirmed = true
                 error = ""

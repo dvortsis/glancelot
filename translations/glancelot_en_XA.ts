@@ -4266,12 +4266,12 @@
         <translation>[Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît&apos;s à lîñk tõ àñõthér fõldér, sõ ît wàs léft whéré ît wàs. Ýõû çàñ çõpý ît îñstéàd.]</translation>
     </message>
     <message>
-        <source>The original couldn&apos;t be checked after copying. The copy is in “%1”. Check the original before you delete anything.</source>
-        <translation>[Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd àftér çõpýîñg. Thé çõpý îs îñ “%1”. Çhéçk thé õrîgîñàl béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The original couldn&apos;t be checked after copying. The copy is “%1”. Check the original before you delete anything.</source>
+        <translation>[Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd àftér çõpýîñg. Thé çõpý îs “%1”. Çhéçk thé õrîgîñàl béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
-        <source>The copy in “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
-        <translation>[Thé çõpý îñ “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The copy “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
+        <translation>[Thé çõpý “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
         <source>The original wasn&apos;t found or couldn&apos;t be checked, and the copy couldn&apos;t get its own name. It&apos;s “%1”. Rename it to keep it.</source>
@@ -4298,16 +4298,24 @@
         <translation>[Glàñçélõt stõppéd béfõré thé çõpý wàs fîñîshéd àñd çhéçkéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s “%1”. Thé õrîgîñàl îs stîll whéré ît wàs. Kéép thàt õñé.]</translation>
     </message>
     <message>
-        <source>What&apos;s at the original place now isn&apos;t what was copied. The copy is “%1”. It couldn&apos;t be removed, and may be all that is left of the file. The drive reported an error when it was saved, so it may be damaged. Check both before you delete anything.</source>
-        <translation>[Whàt&apos;s àt thé õrîgîñàl plàçé ñõw îsñ&apos;t whàt wàs çõpîéd. Thé çõpý îs “%1”. Ît çõûldñ&apos;t bé rémõvéd, àñd màý bé àll thàt îs léft õf thé fîlé. Thé drîvé répõrtéd àñ érrõr whéñ ît wàs sàvéd, sõ ît màý bé dàmàgéd. Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
+        <source>What&apos;s at the original place now isn&apos;t what was copied. The copy was left there, because it may be all that is left of the file. It&apos;s “%1”.</source>
+        <translation>[Whàt&apos;s àt thé õrîgîñàl plàçé ñõw îsñ&apos;t whàt wàs çõpîéd. Thé çõpý wàs léft théré, béçàûsé ît màý bé àll thàt îs léft õf thé fîlé. Ît&apos;s “%1”.]</translation>
     </message>
     <message>
-        <source>What&apos;s at the original place now isn&apos;t what was copied. The copy is “%1”. It couldn&apos;t be removed, and may be all that is left of the file. Check both before you delete anything.</source>
-        <translation>[Whàt&apos;s àt thé õrîgîñàl plàçé ñõw îsñ&apos;t whàt wàs çõpîéd. Thé çõpý îs “%1”. Ît çõûldñ&apos;t bé rémõvéd, àñd màý bé àll thàt îs léft õf thé fîlé. Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The original and its copy couldn&apos;t be compared, so the copy was left there. It&apos;s “%1”.</source>
+        <translation>[Thé õrîgîñàl àñd îts çõpý çõûldñ&apos;t bé çõmpàréd, sõ thé çõpý wàs léft théré. Ît&apos;s “%1”.]</translation>
     </message>
     <message>
-        <source>The original and its copy couldn&apos;t be compared, and the copy couldn&apos;t be removed. The copy is “%1”. Check both before you delete anything.</source>
-        <translation>[Thé õrîgîñàl àñd îts çõpý çõûldñ&apos;t bé çõmpàréd, àñd thé çõpý çõûldñ&apos;t bé rémõvéd. Thé çõpý îs “%1”. Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
+        <source>The drive reported an error when the copy was saved, so the copy may be damaged.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr whéñ thé çõpý wàs sàvéd, sõ thé çõpý màý bé dàmàgéd.]</translation>
+    </message>
+    <message>
+        <source>It has a temporary name. Rename it to use it.</source>
+        <translation>[Ît hàs à témpõràrý ñàmé. Réñàmé ît tõ ûsé ît.]</translation>
+    </message>
+    <message>
+        <source>Check both before you delete anything.</source>
+        <translation>[Çhéçk bõth béfõré ýõû délété àñýthîñg.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. It&apos;s “%1”.</source>
@@ -4320,10 +4328,6 @@
     <message>
         <source>It changed after you confirmed, so it wasn&apos;t copied.</source>
         <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàsñ&apos;t çõpîéd.]</translation>
-    </message>
-    <message>
-        <source>It couldn&apos;t be compared with its copy, so the copy was removed. Try again.</source>
-        <translation>[Ît çõûldñ&apos;t bé çõmpàréd wîth îts çõpý, sõ thé çõpý wàs rémõvéd. Trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>

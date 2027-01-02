@@ -587,9 +587,9 @@ private slots:
         const QString shown = textIn(h.window->contentItem());
         QVERIFY2(shown.contains("Moved, with 2 things to check"), qPrintable(shown)); // p.jpg and Album; Sub isn't repeated
         QVERIFY(shown.contains("1 of 1 items were moved."));
-        const QString says = "The original couldn't be checked after copying. The copy is in “%1”. Check the original before you delete anything.";
-        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub")))), qPrintable(shown));
-        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.path()))), qPrintable(shown));
+        const QString says = "The original couldn't be checked after copying. The copy is “%1”. Check the original before you delete anything.";
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub/p.jpg")))), qPrintable(shown));
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album")))), qPrintable(shown));
         QVERIFY(!shown.contains("Not moved"));
         QVERIFY(QFile::exists(album + "/Sub/p.jpg") && QFile::exists(scene.target.filePath("Album/Sub/p.jpg")));
         capture(h, "move-results-unchecked");
@@ -664,7 +664,7 @@ private slots:
         QTest::addColumn<QString>("text");
         QTest::addColumn<bool>("whereTheyWere"); // whether the line below the list may say that originals are where they were
         QTest::newRow("unreadable") << "Unreadable: it couldn't be checked." << "It couldn't be read." << false;
-        QTest::newRow("copy unconfirmed") << "CopyUnconfirmed: the copy could not be confirmed." << "The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything." << false;
+        QTest::newRow("copy unconfirmed") << "CopyUnconfirmed: the copy could not be confirmed." << "The copy “%1/a (2).jpg” couldn't be confirmed, so nothing was removed. Check it before you delete anything." << false;
         QTest::newRow("interrupted") << "Interrupted: the source could not be checked." << "It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked." << false;
         QTest::newRow("interrupted, original gone") << "InterruptedSourceGone: the source was not found." << "It wasn't fully copied, so the unfinished copy was removed. The original wasn't found." << false;
         QTest::newRow("unfinished copy left, original unchecked") << "PartialLeft: an unfinished copy could not be removed. It is x/.~gl0123abcd.tmp." << "It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1/.~gl0123abcd.tmp” for it." << false;
@@ -686,9 +686,13 @@ private slots:
         QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's “%1/a (2).jpg”. The original is unchanged. Check the copy before you delete anything." << true;
         QTest::newRow("copy left, the drive had an error") << "CopyNotSaved: the drive reported an error when the copy was saved. It is x/.~gl0123abcd.tmp." << "The drive reported an error when the copy was saved, so the copy may be damaged. It couldn't be removed. It's “%1/.~gl0123abcd.tmp”. The original is still where it was. Keep that one." << true;
         QTest::newRow("copy left, stopped") << "CopyStays: the copy was not finished and checked, and it could not be removed. It is x/.~gl0123abcd.tmp." << "Glancelot stopped before the copy was finished and checked, and couldn't remove it. It's “%1/.~gl0123abcd.tmp”. The original is still where it was. Keep that one." << true;
-        QTest::newRow("copy left, to be checked") << "CopyDiffers: what has the source's name now isn't what was copied. It is x/.~gl0123abcd.tmp." << "What's at the original place now isn't what was copied. The copy is “%1/.~gl0123abcd.tmp”. It couldn't be removed, and may be all that is left of the file. Check both before you delete anything." << false;
-        QTest::newRow("copy left, to be checked, the drive had an error") << "CopyDiffers: NotSaved: what has the source's name now isn't what was copied. It is x/.~gl0123abcd.tmp." << "What's at the original place now isn't what was copied. The copy is “%1/.~gl0123abcd.tmp”. It couldn't be removed, and may be all that is left of the file. The drive reported an error when it was saved, so it may be damaged. Check both before you delete anything." << false;
-        QTest::newRow("copy left, not compared") << "CopyNotCompared: source and copy could not be compared. It is x/.~gl0123abcd.tmp." << "The original and its copy couldn't be compared, and the copy couldn't be removed. The copy is “%1/.~gl0123abcd.tmp”. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked") << "CopyDiffers: what has the source's name now isn't what was copied. The copy stays." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/a (2).jpg”. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, without a name") << "CopyDiffers: what has the source's name now isn't what was copied. The copy stays. It is x/.~gl0123abcd.tmp." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/.~gl0123abcd.tmp”. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, the drive had an error") << "CopyDiffers: NotSaved: what has the source's name now isn't what was copied. The copy stays." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/a (2).jpg”. The drive reported an error when the copy was saved, so the copy may be damaged. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, the drive had an error, without a name") << "CopyDiffers: NotSaved: what has the source's name now isn't what was copied. The copy stays. It is x/.~gl0123abcd.tmp." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/.~gl0123abcd.tmp”. The drive reported an error when the copy was saved, so the copy may be damaged. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared") << "CopyNotCompared: source and copy could not be compared. The copy stays." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/a (2).jpg”. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared, without a name") << "CopyNotCompared: source and copy could not be compared. The copy stays. It is x/.~gl0123abcd.tmp." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/.~gl0123abcd.tmp”. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared, the drive had an error") << "CopyNotCompared: NotSaved: source and copy could not be compared. The copy stays." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/a (2).jpg”. The drive reported an error when the copy was saved, so the copy may be damaged. Check both before you delete anything." << false;
         QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
     }
     void whatCouldNotBeCheckedIsSaid() {
@@ -763,8 +767,7 @@ private slots:
                                                 {true, later, "It changed after you confirmed, so it was left in place."},
                                                 {true, "LinkUnknown: it couldn't be checked whether this folder is a link.", "Glancelot couldn't check whether it's a link to another folder, so it was left where it was. You can copy it instead."},
                                                 {false, "TargetTooLong: its path would be too long there.", "Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again."},
-                                                {true, "TargetInsideTooLong: the path of something in it would be too long there.", "The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again."},
-                                                {false, "Unreadable: it couldn't be compared with its copy.", "It couldn't be compared with its copy, so the copy was removed. Try again."}}) {
+                                                {true, "TargetInsideTooLong: the path of something in it would be too long there.", "The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again."}}) {
             h.object("transferFlow")->setProperty("resultIsMove", move);
             QVariant shown;
             QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, error), Q_ARG(QVariant, folder + "/a.jpg")));
