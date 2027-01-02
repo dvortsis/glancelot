@@ -478,8 +478,9 @@ void ThumbnailTests::largePhotosAreDecodedAlone() {
     for (int i = 0; i < 3; ++i) others << test.request(QString("small-%1.jpg").arg(i));
     for (const auto id : others) QTRY_VERIFY2_WITH_TIMEOUT(test.got.ready.contains(id), qPrintable(test.got.failed.value(id)), 20000);
     QTRY_COMPARE_WITH_TIMEOUT(test.alone(), 1, 20000);
+    // The other process can have started late, and only now looks how large its photo is.
+    QTRY_VERIFY_WITH_TIMEOUT(test.service.active() == 1 && test.service.pending() == 1, 20000);
     QVERIFY(test.scheduler.admittedBytes() > 100000000 && test.scheduler.admittedBytes() < 101000000);
-    QCOMPARE(test.service.active(), 1); QCOMPARE(test.service.pending(), 1);
     QVERIFY(!QTest::qWaitFor([&] { return test.alone() > 1; }, 300)); // sleep-ok: nothing may start
     QVERIFY(test.got.calls.value(first) == 0 && test.got.calls.value(second) == 0);
     const auto later = test.request("small-3.jpg"); // they don't hold up the others
