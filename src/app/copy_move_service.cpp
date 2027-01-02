@@ -8,6 +8,7 @@
 #include "asset_group_internal.hpp"
 #include "numbered_name.hpp"
 #include "copy_safety.hpp"
+#include "make_folder.hpp"
 #include "mutation_journal.hpp"
 #include "sidecar_rule.hpp"
 #include <QDateTime>
@@ -2966,7 +2967,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // Create the destination folder. Like a file, it is created new or not at all, so a folder that took the
                 // name since the check above is never merged into; only Overwrite merges.
                 // A confirmed destination was there; if it no longer is, its drive may be gone, so it isn't made again.
-                if (entered.empty() && !planned) QDir().mkpath(dstDir);
+                if (entered.empty() && !planned) makeFolder(dstDir);
                 bool folderReady = false, created = false;
                 for (int attempt = 0; attempt < 3; ++attempt) {
                     if (!claim(journal::Kind::CreateFolder)) return fail(notRecorded);
