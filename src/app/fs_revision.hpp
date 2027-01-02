@@ -185,6 +185,9 @@ struct Snapshot {
     Revision revision,entryRevision;
     QHash<QString,Entry> entries;
     bool complete{}, missing{}, cancelled{};
+    // How far the look got. Broken: the folder can't be reached, or its listing broke off. Limit: it has more than a look takes in. Whole: to
+    // its last entry, and if it isn't `complete`, something changed meanwhile or an entry couldn't be read.
+    enum class End { Broken, Limit, Whole } end{};
     bool numbersLast{}; // what numbersLast() says of the folder, for whoever can't ask. False until the monitor has asked
     std::shared_ptr<const Snapshot> really{}; // the look as it was, where this one is what was told of it (withNumbersTold()). Else null
 };
@@ -210,9 +213,9 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
     for(;it!=end;it.increment(error)) {
         if(error)return result;
         if(stop.stop_requested()){result.cancelled=true;return result;}
-        if(count++==limit)return result;
+        if(count++==limit){result.end=Snapshot::End::Limit;return result;}
         const auto name=QDir(directory).filePath(display(it->path().filename()));const auto cost=entryBytes(name);
-        if(cost>byteLimit-bytes)return result;
+        if(cost>byteLimit-bytes){result.end=Snapshot::End::Limit;return result;}
         bytes+=cost;
         // The iterator's paths begin with the folder as it was opened, in the right form already. Only the entry's own name and the
         // length are new.
@@ -221,6 +224,7 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
         readable=readable&&revision.known;
         result.entries.insert(key(name),Entry{name,revision});
     }
+    if(!error)result.end=Snapshot::End::Whole;
     // A membership change during enumeration makes rename/deletion inference
     // unsafe even when every individual probe succeeded.
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -235,7 +239,8 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
 // What everything in a folder comes to, in one number, for a folder with more files than a look takes in. It has what two complete looks
 // compare: name, kind, size, times and, if `numbers` say anything here (numbersLast()), the file's own number. It is a sum over the files, so
 // the order in which the drive lists them doesn't matter. Only the count of hard links is left out on Windows, where all of it comes with the
-// names and no file is opened. Empty if something couldn't be read, or if `stop` ended it: then nothing is known. Worker only.
+// names and no file is opened. What is written there through an open file shows when that is closed, and through a hard link in another
+// folder not at all. Empty if something couldn't be read, or if `stop` ended it: then nothing is known. Worker only.
 inline std::optional<std::uint64_t> checksum(const QString& directory,bool numbers,std::stop_token stop={}) {
     std::uint64_t sum=0;
     const auto add=[&sum](std::uint64_t one,std::initializer_list<std::uint64_t> facts) {

@@ -271,6 +271,7 @@ struct ViewerController::Private {
     std::shared_ptr<const fs_watch::Snapshot> folderLook; // the last one, whichever photo it was made for
     quint64 observationRevision{};
     QString changedFolder; // key: a look says that it has changed, or may have, and nobody has been told yet
+    fs_watch::Change folderChange{};                   // which of the two
 #ifdef GLANCELOT_FS_WATCH_TESTING
     std::optional<fs_watch::ControllerTestHooks> testHooks=fs_watch::controllerTestHooks?
         std::optional{*fs_watch::controllerTestHooks}:std::nullopt;
@@ -829,7 +830,10 @@ struct ViewerController::Private {
         monitor=std::make_unique<fs_watch::Monitor>(q,[this](fs_watch::Observation value){
             noteFolder(value); // also when it comes too late for the photo that it was about
             if(value.newFolder)culling.watchBegan(); // C2B
-            if(value.change>=fs_watch::Change::Unknown)changedFolder=fs_watch::key(value.directory);
+            if(value.change>=fs_watch::Change::Unknown) {
+                const auto folder=fs_watch::key(value.directory);
+                folderChange=changedFolder==folder?std::max(folderChange,value.change):value.change;changedFolder=folder;
+            }
             compare.folderChanged(fs_watch::asItWas(value.before),fs_watch::asItWas(value.after));
             if(value.scope!=monitor->generation()||value.revision<=observationRevision)return;
             observationRevision=value.revision;
@@ -1641,7 +1645,9 @@ struct ViewerController::Private {
         const bool retried=value.forced&&std::exchange(photoRetried,false);
         if(manual)for(const auto& folder:{value.directory,displayPath(nav.snapshot().directory)})if(!folder.isEmpty())glancelot::refreshSortKeys(folder);
         const auto& current=*value.after;
-        const bool seenToChange=std::exchange(changedFolder,{})==fs_watch::key(value.directory); // also by a look from before a step
+        // Also by a look from before a step. What may have changed is settled by a complete look.
+        const bool told=std::exchange(changedFolder,{})==fs_watch::key(value.directory);
+        const bool seenToChange=told&&folderChange>=(current.complete?fs_watch::Change::Seen:fs_watch::Change::Unknown);
         const bool arriving=!manual&&fetching(); // what has changed is that its content comes in; the download ends with a decode
         const bool same=value.imageBefore.known&&value.imageAfter.known&&value.imageBefore.size==value.imageAfter.size&&value.imageBefore.modified==value.imageAfter.modified;
         // A proven original identity wins even when a new object already reused

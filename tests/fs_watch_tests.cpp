@@ -858,6 +858,119 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(values.size()>from&&values.last().change==Change::Seen,10000);
         for(auto i=from;i<values.size();++i)QVERIFY(values[i].change==Change::Later||values[i].change==Change::Seen);
     }
+    // Only a folder that is too large for a look waits longer when a look takes long. One that is away is looked at as before, or nobody would
+    // know for minutes that it is back.
+    void theWaitForTheNextLook() {
+        fs_watch::Snapshot whole,away,large;
+        whole.complete=true;whole.end=fs_watch::Snapshot::End::Whole;large.end=fs_watch::Snapshot::End::Limit;
+        QCOMPARE(fs_watch::nextWait(16000,60000,true,whole),2000);
+        QCOMPARE(fs_watch::nextWait(2000,60000,false,whole),4000);
+        QCOMPARE(fs_watch::nextWait(2000,30000,false,away),4000);
+        QCOMPARE(fs_watch::nextWait(300000,30000,false,away),30000); // it was large and slow before
+        QCOMPARE(fs_watch::nextWait(2000,100,true,large),4000);
+        QCOMPARE(fs_watch::nextWait(2000,6000,true,large),60000);
+        QCOMPARE(fs_watch::nextWait(2000,60000,true,large),300000);
+    }
+    void aFolderThatIsAwayIsLookedAtAgainSoon_data() {
+        QTest::addColumn<bool>("listed");
+        QTest::newRow("it can't be reached")<<false;
+        QTest::newRow("it goes in the middle of its listing")<<true;
+    }
+    void aFolderThatIsAwayIsLookedAtAgainSoon() {
+        QFETCH(bool,listed);
+        QTemporaryDir dir;QVERIFY(dir.isValid()&&write(dir.filePath("a.dat"),"generated"));
+        auto looks=std::make_shared<std::atomic_int>(0);
+        fs_watch::MonitorOptions options;options.registerNative=false;
+        options.read=[looks,listed,folder=dir.path()](const QString& path,std::stop_token stop) {
+            if(path!=folder)return fs_watch::snapshot(path,stop);
+            ++*looks;
+            const QDeadlineTimer network(3000); // the time after which the system gives up, which is longer
+            while(!network.hasExpired()&&!stop.stop_requested())QThread::msleep(20); // sleep-ok: the look itself takes that long
+            fs_watch::Snapshot result;result.directory=path;
+            if(listed){result=fs_watch::snapshot(path,stop);result.complete=false;result.end=fs_watch::Snapshot::End::Broken;}
+            return result;
+        };
+        fs_watch::Monitor monitor(this,[](auto){},options);
+        monitor.setScope(dir.path(),{});
+        // The second look begins 4 s after the end of the first one, so after about 7 s. With ten times the time it would be 33 s.
+        QTRY_VERIFY_WITH_TIMEOUT(*looks>=2,20000);
+    }
+    // A complete look is compared with the last complete one. It says more only if that isn't enough.
+    void aCompleteLookIsComparedWithTheLastOne_data() {
+        QTest::addColumn<int>("between");QTest::addColumn<bool>("based");QTest::addColumn<bool>("seen");
+        QTest::newRow("something was written during a look")<<1<<true<<false;
+        QTest::newRow("it was too large meanwhile")<<2<<true<<true;
+        QTest::newRow("it was away meanwhile")<<3<<true<<true;
+        QTest::newRow("there is no complete one")<<1<<false<<true;
+    }
+    void aCompleteLookIsComparedWithTheLastOne() {
+        QFETCH(int,between);QFETCH(bool,based);QFETCH(bool,seen);
+        QTemporaryDir dir;QVERIFY(dir.isValid()&&write(dir.filePath("a.dat"),"generated")&&write(dir.filePath("b.dat"),"generated"));
+        auto kind=std::make_shared<std::atomic_int>(based?0:between);
+        fs_watch::MonitorOptions options;options.registerNative=false;
+        options.read=[kind,folder=dir.path()](const QString& path,std::stop_token stop) {
+            const int now=path==folder?kind->load():0;
+            auto result=fs_watch::snapshot(path,stop,now==2?1:20000);
+            if(now!=0)result.complete=false;
+            if(now==3)result.end=fs_watch::Snapshot::End::Broken;
+            return result;
+        };
+        QVector<fs_watch::Observation> values;
+        fs_watch::Monitor monitor(this,[&](auto value){values.push_back(std::move(value));},options);
+        monitor.setScope(dir.path(),{});
+        QTRY_VERIFY_WITH_TIMEOUT(!values.isEmpty(),10000);QCOMPARE(values.last().after->complete,based);
+        if(based) {
+            *kind=between;monitor.refresh();
+            QTRY_VERIFY_WITH_TIMEOUT(!values.last().after->complete,10000);
+            QVERIFY(values.last().change>=fs_watch::Change::Unknown); // told, as it can be the last look for a while
+        }
+        const auto from=values.size();*kind=0;monitor.refresh();
+        const auto complete=[&]{return std::find_if(values.cbegin()+from,values.cend(),[](const auto& value){return value.after->complete;});};
+        QTRY_VERIFY_WITH_TIMEOUT(complete()!=values.cend(),10000);
+        const auto next=*complete();
+        QCOMPARE(next.change==fs_watch::Change::Seen,seen);
+        QVERIFY(seen||(next.before&&next.before->complete));
+    }
+    // Somebody marks photos while their folder is looked at. The photos that are decoded already stay: only the marks are read again.
+    void aMarkDuringALookKeepsTheDecodedPhotos_data() {
+        QTest::addColumn<bool>("busy");
+        QTest::newRow("the look is told")<<false;
+        QTest::newRow("the next look comes before it is told")<<true;
+    }
+    void aMarkDuringALookKeepsTheDecodedPhotos() {
+        QFETCH(bool,busy);
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        const auto image=dir.filePath("a.png"),sidecar=dir.filePath("a.xmp");
+        QVERIFY(png(image,Qt::red)&&png(dir.filePath("b.png"),Qt::blue));
+        auto armed=std::make_shared<std::atomic_bool>(false),written=std::make_shared<std::atomic_bool>(false);
+        bool defer=false,coverage=false;int after=0;              // the looks after the one during which it was written
+        fs_watch::ControllerTestHooks hooks;
+        hooks.options.read=[armed,written,sidecar,folder=dir.path()](const QString& path,std::stop_token stop) {
+            if(path!=folder||!armed->exchange(false))return fs_watch::snapshot(path,stop);
+            auto result=fs_watch::snapshot(path,stop,20000,fs_watch::IdentityByteBudget,[sidecar] {
+                write(sidecar,"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+                    "<rdf:Description rdf:about='' xmlns:xmp='http://ns.adobe.com/xap/1.0/' xmp:Rating='4'/></rdf:RDF></x:xmpmeta>");
+            });
+            result.complete=false;written->store(true);return result; // as the folder's new time says, where the drive keeps it up to date
+        };
+        hooks.deferReconciliation=[&]{return defer;};
+        hooks.pending=[&](const auto& value) {
+            coverage=value.coverage&&value.after->complete;
+            if(*written&&value.after->complete&&value.after->entries.contains(fs_watch::key(sidecar))){++after;defer=false;}
+        };
+        HookScope override(hooks);ViewerController viewer;viewer.open(image);
+        QTRY_VERIFY_WITH_TIMEOUT(coverage&&viewer.imageReady()&&!viewer.loading()&&viewer.decodedCacheCount()>=2,10000);
+        auto* culling=qobject_cast<glancelot::CullingController*>(viewer.culling());QVERIFY(culling);
+        QSignalSpy invalidations(&viewer,&ViewerController::filesInvalidated);
+        int least=viewer.decodedCacheCount();
+        connect(&viewer,&ViewerController::cacheChanged,this,[&]{least=std::min(least,viewer.decodedCacheCount());});
+        const auto disconnected=qScopeGuard([&]{disconnect(&viewer,&ViewerController::cacheChanged,this,nullptr);});
+        defer=busy;armed->store(true);
+        QTRY_VERIFY_WITH_TIMEOUT(after>=2,20000); // the second one comes when the first has been dealt with
+        QTRY_COMPARE_WITH_TIMEOUT(culling->marksOf(image).value("rating").toInt(),4,10000);
+        QVERIFY2(least>=2,qPrintable(QString("%1 decoded photos were left").arg(least)));
+        QVERIFY(invalidations.count()<=(busy?0:1));             // the look during which it was written can't say what it was
+    }
     // What the watch on the folder above is for. The regular look comes half a minute later, so it isn't what finds it.
     void aLargeFolderThatMovesIsFoundAtOnce_data() {
         QTest::addColumn<QString>("what");
