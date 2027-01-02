@@ -1,0 +1,10 @@
+********* Start testing of TabsRecoveryTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : TabsRecoveryTests::initTestCase()
+PASS   : TabsRecoveryTests::automaticMoveDuringAPendingSwitchNeverSettlesIt(removal followed)
+PASS   : TabsRecoveryTests::retryReopensTheTargetWhenItsFolderReturns()
+PASS   : TabsRecoveryTests::closingDuringATabSwitchKeepsEveryTabsLocation()
+PASS   : TabsRecoveryTests::tabChangeWithoutNavigationIsSavedBeforeTheSessionCleans()
+PASS   : TabsRecoveryTests::cleanupTestCase()
+Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 32328ms
+********* Finished testing of TabsRecoveryTests *********

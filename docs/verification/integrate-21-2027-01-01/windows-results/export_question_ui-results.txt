@@ -1,0 +1,42 @@
+********* Start testing of ExportQuestionUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+QWARN  : ExportQuestionUiTests::initTestCase() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : ExportQuestionUiTests::initTestCase() No QRhi found for window 0x2c3ab895600, QQuickRhiItem will not be functional
+QWARN  : ExportQuestionUiTests::initTestCase() No QRhi found for window 0x2c3ab895600, QQuickRhiItem will not be functional
+PASS   : ExportQuestionUiTests::initTestCase()
+PASS   : ExportQuestionUiTests::aPressForTheButtonBeforeDoesNothing(mouse)
+PASS   : ExportQuestionUiTests::aPressForTheButtonBeforeDoesNothing(touch)
+PASS   : ExportQuestionUiTests::aPressForTheButtonBeforeDoesNothing(Enter)
+PASS   : ExportQuestionUiTests::aPressForTheButtonBeforeDoesNothing(Enter of the number pad)
+PASS   : ExportQuestionUiTests::aPressForTheButtonBeforeDoesNothing(Space)
+PASS   : ExportQuestionUiTests::aPressForTheButtonBeforeDoesNothing(Enter on Replace)
+PASS   : ExportQuestionUiTests::aPressForTheButtonBeforeDoesNothing(Space on Replace)
+PASS   : ExportQuestionUiTests::whatIsHeldPastTheMomentDoesNothing(mouse)
+PASS   : ExportQuestionUiTests::whatIsHeldPastTheMomentDoesNothing(touch)
+PASS   : ExportQuestionUiTests::whatIsHeldPastTheMomentDoesNothing(Enter)
+PASS   : ExportQuestionUiTests::whatIsHeldPastTheMomentDoesNothing(Space)
+PASS   : ExportQuestionUiTests::theRestOfADoubleClickDoesNothing(mouse)
+PASS   : ExportQuestionUiTests::theRestOfADoubleClickDoesNothing(touch)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(ends, mouse)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(ends, touch)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(ends, Enter)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(ends, Space)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(ends, Escape)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(fails, mouse)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(fails, touch)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(fails, Enter in the field)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(fails, Space in the field)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(fails, Escape)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(fails, Escape on another control)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(cancelled, mouse)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(cancelled, Enter)
+PASS   : ExportQuestionUiTests::aPressWhenTheExportEndsDoesNothing(cancelled, Escape)
+PASS   : ExportQuestionUiTests::aHeldEscapeDoesOneThing(cancels the export)
+PASS   : ExportQuestionUiTests::aHeldEscapeDoesOneThing(cancels the export, first repeat after the moment)
+PASS   : ExportQuestionUiTests::aHeldEscapeDoesOneThing(keeps the file)
+PASS   : ExportQuestionUiTests::escapeKeepsTheFileAtOnce()
+PASS   : ExportQuestionUiTests::theMomentIsShortAndLeavesTheOtherKeysAlone()
+PASS   : ExportQuestionUiTests::cleanupTestCase()
+Totals: 34 passed, 0 failed, 0 skipped, 0 blacklisted, 19532ms
+********* Finished testing of ExportQuestionUiTests *********

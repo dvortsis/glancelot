@@ -1,0 +1,82 @@
+********* Start testing of KeptFilesClearTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : KeptFilesClearTests::initTestCase()
+PASS   : KeptFilesClearTests::aFolderGoesTogether()
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(edited)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(longer)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(copy-changed)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(sidecar-empty)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(sidecar-zeros)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(sidecar-cut)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(sidecar-folder)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(sidecar-gone)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(gone)
+PASS   : KeptFilesClearTests::whatIsNotCertainStays(refused)
+PASS   : KeptFilesClearTests::whatChangesMeanwhileStays(edited)
+PASS   : KeptFilesClearTests::whatChangesMeanwhileStays(gone)
+PASS   : KeptFilesClearTests::whatChangesMeanwhileStays(sidecar-gone)
+PASS   : KeptFilesClearTests::whatChangesMeanwhileStays(sidecar-cut)
+PASS   : KeptFilesClearTests::whatChangesMeanwhileStays(drive-error)
+PASS   : KeptFilesClearTests::oneByOneIsStillPossible()
+PASS   : KeptFilesClearTests::nothingGoesAfterAnErrorOfTheDrive()
+PASS   : KeptFilesClearTests::whatIsNoEarlierSidecarNeverGoesTogether(photo)
+PASS   : KeptFilesClearTests::whatIsNoEarlierSidecarNeverGoesTogether(photo-called-xmp)
+PASS   : KeptFilesClearTests::whatIsNoEarlierSidecarNeverGoesTogether(other-name)
+PASS   : KeptFilesClearTests::whatIsNoEarlierSidecarNeverGoesTogether(displaced)
+PASS   : KeptFilesClearTests::whatIsNoEarlierSidecarNeverGoesTogether(unknown)
+PASS   : KeptFilesClearTests::whatIsInUseGetsASecondTurn(the others are through)
+PASS   : KeptFilesClearTests::whatIsInUseGetsASecondTurn(later)
+PASS   : KeptFilesClearTests::whatIsInUseGetsASecondTurn(a file changes meanwhile)
+PASS   : KeptFilesClearTests::whatIsInUseGetsASecondTurn(cancelled)
+PASS   : KeptFilesClearTests::theWaitForTheSecondTurnCanBeEnded(cancel)
+PASS   : KeptFilesClearTests::theWaitForTheSecondTurnCanBeEnded(closing)
+PASS   : KeptFilesClearTests::withoutATrashItEndsSoon(none goes)
+PASS   : KeptFilesClearTests::withoutATrashItEndsSoon(the first one goes)
+PASS   : KeptFilesClearTests::withoutATrashItEndsSoon(the last one goes)
+PASS   : KeptFilesClearTests::withoutATrashItEndsSoon(three, and there are no others)
+PASS   : KeptFilesClearTests::withoutATrashItEndsSoon(four, and there are no others)
+PASS   : KeptFilesClearTests::cancelStopsAfterTheFileItIsAt()
+PASS   : KeptFilesClearTests::nothingIsAskedOnTheCallingThread()
+PASS   : KeptFilesClearTests::closingDoesNotWaitForADriveThatHangs()
+PASS   : KeptFilesClearTests::theProgramEndsInTheMiddle()
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(as it was left)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(the trash refused one)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(one by one)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(another window adds to it)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(replaced)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(its last line damaged)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(its last line another one)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(looked at, then left)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(looked at, then another window adds to it)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(written to at another time)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(the copy of the next one gone)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(in use for a moment)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(an entry that failed)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(another round)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(another service)
+PASS   : KeptFilesClearTests::aRecordThatIsAnotherIsReadAgain(a drive without file numbers)
+QINFO  : KeptFilesClearTests::theWorkGrowsWithTheFiles(all go) 200 files of one change: 3629 ms, 13726273 bytes read, 40814 written, 600 copies listed
+QINFO  : KeptFilesClearTests::theWorkGrowsWithTheFiles(all go) 400 files of one change: 7134 ms, 27432525 bytes read, 81415 written, 1200 copies listed
+PASS   : KeptFilesClearTests::theWorkGrowsWithTheFiles(all go)
+QINFO  : KeptFilesClearTests::theWorkGrowsWithTheFiles(the trash refuses all but one) 200 files of one change: 956 ms, 19956908 bytes read, 201 written, 800 copies listed
+QINFO  : KeptFilesClearTests::theWorkGrowsWithTheFiles(the trash refuses all but one) 400 files of one change: 1823 ms, 41049730 bytes read, 201 written, 1600 copies listed
+PASS   : KeptFilesClearTests::theWorkGrowsWithTheFiles(the trash refuses all but one)
+QINFO  : KeptFilesClearTests::theWorkGrowsWithTheFiles(every second one stays) 200 files of one change: 2328 ms, 17367566 bytes read, 20245 written, 800 copies listed
+QINFO  : KeptFilesClearTests::theWorkGrowsWithTheFiles(every second one stays) 400 files of one change: 4414 ms, 34802207 bytes read, 40545 written, 1600 copies listed
+PASS   : KeptFilesClearTests::theWorkGrowsWithTheFiles(every second one stays)
+QINFO  : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain() 100 changes of one file: 1146 ms. For each file: its record read from the start 1.01 times and in part 3.00 times, 9065 bytes read, 469 written
+QINFO  : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain()   after the trash: 0.13 ms for each file
+QINFO  : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain()   flushing and closing it: 3.72 ms for each file
+QINFO  : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain()   looking at the record after its entry: 2.38 ms for each file
+QINFO  : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain()   looking at the record before: 0.20 ms for each file
+QINFO  : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain()   reading the record: 3.86 ms for each file
+QINFO  : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain()   the trash: 0.55 ms for each file
+QINFO  : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain()   writing the entry: 0.06 ms for each file
+PASS   : KeptFilesClearTests::aChangeOfOneFileIsNotReadAgain()
+QINFO  : KeptFilesClearTests::manyOfThem(one change) check 1108 ms, moving 500 files 9424 ms
+PASS   : KeptFilesClearTests::manyOfThem(one change)
+QINFO  : KeptFilesClearTests::manyOfThem(many changes) check 1351 ms, moving 250 files 3209 ms
+PASS   : KeptFilesClearTests::manyOfThem(many changes)
+PASS   : KeptFilesClearTests::cleanupTestCase()
+Totals: 62 passed, 0 failed, 0 skipped, 0 blacklisted, 148648ms
+********* Finished testing of KeptFilesClearTests *********

@@ -1,0 +1,43 @@
+********* Start testing of HiddenItemsUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : HiddenItemsUiTests::initTestCase()
+QWARN  : HiddenItemsUiTests::theSwitchDecidesWhatIsListed() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : HiddenItemsUiTests::theSwitchDecidesWhatIsListed() No QRhi found for window 0x2286ca67b60, QQuickRhiItem will not be functional
+QWARN  : HiddenItemsUiTests::theSwitchDecidesWhatIsListed() No QRhi found for window 0x2286ca67b60, QQuickRhiItem will not be functional
+QWARN  : HiddenItemsUiTests::theSwitchDecidesWhatIsListed() No QRhi found for window 0x2286ca67b60, QQuickRhiItem will not be functional
+QWARN  : HiddenItemsUiTests::theSwitchDecidesWhatIsListed() QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-e5c1a8c2\hidden_items_ui_tests-ttuysF\media"  (Access is denied.)
+PASS   : HiddenItemsUiTests::theSwitchDecidesWhatIsListed()
+PASS   : HiddenItemsUiTests::theChoiceSurvivesARestartAndAReset()
+PASS   : HiddenItemsUiTests::aRecoveryOfTheBrowsingSectionBringsItBack()
+PASS   : HiddenItemsUiTests::nextAndPreviousStepThroughPhotosOnly()
+PASS   : HiddenItemsUiTests::aHiddenPhotoStaysUntilItIsLeft(a dot)
+PASS   : HiddenItemsUiTests::aHiddenPhotoStaysUntilItIsLeft(the attribute)
+PASS   : HiddenItemsUiTests::aHiddenPhotoOpenedFromOutsideShows(a dot)
+PASS   : HiddenItemsUiTests::aHiddenPhotoOpenedFromOutsideShows(the attribute)
+PASS   : HiddenItemsUiTests::aHiddenPhotoOfTheOpenFolderShows(a dot)
+PASS   : HiddenItemsUiTests::aHiddenPhotoOfTheOpenFolderShows(the attribute)
+PASS   : HiddenItemsUiTests::theLastWordCounts()
+PASS   : HiddenItemsUiTests::theOrderKeepsAHiddenPhotoThatIsCurrent()
+PASS   : HiddenItemsUiTests::aHiddenPhotoThatWasSavedStillLeaves()
+SKIP   : HiddenItemsUiTests::aHiddenPhotoThatABrokenListingMissedStillLeaves(opened) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\hidden_items_ui_tests.cpp(365) : failure location
+SKIP   : HiddenItemsUiTests::aHiddenPhotoThatABrokenListingMissedStillLeaves(another order) breaks the reading off on Linux only
+<runner>\glancelot\glancelot\tests\hidden_items_ui_tests.cpp(365) : failure location
+PASS   : HiddenItemsUiTests::aPhotoThatIsHiddenByNowIsPassed()
+PASS   : HiddenItemsUiTests::aFolderWithoutPhotosSaysWhatItLeftOut()
+PASS   : HiddenItemsUiTests::aHiddenFolderThatIsOpenedListsItsContent()
+PASS   : HiddenItemsUiTests::theTreeShowsTheWayToAHiddenFolder(beside others)
+PASS   : HiddenItemsUiTests::theTreeShowsTheWayToAHiddenFolder(the only one in its folder)
+PASS   : HiddenItemsUiTests::theTreeKeepsWhatIsOpen()
+PASS   : HiddenItemsUiTests::aTreeThatDoesNotShowListsNothing()
+PASS   : HiddenItemsUiTests::theSelectionLosesOnlyWhatIsHidden(whole folder)
+PASS   : HiddenItemsUiTests::theSelectionLosesOnlyWhatIsHidden(a folder that is too large to list)
+PASS   : HiddenItemsUiTests::theSelectionLosesOnlyWhatIsHidden(too large only with its hidden items)
+PASS   : HiddenItemsUiTests::aSwitchDuringAListingCounts()
+PASS   : HiddenItemsUiTests::aFolderSaysThatItHasOnlyHiddenItems()
+PASS   : HiddenItemsUiTests::whatCanBeTheOnlyCopyIsListed()
+PASS   : HiddenItemsUiTests::theFileOfAnExportNeverShows()
+PASS   : HiddenItemsUiTests::cleanupTestCase()
+Totals: 29 passed, 0 failed, 2 skipped, 0 blacklisted, 12274ms
+********* Finished testing of HiddenItemsUiTests *********
