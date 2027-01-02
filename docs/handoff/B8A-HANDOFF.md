@@ -105,6 +105,12 @@ Pending. Nothing was built or run on the PC.
 - The measurement starts 20 and then 100 real app processes at once, offscreen and without Explorer: twice as usual and once with a window for each opening. It writes the longest gaps between two arrivals, the number of windows, the time and the memory, and decides nothing. Only its very first round can be near a cold start; a truly cold one needs a restart of the machine before it.
 - `realWindows` uses the app's own 10 s for a window that is starting. On a machine where a start takes longer than that, it would rightly open a second window and the test would fail.
 
+### January 1, 2027: a hundred files, a hundred windows on Windows
+
+The first Windows run of `single_instance` in the joined batch opened 100 files in 100 windows. A trace showed why: when the folder of the open windows isn't there yet and many processes make it at the same moment, `QDir::mkpath()` answers no in all but one of them (`CreateDirectory` says that the folder exists, and the check right after doesn't see it yet or isn't made). Each of those had no folder to look in, so it opened a window of its own. 99 of 100 processes said so, and the one left had nobody to hand its file to. With the folder there before, or one process a little earlier, it was one window each time.
+
+`folder()` now makes the folders level by level and looks again whether one is there after a no. New test: `everyoneHasTheFolderWhenManyMakeIt`. Lesson: a no from `mkpath()` on Windows can mean that somebody else has just made the folder; look again before you believe it.
+
 ## Only a real desktop can show (for the runbook)
 
 1. Windows: with Glancelot behind Explorer, double-click a photo. The window comes to the front, or its taskbar button flashes. Also while it is minimized and while it is maximized.
