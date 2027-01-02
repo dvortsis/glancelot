@@ -12,7 +12,6 @@
 #include "ui_test_support.hpp"
 #include "canvas_stage.hpp"
 #include "generated_displays.hpp"
-#include "graphics_watch.hpp"
 #include "monitor_customization_screens.hpp"
 #include "presentation_window.hpp"
 #ifdef Q_OS_LINUX
@@ -20,7 +19,6 @@
 #include <sys/prctl.h>
 #endif
 
-using glancelot::render::GraphicsCard;
 using glancelot::render::MonitorColours;
 using glancelot::render::MonitorState;
 using glancelot::render::WindowColours;
@@ -90,7 +88,7 @@ private slots:
         qInfo("backend %s, device \"%s\"", stage->rhi->backendName(), stage->rhi->driverInfo().deviceName.constData());
         stage->canvas->setBackground(QColor(200, 30, 90));
     }
-    void cleanup() { GraphicsCard::testForget(); stage->canvas->setSize(QSizeF(kView)); stage->canvas->setNearest(false); stage->canvas->fit(); }
+    void cleanup() { stage->canvas->setSize(QSizeF(kView)); stage->canvas->setNearest(false); stage->canvas->fit(); }
     void cleanupTestCase() { stage.reset(); }
 
     void aPhotoMatchesTheReference_data() {
@@ -231,7 +229,7 @@ private slots:
         Harness h; QVERIFY(h.window); h.layout.setSlot(1); h.window->resize(1000, 700); QVERIFY(openFolder(h, media)); focusCanvas(h);
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && h.canvas()->admittedTextureBytes() > 0, kWait);
         const QImage decoded = filled(QSize(120, 80), h.viewer.image().pixelColor(5, 5)); // in sRGB, as every decoded photo
-        QCOMPARE(decoded.pixelColor(5, 5).red() > tagged.red(), true);
+        QVERIFY(decoded.pixelColor(5, 5).red() > tagged.red());
         QVERIFY(shows(*h.window, *h.canvas(), first.of(decoded)));
 
         // Another profile while the photo is shown: one switch, no decode, no upload of the photo.
@@ -319,7 +317,8 @@ private slots:
         QCOMPARE(colours->look().profile, QColorSpace(QColorSpace::AdobeRgb).description());
 
         // Back: the table is known, and it is the same one.
-        tables.clear(); window.setScreen(left); QTRY_COMPARE_WITH_TIMEOUT(canvas->outputColorLut().cacheKey(), first, kWait); QCOMPARE(tables.size(), 1);
+        tables.clear(); window.setScreen(left); QTRY_COMPARE_WITH_TIMEOUT(canvas->outputColorLut().cacheKey(), first, kWait);
+        QCOMPARE(tables.size(), 1);
 
         // A canvas that goes to a window on the other screen takes the colours there, as a panel in a window of its own does.
         QQuickWindow other; other.setScreen(right); auto* there = WindowColours::follow(&other); QTRY_COMPARE_WITH_TIMEOUT(int(there->look().state), int(MonitorState::Matched), kWait);
@@ -337,10 +336,12 @@ private slots:
         window.show(); QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), kWait);
         int told = 0; colours->listen(this, [&] { ++told; });
         const int asked = displays.asked();
-        QTRY_VERIFY_WITH_TIMEOUT(displays.asked() > asked + 3, kWait); QCOMPARE(told, 0); // the same answer changes nothing
+        QTRY_VERIFY_WITH_TIMEOUT(displays.asked() > asked + 3, kWait);
+        QCOMPARE(told, 0); // the same answer changes nothing
         const auto before = colours->table().cacheKey();
         displays.change("noticed", {MonitorState::Matched, adobe().profile()});                       // and nobody says so
-        QTRY_VERIFY_WITH_TIMEOUT(colours->table().cacheKey() != before, kWait); QCOMPARE(told, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(colours->table().cacheKey() != before, kWait);
+        QCOMPARE(told, 1);
         window.hide();
     }
 };

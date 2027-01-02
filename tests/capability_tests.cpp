@@ -514,9 +514,9 @@ private slots:
         using Colours = render::MonitorColours;
         const auto restore = qScopeGuard([ask = Colours::ask, nameOf = Colours::nameOf] { Colours::ask = ask; Colours::nameOf = nameOf; DisplayManager::setPresentationWindowFactory(nullptr); });
         const QString display = QString("generated ") + QTest::currentDataTag();
-        QSemaphore goOn{0}; const auto letGo = qScopeGuard([&] { goOn.release(); });
+        const auto goOn = std::make_shared<QSemaphore>(0); const auto letGo = qScopeGuard([goOn] { goOn->release(); });
         Colours::nameOf = [display](const QScreen*) { return display; };
-        Colours::ask = [&goOn, answer = render::MonitorAnswer{render::MonitorState(state), profile}](const QString&) { goOn.acquire(); goOn.release(); return answer; };
+        Colours::ask = [goOn, answer = render::MonitorAnswer{render::MonitorState(state), profile}](const QString&) { goOn->acquire(); goOn->release(); return answer; };
         DisplayManager::setPresentationWindowFactory([](DisplayManager*) { return std::make_unique<FakeOutput>(); });
         ViewerController viewer; CapabilityService service(viewer, quiet());
         auto* displays = viewer.displayManager(); const QString monitor = "display." + displays->displays().first().id + ".icc";
@@ -527,7 +527,7 @@ private slots:
         for (const char* place : places) { QCOMPARE(service.support(QString::fromLatin1(place)), QString("unknown")); QCOMPARE(value(service, place, "detail"), reading); }
         QCOMPARE(inSettings(), reading); QCOMPARE(service.colourSummary(), QString("Colours are shown in sRGB."));
         QSignalSpy told(displays, &DisplayManager::outputColorStatusChanged);
-        goOn.release();
+        goOn->release();
         QTRY_COMPARE_WITH_TIMEOUT(value(service, "colour.output.main", "detail"), sentence, kWait);
         for (const char* place : places) { QCOMPARE(service.support(QString::fromLatin1(place)), support); QCOMPARE(value(service, place, "detail"), sentence); }
         QCOMPARE(service.support(monitor), icc); QCOMPARE(inSettings(), sentence); QCOMPARE(displays->outputColorStatus(), sentence); QVERIFY(!told.isEmpty());
