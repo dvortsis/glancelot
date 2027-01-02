@@ -3,6 +3,7 @@
 #include "ui_test_support.hpp"
 #include "fs_revision.hpp"
 #include "glancelot/seen_files.hpp"
+#include <functional>
 #include <QAccessible>
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -84,20 +85,24 @@ class ComparePanesUiTests final : public QObject {
     void click(QQuickItem* item, Qt::MouseButton button = Qt::LeftButton, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
         QTest::mouseMove(h->window, sceneCenter(item)); QTest::mouseClick(h->window, button, modifiers, sceneCenter(item));
     }
-    // Clicks a row of an open menu. The rows get their places when the menu is laid out, so the row has to stay where it is for two frames.
-    bool choose(QObject* menu, const QString& id) {
-        auto* entry = menu->findChild<QQuickItem*>("menuItem-" + id);
-        if (!entry) return false;
+    // What a menu or a list shows gets its place when that is laid out. An item that moves between press and release isn't clicked, so it has
+    // to stay where it is for two frames first. `find` is asked each time: a list can make its items anew.
+    bool inItsPlace(const std::function<QQuickItem*()>& find) {
         QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
         QPoint at; int still = 0;
-        if (!QTest::qWaitFor([&] {
+        return QTest::qWaitFor([&] {
             if (frames.isEmpty()) { h->window->update(); return false; }
             frames.clear();
-            const QPoint now = sceneCenter(entry);
-            still = menu->property("opened").toBool() && entry->isVisible() && entry->isEnabled() && now == at ? still + 1 : 0;
+            auto* item = find();
+            const QPoint now = item ? sceneCenter(item) : QPoint();
+            still = item && item->isVisible() && item->isEnabled() && now == at ? still + 1 : 0;
             at = now;
             return still >= 2;
-        }, kWait)) return false;
+        }, kWait);
+    }
+    bool choose(QObject* menu, const QString& id) { // clicks a row of an open menu
+        auto* entry = menu->findChild<QQuickItem*>("menuItem-" + id);
+        if (!entry || !inItsPlace([&] { return menu->property("opened").toBool() ? entry : nullptr; })) return false;
         click(entry);
         return QTest::qWaitFor([&] { return !menuOpen(menu); }, kWait);
     }
@@ -153,7 +158,8 @@ class ComparePanesUiTests final : public QObject {
     }
     bool showStrip() {
         h->viewer.trigger("view-preview"); h->viewer.setFilmstripVisible(true); QMetaObject::invokeMethod(h->window, "wakeHud");
-        return QTest::qWaitFor([&] { return part("filmstripList")->isVisible() && stripCell(0) && stripCell(2) && stripCell(2)->width() > 0; }, kWait);
+        return QTest::qWaitFor([&] { return part("filmstripList")->isVisible() && stripCell(0) && stripCell(2) && stripCell(2)->width() > 0; }, kWait)
+            && inItsPlace([this] { return stripCell(0); }) && inItsPlace([this] { return stripCell(2); });
     }
 
 private slots:
@@ -246,7 +252,8 @@ private slots:
         QVERIFY(openPhotos(6)); QVERIFY(showStrip());
         click(stripCell(2), Qt::LeftButton, Qt::ControlModifier);
         QCOMPARE(QFileInfo(h->viewer.filePath()).fileName(), QString("p1.png")); // it doesn't open
-        QVERIFY(stripCell(0)->property("chosen").toBool() && stripCell(2)->property("chosen").toBool()); // the open photo came along
+        QVERIFY2(stripCell(0)->property("chosen").toBool() && stripCell(2)->property("chosen").toBool(), // the open photo came along
+            qPrintable(QString("marked: %1").arg(part("filmstrip")->property("marked").toStringList().join(' '))));
         click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); click(stripCell(1), Qt::LeftButton, Qt::ControlModifier);
         QVERIFY(!stripCell(1)->property("chosen").toBool());
         QObject* menu = h->object("filmstripContextMenu"); QVERIFY(menu);
