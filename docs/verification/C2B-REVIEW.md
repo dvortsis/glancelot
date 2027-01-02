@@ -14,14 +14,14 @@
 
 The marks are read again for the plan and at the confirmation, but the second half of that reading comes from a cache that still holds the old sidecar's answer.
 
-- With the overlay installed, as in the app, `MetaKeys::rating` holds the sidecar's rating, so -1 for a rejected photo (`culling_controller.cpp:1576`, `metadata_keys.cpp:829`). The cache is keyed by the photo's path, size and time. A change of the sidecar alters none of them, and `loadMetaKeys` returns the entry as it is (`metadata_keys.cpp:801`).
+- With the overlay installed, as in the app, `MetaKeys::rating` holds the sidecar's rating, so -1 for a rejected photo (`culling_controller.cpp:1576`, `metadata_keys.cpp:829`). The cache is keyed by the photo's path, size and time. A change of the sidecar alters none of them, and `loadMetaKeys` returns the entry as it is (`metadata_keys.cpp:800`).
 - `settleRead` gets that value through `readInside` as the rating "inside the photo" (`culling_controller.cpp:249-267`, `1205`).
 - If the sidecar now has neither stars nor a flag, `settledWith` takes it over: `photo.inside = in->rating` (`:1233`). `savedMarks` makes a rejection of -1 (`:504`), the verdict is Yes, and `ownStars` is None. The photo is in the plan. The confirmation reads the same way and agrees.
 - Nothing clears the entry. `takeRow` only does so for a change that was reported as one on disk (`:602`), and `readAgain` for a file command isn't.
 
 **Scenario, without any race:** reject a photo. Delete its `.xmp` in another program or in the grid, or remove its rating there. Then "Delete rejected photos", and confirm. The photo goes to the Recycle Bin although no file rejects it.
 
-- When the `.xmp` is *removed*, the file watcher doesn't help: `onlySidecars` has no value then (`viewer_controller.cpp:1420`), the folder is read again, and that path passes `changedOnDisk = false` (`culling_controller.cpp:814`). The tile and the Rejected filter go on showing the photo as rejected until F5.
+- When the `.xmp` is *removed*, the file watcher doesn't help: `onlySidecars` has no value then (`viewer_controller.cpp:1419`), the folder is read again, and that path passes `changedOnDisk = false` (`culling_controller.cpp:814`). The tile and the Rejected filter go on showing the photo as rejected until F5.
 - The same happens when the sidecar goes while the question is open, and for star filters with an old 1 to 5.
 - `onlyCertainRejectionsAreTaken` doesn't find it, because it replaces the sidecar by one that has a rating. Then the value inside isn't used.
 
@@ -40,7 +40,7 @@ The question doesn't mention it. The notice about the failed mark comes a moment
 The rule is that a rejected photo which also has stars stays unless the switch is on. Two cases pass it without a mention:
 
 - **Two sidecars that both reject.** `add()` takes no stars from the second when the first rejects (`sidecar_service.cpp:488-498`), and `starsDiffer` leaves out two rejections (`:470`). Example: `IMG.CR2.xmp` rejects without stars, `IMG.xmp` rejects and has 4 stars. `settledWith` then sees no stars and no doubt.
-- **A rejection in the photo's XMP and stars in its EXIF.** `keys.rating` is the XMP value, -1, and `ownStars` is made from it, so None (`metadata_keys.cpp:304-307`).
+- **A rejection in the photo's XMP and stars in its EXIF.** `keys.rating` is the XMP value, -1, and `ownStars` is made from it, so None (`metadata_keys.cpp:304-306`).
 
 It's rare, and the person did reject the photo. It is blocking because the question claims to have looked, and the fix is small: carry the hidden stars along in both places. One test row for each.
 
