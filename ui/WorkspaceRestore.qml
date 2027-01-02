@@ -6,6 +6,7 @@ import QtQuick
 // as the window is open. Safe mode and --reset-settings start without those tabs, so a notice says where they are.
 Item {
     id: flow
+    objectName: "workspaceRestore"
     required property var host
     required property var notices
     readonly property var offer: viewer.workspaceRestore()

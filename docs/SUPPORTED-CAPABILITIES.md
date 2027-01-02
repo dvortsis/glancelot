@@ -181,7 +181,7 @@ Physical accuracy of all of the above (real monitors, calibration, hotplug) is *
 | Reset damaged settings | `glancelot --reset-settings` sets damaged or incompatible settings aside and starts with defaults. | `app/startup_intent.cpp` |
 | Settings backup, preview and restore | `--settings-backup <new-dir>`, `--settings-diff <package>`, `--settings-restore <package> --settings-preview <sf1 fingerprint>`, optionally limited by `--settings-scope` and `--settings-slot` | `app/startup_intent.cpp`; SAFE-MODE-01, state `done` |
 | Atomic settings writes with a last-good copy | Automatic | SYS-03; `docs/verification/SAFE-MODE-01.md` |
-| Crash recovery of each window's last folder and photo | Automatic on next start | SAFE-MODE-01 recovery engine. There is no in-app restore screen yet (F057 UI, packet B9). |
+| Crash recovery of each window's tabs, with their folders and photos | Automatic on next start. If that start opens a photo or a folder instead, a notice offers to bring the tabs back beside it. Until you close the window, the command "Restore tabs after an interruption" does the same. | SAFE-MODE-01 recovery engine; `src/app/restore_offer.hpp`; tests `restore_offer` and `restore_ui` |
 
 Hardware power-loss and sanitizer runs for recovery are **unverified**.
 

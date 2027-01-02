@@ -37,6 +37,7 @@ public:
     Q_INVOKABLE void restore();
 
     bool available() const { return available_; }
+    bool heard() const { return heard_; } // recovered() has been called: for a test that waits for no offer
     int count() const { return int(tabs_.size()); }
     QString name() const;
     bool noRoom() const { return noRoom_; }
@@ -53,7 +54,7 @@ private:
     Host host_;
     QList<recovery::TabLocation> tabs_;
     int active_{};
-    bool available_{}, noRoom_{};
+    bool available_{}, noRoom_{}, heard_{};
     QString resetFile_;
 };
 }

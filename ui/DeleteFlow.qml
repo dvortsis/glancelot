@@ -636,7 +636,7 @@ Item {
         readonly property bool overflows: noticeLabel.implicitHeight > tallest
         readonly property bool mirrored: noticeClose.mirrored
         // One that stays never covers what is above or below it during a transfer. Where they don't all fit, it waits.
-        visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0) && !(waits && wantedY < flow.noticeTop)
+        visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0) && !(waits && flow.noticeTop > 0 && wantedY < flow.noticeTop)
         onVisibleChanged: if (!visible && (noticeClose.activeFocus || noticeOffer.activeFocus)) flow.flowClosed() // the keyboard goes back to the photos
         x: area.x + (area.width - width) / 2
         y: Math.max(area.y, wantedY)

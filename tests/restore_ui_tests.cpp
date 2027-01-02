@@ -1,193 +1,184 @@
-// B9 (F057): the workspace restore banner in the shipped Main.qml. It never takes focus on its own; Ctrl+Shift+R (the
-// workspace-restore command) reaches it from the keyboard, Tab moves between its actions, Return acts, Escape dismisses
-// and focus returns to the content. Its text is exposed to assistive technology. SAFE mode is shown and restores nothing.
-// The engine paths are in restore_offer_tests; here the controller's offer is fed a recovery point directly.
+// B9 (F057): the question whether the tabs of before a crash should come back, in the shipped Main.qml with the real sidecar service and
+// decoder. One window for all tests. The engine is in restore_offer_tests; here the offer is told of a crash directly.
+#include "culling_ui_support.hpp"
 #include "restore_offer.hpp"
-#include "ui_test_support.hpp"
-#include <QAccessible>
-#include <QMutex>
-#include <QUuid>
-#include <utility>
 
-using glancelot::RestoreOffer;
-using glancelot::recovery::ResumeState;
-using glancelot::recovery::TabLocation;
+using recovery::TabLocation;
 
-namespace {
-QMutex warningLock;
-QStringList qmlWarnings;
-QtMessageHandler previousHandler = nullptr;
-void captureQmlWarnings(QtMsgType type, const QMessageLogContext& context, const QString& message) {
-    const QByteArray category(context.category ? context.category : "");
-    const bool fromQml = (context.file && QByteArray(context.file).endsWith(".qml")) || message.contains(QLatin1String(".qml:"))
-        || category.startsWith("qml") || category.startsWith("js");
-    if (type != QtDebugMsg && type != QtInfoMsg && fromQml) { QMutexLocker lock(&warningLock); qmlWarnings << message; }
-    if (previousHandler) previousHandler(type, context, message);
-}
-QStringList takeQmlWarnings() { QMutexLocker lock(&warningLock); return std::exchange(qmlWarnings, {}); }
-
-// <temp>/here/p1..p2.png is what the user opened; <temp>/before/x.png and <temp>/later hold the recovered tabs.
-struct Folders {
-    QTemporaryDir dir;
-    Folders() {
-        for (const auto* name : {"here/p1.png", "here/p2.png", "before/x.png", "later/y.png"}) {
-            QDir(dir.path()).mkpath(QFileInfo(dir.filePath(name)).path());
-            QImage image(640, 480, QImage::Format_RGB32); image.fill(QColor::fromHsv(qHash(QByteArray(name)) % 360, 90, 170)); image.save(dir.filePath(name));
-        }
-    }
-    QString path(const char* name) const { return QDir::cleanPath(dir.filePath(name)); }
-};
-ResumeState crashed(const Folders& f) {
-    ResumeState state; state.priorDirty = true; state.hasPosition = true;
-    state.checkpointRevision = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    state.tabs = {{f.path("before"), f.path("before/x.png")}, {f.path("later"), {}}}; state.activeTab = 1;
-    state.folder = f.path("later");
-    return state;
-}
-RestoreOffer* offerOf(Harness& h) { return qobject_cast<RestoreOffer*>(h.viewer.workspaceRestore()); }
-QQuickItem* banner(Harness& h) { return named(h.window, "workspaceRestore"); }
-bool bannerShown(Harness& h) { auto* item = banner(h); return item && item->isVisible() && item->opacity() == 1.0; }
-bool focusIn(Harness& h, const char* name) { auto* item = named(h.window, name); return item && item->hasActiveFocus(); }
-bool bannerHasFocus(Harness& h) { auto* item = h.window->activeFocusItem(); for (; item; item = item->parentItem()) if (item == banner(h)) return true; return false; }
-QString text(Harness& h, const char* name) { auto* item = named(h.window, name); return item ? item->property("text").toString() : QString{}; }
-bool visibleItem(Harness& h, const char* name) { auto* item = named(h.window, name); return item && item->isVisible(); }
-// The window opened a photo explicitly, with the canvas focused; then the claim's begin reports a crashed workspace.
-bool offered(Harness& h, const Folders& f, const QTemporaryDir& config) {
-    h.viewer.setFilmstripVisible(false);
-    h.viewer.open(f.path("here/p1.png"));
-    if (!QTest::qWaitFor([&] { return h.viewer.imageReady(); }, 15000)) return false;
-    focusCanvas(h);
-    offerOf(h)->setSettingsDirectory(config.path());
-    offerOf(h)->recovered(crashed(f));
-    return QTest::qWaitFor([&] { return bannerShown(h) && offerOf(h)->state() == "offer"; }, 10000);
-}
-void pressRestoreShortcut(Harness& h) { QTest::keyClick(h.window, Qt::Key_R, Qt::ControlModifier | Qt::ShiftModifier); }
-} // namespace
-
-class RestoreUiTests : public QObject {
+class RestoreUiTests final : public QObject, private CullingWindow {
     Q_OBJECT
-    std::unique_ptr<QTemporaryDir> config;
+    std::unique_ptr<Photos> here, there;
+    QTemporaryDir other; // empty/, broken/bad.png
+    QObject* flow{};
+    RestoreOffer* offer{};
+
+    static TabLocation at(const Photos& photos) { return {QFileInfo(photos.path(0)).absolutePath(), photos.path(0)}; }
+    void recover(const QList<TabLocation>& tabs, int active) const {
+        recovery::ResumeState state;
+        state.priorDirty = state.hasPosition = true;
+        state.folder = tabs[active].folder; state.image = tabs[active].image;
+        if (tabs.size() > 1) { state.tabs = tabs; state.activeTab = active; }
+        offer->recovered(state);
+    }
+    bool shown(const char* name) const { auto* item = part(name); return item && item->isVisible(); }
+    QString text() const { return shown("deleteNotice") ? canvasNotice() : QString(); }
+    bool keysIn(const char* name) const { for (auto* at = h->window->activeFocusItem(); at; at = at->parentItem()) if (at->objectName() == name) return true; return false; }
+    bool isOpen(const QString& path) const { return h->viewer.isCurrentImage(path) && h->viewer.imageReady() && !h->viewer.loading() && !h->viewer.navigating(); }
+    QString blocked() const {
+        QVariant reason;
+        QMetaObject::invokeMethod(h->window, "routeBlockedReason", Q_RETURN_ARG(QVariant, reason), Q_ARG(QVariant, QString("workspace-restore")));
+        return reason.toString();
+    }
+    void look(QSize size, qreal scale) const { h->viewer.setTextScale(scale); h->window->resize(size); QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), size, kWait); }
+    bool openBroken() const {
+        const QString path = other.filePath("broken/bad.png");
+        h->viewer.open(path);
+        return QTest::qWaitFor([&] { return h->viewer.isCurrentImage(path) && !h->viewer.loading() && !h->viewer.navigating() && shown("recoveryRetry"); }, kWait);
+    }
+    // Empty if the notice can be read and pressed, and lies over nothing that somebody needs.
+    QString problem(bool hasToShow) const {
+        if (canvasNotice().isEmpty()) return "it is gone";
+        if (!shown("deleteNotice")) return hasToShow ? "it isn't shown" : "";
+        const QRectF box = place(part("deleteNotice"));
+        if (!QRectF(0, 0, h->window->width(), h->window->height()).contains(box)) return "it leaves the window";
+        for (const char* button : {"deleteNoticeOffer", "deleteNoticeClose"}) {
+            if (!shown(button) || !box.contains(place(part(button)))) return QString("no room for %1").arg(button);
+            if (part(button)->height() < 20) return QString("%1 is too small").arg(button);
+        }
+        for (const char* name : {"topBar", "cullingBar", "previewStateTitle", "previewStateDetail", "recoveryRetry", "recoverySkip", "recoveryFolder", "recoveryOpen", "lostFolderNotice",
+                                 "emptyStateReason", "emptyStateAction", "emptyStateOpen", "gridRetry", "gridState"}) {
+            if (!shown(name)) continue;
+            const QRectF both = place(part(name)).intersected(box);
+            if (both.width() > 1 && both.height() > 1) return QString("it lies over %1").arg(name);
+        }
+        return {};
+    }
 private slots:
     void initTestCase() {
-        QQuickStyle::setStyle("Basic");
-        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
-            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
-        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
-        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
-        previousHandler = qInstallMessageHandler(captureQmlWarnings);
+        openWindow(); if (QTest::currentTestFailed()) return;
+        here = std::make_unique<Photos>(3); there = std::make_unique<Photos>(1);
+        QVERIFY(other.isValid() && QDir(other.path()).mkdir("empty") && QDir(other.path()).mkdir("broken") && writeAll(other.filePath("broken/bad.png"), "this is no photo"));
+        flow = h->object("deleteFlow"); offer = qobject_cast<RestoreOffer*>(h->viewer.workspaceRestore()); QVERIFY(flow && offer);
     }
     void init() {
-        config = std::make_unique<QTemporaryDir>(); QVERIFY(config->isValid());
-        qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8());
-        takeQmlWarnings();
+        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(Main|DeleteFlow|WorkspaceRestore)\\.qml:.*[Bb]inding loop"));
+        offer->recovered({}); offer->settingsReset({}); h->viewer.setSafeMode(false);
+        QMetaObject::invokeMethod(h->viewer.compare(), "end");
+        while (h->viewer.tabs().size() > 1) QVERIFY(h->viewer.closeTab(0));
+        QGuiApplication::setLayoutDirection(Qt::LeftToRight); h->viewer.setHighContrast(false); h->theme.setMode("light");
+        h->viewer.trigger("view-preview"); look(kLarge, 1); if (QTest::currentTestFailed()) return;
+        QVERIFY(openPhotos(*here)); clearNotices(); QCOMPARE(text(), QString());
     }
-    void cleanup() {
-        qunsetenv("GLANCELOT_CONFIG_DIR"); config.reset();
-        const auto warnings = takeQmlWarnings();
-        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
-    }
+    void cleanupTestCase() { QVERIFY(allWritten(*here)); QVERIFY(here->untouched()); closeWindow(); }
 
-    void hiddenUntilThereIsSomethingToRestore() {
-        Harness h; QVERIFY(h.window); h.window->show(); QVERIFY(activate(h));
-        QVERIFY(banner(h));
-        QVERIFY(!bannerShown(h));
-        // The command says so instead of doing nothing.
-        QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QStringLiteral("workspace-restore"))));
-        QTRY_VERIFY_WITH_TIMEOUT(h.window->property("splitMessage").toString().contains("no previous workspace"), 10000);
-    }
-
-    // The banner does not take focus: the arrow keys keep browsing what was opened.
-    void offerNeverTakesFocusOnItsOwn() {
-        Folders f; Harness h; QVERIFY(h.window); h.window->show(); QVERIFY(activate(h));
-        QVERIFY(offered(h, f, *config));
-        QVERIFY(!bannerHasFocus(h));
-        QVERIFY(h.canvas()->hasActiveFocus());
-        QCOMPARE(text(h, "workspaceRestoreTitle"), QString("Restore your previous tabs?"));
-        QVERIFY(text(h, "workspaceRestoreBody").contains("2 tabs"));
-        QVERIFY(text(h, "workspaceRestoreBody").contains("later"));
-        QTest::keyClick(h.window, Qt::Key_Right);
-        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.filePath().endsWith("p2.png"), 10000);
-        QVERIFY(bannerShown(h));
-    }
-
-    void keyboardReachesTheOfferAndRestores() {
-        Folders f; Harness h; QVERIFY(h.window); h.window->show(); QVERIFY(activate(h));
-        QVERIFY(offered(h, f, *config));
-        WAIT_FIRST_KEY(h, "Ctrl+Shift+R");
-        pressRestoreShortcut(h);
-        QTRY_VERIFY_WITH_TIMEOUT(focusIn(h, "workspaceRestoreAccept"), 10000);
-        QTest::keyClick(h.window, Qt::Key_Tab);
-        QTRY_VERIFY_WITH_TIMEOUT(focusIn(h, "workspaceRestoreDismiss"), 10000);
-        QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier);
-        QTRY_VERIFY_WITH_TIMEOUT(focusIn(h, "workspaceRestoreAccept"), 10000);
-        QTest::keyClick(h.window, Qt::Key_Return);
-        QTRY_COMPARE_WITH_TIMEOUT(h.viewer.tabs().size(), qsizetype(3), 10000);
-        QTRY_VERIFY_WITH_TIMEOUT(!bannerShown(h) && h.viewer.imageReady() && h.viewer.filePath().endsWith("y.png"), 10000);
-        QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->hasActiveFocus(), 10000); // focus returns to the content
-        QVERIFY(h.window->property("splitMessage").toString().contains("Restored 2 tabs"));
-        QVERIFY(h.viewer.tabs().at(0).toMap().value("image").toString().endsWith("p1.png")); // what was opened stays
-    }
-
-    void escapeDismissesAndIsRemembered() {
-        Folders f; Harness h; QVERIFY(h.window); h.window->show(); QVERIFY(activate(h));
-        QVERIFY(offered(h, f, *config));
-        WAIT_FIRST_KEY(h, "Ctrl+Shift+R");
-        pressRestoreShortcut(h);
-        QTRY_VERIFY_WITH_TIMEOUT(focusIn(h, "workspaceRestoreAccept"), 10000);
-        QTest::keyClick(h.window, Qt::Key_Escape);
-        QTRY_VERIFY_WITH_TIMEOUT(!bannerShown(h), 10000);
-        QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->hasActiveFocus(), 10000);
-        QVERIFY(h.viewer.tabs().isEmpty());
-        QTRY_VERIFY_WITH_TIMEOUT(!RestoreOffer::readDismissedRevision(RestoreOffer::dismissalPath(config->path(), 0)).isEmpty(), 10000);
-        QVERIFY(h.viewer.filePath().endsWith("p1.png"));
-    }
-
-    void bannerIsExposedToAssistiveTechnology() {
-        Folders f; Harness h; QVERIFY(h.window); h.window->show(); QVERIFY(activate(h));
-        QVERIFY(offered(h, f, *config));
-        auto* panel = named(h.window, "workspaceRestorePanel"); QVERIFY(panel);
-        auto* panelAccess = QAccessible::queryAccessibleInterface(panel); QVERIFY(panelAccess);
-        QCOMPARE(panelAccess->role(), QAccessible::AlertMessage);
-        QCOMPARE(panelAccess->text(QAccessible::Name), QString("Restore your previous tabs?"));
-        QVERIFY(panelAccess->text(QAccessible::Description).contains("closed unexpectedly"));
-        auto* accept = QAccessible::queryAccessibleInterface(named(h.window, "workspaceRestoreAccept")); QVERIFY(accept);
-        QCOMPARE(accept->role(), QAccessible::Button);
-        QCOMPARE(accept->text(QAccessible::Name), QString("Restore tabs"));
-        auto* dismiss = QAccessible::queryAccessibleInterface(named(h.window, "workspaceRestoreDismiss")); QVERIFY(dismiss);
-        QCOMPARE(dismiss->text(QAccessible::Name), QString("Dismiss"));
-        QCOMPARE(dismiss->text(QAccessible::Description), QString("Don't offer this workspace again"));
-    }
-
-    void safeModeIsShownWithOnlyDismiss() {
-        Harness h; QVERIFY(h.window); h.viewer.setSafeMode(true); h.window->show(); QVERIFY(activate(h));
-        QTRY_VERIFY_WITH_TIMEOUT(bannerShown(h), 10000);
-        QCOMPARE(text(h, "workspaceRestoreTitle"), QString("Safe mode: nothing was restored"));
-        QVERIFY(!visibleItem(h, "workspaceRestoreAccept"));
-        QVERIFY(visibleItem(h, "workspaceRestoreDismiss"));
-        QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QStringLiteral("workspace-restore"))));
-        QTRY_VERIFY_WITH_TIMEOUT(focusIn(h, "workspaceRestoreDismiss"), 10000);
-        QTest::keyClick(h.window, Qt::Key_Return);
-        QTRY_VERIFY_WITH_TIMEOUT(!bannerShown(h), 10000);
-        QVERIFY(h.viewer.tabs().isEmpty());
-        QVERIFY(h.viewer.filePath().isEmpty());
-    }
-
-    // F052/F053 minimum window: the banner stays inside the window, stacks its actions and keeps them reachable.
-    void fitsTheMinimumWindow() {
-        Folders f; Harness h; QVERIFY(h.window); h.window->resize(540, 360); h.window->show(); QVERIFY(activate(h));
-        QTRY_COMPARE_WITH_TIMEOUT(h.window->width(), 540, 10000);
-        QVERIFY(offered(h, f, *config));
-        auto* item = banner(h);
-        const auto box = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-        QVERIFY2(box.left() >= 0 && box.right() <= h.window->width() && box.bottom() <= h.window->height(),
-                 qPrintable(QString("banner %1,%2 %3x%4").arg(box.x()).arg(box.y()).arg(box.width()).arg(box.height())));
-        for (const char* name : {"workspaceRestoreAccept", "workspaceRestoreDismiss"}) {
-            auto* button = named(h.window, name); QVERIFY(button && button->isVisible());
-            const auto at = button->mapRectToScene(QRectF(0, 0, button->width(), button->height()));
-            QVERIFY2(box.contains(at), name);
+    // It takes no key away. Tab gets there, Return brings the tabs, and the keyboard is back at the photo.
+    void itAsksAndTheKeyboardAnswers() {
+        QCOMPARE(blocked(), QString("There are no tabs to restore."));
+        recover({at(*there), {other.filePath("empty"), {}}}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(text(), QString("Glancelot closed unexpectedly while 2 tabs were open."), kWait);
+        QVERIFY(h->canvas()->hasActiveFocus()); QCOMPARE(blocked(), QString());
+        QCOMPARE(part("deleteNoticeOffer")->property("text").toString(), QString("Restore")); QCOMPARE(spoken(part("deleteNoticeOffer")), QString("Restore 2 tabs"));
+        press(Qt::Key_Right); QTRY_VERIFY_WITH_TIMEOUT(isOpen(here->path(1)), kWait); // the photos go on as always, and it stays
+        QVERIFY(shown("deleteNotice"));
+        for (int i = 0; i < 200 && !part("deleteNoticeOffer")->hasActiveFocus(); ++i) {
+            QMetaObject::invokeMethod(h->window, "wakeHud");
+            auto* const before = h->window->activeFocusItem();
+            press(Qt::Key_Tab); QTRY_VERIFY_WITH_TIMEOUT(h->window->activeFocusItem() != before, kWait);
         }
-        QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(named(h.window, "workspaceRestoreDismiss")));
-        QTRY_VERIFY_WITH_TIMEOUT(!bannerShown(h), 10000);
+        QVERIFY(part("deleteNoticeOffer")->hasActiveFocus());
+        press(Qt::Key_Return);
+        QCOMPARE(h->viewer.tabs().size(), qsizetype(3)); QCOMPARE(h->viewer.activeTab(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(there->path(0)) && h->canvas()->hasActiveFocus(), kWait);
+        QCOMPARE(text(), QString()); QCOMPARE(blocked(), QString("There are no tabs to restore."));
+        QVERIFY(h->viewer.activateTab(0)); QTRY_VERIFY_WITH_TIMEOUT(isOpen(here->path(1)), kWait);
+    }
+    // Closing it is no answer for good: the command still brings them.
+    void afterClosingTheCommandStillRestores() {
+        recover({at(*there)}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(text(), QString("Glancelot closed unexpectedly while “%1” was open.").arg(QFileInfo(at(*there).folder).fileName()), kWait);
+        click("deleteNoticeClose"); QTRY_COMPARE_WITH_TIMEOUT(text(), QString(), kWait);
+        QVERIFY(h->viewer.tabs().isEmpty()); QCOMPARE(blocked(), QString());
+        h->viewer.trigger("workspace-restore");
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(there->path(0)), kWait); QCOMPARE(h->viewer.tabs().size(), qsizetype(2));
+        h->viewer.trigger("workspace-restore"); QCOMPARE(h->viewer.tabs().size(), qsizetype(2));
+    }
+    void itEndsAComparisonAsAnyTabDoes() {
+        QMetaObject::invokeMethod(h->object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({here->path(0), here->path(1)})));
+        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "comparing"), kWait);
+        recover({at(*there)}, 0); QTRY_VERIFY_WITH_TIMEOUT(offer->available(), kWait); QCOMPARE(blocked(), QString());
+        h->viewer.trigger("workspace-restore");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "comparing") && isOpen(there->path(0)), kWait);
+    }
+    // Everything else that stays comes before it, but not while the keyboard is on its buttons.
+    void whatMattersMoreGoesFirst() {
+        const auto keep = [&](const char* words) { QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, QString(words)), Q_ARG(QVariant, QString("alert"))); };
+        recover({at(*there), at(*here)}, 0); QTRY_VERIFY_WITH_TIMEOUT(text().contains("2 tabs"), kWait);
+        keep("Something went wrong."); QCOMPARE(text(), QString("Something went wrong.")); QVERIFY(!shown("deleteNoticeOffer"));
+        QMetaObject::invokeMethod(flow, "closeNotice"); QTRY_VERIFY_WITH_TIMEOUT(text().contains("2 tabs"), kWait);
+        QMetaObject::invokeMethod(flow, "focusNotice", Q_ARG(QVariant, int(Qt::TabFocusReason))); QVERIFY(part("deleteNoticeOffer")->hasActiveFocus());
+        keep("And something else."); QVERIFY(text().contains("2 tabs")); QVERIFY(part("deleteNoticeOffer")->hasActiveFocus());
+        QMetaObject::invokeMethod(flow, "closeNotice"); QTRY_COMPARE_WITH_TIMEOUT(text(), QString("And something else."), kWait);
+    }
+    // A rating waits for a slow drive while the tabs come. It is neither lost nor written to another photo.
+    void aMarkThatWaitsIsStillSaved() {
+        QSemaphore gate{0}; // outlives the writes
+        const auto calm = qScopeGuard([&] { gate.release(1000); (void)allWritten(*here); journal::detail::setHookForTesting({}); });
+        holdWrites(gate);
+        QCOMPARE(culling->mark("rate-4", {here->path(0)}), 1); QCOMPARE(culling->unsaved(), 1);
+        recover({at(*there)}, 0); QTRY_VERIFY_WITH_TIMEOUT(offer->available(), kWait);
+        h->viewer.trigger("workspace-restore");
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(there->path(0)), kWait);
+        QCOMPARE(culling->unsaved(), 1); QVERIFY(!isWritten(here->path(0))); QCOMPARE(h->viewer.tabs().size(), qsizetype(2));
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(here->path(0)) && !culling->saving(), kWait);
+        QCOMPARE(inFile(here->path(0)), 4); QVERIFY(inFile(there->path(0)) <= 0);
+        QVERIFY(h->viewer.activateTab(0)); QTRY_VERIFY_WITH_TIMEOUT(isOpen(here->path(0)) && shownStars() == 4, kWait);
+    }
+    void itLiesOverNothing_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("rtl"); QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("contrast");
+        for (const QSize size : {kLarge, kSmall}) for (const qreal scale : {1.0, 2.0}) {
+            const QByteArray row = QByteArray::number(size.width()) + " at " + QByteArray::number(int(scale * 100));
+            for (const bool rtl : {false, true}) QTest::newRow(row + (rtl ? " rtl" : "")) << size << scale << rtl << "light" << false;
+            QTest::newRow(row + " dark") << size << scale << false << "dark" << false;
+            QTest::newRow(row + " contrast") << size << scale << false << "dark" << true;
+        }
+    }
+    void itLiesOverNothing() {
+        QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, rtl); QFETCH(QString, mode); QFETCH(bool, contrast);
+        QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight); h->theme.setMode(mode); h->viewer.setHighContrast(contrast);
+        look(size, scale); if (QTest::currentTestFailed()) return;
+        const bool roomy = size == kLarge && scale == 1;
+        const auto check = [&](const char* where, bool hasToShow) {
+            QMetaObject::invokeMethod(h->window, "wakeHud");
+            QTRY_VERIFY2_WITH_TIMEOUT(problem(hasToShow).isEmpty(), qPrintable(QString("%1: %2").arg(where, problem(hasToShow))), kWait);
+            QVERIFY2(!keysIn("deleteNotice"), where);
+        };
+        recover({{other.filePath("Holiday in the mountains with everybody, second week"), {}}}, 0);
+        check("photo", true); if (QTest::currentTestFailed()) return;
+        QVERIFY(openBroken()); check("failed", roomy); if (QTest::currentTestFailed()) return;
+        h->viewer.navigateDirectory(other.filePath("empty")); QTRY_VERIFY_WITH_TIMEOUT(shown("emptyState") && !h->viewer.navigating(), kWait);
+        check("empty", roomy); if (QTest::currentTestFailed()) return;
+        h->viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(shown("gridState") && !h->fileGrid.loading(), kWait); check("grid", roomy);
+    }
+    // Where it would cover the buttons of a failed photo, it waits, and it lets go of the keyboard. What went wrong doesn't wait.
+    void itWaitsUntilThereIsRoom() {
+        QVERIFY(openBroken()); recover({at(*there)}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNotice"), kWait);
+        QMetaObject::invokeMethod(flow, "focusNotice", Q_ARG(QVariant, int(Qt::TabFocusReason))); QVERIFY(keysIn("deleteNotice"));
+        look(kSmall, 2); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(!shown("deleteNotice") && !keysIn("deleteNotice"), kWait); QVERIFY(h->window->activeFocusItem()); QCOMPARE(blocked(), QString());
+        QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, QString("Something went wrong.")), Q_ARG(QVariant, QString("alert"))); QVERIFY(shown("deleteNotice"));
+        QMetaObject::invokeMethod(flow, "closeNotice"); QTRY_VERIFY_WITH_TIMEOUT(!shown("deleteNotice"), kWait);
+        look(kLarge, 1); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(text().startsWith("Glancelot closed unexpectedly"), kWait); QVERIFY(!keysIn("deleteNotice"));
+    }
+    void aStartWithoutTheSettingsSaysSo() {
+        const auto begin = [&] { QMetaObject::invokeMethod(h->object("workspaceRestore"), "begin"); };
+        h->viewer.setSafeMode(true); recover({at(*there)}, 0); begin();
+        QVERIFY2(text().startsWith("Safe mode starts without your folders, tabs and settings."), qPrintable(text())); QVERIFY(!shown("deleteNoticeOffer")); QVERIFY(!offer->available());
+        clearNotices(); h->viewer.setSafeMode(false);
+        offer->settingsReset(other.filePath("settings.json.old")); begin();
+        QVERIFY2(text().contains("“settings.json.old”"), qPrintable(text())); QVERIFY(!shown("deleteNoticeOffer")); QVERIFY(h->canvas()->hasActiveFocus());
     }
 };
 

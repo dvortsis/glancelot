@@ -1,9 +1,8 @@
-# B9 (F057): the in-app restore of a recovered workspace. The offer class is in the EN-05 viewer list
-# (cmake/ViewerSources.cmake); this file adds its QML component to the app module and the two test targets.
-# Production registration is independent of BUILD_TESTING.
+# B9 (F057): the offer to restore the tabs of before a crash. Its class is in the EN-05 viewer list (cmake/ViewerSources.cmake).
+include_guard(GLOBAL)
 qt_target_qml_sources(glancelot QML_FILES ui/WorkspaceRestore.qml)
 if(BUILD_TESTING)
-  # Controller level: the offer against the production recovery engine (attached by glancelot_attach_recovery_consumers).
+  # The offer with the real recovery engine, which glancelot_attach_recovery_consumers attaches.
   qt_add_executable(restore_offer_tests tests/restore_offer_tests.cpp ${GLANCELOT_VIEWER_SOURCES})
   target_include_directories(restore_offer_tests PRIVATE include src/app)
   target_link_libraries(restore_offer_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent Threads::Threads)
@@ -12,19 +11,20 @@ if(BUILD_TESTING)
   set_tests_properties(restore_offer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
   glancelot_test_labels(restore_offer LABELS process) # EN-03: starts glancelot-decoder
 
-  # The shipped Main.qml: the banner, its keyboard path and its accessible text.
-  qt_add_executable(restore_ui_tests tests/restore_ui_tests.cpp
+  # In the shipped Main.qml, with the real sidecar service and journal.
+  qt_add_executable(restore_ui_tests tests/restore_ui_tests.cpp tests/culling_ui_support.hpp
     ${GLANCELOT_VIEWER_SOURCES}
     ${GLANCELOT_VIEWER_CONTEXT_SOURCES}
+    ${GLANCELOT_JOURNAL_SOURCES}
     src/app/pane_layout.cpp include/glancelot/pane_layout.hpp
     src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp
     src/app/theme_manager.cpp include/glancelot/theme_manager.hpp
     src/app/filmstrip_model.cpp include/glancelot/filmstrip_model.hpp
     src/app/folder_tree_model.cpp include/glancelot/folder_tree_model.hpp
-    src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp
+    src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp
     src/render/image_canvas.cpp src/render/image_canvas.hpp)
-  target_include_directories(restore_ui_tests PRIVATE include src/render src/app)
-  target_compile_definitions(restore_ui_tests PRIVATE GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_include_directories(restore_ui_tests PRIVATE include src/app src/render tests)
+  target_compile_definitions(restore_ui_tests PRIVATE GLANCELOT_FS_WATCH_TESTING GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(restore_ui_tests PRIVATE glancelot_core glancelot_platform Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate Qt6::Test Qt6::Concurrent)
   qt_add_resources(restore_ui_tests restore_ui_theme_catalog PREFIX "/" BASE assets FILES assets/themes/catalog.json ${ui_fonts})
   qt_add_resources(restore_ui_tests restore_ui_brand_assets PREFIX "/" BASE assets FILES

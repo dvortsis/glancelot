@@ -12,6 +12,7 @@ RestoreOffer::RestoreOffer(ViewerController* viewer, Host host) : QObject(viewer
 
 void RestoreOffer::recovered(const recovery::ResumeState& previous) {
     forget();
+    heard_ = true;
     if (!previous.priorDirty || !previous.hasPosition) return; // closed as usual, or nothing was open
     tabs_ = previous.tabs;
     active_ = previous.activeTab;

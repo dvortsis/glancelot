@@ -1630,6 +1630,10 @@
         <translation>[Théré àré ñõ képt fîlés.]</translation>
     </message>
     <message>
+        <source>There are no tabs to restore.</source>
+        <translation>[Théré àré ñõ tàbs tõ réstõré.]</translation>
+    </message>
+    <message>
         <source>Comparing photos</source>
         <translation>[Çõmpàrîñg phõtõs]</translation>
     </message>
@@ -6730,6 +6734,45 @@
     <message>
         <source>, selected to compare</source>
         <translation>[, séléçtéd tõ çõmpàré]</translation>
+    </message>
+</context>
+<context>
+    <name>WorkspaceRestore</name>
+    <message>
+        <source>There is no room for %1 more tabs. Close some tabs, then restore them.</source>
+        <translation>[Théré îs ñõ rõõm fõr %1 mõré tàbs. Çlõsé sõmé tàbs, théñ réstõré thém.]</translation>
+    </message>
+    <message>
+        <source>Glancelot closed unexpectedly while %1 tabs were open.</source>
+        <translation>[Glàñçélõt çlõséd ûñéxpéçtédlý whîlé %1 tàbs wéré õpéñ.]</translation>
+    </message>
+    <message>
+        <source>There is no room for the tab “%1”. Close another tab, then restore it.</source>
+        <translation>[Théré îs ñõ rõõm fõr thé tàb “%1”. Çlõsé àñõthér tàb, théñ réstõré ît.]</translation>
+    </message>
+    <message>
+        <source>Glancelot closed unexpectedly while “%1” was open.</source>
+        <translation>[Glàñçélõt çlõséd ûñéxpéçtédlý whîlé “%1” wàs õpéñ.]</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>[Réstõré]</translation>
+    </message>
+    <message>
+        <source>Restore %1 tabs</source>
+        <translation>[Réstõré %1 tàbs]</translation>
+    </message>
+    <message>
+        <source>Restore “%1”</source>
+        <translation>[Réstõré “%1”]</translation>
+    </message>
+    <message>
+        <source>Safe mode starts without your folders, tabs and settings. They are kept, and come back when you start Glancelot as usual.</source>
+        <translation>[Sàfé mõdé stàrts wîthõût ýõûr fõldérs, tàbs àñd séttîñgs. Théý àré képt, àñd çõmé bàçk whéñ ýõû stàrt Glàñçélõt às ûsûàl.]</translation>
+    </message>
+    <message>
+        <source>Glancelot has started with its default settings, and without your folders and tabs. The settings from before are kept in “%1”.</source>
+        <translation>[Glàñçélõt hàs stàrtéd wîth îts défàûlt séttîñgs, àñd wîthõût ýõûr fõldérs àñd tàbs. Thé séttîñgs frõm béfõré àré képt îñ “%1”.]</translation>
     </message>
 </context>
 </TS>
