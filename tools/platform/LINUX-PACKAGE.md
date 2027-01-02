@@ -32,7 +32,9 @@ so LD_LIBRARY_PATH is for your other programs: Glancelot looks in its own folder
 and passes your value on, unchanged, to the programs that it opens. For this, the
 packaging changes one number in the copies of Qt's libraries, plugins and QML modules:
 their run path is marked DT_RPATH instead of DT_RUNPATH. Nothing else in them differs
-from Qt's own files. The TIFF plugin is built separately (THIRD_PARTY_NOTICES.md).
+from Qt's own files. The Glancelot project made this change on January 2, 2027.
+The checksums in qt-sbom are those of Qt's files before it; provenance.json has those
+of the files in this package. The TIFF plugin is built separately (THIRD_PARTY_NOTICES.md).
 
 provenance.json inventories package files; the external archive JSON sidecar hashes
 the completed archive and internal manifest. These hashes establish integrity, not
