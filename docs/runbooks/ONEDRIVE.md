@@ -6,6 +6,8 @@
 
 **What this checks:** browsing a folder downloads nothing, opening a photo downloads that one, and a failure says what helps. The automated tests do the same with a small sync program of their own, never with the real OneDrive.
 
+**List A** (you): the whole runbook, because only you have your OneDrive.
+
 Only copies of the test pictures are used. First do "Prepare once" in the [README](README.md).
 
 | Step | Do this | You should see |

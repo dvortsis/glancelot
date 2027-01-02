@@ -8,6 +8,8 @@
 
 ## Set up
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)). The whole runbook.
+
 You need two installers, an older one and the one you test. No installer existed before this one, so the lead makes both, for example `0.1.0-dev.1` and `0.1.0-rc.1`. Each comes in a folder with these files:
 
 - `Glancelot-windows-x86_64-setup.exe`, the installer

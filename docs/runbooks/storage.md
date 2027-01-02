@@ -1,12 +1,12 @@
 # Storage: USB stick, hard disk and network share
 
-**You need:** a USB stick with nothing on it that you need. For check 3 a hard disk with spinning platters, inside the PC or external. For check 4 a shared folder on another PC or a NAS in which you may create files. **Time:** 10 minutes for checks 1 and 2 with the stick. About 10 more for the hard disk and 10 more for the share, plus copying.
+**You need:** a USB stick with nothing on it that you need. For check 3 a hard disk with spinning platters, inside the PC or external. For check 4 a shared folder on another PC or a NAS in which you may create files. **Time:** 30 minutes for list A (checks 1, 2, 6 and 7). About 10 more for the hard disk and 10 more for the share, plus copying.
 
 **Something missing?** Write `not runnable without a hard disk` or `not runnable without a network share` for that check.
 
 **What this checks:** slow drives don't freeze the window, a drive that goes away gives a clear message, and no file is lost.
 
-Checks 5 to 7 need the USB stick only, about 20 minutes more for check 5 and 20 for checks 6 and 7.
+Checks 5 to 7 need the USB stick only, or the virtual disk of list B.
 
 **Nothing here has been tried on real hardware yet.** First do "Prepare once" in the [README](README.md).
 
@@ -27,6 +27,8 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 ## 1. A drive that goes away
 
+**List A** (you). Checks 1, 2, 6 and 7 are one sitting with the stick.
+
 1. Drag `photo-01.jpg` from `glancelot-usb` on the stick onto the Glancelot window.
 2. Click the picture once.
 3. Press the **Right** arrow key twice.
@@ -45,6 +47,8 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 **If it goes wrong, note:** the exact message, and how many seconds the window didn't react.
 
 ## 2. Copy, move and delete on the stick
+
+**List A** (you).
 
 1. Drag `photo-11.jpg` from `C:\GlancelotTest\storage` onto the window.
 2. Click the picture once.
@@ -70,6 +74,8 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 ## 3. Hard disk
 
+**List C** (good to have).
+
 1. Copy the folder `many` to the hard disk, into a new folder named `glancelot-hdd`.
 2. Restart the PC, so that Windows has no photo in memory.
 3. Open Glancelot from the Start menu.
@@ -88,6 +94,8 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 **You should see:** Auto at least as smooth as SSD on this disk. Glancelot doesn't show which type it found, so judge by how it feels and by the noise of the disk.
 
 ## 4. Network share
+
+**List C** (good to have).
 
 1. Copy the folder `many` to the share, into a new folder named `glancelot-share`.
 2. In Explorer, open `glancelot-share\many` on the share.
@@ -120,6 +128,8 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 ## 5. FAT32 and exFAT: moving and comparing
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)). It uses a virtual disk in place of a stick.
+
 Many cards and sticks use these. They keep less about a file than your PC's drive does, so this check matters. **Formatting erases the stick**, so use one with nothing on it that you need.
 
 1. In Explorer, right-click the stick, choose **Format**, **File system** **FAT32**, **Start**. Check the drive letter twice before you confirm. If Windows doesn't offer FAT32 (large sticks), write that down and do exFAT only.
@@ -146,6 +156,8 @@ Then, in Explorer, copy `photo-11.jpg` from `photos` into `fat`. You need it in 
 
 ## 6. A stick pulled while marks are written
 
+**List A** (you).
+
 Use a stick with nothing that you need. Pulling it while it writes can damage the stick's file list.
 
 1. Make `C:\GlancelotTest\many-marks` with about 1,500 copies: copy `photo-01.jpg` to `photo-06.jpg` into it, then in Explorer press **Ctrl+A**, **Ctrl+C**, **Ctrl+V** eight times.
@@ -160,6 +172,8 @@ Use a stick with nothing that you need. Pulling it while it writes can damage th
 **You should see:** every photo opens. Some have three stars, some don't.
 
 ## 7. Closing and signing out with a slow stick
+
+**List A** (you). Steps 1 to 3. Step 4 (signing out with the stick) is list C.
 
 Do this with the same folder on the stick, on a slow stick if you have one.
 

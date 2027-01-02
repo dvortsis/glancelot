@@ -61,6 +61,8 @@ function Test-Speed([string]$Name) {
 
 ## 1. A large photo looks clean
 
+**List A** (you).
+
 1. Type `Test-Speed look` and press **Enter**.
 2. Maximize the Glancelot window and click the picture once.
 3. Press **F** (Fit image).
@@ -76,6 +78,8 @@ function Test-Speed([string]$Name) {
 
 ## 2. Moving a small photo is smooth
 
+**List A** (you).
+
 1. Type `Test-Speed small` and press **Enter**. Maximize the window and click the picture once.
 2. Press **F**, then **-** once.
 3. Hold the left mouse button and move the picture in circles for ten seconds without stopping. Close Glancelot.
@@ -86,6 +90,8 @@ function Test-Speed([string]$Name) {
 
 ## 3. Stepping isn't slower
 
+**List A** (you).
+
 1. Type `Test-Speed step` and press **Enter**. Maximize the window and click the picture once.
 2. Press **Right** five times. Wait each time until the next rings are there. Then press **Left** five times.
 
@@ -94,6 +100,8 @@ function Test-Speed([string]$Name) {
 3. Close Glancelot and write down the line.
 
 ## 4. Smooth or exact pixels
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Type `Test-Speed switch` and press **Enter**. Click the picture once and press **Ctrl+1**, then **+** until the button at the bottom shows 400% or more.
 2. Press **E**, and **E** again.

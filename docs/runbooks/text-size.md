@@ -19,6 +19,8 @@ Text sizes 200% needs a build with it (packet E6-PART2). If the largest choice i
 
 ## 1. The largest text in the smallest window
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Press **Ctrl+,** and select **Appearance**.
 2. At **Text size**, select **200%**.
 
@@ -36,6 +38,8 @@ Text sizes 200% needs a build with it (packet E6-PART2). If the largest choice i
 
 ## 2. Settings and questions
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 Keep 200% and the smallest window.
 
 1. Press **Ctrl+,** and go through **Appearance**, **Viewing**, **Browsing**, **Controls** and **About**. Scroll to the end of each.
@@ -51,6 +55,8 @@ Keep 200% and the smallest window.
 
 ## 3. A normal window, and a restart
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Press **G** to go back to the photo.
 2. Maximize the window and look at each view again, as in check 1.
 3. Close Glancelot and start it again.
@@ -60,6 +66,8 @@ Keep 200% and the smallest window.
 4. Set **Text size** to **150%** and then **125%**, and look once more.
 
 ## 4. Together with Windows
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Write down **Scale** in Windows **Settings > System > Display**, then set it to 150%, or 175% if you use 150% already.
 2. Drag `photo-01.jpg` from `text-test` onto the Glancelot window.

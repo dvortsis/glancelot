@@ -1,6 +1,6 @@
 # Graphics driver restart, sleep, dock and remote desktop
 
-**You need:** any Windows PC with its normal graphics card. **Time:** 25 minutes for checks 1 to 4, and 10 for check 5. Checks 6 to 9 are extra, 20 minutes.
+**You need:** any Windows PC with its normal graphics card. **Time:** 20 minutes for checks 1 to 3 (list A). Checks 4 to 8 are good to have (list C), 30 minutes.
 
 **What this checks:** when Windows takes the graphics card away and gives it back, Glancelot shows the same photo again, at the same zoom and place, and says what is wrong if it can't.
 
@@ -18,33 +18,42 @@
 1. Drag `C:\GlancelotTest\photos\photo-01.jpg` onto Glancelot and click the picture.
 2. Press **Ctrl+Shift+P**, type `200` and click **Zoom to 200%**. Drag the photo so that a corner of the number is near the middle.
 
-## 1. One restart, zoomed in
+## 1. One restart, zoomed in, with all windows
 
-1. Press **Ctrl+Windows+Shift+B** once. Don't touch mouse or keyboard for ten seconds.
-2. Write down whether the photo came back by itself. Either answer is fine.
-3. Move the mouse and drag the photo a little.
-
-**You should see:** the same photo, the same zoom and the same place. A short line "The graphics card stopped. The photo comes back in a moment." may show. No black or empty window stays.
-
-## 2. Three windows
+**List A** (you).
 
 1. With two monitors, press **F8**. The photo also shows on the second monitor.
 2. Click the main window. Press **Ctrl+Shift+P**, type `reference` and click **Pin this photo in a reference window**.
-3. Press the **Right** arrow key once, so that the windows differ.
-4. Restart the driver once, wait ten seconds and move the mouse over each window.
+3. In the main window press the **Right** arrow key once, so that the windows differ. Zoom to 200% again as in "Set up", and drag the photo.
+4. Press **Ctrl+Windows+Shift+B** once. Don't touch mouse or keyboard for ten seconds.
+5. Write down whether the photos came back by themselves. Either answer is fine.
+6. Move the mouse over each window, and drag the photo in the main window a little.
 
-**You should see:** every window shows its own photo again. With one monitor, do this with the main and the reference window only.
+**You should see:** every window shows its own photo again, the main one at the same zoom and place. A short line "The graphics card stopped. The photo comes back in a moment." may show. No black or empty window stays. With one monitor, do this with the main and the reference window only.
 
-5. Close the reference window, and press **F8** again to close the second screen.
+7. Close the reference window, and press **F8** again to close the second screen.
 
-## 3. A comparison
+## 2. A comparison
+
+**List A** (you).
 
 1. Press **G**, then **Home**, then **Shift+Right** to select two photos, then **Alt+C**.
 2. Restart the driver once and wait ten seconds.
 
 **You should see:** both photos again, side by side. Press **Escape** to close.
 
+## 3. Sleep, and lock
+
+**List A** (you).
+
+1. With a zoomed photo shown, choose **Start > Power > Sleep**. Wait a minute and wake the PC.
+2. Then press **Windows+L**, wait ten seconds and sign in.
+
+**You should see:** both times the same photo, zoom and place, no message, and the arrow keys work.
+
 ## 4. The message, with large text and a screen reader
+
+**List C** (good to have).
 
 Wait two minutes first.
 
@@ -68,14 +77,9 @@ If the message shows, go on:
 
 7. Set **Text size** back to what you had.
 
-## 5. Sleep, and lock
+## 5. The driver switched off and on
 
-1. With a zoomed photo shown, choose **Start > Power > Sleep**. Wait a minute and wake the PC.
-2. Then press **Windows+L**, wait ten seconds and sign in.
-
-**You should see:** both times the same photo, zoom and place, no message, and the arrow keys work.
-
-## 6. The driver switched off and on (extra)
+**List C** (good to have).
 
 Do this only if you can work on a screen with low resolution for a minute.
 
@@ -86,13 +90,17 @@ Do this only if you can work on a screen with low resolution for a minute.
 
 **You should see:** the photo both times. While the driver is off it may move slowly; that is expected. A message is not expected. If a driver update is waiting anyway, install it with Glancelot open and expect the same.
 
-## 7. Dock or external graphics card (extra)
+## 6. Dock or external graphics card
+
+**List C** (good to have).
 
 1. With a photo shown, unplug the dock or the external card. Wait ten seconds, and plug it in again.
 
 **You should see:** the same photo both times, in a window you can reach.
 
-## 8. Remote desktop (extra)
+## 7. Remote desktop
+
+**List C** (good to have).
 
 Needs a second PC and Windows Pro on this one.
 
@@ -100,7 +108,9 @@ Needs a second PC and Windows Pro on this one.
 
 **You should see:** the photo both times, maybe slower while connected.
 
-## 9. HDR switched on and off (extra)
+## 8. HDR switched on and off
+
+**List C** (good to have).
 
 1. With a photo shown, switch **HDR** on in **Settings > System > Display**, wait ten seconds, and switch it off.
 
@@ -110,12 +120,11 @@ Needs a second PC and Windows Pro on this one.
 
 | Check | Date | Build | Pass | Fail | I don't have that | What you saw | Finding ID |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1. One restart, zoomed in | | | ☐ | ☐ | ☐ | | |
-| 2. Three windows | | | ☐ | ☐ | ☐ | | |
-| 3. A comparison | | | ☐ | ☐ | ☐ | | |
+| 1. One restart, all windows | | | ☐ | ☐ | ☐ | | |
+| 2. A comparison | | | ☐ | ☐ | ☐ | | |
+| 3. Sleep and lock | | | ☐ | ☐ | ☐ | | |
 | 4. The message | | | ☐ | ☐ | ☐ | | |
-| 5. Sleep and lock | | | ☐ | ☐ | ☐ | | |
-| 6. Driver off and on | | | ☐ | ☐ | ☐ | | |
-| 7. Dock or external card | | | ☐ | ☐ | ☐ | | |
-| 8. Remote desktop | | | ☐ | ☐ | ☐ | | |
-| 9. HDR | | | ☐ | ☐ | ☐ | | |
+| 5. Driver off and on | | | ☐ | ☐ | ☐ | | |
+| 6. Dock or external card | | | ☐ | ☐ | ☐ | | |
+| 7. Remote desktop | | | ☐ | ☐ | ☐ | | |
+| 8. HDR | | | ☐ | ☐ | ☐ | | |

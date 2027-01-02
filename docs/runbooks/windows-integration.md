@@ -18,6 +18,8 @@ Work only in `explorer-test`.
 
 ## 1. Delete and restore
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Drag `photo-01.jpg` from `explorer-test` onto the Glancelot window.
 2. Click the picture once.
 3. Press **G** to show the folder grid.
@@ -43,6 +45,8 @@ Work only in `explorer-test`.
 
 ## 2. Delete several files
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. In the grid, click `photo-03.jpg`.
 2. Hold **Ctrl** and click `photo-04.jpg`.
 3. Check that exactly `photo-03.jpg` and `photo-04.jpg` are selected. If not, stop here and note a fail.
@@ -54,6 +58,8 @@ Work only in `explorer-test`.
 **You should see:** "Move 2 items to the Recycle Bin?", then both files in the Recycle Bin, and both back after Restore.
 
 ## 3. Delete a photo with its companion file
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. In the grid, click `photo-21.jpg`.
 2. Check that `photo-21.jpg` is selected and no other file is. If not, stop here and note a fail.
@@ -68,6 +74,8 @@ Work only in `explorer-test`.
 
 ## 4. Drop from Explorer
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Drag `photo-05.jpg` from Explorer onto the Glancelot window.
 2. Look at `explorer-test` in Explorer.
 3. Drag the folder `pasted` onto the Glancelot window.
@@ -77,6 +85,8 @@ Work only in `explorer-test`.
 Good to know: if you drop several files, only the first one opens.
 
 ## 5. Copy a file to Explorer
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Drag `photo-05.jpg` from `explorer-test` onto the Glancelot window.
 2. Click the picture once.
@@ -89,6 +99,8 @@ Good to know: if you drop several files, only the first one opens.
 
 ## 6. Copy the path and the picture
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. In Glancelot, still in the grid with `photo-05.jpg` selected, press **Ctrl+Shift+C** (Copy file path).
 2. Open Notepad and press **Ctrl+V**.
 3. In Glancelot, press **Ctrl+Alt+C** (Copy image).
@@ -99,11 +111,15 @@ Good to know: if you drop several files, only the first one opens.
 
 ## 7. Show in Explorer
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. In Glancelot, with `photo-05.jpg` still selected, press **Ctrl+Alt+R**.
 
 **You should see:** an Explorer window with `photo-05.jpg` selected.
 
 ## 8. No traffic to the internet
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Open the Start menu, type `Resource Monitor` and open it.
 2. Select the **Network** tab.
@@ -113,6 +129,8 @@ Good to know: if you drop several files, only the first one opens.
 **You should see:** neither name in that list. The photos must be on a drive in this PC for this check.
 
 ## 9. Sign out while marks are being saved
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 This check signs you out of Windows. First save your work in all other programs and close them.
 
@@ -147,6 +165,8 @@ If the line changes to "Some ratings couldn't be saved", select **Cancel**. Glan
 
 ## 10. Two windows and the clipboard
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Start Glancelot from the Start menu twice, so that you have two windows.
 2. In the first, drag `photo-06.jpg` from `explorer-test` onto it, press **G**, click the photo and press **Ctrl+C**.
 3. In the second, drag a photo from `C:\GlancelotTest\photos` onto it, then press **Ctrl+V**.
@@ -158,6 +178,8 @@ If the line changes to "Some ratings couldn't be saved", select **Cancel**. Glan
 **You should see:** "Glancelot can paste only what was cut or copied in Glancelot."
 
 ## 11. The map in your browser
+
+**List C** (good to have).
 
 The build must show **Show on map** in the details panel. If it doesn't, write "not in this build". Use a **copy** of a phone photo with a place that you don't mind sending to a map website.
 

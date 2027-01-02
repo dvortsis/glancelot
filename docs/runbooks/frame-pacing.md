@@ -10,6 +10,8 @@
 
 ## 1. At 60 Hz
 
+**List A** (you).
+
 1. Open Windows **Settings > System > Display > Advanced display**. Write down the refresh rate, then choose **60 Hz**.
 2. In PowerShell, type `Test-Speed pan60` and press **Enter**.
 3. Maximize the window and click the picture once.
@@ -24,6 +26,8 @@
 
 ## 2. At 120, 144 Hz or more
 
+**List A** (you).
+
 1. In **Advanced display**, choose your highest rate. Write it down.
 2. Run `Test-Speed pan144` and do steps 3 to 6 of check 1.
 
@@ -32,6 +36,8 @@
 No such screen? Mark **I don't have that**.
 
 ## 3. Hold Next
+
+**List A** (you).
 
 Use copies of about 30 large photos of your own, some upright and some wide. This step only looks at them.
 
@@ -43,6 +49,8 @@ Use copies of about 30 large photos of your own, some upright and some wide. Thi
 **You should see:** photos follow one another without a flash of an earlier photo, and without a black screen between them. It stops at once when you let go, and the last photo turns sharp.
 
 ## 4. A photo that doesn't move costs nothing
+
+**List A** (you).
 
 1. Open one photo, press **F** (Fit image) and leave the mouse still.
 2. Press **Ctrl+Shift+Esc**, select **Details** and find `glancelot.exe`. If there is no column **GPU**, right-click a column head, choose **Select columns** and tick **GPU**.

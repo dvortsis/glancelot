@@ -4,46 +4,67 @@ Some things can't be proved by an automated test: how sharp a pixel is on your s
 
 ## The checklist for the release candidate
 
-Do it top to bottom. Items with the same set-up stand together, and the ones that disturb the PC come last. Stop at any row; the next time go on there. A row that says "if you have it" is done at once when you don't: tick **I don't have that**.
+The checks are sorted into three lists:
 
-**Must be done before 1.0:** about 6½ hours if you have all the hardware, and about 5½ with one monitor, no virtual machine, no trackpad and no OneDrive. Split it over a few days. **Good to have:** about 1½ hours more. The times are estimates; nobody has run these yet.
+- **List A: you, before 1.0.** What can lose photos, or needs a real graphics card, monitor, drive, ear or your own account. **About 2¾ hours** with all the hardware, about 2 hours without a second monitor, a colour profile, a screen reader and OneDrive.
+- **List B: an agent, before 1.0,** on the desktop of the Windows test machine, with the release candidate. Nothing for you to do except start that machine. The steps are in [BY-AGENT.md](BY-AGENT.md).
+- **List C: good to have.** About 2 hours more, whenever you like.
 
-### Must be done before 1.0
+The times are estimates for a person; nobody has run any of this yet. In each runbook a line under a heading says which list it is in.
 
-| # | Check | You need | Time | Pass | Fail | I don't have that |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | [Install, upgrade and uninstall](INSTALL.md) | A clean Windows 11 virtual machine | 20 min | ☐ | ☐ | ☐ |
-| 2 | Install the release candidate on your PC, and "Prepare once" below | Any PC | 10 min | ☐ | ☐ | ☐ |
-| 3 | [Exact pixels and display scaling](pixels-and-scaling.md) | Any PC | 15 min | ☐ | ☐ | ☐ |
-| 4 | [Clean photos and speed](photo-quality.md) | Your graphics card | 15 min | ☐ | ☐ | ☐ |
-| 5 | [Smoothness at 60 and 144 Hz](frame-pacing.md) (same set-up as 4) | Your graphics card | 15 min | ☐ | ☐ | ☐ |
-| 6 | [Opening photos](decoding.md) | Any PC | 10 min | ☐ | ☐ | ☐ |
-| 7 | [Explorer, clipboard and Recycle Bin](windows-integration.md), checks 1 to 10 (9 signs you out: do it last) | Any PC | 35 min | ☐ | ☐ | ☐ |
-| 8 | [Opening photos from Explorer](opening-from-explorer.md) | Any PC | 15 min | ☐ | ☐ | ☐ |
-| 9 | [Keyboards and input methods](keyboards.md): AltGr, other layouts, Z on Russian, an input method, Alt+Tab, held keys | Any PC | 22 min | ☐ | ☐ | ☐ |
-| 10 | [Final try-out, five jobs](F7-UX-RETEST.md) | Any PC | 60 min | ☐ | ☐ | ☐ |
-| 11 | [Text size](text-size.md) | Any PC | 10 min | ☐ | ☐ | ☐ |
-| 12 | [Screen reader](screen-reader.md) | NVDA, free (if you have it) | 15 min | ☐ | ☐ | ☐ |
-| 13 | [High contrast](../E6-HIGH-CONTRAST-RUNBOOK.md), Windows part | Any PC | 15 min | ☐ | ☐ | ☐ |
-| 14 | [Trackpad and wheel](trackpad.md) | A laptop trackpad and a mouse | 10 min | ☐ | ☐ | ☐ |
-| 15 | [Second monitor](second-monitor.md), part A | Two monitors (if you have them) | 15 min | ☐ | ☐ | ☐ |
-| 16 | [Colours of each monitor](monitor-colours.md) (arrives with packet D4) | A monitor with a colour profile (if you have one) | 15 min | ☐ | ☐ | ☐ |
-| 17 | [Photos that are only in OneDrive](ONEDRIVE.md) | OneDrive (if you have it) | 10 min | ☐ | ☐ | ☐ |
-| 18 | [Storage](storage.md), checks 1, 2 and 5 to 7: pulled drive, FAT32, exFAT, marks | A USB stick you can erase | 50 min | ☐ | ☐ | ☐ |
-| 19 | [Graphics driver restart, sleep and wake](graphics-driver.md), checks 1 to 5 (save your work first) | Your graphics card | 35 min | ☐ | ☐ | ☐ |
+### List A: you
 
-### Good to have
+Do it top to bottom. Stop at any row; the next time go on there. A row that says "if you have it" is done at once when you don't: tick **I don't have that**.
 
 | # | Check | You need | Time | Pass | Fail | I don't have that |
 | --- | --- | --- | --- | --- | --- | --- |
-| 20 | [Storage](storage.md), checks 3 and 4 | A hard disk, a network share | 20 min | ☐ | ☐ | ☐ |
-| 21 | [Second monitor](second-monitor.md), part B | Two monitors | 15 min | ☐ | ☐ | ☐ |
-| 22 | [Graphics driver](graphics-driver.md), checks 6 to 9: driver off, dock, remote desktop, HDR | As each says | 20 min | ☐ | ☐ | ☐ |
-| 23 | [The map in your browser](windows-integration.md#11-the-map-in-your-browser) (check 11) | A photo with a location | 5 min | ☐ | ☐ | ☐ |
-| 24 | [High contrast](../E6-HIGH-CONTRAST-RUNBOOK.md) and [screen reader](screen-reader.md), Linux parts | A Linux desktop | 20 min | ☐ | ☐ | ☐ |
-| 25 | [Final try-out](F7-UX-RETEST.md#in-the-browser-extra-docker-only), in the browser | A Docker server | 15 min | ☐ | ☐ | ☐ |
+| A1 | Install the release candidate, "Prepare once" below, and "Clean up" at the very end | Any PC | 15 min | ☐ | ☐ | ☐ |
+| A2 | One sitting with your graphics card: [exact pixels](pixels-and-scaling.md) check 1 at your own scale, [photos and speed](photo-quality.md) checks 1 to 3, [smoothness](frame-pacing.md) | Your graphics card | 30 min | ☐ | ☐ | ☐ |
+| A3 | [Photos from your own camera](decoding.md), check 1 | Copies of a few | 5 min | ☐ | ☐ | ☐ |
+| A4 | [Graphics driver restart, comparison, sleep and lock](graphics-driver.md), checks 1 to 3 (save your work first) | Your graphics card | 20 min | ☐ | ☐ | ☐ |
+| A5 | One sitting with a stick: [storage](storage.md) checks 1, 2, 6 and 7: pulled drive, move and delete, marks | A USB stick you can spare | 30 min | ☐ | ☐ | ☐ |
+| A6 | [Second monitor](second-monitor.md), part A | Two monitors (if you have them) | 12 min | ☐ | ☐ | ☐ |
+| A7 | [Colours of each monitor](monitor-colours.md) (arrives with packet D4) | A monitor with a colour profile (if you have one) | 15 min | ☐ | ☐ | ☐ |
+| A8 | [Screen reader](screen-reader.md), checks 1, 2 and 7: what you hear | NVDA, free (if you have it) | 10 min | ☐ | ☐ | ☐ |
+| A9 | [Final try-out](F7-UX-RETEST.md), your ten tasks by keyboard | Any PC | 20 min | ☐ | ☐ | ☐ |
+| A10 | [Photos that are only in OneDrive](ONEDRIVE.md) | OneDrive (if you have it) | 10 min | ☐ | ☐ | ☐ |
 
-All of them also count towards SYS-05, which asks for checks on physical hardware. The requirements are in [REQUIREMENTS.md](../REQUIREMENTS.md).
+Together 167 minutes.
+
+### List B: an agent on the test machine
+
+| # | Check | Time |
+| --- | --- | --- |
+| B1 | [Install, upgrade and uninstall](INSTALL.md), on a clean Windows | 20 min |
+| B2 | [Exact pixels](pixels-and-scaling.md) checks 2 to 4, [sharp or smooth pixels](photo-quality.md) check 4 | 12 min |
+| B3 | [No helper program stays behind](decoding.md), check 2 | 2 min |
+| B4 | [Explorer, clipboard and Recycle Bin](windows-integration.md), checks 1 to 8 and 10 | 28 min |
+| B5 | [Opening photos from Explorer](opening-from-explorer.md) | 15 min |
+| B6 | [Keyboard layouts, input method, held keys](keyboards.md) | 20 min |
+| B7 | [Text size](text-size.md) | 10 min |
+| B8 | [High contrast](../E6-HIGH-CONTRAST-RUNBOOK.md), Windows | 15 min |
+| B9 | [Screen reader](screen-reader.md) checks 3 to 6: the names that a screen reader would get | 8 min |
+| B10 | [FAT32 and exFAT](storage.md), check 5, on a virtual disk | 20 min |
+| B11 | [Sign out while marks are saved](windows-integration.md#9-sign-out-while-marks-are-being-saved), check 9 | 10 min |
+| B12 | [Final try-out](F7-UX-RETEST.md), every task | 45 min |
+
+Together 205 minutes by a person's estimate. How long an agent takes isn't known.
+
+### List C: good to have
+
+| # | Check | You need | Time | Pass | Fail | I don't have that |
+| --- | --- | --- | --- | --- | --- | --- |
+| C1 | [Storage](storage.md), checks 3 and 4, and step 4 of check 7 | A hard disk, a network share, a slow stick | 25 min | ☐ | ☐ | ☐ |
+| C2 | [Second monitor](second-monitor.md), part B | Two monitors | 15 min | ☐ | ☐ | ☐ |
+| C3 | [Graphics driver](graphics-driver.md), checks 4 to 8: the message, driver off, dock, remote desktop, HDR | As each says | 30 min | ☐ | ☐ | ☐ |
+| C4 | [Trackpad](trackpad.md) | A laptop trackpad | 10 min | ☐ | ☐ | ☐ |
+| C5 | [The map in your browser](windows-integration.md#11-the-map-in-your-browser) (check 11) | A photo with a location | 5 min | ☐ | ☐ | ☐ |
+| C6 | [High contrast](../E6-HIGH-CONTRAST-RUNBOOK.md) and [screen reader](screen-reader.md), Linux parts | A Linux desktop | 20 min | ☐ | ☐ | ☐ |
+| C7 | [Final try-out](F7-UX-RETEST.md#in-the-browser-extra-docker-only), in the browser | A Docker server | 15 min | ☐ | ☐ | ☐ |
+
+Together 120 minutes.
+
+All of them also count towards SYS-05, which asks for checks on physical hardware. A virtual machine is not physical hardware, so list B doesn't count there. The requirements are in [REQUIREMENTS.md](../REQUIREMENTS.md).
 
 **No such hardware?** Write `not runnable without <hardware>` in the result column of the runbook, for example `not runnable without a second monitor`. That is a complete answer, and it is what **I don't have that** means above.
 
@@ -75,7 +96,7 @@ This makes the folder `C:\GlancelotTest` with 20 numbered pictures and a few del
 $root = 'C:\GlancelotTest'
 if (Test-Path $root) { Write-Host "$root already exists. Rename that folder first, then paste this again." } else {
     Add-Type -AssemblyName System.Drawing
-    foreach ($name in 'photos', 'pixels', 'broken', 'swap', 'swap-good', 'swap-bad', 'set') { New-Item -ItemType Directory -Path "$root\$name" | Out-Null }
+    foreach ($name in 'photos', 'pixels', 'broken', 'set') { New-Item -ItemType Directory -Path "$root\$name" | Out-Null }
     function New-TestPhoto([string]$File, [int]$Number) {
         $bitmap = New-Object System.Drawing.Bitmap 3000, 2000
         $canvas = [System.Drawing.Graphics]::FromImage($bitmap)
@@ -86,9 +107,6 @@ if (Test-Path $root) { Write-Host "$root already exists. Rename that folder firs
         $font.Dispose(); $canvas.Dispose(); $bitmap.Dispose()
     }
     foreach ($n in 1..20) { New-TestPhoto ('{0}\photos\photo-{1:00}.jpg' -f $root, $n) $n }
-    New-TestPhoto "$root\swap\current.jpg" 1
-    New-TestPhoto "$root\swap-good\current.jpg" 5
-    Set-Content "$root\swap-bad\current.jpg" 'This is text, not a photo.'
     New-TestPhoto "$root\set\photo-21.jpg" 21
     Set-Content "$root\set\photo-21.xmp" 'A test file that belongs to photo-21.jpg.'
     $grid = New-Object System.Drawing.Bitmap 800, 600
@@ -114,7 +132,6 @@ if (Test-Path $root) { Write-Host "$root already exists. Rename that folder firs
 | `photos` | 20 pictures. The large number in a picture is the number in its name |
 | `pixels` | One picture of 800 × 600 pixels: black and white dots of one pixel, with a red edge |
 | `broken` | Two good pictures with four files between them that can't be opened |
-| `swap`, `swap-good`, `swap-bad` | Files for the check that replaces a photo while it's open |
 | `set` | A picture and an `.xmp` file with the same name, as photo editors make them |
 
 ## Rules that protect your photos

@@ -20,6 +20,8 @@ The spoken words don't have to match exactly. They must contain the words below.
 
 ## 1. Find a photo in the grid
 
+**List A** (you).
+
 1. Press **G**.
 2. Press the arrow keys to go from photo to photo.
 3. Press **Enter** on `photo-02.jpg`.
@@ -29,6 +31,8 @@ The spoken words don't have to match exactly. They must contain the words below.
 If you hear nothing in step 2, that's a fail and the most important one here.
 
 ## 2. Delete, and change your mind
+
+**List A** (you).
 
 1. Press **G** and go to `photo-03.jpg` with the arrow keys.
 2. Check that NVDA says "photo-03.jpg", and that the Glancelot window shows only this file as selected. If not, stop here and note a fail.
@@ -40,6 +44,8 @@ If you hear nothing in step 2, that's a fail and the most important one here.
 
 ## 3. The buttons
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Press **G** to go back to the photo.
 2. Press **Tab** until you have been through the top and bottom bars.
 
@@ -49,12 +55,16 @@ The row of small pictures is one **Tab** stop; **Left** and **Right** move insid
 
 ## 4. Messages
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Press **Ctrl+Shift+C** (Copy file path).
 2. Drag `C:\GlancelotTest\broken\2-empty.jpg` onto the window.
 
 **You should hear:** "Copied path to clipboard.", and then that the file is empty, without pressing **Tab**.
 
 ## 5. Folders
+
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Drag `photo-01.jpg` from `reader-test` onto the window again.
 2. Press **Alt+Tab** until NVDA says "Glancelot".
@@ -65,6 +75,8 @@ The row of small pictures is one **Tab** stop; **Left** and **Right** move insid
 
 ## 6. Settings
 
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
+
 1. Press **Ctrl+,**.
 2. Press **Tab** to the list of sections and use the up and down arrow keys.
 3. In **Appearance**, press **Tab** to **Text size** and to **High contrast**.
@@ -74,11 +86,15 @@ The row of small pictures is one **Tab** stop; **Left** and **Right** move insid
 
 ## 7. A photo that is cut short
 
+**List A** (you).
+
 1. Drag `C:\GlancelotTest\broken\4-cut-short.jpg` onto the window.
 
 **You should hear:** without pressing **Tab**, "This photo is incomplete: part of its picture data is missing. Look for another copy of the file.", or that the photo is damaged or incomplete.
 
 ## Linux with Orca
+
+**List C** (good to have).
 
 Repeat checks 1 to 6 with Orca. Use the folder `glancelot-reader-test` in your home folder, with copies of three photos and an empty file named `empty.jpg`. Where a step says "Recycle Bin", Linux says "Trash".
 
