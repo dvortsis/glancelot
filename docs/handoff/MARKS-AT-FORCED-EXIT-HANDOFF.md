@@ -47,7 +47,7 @@ The last mark that a person gave a photo wins, wherever it came from. In doubt n
 | 8 | as 3 to 6 | the key came before the file was read | the same | same, "at once" |
 | 9 | 5 stars | 2 stars, which fail too | only the 2 are kept, and written at the next start | same, "fails" |
 | 10 | pick | a label that fails too | both are kept and written | same |
-| 11 | rejection, or 5 stars | another program writes other stars | theirs stay, and the notice says so | `anotherProgramCountsToo` |
+| 11 | rejection, or 5 stars | another program writes other stars | theirs stay, and the notice says so; after a late save at closing it says "can't tell" instead (R3-2, for 1.1) | `anotherProgramCountsToo` |
 | 12 | 5 stars, failed in run 1 | still in run 1: a rejection, saved | rejected. Nothing is kept | `whatComesAfterAFailedMark` |
 | 13 | 5 stars, failed in run 1 | still in run 1: another program writes 2, and the grid reads it | 2 stars | same |
 | 14 | 4 stars, given while this app was writing 3 | the 3 is saved, the 4 fails | 4 stars. The 3 is no change by somebody else | `whatThisRunWroteIsNoStranger` |
@@ -129,7 +129,7 @@ Only `checked()` in `src/app/culling_controller.cpp` sends kept marks on. They t
 | Another window's failed marks are found in its file, which is written at once | A connection between the windows | The files and their locks are there already |
 | Each mark has the distance between the clock and the time since the start of the system | The clock alone | That shows a clock that was set, without asking anybody |
 | Marks are in doubt if the sidecar was written within 5 s after them, or a late mark was saved since | Taking every newer sidecar for a newer mark | It can be an older mark that took its time (R2-4) |
-| The wait at closing is shared: what the file with the marks takes comes off the wait for the writes, both times that it is written share 3 s, and a drive that didn't answer isn't asked twice | A wait for each | Two drives that hang take no longer than one, at most 11 s by adding up the limits |
+| The wait at closing is shared: what the file with the marks takes comes off the wait for the writes, both times that it is written share 3 s, and a drive that didn't answer isn't asked twice | A wait for each | At most 14 s by adding up the limits: 11 s when the settings drive hangs from the first save on, up to 3 s more when it answers that one and hangs after it. The test measures the two saves only |
 
 ## Files
 
