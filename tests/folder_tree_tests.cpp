@@ -1,3 +1,4 @@
+#include "main_thread_warnings.hpp"
 #include "glancelot/folder_tree_model.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/viewer_controller.hpp"
@@ -80,7 +81,7 @@ bool same(const fs::path& actual, const QString& expected) { return QFileInfo(di
 class FolderTreeTests final : public QObject {
     Q_OBJECT
 private slots:
-    void init() { QTest::failOnWarning(QRegularExpression("QProcess: Destroyed while process.*still running.*")); }
+    void init() { failOnMainThreadWarning(QRegularExpression("QProcess: Destroyed while process.*still running.*")); }
     void auditRootRaiseKeepsMarker();
     void auditQueueIsBounded();
     void computerRootsExistBeforePhoto();

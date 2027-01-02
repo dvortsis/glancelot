@@ -2,12 +2,14 @@
 // C2A: the shipped Main.qml in one window, with the real sidecar service, journal and decoder, for the tests about culling.
 #include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
 #include "ui_test_support.hpp"
+#include "main_thread_warnings.hpp"
 #include "copy_safety.hpp"
 #include "culling_controller.hpp"
 #include "directory_scan.hpp"
 #include "fs_monitor.hpp"
 #include "metadata_keys.hpp"
 #include "mutation_journal.hpp"
+#include "shared_file_read.hpp"
 #include "sidecar_service.hpp"
 #include <QAbstractEventDispatcher>
 #include <QAccessible>
@@ -60,6 +62,7 @@ struct CullingWindow {
     std::shared_ptr<OperationJournal> journal;
     std::unique_ptr<Harness> h;
     CullingController* culling{};
+    std::map<QString, QString> lastWrite;          // by photo: what the service said about it
 
     QString journalDir() const { return profile.filePath("journal"); }
     void installJournal() { mutation_journal::install(mutation_journal::adapt(journal, journalDir())); }
@@ -68,9 +71,31 @@ struct CullingWindow {
     QVariant marks(const QString& path, const char* what) const { return culling->marksOf(path).value(what); }
     bool isWritten(const QString& path) const { return !h->viewer.sidecarService()->pendingEdit(path).has_value(); }
     // What the file says, past everything the window knows.
-    int inFile(const QString& path) const {
-        const auto said = h->viewer.sidecarService()->reader()({path}, {});
-        return said.size() == 1 && said.front().known ? int(said.front().rating().value_or(-100)) : -100;
+    using Answer = std::vector<sidecar::PhotoMarks>;
+    Answer askFile(const QString& path) const { return h->viewer.sidecarService()->reader()({path}, {}); }
+    static int starsIn(const Answer& said) { return said.size() == 1 && said.front().known ? int(said.front().rating().value_or(-100)) : -100; }
+    static QString nameOf(const Answer& said) {
+        if (said.size() != 1) return "no answer";
+        return !said.front().known ? "unknown" : said.front().sidecars.isEmpty() ? "no sidecar" : said.front().hasStars ? "stars" : "no stars";
+    }
+    int inFile(const QString& path) const { return starsIn(askFile(path)); }
+    // For the message of a check that failed: the last write of this photo, its sidecar at this moment, and what a reader said and says later.
+    QString reportOn(const QString& path, const Answer& first) const {
+        const QFileInfo photo(path);
+        QStringList report{"read: " + nameOf(first), "files: " + QDir(photo.path()).entryList({photo.completeBaseName() + ".*", "*.tmp"}, QDir::Files | QDir::Hidden, QDir::Name).join(' ')};
+        for (const QString& name : {photo.completeBaseName() + ".xmp", photo.fileName() + ".xmp"}) {
+            QFile file; const QString sidecar = photo.dir().filePath(name);
+            const bool open = glancelot::detail::openSharedRead(file, sidecar);
+            const QByteArray content = open ? file.readAll() : QByteArray();
+            const qsizetype at = content.indexOf("Rating");
+            report << QString("%1: %2").arg(name, open ? QString("%1 bytes, %2").arg(content.size()).arg(at < 0 ? "no rating" : QString::fromUtf8(content.mid(at, 12))) : file.errorString());
+        }
+        const auto write = lastWrite.find(path);
+        report << "write: " + (write == lastWrite.end() ? QString("none") : write->second);
+        report << "read again: " + nameOf(askFile(path));
+        QElapsedTimer waited; waited.start();
+        const bool later = QTest::qWaitFor([&] { return inFile(path) != -100; }, kWait);
+        return (report << (later ? QString("%1 after %2 ms").arg(inFile(path)).arg(waited.elapsed()) : QString("nothing later"))).join("; ");
     }
     bool openPhotos(const Media& media, int at = 0) {
         h->viewer.open(media.path(at));
@@ -146,11 +171,14 @@ struct CullingWindow {
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
         QAccessible::setActive(true);
-        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
+        failOnMainThreadWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
         journal = OperationJournal::open(journalDir(), nullptr); QVERIFY(journal);
         installJournal();
         h = std::make_unique<Harness>(); QVERIFY(h->window);
         culling = qobject_cast<CullingController*>(h->viewer.culling()); QVERIFY(culling);
+        QObject::connect(h->viewer.sidecarService(), &SidecarService::finished, [this](const sidecar::WriteResult& result) {
+            for (const auto& one : result.photos) lastWrite[one.photo] = QString("%1, code %2 %3 %4").arg(sidecar::landed(one.code) ? "done" : "failed").arg(int(one.code)).arg(one.detail, result.why);
+        });
         h->viewer.setFilmstripVisible(false);
         qGuiApp->setQuitOnLastWindowClosed(false);
         h->window->resize(kLarge); h->window->show();
