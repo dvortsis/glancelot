@@ -86,7 +86,11 @@ Rectangle {
         grid.contentY = grid.originY + Math.max(0, Math.min(top, grid.contentHeight - grid.height))
         if (cursorVisible && fileGrid.cursorRow >= 0) grid.positionViewAtIndex(fileGrid.cursorRow, GridView.Contain)
     }
-    function sizeText(bytes) { return bytes < 1024 ? bytes + " B" : bytes < 1048576 ? (bytes / 1024).toFixed(0) + " KB" : bytes < 1073741824 ? (bytes / 1048576).toFixed(1) + " MB" : (bytes / 1073741824).toFixed(2) + " GB" }
+    // LOCALE: sizes, dates and times in the system's format. A year always has its four digits, because old photos are scanned too.
+    function sizeText(bytes) { return Qt.locale().formattedDataSize(bytes, 1, Locale.DataSizeTraditionalFormat) }
+    readonly property string dateFormat: Qt.locale().dateTimeFormat(Locale.ShortFormat).replace(/y+/, "yyyy")
+    function dateText(date) { return date && !isNaN(date) ? date.toLocaleString(Qt.locale(), dateFormat) : "" }
+    TextMetrics { id: dateSample; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }; text: panel.dateText(new Date(2026, 11, 30, 22, 58)) }
     readonly property int targetWidth: compact ? Math.max(96, Math.floor(currentBucketSize * 0.85)) : (currentBucketSize + 16)
     readonly property int columns: detailsLayout ? 1 : Math.max(1, Math.min(24, Math.floor(grid.width / targetWidth)))
     readonly property int count: grid.count
@@ -128,7 +132,7 @@ Rectangle {
     // DELETE-01: the header action asks the host to confirm moving these paths to the trash; nothing happens here.
     signal deleteRequested(var paths)
     property bool deleteBlocked: false // every item here is on a read-only drive
-    readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
+    readonly property string trashName: Qt.platform.os === "windows" ? qsTr("Recycle Bin") : qsTr("Trash")
     // Whether the preview names an opened photo that the cursor isn't on: its row hasn't arrived, or a filter hides it. Then the
     // cursor's item is one that nobody chose, and no command takes it until the user moves the cursor or clicks.
     function awaitsPhoto() { return goTo.length > 0 && host.pathKey(goTo) !== host.pathKey(fileGrid.pathAt(fileGrid.cursorRow)) }
@@ -148,7 +152,7 @@ Rectangle {
     }
     function targetPath() { return menuChoice ? menuChoice.current : awaitsPhoto() ? "" : fileGrid.pathAt(fileGrid.cursorRow) }
     Accessible.role: Accessible.Pane
-    Accessible.name: "Folder grid"
+    Accessible.name: qsTr("Folder grid")
 
     // Pure text: the parent of a cleaned path, or "" at a drive, share or filesystem root. Never touches the disk.
     function parentOf(path) {
@@ -604,7 +608,7 @@ Rectangle {
         readonly property bool showTrashName: showChipNames && afterNames >= trashNameRoom
         readonly property real trashNameRoom: Math.ceil(trashText.advanceWidth) + 2 * Theme.gapXxl + Theme.glyphSize - Theme.iconSize - Theme.buttonWidth
         TextMetrics { id: numberText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; font.weight: Font.Medium; text: Number(99999).toLocaleString(Qt.locale(), "f", 0) }
-        TextMetrics { id: selectedText; font: numberText.font; text: numberText.text + " selected" }
+        TextMetrics { id: selectedText; font: numberText.font; text: qsTr("%1 selected").arg(numberText.text) }
         TextMetrics { id: blockedText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; text: blockedLabel.text }
         TextMetrics { id: chipsText; font.family: Theme.fontFamily; font.pixelSize: Theme.textBody; text: kindChips.kinds.map(kind => kind.label).join("") }
         TextMetrics { id: trashText; font: chipsText.font; text: trashButton.text }
@@ -646,7 +650,7 @@ Rectangle {
                     color: Theme.text
                     font.pixelSize: Theme.textTitle
                     font.weight: Font.Medium
-                    Accessible.name: "Folder " + panel.folderPath
+                    Accessible.name: qsTr("Folder %1").replace("%1", () => panel.folderPath)
                 }
                 // META-ROLES: an order that needs every photo's header. Shown and spoken once, and only when it takes a while.
                 Label {
@@ -702,7 +706,7 @@ Rectangle {
             Rectangle { // selection count: visible only for a multi-selection, with its clear action beside it
                 objectName: "gridSelectionCount"
                 visible: fileGrid.selectedCount > 1
-                property string text: fileGrid.selectedCount.toLocaleString(Qt.locale(), "f", 0) + " selected"
+                property string text: qsTr("%1 selected").arg(fileGrid.selectedCount.toLocaleString(Qt.locale(), "f", 0))
                 Layout.preferredHeight: Theme.controlHeight - Theme.gapXs
                 Layout.preferredWidth: countRow.implicitWidth + Theme.gapSm + Theme.gapXxs
                 radius: Theme.radiusControl
@@ -762,9 +766,9 @@ Rectangle {
                 visible: fileGrid.selectedCount > 0
                 iconName: "trash"
                 iconOnly: !header.showTrashName
-                text: "Move to " + panel.trashName
-                tip: "Move the selected items to the " + panel.trashName + ". You can restore them from there."
-                Accessible.description: panel.deleteBlocked ? "Unavailable: this drive is read-only" : tip
+                text: qsTr("Move to %1").arg(panel.trashName)
+                tip: qsTr("Move the selected items to the %1. You can restore them from there.").arg(panel.trashName)
+                Accessible.description: panel.deleteBlocked ? qsTr("Unavailable: this drive is read-only") : tip
                 enabled: panel.inputEnabled && !panel.deleteBlocked && !fileOperations.busy
                 focusPolicy: Qt.NoFocus
                 onClicked: panel.deleteRequested(panel.deletionTargets())
@@ -835,8 +839,8 @@ Rectangle {
                 selected: filterBar.visible
                 iconName: "search"
                 iconOnly: true
-                text: "Filter files"
-                tip: "Filter files in folder (Ctrl+F)"
+                text: qsTr("Filter files")
+                tip: qsTr("Filter files in folder (Ctrl+F)")
                 focusPolicy: Qt.NoFocus
                 Accessible.checkable: true
                 Accessible.checked: selected
@@ -922,8 +926,8 @@ Rectangle {
                     objectName: "gridFilterPersistenceButton"
                     iconName: "pin"
                     iconOnly: true
-                    text: fileGrid.filterPersistent ? "Persistent" : "Temporary"
-                    tip: fileGrid.filterPersistent ? "Filter is persistent (pinned across folders). Click to make temporary." : "Filter is temporary (clears on crossing folders). Click to pin."
+                    text: fileGrid.filterPersistent ? qsTr("Persistent") : qsTr("Temporary")
+                    tip: fileGrid.filterPersistent ? qsTr("Filter is persistent (pinned across folders). Click to make temporary.") : qsTr("Filter is temporary (clears on crossing folders). Click to pin.")
                     focusPolicy: Qt.NoFocus
                     implicitHeight: Theme.controlHeight - Theme.gapSm
                     implicitWidth: implicitHeight
@@ -936,8 +940,8 @@ Rectangle {
                     visible: fileGrid.hasFilter || filterInput.text.length > 0
                     iconName: "close"
                     iconOnly: true
-                    text: "Clear filter"
-                    tip: "Clear filter (Esc)"
+                    text: qsTr("Clear filter")
+                    tip: qsTr("Clear filter (Esc)")
                     focusPolicy: Qt.NoFocus
                     implicitHeight: Theme.controlHeight - Theme.gapSm
                     implicitWidth: implicitHeight
@@ -1013,7 +1017,7 @@ Rectangle {
         activeFocusOnTab: true
         enabled: panel.inputEnabled
         Accessible.role: Accessible.List
-        Accessible.name: "Items in " + panel.folderPath
+        Accessible.name: qsTr("Items in %1").replace("%1", () => panel.folderPath)
         Accessible.description: qsTr("Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.")
         ScrollBar.vertical: UiScrollBar {
             id: gridScrollBar
@@ -1255,19 +1259,19 @@ Rectangle {
             bottomPadding: topPadding
             focusPolicy: Qt.NoFocus
             Accessible.role: Accessible.ListItem
-            Accessible.name: kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
-                           : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
-                           : name + (ratingText.length ? ", " + ratingText : "") + (markText.length ? ", " + markText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
-            Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
+            Accessible.name: (kind === "folder" ? [name, qsTr("folder")]
+                            : kind === "file" ? [name, extension.length ? qsTr("%1 file").arg(extension) : qsTr("file"), qsTr("not a supported photo")]
+                            : [name, ratingText, markText, isCurrent ? qsTr("current photo") : ""]).concat(isLink ? qsTr("link") : "").filter(part => part.length > 0).join(", ")
+            Accessible.description: kind === "folder" ? qsTr("Press Enter or double-click to open the folder.")
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
-                                  : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
+                                  : previewFailed ? qsTr("Preview unavailable. Press Enter or double-click to open.") : qsTr("Press Enter or double-click to open.")
             Accessible.selected: isSelected
             Accessible.focusable: true
             Accessible.focused: isCursor && grid.activeFocus
             Accessible.onPressAction: { panel.settleByUser(); panel.select(index); panel.activate() }
             ToolTip.visible: hovered
             ToolTip.delay: 600
-            ToolTip.text: name + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "") + (ratingText.length ? ", " + ratingText : "")
+            ToolTip.text: name + (kind === "folder" && isLink ? " " + qsTr("(link)") : "") + (kind === "file" ? " " + qsTr("(not a supported photo)") : "") + (previewFailed ? " " + qsTr("(preview unavailable)") : "") + (ratingText.length ? ", " + ratingText : "")
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
                 radius: Theme.radiusCard
@@ -1308,7 +1312,7 @@ Rectangle {
                         anchors.centerIn: parent
                         width: parent.width - 12
                         visible: cell.image && thumb.status !== Image.Ready && implicitHeight <= preview.height
-                        text: cell.previewFailed ? "Preview unavailable" : "Loading preview…"
+                        text: cell.previewFailed ? qsTr("Preview unavailable") : qsTr("Loading preview…")
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
@@ -1523,8 +1527,8 @@ Rectangle {
                     }
                     Label {
                         textFormat: Text.PlainText
-                        Layout.preferredWidth: visible ? Math.round(150 * Theme.textScale) : 0; visible: panel.width >= 520 * Theme.textScale
-                        text: cell.modified ? Qt.formatDateTime(cell.modified, "yyyy-MM-dd HH:mm") : ""
+                        Layout.preferredWidth: visible ? Math.max(Math.round(150 * Theme.textScale), Math.ceil(dateSample.advanceWidth)) : 0; visible: panel.width >= 520 * Theme.textScale
+                        text: panel.dateText(cell.modified)
                         color: Theme.muted; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }
                     }
                 }
@@ -1563,8 +1567,8 @@ Rectangle {
                    || qsTr("Nothing matches “%1”")).arg(fileGrid.filterPattern)
             maximumLineCount: 3
             elide: Text.ElideRight
-            text: ({ loading: "Loading folder…", nomatch: noMatch, marks: qsTr("Reading the marks…"), inaccessible: "Can't open this folder", empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : "This folder is empty",
-                     none: "No folder open" })[panel.stateName] || ""
+            text: ({ loading: qsTr("Loading folder…"), nomatch: noMatch, marks: qsTr("Reading the marks…"), inaccessible: qsTr("Can't open this folder"), empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : qsTr("This folder is empty"),
+                     none: qsTr("No folder open") })[panel.stateName] || ""
             color: Theme.text
             font.pixelSize: Theme.textTitle
             font.weight: Font.Medium
@@ -1576,10 +1580,10 @@ Rectangle {
             Layout.fillWidth: true
             visible: text.length > 0
             horizontalAlignment: Text.AlignHCenter
-            text: ({ nomatch: qsTr("Clear the filter to see everything in this folder."), marks: qsTr("Photos show here as soon as it is known that they match."), inaccessible: "It may have moved, or you may not have permission to read it.",
+            text: ({ nomatch: qsTr("Clear the filter to see everything in this folder."), marks: qsTr("Photos show here as soon as it is known that they match."), inaccessible: qsTr("It may have moved, or you may not have permission to read it."),
                      empty: fileGrid.hiddenOnly ? qsTr("It has only hidden files and folders, which you can show in Settings, under Browsing.")
-                                                : "It has no files or folders. Go up a level or choose another folder.",
-                     none: "Open a photo or choose a folder to browse." })[panel.stateName] || ""
+                                                : qsTr("It has no files or folders. Go up a level or choose another folder."),
+                     none: qsTr("Open a photo or choose a folder to browse.") })[panel.stateName] || ""
             color: Theme.muted
             font.pixelSize: Theme.textSmall
             wrapMode: Text.Wrap
@@ -1655,7 +1659,7 @@ Rectangle {
         border.width: Theme.borderWidth
         border.color: Theme.border
         Accessible.role: Accessible.StaticText
-        Accessible.name: panel.searchQuery.length > 0 ? ("Search: " + panel.searchQuery + ", " + searchCountText.text) : ""
+        Accessible.name: panel.searchQuery.length > 0 ? panel.host.fillText(qsTr("Search: %1, %2"), [panel.searchQuery, searchCountText.text]) : ""
 
         RowLayout {
             id: searchChipRow
@@ -1691,8 +1695,8 @@ Rectangle {
                 id: searchCountText
                 objectName: "gridSearchCount"
                 text: fileGrid.matchCount(panel.searchQuery) > 0
-                      ? (fileGrid.matchIndex(panel.searchQuery, fileGrid.cursorRow) + " of " + fileGrid.matchCount(panel.searchQuery))
-                      : "No matches"
+                      ? qsTr("%1 of %2").arg(fileGrid.matchIndex(panel.searchQuery, fileGrid.cursorRow).toLocaleString(Qt.locale(), "f", 0)).arg(fileGrid.matchCount(panel.searchQuery).toLocaleString(Qt.locale(), "f", 0))
+                      : qsTr("No matches")
                 color: fileGrid.matchCount(panel.searchQuery) > 0 ? Theme.muted : Theme.danger
                 font.pixelSize: Theme.textSmall
                 font.features: { "tnum": 1 }

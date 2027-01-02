@@ -407,6 +407,49 @@ private slots:
     void pseudoLocaleCompactLight(){walkMainSurfaces(Qt::LeftToRight,"light",{560,640},false);}
     void pseudoLocaleRightToLeftCompactLight(){walkMainSurfaces(Qt::RightToLeft,"light",{560,640},false);}
     void standaloneLeftToRight(){standaloneSurfaces(Qt::LeftToRight);}
+    // LOCALE: the folder panel, the grid, the filmstrip, the delete question and the list of shortcuts. What belongs to the files is data.
+    void thePanelsAndTheDeleteQuestion() {
+        QTemporaryDir media;const QDir folder(media.path());QVERIFY(folder.mkdir("inner"));
+        QImage picture(640,480,QImage::Format_RGB32);picture.fill(Qt::darkCyan);
+        QStringList photos;for(const auto* name:{"a1.png","a2.png"}){photos<<folder.filePath(name);QVERIFY(picture.save(photos.last()));}
+        QFile other(folder.filePath("b1.txt"));QVERIFY(other.open(QIODevice::WriteOnly)&&other.write("words")==5);other.close();
+        Harness h("dark",{1280,800});QVERIFY(h.window);QTRY_VERIFY_WITH_TIMEOUT(h.window->isExposed(),10000);
+        h.viewer.setFilmstripVisible(true);h.viewer.setTreePinned(true);h.viewer.setTreeVisible(true);
+        h.viewer.open(photos.first());QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady()&&h.viewer.fileCount()==2,15000);
+        QStringList data=commandLabels(h.viewer);data<<"Glancelot"<<"a1.png"<<"a2.png"<<"b1.txt"<<"inner"<<media.path()<<QDir::toNativeSeparators(media.path())<<h.viewer.status();
+        data+=QDir::fromNativeSeparators(media.path()).split('/',Qt::SkipEmptyParts);
+        const auto whole=[&](QQuickItem* root,const QString& surface) {
+            auto here=data;here<<h.viewer.status();QStringList lines;
+            for(const auto& f:check(root,surface,here))if(!f.text.contains(QFileInfo(media.path()).fileName()))lines<<f.text+" at "+f.where;
+            return lines;
+        };
+        const auto panel=[&](const char* name){return h.window->findChild<QQuickItem*>(name);};
+        QStringList found;
+        QVERIFY(panel("folderTree")&&panel("filmstrip")&&panel("photoGrid"));
+        QTRY_VERIFY2_WITH_TIMEOUT(panel("folderTree")->isVisible()&&panel("filmstrip")->isVisible()&&(found=whole(panel("folderTree"),"folder-panel")+whole(panel("filmstrip"),"filmstrip")).isEmpty(),qPrintable(found.join('\n')),10000);
+        h.window->setProperty("gridMode",true);QTRY_VERIFY_WITH_TIMEOUT(h.grid.count()==4,10000);
+        h.grid.setFilter("a",true);h.grid.selectAll();
+        QTRY_VERIFY2_WITH_TIMEOUT(h.grid.count()==2&&(found=whole(panel("photoGrid"),"grid-filtered")).isEmpty(),qPrintable(found.join('\n')),10000);
+        h.grid.setFilter("nothing has this name",false);
+        QTRY_VERIFY2_WITH_TIMEOUT(h.grid.count()==0&&(found=whole(panel("photoGrid"),"grid-empty")).isEmpty(),qPrintable(found.join('\n')),10000);
+        h.grid.clearFilter();QTRY_VERIFY_WITH_TIMEOUT(h.grid.count()==4,10000);
+        QTRY_VERIFY2_WITH_TIMEOUT((found=whole(panel("photoGrid"),"grid")).isEmpty(),qPrintable(found.join('\n')),10000);
+        // The question only. It is never confirmed, and nothing moves.
+        auto* question=h.window->findChild<QObject*>("deleteConfirmation");auto* flow=h.window->findChild<QObject*>("deleteFlow");QVERIFY(question&&flow);
+        for(const auto& paths:{QStringList{photos.first()},photos+QStringList{folder.filePath("inner")},QStringList{folder.filePath("gone.png")}}) {
+            QVERIFY(QMetaObject::invokeMethod(flow,"request",Q_ARG(QVariant,paths),Q_ARG(QVariant,QString("command")),Q_ARG(QVariant,QString())));
+            QTRY_VERIFY_WITH_TIMEOUT(question->property("opened").toBool()&&flow->property("phase").toString()=="confirm",10000);
+            auto named=data;named<<"gone.png";const auto plain=check(popupItem(question),"delete-question",named);QVERIFY2(plain.isEmpty(),qPrintable(describe(plain)));
+            capture(h.window,QString("delete-question-%1").arg(paths.size()));
+            QMetaObject::invokeMethod(question,"close");QTRY_VERIFY_WITH_TIMEOUT(!question->property("visible").toBool(),10000);
+        }
+        for(const auto& path:photos)QVERIFY(QFile::exists(path));
+        // In the list of shortcuts the names of keys are data, and those are single words.
+        QVERIFY(QMetaObject::invokeMethod(h.window,"openShortcutsHelp"));auto* keys=h.window->findChild<QObject*>("shortcutCheatSheet");QVERIFY(keys);
+        QTRY_VERIFY_WITH_TIMEOUT(keys->property("opened").toBool(),10000);
+        found.clear();for(const auto& f:check(popupItem(keys),"shortcuts",data))if(f.text.contains(' ')||QStringList{"Navigation","Help","Done","Unassigned"}.contains(f.text))found<<f.text+" at "+f.where;
+        QVERIFY2(found.isEmpty(),qPrintable(found.join('\n')));
+    }
     // Text 40% longer than English: every surface is walked again and clipping candidates are reported, not asserted.
     void expandedTextClipping(){translator.expand=true;walkMainSurfaces(Qt::LeftToRight,"dark",{1180,780},false);walkMainSurfaces(Qt::LeftToRight,"light",{560,640},false);translator.expand=false;}
     void standaloneRightToLeft(){standaloneSurfaces(Qt::RightToLeft);}

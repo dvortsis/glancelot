@@ -2693,7 +2693,7 @@ ApplicationWindow {
                 // The photo of a folder that is lost stays on screen, and nobody knows its place then.
                 readonly property bool wanted: !app.gridMode && !app.combinedMode && (viewer.fileCount > 0 || !viewer.imageReady)
                 visible: barGridstatusbar.keeps(photoCounter)
-                text: viewer.fileCount > 0 ? qsTr("%1 of %2").arg(viewer.currentIndex).arg(viewer.fileCount) : qsTr("No photo")
+                text: viewer.fileCount > 0 ? qsTr("%1 of %2").arg(viewer.currentIndex.toLocaleString(Qt.locale(), "f", 0)).arg(viewer.fileCount.toLocaleString(Qt.locale(), "f", 0)) : qsTr("No photo")
                 Layout.leftMargin: Theme.gapXs; Layout.rightMargin: Theme.gapXs
             }
             UiButton { id: statusNext; objectName: "statusNext"; text: qsTr("Next"); readonly property bool wanted: !app.gridMode && !app.combinedMode; visible: barGridstatusbar.keeps(statusNext); enabled: viewer.fileCount > 0; tip: app.withShortcut(qsTr("Next photo"), "next"); onClicked: app.invoke("next") }

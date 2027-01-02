@@ -34,7 +34,7 @@ UiDialog {
         function onOpenFailed(path) { dialog.showFolderMessage(qsTr("Glancelot couldn't open the folder with the log and crash files. You can open it yourself:"), path) }
     }
 
-    title: showsMessage ? qsTr("Diagnostics folder") : "Keyboard Shortcuts"
+    title: showsMessage ? qsTr("Diagnostics folder") : qsTr("Keyboard Shortcuts")
     message: showsMessage ? (folderMessage + " " + folderPath).trim() : ""
     initialFocus: showsMessage ? doneButton : searchField
     preferredWidth: showsMessage ? 480 : 840
@@ -46,7 +46,7 @@ UiDialog {
 
     readonly property var categories: [
         {
-            name: "Navigation",
+            name: qsTr("Navigation"),
             icon: "chevron-right",
             items: [
                 { id: "next" },
@@ -59,7 +59,7 @@ UiDialog {
             ]
         },
         {
-            name: "Canvas & Viewing",
+            name: qsTr("Canvas & Viewing"),
             icon: "eye",
             items: [
                 { id: "fit" },
@@ -73,7 +73,7 @@ UiDialog {
             ]
         },
         {
-            name: "Rating & Sorting", // C2A
+            name: qsTr("Rating & Sorting"), // C2A
             takesCharacters: true,
             icon: "star",
             items: [
@@ -98,7 +98,7 @@ UiDialog {
             ]
         },
         {
-            name: "Panes & Workspaces",
+            name: qsTr("Panes & Workspaces"),
             icon: "split",
             items: [
                 { id: "grid" },
@@ -112,7 +112,7 @@ UiDialog {
             ]
         },
         {
-            name: "Selection & Files",
+            name: qsTr("Selection & Files"),
             icon: "folder",
             items: [
                 { id: "filter" },
@@ -149,7 +149,7 @@ UiDialog {
             ]
         },
         {
-            name: "Help",
+            name: qsTr("Help"),
             icon: "info",
             items: [
                 { id: "shortcuts-help" },
@@ -177,7 +177,7 @@ UiDialog {
     // two presses.
     function keyParts(item) {
         const binding = bindingOf(item), parts = []
-        if (!binding.length) return [{ text: "Unassigned", cap: false }] // the word Settings uses
+        if (!binding.length) return [{ text: qsTr("Unassigned"), cap: false }] // the word Settings uses
         binding.split(", ").forEach((step, press) => {
             if (press > 0) parts.push({ text: ",", cap: false })
             keysOf(step).forEach((key, at) => {
@@ -266,9 +266,9 @@ UiDialog {
             UiTextField {
                 id: searchField
                 searchIcon: true
-                placeholderText: "Search shortcuts (e.g. zoom, grid, copy, delete)..."
+                placeholderText: qsTr("Search shortcuts (e.g. zoom, grid, copy, delete)...")
                 Layout.fillWidth: true
-                Accessible.name: "Search shortcuts"
+                Accessible.name: qsTr("Search shortcuts")
 
                 Keys.onEscapePressed: {
                     if (text.length > 0) {
@@ -282,7 +282,7 @@ UiDialog {
                     visible: searchField.text.length > 0
                     iconName: "close"
                     iconOnly: true
-                    tip: "Clear search"
+                    tip: qsTr("Clear search")
                     anchors {
                         right: parent.right
                         rightMargin: Theme.gapXs
@@ -336,7 +336,7 @@ UiDialog {
 
                             Label {
                                 textFormat: Text.PlainText
-                                text: "No shortcuts match \"" + searchField.text + "\""
+                                text: qsTr("No shortcuts match “%1”").replace("%1", () => searchField.text)
                                 color: Theme.text
                                 font.pixelSize: Theme.textTitle
                                 font.weight: Font.DemiBold
@@ -345,14 +345,14 @@ UiDialog {
 
                             Label {
                                 textFormat: Text.PlainText
-                                text: "Try searching for an action like 'zoom', 'folder', or a key like 'Ctrl'."
+                                text: qsTr("Try searching for an action like 'zoom', 'folder', or a key like 'Ctrl'.")
                                 color: Theme.muted
                                 font.pixelSize: Theme.textBody
                                 Layout.alignment: Qt.AlignHCenter
                             }
 
                             UiButton {
-                                text: "Clear filter"
+                                text: qsTr("Clear filter")
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.topMargin: Theme.gapSm
                                 onClicked: {
@@ -420,7 +420,7 @@ UiDialog {
                                         Label {
                                             textFormat: Text.PlainText
                                             visible: dialog.filterText.length > 0
-                                            text: matches + " match" + (matches === 1 ? "" : "es")
+                                            text: matches === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(matches)
                                             color: Theme.muted
                                             font.pixelSize: Theme.textCaption
                                         }
@@ -527,7 +527,7 @@ UiDialog {
         Label {
             visible: !dialog.showsMessage
             textFormat: Text.PlainText
-            text: dialog.showsHint ? "Press ? or F1 anytime to open • Esc to close" : ""
+            text: dialog.showsHint ? qsTr("Press ? or F1 anytime to open • Esc to close") : ""
             color: Theme.muted
             font.pixelSize: Theme.textCaption
             Layout.preferredWidth: dialog.availableWidth // pushes the buttons to the end
@@ -536,10 +536,10 @@ UiDialog {
         UiButton {
             objectName: "customizeShortcuts"
             visible: !dialog.showsMessage
-            text: dialog.showsLongText ? "Customize shortcuts in Settings…" : "Customize…"
-            Accessible.name: "Customize shortcuts in Settings…"
+            text: dialog.showsLongText ? qsTr("Customize shortcuts in Settings…") : qsTr("Customize…")
+            Accessible.name: qsTr("Customize shortcuts in Settings…")
             iconName: "keyboard"
-            tip: "Open full shortcut customization table in Settings (Ctrl+,)"
+            tip: qsTr("Open full shortcut customization table in Settings (Ctrl+,)")
             onClicked: {
                 dialog.close()
                 if (host && host.openSettings) {
@@ -552,7 +552,7 @@ UiDialog {
         UiButton {
             id: doneButton
             objectName: "doneButton"
-            text: dialog.showsMessage ? qsTr("Done") : "Done"
+            text: dialog.showsMessage ? qsTr("Done") : qsTr("Done")
             onClicked: dialog.close()
         }
     ]

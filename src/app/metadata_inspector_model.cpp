@@ -1,4 +1,5 @@
 #include "metadata_inspector_model.hpp"
+#include "locale_format.hpp"
 #include "metadata_tag_names.hpp"
 #include "metadata_text.hpp"
 #include <QClipboard>
@@ -6,6 +7,7 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 using glancelot::RawTag;
@@ -31,10 +33,10 @@ constexpr int kFirstBlock = 10; // the sections of the raw tags have the numbers
     QT_TRANSLATE_NOOP("MetadataInspectorModel", "Rotated 90° CW (6)"), QT_TRANSLATE_NOOP("MetadataInspectorModel", "Mirrored & 90° CW (7)"),
     QT_TRANSLATE_NOOP("MetadataInspectorModel", "Rotated 270° CW (8)"),
 };
-// "2026:05:01 14:03:22" as "2026-05-01 14:03:22 +02:00". A camera whose clock isn't set writes zeros or blanks.
+// "2026:05:01 14:03:22" in the system's format, with the offset. A camera whose clock isn't set writes zeros or blanks.
 QString dateText(QString date, const QString& offset) {
     if (date.size() < 10 || date.startsWith(QLatin1StringView("0000")) || !date[0].isDigit()) return {};
-    if (date[4] == u':' && date[7] == u':') date[4] = date[7] = u'-';
+    date = glancelot::cameraDateText(date);
     return offset.startsWith(u'+') || offset.startsWith(u'-') || offset.startsWith(u'Z') ? date + u' ' + offset : date; // it can be blank
 }
 } // namespace
@@ -124,7 +126,10 @@ QList<MetadataInspectorModel::Row> MetadataInspectorModel::build() const {
         const QString position = record.gpsLatitudeStr + QStringLiteral(", ") + record.gpsLongitudeStr;
         add(tr("Position"), record.hasGps ? position : tr("%1 (direction not given)").arg(position));
     }
-    add(tr("Altitude"), record.altitude < 0 ? tr("%1 below sea level").arg(record.gpsAltitudeStr.sliced(1)) : record.gpsAltitudeStr); // without its minus
+    if (!record.gpsAltitudeStr.isEmpty()) {
+        const QString altitude = tr("%1 m").arg(QLocale().toString(std::abs(record.altitude), 'f', 1));
+        add(tr("Altitude"), record.altitude < 0 ? tr("%1 below sea level").arg(altitude) : altitude);
+    }
     add(tr("Location"), record.sublocation);
     add(tr("City"), record.city);
     add(tr("State or province"), record.region);
@@ -158,7 +163,7 @@ QList<MetadataInspectorModel::Row> MetadataInspectorModel::build() const {
     if (const QString changed = dateText(record.dateTimeChanged, {}); !taken.startsWith(changed)) add(tr("Changed"), changed);
     if (const QString digitized = dateText(record.dateTimeDigitized, {}); !taken.startsWith(digitized)) add(tr("Date digitized"), digitized);
     add(tr("File name"), displayLine(record.fileName));
-    add(tr("File size"), QLocale().formattedDataSize(record.fileSize));
+    add(tr("File size"), glancelot::sizeText(record.fileSize));
     add(tr("File format"), record.fileFormat);
 
     const QString titles[] = {QStringLiteral("EXIF"), QStringLiteral("IPTC"), QStringLiteral("XMP"), tr("PNG text")};
@@ -187,7 +192,7 @@ QList<MetadataInspectorModel::Row> MetadataInspectorModel::tags(int block) const
             row.label = name.isEmpty() ? tr("Tag without a name") : QString(name);
             row.id = exif ? QStringLiteral("0x%1 %2").arg(QString::number(raw.number, 16).toUpper().rightJustified(4, u'0'), raw.name) : QStringLiteral("%1:%2").arg(raw.number >> 8).arg(raw.number & 0xFF);
         }
-        if (row.value.isEmpty()) row.value = raw.bytes < 0 ? tr("Can't be read") : raw.bytes == 0 ? tr("Empty") : tr("Data, %1").arg(QLocale().formattedDataSize(raw.bytes));
+        if (row.value.isEmpty()) row.value = raw.bytes < 0 ? tr("Can't be read") : raw.bytes == 0 ? tr("Empty") : tr("Data, %1").arg(glancelot::sizeText(raw.bytes));
         rows.append(std::move(row));
     }
     if (const auto more = record.rawTagCounts[std::size_t(block)] - rows.size(); more > 0)

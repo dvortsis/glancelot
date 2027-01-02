@@ -10,7 +10,7 @@ import Glancelot
 Item {
     id: flow
     property var host
-    readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
+    readonly property string trashName: Qt.platform.os === "windows" ? qsTr("Recycle Bin") : qsTr("Trash")
     readonly property bool modal: confirmDialog.visible || resultsDialog.visible
     // The last batch left something other than what Stop left behind, and the user hasn't closed the list of it yet.
     readonly property bool needsAttention: (resultsDialog.visible || resultsWait) && failures.some(f => f.outcome !== "cancelled" || !!f.message)
@@ -113,50 +113,52 @@ Item {
         return Qt.platform.os === "windows" ? key.toLowerCase() : key
     }
     function isReadOnly(folder) { return folder.length > 0 && readOnlyFolders[folderKey(folder)] === true }
-    function count(n, one, many) { return Number(n).toLocaleString(Qt.locale(), "f", 0) + " " + (n === 1 ? one : many) }
+    function number(n) { return Number(n).toLocaleString(Qt.locale(), "f", 0) }
+    function count(n, one, many) { return n === 1 ? one : many.arg(number(n)) }
+    function countOfFiles(n) { return count(n, qsTr("1 file"), qsTr("%1 files")) }
+    function countOfFolders(n) { return count(n, qsTr("1 folder"), qsTr("%1 folders")) }
+    function both(parts) { return parts.length === 2 ? qsTr("%1 and %2").arg(parts[0]).arg(parts[1]) : parts.join("") }
     function scopeText(s) {
         if (!s) return ""
         const parts = []
-        if (s.fileCount > 0) parts.push(count(s.fileCount, "file", "files"))
-        if (s.folderCount > 0) parts.push(count(s.folderCount, "folder", "folders"))
-        let text = parts.join(" and ")
-        if (s.folderCount > 0) {
-            const inner = []
-            if (s.contentFiles > 0) inner.push(count(s.contentFiles, "file", "files"))
-            if (s.contentFolders > 0) inner.push(count(s.contentFolders, "folder", "folders"))
-            if (inner.length) text += " (containing " + (s.contentCountComplete ? "" : "at least ") + inner.join(" and ") + ")"
-            else if (s.contentCountComplete) text += s.folderCount === 1 ? " (empty)" : " (all empty)"
-        }
-        return text
+        if (s.fileCount > 0) parts.push(countOfFiles(s.fileCount))
+        if (s.folderCount > 0) parts.push(countOfFolders(s.folderCount))
+        const text = both(parts)
+        if (!(s.folderCount > 0)) return text
+        const inner = []
+        if (s.contentFiles > 0) inner.push(countOfFiles(s.contentFiles))
+        if (s.contentFolders > 0) inner.push(countOfFolders(s.contentFolders))
+        if (inner.length) return (s.contentCountComplete ? qsTr("%1 (containing %2)") : qsTr("%1 (containing at least %2)")).arg(text).arg(both(inner))
+        return !s.contentCountComplete ? text : (s.folderCount === 1 ? qsTr("%1 (empty)") : qsTr("%1 (all empty)")).arg(text)
     }
     function rejectionText(reason, message, path) {
         const notShown = reason === "anotherFile" || reason === "anotherFolder" || reason === "changedSinceSeen"
         if (notShown && fileGrid.ticksBehind && fileGrid.standsForEarlier(path))
             return qsTr("It was replaced or changed after you selected it, so it stays in place. Check it, select it again, then try again.")
         const inside = message && message.length > 90 ? message.slice(0, 40) + "…" + message.slice(-49) : message
-        return ({ missing: "It no longer exists.",
-                  root: "Drives and other top-level locations can't be moved to the " + trashName + ".",
-                  duplicate: "It's inside another item that's already included.",
-                  inaccessible: "It can't be read, or it's reached through a link.",
-                  readOnlyVolume: "It's on a read-only drive.",
-                  unsupportedPath: "A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again.",
-                  pathTooLong: "Its path is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
-                  pathInsideTooLong: "The path of “" + inside + "” in it is too long for the " + trashName + ". Shorten a folder name in that path, then try again.",
-                  notChecked: "Not everything in it could be checked, so it can't be moved. Make sure you can open every folder in it, then try again.",
+        return ({ missing: qsTr("It no longer exists."),
+                  root: qsTr("Drives and other top-level locations can't be moved to the %1.").arg(trashName),
+                  duplicate: qsTr("It's inside another item that's already included."),
+                  inaccessible: qsTr("It can't be read, or it's reached through a link."),
+                  readOnlyVolume: qsTr("It's on a read-only drive."),
+                  unsupportedPath: qsTr("A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again."),
+                  pathTooLong: qsTr("Its path is too long for the %1. Shorten the name of a folder above it, then try again.").arg(trashName),
+                  pathInsideTooLong: host.fillText(qsTr("The path of “%1” in it is too long for the %2. Shorten a folder name in that path, then try again."), [inside, trashName]),
+                  notChecked: qsTr("Not everything in it could be checked, so it can't be moved. Make sure you can open every folder in it, then try again."),
                   anotherFile: qsTr("It's another file by now, so it stays in place. Check it, then try again."),
                   anotherFolder: qsTr("It's another folder by now, so it stays in place. Check it, then try again."),
                   changedSinceSeen: qsTr("It changed after it was shown here, so it stays in place. Check it, then try again."),
-                  special: "It's a device or system file." })[reason] || "It can't be moved."
+                  special: qsTr("It's a device or system file.") })[reason] || qsTr("It can't be moved.")
     }
     function outcomeText(outcome, message) {
         if (outcome === "cancelled" && message) return message // it couldn't be recorded; Stop leaves no message
-        return ({ missing: "It was already moved or deleted.",
-                  changed: "It changed after you confirmed, so it was left in place.",
-                  denied: "You don't have permission to move it.",
-                  inUse: "It's open in another app. Close it and try again.",
-                  trashUnavailable: "This drive has no " + trashName + " that can take it, so it was left in place. Nothing was deleted.",
-                  cancelled: "Not moved, because you stopped the operation." })[outcome]
-               || "It couldn't be moved" + (message && message.length ? ": " + message + "." : ".")
+        return ({ missing: qsTr("It was already moved or deleted."),
+                  changed: qsTr("It changed after you confirmed, so it was left in place."),
+                  denied: qsTr("You don't have permission to move it."),
+                  inUse: qsTr("It's open in another app. Close it and try again."),
+                  trashUnavailable: qsTr("This drive has no %1 that can take it, so it was left in place. Nothing was deleted.").arg(trashName),
+                  cancelled: qsTr("Not moved, because you stopped the operation.") })[outcome]
+               || (message && message.length ? host.fillText(qsTr("It couldn't be moved: %1."), [message]) : qsTr("It couldn't be moved."))
     }
     readonly property var targets: summary ? summary.targets : []
     readonly property var rejected: summary ? summary.rejected : []
@@ -168,22 +170,22 @@ Item {
     }
     readonly property string movedText: { // what goes, in numbers
         if (!rejects || photosGoing + sidecarsGoing !== targets.length) return scopeText(summary)
-        const photos = count(photosGoing, qsTr("photo"), qsTr("photos"))
-        return sidecarsGoing === 0 ? photos : qsTr("%1 and %2").arg(photos).arg(count(sidecarsGoing, qsTr(".xmp file"), qsTr(".xmp files")))
+        const photos = count(photosGoing, qsTr("1 photo"), qsTr("%1 photos"))
+        return sidecarsGoing === 0 ? photos : both([photos, count(sidecarsGoing, qsTr("1 .xmp file"), qsTr("%1 .xmp files"))])
     }
     readonly property int shownNames: compactHeight ? 3 : 5
     // Why the operation journal can't record this move, and what helps.
     readonly property string unrecordedText: phase === "confirm" && targets.length > 0 && summary.unrecorded ? summary.unrecordedText : ""
     readonly property string title: {
-        if (phase === "executing") return "Moving to the " + trashName + "…"
+        if (phase === "executing") return qsTr("Moving to the %1…").arg(trashName)
         if (rejects && phase === "planning") return host.fillText(qsTr("Move the rejected photos in “%1” to the %2?"), [folderName, trashName])
         if (rejects && targets.length > 0)
             return host.fillText(photosGoing === 1 ? qsTr("Move %1 rejected photo in “%2” to the %3?") : qsTr("Move %1 rejected photos in “%2” to the %3?"),
                                  [photosGoing.toLocaleString(Qt.locale(), "f", 0), folderName, trashName])
-        if (phase === "planning") return requestedCount === 1 ? qsTr("Move this item to the %1?").arg(trashName) : qsTr("Move %1 items to the %2?").arg(requestedCount).arg(trashName)
-        if (targets.length === 0) return "Nothing can be moved"
-        if (targets.length === 1) return "Move this " + (targets[0].kind === "folder" ? "folder" : "file") + " to the " + trashName + "?"
-        return "Move " + count(targets.length, "item", "items") + " to the " + trashName + "?"
+        if (phase === "planning") return requestedCount === 1 ? qsTr("Move this item to the %1?").arg(trashName) : qsTr("Move %1 items to the %2?").arg(number(requestedCount)).arg(trashName)
+        if (targets.length === 0) return qsTr("Nothing can be moved")
+        if (targets.length === 1) return (targets[0].kind === "folder" ? qsTr("Move this folder to the %1?") : qsTr("Move this file to the %1?")).arg(trashName)
+        return qsTr("Move %1 items to the %2?").arg(number(targets.length)).arg(trashName)
     }
 
     // Entry point for every origin (grid header, tree row menu, command). Nothing is touched until confirm.
@@ -194,7 +196,7 @@ Item {
     function requestShown(paths, folder, seen, filter) { begin(paths, "grid", folder, seen, filter) }
     function begin(paths, origin, folder, seen, filter) {
         if (!paths || paths.length === 0) return
-        if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish."); return }
+        if (fileOperations.busy) { showNotice(qsTr("Wait for the current move to the %1 to finish.").arg(trashName)); return }
         summary = null; stopping = false; held = false; offerWaits = false; done = 0; total = 0
         scope = "file"; replanning = false
         requestPaths = paths; requestOrigin = origin; requestSeenFiles = seen
@@ -274,7 +276,7 @@ Item {
     function startPlan() {
         const id = planId
         viewer.culling.reserve("delete", targets.map(target => target.path)) // no mark for what is on its way out
-        if (!fileOperations.confirm(id)) { viewer.culling.reserve("delete", []); closeConfirm(); showNotice("That list is out of date. Select the items again.", "alert"); return }
+        if (!fileOperations.confirm(id)) { viewer.culling.reserve("delete", []); closeConfirm(); showNotice(qsTr("That list is out of date. Select the items again."), "alert"); return }
         executionId = id; planId = 0
         total = targets.length; done = 0
         if (total > 1) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
@@ -554,7 +556,7 @@ Item {
                         height: Theme.rowHeight
                         verticalAlignment: Text.AlignVCenter
                         leftPadding: Theme.iconSize + Theme.gapSm
-                        text: "and " + (flow.namedTargets.length - flow.shownNames).toLocaleString(Qt.locale(), "f", 0) + " more"
+                        text: qsTr("and %1 more").arg(flow.number(flow.namedTargets.length - flow.shownNames))
                         color: Theme.muted
                         font.pixelSize: Theme.textBody
                     }
@@ -616,8 +618,8 @@ Item {
                 Layout.fillWidth: true
                 Label {
                     textFormat: Text.PlainText
-                    text: flow.targets.length === 0 ? (flow.rejected.length === 1 ? "This item can't be moved:" : "These items can't be moved:")
-                                                    : "Not included (" + flow.rejected.length + "):"
+                    text: flow.targets.length === 0 ? (flow.rejected.length === 1 ? qsTr("This item can't be moved:") : qsTr("These items can't be moved:"))
+                                                    : qsTr("Not included (%1):").arg(flow.number(flow.rejected.length))
                     color: Theme.text
                     font.pixelSize: Theme.textSmall
                     font.weight: Font.DemiBold
@@ -632,7 +634,7 @@ Item {
                         Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
                     }
                 }
-                Caption { visible: flow.rejected.length > flow.shownNames; text: "and " + (flow.rejected.length - flow.shownNames) + " more" }
+                Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %1 more").arg(flow.number(flow.rejected.length - flow.shownNames)) }
             }
             Caption {
                 id: deleteNote
@@ -645,8 +647,8 @@ Item {
                       : assetCompanions.hasCompanions
                       ? (flow.scope === "asset" ? qsTr("You can restore moved items from the %1.").arg(flow.trashName)
                                                 : qsTr("Only the selected items are moved. You can restore them from the %1.").arg(flow.trashName))
-                      : flow.compactHeight ? "Only these items are moved; sidecars and pairs stay. You can restore them from the " + flow.trashName + "."
-                      : "Only these items are moved. Files that share their names, such as .xmp sidecars or RAW+JPEG pairs, stay where they are. You can restore moved items from the " + flow.trashName + "."
+                      : flow.compactHeight ? qsTr("Only these items are moved; sidecars and pairs stay. You can restore them from the %1.").arg(flow.trashName)
+                      : qsTr("Only these items are moved. Files that share their names, such as .xmp sidecars or RAW+JPEG pairs, stay where they are. You can restore moved items from the %1.").arg(flow.trashName)
             }
             ColumnLayout { // batch progress
                 objectName: "deleteProgress"
@@ -657,7 +659,7 @@ Item {
                     id: bar
                     Layout.fillWidth: true
                     from: 0; to: Math.max(1, flow.total); value: flow.done
-                    Accessible.name: "Processed " + flow.done + " of " + flow.total
+                    Accessible.name: qsTr("Processed %1 of %2").arg(flow.number(flow.done)).arg(flow.number(flow.total))
                     background: Rectangle { implicitHeight: 6; radius: 3; color: Theme.hover }
                     contentItem: Item {
                         implicitHeight: 6
@@ -666,12 +668,12 @@ Item {
                 }
                 Label {
                     textFormat: Text.PlainText
-                    text: flow.stopping ? "Stopping after the current item…" : "Processed " + flow.done.toLocaleString(Qt.locale(), "f", 0) + " of " + flow.total.toLocaleString(Qt.locale(), "f", 0)
+                    text: flow.stopping ? qsTr("Stopping after the current item…") : qsTr("Processed %1 of %2").arg(flow.number(flow.done)).arg(flow.number(flow.total))
                     color: Theme.text
                     font.pixelSize: Theme.textBody
                     font.features: { "tnum": 1 }
                 }
-                Caption { text: "Items already moved stay in the " + flow.trashName + "." }
+                Caption { text: qsTr("Items already moved stay in the %1.").arg(flow.trashName) }
             }
           }
         }
@@ -680,7 +682,7 @@ Item {
                 id: secondary
                 objectName: "deleteCancel"
                 variant: "outline"
-                text: flow.phase === "executing" ? (flow.stopping ? "Stopping…" : "Stop") : (flow.phase === "confirm" && flow.targets.length === 0 ? "Close" : "Cancel")
+                text: flow.phase === "executing" ? (flow.stopping ? qsTr("Stopping…") : qsTr("Stop")) : (flow.phase === "confirm" && flow.targets.length === 0 ? qsTr("Close") : qsTr("Cancel"))
                 enabled: !flow.stopping
                 onClicked: flow.cancelOrStop()
             },
@@ -690,7 +692,7 @@ Item {
                 visible: flow.phase !== "executing" && !(flow.phase === "confirm" && flow.targets.length === 0)
                 variant: "danger"
                 iconName: "trash"
-                text: flow.unrecordedText.length > 0 ? qsTr("Move anyway") : "Move to " + flow.trashName // the title says where to
+                text: flow.unrecordedText.length > 0 ? qsTr("Move anyway") : qsTr("Move to %1").arg(flow.trashName) // the title says where to
                 enabled: flow.phase === "confirm" && !flow.replanning && flow.targets.length > 0
                 Layout.maximumWidth: implicitWidth
                 onClicked: flow.confirmPlan()
@@ -703,9 +705,9 @@ Item {
         objectName: "deleteResults"
         preferredWidth: 520
         initialFocus: closeResults
-        message: flow.failures.length === 1 ? qsTr("This item was left in place:") : qsTr("These %1 items were left in place:").arg(flow.failures.length)
-        title: flow.movedCount > 0 ? qsTr("Moved %1 of %2 items to the %3").arg(flow.movedCount).arg(flow.movedCount + flow.failures.length).arg(flow.trashName)
-                                   : "Nothing was moved to the " + flow.trashName
+        message: flow.failures.length === 1 ? qsTr("This item was left in place:") : qsTr("These %1 items were left in place:").arg(flow.number(flow.failures.length))
+        title: flow.movedCount > 0 ? qsTr("Moved %1 of %2 items to the %3").arg(flow.number(flow.movedCount)).arg(flow.number(flow.movedCount + flow.failures.length)).arg(flow.trashName)
+                                   : qsTr("Nothing was moved to the %1").arg(flow.trashName)
         onClosed: flow.flowClosed()
         contentItem: ListView { // the sentences around the list scroll with it, so the names keep the space in a short window
             id: failureList

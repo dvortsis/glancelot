@@ -1,11 +1,29 @@
 #include "glancelot/metadata_model.hpp"
+#include "locale_format.hpp"
 #include "metadata_inspector_model.hpp"
 #include "metadata_text.hpp"
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QCoreApplication>
+#include <QLocale>
 
 using glancelot::detail::displayLine;
 using glancelot::detail::displayText;
+
+namespace {
+QString dimensionsText(const glancelot::MetadataRecord& record) {
+    if (record.displayWidth <= 0 || record.displayHeight <= 0) return {};
+    const double megapixels = record.displayWidth * static_cast<double>(record.displayHeight) / 1000000.0;
+    return QCoreApplication::translate("MetadataModel", "%1 × %2 (%3 MP)").arg(record.displayWidth).arg(record.displayHeight).arg(QLocale().toString(megapixels, 'f', 1));
+}
+// The parser writes its values without the system's format, which belongs to what is shown.
+QString shownValue(const glancelot::MetadataRecord& record, const glancelot::MetadataItem& item) {
+    if (item.key == QLatin1StringView("File.Size")) return glancelot::sizeText(record.fileSize);
+    if (item.key == QLatin1StringView("Image.Dimensions")) return dimensionsText(record);
+    if (item.key.startsWith(QLatin1StringView("Exif.")) && item.key.contains(QLatin1StringView(".DateTime"))) return displayText(glancelot::cameraDateText(item.value));
+    return displayText(item.value);
+}
+} // namespace
 
 struct MetadataModel::Private {
     MetadataInspectorModel* details = nullptr; // a child
@@ -27,6 +45,7 @@ struct MetadataModel::Private {
             if (!search.isEmpty()) {
                 const bool hit = item.label.contains(search, Qt::CaseInsensitive) ||
                                  item.value.contains(search, Qt::CaseInsensitive) ||
+                                 shownValue(record, item).contains(search, Qt::CaseInsensitive) ||
                                  item.key.contains(search, Qt::CaseInsensitive) ||
                                  item.rawValue.contains(search, Qt::CaseInsensitive);
                 if (!hit) continue;
@@ -58,7 +77,7 @@ QVariant MetadataModel::data(const QModelIndex& index, int role) const {
     switch (role) {
     case KeyRole: return item.key;
     case LabelRole: return displayLine(item.label); // of a PNG text: the file's own word
-    case ValueRole: return displayText(item.value);
+    case ValueRole: return shownValue(d->record, item);
     case RawValueRole: return displayText(item.rawValue);
     case CategoryRole: return item.category;
     default: return {};
@@ -134,9 +153,7 @@ QString MetadataModel::exposureSummary() const {
 }
 
 QString MetadataModel::dimensionsSummary() const {
-    if (d->record.displayWidth <= 0 || d->record.displayHeight <= 0) return {};
-    const double mp = (d->record.displayWidth * static_cast<double>(d->record.displayHeight)) / 1000000.0;
-    return QString::asprintf("%d × %d (%.1f MP)", d->record.displayWidth, d->record.displayHeight, mp);
+    return dimensionsText(d->record);
 }
 
 QString MetadataModel::dateTimeSummary() const {
@@ -233,9 +250,9 @@ QString MetadataModel::copyTag(const QString& key) const {
     for (const auto& item : d->record.items) {
         if (item.key == key) {
             if (auto* clip = QGuiApplication::clipboard()) {
-                clip->setText(displayText(item.value));
+                clip->setText(shownValue(d->record, item));
             }
-            return displayText(item.value);
+            return shownValue(d->record, item);
         }
     }
     return {};
@@ -247,7 +264,7 @@ QVariantMap MetadataModel::get(int index) const {
     return {
         {QStringLiteral("key"), item.key},
         {QStringLiteral("label"), item.label},
-        {QStringLiteral("value"), item.value},
+        {QStringLiteral("value"), shownValue(d->record, item)},
         {QStringLiteral("rawValue"), item.rawValue},
         {QStringLiteral("category"), item.category}
     };

@@ -7,6 +7,7 @@
 #include "glancelot/io_scheduler.hpp"
 #include "../core/hidden_items.hpp"
 #include "directory_scan.hpp"
+#include "locale_format.hpp"
 #include "metadata_keys.hpp"
 #include "thumbnail_id.hpp"
 #include <QDateTime>
@@ -1075,13 +1076,13 @@ int DirectoryEntryModel::matchIndex(const QString& query, int row) const {
 int DirectoryEntryModel::selectedCount() const { return d->totals().count; }
 qint64 DirectoryEntryModel::selectedBytes() const { return d->totals().bytes; }
 QString DirectoryEntryModel::selectedBytesFormatted() const {
-    return QLocale().formattedDataSize(selectedBytes());
+    return glancelot::sizeText(selectedBytes());
 }
 QString DirectoryEntryModel::selectedSummary() const {
     const int count = selectedCount();
     if (count <= 0) return {};
     const qint64 bytes = selectedBytes();
-    const QString countStr = QString::number(count) + (count == 1 ? QStringLiteral(" item") : QStringLiteral(" items"));
+    const QString countStr = count == 1 ? QCoreApplication::translate("Grid","1 item") : QCoreApplication::translate("Grid","%1 items").arg(QLocale().toString(count));
     if (bytes > 0) {
         return QCoreApplication::translate("Grid","Selected: %1 (%2)").arg(countStr, selectedBytesFormatted());
     }

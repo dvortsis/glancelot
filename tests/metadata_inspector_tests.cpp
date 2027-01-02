@@ -37,7 +37,7 @@ struct Details {
     MetadataModel model;
     MetadataInspectorModel* list = qobject_cast<MetadataInspectorModel*>(model.details());
     explicit Details(const MetadataRecord& record = {}) { list->setActive(true); model.setRecord(record); }
-    QString at(int row, int role) const { return list->data(list->index(row), role).toString(); }
+    QString at(int row, int role) const { return list->data(list->index(row), role).toString().replace(QChar(0x202f), u' '); } // a narrow space stands before PM
     QStringList lines() const { // "[Photo]", "Camera=Example C1", "!a note"
         QStringList all;
         for (int i = 0; i < list->rowCount(); ++i) {
@@ -69,9 +69,9 @@ private slots:
         QTemporaryDir dir; QVERIFY(dir.isValid()); const QString path = dir.filePath("photo.jpg"); QVERIFY(write(path, fullPhoto()));
         glancelot::detail::PictureFacts facts; facts.size = {320, 200}; facts.format = "JPEG";
         const Details details(glancelot::detail::readMetadata(path, facts, 1));
-        const QString size = QLocale().formattedDataSize(QFileInfo(path).size());
+        const QString size = QLocale().formattedDataSize(QFileInfo(path).size(), 1, QLocale::DataSizeTraditionalFormat);
         const QStringList expected{"[Photo]", "Camera=Example C1", "Lens=35mm F1.8", "Focal length=35 mm (like 52 mm in 35 mm terms)", "Aperture=f/2.8", "Shutter speed=1/250 s", "ISO=400",
-            "Date taken=2026-05-01 14:03:22 +02:00", QString::fromUtf8("Size=320 × 200 (0.1 MP)"),
+            "Date taken=5/1/2026 2:03:22 PM +02:00", QString::fromUtf8("Size=320 × 200 (0.1 MP)"),
             "[Place]", QString::fromUtf8("Position=37° 46' 29.5\" N, 122° 25' 9.8\" W"), "Altitude=12.5 m", "City=San Francisco", "State or province=California", "Country=USA",
             "[Author and rights]", "Author=A. Author", "Copyright=(c) 2026 A. Author",
             "[Caption and keywords]", "Title=Bridge at dawn", "Caption=The bridge in the fog", "Keywords=bridge, sea",
@@ -87,7 +87,7 @@ private slots:
         for (const char* block : {"EXIF", "IPTC", "XMP"}) QVERIFY(details.list->toggle(details.row(block)));
         const QStringList lines = details.lines();
         for (const char* line : {"0x010F IFD0 Make=Example", "0x829A Exif ExposureTime=1/250", "0x829D Exif FNumber=28/10", "0x9000 Exif ExifVersion=0232", "0x9204 Exif ExposureBiasValue=-1/3",
-                 "0x927C Exif MakerNote=Data, 1.95 KiB", "0x0002 GPS GPSLatitude=37/1, 46/1, 295/10", "0x0005 GPS GPSAltitudeRef=0", "2:25 Keywords=sea", "2:90 City=San Francisco",
+                 "0x927C Exif MakerNote=Data, 2.0 kB", "0x0002 GPS GPSLatitude=37/1, 46/1, 295/10", "0x0005 GPS GPSAltitudeRef=0", "2:25 Keywords=sea", "2:90 City=San Francisco",
                  "my:Rating=4", "photoshop:State=California", "my:Steps[1]/my:what=crop", "my:Steps[2]/my:what=sharpen"})
             QVERIFY2(lines.contains(QString(line)), qPrintable(QString(line) + "\nis not among\n" + lines.join('\n')));
         QVERIFY(!lines.join('\n').contains('!')); // nothing is damaged or missing
@@ -117,9 +117,9 @@ private slots:
         QTest::newRow("no compensation") << exif({ratio(0x9204, {0, 3}, 10)}) << "Exposure compensation" << "+0.0 EV";
         QTest::newRow("a long text") << tiff({text(0x0131, QByteArray(5000, 'x'))}) << "Software" << QString(4096, 'x') + QChar(0x2026);
         QTest::newRow("only the last change, not when it was taken") << tiff({text(0x0132, "2026:06:01 10:00:00")}) << "Date taken" << "(not there)";
-        QTest::newRow("only the last change") << tiff({text(0x0132, "2026:06:01 10:00:00")}) << "Changed" << "2026-06-01 10:00:00";
-        QTest::newRow("changed later") << tiff({text(0x0132, "2026:06:01 10:00:00")}, {text(0x9003, "2026:05:01 14:03:22")}) << "Date taken" << "2026-05-01 14:03:22";
-        QTest::newRow("a blank time zone") << exif({text(0x9003, "2026:05:01 14:03:22"), text(0x9011, "   :  ")}) << "Date taken" << "2026-05-01 14:03:22";
+        QTest::newRow("only the last change") << tiff({text(0x0132, "2026:06:01 10:00:00")}) << "Changed" << "6/1/2026 10:00:00 AM";
+        QTest::newRow("changed later") << tiff({text(0x0132, "2026:06:01 10:00:00")}, {text(0x9003, "2026:05:01 14:03:22")}) << "Date taken" << "5/1/2026 2:03:22 PM";
+        QTest::newRow("a blank time zone") << exif({text(0x9003, "2026:05:01 14:03:22"), text(0x9011, "   :  ")}) << "Date taken" << "5/1/2026 2:03:22 PM";
         QTest::newRow("focal length alone") << exif({ratio(0x920A, {183, 10})}) << "Focal length" << "18.3 mm";
         QTest::newRow("the same focal length twice") << exif({ratio(0x920A, {50, 1}), number(0xA405, 50)}) << "Focal length" << "50 mm";
         QTest::newRow("ISO above 65535") << exif({number(0x8827, 65535), longNumber(0x8832, 102400)}) << "ISO" << "102400";
@@ -280,7 +280,7 @@ private slots:
         QCOMPARE(record.rawTagCounts[0], tags);
         const Details details(record);
         const QList<std::pair<const char*, const char*>> expected{{"Camera", "Example C1"}, {"Lens", "35mm F1.8"}, {"Focal length", "35 mm (like 52 mm in 35 mm terms)"}, {"Aperture", "f/2.8"}, {"Shutter speed", "1/250 s"}, {"ISO", "400"},
-                 {"Date taken", "2026-05-01 14:03:22 +02:00"}, {"Size", "(not there)"}, {"Position", "37\u00b0 46' 29.5\" N, 122\u00b0 25' 9.8\" W"}, {"Altitude", "12.5 m"}};
+                 {"Date taken", "5/1/2026 2:03:22 PM +02:00"}, {"Size", "(not there)"}, {"Position", "37\u00b0 46' 29.5\" N, 122\u00b0 25' 9.8\" W"}, {"Altitude", "12.5 m"}};
         for (const auto& [label, value] : expected)
             QVERIFY2(details.value(label) == QString::fromUtf8(value), qPrintable(QString(label) + ": " + details.value(label)));
         QCOMPARE(details.lines().filter(QRegularExpression("^!")).size(), 0);
@@ -341,7 +341,7 @@ private slots:
         for (const QByteArray& file : {cr3(main, exifTags(), gps), raf(jpeg(exifSegment(tiff(main, exifTags(), gps)))), orf(tiff(main, exifTags(), gps)), rw2(jpeg(exifSegment(tiff(main, exifTags(), gps))), exifTags())}) {
             const Details details(parsed(file)); const QByteArray start = file.first(12).toHex(); const char* const name = start.constData();
             QVERIFY2(details.value("Position") == QString::fromUtf8("51° 30' 33.6\", 0° 7' 0.0\" (direction not given)") && !details.model.hasGps(), name);
-            QVERIFY2(details.value("Date taken") == "2026-05-01 14:03:22 +02:00" && details.value("Changed") == "2026-06-01 10:00:00", name);
+            QVERIFY2(details.value("Date taken") == "5/1/2026 2:03:22 PM +02:00" && details.value("Changed") == "6/1/2026 10:00:00 AM", name);
             std::stop_source passed; passed.request_stop(); MetadataRecord record;
             glancelot::detail::parseMetadataHeader(file, record, {}, passed.get_token()); QVERIFY2(record.rawTags.isEmpty(), name);
         }

@@ -16,7 +16,7 @@ Rectangle {
     // STACK-F054: the frame/page counter is built here so it can be translated; it matches the controller's frameLabel.
     readonly property string label: !hasAnimation || frameCount <= 0 ? ""
         : (isAnimated ? qsTr("Frame %1 / %2") : qsTr("Page %1 / %2")).arg(currentFrame + 1).arg(frameCount)
-    readonly property string speedText: qsTr("%1x").arg(speed.toFixed(speed === Math.floor(speed) ? 1 : 2))
+    readonly property string speedText: qsTr("%1x").arg(speed.toLocaleString(Qt.locale(), "f", speed === Math.floor(speed) ? 1 : 2))
     // Playback and frame-stepping controls keep their left-to-right order in right-to-left languages, as media controls do.
     LayoutMirroring.enabled: false
     LayoutMirroring.childrenInherit: true
