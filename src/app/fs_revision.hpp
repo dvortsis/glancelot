@@ -185,8 +185,9 @@ struct Snapshot {
     Revision revision,entryRevision;
     QHash<QString,Entry> entries;
     bool complete{}, missing{}, cancelled{};
-    // How far the look got. Broken: the folder can't be reached, or its listing broke off. Limit: it has more than a look takes in. Whole: to
-    // its last entry, and if it isn't `complete`, something changed meanwhile or an entry couldn't be read.
+    // How far the look got. Broken: the folder couldn't be opened, or its listing broke off. Limit: it has more than a look takes in. Whole:
+    // to its last entry, and if it isn't `complete`, something changed meanwhile, an entry couldn't be read, or the folder went away after
+    // its last name.
     enum class End { Broken, Limit, Whole } end{};
     bool numbersLast{}; // what numbersLast() says of the folder, for whoever can't ask. False until the monitor has asked
     std::shared_ptr<const Snapshot> really{}; // the look as it was, where this one is what was told of it (withNumbersTold()). Else null
