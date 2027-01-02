@@ -4,7 +4,8 @@ import Glancelot
 // KEYBOARD-PAN: the commands that move a zoomed photo by a tenth of the view: the one in the photo view or beside the grid, or the selected
 // one of a comparison, where linked photos follow as they do for the mouse. An edge of the photo stops at the edge of the view.
 // A held key goes on evenly for as long as the keyboard repeats it. Each repeat sets what is still to go to one step and never adds one,
-// so there is no queue: letting go stops at once, and a release that never comes stops as well. With reduced motion every step is a jump.
+// so there is no queue: letting go stops at once, and a release that never comes stops as well. With reduced motion every step is a jump,
+// and a held key jumps no more often than it would go a step otherwise.
 Item {
     id: pan
     required property var host
@@ -25,9 +26,15 @@ Item {
         if (!to) return ""
         const photo = target()
         if (!photo) return qsTr("No photo is shown")
-        const limit = photo.panLimit, back = photo.panWithin(to.x, to.y)
-        return (to.x !== 0 ? limit.x : limit.y) > 0 || back.x !== 0 || back.y !== 0 ? "" : qsTr("Zoom in to move the photo")
+        const back = photo.panWithin(to.x, to.y)
+        if (larger(photo, to) || back.x !== 0 || back.y !== 0) return ""
+        if (host.comparing && comparison.session.linked && comparison.shownCanvases().some(other => larger(other, to)))
+            return qsTr("This photo can't move that way. Select a larger one to move them all.")
+        if (!larger(photo, Qt.point(to.y, to.x))) return qsTr("Zoom in to move the photo")
+        return to.x !== 0 ? qsTr("The photo fits from side to side. Zoom in to move it left or right.")
+                          : qsTr("The photo fits from top to bottom. Zoom in to move it up or down.")
     }
+    function larger(photo, to) { return (to.x !== 0 ? photo.panLimit.x : photo.panLimit.y) > 0 } // than the view, that way
     function explain(id) { const text = reason(id); if (text.length) comparison.say(text) }
     // The key press that is being handled runs this command.
     function begin(id) {
@@ -41,7 +48,7 @@ Item {
         if (!photo) return
         way = ways[id]
         rest = 1
-        if (Theme.durationFast <= 0) pay(1)
+        if (Theme.durationFast <= 0) { pay(1); jumped.restart() }
     }
     function pay(part) {
         if (!photo) { rest = 0; return } // its pane is gone
@@ -53,6 +60,7 @@ Item {
         photo.panBy(by.x, by.y)
         own = false
     }
+    Timer { id: jumped; interval: 75 } // with reduced motion; a held key goes a step in this time otherwise
     FrameAnimation {
         running: pan.rest > 0
         onTriggered: pan.pay(Math.min(pan.rest, frameTime * 1000 / Math.max(1, pan.repeating ? Theme.durationFast / 2 : Theme.durationFast)))
@@ -68,6 +76,7 @@ Item {
         function onRepeated() {
             if (!pan.host.keysLive || !pan.host.scopeAllows(pan.command)) { keyInput.release(); return }
             pan.repeating = true
+            if (jumped.running) return
             if (pan.rest > 0) pan.rest = 1; else pan.move(pan.command)
         }
         function onReleased() {

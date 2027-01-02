@@ -3,6 +3,8 @@
 #include "culling_ui_support.hpp"
 #include "glancelot/animation_controller.hpp"
 #include "main_thread_warnings.hpp"
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QTemporaryDir>
@@ -18,13 +20,14 @@ constexpr int kLongHold = 60000;
 class KeyboardPanUiTests : public QObject, private CullingWindow {
     Q_OBJECT
     // As the system reports a key: first whether it is a shortcut, and as a key press only if it isn't. No event loop runs in between.
+    QQuickWindow* under() const { auto* own = h->canvas()->window(); return own ? own : h->window; } // the window that the photo is in
     void down(int key, bool repeat = false, Qt::KeyboardModifiers modifiers = Qt::ShiftModifier, quint32 scanCode = 0) const {
         static ulong time = 700000;
-        if (QWindowSystemInterface::handleShortcutEvent(h->window, ++time, key, modifiers, scanCode, 0, 0, {}, repeat)) return;
-        QKeyEvent press(QEvent::KeyPress, key, modifiers, scanCode, 0, 0, {}, repeat); QCoreApplication::sendEvent(h->window, &press);
+        if (QWindowSystemInterface::handleShortcutEvent(under(), ++time, key, modifiers, scanCode, 0, 0, {}, repeat)) return;
+        QKeyEvent press(QEvent::KeyPress, key, modifiers, scanCode, 0, 0, {}, repeat); QCoreApplication::sendEvent(under(), &press);
     }
     void up(int key, Qt::KeyboardModifiers modifiers = Qt::ShiftModifier, quint32 scanCode = 0) const {
-        QKeyEvent release(QEvent::KeyRelease, key, modifiers, scanCode, 0, 0); QCoreApplication::sendEvent(h->window, &release);
+        QKeyEvent release(QEvent::KeyRelease, key, modifiers, scanCode, 0, 0); QCoreApplication::sendEvent(under(), &release);
     }
     void nothingMore() const { QTest::qWait(300); } // sleep-ok: nothing may come now
     bool moving() const { return h->object("keyboardPan")->property("rest").toReal() > 0; }
@@ -71,6 +74,8 @@ class KeyboardPanUiTests : public QObject, private CullingWindow {
         const qreal zoom = 2 * h->window->devicePixelRatio();
         picture->zoomTo(zoom); return QTest::qWaitFor([&] { return qAbs(picture->zoom() - zoom) < 0.001; }, kWait);
     }
+    // Tenths of the view that it has gone to the right since then.
+    static qreal steps(ImageCanvas* picture, QPointF start) { return (point(picture).x() - start.x()) * 2 / picture->width() * 10; } // 2: the zoom
     // The row of the command in the list of commands, which has been opened once.
     QQuickItem* row(const QString& id) const {
         QList<QQuickItem*> pending{h->object("settingsDialog")->property("contentItem").value<QQuickItem*>()};
@@ -84,13 +89,18 @@ class KeyboardPanUiTests : public QObject, private CullingWindow {
     }
 private slots:
     void initTestCase() {
+        // Settings from before the update, in which a person had given one of these keys to another command.
+        const QByteArray saved = QJsonDocument(QJsonObject{{"schema", 1}, {"bindings", QJsonObject{{"rotate", "Shift+Up"}}}}).toJson();
+        QVERIFY(QDir().mkpath(profile.filePath("config"))); QVERIFY(writeAll(profile.filePath("config/settings.json"), saved));
         openWindow(); if (QTest::currentTestFailed()) return;
         if (qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) QCOMPARE(h->window->devicePixelRatio(), qEnvironmentVariable("QT_SCALE_FACTOR").toDouble()); // keyboard_pan_scaled_ui
         for (const char* key : {"Shift+Left", "Shift+Right", "Shift+Up", "Shift+Down"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
         failOnMainThreadWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign|Binding loop)"));
-        h->viewer.setReducedMotion(false); h->viewer.resetBindings();
+        h->viewer.setReducedMotion(false);
+        const QByteArray test = QTest::currentTestFunction(); // the first two have the shortcuts that were saved
+        if (test != "withoutAPhotoTheListSaysSo" && test != "aShortcutFromBeforeTheUpdateWins") h->viewer.resetBindings();
         if (flag(*h, "gridMode") || flag(*h, "combinedMode")) h->viewer.trigger("view-preview");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "gridMode") && !flag(*h, "combinedMode") && !flag(*h, "comparing") && !flag(*h, "modalOpen"), kWait);
         clearNotices(); QVERIFY(activate(*h));
@@ -101,6 +111,15 @@ private slots:
     void withoutAPhotoTheListSaysSo() { // first: nothing has been opened yet
         QVERIFY(!ask(h->window, "routeAllows", "pan-left").toBool());
         QCOMPARE(ask(h->window, "routeBlockedReason", "pan-left").toString(), QString("No photo is shown"));
+    }
+
+    void aShortcutFromBeforeTheUpdateWins() { // second: the shortcuts are still the saved ones
+        QCOMPARE(h->viewer.bindingFor("rotate"), QString("Shift+Up")); QCOMPARE(h->viewer.bindingFor("pan-up"), QString());
+        QCOMPARE(h->viewer.bindingFor("pan-down"), QString("Shift+Down"));
+        Media media(2, kBig); QVERIFY(openPhotos(media)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
+        const QPointF before = point(picture);
+        press(Qt::Key_Up, Qt::ShiftModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(picture->rotation(), 90, kWait); QVERIFY(!moving()); QVERIFY2(same(point(picture), before), qPrintable(told(point(picture), before)));
     }
 
     void aPressShowsATenthMore_data() {
@@ -178,6 +197,48 @@ private slots:
         press(Qt::Key_Right, Qt::ShiftModifier);
         QVERIFY2(same(point(picture), QPointF(300, 200)), qPrintable(told(point(picture), {300, 200}))); QCOMPARE(canvasNotice(), QString());
     }
+    void aPhotoThatFitsOnlyOneWaySaysSo_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<int>("stuck"); QTest::addColumn<int>("other"); QTest::addColumn<QString>("why");
+        QTest::newRow("a high one") << QSize(300, 3000) << int(Qt::Key_Right) << int(Qt::Key_Down) << QString("fits from side to side");
+        QTest::newRow("a wide one") << QSize(3000, 200) << int(Qt::Key_Down) << int(Qt::Key_Right) << QString("fits from top to bottom");
+    }
+    void aPhotoThatFitsOnlyOneWaySaysSo() {
+        QFETCH(QSize, size); QFETCH(int, stuck); QFETCH(int, other); QFETCH(QString, why);
+        Media media(2, size); QVERIFY(openPhotos(media)); auto* picture = h->canvas();
+        picture->zoomTo(h->window->devicePixelRatio());
+        const QPointF before = point(picture);
+        press(stuck, Qt::ShiftModifier);
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().contains(why), qPrintable(canvasNotice()), kWait);
+        QCOMPARE(ask(h->window, "routeBlockedReason", stuck == Qt::Key_Right ? "pan-right" : "pan-down").toString(), canvasNotice()); // the list says the same
+        QVERIFY(!moving()); QVERIFY(same(point(picture), before));
+        clearNotices();
+        const QPointF expected = point(picture, other == Qt::Key_Right ? QPointF(1, 0) : QPointF(0, 1));
+        press(other, Qt::ShiftModifier); QVERIFY(stands());
+        QVERIFY2(same(point(picture), expected), qPrintable(told(point(picture), expected))); QCOMPARE(canvasNotice(), QString());
+    }
+    // The selected photo fits, and the linked one beside it doesn't: zooming isn't the only way there.
+    void theSmallerOfTwoLinkedPhotosNamesTheLarger() {
+        Media media(2, kBig); QImage little(200, 120, QImage::Format_RGB32); little.fill(Qt::darkCyan); QVERIFY(little.save(media.path(0)));
+        QVERIFY(openPhotos(media)); auto* picture = show("a comparison", media); QVERIFY(picture);
+        const qreal zoom = 2 * h->window->devicePixelRatio();
+        picture->zoomTo(zoom); QTRY_VERIFY_WITH_TIMEOUT(qAbs(compared(1)->zoom() - zoom) < 0.001, kWait);
+        const QPointF before = point(picture), other = point(compared(1));
+        press(Qt::Key_Right, Qt::ShiftModifier);
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().contains("Select a larger one"), qPrintable(canvasNotice()), kWait);
+        QVERIFY(!moving()); QVERIFY(same(point(picture), before)); QVERIFY(same(point(compared(1)), other));
+        // What it says helps.
+        clearNotices(); h->viewer.compare()->setProperty("activePane", 1); QCOMPARE(h->viewer.compare()->property("activePane").toInt(), 1);
+        const QPointF expected = point(compared(1), {1, 0});
+        press(Qt::Key_Right, Qt::ShiftModifier); QVERIFY(stands());
+        QVERIFY2(same(point(compared(1)), expected), qPrintable(told(point(compared(1)), expected))); QCOMPARE(canvasNotice(), QString());
+        QVERIFY(point(picture).x() > before.x()); // the smaller one came along
+        // On its own the smaller one can only be zoomed.
+        h->viewer.compare()->setProperty("activePane", 0);
+        press(Qt::Key_L); QTRY_VERIFY_WITH_TIMEOUT(!h->viewer.compare()->property("linked").toBool(), kWait);
+        const auto linked = qScopeGuard([&] { h->viewer.compare()->setProperty("linked", true); }); // the next comparison starts as this one did
+        picture->fit("shrink"); clearNotices(); press(Qt::Key_Right, Qt::ShiftModifier);
+        QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice().contains("Zoom in"), qPrintable(canvasNotice()), kWait);
+    }
     void theListOfCommandsSaysWhenItWorks() {
         Media media(2, kBig); QVERIFY(openPhotos(media)); h->canvas()->fit("shrink");
         h->viewer.trigger("palette"); QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool(), kWait);
@@ -200,12 +261,11 @@ private slots:
     void aHeldKeyGoesOnUntilItIsLetGo() {
         Media media(3, kBig); QVERIFY(openPhotos(media, 1)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
         const QPointF start = point(picture);
-        const auto steps = [&] { return (point(picture).x() - start.x()) * 2 / picture->width() * 10; }; // 2: the zoom
         down(Qt::Key_Right, false, Qt::ShiftModifier, kRightScan);
-        for (QDeadlineTimer limit(kLongHold); steps() < 3 && !limit.hasExpired();) { down(Qt::Key_Right, true, Qt::ShiftModifier, kRightScan); QCoreApplication::processEvents(QEventLoop::AllEvents, 5); }
+        for (QDeadlineTimer limit(kLongHold); steps(picture, start) < 3 && !limit.hasExpired();) { down(Qt::Key_Right, true, Qt::ShiftModifier, kRightScan); QCoreApplication::processEvents(QEventLoop::AllEvents, 5); }
         up(Qt::Key_Right, Qt::ShiftModifier, kRightScan);
         const QPointF there = point(picture);
-        QVERIFY2(steps() >= 3, qPrintable(QString::number(steps())));
+        QVERIFY2(steps(picture, start) >= 3, qPrintable(QString::number(steps(picture, start))));
         QVERIFY(!moving()); nothingMore(); QVERIFY2(same(point(picture), there), qPrintable(told(point(picture), there)));
         down(Qt::Key_Right, true, Qt::ShiftModifier, kRightScan); nothingMore(); QVERIFY(same(point(picture), there)); // its press is over
         QVERIFY(h->viewer.isCurrentImage(media.path(1)));
@@ -244,11 +304,37 @@ private slots:
         const qreal before = seen->x();
         for (int i = 0; i < 3; ++i) {
             const QPointF expected = point(picture, {1, 0});
-            down(Qt::Key_Right, i > 0);
-            QVERIFY(!moving()); QVERIFY2(same(point(picture), expected), qPrintable(told(point(picture), expected))); // at once
+            down(Qt::Key_Right);
+            QVERIFY(!moving()); QVERIFY2(same(point(picture), expected), qPrintable(told(point(picture), expected))); // at once, however quickly they come
+            up(Qt::Key_Right);
         }
-        up(Qt::Key_Right);
         QVERIFY2(seen->x() > before + 5, qPrintable(QString("%1, before %2").arg(seen->x()).arg(before)));
+    }
+    // A jump for each repeat would be faster than the movement that it stands for.
+    void aHeldKeyJumpsNoFasterThanItMoves() {
+        h->viewer.setReducedMotion(true);
+        Media media(2, kBig); QVERIFY(openPhotos(media)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
+        const QPointF start = point(picture);
+        QElapsedTimer clock; clock.start();
+        down(Qt::Key_Right, false, Qt::ShiftModifier, kRightScan);
+        for (int i = 0; i < 20; ++i) down(Qt::Key_Right, true, Qt::ShiftModifier, kRightScan);
+        QVERIFY2(qAbs(steps(picture, start) - 1) < 0.01, qPrintable(QString::number(steps(picture, start))));
+        for (QDeadlineTimer limit(kLongHold); steps(picture, start) < 3.9 && !limit.hasExpired();) { down(Qt::Key_Right, true, Qt::ShiftModifier, kRightScan); QCoreApplication::processEvents(QEventLoop::AllEvents, 5); }
+        const qint64 took = clock.elapsed();
+        up(Qt::Key_Right, Qt::ShiftModifier, kRightScan);
+        QVERIFY2(qAbs(steps(picture, start) - 4) < 0.01, qPrintable(QString::number(steps(picture, start))));
+        QVERIFY2(took >= 200, qPrintable(QString("%1 ms").arg(took))); // three times 75 ms, less what a coarse timer may be early
+    }
+    void losingTheKeyboardEndsAHeldKey() {
+        Media media(3, kBig); QVERIFY(openPhotos(media, 1)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
+        down(Qt::Key_Right, false, Qt::ShiftModifier, kRightScan); down(Qt::Key_Right, true, Qt::ShiftModifier, kRightScan); QVERIFY(moving());
+        QWindow other; other.resize(200, 100); other.show(); other.requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == &other, kWait); QVERIFY(stands());
+        const QPointF there = point(picture);
+        h->window->requestActivate(); QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h->window && picture->hasActiveFocus(), kWait);
+        for (int i = 0; i < 5; ++i) { down(Qt::Key_Right, true, Qt::ShiftModifier, kRightScan); QCoreApplication::processEvents(QEventLoop::AllEvents, 5); }
+        nothingMore(); QVERIFY2(same(point(picture), there), qPrintable(told(point(picture), there)));
+        QVERIFY(h->viewer.isCurrentImage(media.path(1)));
     }
     void anotherCommandEndsTheStep() {
         Media media(2, kBig); QVERIFY(openPhotos(media)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
@@ -303,6 +389,33 @@ private slots:
         press(Qt::Key_J); QVERIFY(stands()); QVERIFY2(same(point(picture), expected), qPrintable(told(point(picture), expected)));
         press(Qt::Key_Right, Qt::ShiftModifier); nothingMore();
         QVERIFY(same(point(picture), expected)); QVERIFY(h->viewer.isCurrentImage(media.path(1)));
+    }
+
+    // ---- the preview in a window of its own
+    void inAWindowOfItsOwn() {
+        Media media(3, kBig); QVERIFY(openPhotos(media, 1)); auto* picture = h->canvas();
+        h->monitor.setControllerWindow(h->window);
+        QVERIFY(h->monitor.detachPane("preview", h->viewer.displayManager()->displays().first().id));
+        const auto back = qScopeGuard([&] { h->monitor.redockPane("preview"); QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() == h->window, kWait); });
+        QTRY_VERIFY_WITH_TIMEOUT(picture->window() && picture->window() != h->window && picture->window()->isExposed() && picture->width() > 0 && !h->monitor.saving(), kWait);
+        auto* own = picture->window(); own->requestActivate(); focusCanvas(*h);
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == own && h->window->property("keysHost").toString() == "preview" && picture->hasActiveFocus(), kWait);
+        // It says there why a photo that fits stays.
+        picture->fit("shrink"); h->window->setProperty("splitMessage", QString()); clearNotices();
+        QTest::keyClick(own, Qt::Key_Right, Qt::ShiftModifier);
+        QTRY_VERIFY2_WITH_TIMEOUT(h->window->property("splitMessage").toString().contains("Zoom in"), qPrintable(h->window->property("splitMessage").toString()), kWait);
+        QCOMPARE(canvasNotice(), QString());
+        QVERIFY(zoomed(picture));
+        const QPointF expected = point(picture, {1, 0});
+        QTest::keyClick(own, Qt::Key_Right, Qt::ShiftModifier); QVERIFY(stands());
+        QVERIFY2(same(point(picture), expected), qPrintable(told(point(picture), expected)));
+        down(Qt::Key_Right, false, Qt::ShiftModifier, kRightScan);
+        for (QDeadlineTimer limit(kLongHold); steps(picture, expected) < 2 && !limit.hasExpired();) { down(Qt::Key_Right, true, Qt::ShiftModifier, kRightScan); QCoreApplication::processEvents(QEventLoop::AllEvents, 5); }
+        up(Qt::Key_Right, Qt::ShiftModifier, kRightScan);
+        const QPointF there = point(picture);
+        QVERIFY2(steps(picture, expected) >= 2, qPrintable(QString::number(steps(picture, expected))));
+        QVERIFY(!moving()); nothingMore(); QVERIFY2(same(point(picture), there), qPrintable(told(point(picture), there)));
+        QVERIFY(h->viewer.isCurrentImage(media.path(1)));
     }
 };
 

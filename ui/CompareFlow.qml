@@ -83,11 +83,12 @@ Item {
     }
     // The selected photo's. While all move together and it isn't shown, another one's: the rest follow that as well.
     function shownCanvas() {
-        const shown = pane => session.candidates.length > pane && session.candidates[pane].state === "ready"
-        if (shown(session.activePane)) return canvasAt(session.activePane)
-        const other = session.linked && view ? view.taken.filter(shown) : []
-        return other.length ? canvasAt(other[0]) : null
+        if (shows(session.activePane)) return canvasAt(session.activePane)
+        const other = session.linked ? shownCanvases() : []
+        return other.length ? other[0] : null
     }
+    function shows(pane) { return session.candidates.length > pane && session.candidates[pane].state === "ready" }
+    function shownCanvases() { return view ? view.taken.filter(pane => shows(pane)).map(pane => canvasAt(pane)).filter(item => item) : [] }
     function hold(key) { const pane = shownCanvas(); if (pane) pane.beginHold(pane.width / 2, pane.height / 2, key) }
     readonly property string selectedName: host.comparing && session.candidates.length > session.activePane ? session.candidates[session.activePane].name : ""
 

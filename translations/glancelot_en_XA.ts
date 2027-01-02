@@ -7920,8 +7920,20 @@
         <translation>[Ñõ phõtõ îs shõwñ]</translation>
     </message>
     <message>
+        <source>This photo can&apos;t move that way. Select a larger one to move them all.</source>
+        <translation>[Thîs phõtõ çàñ&apos;t mõvé thàt wàý. Séléçt à làrgér õñé tõ mõvé thém àll.]</translation>
+    </message>
+    <message>
         <source>Zoom in to move the photo</source>
         <translation>[Zõõm îñ tõ mõvé thé phõtõ]</translation>
+    </message>
+    <message>
+        <source>The photo fits from side to side. Zoom in to move it left or right.</source>
+        <translation>[Thé phõtõ fîts frõm sîdé tõ sîdé. Zõõm îñ tõ mõvé ît léft õr rîght.]</translation>
+    </message>
+    <message>
+        <source>The photo fits from top to bottom. Zoom in to move it up or down.</source>
+        <translation>[Thé phõtõ fîts frõm tõp tõ bõttõm. Zõõm îñ tõ mõvé ît ûp õr dõwñ.]</translation>
     </message>
 </context>
 </TS>
