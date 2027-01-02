@@ -151,7 +151,7 @@ Viewing never writes to your photos. Every change below happens only on an expli
   - a file has companions, such as a RAW original or an `.xmp` sidecar; you choose whether they go along;
   - an item can't be copied or moved, the folder is gone, or not everything could be checked;
   - files were cut before you opened the folder that is shown now. The question names the files and both folders.
-- **Cut and copied files follow the system's clipboard:** as soon as anything else is copied, here or in another program, the mark on cut files goes and Paste no longer uses them. Files that were cut can only be pasted in Glancelot, and files copied in another program can't be pasted in Glancelot (`src/app/file_clipboard.cpp`, `tests/clipboard_ui_tests.cpp`).
+- **Cut and copied files follow the system's clipboard:** as soon as anything else is copied, here or in another program, the mark on cut files goes and Paste no longer uses them. Paste works only in the window in which the files were cut or copied. Files that were cut aren't offered to other programs, and files copied in another program can't be pasted in Glancelot (`src/app/file_clipboard.cpp`, `tests/clipboard_ui_tests.cpp`).
 
 | Operation | Default key | Windows | Native Linux | Docker | Evidence |
 | --- | --- | --- | --- | --- | --- |

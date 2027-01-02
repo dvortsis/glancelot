@@ -4486,6 +4486,10 @@
         <translation>[Ñõthîñg wàs çõpîéd, béçàûsé àñõthér prõgràm îs ûsîñg thé çlîpbõàrd. Trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>Paste in the window where you cut or copied the files.</source>
+        <translation>[Pàsté îñ thé wîñdõw whéré ýõû çût õr çõpîéd thé fîlés.]</translation>
+    </message>
+    <message>
         <source>Glancelot can paste only what was cut or copied in Glancelot.</source>
         <translation>[Glàñçélõt çàñ pàsté õñlý whàt wàs çût õr çõpîéd îñ Glàñçélõt.]</translation>
     </message>

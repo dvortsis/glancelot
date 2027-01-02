@@ -124,7 +124,8 @@ Item {
     function paste(destination) {
         if (!fileClipboard.ours()) {
             letGo()
-            if (fileClipboard.othersFiles()) noticeRequested(qsTr("Glancelot can paste only what was cut or copied in Glancelot."))
+            if (fileClipboard.otherWindows()) noticeRequested(qsTr("Paste in the window where you cut or copied the files."))
+            else if (fileClipboard.othersFiles()) noticeRequested(qsTr("Glancelot can paste only what was cut or copied in Glancelot."))
         }
         if (!service.hasClipboardTargets || clipboardPaths.length === 0) return
         if (service.active) { noticeRequested(qsTr("Wait for the current copy or move to finish.")); return }
@@ -492,7 +493,7 @@ Item {
                 const targets = flow.host.actionTarget().paths
                 if (targets.length === 0) { flow.host.nothingToTake(); return }
                 if (id === "copy-selection") flow.markCopySeen(targets, flow.host.actionSeen())
-                else if (flow.markCutSeen(targets, flow.host.actionSeen()) && !flow.host.paneAvailable("grid")) // no tile shows it
+                else if (flow.markCutSeen(targets, flow.host.actionSeen()) && !(flow.host.paneAvailable("grid") && targets.some(path => fileGrid.rowOf(path) >= 0))) // no tile shows it
                     flow.noticeRequested(qsTr("Cut. Open another folder and paste to move it there."))
             } else if (id === "paste") {
                 let dest = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory

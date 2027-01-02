@@ -21,7 +21,7 @@ bool isThere() {
 bool write(QMimeData* data) {
     written() = {QUuid::createUuid().toByteArray(QUuid::WithoutBraces), data}; // before the clipboard says that it has changed
     data->setData(kMark, written().mark);
-    QGuiApplication::clipboard()->setMimeData(data);
+    if (FileClipboard::refusesForTesting) delete data; else QGuiApplication::clipboard()->setMimeData(data);
     if (isThere()) return true;
     written() = {};
     return false;
@@ -64,6 +64,10 @@ void FileClipboard::adopt() {
 bool FileClipboard::ours() const { return !mark_.isEmpty() && mark_ == written().mark && isThere(); }
 bool FileClipboard::vacant() const { const auto* there = QGuiApplication::clipboard()->mimeData(); return !there || there->formats().isEmpty(); }
 bool FileClipboard::othersFiles() const { const auto* there = QGuiApplication::clipboard()->mimeData(); return !isThere() && there && there->hasUrls(); }
+bool FileClipboard::otherWindows() const {
+    const auto* there = QGuiApplication::clipboard()->mimeData();
+    return !isThere() && there && there->hasFormat(kMark);
+}
 bool FileClipboard::isCut(const QString& path) const { return !cut_.isEmpty() && cut_.contains(fs_watch::key(path)); }
 void FileClipboard::forget() {
     const bool there = ours();

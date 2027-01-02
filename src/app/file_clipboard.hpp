@@ -20,9 +20,11 @@ public:
     Q_INVOKABLE void adopt();             // what copyFiles() has just written takes the place of the list before it
     Q_INVOKABLE bool ours() const;        // the list is still what the clipboard holds
     Q_INVOKABLE bool othersFiles() const; // there are files, and another program put them there
+    Q_INVOKABLE bool otherWindows() const; // another window of Glancelot has cut or copied something: each is a program of its own
     Q_INVOKABLE bool vacant() const;
     Q_INVOKABLE bool isCut(const QString& path) const;
     Q_INVOKABLE void forget();            // empties the clipboard, unless something else is there by now
+    static inline bool refusesForTesting = false; // as while another program has the clipboard open
     static bool copyFiles(const QStringList& paths); // the files and their paths as text, as every program knows them. The list is lost by it
 signals:
     void cutsChanged();

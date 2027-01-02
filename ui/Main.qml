@@ -689,7 +689,10 @@ ApplicationWindow {
     function previewSeen() { return viewer.seenFiles(fileGrid.seenFiles()) }
     function gridSeen() { return combinedMode ? previewSeen() : fileGrid.seenFiles() }
     function namedSeen() { return photoGrid.menuChoice ? photoGrid.menuChoice.seen : seenIn(namingPane()) }
-    function copyFiles(paths, seen) { if (viewer.copyFileUrls(paths)) transferFlow.copied(paths, seen) } // for Paste here, and for other programs
+    function copyFiles(paths, seen) { // for Paste here, and for other programs
+        if (viewer.copyFileUrls(paths)) transferFlow.copied(paths, seen)
+        else if (!fileClipboard.ours()) transferFlow.letGo() // the list before it is gone too, and with it the marks of a cut
+    }
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {

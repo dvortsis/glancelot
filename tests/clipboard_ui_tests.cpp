@@ -1,6 +1,7 @@
 // CLIPBOARD-FIX: cut, copy and paste in the shipped Main.qml agree with the system's clipboard, and nothing moves that the person doesn't
 // expect to. On generated photos in folders made here, with the real journal and decoder. One window for all cases.
 #include "culling_ui_support.hpp"
+#include "file_clipboard.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include <QMimeData>
 
@@ -19,6 +20,11 @@ class ClipboardUiTests : public QObject, private CullingWindow {
         return QTest::qWaitFor([&] { return QDir::cleanPath(QDir::fromNativeSeparators(h->viewer.directory())) == QDir::cleanPath(folder) && !h->viewer.navigating() && !h->viewer.directoryPending() && !h->fileGrid.loading(); }, kWait);
     }
     void pasteInto(const QString& folder) { QMetaObject::invokeMethod(flow(), "paste", Q_ARG(QVariant, folder)); } // as with the folder tree in use
+    static bool says(QQuickItem* item, const QString& text) { // somewhere in it, in view
+        if (!item->isVisible()) return false;
+        if (item->property("text").toString() == text) return true;
+        return std::ranges::any_of(item->childItems(), [&](QQuickItem* child) { return says(child, text); });
+    }
     bool marked(int photo) const { return showsOnTile(photos->path(photo), "gridCutMark"); }
 private slots:
     void initTestCase() {
@@ -32,6 +38,7 @@ private slots:
         QVERIFY(openGrid(*photos, 4)); clearNotices();
     }
     void cleanup() {
+        FileClipboard::refusesForTesting = false; h->viewer.setTreeVisible(false);
         QMetaObject::invokeMethod(h->object("transferConfirmation"), "close");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen") && !service()->active(), kWait);
         QGuiApplication::clipboard()->clear();
@@ -92,7 +99,7 @@ private slots:
         const auto names = [&](const char* line) { auto* label = part(line); return label && label->isVisible() ? QDir::fromNativeSeparators(label->property("text").toString()) : QString(); };
         QVERIFY2(names("transferOrigin").contains(QFileInfo(photos->dir.path()).fileName()), qPrintable(names("transferOrigin")));
         QVERIFY2(names("transferDestination").endsWith("/other"), qPrintable(names("transferDestination")));
-        QVERIFY(part("transferTargets")->isVisible());
+        QVERIFY(says(part("transferTargets"), "p1.png")); QVERIFY(!says(part("transferTargets"), "p2.png"));
         QMetaObject::invokeMethod(part(agrees ? "transferConfirm" : "transferCancel"), "clicked");
         QTRY_VERIFY_WITH_TIMEOUT(!asks(), kWait);
         if (agrees) { QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(other("p1.png")) && !QFile::exists(photos->path(0)) && !service()->active(), kWait); return; }
@@ -104,6 +111,36 @@ private slots:
         QVERIFY(QFile::remove(photos->path(0)) && writeAll(photos->path(0), another));
         pasteInto(other()); QTRY_VERIFY_WITH_TIMEOUT(asks(), kWait);
         QVERIFY(part("transferRejected")->isVisible()); QCOMPARE(contentOf(photos->path(0)), another); QVERIFY(QDir(other()).isEmpty());
+    }
+    // Another program keeps the clipboard, so nothing was copied. What was cut before is gone from it too, and its tiles say so.
+    void aCopyThatFailsLeavesNoMarks() {
+        choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
+        choose({1}); FileClipboard::refusesForTesting = true; press(Qt::Key_C, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(h->viewer.status().contains("another program is using the clipboard"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!marked(0), kWait); QVERIFY(!service()->hasClipboardTargets());
+        pasteInto(other()); QCOMPARE(flow()->property("phase").toString(), QString()); QVERIFY(QDir(other()).isEmpty()); QVERIFY(photos->untouched());
+    }
+    // Each window is a program of its own. What another one cut or copied has the same kind of mark, but not this window's.
+    void anotherWindowsFilesArePastedThere_data() { QTest::addColumn<bool>("cut"); QTest::newRow("cut") << true; QTest::newRow("copied") << false; }
+    void anotherWindowsFilesArePastedThere() {
+        QFETCH(bool, cut);
+        auto* theirs = new QMimeData; theirs->setData("application/x-glancelot-files", "another window"); if (!cut) theirs->setUrls({QUrl::fromLocalFile(photos->path(1))});
+        QGuiApplication::clipboard()->setMimeData(theirs);
+        QVERIFY(visit(other())); press(Qt::Key_V, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(canvasNotice(), QString("Paste in the window where you cut or copied the files."), kWait);
+        QCOMPARE(flow()->property("phase").toString(), QString()); QVERIFY(QDir(other()).isEmpty()); QVERIFY(photos->untouched());
+        QVERIFY(clipboard()->hasFormat("application/x-glancelot-files")); // it can still be pasted there
+    }
+    // A folder in the tree has no tile that could show it, also with the grid open.
+    void aFolderCutInTheTreeIsSaid() {
+        h->viewer.setTreeVisible(true); auto* list = part("folderList"); QVERIFY(list); QVERIFY(activate(*h));
+        const auto row = [&] { for (int i = 0; i < h->folders.count(); ++i) if (fs_watch::key(h->folders.rowInfo(i).value("path").toString()) == fs_watch::key(photos->dir.path())) return i; return -1; };
+        QTRY_VERIFY_WITH_TIMEOUT(row() > 0, kWait);
+        list->forceActiveFocus(Qt::TabFocusReason); list->setProperty("currentIndex", row());
+        QTRY_VERIFY_WITH_TIMEOUT(list->hasActiveFocus() && h->window->property("focusRegion").toString() == "tree", kWait);
+        press(Qt::Key_X, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().startsWith("Cut."), kWait);
+        QCOMPARE(service()->clipboardMode(), QString("cut")); QVERIFY(photos->untouched());
     }
     void filesOfAnotherProgramAreNotPasted() {
         choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
