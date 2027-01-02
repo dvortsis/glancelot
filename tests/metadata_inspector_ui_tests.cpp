@@ -68,24 +68,30 @@ struct App {
         h->layout.setVisible("metadata", true); h->viewer.setMetadataVisible(true);
         return QTest::qWaitFor([&] { return shown("metadataHud") && item("metadataHud")->width() >= 200; }, kWait);
     }
-    bool press(const char* name) {
-        auto* button = item(name);
-        if (!button || !button->isVisible()) return false;
+    // What has just been shown is laid out with the next frame. Until then a button is elsewhere, and a list has lines but no height.
+    bool rests(const char* name) const {
         QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
-        QPoint at; int still = 0;
-        if (!QTest::qWaitFor([&] { // a panel that has just been shown is laid out with the next frame, and until then the button is elsewhere
-                if (frames.isEmpty()) { h->window->update(); return false; }
-                frames.clear();
-                const QPoint now = sceneCenter(button);
-                still = now == at ? still + 1 : 0;
-                at = now;
-                return still >= 2;
-            }, kWait)) return false;
-        QTest::mouseClick(h->window, Qt::LeftButton, {}, at);
+        QRectF at; int still = 0;
+        return QTest::qWaitFor([&] {
+            if (frames.isEmpty()) { h->window->update(); return false; }
+            frames.clear();
+            auto* const found = item(name);
+            const QRectF now = found && found->isVisible() ? found->mapRectToScene(QRectF(0, 0, found->width(), found->height())) : QRectF();
+            still = !now.isEmpty() && now == at ? still + 1 : 0;
+            at = now;
+            return still >= 2;
+        }, kWait);
+    }
+    bool press(const char* name) {
+        if (!shown(name) || !rests(name)) return false;
+        QTest::mouseClick(h->window, Qt::LeftButton, {}, sceneCenter(item(name)));
         return true;
     }
-    // The panel with the list and a photo's details in it. The button keeps the keyboard.
-    bool begin(const QString& name) { return ready() && activate(*h) && open(name) && showPanel() && press("metadataAll") && detailsOf(name) && QTest::qWaitFor([&] { return shown("metadataRow"); }, kWait); }
+    // The panel with the list and a photo's details in it, in its place. The button keeps the keyboard.
+    bool begin(const QString& name) {
+        return ready() && activate(*h) && open(name) && showPanel() && press("metadataAll") && detailsOf(name) && QTest::qWaitFor([&] { return shown("metadataRow"); }, kWait)
+            && rests("metadataDetails");
+    }
     QQuickItem* focus() const { return h->window->activeFocusItem(); }
     bool onALine() const { return focus() && focus()->objectName() == "metadataRow"; }
     bool enter() { QTest::keyClick(h->window, Qt::Key_Tab); return QTest::qWaitFor([&] { return onALine(); }, kWait); } // from the button
@@ -241,9 +247,11 @@ private slots:
         for (const auto key : {Qt::Key_Space, Qt::Key_Return}) {
             all->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(app.h->window, key);
             QTRY_VERIFY_WITH_TIMEOUT(app.shown("metadataDetails") && !app.shown("metadataSearch") && app.details()->count() > 20, kWait); QVERIFY(chosen(all) && !chosen(overview));
+            QCOMPARE(spoken(app.item("metadataPage")), QString("All details")); // the pane that a screen reader names before the list
             overview->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(app.h->window, key);
             QTRY_VERIFY_WITH_TIMEOUT(!app.shown("metadataDetails") && app.shown("metadataSearch"), kWait);
             QCOMPARE(app.details()->count(), 0); QVERIFY(chosen(overview) && !chosen(all));
+            QCOMPARE(spoken(app.item("metadataPage")), QString("Overview"));
         }
         QVERIFY(app.showing("full.jpg"));
         // The list goes with the panel and comes back with it.

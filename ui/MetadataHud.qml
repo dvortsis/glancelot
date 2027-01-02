@@ -169,14 +169,16 @@ Rectangle {
             flickableDirection: Flickable.VerticalFlick
             activeFocusOnTab: overflows && !root.showAll || activeFocus // so that the keys can read it to its end. The list of all details has its own
             Accessible.role: Accessible.Pane
-            Accessible.name: qsTr("Overview")
+            Accessible.name: root.showAll ? qsTr("All details") : qsTr("Overview")
             Accessible.focusable: activeFocusOnTab
             onOverflowsChanged: { if (!overflows) contentY = 0; Qt.callLater(revealFocus) }
             onHeightChanged: Qt.callLater(revealFocus)
             function scrollTo(y) { contentY = Math.max(0, Math.min(contentHeight - height, y)) }
             // The control in here that has the focus, and its place; the list of all details as a whole. It follows every move of the layout (as UiDialog.Body).
+            // After a click on "All details" it is the list: that is what the person wants to see. Who uses the keys still has the button in sight.
             readonly property var focused: {
-                const item = Window.activeFocusItem
+                const clicked = inspector.active && allButton.activeFocus && !allButton.down && allButton.focusReason === Qt.MouseFocusReason
+                const item = clicked ? inspector : Window.activeFocusItem
                 let top = 0
                 let part = item
                 for (let at = item; at !== sheet; at = at.parent) {
@@ -187,7 +189,9 @@ Rectangle {
                 return { item: item, top: top, height: part.height }
             }
             onFocusedChanged: Qt.callLater(revealFocus)
-            function revealFocus() { // not after a click: the control would move away under the pointer
+            // A button that was clicked isn't moved: it would go away under the pointer before the release. A line of the list takes the focus
+            // only after the release, and then the list comes into sight.
+            function revealFocus() {
                 if (!overflows || !focused.item || focused.item.focusReason === Qt.MouseFocusReason) return
                 const bottom = focused.top + focused.height
                 if (focused.top < contentY || focused.height > height) scrollTo(focused.height > height ? focused.top : Math.max(focused.top - Theme.gapSm, bottom - height))

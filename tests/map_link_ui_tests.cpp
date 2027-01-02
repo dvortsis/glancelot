@@ -152,15 +152,27 @@ class MapLinkUiTests final : public QObject {
         return !on || QTest::qWaitFor([&] { auto* const strip = item("filmstripList"); return strip && strip->isVisible(); }, kWait);
     }
     bool inSight(const char* name) const { return QTest::qWaitFor([&] { return hiddenBy(item(name)).isEmpty(); }, kWait); }
-    // With the wheel over the panel, half a notch at a time. Each one has come to rest before the next.
-    bool wheelTo(const char* name) {
+    // The smallest window with large text and the filmstrip: the panel has room for little more than a button.
+    bool lowPanel(bool rtl) {
+        QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        h->viewer.setTextScale(2); h->window->resize(540, 360);
+        return holdBars(true) && showPanel() && QTest::qWaitFor([&] { return h->window->contentItem()->size() == QSizeF(540, 360) && scrolls(); }, kWait);
+    }
+    // The list of all details is there and laid out. Before the next frame it has lines, but no height.
+    bool listShown() const {
+        return QTest::qWaitFor([&] { auto* const list = item("metadataDetails"); auto* const row = item("metadataRow"); return list && list->height() > 0 && row && row->isVisible(); }, kWait);
+    }
+    static void directions() { QTest::addColumn<bool>("rtl"); QTest::newRow("left to right") << false; QTest::newRow("right to left") << true; }
+    QString focusName() const { auto* const found = h->window->activeFocusItem(); return found ? found->objectName() + " (" + found->metaObject()->className() + ')' : QString("nothing"); }
+    // With the wheel over the panel, half a notch at a time, down or up. Each one has come to rest before the next.
+    bool wheelTo(const char* name, int turnBy = -60) {
         auto* const panel = item("metadataHud"); auto* const page = item("metadataPage");
         const QPoint at = panel->mapToScene(QPointF(panel->width() / 2, panel->height() - 30)).toPoint();
         QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
         for (int turn = 0; turn < 60 && !hiddenBy(item(name)).isEmpty(); ++turn) {
-            if (!page || page->property("atYEnd").toBool()) return false;
+            if (!page || page->property(turnBy < 0 ? "atYEnd" : "atYBeginning").toBool()) return false;
             const qreal before = page->property("contentY").toReal();
-            QTest::wheelEvent(h->window, at, {0, -60}); // with a time, as a mouse sends it: a Flickable drops a second event of the same time
+            QTest::wheelEvent(h->window, at, {0, turnBy}); // with a time, as a mouse sends it: a Flickable drops a second event of the same time
             qreal last = before; int still = 0;
             if (!QTest::qWaitFor([&] {
                     if (frames.isEmpty()) { h->window->update(); return false; }
@@ -201,8 +213,13 @@ private slots:
         failOnMainThreadWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(MapFlow|MetadataHud|SettingsDialog)\\.qml:.*[Bb]inding loop"));
         h->window->resize(1180, 780); QVERIFY(activate(*h));
         links()->refresh(); links()->setAsks(true); QVERIFY(MapLink::asksNow()); // as on the first day
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h->window, kWait);
+        QVERIFY(open("a tower.jpg"));
+        // The command gives the photo the focus a little later, also when the photo is shown already. Not in the middle of the test.
+        h->canvas()->setFocus(false); QVERIFY(!h->canvas()->hasActiveFocus());
         h->viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "gridMode"), kWait);
-        QVERIFY(open("a tower.jpg")); focusCanvas(*h);
+        QTRY_VERIFY2_WITH_TIMEOUT(h->canvas()->hasActiveFocus(), qPrintable("the focus is on " + focusName()), kWait);
+        focusCanvas(*h);
         opened.clear(); browserWorks = true; clearTexts(); QGuiApplication::clipboard()->setText("before");
     }
     void cleanup() {
@@ -415,18 +432,33 @@ private slots:
         QCOMPARE(y(), 0.0); item("metadataAll")->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h->window, Qt::Key_Tab); QVERIFY(item("metadataShowOnMap")->hasActiveFocus());
     }
     // In the lowest panel, too, each of the two views can be reached from the other with the keys, and what has the focus is in sight.
+    void theTwoViewsInALowPanel_data() { directions(); }
     void theTwoViewsInALowPanel() {
+        QFETCH(bool, rtl);
         const auto end = qScopeGuard([&] { item("metadataHud")->setProperty("showAll", false); holdBars(false); });
-        h->viewer.setTextScale(2); h->window->resize(540, 360); QVERIFY(holdBars(true)); QVERIFY(showPanel()); QTRY_VERIFY_WITH_TIMEOUT(scrolls(), kWait);
+        QVERIFY(lowPanel(rtl));
         item("metadataOverview")->forceActiveFocus(Qt::TabFocusReason); QVERIFY(inSight("metadataOverview"));
         QTest::keyClick(h->window, Qt::Key_Tab); QVERIFY(item("metadataAll")->hasActiveFocus()); QVERIFY(inSight("metadataAll"));
-        QTest::keyClick(h->window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(item("metadataRow") && item("metadataRow")->isVisible(), kWait); QVERIFY(inSight("metadataAll"));
+        QTest::keyClick(h->window, Qt::Key_Space); QVERIFY(listShown()); QVERIFY(inSight("metadataAll"));
         auto* const list = item("metadataDetails"); const auto inList = [&] { return list->hasActiveFocus() || list->isAncestorOf(h->window->activeFocusItem()); };
         QTest::keyClick(h->window, Qt::Key_Tab); QTRY_VERIFY_WITH_TIMEOUT(inList(), kWait); QVERIFY2(inSight("metadataDetails"), qPrintable(hiddenBy(list)));
         QTest::keyClick(h->window, Qt::Key_Down); QVERIFY(inList()); QVERIFY2(inSight("metadataDetails"), qPrintable(hiddenBy(list)));
+        auto* const bar = item("metadataPageBar"); QVERIFY(bar); QCOMPARE(hiddenBy(bar), QString()); QVERIFY(!place(bar).intersects(place(item("metadataPage"))));
         QVERIFY(back("metadataAll")); QVERIFY(inSight("metadataAll")); QVERIFY(back("metadataOverview")); QVERIFY(inSight("metadataOverview"));
         QTest::keyClick(h->window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(item("metadataPlace")->isVisible(), kWait);
         QVERIFY(tabTo("metadataCopyCoordinates")); QVERIFY(inSight("metadataCopyCoordinates")); QVERIFY(item("filmstripList")->isVisible());
+    }
+    // There a click on "All details" shows the list, not only another mark on the button. The wheel leads back to the buttons.
+    void aClickShowsTheListInALowPanel_data() { directions(); }
+    void aClickShowsTheListInALowPanel() {
+        QFETCH(bool, rtl);
+        const auto end = qScopeGuard([&] { item("metadataHud")->setProperty("showAll", false); holdBars(false); });
+        QVERIFY(lowPanel(rtl)); focusCanvas(*h); toTop();
+        QVERIFY(click(h->window, "metadataAll")); QVERIFY(listShown());
+        QVERIFY2(inSight("metadataDetails"), qPrintable(hiddenBy(item("metadataDetails")))); QVERIFY2(item("metadataAll")->hasActiveFocus(), qPrintable(focusName()));
+        QVERIFY2(wheelTo("metadataOverview", 60), qPrintable(hiddenBy(item("metadataOverview"))));
+        QVERIFY(click(h->window, "metadataOverview")); QTRY_VERIFY_WITH_TIMEOUT(item("metadataPlace")->isVisible(), kWait);
+        QCOMPARE(h->viewer.filePath(), path("a tower.jpg"));
     }
     // Its own window stays while photos are compared. It is about the photo that was open before, says so, and its buttons are too.
     void thePanelsOwnWindowInAComparison() {
@@ -446,8 +478,7 @@ private slots:
         QVERIFY(click(infoWindow(), "metadataCopyCoordinates")); QCOMPARE(QGuiApplication::clipboard()->text(), kTower);
         QVERIFY(click(infoWindow(), "metadataShowOnMap")); QVERIFY(asking(true)); QVERIFY(item("mapQuestionText")->property("text").toString().contains("a tower.jpg"));
         QVERIFY(click(h->window, "mapQuestionOpen")); QCOMPARE(opened, QStringList{kTowerMap});
-        // The end of a comparison gives the keys to the photo a little later. Not in the middle of the next test.
-        QMetaObject::invokeMethod(h->viewer.property("compare").value<QObject*>(), "end"); QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "comparing") && h->canvas()->hasActiveFocus(), kWait);
+        QMetaObject::invokeMethod(h->viewer.property("compare").value<QObject*>(), "end"); QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "comparing"), kWait);
     }
     void nothingIsCutOff_data() {
         QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("rtl"); QTest::addColumn<bool>("strip");
@@ -467,7 +498,7 @@ private slots:
         auto* const spot = item("metadataPlace"); QVERIFY(spot);
         QTRY_VERIFY_WITH_TIMEOUT(spot->isVisible() && item("metadataShowOnMap")->height() >= item("metadataShowOnMap")->property("implicitContentHeight").toReal(), kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(cutOff(spot).isEmpty(), qPrintable(cutOff(spot).join('\n')), kWait);
-        const auto why = [&](const char* name) { return QString("%1: %2; the focus is on %3").arg(QString(name), hiddenBy(item(name)), h->window->activeFocusItem() ? h->window->activeFocusItem()->objectName() : QString("nothing")); };
+        const auto why = [&](const char* name) { return QString("%1: %2; the focus is on %3").arg(QString(name), hiddenBy(item(name)), focusName()); };
         for (const char* button : {"metadataShowOnMap", "metadataCopyCoordinates"}) { // by key, as a screen reader gives the focus, and with the mouse
             toTop(); QVERIFY2(tabTo(button), qPrintable(why(button))); QVERIFY2(inSight(button), qPrintable(why(button)));
             focusCanvas(*h); toTop(); item(button)->forceActiveFocus(Qt::OtherFocusReason); QVERIFY2(inSight(button), qPrintable(why(button)));
