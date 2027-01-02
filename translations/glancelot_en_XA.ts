@@ -1232,10 +1232,6 @@
         <translation>[Dàté mõdîfîéd]</translation>
     </message>
     <message>
-        <source>Date</source>
-        <translation>[Dàté]</translation>
-    </message>
-    <message>
         <source>Size</source>
         <translation>[Sîzé]</translation>
     </message>
