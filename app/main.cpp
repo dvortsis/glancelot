@@ -36,6 +36,7 @@
 #include "open_requests.hpp"
 #include "file_opening.hpp"
 #include "file_associations.hpp"
+#include "shell_associations.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -186,10 +187,13 @@ int main(int argc,char** argv) {
     const auto intent=glancelot::startup::parse(arguments,parser);
     using glancelot::startup::Mode;
     if(intent.mode==Mode::Error)return startupError("ArgumentError",intent.error,2);
-    if(intent.mode==Mode::Help||intent.mode==Mode::Version||intent.maintenance()) {
+    if(intent.mode==Mode::Help||intent.mode==Mode::Version||intent.mode==Mode::Associations||intent.maintenance()) {
         QCoreApplication app(argc,argv);applicationMetadata();
         if(intent.mode==Mode::Help)return writeOutput(parser.helpText().toUtf8())?0:7;
         if(intent.mode==Mode::Version)return writeOutput(glancelot::build::versionText().toUtf8())?0:7; // REL-01
+        namespace entry=glancelot::shell_associations;
+        if(intent.mode==Mode::Associations) // F6: the installer and the uninstaller
+            return entry::apply(intent.associationStep,entry::ownPlace(),entry::ownProgram())?0:startupError("AssociationError","The entry in the file manager could not be changed.",7);
         const auto result=glancelot::startup::maintenance(intent,{glancelot::startup::resolveOriginalConfig(originalConfig)});
         return writeOutput(result.json)?result.exitCode:7;
     }

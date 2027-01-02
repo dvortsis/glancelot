@@ -42,6 +42,10 @@ WizardStyle=modern dynamic
 [Languages]
 Name: en; MessagesFile: "compiler:Default.isl"
 
+[Tasks]
+; Only the first time. After that, the switch in the app's own settings decides.
+Name: associations; Description: "Offer Glancelot for photos under ""Open with"" (your default app stays the same)"; Check: not WasInstalled
+
 [InstallDelete]
 ; What an older version had and this one hasn't, such as a plugin, must go. Only in a folder that holds Glancelot.
 Type: filesandordirs; Name: "{app}\bin"; Check: HoldsGlancelot
@@ -59,13 +63,33 @@ Source: "{#AddBackslash(CompilerPath)}license.txt"; DestDir: "{app}\licenses"; D
 Name: "{autoprograms}\Glancelot"; Filename: "{app}\bin\glancelot.exe"
 
 [Run]
+; The app itself writes and removes the entry (src/app/shell_associations.cpp), so that there is one list of file types.
+Filename: "{app}\bin\glancelot.exe"; Parameters: "--file-associations add"; Flags: runhidden; Tasks: associations
+Filename: "{app}\bin\glancelot.exe"; Parameters: "--file-associations update"; Flags: runhidden; Check: WasInstalled
 Filename: "{app}\bin\glancelot.exe"; Description: "{cm:LaunchProgram,Glancelot}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\bin\glancelot.exe"; Parameters: "--file-associations remove"; Flags: runhidden; RunOnceId: "associations"
 
 [UninstallDelete]
 ; What Qt keeps to start faster. It is made again when it's needed.
 Type: filesandordirs; Name: "{#Settings}\cache"
 
 [Code]
+var
+  Before: Boolean;
+
+function InitializeSetup: Boolean;
+begin
+  Before := RegKeyExists(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#Id}}_is1');
+  Result := True;
+end;
+
+function WasInstalled: Boolean;
+begin
+  Result := Before;
+end;
+
 function HoldsGlancelot: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\.glancelot-package-staging'));

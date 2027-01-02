@@ -47,6 +47,7 @@ void configure(QCommandLineParser& parser) {
     parser.addOption({"settings-scope","Select global/viewing/browsing/appearance/bindings/performance/position/layout.","scope"});
     parser.addOption({"settings-slot","Select an offline position/layout slot (1..1000000).","slot"});
     parser.addOption({"settings-source","Select primary or last-good package member.","member"});
+    parser.addOption({"file-associations","Add, update or remove the entry of this program in the file manager, as the installer does.","add|update|remove"});
     parser.addOption({"settings-preview","Required sf1 fingerprint from settings-diff before restore.","fingerprint"});
     for(const auto& name:qtValues+qtFlags) {
         QCommandLineOption option(name,"Qt GUI option.",qtValues.contains(name)?QStringLiteral("value"):QString{});
@@ -77,12 +78,12 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
     const bool help=parser.isSet("help")||parser.isSet("help-all"),version=parser.isSet("version");
     if(help||version) {
         if((help&&version)||verbs||!parser.positionalArguments().isEmpty())return fail("Help/version cannot be combined with a command.");
-        for(const auto& name:viewerOptions+selectionOptions+qtValues+qtFlags)if(parser.isSet(name))return fail("Help/version cannot be combined with options.");
+        for(const auto& name:viewerOptions+selectionOptions+qtValues+qtFlags+QStringList{"file-associations"})if(parser.isSet(name))return fail("Help/version cannot be combined with options.");
         result.mode=help?Mode::Help:Mode::Version;return result;
     }
     if(verbs) {
         if(!parser.positionalArguments().isEmpty())return fail("Settings maintenance does not accept an image.");
-        for(const auto& name:viewerOptions+qtValues+qtFlags)if(parser.isSet(name))return fail("Settings maintenance cannot use --"+name+".");
+        for(const auto& name:viewerOptions+qtValues+qtFlags+QStringList{"file-associations"})if(parser.isSet(name))return fail("Settings maintenance cannot use --"+name+".");
         const auto operand=parser.value(verb);if(!path(operand))return fail("Invalid or ambiguous package directory.");
         result.packageDirectory=QDir::cleanPath(name_guard::absolutePath(operand));
         result.mode=verb=="settings-backup"?Mode::Backup:verb=="settings-diff"?Mode::Diff:Mode::Restore;
@@ -113,6 +114,12 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
             if(!parser.isSet("settings-preview")||!fingerprint.match(result.expectedFingerprint).hasMatch())return fail("Restore requires an exact sf1 preview fingerprint.");
         }
         return result;
+    }
+    if(parser.isSet("file-associations")) {
+        if(parser.optionNames().size()!=1||!parser.positionalArguments().isEmpty())return fail("File associations cannot be combined with anything else.");
+        result.associationStep=parser.value("file-associations");
+        if(!QStringList{"add","update","remove"}.contains(result.associationStep))return fail("Invalid file association step.");
+        result.mode=Mode::Associations;return result;
     }
     for(const auto& name:selectionOptions)if(parser.isSet(name))return fail("Orphan settings selection option: "+name);
     result.safeMode=parser.isSet("safe-mode");result.noResume=parser.isSet("no-resume");
