@@ -22,6 +22,7 @@ RowLayout {
         RowLayout {
             spacing: Theme.gapSm
             Label {
+                textFormat: Text.PlainText
                 text: row.label
                 color: Theme.text
                 font.pixelSize: Theme.textBody
@@ -32,7 +33,7 @@ RowLayout {
                 width: 6
                 height: 6
                 radius: 3
-                color: Theme.accent
+                color: Theme.primary // the accent is below 3:1 on every light surface
                 visible: row.modified
                 Layout.alignment: Qt.AlignVCenter
                 Accessible.role: Accessible.Indicator
@@ -40,6 +41,7 @@ RowLayout {
             }
         }
         Label {
+            textFormat: Text.PlainText
             visible: row.description.length > 0
             text: row.description
             color: Theme.muted

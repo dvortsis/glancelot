@@ -24,7 +24,7 @@ TextField {
         radius: Theme.radiusControl
         color: Theme.background
         border.width: control.activeFocus ? Theme.focusWidth : Theme.borderWidth
-        border.color: control.activeFocus ? Theme.focusRing : (control.hovered ? Theme.muted : Theme.border)
+        border.color: control.activeFocus ? Theme.focusRing : (control.hovered ? Theme.muted : Theme.controlBorder)
         UiIcon {
             visible: control.searchIcon
             name: "search"

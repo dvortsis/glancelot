@@ -1,0 +1,87 @@
+********* Start testing of B1FollowupUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : B1FollowupUiTests::initTestCase()
+PASS   : B1FollowupUiTests::destroyingTheServiceMidCopyLeavesNoPartialFile()
+PASS   : B1FollowupUiTests::aStuckWorkerDoesNotHoldTheServiceForever()
+PASS   : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(file)
+PASS   : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(folder)
+PASS   : B1FollowupUiTests::aRefusedRenameIsNotTriedAnotherWay()
+PASS   : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(put back)
+PASS   : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(not put back)
+PASS   : B1FollowupUiTests::aFileOpenElsewhereIsSaidToBeOpen()
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%) QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%) No QRhi found for window 0x1dc2922d750, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%) No QRhi found for window 0x1dc2922d750, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%) No QRhi found for window 0x1dc2922d750, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%) No QRhi found for window 0x1dc2922d750, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%) No QRhi found for window 0x1dc2922d750, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%) No QRhi found for window 0x1dc2922d750, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%) No QRhi found for window 0x1dc2922d750, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(100%)
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(125%) No QRhi found for window 0x1dc290c1460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(125%) No QRhi found for window 0x1dc290c1460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(125%) No QRhi found for window 0x1dc290c1460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(125%) No QRhi found for window 0x1dc290c1460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(125%) No QRhi found for window 0x1dc290c1460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(125%) No QRhi found for window 0x1dc290c1460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(125%) No QRhi found for window 0x1dc290c1460, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(125%)
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(150%) No QRhi found for window 0x1dc290c2760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(150%) No QRhi found for window 0x1dc290c2760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(150%) No QRhi found for window 0x1dc290c2760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(150%) No QRhi found for window 0x1dc290c2760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(150%) No QRhi found for window 0x1dc290c2760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(150%) No QRhi found for window 0x1dc290c2760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(150%) No QRhi found for window 0x1dc290c2760, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(150%)
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(175%) No QRhi found for window 0x1dc290bfb60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(175%) No QRhi found for window 0x1dc290bfb60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(175%) No QRhi found for window 0x1dc290bfb60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(175%) No QRhi found for window 0x1dc290bfb60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(175%) No QRhi found for window 0x1dc290bfb60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(175%) No QRhi found for window 0x1dc290bfb60, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(175%)
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) No QRhi found for window 0x1dc290c3060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) No QRhi found for window 0x1dc290c3060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) No QRhi found for window 0x1dc290c3060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) No QRhi found for window 0x1dc290c3060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) No QRhi found for window 0x1dc290c3060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) No QRhi found for window 0x1dc290c3060, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%)
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) No QRhi found for window 0x1dc290bf560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) No QRhi found for window 0x1dc290bf560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) No QRhi found for window 0x1dc290bf560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) No QRhi found for window 0x1dc290bf560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) No QRhi found for window 0x1dc290bf560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) No QRhi found for window 0x1dc290bf560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) No QRhi found for window 0x1dc290bf560, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers)
+QWARN  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) No QRhi found for window 0x1dc290c2c60, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::closingDuringATransferAsksFirst(copy)
+QWARN  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) No QRhi found for window 0x1dc2c4e9020, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::closingDuringATransferAsksFirst(move)
+QWARN  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(moved) No QRhi found for window 0x1dc29c3ba60, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(moved)
+QWARN  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(refused) No QRhi found for window 0x1dc2a1bd360, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(refused)
+QWARN  : B1FollowupUiTests::aMinimizedWindowComesBackAsItWasToAsk() No QRhi found for window 0x1dc2c4e7120, QQuickRhiItem will not be functional
+QWARN  : B1FollowupUiTests::aMinimizedWindowComesBackAsItWasToAsk() No QRhi found for window 0x1dc2c4e7120, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::aMinimizedWindowComesBackAsItWasToAsk()
+QWARN  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() No QRhi found for window 0x1dc29c3c060, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt()
+QWARN  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() No QRhi found for window 0x1dc2c4e6720, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst()
+QWARN  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() No QRhi found for window 0x1dc29c3b960, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft()
+QWARN  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(folder with a dot) No QRhi found for window 0x1dc2c4e6420, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(folder with a dot)
+QWARN  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(file without one) No QRhi found for window 0x1dc29c39060, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(file without one)
+QWARN  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(file) No QRhi found for window 0x1dc2a1ba860, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(file)
+QWARN  : B1FollowupUiTests::aRenameThatStoppedHalfwayStaysOnScreen() No QRhi found for window 0x1dc2c4e8020, QQuickRhiItem will not be functional
+PASS   : B1FollowupUiTests::aRenameThatStoppedHalfwayStaysOnScreen()
+PASS   : B1FollowupUiTests::cleanupTestCase()
+Totals: 28 passed, 0 failed, 0 skipped, 0 blacklisted, 38681ms
+********* Finished testing of B1FollowupUiTests *********

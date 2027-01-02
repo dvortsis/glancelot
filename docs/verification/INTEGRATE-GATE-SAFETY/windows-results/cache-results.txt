@@ -1,0 +1,13 @@
+********* Start testing of CacheTests *********
+PASS   : CacheTests::initTestCase()
+PASS   : CacheTests::cacheDefaults()
+PASS   : CacheTests::cacheHitOnRevisit()
+PASS   : CacheTests::bidirectionalNavigation()
+PASS   : CacheTests::revisionInvalidationOnDiskChange()
+PASS   : CacheTests::clearDecodedCache()
+PASS   : CacheTests::crossFolderLookaheadPrefetch()
+PASS   : CacheTests::lookaheadCancellationOnReversal()
+PASS   : CacheTests::lookaheadCancellationOnFilterChange()
+PASS   : CacheTests::cleanupTestCase()
+Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 6774ms
+********* Finished testing of CacheTests *********

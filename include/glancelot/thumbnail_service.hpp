@@ -1,4 +1,5 @@
 #pragma once
+#include "file_operations.hpp"
 #include <QImage>
 #include <QObject>
 #include <QString>
@@ -31,6 +32,8 @@ public:
     quint64 epoch() const;
     void setWorkerCount(int count);
     void setDeadlineMs(int milliseconds);
+    // No thumbnail starts while a photo is being opened. If that goes on without a pause for so long, one at a time does.
+    void setPhotoFirstMs(int milliseconds);
     int pending() const;
     int active() const;
     qint64 cacheBytes() const;
@@ -39,6 +42,9 @@ public:
 signals:
     void ready(quint64 id, const QImage& image);
     void failed(quint64 id, const QString& message);
+    // Before ready(), when a picture was made and not taken from the cache: which file it was read from, or an unknown one. Never a
+    // newer one than that.
+    void pictureRead(const QString& path, quint64 epoch, const glancelot::SeenFile& file);
 private:
     struct Private;
     std::unique_ptr<Private> d;

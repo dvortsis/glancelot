@@ -1,0 +1,58 @@
+********* Start testing of InfoPaneUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : InfoPaneUiTests::initTestCase()
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::everyWayShowsAndHidesTheInspector() No QRhi found for window 0x1f710eebc00, QQuickRhiItem will not be functional
+PASS   : InfoPaneUiTests::everyWayShowsAndHidesTheInspector()
+QWARN  : InfoPaneUiTests::onIsTheSelectedState() No QRhi found for window 0x1f7119fd660, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::onIsTheSelectedState() No QRhi found for window 0x1f7119fd660, QQuickRhiItem will not be functional
+PASS   : InfoPaneUiTests::onIsTheSelectedState()
+QWARN  : InfoPaneUiTests::aRestartKeepsTheSavedLayout() No QRhi found for window 0x1f7119fd160, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::aRestartKeepsTheSavedLayout() No QRhi found for window 0x1f7119fd160, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::aRestartKeepsTheSavedLayout() No QRhi found for window 0x1f7119fd260, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::aRestartKeepsTheSavedLayout() No QRhi found for window 0x1f7119fd260, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::aRestartKeepsTheSavedLayout() No QRhi found for window 0x1f7119ffb60, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::aRestartKeepsTheSavedLayout() No QRhi found for window 0x1f7119ffb60, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::aRestartKeepsTheSavedLayout() No QRhi found for window 0x1f7119ffb60, QQuickRhiItem will not be functional
+PASS   : InfoPaneUiTests::aRestartKeepsTheSavedLayout()
+QWARN  : InfoPaneUiTests::theButtonKnowsTheDetachedInspector() No QRhi found for window 0x1f7119fed60, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::theButtonKnowsTheDetachedInspector() No QRhi found for window 0x1f7119fed60, QQuickRhiItem will not be functional
+PASS   : InfoPaneUiTests::theButtonKnowsTheDetachedInspector()
+QWARN  : InfoPaneUiTests::theInspectorStaysWhenTheBarsHide() No QRhi found for window 0x1f7119ff660, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::theInspectorStaysWhenTheBarsHide() No QRhi found for window 0x1f7119ff660, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::theInspectorStaysWhenTheBarsHide() No QRhi found for window 0x1f7119ff660, QQuickRhiItem will not be functional
+PASS   : InfoPaneUiTests::theInspectorStaysWhenTheBarsHide()
+QWARN  : InfoPaneUiTests::longValuesWrapBetweenWords() No QRhi found for window 0x1f7119fce60, QQuickRhiItem will not be functional
+QWARN  : InfoPaneUiTests::longValuesWrapBetweenWords() No QRhi found for window 0x1f7119fce60, QQuickRhiItem will not be functional
+PASS   : InfoPaneUiTests::longValuesWrapBetweenWords()
+PASS   : InfoPaneUiTests::cleanupTestCase()
+Totals: 8 passed, 0 failed, 0 skipped, 0 blacklisted, 16228ms
+********* Finished testing of InfoPaneUiTests *********

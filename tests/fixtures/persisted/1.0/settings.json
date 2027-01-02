@@ -1,0 +1,186 @@
+{
+    "schema": 1,
+    "appearance": {
+        "family": "graphite",
+        "mode": "dark"
+    },
+    "textScale": 1.25,
+    "reducedMotion": true,
+    "highContrast": true,
+    "largeTargets": true,
+    "boundary": "loop",
+    "wheel": "pan",
+    "wheelModifiers": {
+        "ctrl": "navigate",
+        "shift": "zoom",
+        "alt": "pan-horizontal"
+    },
+    "nearest": true,
+    "backdrop": "#123456",
+    "filmstrip": false,
+    "tree": true,
+    "treePinned": true,
+    "hiddenItems": true,
+    "cullingAdvance": true,
+    "openInNewWindow": true,
+    "sort": {
+        "key": "size",
+        "descending": true,
+        "seed": 7
+    },
+    "storageProfile": "hdd",
+    "bindings": {
+        "fullscreen": "Ctrl+Alt+K"
+    },
+    "layouts": {
+        "4": {
+            "version": 1,
+            "locked": true,
+            "panes": {
+                "filmstrip": {
+                    "region": "bottom",
+                    "order": 2,
+                    "extent": 200,
+                    "visible": false,
+                    "frozen": true
+                }
+            },
+            "center": {
+                "orientation": "vertical",
+                "ratio": 0.25,
+                "mode": "grid"
+            }
+        }
+    },
+    "layoutPresets": {
+        "Made-up preset": {
+            "version": 1,
+            "panes": {
+                "tree": {
+                    "region": "right",
+                    "order": 3,
+                    "extent": 333,
+                    "visible": false
+                }
+            },
+            "center": {
+                "orientation": "vertical",
+                "ratio": 0.75,
+                "mode": "combined"
+            }
+        }
+    },
+    "windows": {
+        "4": {
+            "folder": "/made-up/Trip",
+            "image": "/made-up/Trip/harbour.jpg",
+            "saved": 1780000000,
+            "tabs": [
+                {
+                    "folder": "/made-up/Garden",
+                    "image": ""
+                },
+                {
+                    "folder": "/made-up/Trip",
+                    "image": "/made-up/Trip/harbour.jpg"
+                }
+            ],
+            "activeTab": 1
+        }
+    },
+    "recovery": {
+        "version": 1,
+        "windows": {
+            "4": {
+                "version": 1,
+                "claimNonce": "11111111-2222-4333-8444-555555555555",
+                "pid": 4242,
+                "start": "1000",
+                "state": "dirty",
+                "sequence": "12",
+                "checkpointRevision": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+                "origin": "navigation"
+            }
+        }
+    },
+    "favorites": [
+        {
+            "path": "/made-up/Trip",
+            "alias": "Holiday"
+        }
+    ],
+    "monitorCustomization": {
+        "version": 1,
+        "slots": {
+            "4": {
+                "output": {
+                    "displayId": "made-up-display",
+                    "windowMode": "windowed",
+                    "fitMode": "fill",
+                    "viewportLink": "linked",
+                    "background": "checker",
+                    "backgroundColor": "#123456",
+                    "guides": true,
+                    "imageInfo": true,
+                    "cursorPolicy": "hidden",
+                    "followSelection": false,
+                    "folderChange": "hold",
+                    "slideshowTiming": "independent"
+                },
+                "panes": {
+                    "tree": {
+                        "detached": true,
+                        "displayId": "made-up-display",
+                        "geometry": {
+                            "x": 11,
+                            "y": 22,
+                            "width": 333,
+                            "height": 444
+                        }
+                    }
+                },
+                "presets": [
+                    {
+                        "id": "made-up-id",
+                        "name": "Made-up display",
+                        "kind": "presentation",
+                        "snapshot": {
+                            "output": {
+                                "displayId": "made-up-display",
+                                "windowMode": "windowed",
+                                "fitMode": "fill",
+                                "viewportLink": "linked",
+                                "background": "checker",
+                                "backgroundColor": "#123456",
+                                "guides": true,
+                                "imageInfo": true,
+                                "cursorPolicy": "hidden",
+                                "followSelection": false,
+                                "folderChange": "hold",
+                                "slideshowTiming": "independent"
+                            },
+                            "routingMode": "pinned"
+                        }
+                    }
+                ],
+                "selectedPreset": "made-up-id",
+                "outputsByDisplay": {
+                    "made-up-display": {
+                        "displayId": "made-up-display",
+                        "windowMode": "windowed",
+                        "fitMode": "fill",
+                        "viewportLink": "linked",
+                        "background": "checker",
+                        "backgroundColor": "#123456",
+                        "guides": true,
+                        "imageInfo": true,
+                        "cursorPolicy": "hidden",
+                        "followSelection": false,
+                        "folderChange": "hold",
+                        "slideshowTiming": "independent"
+                    }
+                }
+            }
+        }
+    }
+}

@@ -20,12 +20,12 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 import commit_lint  # noqa: E402
+from gate_scope import SHARED_SKILLS, is_docs_only  # noqa: E402,F401
 
 QUEUE = "docs/WORK-QUEUE.yaml"
 LEGACY_TITLE_LAST_PR = 18
-STATES = {"ready", "implementing", "review", "integration", "done"}
+STATES = {"planned", "ready", "implementing", "review", "integration", "done"}
 LEAD_ONLY = (".github/workflows/", "scripts/ci/", "scripts/lead-")
-SHIPPED_DOCS = {"README.md", "THIRD_PARTY_NOTICES.md"}  # Dockerfile and scripts/build.ps1 copy these
 HOSTED_RUNNER = re.compile(r"^(ubuntu|windows|macos)-[\w.-]+$")
 PR_TRIGGERS = {"pull_request", "pull_request_target", "workflow_run"}
 SIZE_NOTICE = 1500
@@ -35,15 +35,8 @@ SLEEP = re.compile(r"QTest::qWait\s*\(|\bq?[mu]?[Ss]leep\s*\(|this_thread::sleep
 TIMED_WAIT = re.compile(r"QTRY_\w+_WITH_TIMEOUT\s*\(.*?,\s*(\d+)\s*\)\s*;|qWaitFor\s*\(.*?,\s*(\d+)\s*\)|\.wait\s*\(\s*(\d+)\s*\)")
 
 
-def is_docs_only(path, status="M"):
-    """A docs-only pull request skips the builds: nothing here reaches a compiler or a test."""
-    if path in SHIPPED_DOCS:
-        return status != "D"
-    return path.startswith("docs/") or path.endswith(".md")
-
-
 def counts_toward_size(path):
-    return not (is_docs_only(path) or path.endswith((".ts", ".png", ".jpg", ".svg")))
+    return not (is_docs_only(path) or path.endswith((".md", ".ts", ".png", ".jpg", ".svg")))
 
 
 def is_integration_branch(head_ref):

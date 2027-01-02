@@ -1,0 +1,25 @@
+********* Start testing of TiffPluginTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : TiffPluginTests::initTestCase()
+PASS   : TiffPluginTests::pluginComesFromTheBuild()
+PASS   : TiffPluginTests::rgb(none)
+PASS   : TiffPluginTests::rgb(ZIP)
+PASS   : TiffPluginTests::rgb(PackBits)
+PASS   : TiffPluginTests::ink()
+PASS   : TiffPluginTests::writtenFilesReadBack(colour, none)
+PASS   : TiffPluginTests::writtenFilesReadBack(colour, LZW)
+PASS   : TiffPluginTests::writtenFilesReadBack(alpha, none)
+PASS   : TiffPluginTests::writtenFilesReadBack(alpha, LZW)
+PASS   : TiffPluginTests::writtenFilesReadBack(8-bit grey, none)
+PASS   : TiffPluginTests::writtenFilesReadBack(8-bit grey, LZW)
+PASS   : TiffPluginTests::writtenFilesReadBack(16-bit grey, none)
+PASS   : TiffPluginTests::writtenFilesReadBack(16-bit grey, LZW)
+PASS   : TiffPluginTests::writtenFilesReadBack(16-bit colour, none)
+PASS   : TiffPluginTests::writtenFilesReadBack(16-bit colour, LZW)
+PASS   : TiffPluginTests::writtenFilesReadBack(black and white, none)
+PASS   : TiffPluginTests::writtenFilesReadBack(black and white, LZW)
+PASS   : TiffPluginTests::decoderChecksTheSampledSize(one whole block)
+PASS   : TiffPluginTests::decoderChecksTheSampledSize(less than a block)
+PASS   : TiffPluginTests::cleanupTestCase()
+Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 245ms
+********* Finished testing of TiffPluginTests *********

@@ -1,0 +1,402 @@
+B1 round 5 fail-before record. Each mutation was applied alone, built, run with the named tests, and reverted.
+Service: the code of fc7aac1, which is the final service code. Three mutations survived there (unknown-planned-target-is-taken,
+gone-destination-made-again, r4-gone-is-unknown); they were rerun on 47c3199, whose new assertions catch them.
+unreadable-counts-as-gone* and not-found-is-enough put back finding B-2; unreadable-counts-as-changed puts back B-1.
+UI: ui/TransferFlow.qml of 3f38b05. Windows: MSVC 2022, Qt 6.8.3, offscreen. Linux: WSL Ubuntu, GCC, Qt 6.8.3, ext4.
+
+The flaky test aLinkLeftBehindByAMoveIsSaid, 30 runs of the old test with a counter: 29 passed, 1 failed:
+DIAG rows 1 of 2 list height 0 content 270 || FAIL!  : AssetGroupUiTests::aLinkLeftBehindByAMoveIsSaid() 'shown.contains("Not moved") && shown.contains("Done, check it")' returned FALSE. () || Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1283ms
+After the fix, 30 runs in a row on the performance cores: 30 passed.
+
+=== mutation unreadable-counts-as-gone
+file: src/app/copy_move_service.cpp
+edit: return notFound && now.known && (!was.known || now.sameItem(was)) ? Presence::Gone : Presence::Unknown;  ->  return Presence::Gone;
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(still being deleted, after the sync) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(still being deleted, delete) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, folder) Compared lists have different sizes.
+Totals: 11 passed, 17 failed, 0 skipped, 0 blacklisted, 1237ms
+=== mutation unreadable-counts-as-gone-in-the-reader
+file: src/app/copy_move_service.cpp
+edit: if (!now.known) return presenceIn(path, before.parent) == Presence::Gone ? Condition::Gone : Condition::Unknown;  ->  if (!now.known) return Condition::Gone;
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(still being deleted, after the sync) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(still being deleted, delete) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+Totals: 4 passed, 23 failed, 0 skipped, 0 blacklisted, 1845ms
+=== mutation unreadable-counts-as-changed
+file: src/app/copy_move_service.cpp
+edit: if (!now.known) return presenceIn(path, before.parent) == Presence::Gone ? Condition::Gone : Condition::Unknown;  ->  if (!now.known) return Condition::Changed;
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, file) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(still being deleted, after the sync) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(still being deleted, delete) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+Totals: 4 passed, 24 failed, 0 skipped, 0 blacklisted, 1837ms
+=== mutation not-found-is-enough
+file: src/app/copy_move_service.cpp
+edit: return notFound && now.known && (!was.known || now.sameItem(was)) ?  ->  return notFound ?
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, delete, folder) Compared lists have different sizes.
+Totals: 12 passed, 15 failed, 0 skipped, 0 blacklisted, 1255ms
+=== mutation another-parent-is-enough
+file: src/app/copy_move_service.cpp
+edit: (!was.known || now.sameItem(was)) ? Presence::Gone  ->  true ? Presence::Gone
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, folder) Compared lists have different sizes.
+Totals: 22 passed, 4 failed, 0 skipped, 0 blacklisted, 1325ms
+=== mutation another-file-in-another-folder-is-changed
+file: src/app/copy_move_service.cpp
+edit: return !before.parent.known || parent.sameItem(before.parent) ? Condition::Changed : Condition::Unknown;  ->  return Condition::Changed;
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another file in another folder, after the sync) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another file in another folder, delete) Compared lists have different sizes.
+Totals: 24 passed, 2 failed, 0 skipped, 0 blacklisted, 1251ms
+=== mutation unknown-is-silent
+file: src/app/copy_move_service.cpp
+edit: case copy_safety::Removal::Unknown: warning = sourceUnknown; break;  ->  case copy_safety::Removal::Unknown: break;
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(still being deleted, after the sync) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another file in another folder, after the sync) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(still being deleted, delete) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+Totals: 4 passed, 22 failed, 0 skipped, 0 blacklisted, 1054ms
+=== mutation unknown-identity-is-silent
+file: src/app/copy_move_service.cpp
+edit: if (now == copy_safety::Condition::Unknown) warning = sourceUnknown;
+                    else if (now != copy_safety::Condition::Gone) {  ->  if (now != copy_safety::Condition::Gone && now != copy_safety::Condition::Unknown) {
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, folder) Compared lists have different sizes.
+Totals: 24 passed, 2 failed, 0 skipped, 0 blacklisted, 2036ms
+=== mutation unknown-folder-is-silent
+file: src/app/copy_move_service.cpp
+edit: else if (original != Condition::Gone) warning =  ->  else if (false) warning =
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(drive removed, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aFolderThatCannotBeCheckedIsLeft() Compared lists have different sizes.
+Totals: 16 passed, 11 failed, 0 skipped, 0 blacklisted, 1004ms
+=== mutation folder-removed-unchecked
+file: src/app/copy_move_service.cpp
+edit: if (original == Condition::Unchanged) original = QDir()  ->  if (true) original = QDir()
+FAIL!  : AssetGroupTests::aFolderThatCannotBeCheckedIsLeft() Compared lists have different sizes.
+FAIL!  : AssetGroupTests::anotherFolderInItsPlaceIsNotRemoved() Compared lists have different sizes.
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 38ms
+=== mutation copy-not-rechecked
+file: src/app/copy_move_service.cpp
+edit: if (copyState.size != sourceState.size || !copy_safety::stateOf(destPath).sameContents(copyState)) return fail(copyUnconfirmed);  ->  (removed)
+FAIL!  : AssetGroupTests::aCopyThatCannotBeConfirmedKeepsTheSource(unreadable before the delete) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aCopyThatCannotBeConfirmedKeepsTheSource(gone before the delete) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aCopyThatCannotBeConfirmedKeepsTheSource(edited before the delete) Compared lists have different sizes.
+Totals: 4 passed, 3 failed, 0 skipped, 0 blacklisted, 97ms
+=== mutation unreadable-copy-is-a-mismatch
+file: src/app/copy_move_service.cpp
+edit: if (synced && complete && !copyState.known) return fail(copyUnconfirmed);  ->  (removed)
+FAIL!  : AssetGroupTests::aCopyThatCannotBeConfirmedKeepsTheSource(unreadable when it is verified, move) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aCopyThatCannotBeConfirmedKeepsTheSource(unreadable when it is verified, copy) Compared lists differ at index 0.
+Totals: 5 passed, 2 failed, 0 skipped, 0 blacklisted, 157ms
+=== mutation complete-copy-always-taken-back
+file: src/app/copy_move_service.cpp
+edit: if (!there && complete) return fail(copyUnconfirmed);  ->  (removed)
+FAIL!  : AssetGroupTests::aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere(complete, source unreadable) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere(complete, source gone) Compared lists differ at index 0.
+Totals: 6 passed, 2 failed, 0 skipped, 0 blacklisted, 102ms
+=== mutation copy-removed-by-name
+file: src/app/copy_move_service.cpp
+edit: if (copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) != copy_safety::Removal::Removed) {  ->  QFile::remove(destPath); if (false) {
+FAIL!  : AssetGroupTests::aCopyThatStaysBehindIsSaid(outdated, unreadable) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aCopyThatStaysBehindIsSaid(unfinished, unreadable) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aCopyThatStaysBehindIsSaid(outdated, open in another program) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aCopyThatStaysBehindIsSaid(unfinished, open in another program) Compared lists differ at index 0.
+Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 92ms
+=== mutation interrupted-says-unchanged
+file: src/app/copy_move_service.cpp
+edit: return fail(there ? why :  ->  return fail(true ? why :
+FAIL!  : AssetGroupTests::aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere(partial, source unreadable) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere(partial, source gone) Compared lists differ at index 0.
+Totals: 6 passed, 2 failed, 0 skipped, 0 blacklisted, 170ms
+=== mutation unknown-stops-an-overwrite
+file: src/app/copy_move_service.cpp
+edit: copy_safety::conditionOf(src, before) == copy_safety::Condition::Changed;  ->  copy_safety::conditionOf(src, before) != copy_safety::Condition::Unchanged;
+FAIL!  : AssetGroupTests::anOverwriteWithAnUnknownSourceKeepsTheNewCopy(replaced) Compared lists have different sizes.
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 132ms
+=== mutation temporary-thrown-away
+file: src/app/copy_move_service.cpp
+edit: if (complete && !sourceIsThere()) {  ->  if (false) {
+FAIL!  : AssetGroupTests::anOverwriteWithAnUnknownSourceKeepsTheNewCopy(the replace fails) 'failuresOf(finished)[0].contains("The copy is kept as " + QDir::toNativeSeparators(target.filePath("a (2).txt")))' returned FALSE. (a.txt:
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 132ms
+=== mutation unknown-backup-name-is-free
+file: src/app/copy_move_service.cpp
+edit: if (presenceOf(backupPath) != Presence::Gone) {  ->  if (presenceOf(backupPath) == Presence::Present) {
+FAIL!  : AssetGroupTests::aReplaceThatCannotCheckItsFilesRemovesNothing() '!copy_safety::replaceFileAtomically(fresh, old, &error, &displaced)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 7ms
+=== mutation unknown-backup-is-no-backup
+file: src/app/copy_move_service.cpp
+edit: if (setAside != Presence::Gone) {  ->  if (setAside == Presence::Present) {
+FAIL!  : AssetGroupTests::aReplaceThatCannotCheckItsFilesRemovesNothing() 'displaced' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 10ms
+=== mutation copied-without-a-state
+file: src/app/copy_move_service.cpp
+edit: if (!sourceState.known) return fail(unreadable);  ->  (removed)
+FAIL!  : AssetGroupTests::aSourceThatCannotBeReadIsNotCalledMissing() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 50ms
+=== mutation unreadable-is-missing
+file: src/app/copy_move_service.cpp
+edit: return fail(copy_safety::presenceOf(src) == copy_safety::Presence::Gone ?  ->  return fail(true ?
+FAIL!  : AssetGroupTests::aSourceThatCannotBeReadIsNotCalledMissing() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 41ms
+=== mutation unreadable-link-is-broken
+file: src/app/copy_move_service.cpp
+edit: return !pointsTo.isEmpty() && copy_safety::presenceOf(pointsTo) == copy_safety::Presence::Gone;  ->  return true;
+FAIL!  : AssetGroupTests::aSourceThatCannotBeReadIsNotCalledMissing() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 158ms
+=== mutation unlistable-unknown-folder
+file: src/app/copy_move_service.cpp
+edit: return fail(sourceFolder.item.known ?  ->  return fail(true ?
+FAIL!  : AssetGroupTests::aSourceThatCannotBeReadIsNotCalledMissing() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 68ms
+=== mutation unknown-target-is-taken
+file: src/app/copy_move_service.cpp
+edit: if (presence == copy_safety::Presence::Unknown) { failure = kCannotWrite; return QString(); }  ->  (removed)
+FAIL!  : AssetGroupTests::aTargetThatCannotBeCheckedIsNeitherFreeNorTaken() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 27ms
+=== mutation unknown-planned-target-is-taken
+file: src/app/copy_move_service.cpp
+edit: if (taken == copy_safety::Presence::Unknown) return fail(kCannotWrite);  ->  if (taken == copy_safety::Presence::Unknown) return fail(destinationChanged);
+FAIL!  : AssetGroupTests::aPlanSaysUnreadableNotGone() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 143ms
+=== mutation half-an-asset
+file: src/app/copy_move_service.cpp
+edit: else if (taken == copy_safety::Presence::Unknown) skippedWhy = kCannotWrite;  ->  (removed)
+FAIL!  : AssetGroupTests::aPlanSaysUnreadableNotGone() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 108ms
+=== mutation gone-destination-made-again
+file: src/app/copy_move_service.cpp
+edit: if (entered.empty() && !planned) QDir()  ->  if (entered.empty()) QDir()
+FAIL!  : AssetGroupTests::aPlanSaysUnreadableNotGone() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 172ms
+=== mutation plan-unreadable-is-missing
+file: src/app/copy_move_service.cpp
+edit: gone ? QStringLiteral("missing") :  ->  true ? QStringLiteral("missing") :
+FAIL!  : AssetGroupTests::aPlanSaysUnreadableNotGone() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 51ms
+=== mutation snapshot-unreadable-is-missing
+file: src/app/asset_group.cpp
+edit: == copy_safety::Presence::Gone ? SnapshotState::Missing : SnapshotState::Unknown;  ->  == copy_safety::Presence::Gone ? SnapshotState::Missing : SnapshotState::Missing;
+FAIL!  : AssetGroupTests::aPlanSaysUnreadableNotGone() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 71ms
+=== mutation change-time-not-compared
+file: src/app/copy_move_service.cpp
+edit: bool operator==(const FileState&) const = default;  ->  bool operator==(const FileState& o) const { return known == o.known && volume == o.volume && file == o.file && size == o.size && modified == o.modified; }
+FAIL!  : AssetGroupTests::anEditThatPutsTheTimeBackIsKept(while it is read) Compared values are not the same
+FAIL!  : AssetGroupTests::anEditThatPutsTheTimeBackIsKept(sync) Compared values are not the same
+FAIL!  : AssetGroupTests::anEditThatPutsTheTimeBackIsKept(after the sync) Compared values are not the same
+FAIL!  : AssetGroupTests::anEditThatPutsTheTimeBackIsKept(delete) Compared values are not the same
+Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 124ms
+=== mutation r4-size-only
+file: src/app/copy_move_service.cpp
+edit: now.known && now == before.item) return  ->  now.known && now.size == before.item.size) return
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(during the copy, same size) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(after the sync, same size) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(just before the delete, same size) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(over a file, during the copy) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(over a file, just before the delete) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceReplacedDuringAMoveIsKept() Compared values are not the same
+Totals: 3 passed, 6 failed, 0 skipped, 0 blacklisted, 444ms
+=== mutation r4-delete-unchecked
+file: src/app/copy_move_service.cpp
+edit: : copy_safety::removeIfUnchanged(src, before)) {  ->  : QFile::remove(src) ? copy_safety::Removal::Removed : copy_safety::Removal::Kept) {
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(during the copy, same size) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(during the sync, longer) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(after the sync, same size) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(just before the delete, same size) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(over a file, just before the delete) Compared values are not the same
+FAIL!  : AssetGroupTests::aSourceOpenForWritingIsKept() Compared values are not the same
+Totals: 3 passed, 6 failed, 0 skipped, 0 blacklisted, 437ms
+=== mutation r4-deletes-under-a-writer
+file: src/app/copy_move_service.cpp
+edit: if (now == Condition::Unchanged && opened) {  ->  if (now == Condition::Unchanged) {
+FAIL!  : AssetGroupTests::aSourceOpenForWritingIsKept() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 64ms
+=== mutation r4-gone-is-unknown
+file: src/app/copy_move_service.cpp
+edit: case Condition::Gone: return Removal::Removed;  ->  case Condition::Gone: return Removal::Unknown;
+FAIL!  : AssetGroupTests::aSourceGoneBeforeTheDeleteLeavesItsCopy() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 67ms
+=== mutation r4-name-lingers
+file: src/app/copy_move_service.cpp
+edit: (SetFileInformationByHandle(handle, FileDispositionInfoEx, &atOnce, sizeof(atOnce))
+                ||  ->  (
+FAIL!  : AssetGroupTests::aSourceBeingReadIsStillRemovedAtOnce() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 70ms
+=== mutation r3-delete-when-unknown-identity
+file: src/app/copy_move_service.cpp
+edit: if (match == copy_safety::FileIdentityMatch::Unknown) {
+                    const  ->  if (false) {
+                    const
+FAIL!  : AssetGroupTests::aSourceOfUnknownIdentityIsKept() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 57ms
+
+--- UI
+=== mutation ui-unknown-has-no-text
+file: ui/TransferFlow.qml
+edit: if (error.startsWith("SourceUnknown"))  ->  if (false)
+FAIL!  : AssetGroupUiTests::anUncheckedOriginalIsSaidWithItsCopysFolder() 'shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub"))))' returned FALSE. (Glancelot | Your photographs, front and center. |
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1503ms
+=== mutation ui-inner-folder-repeats
+file: ui/TransferFlow.qml
+edit: || error.startsWith("SourceUnknown: the original folder")  ->  (removed)
+FAIL!  : AssetGroupUiTests::anUncheckedOriginalIsSaidWithItsCopysFolder() 'shown.contains("Moved, with 2 things to check")' returned FALSE. (Glancelot | Your photographs, front and center. | Open a photo | or drop a JPEG or PNG he
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1519ms
+=== mutation ui-destination-not-carried
+file: ui/TransferFlow.qml
+edit: destination: destination, error  ->  destination: "", error
+FAIL!  : AssetGroupUiTests::anUncheckedOriginalIsSaidWithItsCopysFolder() 'shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub"))))' returned FALSE. (Glancelot | Your photographs, front and center. |
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(copy unconfirmed) 'shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text)' returned FALSE. (Glancelot | Your photographs, front
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(unfinished copy left) 'shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text)' returned FALSE. (Glancelot | Your photographs, fr
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(outdated copy left) 'shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text)' returned FALSE. (Glancelot | Your photographs, fron
+Totals: 4 passed, 4 failed, 0 skipped, 0 blacklisted, 7178ms
+=== mutation ui-footer-always
+file: ui/TransferFlow.qml
+edit: ["Missing", "Unreadable", "Interrupted", "CopyUnconfirmed"]  ->  ["Missing"]
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(unreadable) Compared values are not the same
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(copy unconfirmed) Compared values are not the same
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(interrupted) Compared values are not the same
+Totals: 4 passed, 3 failed, 0 skipped, 0 blacklisted, 6537ms
+=== mutation ui-outdated-copy-unsaid
+file: ui/TransferFlow.qml
+edit: if (error.startsWith("ChangedCopyLeft"))  ->  if (false)
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(outdated copy left) 'shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text)' returned FALSE. (Glancelot | Your photographs, fron
+Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 6236ms
+=== mutation ui-unfinished-copy-unsaid
+file: ui/TransferFlow.qml
+edit: if (error.startsWith("CopyLeft")) return  ->  if (false) return
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(unfinished copy left) 'shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text)' returned FALSE. (Glancelot | Your photographs, fr
+Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 6959ms
+=== mutation ui-unconfirmed-unsaid
+file: ui/TransferFlow.qml
+edit: if (error.startsWith("CopyUnconfirmed"))  ->  if (false)
+FAIL!  : AssetGroupUiTests::whatCouldNotBeCheckedIsSaid(copy unconfirmed) 'shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text)' returned FALSE. (Glancelot | Your photographs, front
+Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 7055ms
+
+--- Linux
+=== mutation not-found-is-enough (Linux)
+edit: s/return notFound \&\& now.known .*? Presence::Gone/return notFound ? Presence::Gone/
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, folder) Compared lists have different sizes.
+Totals: 18 passed, 6 failed, 0 skipped, 0 blacklisted, 570ms
+=== mutation another-parent-is-enough (Linux)
+edit: s/(!was.known || now.sameItem(was)) ? Presence::Gone/true ? Presence::Gone/
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, folder) Compared lists have different sizes.
+Totals: 17 passed, 6 failed, 0 skipped, 0 blacklisted, 540ms
+=== mutation unreadable-counts-as-gone (Linux)
+edit: s/if (!now.known) return presenceIn(path, before.parent).*$/if (!now.known) return Condition::Gone;/
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aFolderThatCannotBeCheckedIsLeft() Compared lists have different sizes.
+Totals: 5 passed, 19 failed, 0 skipped, 0 blacklisted, 572ms
+=== mutation unreadable-counts-as-changed (Linux)
+edit: s/if (!now.known) return presenceIn(path, before.parent).*$/if (!now.known) return Condition::Changed;/
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, sync, file) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, sync, file) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, file) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, sync, folder) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, sync, folder) Compared lists differ at index 0.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, after the sync, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(unreadable, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(its folder renamed, delete, folder) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aSourceThatCannotBeCheckedIsKept(another folder in its place, delete, folder) Compared lists have different sizes.
+Totals: 5 passed, 18 failed, 0 skipped, 0 blacklisted, 634ms
+=== mutation unread-target-replaced (Linux)
+edit: s/if (!targetRead \&\& errno != ENOENT) {/if (false) {/
+FAIL!  : AssetGroupTests::aReplaceThatCannotCheckItsFilesRemovesNothing() '!copy_safety::replaceFileAtomically(fresh, old, &error, &displaced)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 312ms
+=== mutation change-time-not-compared (Linux)
+edit: s/const timespec\& changed = info.st_ctim;/const timespec changed{};/
+FAIL!  : AssetGroupTests::anEditThatPutsTheTimeBackIsKept(while it is read) Compared values are not the same
+FAIL!  : AssetGroupTests::anEditThatPutsTheTimeBackIsKept(sync) Compared values are not the same
+FAIL!  : AssetGroupTests::anEditThatPutsTheTimeBackIsKept(after the sync) Compared values are not the same
+FAIL!  : AssetGroupTests::anEditThatPutsTheTimeBackIsKept(delete) Compared values are not the same
+Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 455ms

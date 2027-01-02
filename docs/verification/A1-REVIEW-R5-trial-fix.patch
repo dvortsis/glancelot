@@ -1,0 +1,28 @@
+diff --git a/ui/PhotoGrid.qml b/ui/PhotoGrid.qml
+index af3005f..4b4f68b 100644
+--- a/ui/PhotoGrid.qml
++++ b/ui/PhotoGrid.qml
+@@ -303,7 +303,9 @@ Rectangle {
+         contextRequested(Math.max(grid.x, Math.min(x, grid.x + grid.width - 1)), Math.max(grid.y, Math.min(y, grid.y + grid.height - 1)), row)
+     }
+     function goUp() { if (inputEnabled && parentPath.length) { noticeText = ""; viewer.navigateDirectory(parentPath) } }
++    property string clickedPath: ""
+     function clickRow(row, modifiers) {
++        clickedPath = fileGrid.pathAt(row)
+         settleByUser()
+         const ctrl = (modifiers & Qt.ControlModifier) !== 0, shift = (modifiers & Qt.ShiftModifier) !== 0
+         fileGrid.select(row, ctrl && shift ? panel.modeExtendRange : shift ? panel.modeRange
+@@ -902,8 +904,11 @@ Rectangle {
+                 anchors.fill: parent
+                 acceptedButtons: Qt.LeftButton
+                 onPressedChanged: panel.pressedCell = pressed ? cell : null // it may become a drag, from where the view is now
+-                onClicked: mouse => panel.clickRow(cell.index, mouse.modifiers)
+-                onDoubleClicked: mouse => { if (!(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) { panel.select(cell.index); panel.activate() } }
++                property string pressedPath: "" // the new order can put another file under this item before the release
++                onPressed: pressedPath = cell.path
++                onClicked: mouse => { const row = fileGrid.rowOf(pressedPath); if (row >= 0) panel.clickRow(row, mouse.modifiers) }
++                // Rows can arrive between the two clicks and put another file here: the first click chose the file.
++                onDoubleClicked: mouse => { if (!(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) { panel.select(Math.max(0, fileGrid.rowOf(panel.clickedPath.length ? panel.clickedPath : cell.path))); panel.activate() } }
+             }
+             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
+             background: Rectangle {

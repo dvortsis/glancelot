@@ -1,8 +1,14 @@
 #include "glancelot/metadata_model.hpp"
+#include "metadata_inspector_model.hpp"
+#include "metadata_text.hpp"
 #include <QGuiApplication>
 #include <QClipboard>
 
+using glancelot::detail::displayLine;
+using glancelot::detail::displayText;
+
 struct MetadataModel::Private {
+    MetadataInspectorModel* details = nullptr; // a child
     glancelot::MetadataRecord record;
     QList<glancelot::MetadataItem> filteredItems;
     bool loading = false;
@@ -34,6 +40,7 @@ MetadataModel::MetadataModel(QObject* parent)
     : QAbstractListModel(parent)
     , d(std::make_unique<Private>())
 {
+    d->details = new MetadataInspectorModel(this);
 }
 
 MetadataModel::~MetadataModel() = default;
@@ -50,9 +57,9 @@ QVariant MetadataModel::data(const QModelIndex& index, int role) const {
     const auto& item = d->filteredItems.at(index.row());
     switch (role) {
     case KeyRole: return item.key;
-    case LabelRole: return item.label;
-    case ValueRole: return item.value;
-    case RawValueRole: return item.rawValue;
+    case LabelRole: return displayLine(item.label); // of a PNG text: the file's own word
+    case ValueRole: return displayText(item.value);
+    case RawValueRole: return displayText(item.rawValue);
     case CategoryRole: return item.category;
     default: return {};
     }
@@ -111,12 +118,10 @@ void MetadataModel::setCategoryFilter(const QString& category) {
 QString MetadataModel::cameraSummary() const {
     // No camera is an empty summary, not display text: the HUD hides the line without comparing translated strings.
     if (d->record.cameraMake.isEmpty() && d->record.cameraModel.isEmpty()) return {};
-    if (d->record.cameraMake.isEmpty()) return d->record.cameraModel;
-    if (d->record.cameraModel.isEmpty()) return d->record.cameraMake;
     if (d->record.cameraModel.startsWith(d->record.cameraMake, Qt::CaseInsensitive)) {
-        return d->record.cameraModel;
+        return displayLine(d->record.cameraModel);
     }
-    return d->record.cameraMake + QStringLiteral(" ") + d->record.cameraModel;
+    return displayLine(QString(d->record.cameraMake + QStringLiteral(" ") + d->record.cameraModel));
 }
 
 QString MetadataModel::exposureSummary() const {
@@ -135,19 +140,23 @@ QString MetadataModel::dimensionsSummary() const {
 }
 
 QString MetadataModel::dateTimeSummary() const {
-    return d->record.dateTimeOriginal.isEmpty() ? d->record.dateTimeDigitized : d->record.dateTimeOriginal;
+    return displayLine(d->record.dateTimeOriginal.isEmpty() ? d->record.dateTimeDigitized : d->record.dateTimeOriginal);
 }
 
 QString MetadataModel::locationSummary() const {
     if (!d->record.hasGps) return {};
     if (!d->record.gpsLatitudeStr.isEmpty() && !d->record.gpsLongitudeStr.isEmpty()) {
-        return d->record.gpsLatitudeStr + QStringLiteral(", ") + d->record.gpsLongitudeStr;
+        return displayLine(QString(d->record.gpsLatitudeStr + QStringLiteral(", ") + d->record.gpsLongitudeStr));
     }
     return QString::asprintf("%.6f, %.6f", d->record.latitude, d->record.longitude);
 }
 
 bool MetadataModel::hasGps() const {
     return d->record.hasGps;
+}
+
+QObject* MetadataModel::details() const {
+    return d->details;
 }
 
 QString MetadataModel::filePath() const {
@@ -164,6 +173,7 @@ void MetadataModel::setRecord(const glancelot::MetadataRecord& record) {
     d->loading = false;
     d->applyFilter();
     endResetModel();
+    d->details->refill();
     emit recordChanged();
     emit countChanged();
     emit loadingChanged();
@@ -181,6 +191,7 @@ void MetadataModel::clear() {
     d->filteredItems.clear();
     d->loading = false;
     endResetModel();
+    d->details->refill();
     emit recordChanged();
     emit countChanged();
     emit loadingChanged();
@@ -193,7 +204,7 @@ QString MetadataModel::copySummary() const {
     if (!dims.isEmpty()) lines << (QStringLiteral("Dimensions: ") + dims);
     const QString cam = cameraSummary();
     if (!cam.isEmpty()) lines << (QStringLiteral("Camera: ") + cam);
-    if (!d->record.lensModel.isEmpty()) lines << (QStringLiteral("Lens: ") + d->record.lensModel);
+    if (!d->record.lensModel.isEmpty()) lines << (QStringLiteral("Lens: ") + displayLine(d->record.lensModel));
     const QString exp = exposureSummary();
     if (!exp.isEmpty()) lines << (QStringLiteral("Exposure: ") + exp);
     const QString dt = dateTimeSummary();
@@ -222,9 +233,9 @@ QString MetadataModel::copyTag(const QString& key) const {
     for (const auto& item : d->record.items) {
         if (item.key == key) {
             if (auto* clip = QGuiApplication::clipboard()) {
-                clip->setText(item.value);
+                clip->setText(displayText(item.value));
             }
-            return item.value;
+            return displayText(item.value);
         }
     }
     return {};

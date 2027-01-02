@@ -1,0 +1,14 @@
+********* Start testing of FavoritesTests *********
+PASS   : FavoritesTests::initTestCase()
+PASS   : FavoritesTests::initialEmptyDefaults()
+PASS   : FavoritesTests::addAndDuplicatePrevention()
+PASS   : FavoritesTests::removeByPathAndIndex()
+PASS   : FavoritesTests::reorderMoveAndBounds()
+PASS   : FavoritesTests::aliasUpdate()
+PASS   : FavoritesTests::currentDirectoryTracking()
+PASS   : FavoritesTests::settingsPersistenceAndPreservation()
+PASS   : FavoritesTests::missingMountHandlingNoProbe()
+PASS   : FavoritesTests::backwardCompatibleStringArray()
+PASS   : FavoritesTests::cleanupTestCase()
+Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 288ms
+********* Finished testing of FavoritesTests *********

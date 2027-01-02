@@ -1,0 +1,160 @@
+********* Start testing of B1FollowupOpenedUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : B1FollowupOpenedUiTests::initTestCase()
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab) QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab) No QRhi found for window 0x25b943ea3c0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab) No QRhi found for window 0x25b943ea3c0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab) No QRhi found for window 0x25b943ea3c0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab) No QRhi found for window 0x25b943ea3c0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab) No QRhi found for window 0x25b943ea3c0, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo, one more tab) No QRhi found for window 0x25b98159830, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo, one more tab) No QRhi found for window 0x25b98159830, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo, one more tab) No QRhi found for window 0x25b98159830, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo, one more tab) No QRhi found for window 0x25b98159830, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone, one more tab) No QRhi found for window 0x25b9815b730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone, one more tab) No QRhi found for window 0x25b9815b730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone, one more tab) No QRhi found for window 0x25b9815b730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone, one more tab) No QRhi found for window 0x25b9815b730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone, one more tab) No QRhi found for window 0x25b9815b730, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab, one more tab) No QRhi found for window 0x25b9815b030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab, one more tab) No QRhi found for window 0x25b9815b030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab, one more tab) No QRhi found for window 0x25b9815b030, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder, one more tab) No QRhi found for window 0x25b97efeea0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder, one more tab) No QRhi found for window 0x25b97efeea0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder, one more tab) No QRhi found for window 0x25b97efeea0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder, one more tab) No QRhi found for window 0x25b97efeea0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder, one more tab) No QRhi found for window 0x25b97efeea0, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo, one more tab) No QRhi found for window 0x25b9815c130, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo, one more tab) No QRhi found for window 0x25b9815c130, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo, one more tab) No QRhi found for window 0x25b9815c130, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo, one more tab) No QRhi found for window 0x25b9815c130, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder, one more tab) No QRhi found for window 0x25b9815a030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder, one more tab) No QRhi found for window 0x25b9815a030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder, one more tab) No QRhi found for window 0x25b9815a030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder, one more tab) No QRhi found for window 0x25b9815a030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder, one more tab) No QRhi found for window 0x25b9815a030, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab, one more tab) No QRhi found for window 0x25b9815a530, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab, one more tab) No QRhi found for window 0x25b9815a530, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab, one more tab) No QRhi found for window 0x25b9815a530, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab, one more tab) No QRhi found for window 0x25b9815a530, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow, one more tab) No QRhi found for window 0x25b93c49930, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow, one more tab) No QRhi found for window 0x25b93c49930, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow, one more tab) No QRhi found for window 0x25b93c49930, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow, one more tab) No QRhi found for window 0x25b93c49930, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next, one more tab) No QRhi found for window 0x25b9815bc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next, one more tab) No QRhi found for window 0x25b9815bc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next, one more tab) No QRhi found for window 0x25b9815bc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next, one more tab) No QRhi found for window 0x25b9815bc30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous, one more tab) No QRhi found for window 0x25b9815ba30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous, one more tab) No QRhi found for window 0x25b9815ba30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous, one more tab) No QRhi found for window 0x25b9815ba30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous, one more tab) No QRhi found for window 0x25b9815ba30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview, one more tab) No QRhi found for window 0x25b9815c030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview, one more tab) No QRhi found for window 0x25b9815c030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview, one more tab) No QRhi found for window 0x25b9815c030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview, one more tab) No QRhi found for window 0x25b9815c030, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree, one more tab) No QRhi found for window 0x25b9815b830, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree, one more tab) No QRhi found for window 0x25b9815b830, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree, one more tab) No QRhi found for window 0x25b9815b830, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree, one more tab) No QRhi found for window 0x25b9815b830, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, one more tab) No QRhi found for window 0x25b9815c730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, one more tab) No QRhi found for window 0x25b9815c730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, one more tab) No QRhi found for window 0x25b9815c730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, one more tab) No QRhi found for window 0x25b9815c730, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos, one more tab) No QRhi found for window 0x25b9815a630, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos, one more tab) No QRhi found for window 0x25b9815a630, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos, one more tab) No QRhi found for window 0x25b9815a630, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos, one more tab) No QRhi found for window 0x25b9815a630, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos, one more tab) No QRhi found for window 0x25b9815a630, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder, one more tab) No QRhi found for window 0x25b9815be30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo, one more tab) No QRhi found for window 0x25b9815b430, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo, one more tab) No QRhi found for window 0x25b9815b430, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo, one more tab) No QRhi found for window 0x25b9815b430, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo, one more tab) No QRhi found for window 0x25b9815b430, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder, one more tab) No QRhi found for window 0x25b9815ba30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder, one more tab) No QRhi found for window 0x25b9815ba30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder, one more tab) No QRhi found for window 0x25b9815ba30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder, one more tab) No QRhi found for window 0x25b9815ba30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder, one more tab) No QRhi found for window 0x25b98159b30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder, one more tab) No QRhi found for window 0x25b98159b30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder, one more tab) No QRhi found for window 0x25b98159b30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder, one more tab) No QRhi found for window 0x25b98159b30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder, one more tab) No QRhi found for window 0x25b98159430, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder, one more tab) No QRhi found for window 0x25b98159430, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder, one more tab) No QRhi found for window 0x25b98159430, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder, one more tab) No QRhi found for window 0x25b98159430, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change, one more tab) No QRhi found for window 0x25b9815cc30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown, one more tab) No QRhi found for window 0x25b9815c230, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown, one more tab) No QRhi found for window 0x25b9815c230, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown, one more tab) No QRhi found for window 0x25b9815c230, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk, one more tab) No QRhi found for window 0x25b9815ad30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk, one more tab) No QRhi found for window 0x25b9815ad30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk, one more tab) No QRhi found for window 0x25b9815ad30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk, one more tab) No QRhi found for window 0x25b9815ad30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, one more tab) No QRhi found for window 0x25b9815d030, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere, one more tab) No QRhi found for window 0x25b98159730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere, one more tab) No QRhi found for window 0x25b98159730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere, one more tab) No QRhi found for window 0x25b98159730, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere, one more tab) No QRhi found for window 0x25b98159730, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere, one more tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens, one more tab) No QRhi found for window 0x25b9815ab30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens, one more tab) No QRhi found for window 0x25b9815ab30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens, one more tab) No QRhi found for window 0x25b9815ab30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens, one more tab) No QRhi found for window 0x25b9815ab30, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens, one more tab)
+PASS   : B1FollowupOpenedUiTests::cleanupTestCase()
+Totals: 31 passed, 0 failed, 0 skipped, 0 blacklisted, 44748ms
+********* Finished testing of B1FollowupOpenedUiTests *********

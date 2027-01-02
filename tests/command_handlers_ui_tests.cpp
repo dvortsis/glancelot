@@ -297,9 +297,12 @@ private slots:
         QVERIFY(openAlbum(h, album));
         h.viewer.setTreeVisible(true);
         auto* list = named(h.window, "folderList"); QVERIFY(list);
+        QVERIFY(activate(h));
         QTRY_VERIFY_WITH_TIMEOUT(h.folders.count() > 0, 10000);
+        list->forceActiveFocus(Qt::TabFocusReason); // the command means the tree's row only while the list has the keys
         list->setProperty("currentIndex", 0); // a drive or filesystem root
-        h.window->setProperty("focusRegion", "tree");
+        QTRY_VERIFY_WITH_TIMEOUT(list->hasActiveFocus() && h.window->property("focusRegion").toString() == "tree", 10000);
+        QCOMPARE(list->property("currentIndex").toInt(), 0);
         auto* flow = h.object("deleteFlow"); QVERIFY(flow);
         FIRE(h, "delete-selection");
         QVERIFY2(flow->property("noticeText").toString().contains("can't be moved"), qPrintable(flow->property("noticeText").toString()));
@@ -349,18 +352,47 @@ private slots:
         QCOMPARE(normal(flow->property("newFolderParentDir")), album.album() + "/sub");
     }
 
-    // ---- TransferHud
+    // ---- TransferFlow: it owns cut, copy and paste, so a paste is always planned before anything runs
     void cutAndCopyMarkTheSelection() {
         Album album; Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
         QVERIFY(openGrid(h, album));
         auto* service = h.viewer.copyMoveService(); QVERIFY(service);
+        auto* flow = h.object("transferFlow"); QVERIFY(flow);
         h.fileGrid.select(rowOf(h, album.photo(2)));
+        QSignalSpy marked(service, &glancelot::CopyMoveService::clipboardChanged);
         FIRE(h, "cut-selection");
         QVERIFY(service->hasClipboardTargets());
         QCOMPARE(service->clipboardMode(), QString("cut"));
+        QCOMPARE(marked.size(), 1); // one handler
+        QCOMPARE(flow->property("clipboardPaths").toStringList().size(), 1); // through the flow, which remembers it
+        QCOMPARE(normal(flow->property("clipboardPaths").toStringList().first()), album.photo(2));
         FIRE(h, "copy-selection");
         QVERIFY(service->hasClipboardTargets());
         QCOMPARE(service->clipboardMode(), QString("copy"));
+        QCOMPARE(marked.size(), 2);
+        service->clearClipboard();
+    }
+    // A name already at the destination is something to decide, so the paste stops at the confirmation. A second handler that
+    // called the service's pasteTo would copy straight away as "p1 (2).png".
+    void pasteWithACollisionAsksFirst() {
+        Album album; Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+        QVERIFY(openAlbum(h, album));
+        auto* service = h.viewer.copyMoveService(); QVERIFY(service);
+        QVERIFY(QFile::copy(album.photo(1), album.other() + "/p1.png"));
+        FIRE(h, "copy-selection");
+        h.viewer.navigateDirectory(album.other());
+        QTRY_COMPARE_WITH_TIMEOUT(normal(h.viewer.directory()), album.other(), 10000);
+        QSignalSpy started(service, &glancelot::CopyMoveService::itemStarted);
+        FIRE(h, "paste");
+        auto* flow = h.object("transferFlow"); QVERIFY(flow);
+        QTRY_COMPARE_WITH_TIMEOUT(flow->property("phase").toString(), QString("confirm"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(flow->property("modal").toBool(), 10000);
+        QVERIFY(started.isEmpty());
+        QCOMPARE(QDir(album.other()).entryList(QDir::Files).size(), 1);
+        QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QObject*>("transferConfirmation"), "close"));
+        QTRY_VERIFY_WITH_TIMEOUT(!flow->property("modal").toBool(), 10000);
+        QVERIFY(started.isEmpty());
+        QCOMPARE(QDir(album.other()).entryList(QDir::Files).size(), 1);
         service->clearClipboard();
     }
     void copyMarksTheOpenPhotoWithoutASelection() {
@@ -408,7 +440,7 @@ private slots:
         QTest::addColumn<QByteArray>("signal");
         QTest::newRow("PhotoGrid") << QString("view-details") << QByteArray("photoGrid") << QByteArray(SIGNAL(detailsChanged()));
         QTest::newRow("FolderTree") << QString("focus-path") << QByteArray("viewer") << QByteArray(SIGNAL(stateChanged()));
-        QTest::newRow("TransferHud") << QString("copy-selection") << QByteArray("service") << QByteArray(SIGNAL(clipboardChanged()));
+        QTest::newRow("TransferFlow") << QString("copy-selection") << QByteArray("service") << QByteArray(SIGNAL(clipboardChanged()));
         QTest::newRow("DeleteFlow") << QString("delete-current-file") << QByteArray("deleteFlow") << QByteArray(SIGNAL(requestedCountChanged()));
         QTest::newRow("RenameFlow") << QString("rename") << QByteArray("renameFlow") << QByteArray(SIGNAL(renameTargetPathChanged()));
         QTest::newRow("exportFlow") << QString("export-selection") << QByteArray("exportFlow") << QByteArray(SIGNAL(activeChanged()));

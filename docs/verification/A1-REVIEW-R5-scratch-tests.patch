@@ -1,0 +1,269 @@
+diff --git a/tests/perf_enum_ui_tests.cpp b/tests/perf_enum_ui_tests.cpp
+index e581def..2a7914c 100644
+--- a/tests/perf_enum_ui_tests.cpp
++++ b/tests/perf_enum_ui_tests.cpp
+@@ -3,6 +3,7 @@
+ #include <QAccessibleActionInterface>
+ #include <QSignalSpy>
+ #include <QTest>
++#include <qpa/qwindowsysteminterface.h>
+ 
+ // A1 F016 in the shipped ui/Main.qml. The folder holds one real photo so the viewer can open it; the seam supplies the
+ // grid's rows, arriving backwards so the definitive order really moves every row.
+@@ -1069,6 +1070,256 @@ private slots:
+         f.h->fileGrid.setFilter("f02000", true); // i == 1000: already here
+         QTRY_COMPARE_WITH_TIMEOUT(f.countText(), QString("1 match so far"), 10000);
+     }
++private:
++    // ===== A1 review round 5 probes. They report through qInfo ("Z ..."); identity probes also assert.
++    void sendMouse(ArrivalFixture& f, QPoint at, Qt::MouseButtons state, Qt::MouseButton button, QEvent::Type type) {
++        zClock += 20;
++        QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(f.h->window, zClock, QPointF(at), QPointF(f.h->window->mapToGlobal(at)), state, button, type, Qt::NoModifier);
++    }
++    ulong zClock{100000};
++    void press(ArrivalFixture& f, QPoint at, Qt::MouseButton b = Qt::LeftButton) { sendMouse(f, at, b, b, QEvent::MouseButtonPress); }
++    void letGo(ArrivalFixture& f, QPoint at, Qt::MouseButton b = Qt::LeftButton) { sendMouse(f, at, Qt::NoButton, b, QEvent::MouseButtonRelease); }
++    static QString nameOf(const QString& path) { return path.section('/', -1); }
++    static QString pathUnder(ArrivalFixture& f, QPoint at) {
++        const QPointF p = f.view()->mapFromScene(QPointF(at)); int row = -1;
++        QMetaObject::invokeMethod(f.view(), "indexAt", Q_RETURN_ARG(int, row), Q_ARG(qreal, p.x() + f.view()->property("contentX").toReal()), Q_ARG(qreal, p.y() + f.contentY()));
++        return f.h->fileGrid.pathAt(row);
++    }
++    QStringList zPicked(ArrivalFixture& f) { QStringList out; for (const auto& p : f.h->fileGrid.selectedPaths()) out << nameOf(p); return out; }
++private slots:
++    void zPressHeldAcross_data() {
++        QTest::addColumn<int>("folders"); QTest::addColumn<int>("scroll"); QTest::addColumn<bool>("settle"); QTest::addColumn<bool>("filter");
++        for (const int n : {1, 2, 3, 5, 6, 10}) for (const int s : {0, 600}) QTest::newRow(qPrintable(QString("tick, %1 folders, row %2").arg(n).arg(s))) << n << s << false << false;
++        for (const int s : {0, 600}) for (const bool flt : {false, true}) QTest::newRow(qPrintable(QString("definitive order, row %1, filter %2").arg(s).arg(flt))) << 0 << s << true << flt;
++    }
++    void zPressHeldAcross() {
++        QFETCH(int, folders); QFETCH(int, scroll); QFETCH(bool, settle); QFETCH(bool, filter);
++        ArrivalFixture f; QVERIFY(f.startStepped(folders)); QVERIFY(f.readyForInput()); zClock += 5000;
++        if (filter) { f.h->fileGrid.setFilter("0", true); runPlacements(); }
++        if (settle) { f.folder.steps->store(2944); QTRY_VERIFY_WITH_TIMEOUT(f.folder.emitted->load() == 2944 && f.h->fileGrid.count() >= (filter ? 1 : 2944), 10000); QTest::qWait(200); f.layOut(); }
++        f.userScrollsTo(scroll ? scroll + 600 * settle : 0); QTest::qWait(50);
++        const QPoint at = f.view()->mapToScene(QPointF(f.view()->width() * 0.42, f.view()->height() * 0.45)).toPoint();
++        const QString x = pathUnder(f, at); QVERIFY(!x.isEmpty());
++        press(f, at);
++        if (settle) { f.folder.steps->store(kRows); QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && !f.h->fileGrid.arriving(), 10000); runPlacements(); f.layOut(); }
++        else QVERIFY(f.step(kHeldAfter + 64));
++        const QString shown = pathUnder(f, at);
++        letGo(f, at);
++        qInfo().noquote() << "Z PRESS pressed" << nameOf(x) << "under pointer at release" << nameOf(shown) << "selected" << zPicked(f);
++        QVERIFY2(zPicked(f).isEmpty() || zPicked(f) == QStringList{nameOf(x)}, "a file that was not pressed was selected");
++    }
++    void zDoubleClickAcross_data() { zPressHeldAcross_data(); }
++    void zDoubleClickAcross() {
++        QFETCH(int, folders); QFETCH(int, scroll); QFETCH(bool, settle); QFETCH(bool, filter);
++        ArrivalFixture f; QVERIFY(f.startStepped(folders)); QVERIFY(f.readyForInput()); zClock += 5000;
++        if (filter) { f.h->fileGrid.setFilter("0", true); runPlacements(); }
++        if (settle) { f.folder.steps->store(2944); QTRY_VERIFY_WITH_TIMEOUT(f.folder.emitted->load() == 2944 && f.h->fileGrid.count() >= (filter ? 1 : 2944), 10000); QTest::qWait(200); f.layOut(); }
++        f.userScrollsTo(scroll ? scroll + 600 * settle : 0); QTest::qWait(50);
++        const QPoint at = f.view()->mapToScene(QPointF(f.view()->width() * 0.42, f.view()->height() * 0.45)).toPoint();
++        const QString x = pathUnder(f, at); QVERIFY(!x.isEmpty());
++        press(f, at); letGo(f, at);
++        QCOMPARE(zPicked(f), QStringList{nameOf(x)});
++        if (settle) { f.folder.steps->store(kRows); QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && !f.h->fileGrid.arriving(), 10000); runPlacements(); f.layOut(); }
++        else QVERIFY(f.step(kHeldAfter + 64));
++        const QString shown = pathUnder(f, at), noticeBefore; QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
++        press(f, at); letGo(f, at);
++        const QString what = opened.isEmpty() ? QString() : nameOf(opened.first().first().toString());
++        qInfo().noquote() << "Z DOUBLE first click" << nameOf(x) << "second lands on" << nameOf(shown) << "opened" << (what.isEmpty() ? QString("nothing") : what) << "cursor" << nameOf(f.photoGrid()->property("selectedPath").toString());
++        QVERIFY2(what.isEmpty() || what == nameOf(x), "a file the first click did not choose was opened");
++    }
++    // An event handled between a tick and the frame that shows it: the screen still has the old rows.
++    void zInputBeforeTheFrame_data() {
++        QTest::addColumn<bool>("right"); QTest::addColumn<int>("scroll"); QTest::addColumn<bool>("untouched");
++        for (const bool r : {true, false}) { const char* b = r ? "right" : "left";
++            QTest::newRow(qPrintable(QString("%1, untouched").arg(b))) << r << 0 << true;
++            QTest::newRow(qPrintable(QString("%1, at the top").arg(b))) << r << 0 << false;
++            QTest::newRow(qPrintable(QString("%1, scrolled").arg(b))) << r << 600 << false; }
++    }
++    void zInputBeforeTheFrame() {
++        QFETCH(bool, right); QFETCH(int, scroll); QFETCH(bool, untouched);
++        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput()); zClock += 5000;
++        if (!untouched) f.userScrollsTo(scroll);
++        QTest::qWait(100);
++        const QPoint at = f.view()->mapToScene(QPointF(f.view()->width() * 0.42, f.view()->height() * 0.45)).toPoint();
++        const QString x = pathUnder(f, at); QVERIFY(!x.isEmpty());
++        const auto button = right ? Qt::RightButton : Qt::LeftButton;
++        int frames = 0, framesAtClick = -1; QObject scope;
++        QObject::connect(f.h->window, &QQuickWindow::frameSwapped, &scope, [&] { ++frames; }, Qt::DirectConnection);
++        QObject::connect(&f.h->fileGrid, &DirectoryEntryModel::countChanged, &scope, [&] {
++            if (framesAtClick >= 0) return;
++            const int start = frames;
++            press(f, at, button); letGo(f, at, button); framesAtClick = frames - start; });
++        QVERIFY(f.step(kHeldAfter + 64));
++        QTRY_VERIFY_WITH_TIMEOUT(framesAtClick >= 0, 10000);
++        qInfo().noquote() << "Z BEFOREFRAME shown" << nameOf(x) << "selected" << zPicked(f) << "frames" << framesAtClick;
++        QVERIFY2(zPicked(f) == QStringList{nameOf(x)}, "the click took a file other than the one on screen");
++    }
++    void zMenuAcrossTicks() {
++        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput()); zClock += 5000;
++        f.userScrollsTo(600); QTest::qWait(50);
++        const QPoint at = f.view()->mapToScene(QPointF(f.view()->width() * 0.42, f.view()->height() * 0.45)).toPoint();
++        const QString x = pathUnder(f, at);
++        press(f, at, Qt::RightButton); letGo(f, at, Qt::RightButton);
++        QObject* menu = f.h->object("gridContextMenu"); QVERIFY(menu);
++        const auto targets = [&] { const QVariant v = menu->property("targets"); return v.canConvert<QJSValue>() ? v.value<QJSValue>().toVariant().toStringList() : v.toStringList(); };
++        const QStringList before = targets();
++        for (int rows = kHeldAfter + 64; rows < 2000; rows += 64) QVERIFY(f.step(rows));
++        const QStringList mid = zPicked(f);
++        QVERIFY(f.finish());
++        qInfo().noquote() << "Z MENU opened on" << nameOf(x) << "targets" << before << "->" << targets() << "selected after ticks" << mid << "after end" << zPicked(f) << "cursor" << nameOf(f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow()));
++        QCOMPARE(zPicked(f), QStringList{nameOf(x)});
++        QCOMPARE(nameOf(f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow())), nameOf(x));
++    }
++    void zRightClickSettled_data() { QTest::addColumn<int>("scroll"); QTest::addColumn<bool>("arriving"); for (const bool a : {false, true}) for (const int n : {0, 6, 12, 18, 60, 600}) QTest::newRow(qPrintable(QString("row %1, arriving %2").arg(n).arg(a))) << n << a; }
++    void zRightClickSettled() {
++        QFETCH(int, scroll); QFETCH(bool, arriving);
++        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput()); zClock += 5000;
++        if (!arriving) QVERIFY(f.finish());
++        f.userScrollsTo(scroll); QTest::qWait(200);
++        const QPoint at = f.view()->mapToScene(QPointF(f.view()->width() * 0.42, f.view()->height() * 0.45)).toPoint();
++        const QString x = pathUnder(f, at);
++        QTest::mouseClick(f.h->window, Qt::RightButton, Qt::NoModifier, at);
++        QObject* menu = f.h->object("gridContextMenu"); const QVariant v = menu->property("targets");
++        qInfo().noquote() << "Z RIGHT on" << nameOf(x) << "selected" << zPicked(f) << "menu row" << menu->property("row").toInt() << "of" << f.h->fileGrid.rowOf(x) << "originY" << f.view()->property("originY").toReal() << "contentY" << f.contentY() << "targets" << (v.canConvert<QJSValue>() ? v.value<QJSValue>().toVariant().toStringList() : v.toStringList()).size();
++        QCOMPARE(zPicked(f), QStringList{nameOf(x)});
++    }
++    void zKeysAcross() { // every key acts from the cursor's file, whatever arrived since
++        ArrivalFixture f; QVERIFY(f.startStepped(7)); QVERIFY(f.readyForInput()); zClock += 5000;
++        f.view()->forceActiveFocus(); f.userScrollsTo(600);
++        QVERIFY(QMetaObject::invokeMethod(f.photoGrid(), "select", Q_ARG(QVariant, f.rowAtViewTop() + 8), Q_ARG(QVariant, 0)));
++        int rows = kHeldAfter, wrong = 0; QStringList log;
++        const int keys[] = {Qt::Key_Right, Qt::Key_Down, Qt::Key_Left, Qt::Key_Up, Qt::Key_PageDown, Qt::Key_PageUp, Qt::Key_Right, Qt::Key_Down};
++        for (int i = 0; i < 24; ++i) {
++            QVERIFY(f.step(rows += 64));
++            const int from = f.h->fileGrid.cursorRow();
++            const int key = keys[i % 8], c = f.columns();
++            const QString expected = key == Qt::Key_Right ? f.h->fileGrid.pathAt(from + 1) : key == Qt::Key_Left ? f.h->fileGrid.pathAt(from - 1) : key == Qt::Key_Down ? f.h->fileGrid.pathAt(from + c) : key == Qt::Key_Up ? f.h->fileGrid.pathAt(from - c) : QString();
++            QTest::keyClick(f.h->window, Qt::Key(key)); f.layOut();
++            const QString now = f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow());
++            if (!expected.isEmpty() && now != expected) ++wrong;
++            const qreal y = f.onScreen(now);
++            if (y < -1 || y + f.view()->property("cellHeight").toReal() > f.view()->height() + 1) log << QString("%1:%2").arg(i).arg(y);
++        }
++        const QString cursor = f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow());
++        QVERIFY(f.finish());
++        qInfo().noquote() << "Z KEYS wrong" << wrong << "out of view" << log << "kept" << (f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow()) == cursor);
++        QCOMPARE(wrong, 0); QCOMPARE(f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow()), cursor); QVERIFY(log.isEmpty());
++    }
++    void zBarHeldAtTheEnd_data() {
++        QTest::addColumn<int>("ticks"); QTest::addColumn<int>("scroll");
++        for (const int t : {0, 1, 5, 20}) for (const int s : {60, 600, 900}) QTest::newRow(qPrintable(QString("%1 ticks, row %2").arg(t).arg(s))) << t << s;
++    }
++    void zBarHeldAtTheEnd() {
++        QFETCH(int, ticks); QFETCH(int, scroll);
++        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput()); zClock += 5000;
++        f.userScrollsTo(scroll); int rows = kHeldAfter; QVERIFY(f.step(rows += 64)); f.layOut();
++        const auto* area = f.view()->property("visibleArea").value<QObject*>();
++        const qreal thumb = area->property("yPosition").toReal() + area->property("heightRatio").toReal() / 2;
++        const QPoint at = f.view()->mapToScene(QPointF(f.view()->width() - 3, f.view()->height() * thumb)).toPoint();
++        press(f, at); f.layOut();
++        const QString mark = f.h->fileGrid.pathAt(f.rowAtViewTop());
++        const qreal cell = f.view()->property("cellHeight").toReal(), before = f.onScreen(mark);
++        for (int t = 0; t < ticks; ++t) QVERIFY(f.step(rows += 64));
++        QVERIFY(f.finish());
++        const qreal held = f.onScreen(mark); const QString topHeld = f.h->fileGrid.pathAt(f.rowAtViewTop());
++        letGo(f, at); f.layOut(); runPlacements();
++        qInfo().noquote() << "Z BAREND lines: at the end" << (held - before) / cell << "after letting go" << (f.onScreen(mark) - before) / cell << "selected" << zPicked(f) << "top" << nameOf(topHeld) << "->" << nameOf(f.h->fileGrid.pathAt(f.rowAtViewTop()));
++        QVERIFY(zPicked(f).isEmpty());
++    }
++    void zDrift_data() {
++        QTest::addColumn<int>("width"); QTest::addColumn<int>("bucket"); QTest::addColumn<bool>("details"); QTest::addColumn<int>("folders"); QTest::addColumn<bool>("cursor"); QTest::addColumn<QString>("filter"); QTest::addColumn<QString>("sort"); QTest::addColumn<bool>("change");
++        const auto add = [](int w, int b, bool d, int n, bool c, const char* flt, const char* sort, bool change) {
++            QTest::newRow(qPrintable(QString("w%1 b%2 d%3 n%4 c%5 f[%6] s%7 x%8").arg(w).arg(b).arg(d).arg(n).arg(c).arg(flt, sort).arg(change))) << w << b << d << n << c << QString(flt) << QString(sort) << change; };
++        for (const int n : {1, 7, 23, -1}) for (const bool c : {false, true}) {
++            add(1180, 2, false, n, c, "", "name", false); add(1180, 0, false, n, c, "", "name", false); add(1180, 4, false, n, c, "", "name", false);
++            add(760, 2, false, n, c, "", "name", false); add(1180, 2, true, n, c, "", "name", false); }
++        for (const bool c : {false, true}) { add(1180, 2, false, 10, c, "1", "name", false); add(1180, 2, false, 10, c, "", "size", false); add(1180, 2, false, 10, c, "", "name", true); add(1180, 2, false, 10, c, "1", "modified", true); }
++    }
++    void zDrift() {
++        QFETCH(int, width); QFETCH(int, bucket); QFETCH(bool, details); QFETCH(int, folders); QFETCH(bool, cursor); QFETCH(QString, filter); QFETCH(QString, sort); QFETCH(bool, change);
++        ArrivalFixture f; f.photoAt = 2999;
++        f.customName = [folders](int i) { const int n = folders < 0 ? (i / 64 * 7) % 23 : folders;
++            return i == 2999 ? QString("p1.png") : i >= kHeldAfter && i % 64 < n ? QString("dir%1").arg(kRows - i, 5, 10, QChar('0')) : QString("f%1.txt").arg(kRows - i, 5, 10, QChar('0')); };
++        f.folder.steps = std::make_shared<std::atomic_int>(kHeldAfter); QVERIFY(f.start());
++        const auto expected = [&](int rows) { int n = 0; for (int i = 0; i < rows; ++i) n += filter.isEmpty() || f.customName(i).contains(filter); return n; };
++        const auto tick = [&](int rows) { f.folder.steps->store(rows); const int want = expected(rows);
++            const bool ok = QTest::qWaitFor([&] { return f.h->fileGrid.count() == want && f.view()->property("count").toInt() == want; }, 10000); f.layOut(); return ok; };
++        if (!filter.isEmpty()) f.h->fileGrid.setFilter(filter, false);
++        if (sort != "name") { f.h->fileGrid.setSort(sort, true, 0); QVERIFY(tick(kHeldAfter)); }
++        f.h->window->resize(width, 780); f.photoGrid()->setProperty("bucketIndex", bucket); f.photoGrid()->setProperty("details", details);
++        if (!filter.isEmpty()) f.h->fileGrid.setFilter(filter, false);
++        QTest::qWait(60); runPlacements(); QVERIFY(tick(kHeldAfter));
++        f.userScrollsTo(expected(kHeldAfter) / 2);
++        QString mark = f.h->fileGrid.pathAt(f.rowAtViewTop());
++        if (cursor) { const int row = f.rowAtViewTop() + f.columns(); QVERIFY(QMetaObject::invokeMethod(f.photoGrid(), "select", Q_ARG(QVariant, row), Q_ARG(QVariant, 0))); mark = f.h->fileGrid.pathAt(row); }
++        const qreal cell0 = f.view()->property("cellHeight").toReal(); qreal at = f.onScreen(mark), worst = 0;
++        int n = 0;
++        for (int rows = kHeldAfter + 64; rows < 2900; rows += 64) {
++            QVERIFY(tick(rows)); worst = std::max(worst, std::abs(f.onScreen(mark) - at));
++            if (change && ++n == 9) { f.h->window->resize(width - 330, 640); QTest::qWait(60); runPlacements(); f.layOut(); if (!cursor) mark = f.h->fileGrid.pathAt(f.rowAtViewTop()); at = f.onScreen(mark); }
++        }
++        f.folder.steps->store(kRows); QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && !f.h->fileGrid.arriving(), 10000); runPlacements(); f.layOut();
++        const qreal end = f.onScreen(mark);
++        const bool visible = end > -f.view()->property("cellHeight").toReal() && end < f.view()->height();
++        qInfo().noquote() << "Z DRIFT" << QTest::currentDataTag() << "columns" << f.columns() << "worst px" << worst << "cell" << cell0 << "was at" << at << "of" << f.view()->height() << "after the end" << end - at << "showing" << visible;
++        QVERIFY(worst < 1); QVERIFY(visible);
++    }
++    void zShortLists_data() { QTest::addColumn<int>("held"); QTest::addColumn<int>("total"); QTest::newRow("1 of 3") << 1 << 3; QTest::newRow("4 of 9") << 4 << 9; QTest::newRow("7 of 20") << 7 << 20; QTest::newRow("20 of 40") << 20 << 40; }
++    void zShortLists() {
++        QFETCH(int, held); QFETCH(int, total);
++        ArrivalFixture f; f.total = total; f.heldAfter = held; f.batchRows = 1; f.photoAt = total - 1;
++        f.customName = [total](int i) { return i == total - 1 ? QString("p1.png") : i % 2 ? QString("dir%1").arg(total - i, 5, 10, QChar('0')) : QString("f%1.txt").arg(total - i, 5, 10, QChar('0')); };
++        f.folder.steps = std::make_shared<std::atomic_int>(held); QVERIFY(f.start());
++        f.userScrollsTo(0);
++        QMetaObject::invokeMethod(f.photoGrid(), "select", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0));
++        const QString x = f.h->fileGrid.pathAt(0); qreal worst = 0;
++        for (int r = held + 1; r <= total; ++r) { QVERIFY(f.step(r)); const qreal max = std::max(0.0, f.view()->property("contentHeight").toReal() - f.view()->height()); worst = std::max({worst, -f.scrolled(), f.scrolled() - max}); }
++        QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && !f.h->fileGrid.arriving(), 10000); runPlacements(); f.layOut();
++        qInfo().noquote() << "Z SHORT out of bounds px" << worst << "scrolled" << f.scrolled() << "cursor kept" << (f.h->fileGrid.selectedPaths() == QStringList{x}) << "on screen" << f.onScreen(x);
++        QVERIFY(worst < 1); QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{x});
++        QVERIFY(f.onScreen(x) > -1 && f.onScreen(x) < f.view()->height());
++    }
++    void zDrag_data() { QTest::addColumn<bool>("touch"); QTest::addColumn<bool>("ticks"); QTest::newRow("touch, control") << true << false; QTest::newRow("touch, ticks") << true << true; QTest::newRow("mouse, control") << false << false; QTest::newRow("mouse, ticks") << false << true; }
++    void zDrag() {
++        QFETCH(bool, touch); QFETCH(bool, ticks);
++        static QPointingDevice* dev = QTest::createTouchDevice();
++        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput()); zClock += 5000;
++        f.userScrollsTo(600); QTest::qWait(50);
++        QPoint at = f.view()->mapToScene(QPointF(f.view()->width() * 0.42, f.view()->height() * 0.8)).toPoint();
++        const QString mark = f.h->fileGrid.pathAt(f.rowAtViewTop() + f.columns()); const qreal cell = f.view()->property("cellHeight").toReal(), start = f.onScreen(mark);
++        int rows = kHeldAfter; QStringList trail;
++        if (touch) QTest::touchEvent(f.h->window, dev).press(0, at, f.h->window); else press(f, at);
++        for (int i = 0; i < 12; ++i) {
++            at.ry() -= 15; QTest::qWait(20);
++            if (touch) QTest::touchEvent(f.h->window, dev).move(0, at, f.h->window); else sendMouse(f, at, Qt::LeftButton, Qt::NoButton, QEvent::MouseMove);
++            if (ticks && i % 2) QVERIFY(f.step(rows += 64));
++            trail << QString::number(f.onScreen(mark) - start, 'f', 0);
++        }
++        QTest::qWait(300);
++        if (touch) QTest::touchEvent(f.h->window, dev).release(0, at, f.h->window); else letGo(f, at);
++        QTRY_VERIFY_WITH_TIMEOUT(!f.view()->property("moving").toBool(), 10000);
++        const QString kept = f.h->fileGrid.pathAt(f.rowAtViewTop()); const qreal keptAt = f.onScreen(kept); qreal worst = 0;
++        for (int i = 0; i < 10; ++i) { QVERIFY(f.step(rows += 64)); worst = std::max(worst, std::abs(f.onScreen(kept) - keptAt)); }
++        qInfo().noquote() << "Z DRAG px from the start:" << trail.join(' ') << "cell" << cell << "after it, worst drift" << worst << "selected" << zPicked(f);
++        QVERIFY(zPicked(f).isEmpty()); QVERIFY(worst < 1);
++    }
++    // The definitive order while a drag or flick runs.
++    void zEndDuringMotion_data() { QTest::addColumn<bool>("flick"); QTest::newRow("flick") << true; QTest::newRow("drag") << false; }
++    void zEndDuringMotion() {
++        QFETCH(bool, flick);
++        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput()); zClock += 5000;
++        f.userScrollsTo(300); int rows = kHeldAfter; QVERIFY(f.step(rows += 64));
++        QPoint at = f.view()->mapToScene(QPointF(f.view()->width() * 0.42, f.view()->height() * 0.8)).toPoint();
++        if (flick) { f.view()->setProperty("flickDeceleration", 100.0); QMetaObject::invokeMethod(f.view(), "flick", Q_ARG(qreal, 0), Q_ARG(qreal, -1500)); }
++        else { press(f, at); for (int i = 0; i < 5; ++i) { at.ry() -= 15; QTest::qWait(20); sendMouse(f, at, Qt::LeftButton, Qt::NoButton, QEvent::MouseMove); } }
++        QObject scope; QString top; qreal topAt = 0;
++        QObject::connect(&f.h->fileGrid, &QAbstractItemModel::layoutAboutToBeChanged, &scope, [&] { f.layOut(); top = f.h->fileGrid.pathAt(f.rowAtViewTop()); topAt = f.onScreen(top); });
++        QObject::connect(&f.h->fileGrid, &DirectoryEntryModel::arrivingChanged, &scope, [&] { f.layOut(); qInfo().noquote() << "Z ENDMOTION at the order: moved" << f.onScreen(top) - topAt << "px, moving" << f.view()->property("moving").toBool(); });
++        f.folder.steps->store(kRows); QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && !f.h->fileGrid.arriving(), 10000);
++        if (!flick) { const qreal y = f.onScreen(top); at.ry() -= 15; sendMouse(f, at, Qt::LeftButton, Qt::NoButton, QEvent::MouseMove); qInfo().noquote() << "Z ENDMOTION next drag step moved" << f.onScreen(top) - y; letGo(f, at); }
++        QTRY_VERIFY_WITH_TIMEOUT(!f.view()->property("moving").toBool(), 10000);
++        qInfo().noquote() << "Z ENDMOTION finally" << (f.onScreen(top) - topAt) << "px from there; selected" << zPicked(f);
++    }
+ };
+ QTEST_MAIN(PerfEnumUiTests)
+ #include "perf_enum_ui_tests.moc"

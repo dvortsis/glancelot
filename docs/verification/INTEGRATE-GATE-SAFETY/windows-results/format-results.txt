@@ -1,0 +1,13 @@
+********* Start testing of FormatTests *********
+PASS   : FormatTests::initTestCase()
+PASS   : FormatTests::testCommonRasterExtensions()
+PASS   : FormatTests::testRawExtensions()
+PASS   : FormatTests::testUnsupportedExtensions()
+PASS   : FormatTests::testBmpDecode()
+PASS   : FormatTests::testRawPreviewExtractionFromTiff()
+PASS   : FormatTests::testRawPreviewFallbackScan()
+PASS   : FormatTests::testRawAbsentPreview()
+PASS   : FormatTests::testMalformedRawInputs()
+PASS   : FormatTests::cleanupTestCase()
+Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 54ms
+********* Finished testing of FormatTests *********

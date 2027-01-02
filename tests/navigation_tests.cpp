@@ -517,9 +517,38 @@ void exactDirectoryNavigation() {
     require(!nav.openDirectory(f.root/"album",error)&&error==std::errc::operation_canceled,"cancelled visit accepted");
     require(nav.snapshot().generation==generation,"cancelled visit changed snapshot");
 }
+// While a slow folder is listed, its opened photo belongs to the person: it can be renamed and deleted. Only Windows could refuse that.
+void listingLeavesTheOpenedPhotoFree() {
+    Fixture f;
+    const auto photo=f.file("photo.png"),other=f.file("other.png"),renamed=f.root/"renamed.png";
+    struct Reader {
+        explicit Reader(SortKeyReader reader) { setDefaultSortKeyReader(std::move(reader)); }
+        ~Reader() { setDefaultSortKeyReader({}); }
+    };
+    std::error_code renaming,back,deleting,error;
+    bool deletes=false; int listings=0;
+    const Reader reader([&](const std::vector<fs::path>&, std::vector<FileMeta>&, std::stop_token) { // the listing waits for this
+        ++listings;
+        if(deletes) { fs::remove(photo,deleting); return true; }
+        fs::rename(photo,renamed,renaming);
+        if(!renaming)fs::rename(renamed,photo,back);
+        return true;
+    });
+    Navigator nav; nav.setSort({SortKey::Captured});
+    require(nav.open(photo,error)&&!error,"photo in a slow folder not opened");
+    require(listings==1,"the listing didn't ask for the photos' details");
+    require(!renaming,"the opened photo couldn't be renamed during the listing");
+    require(!back,"the renamed photo couldn't get its name back");
+    deletes=true;
+    Navigator again; again.setSort({SortKey::Captured});
+    (void)again.open(photo,error);
+    require(listings==2&&!deleting&&!fs::exists(photo),"the opened photo couldn't be deleted during the listing");
+    require(fs::exists(other),"another photo went");
+    require(!again.open(photo,error)&&bool(error),"a photo that has gone was opened");
+}
 int main() {
     try {
-        emptyDirectoryFolderJumps(); exactDirectoryNavigation(); naturalOrdering(); traversal(); rootAndBoundaries(); filesystemMutation(); generatedOracle(); permissionBypass(); cancellation(); linksAndLaziness(); childFoldersAndSubtreeSearch(); fileSorting();
+        emptyDirectoryFolderJumps(); exactDirectoryNavigation(); naturalOrdering(); traversal(); rootAndBoundaries(); filesystemMutation(); generatedOracle(); permissionBypass(); cancellation(); linksAndLaziness(); childFoldersAndSubtreeSearch(); fileSorting(); listingLeavesTheOpenedPhotoFree();
         std::cout << "navigation: all generated fixture tests passed\n";
         return 0;
     } catch (const std::exception& error) {

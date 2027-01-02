@@ -1,0 +1,39 @@
+********* Start testing of ContrastUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+QWARN  : ContrastUiTests::initTestCase() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : ContrastUiTests::initTestCase() No QRhi found for window 0x16641e15aa0, QQuickRhiItem will not be functional
+QWARN  : ContrastUiTests::initTestCase() No QRhi found for window 0x16641e15aa0, QQuickRhiItem will not be functional
+PASS   : ContrastUiTests::initTestCase()
+PASS   : ContrastUiTests::theFocusRingLeavesAGapToTheFill(danger, in the delete confirmation)
+PASS   : ContrastUiTests::theFocusRingLeavesAGapToTheFill(primary, in the status bar)
+PASS   : ContrastUiTests::theFocusRingLeavesAGapToTheFill(danger, icon only)
+PASS   : ContrastUiTests::theFocusRingLeavesAGapToTheFill(primary, icon only)
+PASS   : ContrastUiTests::theFocusRingLeavesAGapToTheFill(close of the title bar, under the pointer)
+PASS   : ContrastUiTests::theFocusRingLeavesAGapToTheFill(quiet, icon only)
+PASS   : ContrastUiTests::theFocusRingLeavesAGapToTheFill(selected, icon only)
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() slate-ice light: ring on the dialog 12.99:1, on the danger fill 1.66:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() amber light: ring on the dialog 15.02:1, on the danger fill 1.92:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() olive light: ring on the dialog 14.37:1, on the danger fill 1.84:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() slate-ice dark: ring on the dialog 13.19:1, on the danger fill 1.51:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() amber dark: ring on the dialog 14.04:1, on the danger fill 1.51:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() olive dark: ring on the dialog 13.73:1, on the danger fill 1.52:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() 80 palettes in 20.0 s
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() danger, in the delete confirmation: the ring has at least 12.99:1; on the fill it would have 1.46:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() primary, in the status bar: the ring has at least 12.99:1; on the fill it would have 1.24:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() danger, icon only: the ring has at least 12.99:1; on the fill it would have 1.46:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() primary, icon only: the ring has at least 12.99:1; on the fill it would have 1.24:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() close of the title bar, under the pointer: the ring has at least 12.99:1; on the fill it would have 1.46:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() quiet, icon only: the ring has at least 12.99:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() selected, icon only: the ring has at least 8.55:1
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() the dot in a row with a control has at least 3.73:1 in the light palettes and 7.27:1 in the dark ones
+QINFO  : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette() the dot of a switch has at least 3.73:1 in the light palettes and 7.27:1 in the dark ones
+PASS   : ContrastUiTests::theRingsAndTheDotAreSeenInEveryPalette()
+PASS   : ContrastUiTests::theDeleteConfirmationIsPictured()
+PASS   : ContrastUiTests::everySelectedItemHasAPrimaryMark(in the grid)
+PASS   : ContrastUiTests::everySelectedItemHasAPrimaryMark(in the settings)
+QWARN  : ContrastUiTests::everySelectedItemHasAPrimaryMark(beside the photo) No QRhi found for window 0x16641e15aa0, QQuickRhiItem will not be functional
+PASS   : ContrastUiTests::everySelectedItemHasAPrimaryMark(beside the photo)
+PASS   : ContrastUiTests::cleanupTestCase()
+Totals: 14 passed, 0 failed, 0 skipped, 0 blacklisted, 37887ms
+********* Finished testing of ContrastUiTests *********

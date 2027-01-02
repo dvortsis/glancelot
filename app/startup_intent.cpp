@@ -1,8 +1,10 @@
 #include "startup_intent.hpp"
+#include "../src/app/name_guard.hpp"
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
+#include <QUrl>
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #include <windows.h>
@@ -16,15 +18,15 @@ const QStringList maintenanceOptions{"settings-backup","settings-diff","settings
 const QStringList selectionOptions{"settings-scope","settings-slot","settings-source","settings-preview"};
 // QGuiApplication used to consume these before the viewer parser. Preserve
 // their separate-operand spelling while validating before GUI construction.
-const QStringList qtValues{"platform","platformpluginpath","platformtheme","plugin","qwindowgeometry","qwindowtitle","qwindowicon","session","display","geometry","title","icon","name","visual","ncols","qmljsdebugger"};
+const QStringList qtValues{"platform","platformtheme","plugin","qwindowgeometry","qwindowtitle","qwindowicon","session","display","geometry","title","icon","name","visual","ncols","qmljsdebugger"};
 const QStringList qtFlags{"reverse","nograb","dograb","sync"};
 bool path(const QString& text) {return !text.isEmpty()&&!text.startsWith('-')&&!text.contains(QChar(0))&&text.size()<=32768;}
 }
 void configure(QCommandLineParser& parser) {
     parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
-    parser.setApplicationDescription("A local-first native photo viewer. JPEG/PNG alpha.");
+    parser.setApplicationDescription("A local-first native photo viewer.");
     parser.addHelpOption();parser.addVersionOption();
-    parser.addPositionalArgument("image","Image to open.","[image]");
+    parser.addPositionalArgument("image","Photo or folder to open. Of several, the first one is shown.","[image...]");
     parser.addOption({"quit-after","Exit after the given milliseconds (test automation).","milliseconds"});
     parser.addOption({"screenshot","Save a canvas/window screenshot before timed exit.","path"});
     parser.addOption({"perf-report","Write a bounded, redacted local performance report on quit.","path"});
@@ -45,6 +47,7 @@ void configure(QCommandLineParser& parser) {
     parser.addOption({"settings-scope","Select global/viewing/browsing/appearance/bindings/performance/position/layout.","scope"});
     parser.addOption({"settings-slot","Select an offline position/layout slot (1..1000000).","slot"});
     parser.addOption({"settings-source","Select primary or last-good package member.","member"});
+    parser.addOption({"file-associations","Add, update or remove the entry of this program in the file manager, as the installer does.","add|update|remove"});
     parser.addOption({"settings-preview","Required sf1 fingerprint from settings-diff before restore.","fingerprint"});
     for(const auto& name:qtValues+qtFlags) {
         QCommandLineOption option(name,"Qt GUI option.",qtValues.contains(name)?QStringLiteral("value"):QString{});
@@ -75,14 +78,14 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
     const bool help=parser.isSet("help")||parser.isSet("help-all"),version=parser.isSet("version");
     if(help||version) {
         if((help&&version)||verbs||!parser.positionalArguments().isEmpty())return fail("Help/version cannot be combined with a command.");
-        for(const auto& name:viewerOptions+selectionOptions+qtValues+qtFlags)if(parser.isSet(name))return fail("Help/version cannot be combined with options.");
+        for(const auto& name:viewerOptions+selectionOptions+qtValues+qtFlags+QStringList{"file-associations"})if(parser.isSet(name))return fail("Help/version cannot be combined with options.");
         result.mode=help?Mode::Help:Mode::Version;return result;
     }
     if(verbs) {
         if(!parser.positionalArguments().isEmpty())return fail("Settings maintenance does not accept an image.");
-        for(const auto& name:viewerOptions+qtValues+qtFlags)if(parser.isSet(name))return fail("Settings maintenance cannot use --"+name+".");
+        for(const auto& name:viewerOptions+qtValues+qtFlags+QStringList{"file-associations"})if(parser.isSet(name))return fail("Settings maintenance cannot use --"+name+".");
         const auto operand=parser.value(verb);if(!path(operand))return fail("Invalid or ambiguous package directory.");
-        result.packageDirectory=QDir::cleanPath(QFileInfo(operand).absoluteFilePath());
+        result.packageDirectory=QDir::cleanPath(name_guard::absolutePath(operand));
         result.mode=verb=="settings-backup"?Mode::Backup:verb=="settings-diff"?Mode::Diff:Mode::Restore;
         if(result.mode==Mode::Backup) {
             for(const auto& name:selectionOptions)if(parser.isSet(name))return fail("Backup does not accept selection or preview options.");
@@ -112,19 +115,25 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
         }
         return result;
     }
+    if(parser.isSet("file-associations")) {
+        if(parser.optionNames().size()!=1||!parser.positionalArguments().isEmpty())return fail("File associations cannot be combined with anything else.");
+        result.associationStep=parser.value("file-associations");
+        if(!QStringList{"add","update","remove"}.contains(result.associationStep))return fail("Invalid file association step.");
+        result.mode=Mode::Associations;return result;
+    }
     for(const auto& name:selectionOptions)if(parser.isSet(name))return fail("Orphan settings selection option: "+name);
     result.safeMode=parser.isSet("safe-mode");result.noResume=parser.isSet("no-resume");
     if(result.safeMode&&parser.isSet("reset-settings"))return fail("Safe mode cannot reset original settings.");
-    if(parser.positionalArguments().size()>1)return fail("Only one image may be opened.");
-    if(!parser.positionalArguments().isEmpty()) {
-        const auto image=parser.positionalArguments().first();
+    for(const auto& image:parser.positionalArguments()) {
         if(image.isEmpty()||image.contains(QChar(0))||image.size()>32768)return fail("Invalid image operand.");
+        const QUrl url(image);result.files.append(name_guard::absolutePath(url.isLocalFile()?url.toLocalFile():image));
     }
+    result.onlyFiles=!result.files.isEmpty()&&parser.optionNames().isEmpty();
     if(parser.isSet("quit-after")) {
         bool ok=false;const auto duration=parser.value("quit-after").toInt(&ok);
         if(!ok||duration<100||duration>3600000)return fail("Invalid quit-after duration.");
     }
-    for(const auto* option:{"screenshot","perf-report","report"})if(parser.isSet(option)&&!path(parser.value(option)))return fail("Invalid output path.");
+    for(const auto* option:{"screenshot","perf-report","report"})if(parser.isSet(option)&&(!path(parser.value(option))||name_guard::ambiguous({parser.value(option)})))return fail("Invalid output path.");
     if(parser.isSet("theme-mode")&&!QStringList{"system","dark","light"}.contains(parser.value("theme-mode")))return fail("Invalid theme mode.");
     if(parser.isSet("window-size")) {
         const auto parts=parser.value("window-size").split('x');
@@ -144,5 +153,22 @@ QStringList originalArguments(int argc,char** argv) {
     for(int index=0;index<argc;++index)result.append(QString::fromLocal8Bit(argv[index]));
 #endif
     return result;
+}
+QByteArrayList argumentsForQt(const QCommandLineParser& parser) {
+    static const QRegularExpression option("\\A-+[a-z]"); // Qt doesn't know all of these everywhere, and would then read the value as an option
+    QByteArrayList result;
+    for(const auto& name:parser.optionNames()) {
+        if(qtFlags.contains(name)){result<<"-"+name.toLocal8Bit();continue;}
+        const auto value=parser.value(name);
+        if(!qtValues.contains(name)||option.match(value).hasMatch())continue;
+        if(name=="qmljsdebugger")result<<"-qmljsdebugger="+value.toLocal8Bit();
+        else result<<"-"+name.toLocal8Bit()<<value.toLocal8Bit();
+    }
+    return result;
+}
+void showRunning() {
+#ifdef Q_OS_WIN
+    CreateMutexW(nullptr,FALSE,L"Glancelot-is-running"); // AppMutex in tools/platform/installer.iss; Windows closes it with the process
+#endif
 }
 }

@@ -1,0 +1,15 @@
+********* Start testing of LongPathsJournalTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : LongPathsJournalTests::initTestCase()
+PASS   : LongPathsJournalTests::aCopyKilledAtAnyStep(dot)
+PASS   : LongPathsJournalTests::aCopyKilledAtAnyStep(dot, neighbour)
+PASS   : LongPathsJournalTests::aCopyKilledAtAnyStep(long)
+PASS   : LongPathsJournalTests::theOriginalGoesAfterTheCrash(dot)
+PASS   : LongPathsJournalTests::theOriginalGoesAfterTheCrash(dot, neighbour)
+PASS   : LongPathsJournalTests::theOriginalGoesAfterTheCrash(long)
+PASS   : LongPathsJournalTests::aRefusedNameLeavesTheRest()
+PASS   : LongPathsJournalTests::aPhotoWithoutAFileNumber()
+PASS   : LongPathsJournalTests::aNewFolderAtALongPath()
+PASS   : LongPathsJournalTests::cleanupTestCase()
+Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 13210ms
+********* Finished testing of LongPathsJournalTests *********

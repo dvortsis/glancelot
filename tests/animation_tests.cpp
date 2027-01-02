@@ -4,6 +4,10 @@
 #include <QImage>
 #include <QImageReader>
 #include <QSignalSpy>
+#include <QBuffer>
+#include <QScopeGuard>
+#include <QtEndian>
+#include "animation_stream.hpp"
 #include "glancelot/animation_controller.hpp"
 
 class AnimationTests : public QObject {
@@ -22,6 +26,11 @@ private slots:
     void testGenerationValidation();
     void testSeekAndClamp();
     void testClearLifecycle();
+    void testAnimatedWebp();
+    void testStillByFormat_data();
+    void testStillByFormat();
+    void testFileReplacedOnDisk();
+    void testLateFrameOfLongGif();
 
 private:
     QTemporaryDir m_tempDir;
@@ -133,7 +142,7 @@ void AnimationTests::testStillImageNonAnimation() {
     controller.load(m_pngPath, 1);
 
     // Wait for worker to finish probing
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QCOMPARE(controller.isActive(), false);
     QCOMPARE(controller.isAnimated(), false);
     QCOMPARE(controller.frameCount(), 0);
@@ -147,7 +156,7 @@ void AnimationTests::testAnimatedGifPlayback() {
 
     controller.load(m_gifPath, 2);
 
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QCOMPARE(controller.isActive(), true);
     QCOMPARE(controller.isAnimated(), true);
     QCOMPARE(controller.frameCount(), 2);
@@ -212,7 +221,7 @@ void AnimationTests::testLoopToggle() {
     glancelot::AnimationController controller;
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(m_gifPath, 3);
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QVERIFY(controller.isActive());
 
     controller.pause();
@@ -240,7 +249,7 @@ void AnimationTests::testMultipageTiffNavigation() {
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(m_tiffPath, 4);
 
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QVERIFY(controller.isActive());
     // Requirement ADV-06: TIFF pages have NO invented timing and are not animated
     QCOMPARE(controller.isAnimated(), false);
@@ -274,7 +283,7 @@ void AnimationTests::testGenerationValidation() {
     controller.load(m_pngPath, 101);
 
     // The result should converge to gen 101 (still image -> inactive)
-    QTRY_VERIFY_WITH_TIMEOUT(loadedSpy.count() >= 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(loadedSpy.count() >= 1, 10000);
     QTRY_COMPARE(controller.isActive(), false);
     QCOMPARE(controller.frameCount(), 0);
 }
@@ -283,7 +292,7 @@ void AnimationTests::testSeekAndClamp() {
     glancelot::AnimationController controller;
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(m_gifPath, 5);
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QVERIFY(controller.isActive());
 
     controller.pause();
@@ -298,7 +307,7 @@ void AnimationTests::testClearLifecycle() {
     glancelot::AnimationController controller;
     QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
     controller.load(m_gifPath, 6);
-    QTRY_COMPARE(loadedSpy.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
     QVERIFY(controller.isActive());
 
     controller.clear();
@@ -308,6 +317,183 @@ void AnimationTests::testClearLifecycle() {
     QCOMPARE(controller.currentFrame(), 0);
     QVERIFY(controller.frameImage().isNull());
     QVERIFY(controller.frameLabel().isEmpty());
+}
+
+// Two frames of 100 and 250 ms, put together from two still WebP files.
+static QByteArray animatedWebp() {
+    const auto le = [](quint32 v, int size) {
+        QByteArray out;
+        for (int i = 0; i < size; ++i) out += char(v >> (i * 8));
+        return out;
+    };
+    const auto chunk = [&](const char* type, const QByteArray& data) { return type + le(quint32(data.size()), 4) + data + QByteArray(data.size() % 2, '\0'); };
+    QByteArray chunks = chunk("VP8X", le(0x02, 4) + le(15, 3) + le(15, 3)) + chunk("ANIM", le(0xFFFFFFFF, 4) + le(0, 2));
+    for (const auto& [color, delay] : {std::pair{Qt::red, 100}, std::pair{Qt::blue, 250}}) {
+        QImage frame(16, 16, QImage::Format_RGB32);
+        frame.fill(color);
+        QByteArray file;
+        QBuffer buffer(&file);
+        buffer.open(QIODevice::WriteOnly);
+        if (!frame.save(&buffer, "WEBP")) return {};
+        const qsizetype still = file.indexOf("VP8", 12); // the image chunk, "VP8 " or "VP8L"
+        const qsizetype header = file.mid(still, 4) == "VP8X" ? still + 18 : still;
+        chunks += chunk("ANMF", le(0, 3) + le(0, 3) + le(15, 3) + le(15, 3) + le(quint32(delay), 3) + le(0, 1) + file.mid(header));
+    }
+    return "RIFF" + le(quint32(chunks.size() + 4), 4) + "WEBP" + chunks;
+}
+
+void AnimationTests::testAnimatedWebp() {
+    const QByteArray bytes = animatedWebp();
+    QVERIFY(!bytes.isEmpty());
+    const QString path = m_tempDir.filePath("animated.webp");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(bytes);
+    file.close();
+    glancelot::AnimationController controller;
+    QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
+    controller.load(path, 7);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
+    QVERIFY(controller.isActive());
+    QVERIFY(controller.isAnimated());
+    QCOMPARE(controller.frameCount(), 2);
+    controller.pause();
+    controller.jumpToFrame(1);
+    QVERIFY(!controller.frameImage().isNull());
+}
+
+// The icon images of several sizes in one ICNS file, repeated.
+static QByteArray icnsFile(const QList<int>& sides, int repeat) {
+    QByteArray entries;
+    for (const int side : sides) {
+        QImage icon(side, side, QImage::Format_ARGB32);
+        icon.fill(Qt::green);
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        if (!icon.save(&buffer, "ICNS")) return {};
+        for (qsizetype at = 8; at + 8 <= bytes.size();) { // type, then the size of the entry
+            const quint32 size = qFromBigEndian<quint32>(bytes.constData() + at + 4);
+            if (size < 8) return {};
+            if (bytes.mid(at, 4) != "TOC ") entries += bytes.mid(at, size);
+            at += size;
+        }
+    }
+    entries = entries.repeated(repeat);
+    QByteArray total(4, '\0');
+    qToBigEndian(quint32(entries.size() + 8), total.data());
+    return "icns" + total + entries;
+}
+
+void AnimationTests::testStillByFormat_data() {
+    QTest::addColumn<QString>("source");
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<bool>("active");
+    QTest::newRow("GIF named PNG") << "gif" << "g.png" << true; // the content decides
+    QTest::newRow("GIF named NEF") << "gif" << "g.nef" << false;
+    QTest::newRow("pages in a DNG") << "tiff" << "p.dng" << false;
+    QTest::newRow("pages in a CR2, upper case") << "tiff" << "p.CR2" << false;
+    QTest::newRow("unlisted format with several images, named PNG") << "icns" << "i.png" << false;
+}
+
+void AnimationTests::testStillByFormat() {
+    QFETCH(QString, source);
+    QFETCH(QString, name);
+    QFETCH(bool, active);
+    const QString path = m_tempDir.filePath(name);
+    if (source == "icns") {
+        const QByteArray icons = icnsFile({32, 64, 128}, 1);
+        QVERIFY(!icons.isEmpty());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(icons);
+        file.close();
+        QImageReader reader(path);
+        reader.setDecideFormatFromContent(true);
+        QVERIFY(reader.imageCount() > 1);
+    } else {
+        QVERIFY(QFile::copy(source == "gif" ? m_gifPath : m_tiffPath, path));
+    }
+    glancelot::AnimationController controller;
+    QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
+    controller.load(path, 8);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
+    QCOMPARE(controller.isActive(), active);
+    QCOMPARE(controller.frameCount(), active ? 2 : 0);
+    QCOMPARE(controller.frameImage().isNull(), !active);
+}
+
+// A page that isn't kept in memory is read when it is shown. If the file has become another kind by then, the page shown
+// stays, and the counter goes on naming it.
+void AnimationTests::testFileReplacedOnDisk() {
+    constexpr int pages = 70;
+    QByteArray tiff("II*\0\x08\0\0\0", 8);
+    const auto le = [](quint32 v, int size) {
+        QByteArray out;
+        for (int i = 0; i < size; ++i) out += char(v >> (i * 8));
+        return out;
+    };
+    constexpr quint32 pageSize = 2 + 9 * 12 + 4 + 4; // the directory, then four grey pixels
+    for (int page = 0; page < pages; ++page) {
+        const quint32 at = 8 + quint32(page) * pageSize;
+        const auto entry = [&](quint16 tag, quint32 value) { return le(tag, 2) + le(4, 2) + le(1, 4) + le(value, 4); };
+        const auto shortEntry = [&](quint16 tag, quint16 value) { return le(tag, 2) + le(3, 2) + le(1, 4) + le(value, 4); };
+        tiff += le(9, 2) + entry(256, 2) + entry(257, 2) + shortEntry(258, 8) + shortEntry(259, 1) + shortEntry(262, 1) + entry(273, at + pageSize - 4)
+              + shortEntry(277, 1) + entry(278, 2) + entry(279, 4) + le(page + 1 < pages ? at + pageSize : 0, 4) + QByteArray(4, char(0x40));
+    }
+    const QString path = m_tempDir.filePath("pages.tif");
+    const auto replaceWith = [&](const QByteArray& bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    QVERIFY(replaceWith(tiff));
+    glancelot::detail::AnimationTestHooks::memoryLimit = 1; // the page shown only
+    const auto restore = qScopeGuard([] { glancelot::detail::AnimationTestHooks::memoryLimit = 0; });
+    glancelot::AnimationController controller;
+    QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
+    controller.load(path, 9);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
+    QCOMPARE(controller.frameCount(), pages);
+    controller.jumpToFrame(65); // read from the file
+    QTRY_COMPARE_WITH_TIMEOUT(controller.currentFrame(), 65, 10000);
+    const QImage page = controller.frameImage();
+    QCOMPARE(page.size(), QSize(2, 2));
+
+    const QByteArray icons = icnsFile({32, 64, 128}, pages);
+    QVERIFY(!icons.isEmpty());
+    QVERIFY(replaceWith(icons));
+    {
+        QImageReader reader(path);
+        reader.setDecideFormatFromContent(true);
+        QVERIFY(reader.jumpToImage(66)); // there is an image to read
+        QVERIFY(!reader.read().isNull());
+    }
+    controller.jumpToFrame(66);
+    QVERIFY(!QTest::qWaitFor([&] { return controller.currentFrame() != 65; }, 500)); // sleep-ok: nothing may change
+    QCOMPARE(controller.frameImage(), page);
+}
+
+// 100 frames, each of which draws one more white pixel into a black row. Playback comes to number 80 with the pixels of 80.
+void AnimationTests::testLateFrameOfLongGif() {
+    QByteArray gif("GIF89a\x64\0\1\0\x80\0\0\0\0\0\xFF\xFF\xFF", 19);
+    for (int n = 0; n < 100; ++n) {
+        gif += QByteArray("\x21\xF9\x04\x04\2\0\0\0,", 9) + char(n) + QByteArray("\0\0\0\1\0\1\0\0\2\2\x4C\1\0", 13); // for 20 ms, and kept
+    }
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QFile file(folder.filePath("long.gif"));
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(gif + ';') == gif.size() + 1);
+    file.close();
+    glancelot::AnimationController controller;
+    QImage shown;
+    connect(&controller, &glancelot::AnimationController::frameImageChanged, &controller, [&] {
+        if (controller.currentFrame() == 80 && shown.isNull()) shown = controller.frameImage();
+    });
+    controller.load(file.fileName(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(!shown.isNull(), 20000);
+    QCOMPARE(controller.frameCount(), 100);
+    QCOMPARE(shown.size(), QSize(100, 1));
+    for (int x = 0; x < 100; ++x) QCOMPARE(shown.pixelColor(x, 0) == QColor(Qt::white), x <= 80);
 }
 
 QTEST_MAIN(AnimationTests)

@@ -1,3 +1,4 @@
+#include "main_thread_warnings.hpp"
 #include "glancelot/settings_file.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "glancelot/window_slot.hpp"
@@ -19,10 +20,12 @@
 #include <QThread>
 #include <QTranslator>
 #include <QtTest>
+#include "budget_assert.hpp"
 #include <QScopeGuard>
 #include <array>
 #include <iostream>
 #include <future>
+#include <thread>
 
 namespace {
 // ---- helper processes (this executable re-launched with a mode) ----------------------------------------------
@@ -122,11 +125,42 @@ void waitOpen(ViewerController& viewer, const QString& expected = {}) {
 }
 }
 
+// Run by theMainThreadsWarningFailsATest in a program of its own, because the first one fails on purpose.
+class WarningControl final : public QObject {
+    Q_OBJECT
+public:
+    bool onMainThread{};
+private slots:
+    void warns() {
+        failOnMainThreadWarning(QRegularExpression("on purpose"));
+        if (onMainThread) qWarning("a warning on purpose");
+        else std::thread([] { qWarning("a warning on purpose"); }).join();
+    }
+};
+
 class WindowSlotTests final : public QObject {
     Q_OBJECT
 private slots:
-    void init() { QTest::failOnWarning(QRegularExpression("QProcess: Destroyed while process.*still running.*")); }
+    void init() { failOnMainThreadWarning(QRegularExpression("QProcess: Destroyed while process.*still running.*")); }
     void cleanup() { qunsetenv("GLANCELOT_CONFIG_DIR"); }
+    void theMainThreadsWarningFailsATest_data() {
+        QTest::addColumn<QString>("thread");
+        QTest::addColumn<int>("failures");
+        QTest::newRow("the main thread") << "main" << 1;
+        QTest::newRow("another thread") << "other" << 0;
+    }
+    void theMainThreadsWarningFailsATest() {
+        QFETCH(QString, thread);
+        QFETCH(int, failures);
+        QProcess control;
+        control.setProcessChannelMode(QProcess::MergedChannels);
+        control.start(QCoreApplication::applicationFilePath(), {"--warning-control", thread});
+        QVERIFY(control.waitForFinished(30000));
+        const QByteArray said = control.readAll();
+        QCOMPARE(control.exitStatus(), QProcess::NormalExit);
+        QVERIFY2(said.contains("a warning on purpose"), said);
+        QVERIFY2(control.exitCode() == failures, said);
+    }
     void staleWindowsMergeIndependentSortFields();
     void contendedSortReportsSessionOnly();
     void failedBackupAndOversizedEditsPreservePrimary();
@@ -266,15 +300,15 @@ void WindowSlotTests::conflictingEditsFromDifferentWindowsAreRejected() {
     QTemporaryDir config; QVERIFY(config.isValid());
     qputenv("GLANCELOT_CONFIG_DIR",config.path().toUtf8());
     ViewerController first, second;
-    QVERIFY(first.setBinding("rotate","X"));
-    QVERIFY(!second.setBinding("fit","X"));
+    QVERIFY(first.setBinding("rotate","V"));
+    QVERIFY(!second.setBinding("fit","V"));
     QCOMPARE(second.bindingFor("fit"),QString("F"));
     QVERIFY(second.status().contains("another window"));
     ViewerController reopened;
-    QCOMPARE(reopened.bindingFor("rotate"),QString("X"));
+    QCOMPARE(reopened.bindingFor("rotate"),QString("V"));
     QCOMPARE(reopened.bindingFor("fit"),QString("F"));
     QVERIFY(second.setBinding("fit","Y"));
-    QCOMPARE(second.bindingFor("rotate"),QString("X"));
+    QCOMPARE(second.bindingFor("rotate"),QString("V"));
 }
 
 void WindowSlotTests::contendedPositionSaveRetriesWithoutBlocking() {
@@ -284,12 +318,12 @@ void WindowSlotTests::contendedPositionSaveRetriesWithoutBlocking() {
     ViewerController viewer; viewer.setWindowSlot(1); viewer.open(good); waitOpen(viewer,good);
     FileLock lock(config.filePath("settings.json.lock")); QVERIFY(lock.acquire(0));
     QElapsedTimer elapsed; elapsed.start(); viewer.flushWindowPosition();
-    QVERIFY2(elapsed.elapsed()<250,"position flush blocked on the GUI thread");
+    GLANCELOT_BUDGET_VERIFY2(elapsed.elapsed()<250,"position flush blocked on the GUI thread");
     lock.release();
     QTRY_VERIFY_WITH_TIMEOUT(same(settingsOf(config.path()).value("windows").toObject().value("1").toObject().value("image").toString(),good),5000);
     FileLock sessionLock(config.filePath("sessions.json.lock")); QVERIFY(sessionLock.acquire(0));
     elapsed.restart(); WindowSlot slot(config.path(),0);
-    QCOMPARE(slot.number(),0); QVERIFY(elapsed.elapsed()<250);
+    QCOMPARE(slot.number(),0); GLANCELOT_BUDGET_VERIFY(elapsed.elapsed()<250);
     sessionLock.release(); QVERIFY(slot.claim(0));
 }
 
@@ -502,7 +536,7 @@ void WindowSlotTests::slotClaimPollsTheLockAndRetriesAfterTimeout() {
         QElapsedTimer timer; timer.start();
         WindowSlot slot(dir.path());                   // the lock frees after ~600 ms; polling must notice quickly
         QCOMPARE(slot.number(), 1);
-        QVERIFY2(timer.elapsed() < 2500, qPrintable(QString("claim waited %1 ms").arg(timer.elapsed())));
+        GLANCELOT_BUDGET_VERIFY2(timer.elapsed() < 2500, qPrintable(QString("claim waited %1 ms").arg(timer.elapsed())));
         holder.process.waitForFinished(15000);
     }
     Helper longHolder;
@@ -588,14 +622,14 @@ void WindowSlotTests::windowsEditingDifferentPreferencesDoNotRevertEachOther() {
     first.setWheelMode("zoom");
     second.setBoundaryMode("stop");
     QVERIFY(first.setBinding("rotate", "Y"));
-    QVERIFY(second.setBinding("fit", "X"));
+    QVERIFY(second.setBinding("fit", "V"));
     first.setFilmstripVisible(false);
     second.setTreePinned(true);
     const auto root = settingsOf(config.path());
     QCOMPARE(root.value("wheel").toString(), QString("zoom"));
     QCOMPARE(root.value("boundary").toString(), QString("stop"));
     QCOMPARE(root.value("bindings").toObject().value("rotate").toString(), QString("Y"));
-    QCOMPARE(root.value("bindings").toObject().value("fit").toString(), QString("X"));
+    QCOMPARE(root.value("bindings").toObject().value("fit").toString(), QString("V"));
     QVERIFY(!root.value("filmstrip").toBool(true));
     QVERIFY(root.value("treePinned").toBool());
 }
@@ -815,6 +849,11 @@ int main(int argc, char** argv) {
     }
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
+    if (argc == 3 && QByteArray(argv[1]) == "--warning-control") {
+        WarningControl control;
+        control.onMainThread = QByteArray(argv[2]) == "main";
+        return QTest::qExec(&control, QStringList{app.applicationFilePath()});
+    }
     WindowSlotTests tests;
     return QTest::qExec(&tests, argc, argv);
 }

@@ -14,6 +14,7 @@ ComboBox {
     hoverEnabled: true
 
     contentItem: Label {
+        textFormat: Text.PlainText
         text: control.displayText
         font: control.font
         color: Theme.text
@@ -30,7 +31,7 @@ ComboBox {
         radius: Theme.radiusControl
         color: control.down ? Theme.pressed : (control.hovered ? Theme.hover : Theme.background)
         border.width: control.visualFocus ? Theme.focusWidth : Theme.borderWidth
-        border.color: control.visualFocus ? Theme.focusRing : Theme.border
+        border.color: control.visualFocus ? Theme.focusRing : Theme.controlBorder
     }
     delegate: ItemDelegate {
         id: option
@@ -52,6 +53,7 @@ ComboBox {
                 opacity: control.currentIndex === option.index ? 1 : 0
             }
             Label {
+                textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 text: option.optionText
                 font.pixelSize: Theme.textBody
@@ -80,7 +82,7 @@ ComboBox {
             radius: Theme.radiusControl
             color: Theme.surface
             border.width: Theme.borderWidth
-            border.color: Theme.border
+            border.color: Theme.controlBorder
         }
     }
 }

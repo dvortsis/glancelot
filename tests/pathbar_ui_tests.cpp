@@ -18,9 +18,23 @@ private slots:
     void init() { config = new QTemporaryDir; qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); }
     void cleanup() { qunsetenv("GLANCELOT_CONFIG_DIR"); delete config; config = nullptr; }
 
+    // The bar shows the end of the path, so a long name pushes the parent partly or wholly out on the left. The folder's
+    // name is in wide letters, to keep the path under Windows' limit.
+    void breadcrumbsJumpToAncestors_data() {
+        QTest::addColumn<int>("parentLength"); QTest::addColumn<int>("folderLength");
+        QTest::newRow("short names") << 4 << 6;
+        QTest::newRow("parent's middle scrolled out") << 40 << 12;
+        QTest::newRow("parent scrolled out") << 12 << 32;
+    }
     void breadcrumbsJumpToAncestors() {
-        Media media(2, QSize(64, 48)); Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
-        QVERIFY(openFolder(h, media)); QVERIFY(activate(h));
+        QFETCH(int, parentLength); QFETCH(int, folderLength);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = root.filePath(QString(parentLength, 'p') + '/' + QString(folderLength, 'm'));
+        QVERIFY(QDir().mkpath(folder));
+        QImage image(64, 48, QImage::Format_RGB32); image.fill(Qt::red); QVERIFY(image.save(folder + "/p1.png"));
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+        h.viewer.setFilmstripVisible(false); h.viewer.open(folder + "/p1.png");
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady(), 15000); QVERIFY(activate(h));
         h.viewer.setTreeVisible(true);
         auto* tree = named(h.window, "folderTree"); QVERIFY(tree); QTRY_VERIFY(tree->isVisible());
         const QString here = QDir::cleanPath(h.viewer.directory());
@@ -31,8 +45,24 @@ private slots:
         QQuickItem* last = named(h.window, QString("crumb-%1").arg(crumbs - 1)); QVERIFY(last);
         QVERIFY(last->property("text").toString() == QFileInfo(here).fileName());
         QQuickItem* parent = named(h.window, QString("crumb-%1").arg(crumbs - 2)); QVERIFY(parent);
-        QTest::mouseMove(h.window, sceneCenter(parent)); QTest::qWait(50);
-        QTest::mouseClick(h.window, Qt::LeftButton, {}, sceneCenter(parent), 60);
+        auto inBar = [&](QQuickItem* crumb) { return crumb->mapRectToItem(bar, QRectF(0, 0, crumb->width(), crumb->height())); };
+        auto visiblePart = [&](QQuickItem* crumb) { return inBar(crumb).intersected(QRectF(0, 0, bar->width(), bar->height())); };
+        // Laid out side by side and scrolled to the end; before that, a click lands somewhere else.
+        QTRY_VERIFY_WITH_TIMEOUT(bar->width() > 0 && inBar(parent).right() <= inBar(last).left()
+            && qAbs(inBar(last).right() - qMin(bar->width(), bar->property("contentWidth").toReal())) < 1, 10000);
+        // As a person would: drag the bar until the parent shows, then click the part that shows.
+        for (int drags = 0; visiblePart(parent).width() < 20 && drags < 10; ++drags) {
+            const QPoint from = sceneCenter(bar);
+            QTest::mousePress(h.window, Qt::LeftButton, {}, from);
+            for (int step = 1; step <= 10; ++step) QTest::mouseMove(h.window, from + QPoint(step * 10, 0), 16);
+            QTest::mouseRelease(h.window, Qt::LeftButton, {}, from + QPoint(100, 0));
+            QTRY_VERIFY_WITH_TIMEOUT(!bar->property("moving").toBool(), 10000);
+        }
+        QVERIFY(visiblePart(parent).width() >= 20);
+        QCOMPARE(QDir::cleanPath(h.viewer.directory()), here); // dragging doesn't click
+        const QPoint at = bar->mapToScene(visiblePart(parent).center()).toPoint();
+        QTest::mouseMove(h.window, at);
+        QTest::mouseClick(h.window, Qt::LeftButton, {}, at, 60);
         const QString expected = QDir::cleanPath(QFileInfo(here).absolutePath());
         QTRY_COMPARE_WITH_TIMEOUT(QDir::cleanPath(h.viewer.directory()), expected, 10000);
     }

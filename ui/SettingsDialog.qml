@@ -15,13 +15,45 @@ UiDialog {
     property string section: "appearance"
     property string bindingMessage: ""
     property bool bindingFailed: false
+    property string bindingAt: "" // the command whose row shows the message; "" puts it above the list
+    function tellBinding(id, message, failed) {
+        bindingAt = id; bindingMessage = message; bindingFailed = failed
+        const row = commandMatches.findIndex(command => command.id === id)
+        if (message.length && row >= 0) Qt.callLater(() => {
+            commandRows.forceLayout()
+            const item = commandRepeater.itemAt(row)
+            if (item) item.revealNews()
+        })
+    }
+    function saveBinding(id, label, sequence) {
+        const ok = viewer.setBinding(id, sequence)
+        tellBinding(id, ok ? (sequence.length ? qsTr("Shortcut for “%1” is now %2.").arg(label).arg(sequence) : qsTr("Shortcut for “%1” cleared.").arg(label)) : viewer.status, !ok)
+    }
+    // IN-06: the other commands lose the shortcut first, because two can't have it. If a step fails, they get it back.
+    function takeBinding(id, label, sequence, owners) {
+        const cleared = []
+        let ok = true
+        for (const owner of owners) {
+            ok = viewer.setBinding(owner.id, "")
+            if (!ok) break
+            cleared.push(owner)
+        }
+        ok = ok && viewer.setBinding(id, sequence)
+        const failure = ok ? "" : viewer.status
+        if (!ok) for (const owner of cleared) viewer.setBinding(owner.id, owner.binding)
+        tellBinding(id, ok ? qsTr("Shortcut for “%1” is now %2. Without a shortcut now: %3.").arg(label).arg(sequence).arg(owners.map(owner => owner.label).join(", ")) : failure, !ok)
+    }
     property string settingsFeedback: ""
+    // The question before a reset. The command "Reset workspace layout" asks it too, without the settings behind it.
+    readonly property bool asking: resetConfirm.visible
+    function askReset(what) { resetConfirm.ask(what) }
     readonly property bool wide: availableWidth >= 600
     readonly property var sections: [
         { id: "appearance", label: qsTr("Appearance"), icon: "appearance" },
         { id: "viewing", label: qsTr("Viewing"), icon: "eye" },
         { id: "browsing", label: qsTr("Browsing"), icon: "folder" },
         { id: "controls", label: qsTr("Controls"), icon: "keyboard" },
+        { id: "capabilities", label: qsTr("Capabilities"), icon: "computer" }, // D2
         { id: "about", label: qsTr("About"), icon: "info" }
     ]
     readonly property int sectionIndex: Math.max(0, sections.findIndex(item => item.id === section))
@@ -75,14 +107,33 @@ UiDialog {
         presetApplyRefusal = presetRefusalShown = paneLayout.feedback
         Qt.callLater(revealItem, applyRefusalNote)
     }
-    // Scrolls the page just enough to show item (a note that appeared under the control in use).
-    function revealItem(item) {
+    function scrollerOf(item) {
         let flick = item.parent
         while (flick && !(typeof flick.contentY === "number" && flick.contentItem)) flick = flick.parent
+        return flick
+    }
+    // Scrolls the page just enough to show item (a note that appeared under the control in use). One that is higher than the page
+    // shows its beginning.
+    function revealItem(item) {
+        const flick = scrollerOf(item)
         if (!flick || !item.visible) return
         const top = item.mapToItem(flick.contentItem, 0, 0).y, bottom = top + item.height + Theme.gapSm
-        if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
+        if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(top, bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
         else if (top < flick.contentY) flick.contentY = Math.max(0, top - Theme.gapSm)
+    }
+    // For the arrow keys on an item that is higher than the page (large text in a small window): scrolls on in it, up (-1) or down (1).
+    // False when there is nothing more of it that way. When the page was scrolled away from it, as the wheel does, and the arrows at the
+    // end of a list, one key brings its nearest part back.
+    function scrollThrough(item, step) {
+        const flick = scrollerOf(item)
+        if (!flick || item.height <= flick.height) return false
+        const top = item.mapToItem(flick.contentItem, 0, 0).y, bottom = top + item.height
+        if (step < 0 && bottom <= flick.contentY) { flick.contentY = bottom - flick.height; return true }
+        if (step > 0 && top >= flick.contentY + flick.height) { flick.contentY = top; return true }
+        const hidden = step > 0 ? bottom - flick.contentY - flick.height : flick.contentY - top
+        if (hidden < 1) return false
+        flick.contentY += step * Math.min(hidden, 0.7 * flick.height)
+        return true
     }
 
     function cleanPath(url) {
@@ -112,6 +163,7 @@ UiDialog {
         if (secId === "appearance") {
             return rowMatches("Mode", "Follow system matches the light or dark setting of your desktop")
                 || rowMatches("Palette", "Palettes colour the interface")
+                || rowMatches("High contrast", "Follow system Always on desktop")
                 || rowMatches("Text size", "Scale interface text and controls")
                 || rowMatches("Reduced motion", "Disables non-essential animations")
         }
@@ -119,7 +171,7 @@ UiDialog {
             return rowMatches("Fit current photo", "Each newly opened photo starts at Shrink only")
                 || rowMatches("Mouse wheel", "Ctrl + wheel always zooms at the pointer")
                 || rowMatches("Canvas backdrop", "Steps through the backdrop colours")
-                || rowMatches("Nearest-neighbour sampling", "Shows individual pixels sharply")
+                || rowMatches("Exact pixels when enlarged", "Nearest-neighbour sampling shows each pixel as a sharp square smooth")
                 || rowMatches("Frameless window", "Hides the system title bar")
         }
         if (secId === "browsing") {
@@ -128,8 +180,11 @@ UiDialog {
                 || rowMatches("File order", "Order of photos inside a folder")
                 || rowMatches("Reverse file order", "")
                 || rowMatches("At the end of a folder", "What Next and Previous do")
+                || rowMatches("Next photo after a mark", "Stars pick reject label rating")
                 || rowMatches("Show filmstrip", "Thumbnails of the current folder")
                 || rowMatches("Pin folder tree open", "Keeps the folder panel visible")
+                || rowMatches("Show hidden files and folders", "Includes items whose name begins with a dot marked as hidden .xmp files with ratings and edits")
+                || fileOpeningRows.anyMatch
         }
         if (secId === "controls") {
             for (const c of viewer.commands) {
@@ -137,10 +192,10 @@ UiDialog {
             }
             return false
         }
+        if (secId === "capabilities") return capabilityPage.anyMatch(q)
         if (secId === "about") {
-            return rowMatches("About", "Glancelot local-first photo viewer")
+            return aboutPage.anyMatch()
                 || rowMatches("Settings management", "Export import backup reset")
-                || rowMatches("Early alpha", "")
                 || rowMatches("Type", "Geist fonts")
         }
         return true
@@ -149,10 +204,14 @@ UiDialog {
     function openSection(id, focusSearch) {
         if (sections.findIndex(item => item.id === id) >= 0) section = id
         if (!opened) open()
-        if (focusSearch) { commandSearch.text = ""; Qt.callLater(() => commandSearch.forceActiveFocus(Qt.ShortcutFocusReason)) }
+        if (focusSearch) { resetCommandList(); Qt.callLater(() => commandSearch.forceActiveFocus(Qt.ShortcutFocusReason)) }
         else Qt.callLater(focusSection)
     }
-    function focusSection() { const button = nav.itemAtIndex(sectionIndex); if (button) button.forceActiveFocus(Qt.TabFocusReason) }
+    function focusSection() {
+        nav.forceLayout() // just opened for the first time, the list may have no buttons yet
+        const button = nav.itemAtIndex(sectionIndex)
+        if (button) button.forceActiveFocus(Qt.TabFocusReason)
+    }
     // Settings is already open, so its own row is listed for remapping but is not runnable.
     // INPUT-02: the window's scope data (routeAllows) replaced its grid allow-list; behaviour in the grid view is unchanged.
     function commandRunnable(id) { return id !== "settings" && host.routeAllows(id) }
@@ -161,16 +220,87 @@ UiDialog {
     function run(id) {
         if (!commandRunnable(id)) return
         if (id === "palette") { openSection("controls", true); return }
+        if (id === "about") { openSection("about", false); return }
         close()
         host.invoke(id)
     }
-    function runFirstMatch() {
-        for (const command of viewer.commands)
-            if (host.fuzzyMatch(command.label, commandSearch.text) && commandRunnable(command.id)) { run(command.id); return }
+    // ---- The command list. One command is highlighted, and it is the one Enter runs. Everything is computed from the
+    // current text at once, so Enter right after a quick query never runs a match of the older text.
+    readonly property var commandMatches: rankedCommands(commandSearch.text)
+    property int commandHighlight: 0
+    readonly property var highlightedCommand: commandMatches[commandHighlight] || null
+    // Whether a word of the text begins with the part: the character before it is no letter (letters have two cases) or digit.
+    function startsWord(text, part) {
+        for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) {
+            const before = text.charAt(at - 1)
+            if (before.toLowerCase() === before.toUpperCase() && !(before >= "0" && before <= "9")) return true
+        }
+        return false
     }
-    onClosed: { settingsSearch.text = ""; commandSearch.text = ""; bindingMessage = ""; settingsFeedback = ""; presetSaveRefusal = ""; presetApplyRefusal = "" }
+    // How well a label answers a query; smaller is better, -1 is no match.
+    function matchTier(label, query) {
+        if (!query.length) return 0
+        const text = label.toLowerCase()
+        if (text === query) return 0
+        if (text.startsWith(query)) return 1
+        if (startsWord(text, query)) return 2
+        if (text.indexOf(query) >= 0) return 3
+        if (query.split(" ").every(word => startsWord(text, word))) return 4 // the words in another order
+        return host.fuzzyMatch(label, query) ? 5 : -1
+    }
+    // The commands that match, best first; equal matches keep the registry's order. Availability does not change the
+    // order: a better match that cannot run now still shows its reason instead of giving way to another command.
+    function rankedCommands(text) {
+        const query = text.trim().replace(/\s+/g, " ").toLowerCase(), tiers = [[], [], [], [], [], []]
+        for (const command of viewer.commands) {
+            const tier = matchTier(command.label, query)
+            if (tier >= 0) tiers[tier].push(command)
+        }
+        return [].concat(...tiers)
+    }
+    function resetCommandList() {
+        commandSearch.text = ""
+        commandHighlight = 0
+        commandPage.contentItem.contentY = 0
+        Qt.callLater(revealHighlight)
+    }
+    function revealHighlight() {
+        commandRows.forceLayout() // the rows a new query shows or hides take their places before the scroll is worked out
+        const row = commandRepeater.itemAt(commandHighlight)
+        if (row) revealItem(row)
+    }
+    // Focus stays in the field, so a screen reader is told which row is highlighted and how many there are.
+    function moveHighlight(step) {
+        const next = Math.max(0, Math.min(commandMatches.length - 1, commandHighlight + step))
+        if (next !== commandHighlight) { commandHighlight = next; announceTimer.restart() }
+        revealHighlight()
+    }
+    function focusHighlighted() {
+        const row = highlightedCommand ? commandRepeater.itemAt(commandHighlight) : null
+        if (row) row.runButton.forceActiveFocus(Qt.TabFocusReason)
+        return row !== null
+    }
+    function highlightAnnouncement() {
+        if (!highlightedCommand) return qsTr("No command matches “%1”.").arg(commandSearch.text)
+        const reason = unavailableReason(highlightedCommand.id)
+        const place = qsTr("%1 of %2").arg(commandHighlight + 1).arg(commandMatches.length)
+        return [highlightedCommand.label, reason, place].filter(part => part.length).join(", ")
+    }
+    function runHighlighted() {
+        if (!highlightedCommand) return
+        if (commandRunnable(highlightedCommand.id)) { run(highlightedCommand.id); return }
+        revealHighlight() // the row says why it cannot run
+        announceTimer.restart()
+    }
+    Timer { // one announcement when typing or a held arrow key pauses, not one per step
+        id: announceTimer
+        interval: 250
+        onTriggered: if (commandSearch.activeFocus) commandSearch.Accessible.announce(dialog.highlightAnnouncement())
+    }
+    onClosed: { settingsSearch.text = ""; resetCommandList(); tellBinding("", "", false); settingsFeedback = ""; presetSaveRefusal = ""; presetApplyRefusal = "" }
 
     component SectionLabel: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         font.weight: Font.DemiBold
@@ -179,11 +309,22 @@ UiDialog {
         Accessible.role: Accessible.Heading
     }
     component Note: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         wrapMode: Text.Wrap
         lineHeight: 1.4
         Layout.fillWidth: true
+    }
+    component PageHeading: Label {
+        textFormat: Text.PlainText
+        visible: dialog.wide && text.length > 0 // the narrow section strip already names the page
+        color: Theme.text
+        font.pixelSize: Theme.textHeading
+        font.weight: Font.DemiBold
+        font.letterSpacing: -0.2
+        Layout.bottomMargin: Theme.gapXs
+        Accessible.role: Accessible.Heading
     }
     component Page: ScrollView {
         id: page
@@ -197,16 +338,7 @@ UiDialog {
             id: column
             width: page.availableWidth - Theme.gapMd // keeps rows clear of the scroll bar
             spacing: Theme.gapSm
-            Label { // the narrow section strip already names the page
-                visible: dialog.wide
-                text: page.heading
-                color: Theme.text
-                font.pixelSize: Theme.textHeading
-                font.weight: Font.DemiBold
-                font.letterSpacing: -0.2
-                Layout.bottomMargin: Theme.gapXs
-                Accessible.role: Accessible.Heading
-            }
+            PageHeading { text: page.heading }
         }
     }
 
@@ -333,22 +465,20 @@ UiDialog {
                     checked: viewer.reducedMotion
                     onToggled: viewer.reducedMotion = checked
                 }
-                SectionLabel { text: qsTr("Palette"); visible: dialog.rowMatches("Palette", "Themes and color palettes") }
-                ThemePicker { Layout.fillWidth: true; visible: dialog.rowMatches("Palette", "Themes and color palettes") }
+                SectionLabel { text: qsTr("Palette"); visible: dialog.rowMatches("Palette", "Themes and color palettes") || dialog.rowMatches("High contrast", "Follow system Always on desktop") }
+                ThemePicker { Layout.fillWidth: true; visible: dialog.rowMatches("Palette", "Themes and color palettes") || dialog.rowMatches("High contrast", "Follow system Always on desktop") }
                 Note {
                     text: theme.error || qsTr("Changes apply immediately and are saved. Palettes colour the interface only; photo pixels and the canvas backdrop are unchanged.")
                     color: theme.error ? Theme.danger : Theme.muted
                     visible: dialog.rowMatches("Palette", text)
                 }
                 UiButton {
-                    text: qsTr("Reset appearance to defaults")
+                    objectName: "reset-appearance"
+                    text: qsTr("Reset appearance to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
                     visible: dialog.rowMatches(text, "Reset appearance settings to default values")
-                    onClicked: {
-                        viewer.resetSection("appearance")
-                        dialog.settingsFeedback = qsTr("Appearance reset to defaults.")
-                    }
+                    onClicked: resetConfirm.ask("appearance")
                 }
             }
 
@@ -382,6 +512,7 @@ UiDialog {
                 }
                 SettingRow {
                     label: qsTr("Canvas backdrop")
+                    modified: dialog.photoCanvas.backdrop !== "#191919"
                     description: dialog.host.gridMode ? qsTr("Switch to photo view to change the canvas backdrop.")
                         : viewer.bindingFor("background").length ? qsTr("Steps through the backdrop colours behind the photo (%1).").arg(viewer.bindingFor("background"))
                         : qsTr("Steps through the backdrop colours behind the photo.")
@@ -390,11 +521,13 @@ UiDialog {
                 }
                 UiSwitch {
                     Layout.fillWidth: true
-                    text: qsTr("Nearest-neighbour sampling")
-                    description: qsTr("Shows individual pixels sharply when zoomed in.")
-                    visible: dialog.rowMatches(text, description)
-                    checked: dialog.photoCanvas.nearest
-                    onToggled: dialog.photoCanvas.nearest = checked
+                    objectName: "exactPixels"
+                    text: qsTr("Exact pixels when enlarged")
+                    description: qsTr("Shows each pixel as a sharp square. Otherwise enlarged photos are smooth.")
+                    visible: dialog.rowMatches(text, description) || dialog.rowMatches("Nearest-neighbour sampling", "")
+                    modified: viewer.exactPixels
+                    checked: viewer.exactPixels
+                    onToggled: viewer.exactPixels = checked
                 }
                 UiSwitch {
                     Layout.fillWidth: true
@@ -410,14 +543,12 @@ UiDialog {
                 }
                 GpsMapSettings { settings: dialog } // F3 (F072): map provider for Show on map
                 UiButton {
-                    text: qsTr("Reset viewing to defaults")
+                    objectName: "reset-viewing"
+                    text: qsTr("Reset viewing to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
                     visible: dialog.rowMatches(text, "Reset viewing settings to default values")
-                    onClicked: {
-                        viewer.resetSection("viewing")
-                        dialog.settingsFeedback = qsTr("Viewing settings reset to defaults.")
-                    }
+                    onClicked: resetConfirm.ask("viewing")
                 }
             }
 
@@ -432,7 +563,7 @@ UiDialog {
                 }
                 UiButton {
                     text: qsTr("Arrange panes")
-                    onClicked: { dialog.close();dialog.host.layoutEditing=true }
+                    onClicked: { dialog.close(); dialog.host.invoke("arrange-panes") }
                 }
                 UiSwitch {
                     objectName: "layoutLock"
@@ -446,11 +577,11 @@ UiDialog {
                 // Reset also clears the lock and every freeze, so it sits with the lock rather than with one pane's placement.
                 UiButton {
                     objectName: "layoutReset"
-                    text: qsTr("Reset workspace layout")
+                    text: qsTr("Reset workspace layout…")
                     variant: "outline"
                     enabled: !dialog.layoutSaving
                     Accessible.description: resetNote.text
-                    onClicked: paneLayout.reset()
+                    onClicked: resetConfirm.ask("layout")
                 }
                 Note {
                     id: resetNote
@@ -513,6 +644,7 @@ UiDialog {
                 }
                 // Stacked like the preset row: the name field shares the preset choice's left edge and Save ends with Delete.
                 Label {
+                    textFormat: Text.PlainText
                     objectName: "layoutPresetSaveLabel"
                     text: qsTr("Save pane layout as")
                     color: Theme.text
@@ -634,9 +766,11 @@ UiDialog {
                     visible: dialog.rowMatches(label, description)
                     modified: viewer.sortKey !== "name"
                     UiComboBox {
-                        model: [qsTr("Name"), qsTr("Date modified"), qsTr("Size"), qsTr("Shuffle")]
-                        currentIndex: ["name", "modified", "size", "shuffle"].indexOf(viewer.sortKey)
-                        onActivated: viewer.sortKey = ["name", "modified", "size", "shuffle"][currentIndex]
+                        objectName: "fileOrder"
+                        readonly property var keys: ["name", "captured", "modified", "size", "dimensions", "shuffle"]
+                        model: [qsTr("Name"), qsTr("Date taken"), qsTr("Date modified"), qsTr("Size"), qsTr("Dimensions"), qsTr("Shuffle")]
+                        currentIndex: keys.indexOf(viewer.sortKey)
+                        onActivated: viewer.sortKey = keys[currentIndex]
                         Accessible.name: qsTr("File order")
                     }
                 }
@@ -660,6 +794,16 @@ UiDialog {
                         Accessible.name: qsTr("At the end of a folder")
                     }
                 }
+                UiSwitch { // C2A
+                    objectName: "cullingAdvance"
+                    Layout.fillWidth: true
+                    text: qsTr("Next photo after a mark")
+                    description: qsTr("Goes on by itself after stars, a pick, a rejection or a label. Leave it off to give one photo several marks.")
+                    visible: dialog.rowMatches(text, description)
+                    modified: viewer.culling.advance
+                    checked: viewer.culling.advance
+                    onToggled: viewer.culling.advance = checked
+                }
                 UiSwitch {
                     Layout.fillWidth: true
                     text: qsTr("Show filmstrip")
@@ -678,6 +822,18 @@ UiDialog {
                     checked: viewer.treePinned
                     onToggled: viewer.treePinned = checked
                 }
+                UiSwitch {
+                    objectName: "hiddenItems"
+                    Layout.fillWidth: true
+                    text: qsTr("Show hidden files and folders")
+                    description: qsTr("Includes items whose name begins with a dot, the .xmp files with ratings and edits and, on Windows, items marked as hidden.")
+                    visible: dialog.rowMatches(text, description)
+                    modified: viewer.hiddenItemsShown
+                    checked: viewer.hiddenItemsShown
+                    onToggled: viewer.hiddenItemsShown = checked
+                }
+                SectionLabel { text: qsTr("Opening photos"); visible: fileOpeningRows.anyMatch }
+                FileOpeningSettings { id: fileOpeningRows; objectName: "fileOpeningSettings"; settings: dialog; opening: typeof fileOpening !== "undefined" ? fileOpening : null; associations: typeof fileAssociations !== "undefined" ? fileAssociations : null } // B8A
                 SectionLabel { text: qsTr("This window"); visible: dialog.rowMatches("This window", "Window position memory") }
                 Note {
                     text: viewer.windowSlot > 0 ? qsTr("Window %1 remembers its own last folder and photo, and reopens them the next time you start Glancelot without choosing a file.").arg(viewer.windowSlot)
@@ -685,125 +841,208 @@ UiDialog {
                     visible: dialog.rowMatches("This window", text)
                 }
                 UiButton {
-                    text: qsTr("Reset browsing to defaults")
+                    objectName: "reset-browsing"
+                    text: qsTr("Reset browsing to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
                     visible: dialog.rowMatches(text, "Reset browsing settings to default values")
-                    onClicked: {
-                        viewer.resetSection("browsing")
-                        dialog.settingsFeedback = qsTr("Browsing settings reset to defaults.")
-                    }
+                    onClicked: resetConfirm.ask("browsing")
                 }
             }
 
-            Page {
-                heading: qsTr("Controls")
+            // The heading and the search field stay above the scrolling part, so the field that has the focus never scrolls
+            // out of sight while the highlight moves down a long list.
+            ColumnLayout {
+                spacing: Theme.gapSm
+                PageHeading { text: qsTr("Controls") }
                 UiTextField {
                     id: commandSearch
                     objectName: "commandSearch"
                     Layout.fillWidth: true
+                    Layout.rightMargin: Theme.gapMd // lines up with the rows
                     searchIcon: true
                     placeholderText: qsTr("Find a command")
                     Accessible.name: qsTr("Find a command")
-                    Accessible.description: qsTr("Enter runs the first match. Down moves to the list.")
-                    onAccepted: dialog.runFirstMatch()
-                    Keys.onDownPressed: { const first = commandRows.firstVisible(); if (first) first.forceActiveFocus(Qt.TabFocusReason) }
+                    Accessible.description: qsTr("Up and Down choose a command. Enter runs it. Tab moves to it.")
+                    onTextChanged: { dialog.commandHighlight = 0; Qt.callLater(dialog.revealHighlight); if (activeFocus) announceTimer.restart() } // later: the rows follow the text first
+                    onAccepted: dialog.runHighlighted()
+                    // A held Enter runs one command, not the first row of the list that "Find a command" reopens.
+                    Keys.onReturnPressed: event => { event.accepted = event.isAutoRepeat }
+                    Keys.onEnterPressed: event => { event.accepted = event.isAutoRepeat }
+                    Keys.onUpPressed: dialog.moveHighlight(-1)
+                    Keys.onDownPressed: dialog.moveHighlight(1)
+                    Keys.onTabPressed: event => { event.accepted = dialog.focusHighlighted() }
                 }
-                Note { text: qsTr("Select a command to run it. To change a shortcut, activate its box and press the new keys (two presses make a chord such as Ctrl+K, Ctrl+C). Escape cancels; Backspace clears it.") }
-                Note {
-                    visible: dialog.host.gridMode
-                    text: qsTr("Commands that act on the open photo are dimmed while the grid view is showing. Their shortcuts can still be changed.")
-                }
-                Note {
-                    visible: dialog.bindingMessage.length > 0
-                    text: dialog.bindingMessage
-                    color: dialog.bindingFailed ? Theme.danger : Theme.text
-                }
-                ColumnLayout {
-                    id: commandRows
+                Page {
+                    id: commandPage
                     Layout.fillWidth: true
-                    spacing: Theme.gapXxs
-                    function firstVisible() {
-                        for (let i = 0; i < children.length; ++i) if (children[i].visible && children[i].runButton) return children[i].runButton
-                        return null
+                    Layout.fillHeight: true
+                    onAvailableHeightChanged: if (commandSearch.activeFocus) dialog.revealHighlight()
+                    Note { text: qsTr("Select a command to run it. To change a shortcut, activate its box and press the new keys (two presses make a chord such as Ctrl+K, Ctrl+C). Escape cancels; Backspace clears it.") }
+                    Note {
+                        visible: dialog.host.gridMode
+                        text: qsTr("Commands that act on the open photo are dimmed while the grid view is showing. Their shortcuts can still be changed.")
                     }
-                    Repeater {
-                        model: viewer.commands
-                        delegate: RowLayout {
-                            id: commandRow
-                            required property var modelData
-                            readonly property string reason: dialog.unavailableReason(modelData.id)
-                            readonly property var settings: dialog // for handlers of nested components, which cannot see this id
-                            property alias runButton: runButton
-                            Layout.fillWidth: true
-                            spacing: Theme.gapSm
-                            visible: dialog.host.fuzzyMatch(modelData.label, commandSearch.text)
-                            // Unavailable rows stay focusable so keyboard and screen-reader users reach the reason;
-                            // run() refuses them.
-                            UiButton {
-                                id: runButton
-                                Layout.fillWidth: true
-                                alignment: Qt.AlignLeft
-                                text: commandRow.modelData.label
-                                foreground: commandRow.reason.length ? Theme.muted : Theme.text // muted, not opacity: keeps 4.5:1
-                                Accessible.name: commandRow.reason.length ? commandRow.modelData.label : qsTr("Run %1").arg(commandRow.modelData.label)
-                                Accessible.description: commandRow.reason
-                                onClicked: dialog.run(commandRow.modelData.id)
-                            }
-                            Label {
-                                visible: commandRow.reason.length > 0
-                                text: commandRow.reason
-                                color: Theme.muted
-                                font.pixelSize: Theme.textSmall
-                                Accessible.ignored: true // already the button's description
-                            }
-                            // F051: press the keys to record; a refused shortcut explains why and nothing is saved.
-                            ShortcutRecorder {
-                                objectName: "shortcutRecorder-" + commandRow.modelData.id
-                                Layout.preferredWidth: 168
-                                commandId: commandRow.modelData.id
-                                commandLabel: commandRow.modelData.label
-                                binding: commandRow.modelData.binding
-                                // Saved after this handler returns: a saved binding rebuilds the command list, which destroys this
-                                // very row, and that must not happen in the middle of its own signal.
-                                onCommitted: sequence => {
-                                    const id = commandRow.modelData.id, label = commandRow.modelData.label, owner = commandRow.settings
-                                    Qt.callLater(() => {
-                                        const ok = viewer.setBinding(id, sequence)
-                                        owner.bindingMessage = ok ? (sequence.length ? qsTr("Shortcut for “%1” is now %2.").arg(label).arg(sequence) : qsTr("Shortcut for “%1” cleared.").arg(label)) : viewer.status
-                                        owner.bindingFailed = !ok
-                                    })
+                    Note {
+                        visible: dialog.bindingMessage.length > 0 && dialog.bindingAt === ""
+                        text: dialog.bindingMessage
+                        color: dialog.bindingFailed ? Theme.danger : Theme.text
+                    }
+                    Column {
+                        id: commandRows
+                        Layout.fillWidth: true
+                        spacing: Theme.gapXxs
+                        Accessible.role: Accessible.List
+                        Accessible.name: qsTr("Commands")
+                        // One row per place in the list, not per command: a new query changes what the rows show and creates
+                        // nothing, and the Tab order is the order on screen.
+                        Repeater {
+                            id: commandRepeater
+                            model: viewer.commands.length
+                            delegate: GridLayout { // the command and its shortcut, and under both what there is to say about the shortcut
+                                id: commandRow
+                                required property int index
+                                readonly property var command: dialog.commandMatches[index] || null
+                                readonly property string commandId: command ? command.id : ""
+                                readonly property string label: command ? command.label : ""
+                                readonly property string reason: command ? dialog.unavailableReason(command.id) : ""
+                                readonly property bool highlighted: command !== null && dialog.commandHighlight === index
+                                readonly property var settings: dialog // for handlers of nested components, which cannot see this id
+                                property alias runButton: runButton
+                                function follow() { if (command) dialog.commandHighlight = index } // the marked row is the one the keyboard is on
+                                // Up and Down go on working after Tab; Up from the first row returns to the field.
+                                function step(by) {
+                                    if (by < 0 && index === 0) { commandSearch.forceActiveFocus(Qt.BacktabFocusReason); return }
+                                    dialog.moveHighlight(by)
+                                    dialog.focusHighlighted()
                                 }
-                                onRefused: reason => { commandRow.settings.bindingMessage = reason; commandRow.settings.bindingFailed = true }
+                                // What there is to say stands at the end of the row, and with large text in a low window the row is higher than
+                                // the page. So the message itself comes into sight, or the question and then the answer that has the focus.
+                                function revealNews() {
+                                    settings.revealItem(choice.item ? choice : message)
+                                    if (choice.item && choice.item.focusedAnswer) settings.revealItem(choice.item.focusedAnswer)
+                                }
+                                // The message takes its place a moment later than it is told. Only for the row that the keyboard is on, so that
+                                // a page which the person has moved on stays there.
+                                onHeightChanged: if (shortcut.activeFocus || (choice.item && choice.item.focusedAnswer)) Qt.callLater(revealNews)
+                                width: commandRows.width
+                                columns: 2
+                                columnSpacing: Theme.gapSm
+                                rowSpacing: Theme.gapXs
+                                visible: command !== null
+                                // Unavailable rows stay focusable so keyboard and screen-reader users reach the reason;
+                                // run() refuses them.
+                                UiButton {
+                                    id: runButton
+                                    Layout.fillWidth: true
+                                    alignment: Qt.AlignLeft
+                                    text: commandRow.label
+                                    selected: commandRow.highlighted
+                                    foreground: commandRow.reason.length ? Theme.muted : Theme.text // muted, not opacity: keeps 4.5:1
+                                    Accessible.role: Accessible.ListItem // a button has no selected state for a screen reader
+                                    Accessible.name: commandRow.reason.length ? commandRow.label : qsTr("Run %1").arg(commandRow.label)
+                                    Accessible.description: commandRow.reason
+                                    Accessible.selectable: true
+                                    Accessible.selected: selected
+                                    Accessible.onPressAction: clicked()
+                                    onActiveFocusChanged: if (activeFocus) commandRow.follow()
+                                    onClicked: dialog.run(commandRow.commandId)
+                                    Keys.onUpPressed: commandRow.step(-1)
+                                    Keys.onDownPressed: commandRow.step(1)
+                                    // The name wraps, and the reason goes under it where both do not fit side by side: a
+                                    // narrow window or large text must not hide which command is marked.
+                                    implicitHeight: Math.max(Theme.controlHeight, implicitContentHeight + 2 * Theme.gapXs)
+                                    contentItem: GridLayout {
+                                        columns: nameLabel.implicitWidth + reasonLabel.implicitWidth + columnSpacing <= runButton.availableWidth ? 2 : 1
+                                        columnSpacing: Theme.gapSm
+                                        rowSpacing: 0
+                                        Label {
+                                            id: nameLabel
+                                            textFormat: Text.PlainText
+                                            text: runButton.text
+                                            font: runButton.font
+                                            color: runButton.foreground
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                            Accessible.ignored: true // the row's own name
+                                        }
+                                        Label {
+                                            id: reasonLabel
+                                            textFormat: Text.PlainText
+                                            visible: text.length > 0
+                                            text: commandRow.reason
+                                            color: Theme.muted
+                                            font.pixelSize: Theme.textSmall
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: parent.columns === 1
+                                            Accessible.ignored: true // already the row's description
+                                        }
+                                    }
+                                }
+                                // F051: press the keys to record; a refused shortcut explains why and nothing is saved.
+                                ShortcutRecorder {
+                                    id: shortcut
+                                    objectName: "shortcutRecorder-" + commandRow.commandId
+                                    Layout.preferredWidth: 168
+                                    commandId: commandRow.commandId
+                                    commandLabel: commandRow.label
+                                    binding: commandRow.command ? commandRow.command.binding : ""
+                                    onActiveFocusChanged: if (activeFocus) commandRow.follow()
+                                    onRecordingChanged: if (recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
+                                    // Saved after these handlers return, because saving changes the command list this row reads.
+                                    onCommitted: sequence => Qt.callLater(commandRow.settings.saveBinding, commandRow.commandId, commandRow.label, sequence)
+                                    onTakenOver: (sequence, owners) => Qt.callLater(commandRow.settings.takeBinding, commandRow.commandId, commandRow.label, sequence, owners)
+                                    onRefused: reason => commandRow.settings.tellBinding(commandRow.commandId, reason, true)
+                                    onAsked: question => commandRow.settings.tellBinding(commandRow.commandId, question, false) // shown by the choice below
+                                    onWantedChanged: if (wanted === "" && !recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
+                                }
+                                Loader { // one row in many asks, and seldom
+                                    id: choice
+                                    active: shortcut.wanted !== ""
+                                    visible: active
+                                    sourceComponent: ShortcutRecorder.Choice {
+                                        recorder: shortcut
+                                        onFocusedAnswerChanged: if (focusedAnswer) commandRow.settings.revealItem(focusedAnswer)
+                                    }
+                                    Layout.columnSpan: 2
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 0 // its text must not widen the columns
+                                    Layout.leftMargin: Theme.gapMd // under the name of the command
+                                }
+                                Note {
+                                    id: message
+                                    objectName: "shortcutMessage"
+                                    visible: commandRow.commandId !== "" && commandRow.settings.bindingAt === commandRow.commandId && text.length > 0 && shortcut.wanted === ""
+                                    text: commandRow.settings.bindingMessage
+                                    color: commandRow.settings.bindingFailed ? Theme.danger : Theme.text
+                                    Layout.columnSpan: 2
+                                    Layout.preferredWidth: 0
+                                    Layout.leftMargin: Theme.gapMd
+                                }
                             }
                         }
                     }
-                }
-                Note {
-                    visible: commandSearch.text.length > 0 && !commandRows.firstVisible()
-                    text: qsTr("No command matches “%1”.").arg(commandSearch.text)
-                }
-                UiButton {
-                    text: qsTr("Restore default shortcuts")
-                    variant: "outline"
-                    Layout.topMargin: Theme.gapSm
-                    onClicked: { viewer.resetBindings(); dialog.bindingMessage = qsTr("Default shortcuts restored."); dialog.bindingFailed = false }
+                    Note {
+                        visible: dialog.commandMatches.length === 0
+                        text: qsTr("No command matches “%1”.").arg(commandSearch.text)
+                    }
+                    UiButton {
+                        objectName: "reset-shortcuts"
+                        text: qsTr("Restore default shortcuts…")
+                        variant: "outline"
+                        Layout.topMargin: Theme.gapSm
+                        onClicked: resetConfirm.ask("shortcuts")
+                    }
                 }
             }
 
             Page {
-                heading: qsTr("About")
-                Label {
-                    text: qsTr("Glancelot %1").arg(Qt.application.version)
-                    color: Theme.text
-                    font.pixelSize: Theme.textBody
-                    font.weight: Font.Medium
-                    visible: dialog.rowMatches("Glancelot", "About")
-                }
-                Note {
-                    text: qsTr("A local-first photo viewer. Viewing never changes your photos.")
-                    visible: dialog.rowMatches("About", text)
-                }
+                heading: qsTr("Capabilities")
+                CapabilityPage { id: capabilityPage; settings: dialog; capabilities: dialog.host.capabilityModel; query: settingsSearch.text } // D2
+            }
+
+            Page {
+                AboutPage { id: aboutPage; settings: dialog } // its name and version are the heading
                 SectionLabel {
                     text: qsTr("Settings management")
                     visible: dialog.rowMatches("Settings management", "Export import backup restore reset")
@@ -827,24 +1066,17 @@ UiDialog {
                     }
                 }
                 UiButton {
-                    text: qsTr("Reset all settings to defaults...")
+                    objectName: "reset-all"
+                    text: qsTr("Reset all settings to defaults…")
                     variant: "danger-quiet"
                     Layout.topMargin: Theme.gapXs
                     visible: dialog.rowMatches("Reset all settings to defaults", "Restore default settings")
-                    onClicked: confirmResetDialog.open()
+                    onClicked: resetConfirm.ask("all")
                 }
                 Note {
                     visible: dialog.settingsFeedback.length > 0
                     text: dialog.settingsFeedback
-                    color: Theme.accent
-                }
-                SectionLabel {
-                    text: qsTr("Early alpha")
-                    visible: dialog.rowMatches("Early alpha", "")
-                }
-                Note {
-                    text: qsTr("JPEG and PNG, displayed as SDR in sRGB. Monitor profile calibration and native HDR output are not yet qualified.")
-                    visible: dialog.rowMatches("Early alpha", text)
+                    color: Theme.text
                 }
                 SectionLabel {
                     text: qsTr("Type")
@@ -867,7 +1099,7 @@ UiDialog {
         onAccepted: {
             const path = dialog.cleanPath(selectedFile)
             if (viewer.exportSettings(path)) {
-                dialog.settingsFeedback = qsTr("Settings exported successfully to %1").arg(path)
+                dialog.settingsFeedback = qsTr("Settings exported successfully to %1").arg(displayNames.of(path))
             } else {
                 dialog.settingsFeedback = viewer.status || qsTr("Could not export settings.")
             }
@@ -876,54 +1108,70 @@ UiDialog {
 
     FileDialog {
         id: importDialog
+        objectName: "importSettings"
         title: qsTr("Import Settings")
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("JSON settings files (*.json)"), qsTr("All files (*)")]
         onAccepted: {
             const path = dialog.cleanPath(selectedFile)
             if (viewer.importSettings(path)) {
-                dialog.settingsFeedback = qsTr("Settings imported successfully from %1").arg(path)
+                dialog.settingsFeedback = viewer.status // also says what was left out
             } else {
                 dialog.settingsFeedback = viewer.status || qsTr("Could not import settings.")
             }
         }
     }
 
-    UiDialog {
-        id: confirmResetDialog
-        title: qsTr("Reset all settings")
-        width: Math.min(480, dialog.width - 2 * Theme.gapLg)
-        ColumnLayout {
-            spacing: Theme.gapMd
-            anchors.fill: parent
+    UiDialog { // every reset asks here first
+        id: resetConfirm
+        objectName: "resetConfirmation"
+        parent: dialog.Overlay.overlay // the command asks before Settings was ever open, and until then what is inside it has no window
+        property string what: ""
+        readonly property var question: ({
+            appearance: { title: qsTr("Reset appearance?"), message: qsTr("Mode, palette, contrast, text size, target size and motion go back to their defaults."), action: qsTr("Reset appearance") },
+            viewing: { title: qsTr("Reset viewing?"), message: qsTr("The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults."), action: qsTr("Reset viewing") },
+            browsing: { title: qsTr("Reset browsing?"), message: qsTr("File order, the filmstrip, the folder tree, hidden items, what happens after a mark and whether photos open in a new window go back to their defaults."), action: qsTr("Reset browsing") },
+            layout: { title: qsTr("Reset the workspace layout?"), message: qsTr("The panes go back to their default places, sizes and view. The lock and every freeze are turned off."), action: qsTr("Reset layout") },
+            shortcuts: { title: qsTr("Restore the default shortcuts?"), message: qsTr("Shortcuts that you changed or added are replaced by the defaults."), action: qsTr("Restore defaults") },
+            all: { title: qsTr("Reset all settings?"), message: qsTr("Your theme, keyboard shortcuts, workspace layout and preferences go back to their defaults."), action: qsTr("Reset everything") }
+        })[what] || ({ title: "", message: "", action: "" })
+        function ask(id) { what = id; open() }
+        function run() {
+            close()
+            if (what === "layout") paneLayout.reset()
+            else if (what === "shortcuts") { viewer.resetBindings(); dialog.tellBinding("", qsTr("Default shortcuts restored."), false) }
+            else if (what === "all") dialog.settingsFeedback = viewer.resetAllSettings() ? qsTr("All settings have been reset to defaults.") : viewer.status || qsTr("Could not reset settings.")
+            else if (viewer.resetSection(what)) dialog.settingsFeedback = ({ appearance: qsTr("Appearance reset to defaults."), viewing: qsTr("Viewing settings reset to defaults."), browsing: qsTr("Browsing settings reset to defaults.") })[what]
+            else dialog.settingsFeedback = viewer.status || qsTr("Could not reset settings.")
+        }
+        title: question.title
+        message: question.message
+        initialFocus: resetCancel
+        contentItem: UiDialog.Body {
             Label {
-                text: qsTr("Restore all settings to their original defaults? This will reset your theme, keyboard shortcuts, workspace layout, and preferences.")
+                textFormat: Text.PlainText
+                text: resetConfirm.message
                 color: Theme.text
                 font.pixelSize: Theme.textBody
                 wrapMode: Text.Wrap
+                lineHeight: 1.4
                 Layout.fillWidth: true
             }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: Theme.gapSm
-                UiButton {
-                    text: qsTr("Cancel")
-                    variant: "outline"
-                    onClicked: confirmResetDialog.close()
-                }
-                UiButton {
-                    text: qsTr("Reset everything")
-                    variant: "danger"
-                    onClicked: {
-                        confirmResetDialog.close()
-                        if (viewer.resetAllSettings()) {
-                            dialog.settingsFeedback = qsTr("All settings have been reset to defaults.")
-                        } else {
-                            dialog.settingsFeedback = viewer.status || qsTr("Could not reset settings.")
-                        }
-                    }
-                }
-            }
         }
+        actions: [
+            UiButton {
+                id: resetCancel
+                objectName: "resetCancel"
+                text: qsTr("Cancel")
+                variant: "outline"
+                onClicked: resetConfirm.close()
+            },
+            UiButton {
+                objectName: "resetConfirm"
+                text: resetConfirm.question.action
+                variant: "danger"
+                onClicked: resetConfirm.run()
+            }
+        ]
     }
 }

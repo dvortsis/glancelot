@@ -1,0 +1,12 @@
+********* Start testing of UiSettingsTests *********
+PASS   : UiSettingsTests::initTestCase()
+PASS   : UiSettingsTests::initialDefaults()
+PASS   : UiSettingsTests::textScaleClampingAndPersistence()
+PASS   : UiSettingsTests::reducedMotionTogglingAndPersistence()
+PASS   : UiSettingsTests::exportSettingsValidation()
+PASS   : UiSettingsTests::importSettingsValidationAndMerging()
+PASS   : UiSettingsTests::sectionReset()
+PASS   : UiSettingsTests::resetAllSettings()
+PASS   : UiSettingsTests::cleanupTestCase()
+Totals: 9 passed, 0 failed, 0 skipped, 0 blacklisted, 1236ms
+********* Finished testing of UiSettingsTests *********

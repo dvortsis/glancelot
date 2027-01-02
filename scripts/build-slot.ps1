@@ -1,10 +1,10 @@
 # Machine-wide build slots: a counting semaphore that caps concurrent heavy builds (configure, compile, targeted
-# ctest) on this machine at N (default 3). Each slot is one file in the shared git common dir (see lock-common.ps1).
+# ctest) on this machine at N (default 3). Each slot is one file in the machine-wide lock directory (see lock-common.ps1).
 # The full gate is exclusive in both directions: -Run waits while another process tree holds scripts/gate-lock.ps1
 # or has a gate request pending, and gate-lock.ps1 waits until no other process tree holds a slot.
 # Usage (all in one PowerShell process):
-#   & C:\src\Github\Glancelot\scripts\build-slot.ps1 -Branch claude/x -Run { cmake --build build-claude-x }
-#   & C:\src\Github\Glancelot\scripts\build-slot.ps1 -Status
+#   & <repo>\scripts\build-slot.ps1 -Branch claude/x -Run { cmake --build build-claude-x }
+#   & <repo>\scripts\build-slot.ps1 -Status
 # Use the same -Slots value (or $env:GLANCELOT_BUILD_SLOTS) for every caller on the machine. Never kills processes.
 param([scriptblock]$Run, [switch]$Status, [string]$Branch = '', [string]$Holder = $env:USERNAME,
       [int]$Slots = $(if ($env:GLANCELOT_BUILD_SLOTS) { [int]$env:GLANCELOT_BUILD_SLOTS } else { 3 }),
@@ -55,7 +55,7 @@ try {
         }
         $reclaimed = $false
         foreach ($n in 1..$Slots) {
-            $path = Join-Path $commonDir "$slotPrefix$n.json"
+            $path = Join-Path $lockDir "$slotPrefix$n.json"
             $stream = Open-LockFile $path (New-LockRecord @{ slot = $n; holder = $Holder; branch = $Branch })
             if ($stream) { $slotPath = $path; break }
             $owner = Read-LockJson $path

@@ -1,0 +1,19 @@
+********* Start testing of LayoutPresetsUiTests *********
+PASS   : LayoutPresetsUiTests::initTestCase()
+PASS   : LayoutPresetsUiTests::navigatorFollowsDetachedPreview()
+PASS   : LayoutPresetsUiTests::settingsPresetRowObeysCanonicalLockAndFreeze()
+PASS   : LayoutPresetsUiTests::settingsPresetBlockReadsAtEveryWidth()
+PASS   : LayoutPresetsUiTests::presetCommandWaitsForDisplaySaveAndReportsOutcome()
+PASS   : LayoutPresetsUiTests::presetRefusalsShowBesideTheirControls()
+PASS   : LayoutPresetsUiTests::presetControlRowsShareTheColumnEdges()
+PASS   : LayoutPresetsUiTests::identicalLaterLayoutMessageIsNotHiddenByAnEarlierRefusal()
+PASS   : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%2)
+PASS   : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%1)
+PASS   : LayoutPresetsUiTests::fileNamesWithPlaceholderMarkersAreShownAsTyped(%3)
+PASS   : LayoutPresetsUiTests::presetNamesAndPreviewFileNamesWithPlaceholderMarkersAreShownAsTyped()
+PASS   : LayoutPresetsUiTests::lastUnavailableTabShowsThePlaceholder()
+PASS   : LayoutPresetsUiTests::presetCommandShowsOnlyItsOwnWriteOutcome()
+SKIP   : LayoutPresetsUiTests::settingsPresetEvidence() Set GLANCELOT_F049_UI_EVIDENCE to a directory to capture screenshots.
+PASS   : LayoutPresetsUiTests::cleanupTestCase()
+Totals: 15 passed, 0 failed, 1 skipped, 0 blacklisted, 40519ms
+********* Finished testing of LayoutPresetsUiTests *********

@@ -28,10 +28,22 @@
 #include "glancelot/folder_tree_model.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/file_operation_service.hpp"
+#include "canvas_backdrop.hpp"
+#include "display_names.hpp"
+#include "file_clipboard.hpp"
 #include "file_grid_wiring.hpp"
 #include "image_canvas.hpp"
 
 namespace {
+// The text of a <translation>, or of each of its plural forms.
+QStringList translationForms(QXmlStreamReader& xml) {
+    QString text;QStringList forms;
+    while(!xml.atEnd()&&xml.readNext()!=QXmlStreamReader::EndElement) {
+        if(xml.isStartElement())forms<<xml.readElementText();
+        else if(xml.isCharacters())text+=xml.text();
+    }
+    return forms.isEmpty()?QStringList{text}:forms;
+}
 // A QTranslator over the source .ts, so the test checks the committed catalog rather than a build product.
 class TsTranslator final:public QTranslator {
     QHash<QString,QString> messages;
@@ -45,7 +57,7 @@ public:
             if(!xml.readNextStartElement())continue;
             if(xml.name()==u"name")context=xml.readElementText();
             else if(xml.name()==u"source")source=xml.readElementText();
-            else if(xml.name()==u"translation"){const auto text=xml.readElementText();if(!text.isEmpty())messages.insert(context+QChar(0x1f)+source,text);}
+            else if(xml.name()==u"translation"){const auto text=translationForms(xml).last();if(!text.isEmpty())messages.insert(context+QChar(0x1f)+source,text);}
         }
         return !xml.hasError()&&!messages.isEmpty();
     }
@@ -129,6 +141,9 @@ class TranslationCoverageUiTests:public QObject {
             context->setContextProperty("paneLayout",&layout);context->setContextProperty("monitorCustomization",&monitor);
             context->setContextProperty("filmstrip",&filmstrip);context->setContextProperty("folderTree",&tree);
             context->setContextProperty("fileGrid",&grid);context->setContextProperty("fileOperations",&operations);
+            context->setContextProperty("canvasBackdrop",new glancelot::CanvasBackdrop(viewer));
+            context->setContextProperty("displayNames",new glancelot::DisplayNames(context));
+            context->setContextProperty("fileClipboard",new glancelot::FileClipboard(context));
             engine.load(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Main.qml")));
             if(!engine.rootObjects().isEmpty())window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
             monitor.setControllerWindow(window);
@@ -218,7 +233,7 @@ class TranslationCoverageUiTests:public QObject {
         walkMainWindow(h,dynamic,tag,fullCoverage);
         // Settings, every section.
         auto* settings=h.window->findChild<QObject*>("settingsDialog");QVERIFY(settings);
-        for(const auto* section:{"appearance","viewing","browsing","controls","about"}) {
+        for(const auto* section:{"appearance","viewing","browsing","controls","capabilities","about"}) {
             if(!fullCoverage&&QString(section)!="browsing")continue;
             QVERIFY(QMetaObject::invokeMethod(settings,"openSection",Q_ARG(QVariant,QString(section)),Q_ARG(QVariant,false)));
             QTRY_VERIFY(settings->property("opened").toBool());QTest::qWait(200);
@@ -309,7 +324,7 @@ class TranslationCoverageUiTests:public QObject {
         for(const auto& [key,value]:std::initializer_list<std::pair<const char*,QVariant>>{{"active",true},{"isAnimated",true},{"playing",false},{"currentFrame",2},{"frameCount",12},{"speed",1.5},{"loop",true},{"frameLabel","Frame 3 / 12"}})animation.insert(key,value);
         viewer.insert("animationController",QVariant::fromValue<QObject*>(&animation));
         for(const auto& [key,value]:std::initializer_list<std::pair<const char*,QVariant>>{{"active",true},{"paused",false},{"progress",0.4},{"completedItems",4},{"totalItems",10},{"transferredBytes",4.5*1024*1024},{"totalBytes",11.0*1024*1024},{"statusMessage","Copying 10 items"}})service.insert(key,value);
-        engine.rootContext()->setContextProperty("viewer",&viewer);
+        engine.rootContext()->setContextProperty("viewer",&viewer);engine.rootContext()->setContextProperty("displayNames",new glancelot::DisplayNames(&engine));
         QQuickWindow window;window.resize(560,224);window.setColor(QColor("#101418"));window.show();QTRY_VERIFY(window.isExposed());
         // The surfaces sit under mirroring set the way Main.qml sets it for the whole interface: the layout direction
         // alone mirrors nothing.
@@ -373,10 +388,10 @@ private slots:
         QFile file(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/translations/glancelot_en_XA.ts"));QVERIFY(file.open(QIODevice::ReadOnly));
         const auto text=QString::fromUtf8(file.readAll());QVERIFY(!text.contains("type=\"unfinished\""));QVERIFY(!text.contains("type=\"vanished\""));
         QXmlStreamReader xml(text);QString source;int checked=0;
-        static const QRegularExpression placeholders("%L?\\d+|%n");
+        static const QRegularExpression placeholders("%L?\\d+|%L?n");
         while(!xml.atEnd()){if(!xml.readNextStartElement())continue;
             if(xml.name()==u"source")source=xml.readElementText();
-            else if(xml.name()==u"translation"){const auto translation=xml.readElementText();++checked;
+            else if(xml.name()==u"translation")for(const auto& translation:translationForms(xml)){++checked;
                 QStringList a,b;for(auto it=placeholders.globalMatch(source);it.hasNext();)a<<it.next().captured();for(auto it=placeholders.globalMatch(translation);it.hasNext();)b<<it.next().captured();
                 a.sort();b.sort();QVERIFY2(a==b,qPrintable(source));QVERIFY2(translation.startsWith('[')&&translation.endsWith(']'),qPrintable(source));
                 // Decoded text carries no XML entity its source lacks: a translation escaped twice shows "&apos;" on screen.

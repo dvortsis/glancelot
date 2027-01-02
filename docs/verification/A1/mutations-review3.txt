@@ -1,0 +1,151 @@
+A1 third review (R3) fixes: fail-before evidence, at 671e5d3 (tests) and 9ee2cec. Each mutation removes one fix or one defensive line, rebuilds where needed, and runs the named tests. Run on Linux, offscreen.
+A non-zero exit means the tests caught it. QTest's exit code is the number of failed functions.
+First run: 26 of 33 caught. The two that survived for want of a test are caught by the rerun at the end (9ee2cec adds the test for r3b1-reset-layout-not-forced; cursor-tick-silent is caught by cursorRowIsNotifiedWhenRowsMoveAroundIt). The other five are equivalent mutants at this head: see the handoff, 'Third review'.
+
+### r2b1-clear-button [ui/PhotoGrid.qml] -> perf_enum_ui_tests gridButtonsDuringArrivalAreNotReplaced
+exit 1
+  FAIL!  : PerfEnumUiTests::gridButtonsDuringArrivalAreNotReplaced(clear) '!grid->property("placeCursor").toBool()' returned FALSE. ()
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 2029ms
+### r2b1-invert-button [ui/PhotoGrid.qml] -> perf_enum_ui_tests gridButtonsDuringArrivalAreNotReplaced
+exit 1
+  FAIL!  : PerfEnumUiTests::gridButtonsDuringArrivalAreNotReplaced(invert) '!grid->property("placeCursor").toBool()' returned FALSE. ()
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 2021ms
+### r2b1-accessible-press [ui/PhotoGrid.qml] -> perf_enum_ui_tests accessiblePressDuringArrivalIsNotReplaced
+exit 1
+  FAIL!  : PerfEnumUiTests::accessiblePressDuringArrivalIsNotReplaced() '!f.placing()' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1142ms
+### r2b2-restore-deferred [ui/PhotoGrid.qml] -> perf_enum_ui_tests theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder
+exit 4
+  FAIL!  : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(files only) 'linesOff < 1' returned FALSE. (297 lines from the anchor at the definitive order)
+  FAIL!  : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(every 10th a folder) 'linesOff < 1' returned FALSE. (287 lines from the anchor at the definitive order)
+  FAIL!  : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(every 7th a folder) 'linesOff < 1' returned FALSE. (273 lines from the anchor at the definitive order)
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(no filter, a layout change) 'linesOff < 1' returned FALSE. (297 lines from the anchor at the definitive order)
+  Totals: 4 passed, 4 failed, 0 skipped, 0 blacklisted, 5467ms
+### r2b3-row-number [ui/PhotoGrid.qml] -> perf_enum_ui_tests escapeFromTypeAheadReturnsToTheSameFile
+exit 1
+  FAIL!  : PerfEnumUiTests::escapeFromTypeAheadReturnsToTheSameFile() Compared lists differ at index 0.
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1267ms
+### settles-on-every-command [ui/PhotoGrid.qml] -> perf_enum_ui_tests otherCommandsDuringArrivalKeepThePlacement
+exit 4
+  FAIL!  : PerfEnumUiTests::otherCommandsDuringArrivalKeepThePlacement(fit) 'f.placing()' returned FALSE. ()
+  FAIL!  : PerfEnumUiTests::otherCommandsDuringArrivalKeepThePlacement(toggle-metadata) 'f.placing()' returned FALSE. ()
+  FAIL!  : PerfEnumUiTests::otherCommandsDuringArrivalKeepThePlacement(grid-zoom-in) 'f.placing()' returned FALSE. ()
+  FAIL!  : PerfEnumUiTests::otherCommandsDuringArrivalKeepThePlacement(filter) 'f.placing()' returned FALSE. ()
+  Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 3018ms
+### footer-one-row-not-so-far [ui/Main.qml] -> perf_enum_ui_tests theFooterSaysSoFarWhileRowsArrive
+exit 1
+  FAIL!  : PerfEnumUiTests::theFooterSaysSoFarWhileRowsArrive() 'footerShows(f.h->window, QString("%1 of %2 so far").arg(cursor).arg(arrived))' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 32463ms
+### footer-many-not-so-far [ui/Main.qml] -> perf_enum_ui_tests theFooterSaysSoFarWhileRowsArrive
+exit 1
+  FAIL!  : PerfEnumUiTests::theFooterSaysSoFarWhileRowsArrive() 'footerShows(f.h->window, QString("%1 selected of %2 so far").arg(arrived, arrived))' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 32257ms
+### footer-so-far-after-landing [ui/Main.qml] -> perf_enum_ui_tests theFooterSaysSoFarWhileRowsArrive
+exit 1
+  FAIL!  : PerfEnumUiTests::theFooterSaysSoFarWhileRowsArrive() 'footerShows(f.h->window, QString("%1 selected").arg(kHeldAfter))' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 32527ms
+### merge-select-all-does-not-settle [ui/PhotoGrid.qml] -> perf_enum_ui_tests menuSelectionDuringArrivalIsNotReplaced
+exit 1
+  FAIL!  : PerfEnumUiTests::menuSelectionDuringArrivalIsNotReplaced(select all) '!f.placing()' returned FALSE. ()
+  Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 3338ms
+### merge-grid-select-all-does-not-settle [ui/PhotoGrid.qml] -> perf_enum_ui_tests menuSelectionDuringArrivalIsNotReplaced
+exit 1
+  FAIL!  : PerfEnumUiTests::menuSelectionDuringArrivalIsNotReplaced(grid menu select all) '!f.placing()' returned FALSE. ()
+  Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 3327ms
+### merge-invert-does-not-settle [ui/PhotoGrid.qml] -> perf_enum_ui_tests menuSelectionDuringArrivalIsNotReplaced
+exit 1
+  FAIL!  : PerfEnumUiTests::menuSelectionDuringArrivalIsNotReplaced(invert) '!f.placing()' returned FALSE. ()
+  Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 3382ms
+### merge-clear-does-not-settle [ui/PhotoGrid.qml] -> perf_enum_ui_tests menuSelectionDuringArrivalIsNotReplaced
+exit 1
+  FAIL!  : PerfEnumUiTests::menuSelectionDuringArrivalIsNotReplaced(clear) '!f.placing()' returned FALSE. ()
+  Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 3378ms
+### r3b1-reset-restore-deferred [ui/PhotoGrid.qml] -> perf_enum_ui_tests aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder
+exit 2
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(kind filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(persistent text filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+  Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 2917ms
+### r3b1-reset-restore-direct [ui/PhotoGrid.qml] -> perf_enum_ui_tests aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder
+exit 2
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(kind filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(persistent text filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+  Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 3371ms
+### r3b1-reset-layout-not-forced [ui/PhotoGrid.qml] -> perf_enum_ui_tests aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder
+exit 0
+  Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 3099ms
+### r3i2-kept-selection-silent [src/app/directory_entry_model.cpp] -> perf_enum_tests aKeptSelectionsCountIsAnnouncedAsItsRowsArrive
+exit 1
+  FAIL!  : PerfEnumTests::aKeptSelectionsCountIsAnnouncedAsItsRowsArrive() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 155ms
+### cursor-tick-silent [src/app/directory_entry_model.cpp] -> perf_enum_tests aTickThatBringsTheCursorsRowNotifiesIt
+exit 0
+  Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 114ms
+### every-folder-tick-announced [src/app/directory_entry_model.cpp] -> perf_enum_tests folderTicksBeforeTheCursorArrivesAreNotAnnounced
+exit 1
+  FAIL!  : PerfEnumTests::folderTicksBeforeTheCursorArrivesAreNotAnnounced() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 64ms
+### definitive-cursor-silent [src/app/directory_entry_model.cpp] -> perf_enum_tests cursorRowIsNotifiedWhenRowsMoveAroundIt
+exit 1
+  FAIL!  : PerfEnumTests::cursorRowIsNotifiedWhenRowsMoveAroundIt() '!staleAtDefinitive' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 103ms
+### provisional-ends-before-the-layout-change [src/app/directory_entry_model.cpp] -> perf_enum_tests rowsReadTrueAsTheDefinitiveOrderIsAnnounced
+exit 1
+  FAIL!  : PerfEnumTests::rowsReadTrueAsTheDefinitiveOrderIsAnnounced(layout change) 'wrong.isEmpty()' returned FALSE. (layoutAboutToBeChanged: the cursor reads row 920)
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 207ms
+### provisional-ends-before-the-filter-reset [src/app/directory_entry_model.cpp] -> perf_enum_tests rowsReadTrueAsTheDefinitiveOrderIsAnnounced
+exit 1
+  FAIL!  : PerfEnumTests::rowsReadTrueAsTheDefinitiveOrderIsAnnounced(reset, a text filter) 'wrong.isEmpty()' returned FALSE. (modelAboutToBeReset: the cursor reads row 920)
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 206ms
+### totals-kept-past-selectionChanged [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 0
+  Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 210ms
+### totals-kept-past-countChanged [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 0
+  Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 210ms
+### totals-kept-past-directoryChanged [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 0
+  Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 213ms
+### totals-kept-past-rowsInserted [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 1
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 212ms
+### totals-kept-past-rowsRemoved [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 1
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 212ms
+### totals-kept-past-modelReset [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 1
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 220ms
+### totals-kept-past-layoutChanged [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 0
+  Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 209ms
+### totals-kept-past-dataChanged [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 1
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 215ms
+### no-changing-rows-in-merge [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 1
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 208ms
+### no-changing-rows-in-a-tick [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 0
+  Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 209ms
+### probes-before-definitive [src/app/directory_scan.hpp] -> perf_enum_tests definitiveOrderDoesNotWaitForIdentityProbes
+exit 1
+  FAIL!  : PerfEnumTests::definitiveOrderDoesNotWaitForIdentityProbes() 'rowsAtDefinitive >= 0' returned FALSE. (the definitive order waited for the identity probes)
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 30383ms
+
+26 of 33 caught
+
+## Rerun after 9ee2cec
+### r3b1-reset-layout-not-forced [ui/PhotoGrid.qml] -> perf_enum_ui_tests aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder definitiveOrderBeforeAnyFrameKeepsTheVisibleRow
+exit 1
+  FAIL!  : PerfEnumUiTests::definitiveOrderBeforeAnyFrameKeepsTheVisibleRow(folders above, a filter's reset) 'anchored()' returned FALSE. ()
+  Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 35119ms
+### cursor-tick-silent [src/app/directory_entry_model.cpp] -> perf_enum_tests aTickThatBringsTheCursorsRowNotifiesIt cursorRowIsNotifiedWhenRowsMoveAroundIt
+exit 1
+  FAIL!  : PerfEnumTests::cursorRowIsNotifiedWhenRowsMoveAroundIt() Compared values are not the same
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 229ms
+
+2 of 2 caught

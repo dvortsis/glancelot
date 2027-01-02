@@ -90,6 +90,7 @@ Every site that writes the mode writes `baseMode_` while compare is active:
 | Ledger refusal | That pane is `Refused`. Other panes and the current image are untouched |
 | Decode fails | That pane is `Failed`, with the worker's message. The other panes stay |
 | `setCandidate`, `removeCandidate`, `swap` or `end` during a decode | Cancels the stale request. A late `deliver` for an old counter value is dropped and its reservation released |
+| Only the name of a photo is on this computer (CLOUD-FILES) | If the person has put it into its pane, it is downloaded, one photo at a time, and the pane stays `Loading`. What a pane reads again by itself is never downloaded: that pane is `Failed`, and `retry` downloads the photo |
 | Worker dies mid-pane | That pane is `Failed`. Reservations return through the normal path |
 | Navigation in the main window, a tab switch or a folder change | Ends compare; every request is cancelled and everything returns to baseline |
 | A candidate file disappears | Its pane is `Failed` ("no longer available") and the session continues |
@@ -109,13 +110,13 @@ Every site that writes the mode writes `baseMode_` while compare is active:
 - **Removing a pane never deletes:** remove each pane in 2-up and 4-up with mouse, `Delete` and `Backspace`. Source hashes, mtimes and existence are unchanged, the fake file-operation services record zero calls, and no confirmation opens.
 - **Candidate replacement and late completion:** replace pane 2 while its decode is in flight. The old result is dropped, the reservation count returns to its prior value and the new image appears. Same for `swap` and `end` during a decode.
 - **The current image is undisturbed:** requesting panes never changes `viewer`'s generation, and a current-image decode in flight still completes.
-- **Every pane in the ledger:** four distinct images give four CpuPixels charges and textures within the group quota. The same image in pane 0 and as the current image is charged once on the CPU. `end()` returns the ledger to baseline. A 4-up of four 60 MP images gives `TooLarge` per pane with the text, and the current image stays intact.
+- **Every pane in the ledger:** four distinct images give four CpuPixels charges and textures within the group quota. The same image in pane 0 and as the current image is charged once on the CPU. `end()` returns the ledger to baseline. Four 60 MP images in 4-up show at the Fit step. With the ladder off they give `TooLarge` with the text, and the current image stays intact (corrected by C3: written before D1, and a pane is `TooLarge` only when no smaller step exists, see "Tiers").
 - **Refusal and pressure:** a lowered effective limit gives `Refused` on the last pane only. Simulated Elevated pressure with the window not exposed reclaims pane textures, and exposing it re-uploads them without a decode. An unfocused, visible window keeps them. `TooLarge` allocates no transfer buffer.
 - **Two windows, same source:** two windows (two processes) compare the same files. Each process accounts on its own and no file is written. The presentation comparison mirrors panes 0 and 1 through the conversion functions (round-trip test).
 - **Persistence and compatibility:** compare mode survives neither restart nor `savePreset`. `snapshot()` and `persistWhole` store `baseContentMode`. A settings file with `"mode":"compare2"` (hand-edited) loads as `preview`, keeping today's fallback. `applyPreset` during compare exits compare and obeys its lock and freeze refusals.
 - **Tabs and reference:** a tab switch during compare ends it, and the recovery checkpoint holds no compare state. A reference window stays open and unchanged through entering and leaving compare.
 - **Linking:** linked zoom, pan and rotate propagate. Independent mode keeps per-pane state. `restoreViewport` round-trips.
-- **Keyboard and scope:** 1 to 4 select a pane, Tab cycles, L toggles the link, Escape exits. Text fields and modals take precedence (IN-02). Large text and 540x360 layouts keep pane labels readable (E6).
+- **Keyboard and scope:** Tab and Shift+Tab, Left and Right, and a click select a pane, L toggles the link, Escape exits. The digits 0 to 5 are the stars (C2A) here too, because people rate while they compare (lead, C3). Text fields and modals take precedence (IN-02). Large text and 540x360 layouts keep pane labels readable (E6).
 
 ## Not covered
 

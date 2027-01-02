@@ -8,6 +8,8 @@ import Glancelot
 // hovered or pressed for "danger-quiet" (caption close), or always for "danger" (confirmation); its glyph uses the background role). The "on" state (checked toggles, or `selected` for an item that
 // marks the current choice without toggling) shows a selection fill plus a primary marker bar, so it never relies on
 // a faint fill alone: a leading bar on left-aligned items, an underline on centred ones.
+// The focus ring is the button's own border, so it needs no room around the button. On a primary or danger fill it couldn't be
+// seen in many palettes: there the fill becomes smaller while the button has the focus, and leaves a gap to the ring.
 // An icon-only button keeps `text` as its accessible name and tooltip.
 Button {
     id: control
@@ -21,8 +23,12 @@ Button {
     readonly property bool isOn: checked || selected
     readonly property bool dangerFilled: variant === "danger" || (variant === "danger-quiet" && (hovered || down))
     readonly property bool filled: variant === "primary" || variant === "danger"
-    // Destructive confirmations reject held Enter/Return repeats.
-    property bool ignoreKeyRepeat: false
+    readonly property bool fillApart: visualFocus && (filled || dangerFilled)
+    readonly property int fillInset: fillApart ? Theme.focusWidth + Theme.gapXxs : 0
+    // A key presses a button only by a press of its own: not by the repeats of a held key, nor by letting go of one that was pressed elsewhere.
+    property bool ignoreKeyRepeat: true
+    // While the button takes every key as input (ShortcutRecorder), Enter goes on to Keys.onPressed like the others.
+    property bool takesEveryKey: false
     property color foreground: variant === "primary" ? Theme.textOnPrimary : (dangerFilled ? Theme.background : Theme.text)
 
     implicitHeight: Theme.controlHeight
@@ -40,8 +46,10 @@ Button {
     Accessible.checked: checked
     // Return/Enter behave like Space: checkable buttons toggle (and emit toggled) before clicked.
     function activate() { if (checkable) { toggle(); toggled() } clicked() }
-    Keys.onReturnPressed: event => { if (!(ignoreKeyRepeat && event.isAutoRepeat)) activate() }
-    Keys.onEnterPressed: event => { if (!(ignoreKeyRepeat && event.isAutoRepeat)) activate() }
+    Keys.onReturnPressed: event => { if (takesEveryKey) event.accepted = false; else if (!(ignoreKeyRepeat && event.isAutoRepeat)) activate() }
+    Keys.onEnterPressed: event => { if (takesEveryKey) event.accepted = false; else if (!(ignoreKeyRepeat && event.isAutoRepeat)) activate() }
+    Keys.onPressed: event => { if (ignoreKeyRepeat && event.isAutoRepeat && event.key === Qt.Key_Space) event.accepted = true }
+    Keys.onReleased: event => { if (ignoreKeyRepeat && event.key === Qt.Key_Space && (event.isAutoRepeat || !down)) event.accepted = true }
     ToolTip.visible: hovered && tip.length > 0
     ToolTip.delay: 600
     ToolTip.text: tip
@@ -56,6 +64,7 @@ Button {
             Layout.alignment: Qt.AlignVCenter
         }
         Label {
+            textFormat: Text.PlainText
             visible: !control.iconOnly && control.text.length > 0
             text: control.text
             font: control.font
@@ -69,17 +78,25 @@ Button {
     }
     background: Rectangle {
         radius: control.cornerRadius
-        color: control.variant === "primary" ? Theme.primary
+        color: control.filled || control.fillApart ? "transparent" // the fill is an item of its own
                : control.dangerFilled ? Theme.danger
                : (control.down ? Theme.pressed : (control.isOn ? Theme.selection : (control.hovered ? Theme.hover : "transparent")))
         border.width: control.visualFocus ? Theme.focusWidth : (control.variant === "outline" ? Theme.borderWidth : 0)
-        border.color: control.visualFocus ? Theme.focusRing : Theme.border
+        border.color: control.visualFocus ? Theme.focusRing : Theme.controlBorder
         // The danger fill switches together with its glyph (background role), as a native caption button does;
         // fading it in would leave the glyph nearly invisible on a transparent fill for the transition.
         Behavior on color { enabled: control.variant !== "danger" && control.variant !== "danger-quiet"; ColorAnimation { duration: Theme.durationFast } }
+        Rectangle {
+            id: solid
+            visible: control.filled || control.fillApart
+            anchors { fill: parent; margins: control.fillInset }
+            radius: Math.max(0, control.cornerRadius - control.fillInset)
+            color: control.variant === "primary" ? Theme.primary : Theme.danger
+            Behavior on color { enabled: control.variant === "primary"; ColorAnimation { duration: Theme.durationFast } }
+        }
         Rectangle { // primary hover/press feedback, drawn in the button's own foreground so it works in every family
-            anchors.fill: parent
-            radius: parent.radius
+            anchors.fill: solid
+            radius: solid.radius
             visible: control.variant === "primary" || control.dangerFilled
             color: control.variant === "primary" ? Qt.alpha(Theme.textOnPrimary, control.down ? 0.16 : (control.hovered ? 0.08 : 0))
                                                  : Qt.alpha(Theme.background, control.down ? 0.16 : 0)

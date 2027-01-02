@@ -1,0 +1,214 @@
+## B1 callback clears recheckAt only when due (5ff64cf)
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::aTimerThatFiresEarlyIsArmedAgain() Compared values are not the same
+       Actual   (clock.armed.size()): 0
+       Expected (std::size_t(1))    : 1
+## N1 pass uses a snapshot, no re-lookup (5ff64cf)
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::aReclaimerRemovedDuringAPassIsNotCalled() Compared values are not the same
+   FAIL ResourceLedgerTests::aReclaimerMayDestroyTheLedger() Compared values are not the same
+       Actual   (removedCalls): 1
+       Expected (0)           : 0
+## N1 unregisterOwner keeps reclaimers (5ff64cf)
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::aReclaimerRemovedDuringAPassIsNotCalled() Compared values are not the same
+   FAIL ResourceLedgerTests::aRemovedReclaimerIsDestroyedOutsideTheLock() Compared values are not the same
+       Actual   (unregisteredCalls): 1
+       Expected (0)                : 0
+## N1 removeReclaimer destroys the closure under the lock (5ff64cf)
+   HUNG (own process stopped after 45 s); 0 failed
+   last output: PASS   : ResourceLedgerTests::aReclaimerRemovedDuringAPassIsNotCalled() | PASS   : ResourceLedgerTests::aReclaimerMayDestroyTheLedger()
+## N1 unregisterOwner destroys closures under the lock
+   HUNG (own process stopped after 45 s); 0 failed
+   last output: PASS   : ResourceLedgerTests::aReclaimerRemovedDuringAPassIsNotCalled() | PASS   : ResourceLedgerTests::aReclaimerMayDestroyTheLedger()
+## N3 no wake when the aggregate falls (5ff64cf)
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::aggregateRoomWakesEveryLedgerItRefused() Compared lists have different sizes.
+       Actual   (woken()) size: 1
+       Expected ((QList<Ledger>{Ledger::Transfer, Ledger::Thumbnails})) size: 2
+## N3 wake on every change, room or not
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::aggregateRoomWakesEveryLedgerItRefused() Compared lists have different sizes.
+       Actual   (woken()) size: 2
+       Expected (QList<Ledger>{Ledger::CpuPixels}) size: 1
+## N3 no wake when the headroom is lowered (5ff64cf)
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::aggregateRoomWakesEveryLedgerItRefused() Compared lists have different sizes.
+       Actual   (woken()) size: 0
+       Expected (QList<Ledger>{Ledger::Thumbnails}) size: 1
+## N4 getter does not reconcile first (5ff64cf)
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::retainedBytesAreCurrentInsideSignalHandlers() Compared lists differ at index 0.
+       Actual   (std::exchange(seen, {})): 16384
+       Expected (QList<qint64>{2 * p1.sizeInBytes()}): 32768
+## N2 no colour reservation (5ff64cf)
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::theOutputHoldsItsColourReservation() Compared values are not the same
+       Actual   (held())  : 0
+       Expected (16 * MiB): 16777216
+## N5 admission sets no owner quota
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::textureAdmissionKeepsItsArithmeticAndHoldsReservations() Compared values are not the same
+       Actual   (ledger.tryReserve(req(admission.ledgerOwner(), Ledger::GpuTextures, 1)).refusal()): 0
+       Expected (Refusal::OwnerQuota)                                                              : 2
+## N5 configure: no setEnforcement
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::processLedgerEnforcesTodaysCeilings() Compared values are not the same
+   FAIL ResourceLedgerTests::textureAdmissionKeepsItsArithmeticAndHoldsReservations() Compared values are not the same
+       Actual   (refusal(Ledger::RetainedCache, 128 * MiB + 1)): 0
+       Expected (Refusal::LedgerCeiling)                       : 3
+## N5 configure: no RetainedCache ceiling
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::processLedgerEnforcesTodaysCeilings() Compared values are not the same
+       Actual   (snap.ledgers[int(Ledger::RetainedCache)].ceiling)          : -1
+       Expected (qint64(glancelot::detail::DecodeCache::capacityKiB) * 1024): 134217728
+## N5 configure: no Thumbnails ceiling
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::processLedgerEnforcesTodaysCeilings() Compared values are not the same
+       Actual   (snap.ledgers[int(Ledger::Thumbnails)].ceiling): -1
+       Expected (ThumbnailService::kCacheBytes)                : 67108864
+## N5 configure: textures stay in the aggregate
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::processLedgerEnforcesTodaysCeilings() Compared values are not the same
+   FAIL ResourceLedgerTests::textureAdmissionKeepsItsArithmeticAndHoldsReservations() Compared values are not the same
+       Actual   (ledger.snapshot().aggregate): 10
+       Expected (aggregate)                  : 0
+## N5 two windows: test closes the wrong window
+   exit 3; 3 failed
+   FAIL ResourceLedgerTests::twoWindowsOnOneSourceChargeOnceAndCloseInAnyOrder(main, reference, presentation) Compared values are not the same
+   FAIL ResourceLedgerTests::twoWindowsOnOneSourceChargeOnceAndCloseInAnyOrder(presentation, main, reference) Compared values are not the same
+   FAIL ResourceLedgerTests::twoWindowsOnOneSourceChargeOnceAndCloseInAnyOrder(reference, presentation, main) Compared values are not the same
+       Actual   (dm->referenceImage().isNull()): 0
+       Expected (!groups[1])                   : 1
+## existing: owner quota ignored
+   exit 3; 3 failed
+   FAIL ResourceLedgerTests::refusalPrecedenceChangesNothing() Compared values are not the same
+   FAIL ResourceLedgerTests::ownerViewIsDeduplicatedPerOwner() Compared values are not the same
+   FAIL ResourceLedgerTests::textureAdmissionKeepsItsArithmeticAndHoldsReservations() Compared values are not the same
+       Actual   (refused.refusal())  : 3
+       Expected (Refusal::OwnerQuota): 2
+## existing: ledger ceiling ignored
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::refusalPrecedenceChangesNothing() Compared values are not the same
+   FAIL ResourceLedgerTests::processLedgerEnforcesTodaysCeilings() Compared values are not the same
+       Actual   (ledger.tryReserve(req(owner, Ledger::CpuPixels, 200, Priority::Foreground)).refusal()): 4
+       Expected (Refusal::LedgerCeiling)                                                               : 3
+## existing: aggregate limit ignored
+   exit 5; 5 failed
+   FAIL ResourceLedgerTests::refusalPrecedenceChangesNothing() Compared values are not the same
+   FAIL ResourceLedgerTests::foregroundHeadroomIsKeptFree(above twice the cap) Compared values are not the same
+   FAIL ResourceLedgerTests::foregroundHeadroomIsKeptFree(below twice the cap) Compared values are not the same
+   FAIL ResourceLedgerTests::largestDecodeFitsWithEverySourceUnknown() Compared values are not the same
+       Actual   (ledger.tryReserve(req(owner, Ledger::CpuPixels, 200, Priority::Foreground)).refusal()): 0
+       Expected (Refusal::AggregateLimit)                                                              : 4
+## existing: foreground headroom ignored
+   exit 3; 3 failed
+   FAIL ResourceLedgerTests::foregroundHeadroomIsKeptFree(above twice the cap) Compared values are not the same
+   FAIL ResourceLedgerTests::foregroundHeadroomIsKeptFree(below twice the cap) Compared values are not the same
+   FAIL ResourceLedgerTests::aggregateRoomWakesEveryLedgerItRefused() Compared values are not the same
+       Actual   (ledger.tryReserve(req(owner, Ledger::Transfer, 1, Priority::Visible)).refusal()): 0
+       Expected (Refusal::AggregateLimit)                                                        : 4
+## existing: overflow unchecked
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::overflowAndNegativeSizesAreInvalid() Compared values are not the same
+       Actual   (huge.refusal())         : 0
+       Expected (Refusal::InvalidRequest): 1
+## existing: release not idempotent
+   exit 6; 6 failed
+   FAIL ResourceLedgerTests::releaseHappensExactlyOnce() Compared values are not the same
+   FAIL ResourceLedgerTests::presentationSlotsAreChargedOnceAndMatchTheLegacyCount() Compared values are not the same
+   FAIL ResourceLedgerTests::theOutputHoldsItsColourReservation() Compared values are not the same
+   FAIL ResourceLedgerTests::twoWindowsOnOneSourceChargeOnceAndCloseInAnyOrder(main, reference, presentation) Compared values are not the same
+       Actual   (live(ledger)): -1
+       Expected (0)           : 0
+## existing: commit shrink returns nothing
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::commitShrinkReturnsTheDifference() Compared values are not the same
+   FAIL ResourceLedgerTests::aggregateRoomWakesEveryLedgerItRefused() Compared lists have different sizes.
+       Actual   (charged(ledger, Ledger::CpuPixels)): 100
+       Expected (60)                                : 60
+## existing: commit onto a key keeps its charge
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::commitWithShareKeyPublishesAndCommitOntoAKeyShares() Compared values are not the same
+       Actual   (charged(ledger, Ledger::CpuPixels)): 200
+       Expected (100)                               : 100
+## existing: charge does not migrate
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::shareChargesOnceAndTheChargeMigrates() Compared values are not the same
+   FAIL ResourceLedgerTests::migrationOverACeilingRefusesNothingAndStartsReclaim() Compared values are not the same
+       Actual   (charged(ledger, Ledger::RetainedCache)): 0
+       Expected (100)                                   : 100
+## existing: owner view not deduplicated
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::ownerViewIsDeduplicatedPerOwner() 'previous && reference' returned FALSE. ()
+## existing: migration over a ceiling starts no reclaim
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::migrationOverACeilingRefusesNothingAndStartsReclaim() Compared values are not the same
+       Actual   (calls): 0
+       Expected (1)    : 1
+## existing: unknown source read as zero
+   HUNG (own process stopped after 45 s); 9 failed
+   FAIL ResourceLedgerTests::refusalPrecedenceChangesNothing() Compared values are not the same
+   FAIL ResourceLedgerTests::effectiveLimitCombinesKnownSources() Compared values are not the same
+   FAIL ResourceLedgerTests::foregroundHeadroomIsKeptFree(above twice the cap) 'background' returned FALSE. ()
+   FAIL ResourceLedgerTests::foregroundHeadroomIsKeptFree(below twice the cap) Compared values are not the same
+       Actual   (ledger.tryReserve(req(owner, Ledger::CpuPixels, 200, Priority::Foreground)).refusal()): 0
+       Expected (Refusal::AggregateLimit)                                                              : 4
+## existing: no pressure shedding
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::pressureShedsByPriority() Compared values are not the same
+       Actual   (ledger.tryReserve(req(owner, Ledger::Thumbnails, 1, Priority::Speculative)).refusal()): 0
+       Expected (Refusal::PressureShed)                                                                : 5
+## existing: no cooldown
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::pressureRisesAtOnceAndFallsOnlyBelowRecoverAfterCooldown() Compared values are not the same
+   FAIL ResourceLedgerTests::aTimerThatFiresEarlyIsArmedAgain() Compared values are not the same
+       Actual   (ledger.snapshot().pressure): 0
+       Expected (Pressure::Critical)        : 2
+## existing: level falls above recoverAt
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::pressureHoldsAboveRecoverWithNoCooldownLeft() Compared values are not the same
+       Actual   (ledger.snapshot().pressure): 0
+       Expected (Pressure::Elevated)        : 1
+## existing: reclaimers in registration order
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::reclaimersRunOutsideTheLockInTierOrder() Compared values are not the same
+   FAIL ResourceLedgerTests::aReclaimerRemovedDuringAPassIsNotCalled() Compared values are not the same
+       Actual   (order.first())                : "background"
+       Expected (QStringLiteral("speculative")): "speculative"
+## existing: a reclaimer may reserve
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::reclaimersRunOutsideTheLockInTierOrder() Compared values are not the same
+       Actual   (fromReclaimer)          : 0
+       Expected (Refusal::InvalidRequest): 1
+## existing: live reservations unbounded
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::liveReservationsAreBounded() Compared values are not the same
+       Actual   (ledger.tryReserve(req(owner, Ledger::Thumbnails, 1)).refusal()): 0
+       Expected (Refusal::TooManyReservations)                                  : 6
+## existing: retired owner may reserve
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::retiredOwnerRefusesAndGoesAfterItsLastRelease() Compared values are not the same
+       Actual   (ledger.tryReserve(req(owners[0], Ledger::Transfer, 1)).refusal()): 0
+       Expected (Refusal::InvalidRequest)                                         : 1
+## existing: shutdown ignored
+   exit 2; 2 failed
+   FAIL ResourceLedgerTests::refusalPrecedenceChangesNothing() Compared values are not the same
+   FAIL ResourceLedgerTests::shutdownRefusesNewWorkAndInFlightWorkReleases() Compared values are not the same
+       Actual   (ledger.tryReserve(req(owner, Ledger::CpuPixels, 1)).refusal()): 0
+       Expected (Refusal::ShuttingDown)                                        : 7
+## existing: shadow refuses
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::shadowAdmitsAndCountsWhatWouldBeRefused() 'over' returned FALSE. ()
+## existing: slots never released on change
+   exit 6; 6 failed
+   FAIL ResourceLedgerTests::presentationSlotsAreChargedOnceAndMatchTheLegacyCount() Compared values are not the same
+   FAIL ResourceLedgerTests::referenceAdmissionRefusesAtExactlyTheSameBudget() Compared values are not the same
+   FAIL ResourceLedgerTests::retainedBytesAreCurrentInsideSignalHandlers() Compared lists differ at index 0.
+   FAIL ResourceLedgerTests::twoWindowsOnOneSourceChargeOnceAndCloseInAnyOrder(main, reference, presentation) Compared values are not the same
+       Actual   (dm.retainedImageBytes()): 24576
+       Expected (half)                   : 8192
+## existing: texture release keeps the reservation
+   exit 1; 1 failed
+   FAIL ResourceLedgerTests::textureAdmissionKeepsItsArithmeticAndHoldsReservations() 'admission.reserve(40, 100)' returned FALSE. ()
+undetected or broken: 0

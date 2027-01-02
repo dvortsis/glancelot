@@ -14,6 +14,7 @@ Rectangle {
     // The HUD must stay open while the pointer is over the panel or the keyboard cursor is inside it.
     property int focusedControls: 0
     property bool favoritesExpanded: true
+    readonly property bool modal: aliasDialog.visible
     readonly property bool keepOpen: hover.hovered || list.activeFocus || (typeof favoritesList !== "undefined" && favoritesList.activeFocus) || focusedControls > 0 || address.activeFocus || resizer.pressed
     readonly property int indent: 12
     // Drag the trailing edge to resize (this session); the host bounds it so the photo keeps most of the window.
@@ -91,8 +92,10 @@ Rectangle {
         const info = folderTree.rowInfo(list.currentIndex)
         if (info && info.path) activate(list.currentIndex, info.depth, info.expandable, info.isCurrent, info.path)
     }
+    // The list has the keys, or had them until the row menu opened. Not in the favourites and the address, which are in the tree as well.
+    readonly property bool listHasKeys: (list.focus && list.visible) || rowMenu.visible
     function cursorIsRoot() {
-        if (list.currentIndex < 0) return false
+        if (!listHasKeys || list.currentIndex < 0) return false
         const info = folderTree.rowInfo(list.currentIndex)
         return !!info && info.depth === 0
     }
@@ -107,8 +110,9 @@ Rectangle {
         viewer.navigateDirectory(address.text)
     }
     function currentSelectedFolder() {
-        // The row menu opens on the cursor row and holds focus while a command from it runs.
-        if (!(list.activeFocus || rowMenu.visible) || list.currentIndex < 0 || !folderTree) return ""
+        // The row menu opens on the cursor row and holds focus while a command from it runs. In a window of its own the list keeps
+        // `focus` while another window is active, but not `activeFocus`; whether the tree is meant is the caller's question.
+        if (!listHasKeys || list.currentIndex < 0 || !folderTree) return ""
         const info = folderTree.rowInfo(list.currentIndex)
         return (info && info.depth > 0 && info.path) ? info.path : ""
     }
@@ -162,6 +166,7 @@ Rectangle {
             Layout.rightMargin: Theme.gapSm
             spacing: Theme.gapXxs
             Label {
+                textFormat: Text.PlainText
                 text: qsTr("Folders")
                 color: Theme.text
                 font.pixelSize: Theme.textBody
@@ -235,6 +240,7 @@ Rectangle {
                             color: Theme.primary
                         }
                         Label {
+                            textFormat: Text.PlainText
                             text: "Favorites"
                             color: Theme.text
                             font.pixelSize: Theme.textSmall
@@ -242,6 +248,7 @@ Rectangle {
                             Layout.alignment: Qt.AlignVCenter
                         }
                         Label {
+                            textFormat: Text.PlainText
                             text: (typeof favoritesModel !== "undefined" && favoritesModel.count > 0) ? ("(" + favoritesModel.count + ")") : ""
                             color: Theme.muted
                             font.pixelSize: Theme.textCaption
@@ -321,12 +328,12 @@ Rectangle {
                     }
                 }
                 Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Escape) { panel.dismissed(); event.accepted = true; return }
+                    if (event.key === Qt.Key_Escape) { if (!event.isAutoRepeat) panel.dismissed(); event.accepted = true; return }
                     if (currentIndex < 0 || currentIndex >= count) return
                     const row = currentIndex
                     const item = favoritesModel.get(row)
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                        viewer.openFolder(item.path)
+                        if (item.available) viewer.openFolder(item.path)
                         event.accepted = true
                     } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
                         favoritesModel.removeAt(row)
@@ -336,6 +343,7 @@ Rectangle {
                         favMenu.path = item.path
                         favMenu.row = row
                         favMenu.alias = item.alias
+                        favMenu.available = item.available
                         favMenu.popup(panel, Theme.gapXl, (row + 1) * Theme.rowHeight)
                         event.accepted = true
                     }
@@ -348,12 +356,15 @@ Rectangle {
                     required property string name
                     required property string path
                     required property string alias
+                    readonly property string shownName: displayNames.of(name)
                     required property bool isCurrent
+                    required property bool available // false: a folder of the other system, from its settings file (IN-06)
                     readonly property bool cursor: ListView.isCurrentItem && favoritesList.activeFocus
                     width: ListView.view.width - favoritesList.leftMargin - favoritesList.rightMargin
                     height: Theme.rowHeight
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: name + (isCurrent ? ", current folder" : "")
+                    Accessible.name: shownName + (isCurrent ? ", current folder" : "")
+                    Accessible.description: favNote.text
                     Accessible.selected: isCurrent
 
                     Rectangle {
@@ -379,6 +390,7 @@ Rectangle {
                             favMenu.path = favRow.path
                             favMenu.row = favRow.index
                             favMenu.alias = favRow.alias
+                            favMenu.available = favRow.available
                             favMenu.popup(panel, at.x, at.y)
                         }
                     }
@@ -386,7 +398,7 @@ Rectangle {
                         onTapped: {
                             favoritesList.currentIndex = favRow.index
                             favoritesList.forceActiveFocus(Qt.MouseFocusReason)
-                            viewer.openFolder(favRow.path)
+                            if (favRow.available) viewer.openFolder(favRow.path)
                         }
                     }
                     UiIcon {
@@ -398,21 +410,34 @@ Rectangle {
                         size: 14
                     }
                     Label {
+                        textFormat: Text.PlainText
                         id: favLabel
-                        anchors { left: favGlyph.right; leftMargin: Theme.gapXs; right: parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
-                        text: favRow.name
+                        anchors { left: favGlyph.right; leftMargin: Theme.gapXs; right: favNote.left; rightMargin: favRow.available ? 0 : Theme.gapXs; verticalCenter: parent.verticalCenter }
+                        text: favRow.shownName
                         elide: Text.ElideRight
-                        color: Theme.text
+                        color: favRow.available ? Theme.text : Theme.muted
                         font.pixelSize: Theme.textBody
                         font.weight: favRow.isCurrent ? Font.DemiBold : Font.Normal
                     }
-                    ToolTip.visible: favHover.hovered && (favLabel.truncated || favRow.alias.length > 0)
+                    Label {
+                        id: favNote
+                        objectName: "favoriteNote"
+                        textFormat: Text.PlainText
+                        anchors { right: parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
+                        width: Math.min(implicitWidth, favRow.width / 2)
+                        text: favRow.available ? "" : qsTr("Not available here")
+                        elide: Text.ElideRight
+                        color: Theme.muted
+                        font.pixelSize: Theme.textSmall
+                    }
+                    ToolTip.visible: favHover.hovered && (favLabel.truncated || favRow.alias.length > 0 || !favRow.available)
                     ToolTip.delay: 400
-                    ToolTip.text: favRow.alias.length > 0 ? (favRow.alias + " (" + favRow.path + ")") : favRow.path
+                    ToolTip.text: favRow.alias.length > 0 ? (favRow.shownName + " (" + displayNames.of(favRow.path) + ")") : displayNames.of(favRow.path)
                 }
             }
 
             Label {
+                textFormat: Text.PlainText
                 visible: panel.favoritesExpanded && (typeof favoritesModel !== "undefined" && favoritesModel.count === 0)
                 text: "No favorite folders yet. Click + or right-click any folder to add."
                 color: Theme.muted
@@ -481,10 +506,10 @@ Rectangle {
                         UiButton {
                             objectName: "crumb-" + index
                             anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.label
+                            text: displayNames.of(modelData.label)
                             variant: index === panel.crumbList.length - 1 ? "outline" : "quiet"
-                            tip: modelData.path
-                            Accessible.name: "Go to " + modelData.label + (index === panel.crumbList.length - 1 ? ", current folder" : "")
+                            tip: displayNames.of(modelData.path)
+                            Accessible.name: "Go to " + text + (index === panel.crumbList.length - 1 ? ", current folder" : "")
                             onClicked: viewer.navigateDirectory(modelData.path)
                         }
                     }
@@ -504,7 +529,7 @@ Rectangle {
                 iconOnly: true
                 text: "Back"
                 tip: typeof folderHistory !== "undefined" && folderHistory.backDirectory.length > 0
-                     ? ("Back to " + folderHistory.backDirectory + " (Alt+Left)")
+                     ? ("Back to " + displayNames.of(folderHistory.backDirectory) + " (Alt+Left)")
                      : "Back (Alt+Left)"
                 enabled: typeof folderHistory !== "undefined" && folderHistory.canGoBack
                 visible: typeof folderHistory !== "undefined"
@@ -518,7 +543,7 @@ Rectangle {
                 iconOnly: true
                 text: "Forward"
                 tip: typeof folderHistory !== "undefined" && folderHistory.forwardDirectory.length > 0
-                     ? ("Forward to " + folderHistory.forwardDirectory + " (Alt+Right)")
+                     ? ("Forward to " + displayNames.of(folderHistory.forwardDirectory) + " (Alt+Right)")
                      : "Forward (Alt+Right)"
                 enabled: typeof folderHistory !== "undefined" && folderHistory.canGoForward
                 visible: typeof folderHistory !== "undefined"
@@ -539,7 +564,7 @@ Rectangle {
                 selectByMouse: true
                 onTextEdited: { modified = true; completeDelay.restart() }
                 onActiveFocusChanged: if (!activeFocus) { completeDelay.stop(); panel.suggestions = [] }
-                Keys.onTabPressed: event => { if (panel.suggestions.length > 0) { panel.acceptSuggestion(panel.suggestions[0]); event.accepted = true } }
+                Keys.onTabPressed: event => { event.accepted = panel.suggestions.length > 0; if (event.accepted) panel.acceptSuggestion(panel.suggestions[0]) } // else Tab goes on
                 onAccepted: { modified = false; viewer.navigateDirectory(text) }
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) { pathMenu.popup(address, Theme.gapMd, address.height); event.accepted = true }
@@ -562,7 +587,7 @@ Rectangle {
                     viewer.cancelDirectoryNavigation(); text = viewer.directory; modified = false; if(panel.arrangementMode)panel.dismissed();else panel.focusList(); event.accepted = true
                 }
                 ToolTip.visible: hovered && !activeFocus
-                ToolTip.text: viewer.directory
+                ToolTip.text: displayNames.of(viewer.directory)
                 Connections {
                     target: viewer
                     function onStateChanged() {
@@ -596,19 +621,21 @@ Rectangle {
                     width: parent.width
                     alignment: Qt.AlignLeft
                     iconName: "folder"
-                    text: panel.suggestions[index]
+                    text: displayNames.of(panel.suggestions[index])
                     focusPolicy: Qt.NoFocus
                     onClicked: { panel.acceptSuggestion(panel.suggestions[index]); address.forceActiveFocus() }
                 }
             }
         }
         Label {
+            textFormat: Text.PlainText
             objectName: "folderAddressFeedback"
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gapMd; Layout.rightMargin: Theme.gapMd
             Layout.bottomMargin: visible ? Theme.gapSm : 0
-            visible: viewer.directoryPending || viewer.directoryError.length > 0
-            text: viewer.directoryPending ? "Opening folder…" : viewer.directoryError
+            readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 // E4: not for a folder that opens at once, or the list would jump
+            visible: waiting || viewer.directoryError.length > 0
+            text: waiting ? "Opening folder…" : viewer.directoryError
             color: Theme.text
             font.pixelSize: Theme.textSmall
             wrapMode: Text.Wrap
@@ -646,7 +673,7 @@ Rectangle {
             Keys.onUpPressed: currentIndex = Math.max(0, currentIndex - 1)
             Keys.onDownPressed: currentIndex = Math.min(count - 1, currentIndex + 1)
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Escape) { panel.dismissed(); event.accepted = true; return }
+                if (event.key === Qt.Key_Escape) { if (!event.isAutoRepeat) panel.dismissed(); event.accepted = true; return }
                 if (currentIndex < 0 || currentIndex >= count) return
                 const row = currentIndex
                 const cell = folderTree.rowInfo(row)
@@ -675,6 +702,7 @@ Rectangle {
                 objectName: "folderRow"
                 required property int index
                 required property string name
+                readonly property string shownName: displayNames.of(name)
                 required property string path
                 required property int depth
                 required property bool expanded
@@ -687,7 +715,7 @@ Rectangle {
                 width: ListView.view.width - list.leftMargin - list.rightMargin
                 height: Theme.rowHeight
                 Accessible.role: Accessible.TreeItem
-                Accessible.name: name + (isCurrent ? ", current folder" : "") + (nodeState === 3 ? ", no access" : "")
+                Accessible.name: shownName + (isCurrent ? ", current folder" : "") + (nodeState === 3 ? ", no access" : "")
                 Accessible.description: expandable ? (expanded ? "Expanded" : "Collapsed") : "" // state in words: Qt 6.8 QML has no expandable/expanded accessibility properties
                 Accessible.selected: isCurrent
 
@@ -775,6 +803,7 @@ Rectangle {
                     color: row.isCurrent ? Theme.primary : (row.nodeState === 3 ? Theme.border : Theme.muted)
                 }
                 Label { // state in words, so it never relies on colour or a missing chevron alone
+                    textFormat: Text.PlainText
                     id: stateNote
                     anchors { right: parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
                     text: row.nodeState === 2 ? (row.depth === 0 ? "no subfolders" : "empty") : (row.nodeState === 3 ? "no access" : (row.nodeState === 4 ? "partial" : ""))
@@ -782,16 +811,17 @@ Rectangle {
                     font.pixelSize: Theme.textCaption
                 }
                 Label {
+                    textFormat: Text.PlainText
                     id: nameLabel
                     anchors { left: glyph.right; leftMargin: Theme.gapSm - Theme.gapXxs; right: stateNote.text.length > 0 ? stateNote.left : parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
-                    text: row.name
+                    text: row.shownName
                     elide: Text.ElideRight
                     color: row.nodeState === 3 ? Theme.muted : Theme.text
                     font.pixelSize: Theme.textBody
                     font.weight: row.isCurrent ? Font.DemiBold : Font.Normal
                 }
                 // Full name when it is cut off, and the reason behind a state note.
-                readonly property string tip: (nameLabel.truncated ? row.name : "")
+                readonly property string tip: (nameLabel.truncated ? row.shownName : "")
                     + (row.nodeState === 3 ? (nameLabel.truncated ? " — " : "") + "This folder cannot be listed"
                        : row.nodeState === 4 ? (nameLabel.truncated ? " — " : "") + "Some folders are not shown because the list limit was reached" : "")
                 ToolTip.visible: rowHover.hovered && tip.length > 0
@@ -802,19 +832,14 @@ Rectangle {
                 id: rowMenu
                 objectName: "folderRowMenu"
                 property string path: ""
-                readonly property string name: { const p = path.replace(/\\/g, "/").replace(/\/+$/, ""); const leaf = p.slice(p.lastIndexOf("/") + 1); return leaf.length > 30 ? leaf.slice(0, 18) + "…" + leaf.slice(-10) : leaf }
+                readonly property string name: { const p = path.replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
                 property int depth: 0
                 property bool handedOff: false // the confirmation dialog owns focus after a choice
+                margins: Theme.gapSm // stays inside a narrow window
                 padding: Theme.gapXs
                 onOpened: { handedOff = false; panel.focusedControls += 1 }
                 onClosed: { panel.focusedControls -= 1; if (!handedOff && panel.visible) list.forceActiveFocus(Qt.PopupFocusReason); handedOff = false }
-                background: Rectangle {
-                    implicitWidth: 232
-                    radius: Theme.radiusControl
-                    color: Theme.surface
-                    border.width: Theme.borderWidth
-                    border.color: Theme.border
-                }
+                background: CommandMenuItem.Backdrop { menu: rowMenu }
                 MenuItem {
                     id: favoriteItem
                     objectName: "folderFavoriteToggle"
@@ -833,6 +858,7 @@ Rectangle {
                         spacing: Theme.gapSm
                         UiIcon { name: "star"; color: favoriteItem.isFav ? Theme.primary : Theme.text }
                         Label {
+                            textFormat: Text.PlainText
                             text: favoriteItem.text
                             color: Theme.text
                             font.pixelSize: Theme.textBody
@@ -842,6 +868,7 @@ Rectangle {
                     background: Rectangle { radius: Theme.radiusSmall; color: favoriteItem.highlighted ? Theme.hover : "transparent" }
                 }
                 CommandMenuItem { host: panel.host; commandId: "tree-open-folder"; available: rowMenu.path.length > 0 }
+                CommandMenuItem.Rule {}
                 // The registered "delete-selection" command, like the Delete key: the host picks the target from the cursor
                 // row (this menu opens on it), so the menu and the key cannot disagree. Drives and other roots are never
                 // moved and a running operation blocks a second one; the row stays visible and explains itself.
@@ -850,9 +877,8 @@ Rectangle {
                     host: panel.host
                     commandId: "delete-selection"
                     iconName: "trash"; danger: true
-                    label: panel.host && panel.host.commandBlockedReason(commandId).length
-                           ? panel.host.commandBlockedReason(commandId)
-                           : "Move “" + rowMenu.name + "” to the " + panel.trashName
+                    label: panel.host ? panel.host.commandBlockedReason(commandId) : ""
+                    pattern: qsTr("Move “%1” to the %2"); targetName: rowMenu.name; destination: panel.trashName
                 }
                 Connections { // the confirmation dialog owns focus after a choice
                     target: trashItem
@@ -860,6 +886,7 @@ Rectangle {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 width: parent.width - 2 * Theme.gapXl
                 horizontalAlignment: Text.AlignHCenter
@@ -878,9 +905,11 @@ Rectangle {
         property string path: ""
         property int row: -1
         property string alias: ""
+        property bool available: true
         padding: Theme.gapXs
-        onOpened: panel.focusedControls += 1
-        onClosed: { panel.focusedControls -= 1; if (panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason) }
+        property bool handedOff: false // the alias dialog owns the focus after that choice
+        onOpened: { handedOff = false; panel.focusedControls += 1 }
+        onClosed: { panel.focusedControls -= 1; if (!handedOff && panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason); handedOff = false }
         background: Rectangle {
             implicitWidth: 200
             radius: Theme.radiusControl
@@ -891,6 +920,7 @@ Rectangle {
         MenuItem {
             id: miOpen
             text: "Open folder"
+            enabled: favMenu.available
             implicitHeight: Theme.controlHeight
             leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
             onTriggered: viewer.openFolder(favMenu.path)
@@ -929,7 +959,9 @@ Rectangle {
             text: favMenu.alias.length > 0 ? "Edit alias…" : "Set alias…"
             implicitHeight: Theme.controlHeight
             leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
+            objectName: "favoriteSetAlias"
             onTriggered: {
+                favMenu.handedOff = true
                 aliasDialog.targetPath = favMenu.path
                 aliasField.text = favMenu.alias
                 aliasDialog.open()
@@ -976,23 +1008,24 @@ Rectangle {
         objectName: "favoriteAliasDialog"
         title: "Favorite Alias"
         property string targetPath: ""
-        x: Math.round((panel.width - width) / 2)
-        y: Math.round((panel.height - height) / 2)
-        width: Math.min(360, panel.width - 2 * Theme.gapLg)
-        onOpened: {
-            panel.focusedControls += 1
-            aliasField.forceActiveFocus(Qt.TabFocusReason)
-            aliasField.selectAll()
+        parent: panel.Overlay.overlay // the window the tree is in: a detached tree has its own
+        preferredWidth: 360
+        initialFocus: aliasField
+        message: "Set a custom display name for this folder:"
+        function save() {
+            if (typeof favoritesModel !== "undefined") favoritesModel.setAlias(targetPath, aliasField.text.trim())
+            close()
         }
+        onOpened: panel.focusedControls += 1
+        onInitialFocusGiven: aliasField.selectAll()
         onClosed: {
             panel.focusedControls -= 1
             if (panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason)
         }
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.gapMd
+        contentItem: UiDialog.Body {
             Label {
-                text: "Set a custom display name for this folder:"
+                textFormat: Text.PlainText
+                text: aliasDialog.message
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
                 wrapMode: Text.Wrap
@@ -1002,37 +1035,18 @@ Rectangle {
                 id: aliasField
                 objectName: "favoriteAliasField"
                 placeholderText: "e.g. Vacation 2026"
+                Accessible.name: "Display name"
                 Layout.fillWidth: true
-                onAccepted: {
-                    if (typeof favoritesModel !== "undefined") {
-                        favoritesModel.setAlias(aliasDialog.targetPath, text.trim())
-                    }
-                    aliasDialog.close()
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.gapSm
-                spacing: Theme.gapSm
-                Item { Layout.fillWidth: true }
-                UiButton {
-                    text: "Cancel"
-                    onClicked: aliasDialog.close()
-                }
-                UiButton {
-                    text: "Save"
-                    variant: "primary"
-                    onClicked: {
-                        if (typeof favoritesModel !== "undefined") {
-                            favoritesModel.setAlias(aliasDialog.targetPath, aliasField.text.trim())
-                        }
-                        aliasDialog.close()
-                    }
-                }
+                Keys.onReturnPressed: event => { event.accepted = event.isAutoRepeat } // the Enter that chose the menu item saves nothing
+                Keys.onEnterPressed: event => { event.accepted = event.isAutoRepeat }
+                onAccepted: aliasDialog.save()
             }
         }
+        actions: [
+            UiButton { objectName: "favoriteAliasCancel"; variant: "outline"; text: "Cancel"; onClicked: aliasDialog.close() },
+            UiButton { objectName: "favoriteAliasSave"; variant: "primary"; text: "Save"; onClicked: aliasDialog.save() }
+        ]
     }
-
     Connections {
         target: viewer
         function onViewCommand(command) {

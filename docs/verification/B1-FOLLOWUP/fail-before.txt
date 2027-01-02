@@ -1,0 +1,956 @@
+B1-FOLLOWUP fail-before evidence, December 22, 2026.
+Windows 11, MSVC 2022, Qt 6.8.3, offscreen; the last section is Linux (Ubuntu in WSL, GCC, Qt 6.8.3).
+Part 1 runs the new tests against the base's ui/, copy_move_service.cpp, copy_safety.hpp and mutation_service.cpp.
+Parts 2 to 4 each change one thing in the finished code, run the tests named for it, and put the file back.
+"exit code 0xc0000005" follows some failures: the test stopped while its worker was still held, so the process ended before the totals line.
+stranded-text-clears first ended in a crash of the test itself (a null label); the test now fails instead, and that result is shown.
+
+PART 1: the base
+=== base ca62962: its ui/, copy_move_service, copy_safety and mutation_service, with the new tests
+FAIL!  : B1FollowupUiTests::destroyingTheServiceMidCopyLeavesNoPartialFile() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 70ms
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::aStuckWorkerDoesNotHoldTheServiceForever() 'waited.elapsed() >= 4500 && waited.elapsed() < 9000' returned FALSE. (0)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 66ms
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(file) Compared values are not the same
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(folder) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 11ms
+FAIL!  : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(put back) '!result["success"].toBool()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(not put back) '!result["success"].toBool()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 10ms
+FAIL!  : B1FollowupUiTests::aFileOpenElsewhereIsSaidToBeOpen() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 7ms
+FAIL!  : B1FollowupUiTests::aRenameThatStoppedHalfwayStaysOnScreen() 'left.startsWith(".tmp_rename_")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1747ms
+FAIL!  : B1FollowupUiTests::thePhotoInTheFocusedPreviewIsTheTarget() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1767ms
+FAIL!  : B1FollowupUiTests::aDriveInTheTreeIsNoTargetForAnyCommand() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1967ms
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1854ms
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst() 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() 'h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() 'h.window->isVisible() && QFile::exists(target.filePath("a.jpg"))' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1658ms
+FAIL!  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() 'h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() 'shown(h, name)' returned FALSE. (closeStop)
+FAIL!  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() 'open(h, "transferResults") && !open(h, "closeWhileWorking")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1921ms
+FAIL!  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() 'h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() 'shown(h, name)' returned FALSE. (closeStop)
+FAIL!  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() 'h.object("transferFlow")->property("stopIsSlow").toBool()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1804ms
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(folder with a dot) Compared values are not the same
+FAIL!  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(file without one) Compared values are not the same
+Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 4271ms
+
+PART 2: ui/
+=== mutation grid-first
+file: ui/Main.qml
+edit: const first = gridScope ? grid : photo  ->  const first = grid
+FAIL!  : B1FollowupUiTests::thePhotoInTheFocusedPreviewIsTheTarget() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3008ms
+=== mutation photo-first
+file: ui/Main.qml
+edit: const first = gridScope ? grid : photo  ->  const first = photo
+FAIL!  : B1FollowupUiTests::theGridsSelectionIsTheTargetWhileTheGridHasTheKeys() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3009ms
+=== mutation drive-falls-through
+file: ui/Main.qml
+edit: if (focusRegion === "tree" && treePanel.cursorIsRoot()) return none  ->  if (false) return none
+FAIL!  : B1FollowupUiTests::aDriveInTheTreeIsNoTargetForAnyCommand() 'h.object("transferFlow")->property("clipboardPaths").toStringList().isEmpty()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3268ms
+=== mutation no-rule-canvas
+file: ui/Main.qml
+edit: CommandMenuItem { host: app; commandId: "fullscreen" } MenuRule {}  ->  CommandMenuItem { host: app; commandId: "fullscreen" }
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() 'before && before->inherits("QQuickMenuSeparator")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2390ms
+=== mutation no-rule-tree
+file: ui/FolderTree.qml
+edit: CommandMenuItem.Rule {}  ->  (removed)
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() 'before && before->inherits("QQuickMenuSeparator")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3440ms
+=== mutation name-not-elided
+file: ui/CommandMenuItem.qml
+edit: item.filled(shownName.elidedText || "…")  ->  item.filled(item.targetName)
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() 'drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").toBool
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2429ms
+=== mutation tree-menu-narrow
+file: ui/FolderTree.qml
+edit: implicitWidth: 368  ->  implicitWidth: 232
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() 'drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").toBool
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2835ms
+=== mutation close-not-asked
+file: ui/TransferFlow.qml
+edit: if (!working || (closePhase  ->  if (true || (closePhase
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst() 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+=== mutation trash-not-counted
+file: ui/TransferFlow.qml
+edit: (!!service && service.active) || fileOperations.busy  ->  (!!service && service.active)
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst() 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+=== mutation question-stays
+file: ui/TransferFlow.qml
+edit: onWorkingChanged: Qt.callLater(workChanged)  ->  (removed)
+FAIL!  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() '!open(h, "closeWhileWorking")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 39491ms
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) '!h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) '!h.window->isVisible()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 78330ms
+=== mutation closes-anyway-after-finish
+file: ui/TransferFlow.qml
+edit: if (stopping && !mine  ->  if (!mine
+FAIL!  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() 'h.window->isVisible() && QFile::exists(target.filePath("a.jpg"))' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2303ms
+=== mutation leftover-not-shown
+file: ui/TransferFlow.qml
+edit: if (stopping && !mine &&  ->  if (stopping &&
+FAIL!  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() 'h.window->isVisible() && QFile::exists(copy)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2671ms
+=== mutation cancelled-counts-as-news
+file: ui/TransferFlow.qml
+edit: !r.error.startsWith("Cancelled") && !r.incomplete  ->  true
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) '!h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) '!h.window->isVisible()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 78052ms
+=== mutation no-way-out
+file: ui/TransferFlow.qml
+edit: onTriggered: flow.stopIsSlow = true  ->  onTriggered: {}
+FAIL!  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() 'h.object("transferFlow")->property("stopIsSlow").toBool()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 63147ms
+=== mutation second-x-leaves-at-once
+file: ui/TransferFlow.qml
+edit: closePhase === "stopping" && stopIsSlow  ->  closePhase === "stopping"
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) 'h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) 'h.window->isVisible()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 13361ms
+=== mutation stranded-text-clears
+file: ui/RenameFlow.qml
+edit: readOnly: root.renameStranded  ->  (removed)
+FAIL!  : B1FollowupUiTests::aRenameThatStoppedHalfwayStaysOnScreen() 'shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2866ms
+=== mutation folder-by-dot
+file: ui/RenameFlow.qml
+edit: renameIsFolder = renameValidation.isFolder === true  ->  renameIsFolder = fileName.lastIndexOf(".") <= 0
+FAIL!  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(folder with a dot) Compared values are not the same
+FAIL!  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(file without one) Compared values are not the same
+Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 4408ms
+
+PART 3: services
+=== mutation no-wait
+file: src/app/copy_move_service.cpp
+edit: if (!d->batchPool->waitForDone(kStopWaitMs)) (void)d.release();  ->  (void)d.release();
+FAIL!  : B1FollowupUiTests::destroyingTheServiceMidCopyLeavesNoPartialFile() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 79ms
+FAIL!  : B1FollowupUiTests::aStuckWorkerDoesNotHoldTheServiceForever() 'waited.elapsed() >= 4500 && waited.elapsed() < 9000' returned FALSE. (0)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 70ms
+=== mutation waits-forever
+file: src/app/copy_move_service.cpp
+edit: waitForDone(kStopWaitMs)  ->  waitForDone(20000)
+FAIL!  : B1FollowupUiTests::aStuckWorkerDoesNotHoldTheServiceForever() 'waited.elapsed() >= 4500 && waited.elapsed() < 9000' returned FALSE. (20000)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 20071ms
+=== mutation rename-replaces
+file: src/app/copy_move_service.cpp
+edit: MoveFileExW(source.c_str(), target.c_str(), 0)  ->  MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(file) Compared values are not the same
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(folder) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 23ms
+=== mutation no-rollback
+file: src/app/mutation_service.cpp
+edit: if (renameItem(tempPath, cleanSource, back)) {  ->  if (false) {
+FAIL!  : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(put back) Compared values are not the same
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 13ms
+=== mutation stranded-unsaid
+file: src/app/mutation_service.cpp
+edit: if (renameItem(tempPath, cleanSource, back)) {  ->  if (renameItem(tempPath, cleanSource, back) || true) {
+FAIL!  : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(not put back) 'error.contains(left.first()) && error.contains(QDir::toNativeSeparators(dir.path()))' returned FALSE. (It couldn
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 11ms
+FAIL!  : B1FollowupUiTests::aRenameThatStoppedHalfwayStaysOnScreen() 'shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 38806ms
+=== mutation error-guessed
+file: src/app/mutation_service.cpp
+edit: if (inUse) return  ->  if (false) return
+FAIL!  : B1FollowupUiTests::aFileOpenElsewhereIsSaidToBeOpen() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 9ms
+
+PART 4: Linux
+=== mutation placeholder-not-exclusive (Linux)
+file: src/app/mutation_service.cpp
+edit: O_CREAT | O_EXCL |  ->  O_CREAT |
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(file, no such rename here) Compared values are not the same
+Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 359ms
+=== mutation no-fallback (Linux)
+file: src/app/mutation_service.cpp
+edit: if (code != EINVAL && code != ENOSYS && code != EOPNOTSUPP) return false;  ->  return false;
+FAIL!  : B1FollowupUiTests::aFileIsRenamedWhereTheFilesystemHasNoSuchRename() 'service.renamePath(from, "new.jpg")["success"].toBool()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 408ms
+=== mutation other-item-not-checked (Linux)
+file: src/app/mutation_service.cpp
+edit: (copy_safety::presenceOf(cleanTarget) == copy_safety::Presence::Present  ->  (false
+FAIL!  : B1FollowupUiTests::aNameThatDiffersOnlyInCaseCanBeAnotherFile() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 408ms
+
+PART 5: the review fix round (Windows, December 22, 2026)
+Each change was made in 0b5dc27 or the commit before it, as in parts 2 to 4. The target tests are now in b1_followup_targets_ui_tests.
+Long lines are cut. One more change, letting the menu's background be wider than the window, broke nothing: the menu's margins already keep it
+in the window. So the background's own limit was removed (2d19762) instead of being tested, and the edits below that quote it show the older line.
+=== mutation open-photo-behind
+file: ui/Main.qml
+edit: current: previewItem, paths: [previewItem]  ->  current: viewer.filePath, paths: [viewer.filePath]
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5351ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, album) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4685ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, not opened yet, p3.png) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5211ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, notes.txt) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5044ms
+=== mutation falls-back-to-the-open-photo
+file: ui/Main.qml
+edit: return paneAvailable("preview") && previewItem.length > 0 ? {  ->  if (previewItem.length === 0) return { origin: "command", folder: "", current: viewer.filePath, paths: [viewer.filePath] } return paneAvailable("preview") && previewItem.length > 0 ? {
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, ) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4928ms
+=== mutation grid-first
+file: ui/Main.qml
+edit: if (gridScope) { const picked  ->  if (true) { const picked
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, notes.txt) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5312ms
+FAIL!  : B1FollowupTargetsUiTests::thePhotoInTheFocusedPreviewIsTheTarget() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5303ms
+=== mutation photo-first
+file: ui/Main.qml
+edit: if (gridScope) { const picked  ->  if (false) { const picked
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, album) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4682ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, album) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3821ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, album) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3821ms
+=== mutation states-with-no-item-ignored
+file: ui/Main.qml
+edit: indexOf(previewState) >= 0 ? "" : previewSubject  ->  indexOf(previewState) >= 0 ? previewSubject : previewSubject
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, ) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4888ms
+=== mutation current-file-is-the-open-photo
+file: ui/DeleteFlow.qml
+edit: const item = flow.host.previewItem  ->  const item = viewer.filePath
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 6487ms
+=== mutation menu-names-the-open-photo
+file: ui/Main.qml
+edit: targetName: app.leafName(app.previewItem)  ->  targetName: viewer.fileName
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) 'row->property("text").toString().contains(expected)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4953ms
+=== mutation menu-row-always-on
+file: ui/Main.qml
+edit: enabled: allowed && app.previewItem.length > 0  ->  enabled: allowed
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, ) '!h.object("canvasContextMenu")->findChild<QQuickItem*>("menuItem-delete-current-file
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5697ms
+=== mutation drive-falls-through
+file: ui/Main.qml
+edit: if (focusRegion === "tree" && treePanel.visible) {  ->  if (treePanel.currentSelectedFolder(null).length) {
+FAIL!  : B1FollowupTargetsUiTests::aDriveInTheTreeIsNoTargetForAnyCommand() 'h.object("transferFlow")->property("clipboardPaths").toStringList().isEmpty()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 6032ms
+=== mutation search-leaves-the-tree
+file: ui/Main.qml
+edit: onClosed: if (app.focusRegion === "tree"  ->  onClosed: if (false && app.focusRegion === "tree"
+FAIL!  : B1FollowupTargetsUiTests::aCommandChosenOverTheTreeActsOnItsFolder() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 7842ms
+(On the current code the same change is "return widest" -> "return 368"; the edit quoted here is from before 2d19762.)
+=== mutation menu-width-fixed
+file: ui/CommandMenuItem.qml
+edit: return Math.min(widest, room)  ->  return 368
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) 'label->property("lineCount").toInt() <= 2 && label->property("contentWidth").toReal() <= label->width() + 1' returned FALS
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5851ms
+=== mutation row-does-not-wrap
+file: ui/CommandMenuItem.qml
+edit: wrapMode: Text.Wrap  ->  elide: Text.ElideRight
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) 'drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").to
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 6672ms
+=== mutation row-height-fixed
+file: ui/CommandMenuItem.qml
+edit: Math.max(Theme.controlHeight, Math.ceil(rowLabel.implicitHeight) + 2 * Theme.gapXs)  ->  Theme.controlHeight
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) 'label->property("contentHeight").toReal() <= row->height()' returned FALSE. (Move �aaaaa�d.png� to the Recycle Bin | 1 lin
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 7911ms
+=== mutation name-may-vanish
+file: ui/CommandMenuItem.qml
+edit: Math.max(item.leastName, rowLabel.width  ->  Math.max(0, rowLabel.width
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) 'drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").to
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 9111ms
+=== mutation plain-replace
+file: ui/CommandMenuItem.qml
+edit: return pattern.replace(/%([12])/g, (marker, n) => n === "1" ? name : destination)  ->  return pattern.replace("%1", name).replace("%2", destination)
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 8229ms
+=== mutation trash-not-stopped
+file: ui/TransferFlow.qml
+edit: trashFlow.stopRunning()  ->  (removed)
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(moved) Compared values are not the same
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(refused) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 9359ms
+=== mutation trash-failure-not-shown
+file: ui/TransferFlow.qml
+edit: if (stopping && !mine && !trashFlow.needsAttention)  ->  if (stopping && !mine)
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(refused) 'h.window->isVisible()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5697ms
+=== mutation second-close-goes-through
+file: ui/TransferFlow.qml
+edit: (closePhase === "stopping" && stopIsSlow)) return true  ->  (closePhase === "stopping" && stopIsSlow) || closePhase === "asking") return true
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) 'h.window->isVisible() && open(h, "closeWhileWorking") && h.viewer.copyMoveService()->active()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) 'h.window->isVisible() && open(h, "closeWhileWorking") && h.viewer.copyMoveService()->active()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 22388ms
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(moved) 'h.window->isVisible() && open(h, "closeWhileWorking") && h.fileOperations.busy()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(refused) 'h.window->isVisible() && open(h, "closeWhileWorking") && h.fileOperations.busy()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 20794ms
+=== mutation stays-minimized
+file: ui/TransferFlow.qml
+edit: if (host.visibility === Window.Minimized) host.visibility = shownAs  ->  if (false) host.visibility = shownAs
+FAIL!  : B1FollowupUiTests::aMinimizedWindowComesBackAsItWasToAsk() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 48826ms
+=== mutation comes-back-normal
+file: ui/TransferFlow.qml
+edit: host.visibility = shownAs  ->  host.showNormal()
+FAIL!  : B1FollowupUiTests::aMinimizedWindowComesBackAsItWasToAsk() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 45336ms
+=== mutation copy-ignores-cancel
+file: src/app/copy_move_service.cpp
+edit: if (state->cancelled.load()) { copyFailed = true;  ->  if (false) { copyFailed = true;
+FAIL!  : B1FollowupUiTests::destroyingTheServiceMidCopyLeavesNoPartialFile() 'chunks - before <= 2' returned FALSE. (63)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4013ms
+=== mutation any-rename-takes-two-steps
+file: src/app/mutation_service.cpp
+edit: if (!validation.value(QStringLiteral("isCaseOnly")).toBool() || (  ->  if ((
+FAIL!  : B1FollowupUiTests::aRefusedRenameIsNotTriedAnotherWay() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 10ms
+
+The same change against the test that removes the item, at 2d19762:
+=== mutation falls-back-to-the-open-photo
+file: ui/Main.qml
+edit: return paneAvailable("preview") && previewItem.length > 0 ? {  ->  if (previewItem.length === 0) return { origin: "command", folder: "", current: viewer.filePath, paths: [viewer.filePath] } return paneAvailable("preview") && previewItem.length > 0 ? {
+FAIL!  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(notes.txt) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3751ms
+FAIL!  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(album) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3552ms
+FAIL!  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(p1.png) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3633ms
+open-photo-behind, grid-first and photo-first pass this test: after the removal the preview shows nothing, or what the grid and the open photo
+also are. The table above catches them.
+
+PART 6: the second fix round (Windows, December 23, 2026)
+The new tests against the UI of the last reviewed head, then 20 changes to the UI at b51b6c1, each caught. Long lines are cut.
+53 failures on the old UI: 7 of the 12 stand-alone cases, and 23 of the 29 ways to open a photo for each pane.
+Passing on the old UI, because it was already right there: both starts in the Both view, theGridPlacesItsOwnCursorWhenItChangesFolder and
+theTreeGivesUpTheCommands (2), and the ways: new tab, close another tab, both reloads, rename with the cursor on the photo, and path bar to a
+folder without photos. The changes below show that these can fail too, and the last three were made
+for that. One exception: theTreeGivesUpTheCommands(hidden by focus mode) has no failing run.
+=== base bc387c5: its ui/, with the new tests
+FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() 'settled(h) && shown(h) == "p2.png" && state(h).isEmpty()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() 'view->property("contentY").toDouble() > view->height()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) 'settled(h) && h.viewer.imageReady() && leaf(h.viewer.filePath()) == "p2.png" && cursor(h) == own' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() 'flag(h, "combinedMode") && settled(h) && cursor(h) == "p2.png" && shown(h) == "p2.png"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() '[&] { if (QGuiApplication::focusWindow() != h.window) h.window->requestActivate(); return QGuiApplication::focusWindow() == h.window && !flag(h,
+FAIL!  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() 'QGuiApplication::focusWindow() == h.window && flag(h, "gridScope")' returned FALSE. ()
+Totals: 7 passed, 7 failed, 0 skipped, 0 blacklisted, 226047ms
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 8 passed, 23 failed, 0 skipped, 0 blacklisted, 949550ms
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 8 passed, 23 failed, 0 skipped, 0 blacklisted, 963087ms
+=== mutation cursor-not-moved
+file: ui/Main.qml
+edit: if (row >= 0) takeCursor(row)  ->  if (false) takeCursor(row)
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 80945ms
+=== mutation same-photo-in-another-tab-ignored
+file: ui/Main.qml
+edit:  && !(tabMoved && viewer.loading)  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 79555ms
+=== mutation selection-replaced
+file: ui/Main.qml
+edit: photoGrid.select(row, photoGrid.modeToggle) // and scrolls to it  ->  photoGrid.select(row)
+FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2745ms
+=== mutation single-selection-left-behind
+file: ui/Main.qml
+edit: fileGrid.select(own ? at : row,  ->  fileGrid.select(row,
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3020ms
+=== mutation not-scrolled
+file: ui/Main.qml
+edit: photoGrid.select(row, photoGrid.modeToggle) // and  ->  fileGrid.select(row, photoGrid.modeToggle) // and
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() 'view->property("contentY").toDouble() > view->height()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2746ms
+=== mutation first-cursor-counts-as-by-hand
+file: ui/Main.qml
+edit: if (row >= 0 || cursorDue === "listing") {  ->  if (row >= 0) {
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 4693ms
+=== mutation grid-entry-ignored
+file: ui/Main.qml
+edit: if (entered) {  ->  if (false) {
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder() 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 39481ms
+=== mutation grid-entry-forgotten-early
+file: ui/Main.qml
+edit: if (!viewer.navigating || key !== openedKey) gridEnters = null  ->  gridEnters = null
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder() 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40485ms
+=== mutation no-photo-still-shown
+file: ui/Main.qml
+edit: previewFollowsCursor = viewer.filePath.length === 0 //  ->  previewFollowsCursor = false //
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 79625ms
+=== mutation both-view-starts-from-the-photo
+file: ui/Main.qml
+edit: if (!leavesGrid) {  ->  if (true) {
+FAIL!  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() 'flag(h, "combinedMode") && settled(h) && shown(h) == "p4.png" && state(h).isEmpty()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40123ms
+=== mutation both-view-starts-from-the-cursor
+file: ui/Main.qml
+edit: if (!leavesGrid) {  ->  if (false) {
+FAIL!  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() 'flag(h, "combinedMode") && settled(h) && cursor(h) == "p2.png" && shown(h) == "p2.png"' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40042ms
+=== mutation vanished-item-counts-as-by-hand
+file: ui/Main.qml
+edit: if (key.length === 0 && !previewFollowsCursor) return  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 9715ms
+=== mutation explicit-open-keeps-the-cursor
+file: ui/Main.qml
+edit: if (combinedMode) { photoOpened(); focusPane("preview")  ->  if (combinedMode) { previewFollowsCursor = false; focusPane("preview")
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo) Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 42329ms
+=== mutation details-keep-the-tree
+file: ui/Main.qml
+edit:  || focusWithin(metadataPanel)) focusRegion  ->  ) focusRegion
+FAIL!  : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(keys in the details) Compared lists have different sizes.
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 7187ms
+=== mutation photo-view-follows-the-cursor
+file: ui/Main.qml
+edit: previewSubject: combinedMode && previewFollowsCursor  ->  previewSubject: previewFollowsCursor
+FAIL!  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() Compared lists differ at index 0.
+Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 10719ms
+=== mutation active-window-has-the-keys
+file: ui/Main.qml
+edit: && host.active && host.activeFocusItem !== null  ->  && host.active
+FAIL!  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() 'QGuiApplication::focusWindow() == h.window && flag(h, "gridScope")' returned FALSE. ()
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 44906ms
+=== mutation a-dialog-takes-the-keys
+file: ui/Main.qml
+edit: else if (!modalOpen && (  ->  else if ((
+FAIL!  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3631ms
+=== mutation loading-never-ends
+file: ui/Main.qml
+edit:         if (viewer.loading) return "loading"  ->          return "loading"
+FAIL!  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(saved session) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(started with a file) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown) 'shown(h) == leaf(path) && settled(h) && state(h) != "loading"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo) 'shown(h) == leaf(path) && settled(h) && state(h) != "loading"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown) 'shown(h) == leaf(path) && settled(h) && state(h) != "loading"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo) 'shown(h) == leaf(path) && settled(h) && state(h) != "loading"' returned FALSE. ()
+Totals: 8 passed, 6 failed, 0 skipped, 0 blacklisted, 190201ms
+=== mutation grid-takes-another-item
+file: ui/Main.qml
+edit: paths: picked } : none  ->  paths: [picked[0] + "x"] } : none
+FAIL!  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(saved session) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(started with a file) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo) Compared lists differ at index 0.
+Totals: 2 passed, 7 failed, 0 skipped, 0 blacklisted, 23278ms
+=== mutation preview-takes-another-item
+file: ui/Main.qml
+edit: current: previewItem, paths: [previewItem]  ->  current: previewItem, paths: [previewItem + "x"]
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo) Compared lists differ at index 0.
+Totals: 2 passed, 5 failed, 0 skipped, 0 blacklisted, 21226ms
+
+PART 7: the third fix round (Windows, December 23, 2026)
+First the new tests against the UI at 2fd7a52, with this round's C++ so that they compile. Then 29 changes to the current code, each caught.
+Long lines are cut. The run on the old UI is from before the test onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor was added; the changes
+any-folder-counts-as-entered and other-navigation-keeps-entered-folder show that it can fail. "one more tab" and "two tabs" are the
+reviewer's findings 1 and 2, and "parent, listing at once" is finding 3. The rename rows fail because their expected result changed.
+=== stand-alone tests, UI at 2fd7a52
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change, one more tab) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere, one more tab) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change, one more tab) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere, one more tab) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing at once) 'settled(h) && h.viewer.imageReady() && cursor(h) == leaf(target)' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() 'moved.isValid()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() 'moved.isValid()' returned FALSE. ()
+Totals: 141 passed, 10 failed, 0 skipped, 0 blacklisted, 614835ms
+=== mutation arrival-counts-as-moving
+file: ui/PhotoGrid.qml
+edit: function onCountChanged() {   ->  function onCountChanged() {             if (fileGrid.arriving) panel.cursorMoved()
+FAIL!  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2390ms
+=== mutation click-takes-the-row-not-the-photo
+file: ui/PhotoGrid.qml
+edit: fileGrid.rowOf(target.path)  ->  grid.indexAt(x + grid.contentX, y + grid.contentY)
+FAIL!  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2639ms
+=== mutation photo-waits-for-the-whole-listing
+file: ui/PhotoGrid.qml
+edit: if (goTo.length) { revealPath = goTo; showGoTo = true }  ->  if (goTo.length && fileGrid.loading) return
+FAIL!  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2270ms
+=== mutation opened-photo-not-scrolled-to
+file: ui/PhotoGrid.qml
+edit: if (showGoTo) grid.positionViewAtIndex(row, GridView.Contain)  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() 'view->property("contentY").toDouble() > view->height()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2616ms
+=== mutation photo-opened-ignored
+file: ui/Main.qml
+edit: !== app.pathKey(entered)) app.previewSource = "opened"  ->  !== app.pathKey(entered)) {}
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 79320ms
+=== mutation entered-folder-ignored
+file: ui/Main.qml
+edit: if (!automatic || entered.length === 0 ||  ->  if (true ||
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab) 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 79028ms
+=== mutation automatic-ignored
+file: ui/Main.qml
+edit: if (!automatic || entered.length  ->  if (entered.length
+FAIL!  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the listing arrived) 'h.viewer.imageReady() && !h.viewer.navigating() && shown(h) == after' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop of a photo the grid lacks) 'settled(h) && h.viewer.imageReady() && shown(h) == after' returned FALSE. ()
+Totals: 5 passed, 2 failed, 0 skipped, 0 blacklisted, 86006ms
+=== mutation any-folder-counts-as-entered
+file: ui/Main.qml
+edit:  || app.pathKey(photoGrid.parentOf(path)) !== app.pathKey(entered)  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the entered folder is gone) 'settled(h) && h.viewer.imageReady() && leaf(h.viewer.filePath()) == "q1.png" && cursor(h) == "q1.png"' returned FAL
+Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 47187ms
+=== mutation other-navigation-keeps-entered-folder
+file: ui/PhotoGrid.qml
+edit: if (id === "explicit-navigation") panel.enteredFolder = ""  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the tree opens the same folder) 'settled(h) && h.viewer.imageReady() && leaf(h.viewer.filePath()) == "q1.png" && cursor(h) == "q1.png"' returned
+FAIL!  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back) 'settled(h) && h.viewer.imageReady() && leaf(h.viewer.filePath()) == "q1.png" && cursor(h) == "q1.png"' ret
+Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 82270ms
+=== mutation no-photo-stays-opened
+file: ui/Main.qml
+edit: if (viewer.filePath.length === 0) app.previewSource = "cursor"  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 7 passed, 2 failed, 0 skipped, 0 blacklisted, 90017ms
+=== mutation photo-view-keeps-cursor
+file: ui/Main.qml
+edit: if (paneLayout.contentMode === "preview" && viewer.filePath.length) previewSource = "opened"  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() 'flag(h, "combinedMode") && settled(h) && cursor(h) == "p2.png" && shown(h) == "p2.png"' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 39641ms
+=== mutation cursor-moved-ignored
+file: ui/Main.qml
+edit: onCursorMoved: { app.previewSource = "cursor"; app.schedulePreview() }  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 3647ms
+=== mutation cursor-not-sent-along
+file: ui/Main.qml
+edit: goTo: app.combinedMode && app.previewSource === "opened" ? viewer.filePath : ""  ->  goTo: ""
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing at once) 'settled(h) && h.viewer.imageReady() && cursor(h) == leaf(target)' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing at once) 'settled(h) && h.viewer.imageReady() && cursor(h) == leaf(target)' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing held back) 'settled(h) && h.viewer.imageReady() && cursor(h) == leaf(target)' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing held back) 'settled(h) && h.viewer.imageReady() && cursor(h) == leaf(target)' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, one row first) 'settled(h) && h.viewer.imageReady() && cursor(h) == leaf(target)' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, one row first) 'settled(h) && h.viewer.imageReady() && cursor(h) == leaf(target)' returned FALSE. ()
+Totals: 5 passed, 7 failed, 0 skipped, 0 blacklisted, 281462ms
+=== mutation listing-does-not-look
+file: ui/PhotoGrid.qml
+edit: if (goToPhoto()) { revealPath = ""; return }  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2913ms
+=== mutation later-listing-does-not-look
+file: ui/PhotoGrid.qml
+edit: if (panel.goTo.length) Qt.callLater(panel.goToPhoto)  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+Totals: 11 passed, 2 failed, 0 skipped, 0 blacklisted, 99277ms
+=== mutation placing-counts-as-moving
+file: ui/PhotoGrid.qml
+edit: if (row >= 0) { place(row); return }  ->  if (row >= 0) { select(row); return }
+FAIL!  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() Compared values are not the same
+Totals: 13 passed, 1 failed, 0 skipped, 0 blacklisted, 25180ms
+=== mutation first-row-counts-as-moving
+file: ui/PhotoGrid.qml
+edit: if (fileGrid.count > 0) place(0) }  ->  if (fileGrid.count > 0) select(0) }
+FAIL!  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() 'moved.size() == 1' returned FALSE. (into a folder: sent 2 times)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+Totals: 12 passed, 2 failed, 0 skipped, 0 blacklisted, 25413ms
+=== mutation going-to-the-photo-counts-as-moving
+file: ui/PhotoGrid.qml
+edit: === fileGrid.pathAt(at)) fileGrid.select(row, modeReplace)  ->  === fileGrid.pathAt(at)) select(row)
+FAIL!  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() Compared values are not the same
+Totals: 11 passed, 1 failed, 0 skipped, 0 blacklisted, 20247ms
+=== mutation selection-replaced
+file: ui/PhotoGrid.qml
+edit: if (at < 0 ? picked.length === 0 : picked.length === 1 && picked[0] === fileGrid.pathAt(at))  ->  if (true)
+FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2472ms
+=== mutation click-not-sent
+file: ui/PhotoGrid.qml
+edit: : ctrl ? panel.modeToggle : panel.modeReplace)         cursorMoved()  ->  : ctrl ? panel.modeToggle : panel.modeReplace)
+FAIL!  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() 'moved.size() == 1' returned FALSE. (click: sent 0 times)
+FAIL!  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() Compared values are not the same
+Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 9135ms
+=== mutation entering-not-sent
+file: ui/PhotoGrid.qml
+edit: enteredFolder = path; cursorMoved() }  ->  enteredFolder = path }
+FAIL!  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() 'moved.size() == 1' returned FALSE. (up a folder: sent 0 times)
+Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 8516ms
+=== mutation keys-host-ignored-for-the-photo
+file: ui/Main.qml
+edit: : detachedHosts.preview && keysHost === "preview" ? false : gridMode  ->  : gridMode
+FAIL!  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() '[&] { if (QGuiApplication::focusWindow() != h.canvas()->window()) h.canvas()->window()->requestActivate(); focusCanvas(h); return QGuiApplication::focusWind
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40153ms
+=== mutation reload-says-opened
+file: src/app/viewer_controller.cpp
+edit: if(!fromNavigation&&d->automaticMoves==0)emit  ->  if(!fromNavigation)emit
+FAIL!  : B1FollowupOpenedUiTests::theControllerSaysThatAPhotoWasOpened() 'opened.isEmpty()' returned FALSE. (F5)
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change, one more tab) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 79821ms
+=== mutation open-says-nothing
+file: src/app/viewer_controller.cpp
+edit: if(!fromNavigation&&d->automaticMoves==0)emit photoOpened(path,false);  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theControllerSaysThatAPhotoWasOpened() 'opened.size() == 1' returned FALSE. (open: sent 0 times)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 288ms
+=== mutation tab-says-nothing
+file: src/app/viewer_controller.cpp
+edit: q->open(target.image);emit q->photoOpened(path,false);  ->  q->open(target.image);
+FAIL!  : B1FollowupOpenedUiTests::theControllerSaysThatAPhotoWasOpened() 'opened.size() == 1' returned FALSE. (tab switch, same photo: sent 0 times)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1515ms
+=== mutation navigation-says-nothing
+file: src/app/viewer_controller.cpp
+edit: emit q->photoOpened(path,result.directoryVisit||result.firstPhoto);  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theControllerSaysThatAPhotoWasOpened() 'opened.size() == 1' returned FALSE. (next: sent 0 times)
+FAIL!  : B1FollowupOpenedUiTests::aRestoredWindowSaysThatItsPhotoWasOpened(its photo) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aRestoredWindowSaysThatItsPhotoWasOpened(its photo is gone) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aRestoredWindowSaysThatItsPhotoWasOpened(only a folder) Compared values are not the same
+Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 1449ms
+=== mutation visit-not-automatic
+file: src/app/viewer_controller.cpp
+edit: result.directoryVisit||result.firstPhoto  ->  result.firstPhoto
+FAIL!  : B1FollowupOpenedUiTests::theControllerSaysThatAPhotoWasOpened() 'opened[0][1].toBool() == automatic' returned FALSE. (folder, by name)
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab) 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 80020ms
+=== mutation tree-not-automatic
+file: src/app/viewer_controller.cpp
+edit:  result.firstPhoto=true;  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theControllerSaysThatAPhotoWasOpened() 'opened[0][1].toBool() == automatic' returned FALSE. (folder, from the tree)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2079ms
+=== mutation restore-not-automatic
+file: src/app/viewer_controller.cpp
+edit: ,false,false,false,destination&&*destination!=image}  ->  }
+FAIL!  : B1FollowupOpenedUiTests::aRestoredWindowSaysThatItsPhotoWasOpened(its photo is gone) Compared values are not the same
+Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 897ms
+
+PART 8: the fourth fix round (Windows, December 23, 2026)
+First the new and changed tests, and the table for the grid with one tab, against the UI at e59c4b1, with this round's C++. The table passes
+there too: its ways never leave the photo unlisted long enough to be seen. theFolderJustLeftIsNotTaken holds that moment open. Then 18 changes
+to the current code, each caught. Long lines are cut.
+=== stand-alone tests, UI at e59c4b1
+PASS   : B1FollowupOpenedUiTests::initTestCase()
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+PASS   : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a click)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a right-click) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(click) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(right-click) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Ctrl+Space) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Home) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(select-all) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(invert-selection) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aPhotoThatOpensByItselfBehindTheFilterTakesNothing() Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoThatOpensByItselfBehindTheFilterTakesNothing() '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+PASS   : B1FollowupOpenedUiTests::theGridAloneTakesItsOwnItem()
+PASS   : B1FollowupOpenedUiTests::cleanupTestCase()
+Totals: 4 passed, 17 failed, 0 skipped, 0 blacklisted, 71695ms
+=== the ways, tabs: 1 Grid
+PASS   : B1FollowupOpenedUiTests::initTestCase()
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere)
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens)
+PASS   : B1FollowupOpenedUiTests::cleanupTestCase()
+Totals: 31 passed, 0 failed, 0 skipped, 0 blacklisted, 66009ms
+=== mutation own-item-taken-while-the-photo-is-not-listed
+file: ui/PhotoGrid.qml
+edit: function awaitsPhoto() { return goTo.length > 0 &&  ->  function awaitsPhoto() { return false && goTo.length > 0 &&
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+Totals: 4 passed, 7 failed, 0 skipped, 0 blacklisted, 17542ms
+=== mutation rule-only-while-the-listing-arrives
+file: ui/PhotoGrid.qml
+edit: function awaitsPhoto() { return goTo.length > 0 &&  ->  function awaitsPhoto() { return placeCursor && goTo.length > 0 &&
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoThatOpensByItselfBehindTheFilterTakesNothing() Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoThatOpensByItselfBehindTheFilterTakesNothing() '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+Totals: 9 passed, 3 failed, 0 skipped, 0 blacklisted, 21597ms
+=== mutation rule-in-the-grid-view-too
+file: ui/Main.qml
+edit: goTo: app.combinedMode && app.previewSource  ->  goTo: app.previewSource
+FAIL!  : B1FollowupOpenedUiTests::theGridAloneTakesItsOwnItem() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2299ms
+=== mutation ticks-not-taken
+file: ui/PhotoGrid.qml
+edit: awaitsPhoto() && onlyCursorSelected() ? []  ->  awaitsPhoto() ? []
+FAIL!  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another) Compared lists have different sizes.
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 4160ms
+=== mutation cursor-selection-counts-as-tick
+file: ui/PhotoGrid.qml
+edit: awaitsPhoto() && onlyCursorSelected() ? []  ->  false ? []
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+Totals: 4 passed, 7 failed, 0 skipped, 0 blacklisted, 18446ms
+=== mutation rename-takes-the-cursor
+file: ui/Main.qml
+edit: const one = photoGrid.targetPath().length > 0 ? photoGrid.targetPath() :  ->  const one = photoGrid.selectedPath.length > 0 ? photoGrid.selectedPath :
+FAIL!  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 5282ms
+=== mutation rename-takes-the-first-tick
+file: ui/Main.qml
+edit: photoGrid.awaitsPhoto() && picked.length > 1 ? "" : picked[0]  ->  picked[0]
+FAIL!  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) Compared values are not the same
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 5780ms
+=== mutation menu-key-on-the-cursor
+file: ui/PhotoGrid.qml
+edit: const row = awaitsPhoto() ? -1 : fileGrid.cursorRow  ->  const row = fileGrid.cursorRow
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+Totals: 4 passed, 7 failed, 0 skipped, 0 blacklisted, 21348ms
+=== mutation enter-opens-the-cursor
+file: ui/PhotoGrid.qml
+edit: if (awaitsPhoto()) { host.nothingToTake(); return }  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (grid-open)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (grid-open)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (grid-open)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (grid-open)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (grid-open)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (grid-open)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (grid-open)
+Totals: 4 passed, 7 failed, 0 skipped, 0 blacklisted, 24385ms
+=== mutation right-click-does-not-choose
+file: ui/PhotoGrid.qml
+edit: if (row !== fileGrid.cursorRow) moveCursorTo(row)         cursorMoved()  ->  if (row !== fileGrid.cursorRow) moveCursorTo(row)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a right-click) Compared lists have different sizes.
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(right-click) Compared values are not the same
+Totals: 13 passed, 2 failed, 0 skipped, 0 blacklisted, 63988ms
+=== mutation space-does-not-choose
+file: ui/PhotoGrid.qml
+edit: panel.modeToggle); panel.cursorMoved() }  ->  panel.modeToggle) }
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Ctrl+Space) Compared values are not the same
+Totals: 7 passed, 1 failed, 0 skipped, 0 blacklisted, 48183ms
+=== mutation select-all-does-not-choose
+file: ui/PhotoGrid.qml
+edit: onlyCursorSelected()) cursorMoved()  ->  onlyCursorSelected()) {}
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(select-all) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(invert-selection) Compared values are not the same
+Totals: 6 passed, 2 failed, 0 skipped, 0 blacklisted, 84237ms
+=== mutation going-to-the-photo-counts-as-moving
+file: ui/PhotoGrid.qml
+edit: onlyCursorSelected()) fileGrid.select(row, modeReplace)  ->  onlyCursorSelected()) select(row)
+FAIL!  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() Compared values are not the same
+Totals: 11 passed, 1 failed, 0 skipped, 0 blacklisted, 21738ms
+=== mutation selection-replaced
+file: ui/PhotoGrid.qml
+edit: if (fileGrid.cursorRow < 0 ? fileGrid.selectedPaths().length === 0 : fileGrid.selectedPaths().length === 1 && onlyCursorSelected())  ->  if (true)
+FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2675ms
+=== mutation cut-silent
+file: ui/TransferFlow.qml
+edit: flow.host.nothingToTake(); return  ->  return
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (cut)
+Totals: 4 passed, 5 failed, 0 skipped, 0 blacklisted, 15669ms
+=== mutation rename-silent
+file: ui/RenameFlow.qml
+edit: else root.host.nothingToTake()  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (rename)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (rename)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (rename)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (rename)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (rename)
+FAIL!  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) '!h.object("deleteFlow")->property("noticeText").toString().isEmpty()' returned FALSE. ()
+Totals: 5 passed, 6 failed, 0 skipped, 0 blacklisted, 23134ms
+=== mutation delete-button-silent
+file: ui/Main.qml
+edit: else app.nothingToTake()  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (delete button)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (delete button)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (delete button)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (delete button)
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) '!notices->property("noticeText").toString().isEmpty()' returned FALSE. (delete button)
+Totals: 4 passed, 5 failed, 0 skipped, 0 blacklisted, 16516ms
+=== mutation copy-path-takes-the-cursor
+file: ui/PhotoGrid.qml
+edit: if (dt.length > 0) targets = dt  ->  targets = dt.length > 0 ? dt : [panel.selectedPath]
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) Compared values are not the same
+Totals: 4 passed, 5 failed, 0 skipped, 0 blacklisted, 15999ms
+
+PART 9: the fifth fix round (Windows, December 23, 2026)
+The three tests of the fifth review, each with its protection removed. They pass on the unchanged code.
+=== mutation paths-compared-as-text
+file: ui/PhotoGrid.qml
+edit: host.pathKey(goTo) !== host.pathKey(fileGrid.pathAt(fileGrid.cursorRow))  ->  goTo !== fileGrid.pathAt(fileGrid.cursorRow)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoOpenedInAnotherSpellingIsTaken() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2278ms
+=== mutation right-click-leaves-the-cursor
+file: ui/PhotoGrid.qml
+edit: if (row !== fileGrid.cursorRow) moveCursorTo(row)         cursorMoved()  ->  cursorMoved()
+FAIL!  : B1FollowupOpenedUiTests::aRightClickOnAnotherTickedFileShowsIt() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1675ms
+=== mutation message-not-in-keys-host
+file: ui/Main.qml
+edit: metadataPanel, changedNotice].some(focusWithin)  ->  metadataPanel].some(focusWithin)
+FAIL!  : B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid() 'QGuiApplication::focusWindow() == h.window && scroller->hasActiveFocus() && !flag(h, "gridScope")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 42560ms

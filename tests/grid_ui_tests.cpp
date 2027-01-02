@@ -1,3 +1,4 @@
+#include "main_thread_warnings.hpp"
 #include "glancelot/monitor_customization.hpp"
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/filmstrip_model.hpp"
@@ -266,7 +267,7 @@ private slots:
     }
     // REVIEWER (topbar-review): compact cells snap to whole rows for every pane size; delegates stay bounded.
     void reviewCompactCellsSnapToWholeRows() {
-        QTest::failOnWarning(QRegularExpression("[Bb]inding loop"));
+        failOnMainThreadWarning(QRegularExpression("[Bb]inding loop"));
         Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
         h.fill(500); h.showGrid();
         QTRY_VERIFY(!h.fileGrid.loading() && h.fileGrid.count() == 500);
@@ -701,7 +702,9 @@ private slots:
         QVERIFY(note->property("text").toString().contains("locked"));
         h.window->setProperty("layoutEditing",false);
         QMetaObject::invokeMethod(indicator,"clicked");QTRY_VERIFY(!h.layout.locked());QTRY_VERIFY(!indicator->isVisible());
-        QVERIFY(h.layout.resize("tree",360));h.viewer.trigger("layout-reset");QTRY_COMPARE(h.layout.pane("tree")["extent"].toInt(),280);
+        QVERIFY(h.layout.resize("tree",360));h.viewer.trigger("layout-reset");
+        auto* confirm=h.window->findChild<QObject*>("resetConfirm");QVERIFY(confirm);QTRY_VERIFY(h.window->property("modalOpen").toBool());QCOMPARE(h.layout.pane("tree")["extent"].toInt(),360); // it asks first
+        QVERIFY(QMetaObject::invokeMethod(confirm,"clicked"));QTRY_VERIFY(!h.window->property("modalOpen").toBool());QTRY_COMPARE(h.layout.pane("tree")["extent"].toInt(),280);
         h.viewer.trigger("arrange-panes");QTRY_VERIFY(h.window->property("layoutEditing").toBool());
         if(qEnvironmentVariableIsSet("GLANCELOT_REVIEW_CAPTURE"))for(const QSize size:{QSize(540,360),QSize(1180,780)})for(const auto& mode:{QString("dark"),QString("light")}) {
             h.window->resize(size);h.theme.setMode(mode);QTest::qWait(150);QDir().mkpath(".cache/panes-ui");
@@ -1042,7 +1045,7 @@ private slots:
     }
     void gridKeysBeatRemappedShortcutsAndCommandsAreScoped() {
         Harness h; QVERIFY(h.window); h.fill(100, 0); h.showGrid(); QTRY_VERIFY(h.view()->hasActiveFocus()); QTRY_COMPARE(h.selected(), 0);
-        QVERIFY(h.viewer.setBinding("next", ""));
+        for (const char* owner : {"next", "compare-pane-right"}) QVERIFY(h.viewer.setBinding(owner, "")); // as the settings do for who takes the key
         QVERIFY(h.viewer.setBinding("tree", "Down"));
         QVERIFY(h.viewer.setBinding("palette", "Right"));
         QTest::keyClick(h.window, Qt::Key_Right); QTRY_COMPARE(h.selected(), 1);
@@ -1333,7 +1336,7 @@ private slots:
         {   // Fresh start: the empty state carries the "how to begin" hint, so the toast stays hidden.
             Harness h; QVERIFY(h.window);
             auto* toast = h.window->findChild<QQuickItem*>("statusToast"); QVERIFY(toast);
-            QCOMPARE(h.viewer.status(), QString("Open a JPEG or PNG to begin.")); // Main.qml suppresses exactly this text
+            QCOMPARE(h.viewer.status(), QString("Open a photo to begin.")); // Main.qml suppresses exactly this text
             QTest::qWait(50); QVERIFY(!toast->isVisible());
         }
         {   // A settings file from a newer version is reported at start-up, even though the empty state is showing.
@@ -1341,7 +1344,7 @@ private slots:
             QVERIFY(settings.open(QIODevice::WriteOnly)); settings.write("{\"schema\":99}"); settings.close();
             Harness h; QVERIFY(h.window);
             auto* toast = h.window->findChild<QQuickItem*>("statusToast"); QVERIFY(toast);
-            QVERIFY(h.viewer.status() != "Open a JPEG or PNG to begin.");
+            QVERIFY(h.viewer.status() != "Open a photo to begin.");
             QTRY_VERIFY(toast->isVisible());
         }
     }
@@ -1864,11 +1867,10 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_F6); QTRY_VERIFY(canvas->hasActiveFocus());
         QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY(h.view()->hasActiveFocus()); // Escape returns to the grid
         QVERIFY(h.window->property("combinedMode").toBool());
-        // Arrow keys on the preview step through photos; the preview then shows the viewer's photo, not the cursor.
+        // Arrow keys on the preview step through photos, and the grid's cursor goes along.
         QTest::keyClick(h.window, Qt::Key_F6); QTRY_VERIFY(canvas->hasActiveFocus());
-        const int cursor = h.selected();
         QTest::keyClick(h.window, Qt::Key_Left); QTRY_VERIFY(h.viewer.filePath().endsWith("e.png") && h.viewer.imageReady());
-        QCOMPARE(h.selected(), cursor); QTRY_COMPARE(previewState(h), QString(""));
+        QCOMPARE(h.selected(), h.fileGrid.rowOf(media.file("e.png"))); QTRY_COMPARE(previewState(h), QString(""));
     }
     void folderAndUnsupportedCursorShowStatesAndNeverDecode() {
         CombinedFolder media; QVERIFY(media.root.isValid());
@@ -2259,7 +2261,7 @@ private slots:
         QCOMPARE(more->property("text").toString(), QString("and 2 more"));
         QQuickItem* scope = overlayItem(h, "deleteScope"); QVERIFY(scope);
         QCOMPARE(scope->property("text").toString(), QString("6 files and 1 folder (containing 3 files and 1 folder)"));
-        QVERIFY(overlayItem(h, "deleteNote")->property("text").toString().contains("sidecars"));
+        QVERIFY(overlayItem(h, "deleteNote")->property("text").toString().contains("share their names"));
         // Initial focus is on Cancel; Delete and a held (auto-repeating) Enter cannot confirm.
         QQuickItem* cancel = overlayItem(h, "deleteCancel"); QQuickItem* confirm = overlayItem(h, "deleteConfirm");
         QVERIFY(cancel && confirm);
@@ -2572,8 +2574,8 @@ private slots:
         QCOMPARE(viewer.status(), QString("No folder is open to open a terminal."));
 
         // When nonexistent path is passed, controller attempts operation and reports failure
-        QVERIFY(!viewer.revealInFileManager("C:/nonexistent_file_path_12345.png"));
-        QCOMPARE(viewer.status(), QString("Could not open file manager."));
+        QVERIFY(viewer.revealInFileManager("C:/nonexistent_file_path_12345.png"));
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.status(), QString("Could not open file manager."), 10000);
 
         QVERIFY(!viewer.openTerminal("C:/nonexistent_dir_path_12345"));
         QCOMPARE(viewer.status(), QString("Could not open terminal."));
@@ -2589,11 +2591,11 @@ private slots:
 
         // 1. Verify commands and default shortcuts in viewer.commands
         QVERIFY(map.contains("copy-path"));
-        QCOMPARE(map["copy-path"]["binding"].toString(), QStringLiteral("Ctrl+C"));
+        QCOMPARE(map["copy-path"]["binding"].toString(), QStringLiteral("Ctrl+Shift+C"));
         QCOMPARE(map["copy-path"]["label"].toString(), QStringLiteral("Copy file path"));
 
         QVERIFY(map.contains("copy-file"));
-        QCOMPARE(map["copy-file"]["binding"].toString(), QStringLiteral("Ctrl+Shift+C"));
+        QCOMPARE(map["copy-file"]["binding"].toString(), QStringLiteral("Ctrl+C"));
         QCOMPARE(map["copy-file"]["label"].toString(), QStringLiteral("Copy file"));
 
         QVERIFY(map.contains("copy-image"));

@@ -1,8 +1,8 @@
 # Lead inbox: one read-only status line per origin/claude/* packet branch. Fetches (with prune) and reports the tip,
 # its handoff and latest "Review round" heading, matching review branches with their verdicts, whether the branch
 # is merged into origin/main and its queue state on origin/main. Usage:
-#   & C:\src\Github\Glancelot\scripts\lead-inbox.ps1            # table
-#   & C:\src\Github\Glancelot\scripts\lead-inbox.ps1 -Json      # machine output
+#   & <repo>\scripts\lead-inbox.ps1            # table
+#   & <repo>\scripts\lead-inbox.ps1 -Json      # machine output
 # Review branches (origin/claude/review-<task>[-*]) appear under their packet; ones that match no packet get a row.
 param([switch]$Json, [switch]$NoFetch, [string]$Remote = 'origin', [string]$Main = 'main', [int]$Width = 240)
 $ErrorActionPreference = 'Stop'

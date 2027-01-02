@@ -16,7 +16,8 @@
 //  * At most kMaxConcurrentLoads jobs/futures exist, even when canceled OS calls do not finish.
 //    Waiting loads have one entry per materialized node; cancel/root reset removes them before submission.
 //  * sync() follows the viewer: it (re)roots at snapshot.root, marks snapshot.directory current and reveals it by
-//    expanding its ancestors one level at a time. It never scans more than the levels on that path.
+//    expanding its ancestors one level at a time. It never scans more than the levels on that path. A folder on it that
+//    isn't in its parent's listing (hidden, or beyond the limit) is looked at by itself and added.
 //  * Selecting a folder is not this model's job: the UI calls ViewerController::openFolder(path).
 class FolderTreeModel : public QAbstractListModel {
     Q_OBJECT
@@ -50,6 +51,9 @@ public:
     Q_INVOKABLE void toggle(int row);
     Q_INVOKABLE void expand(int row);
     Q_INVOKABLE void collapse(int row);
+    // Lists the open folders again, because listings include other items now (setHiddenItemsListed). What is open stays open,
+    // and the folder on the way to the current one stays also when it is hidden.
+    void relist();
     Q_INVOKABLE QString pathAt(int row) const;
     // Read-only keyboard snapshot; actions must not depend on a virtualized delegate existing.
     Q_INVOKABLE QVariantMap rowInfo(int row) const;

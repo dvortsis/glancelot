@@ -1,0 +1,11 @@
+# FORMAT-GAPS: the orientation of PNG files, BMP files whose rows start at the top, and pictures in CMYK.
+if(BUILD_TESTING)
+  qt_add_executable(format_gaps_tests tests/format_gaps_tests.cpp)
+  target_include_directories(format_gaps_tests PRIVATE include src/app)
+  target_compile_definitions(format_gaps_tests PRIVATE GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>")
+  target_link_libraries(format_gaps_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+  add_dependencies(format_gaps_tests glancelot-decoder)
+  add_test(NAME format_gaps COMMAND format_gaps_tests -o "${CMAKE_CURRENT_BINARY_DIR}/format_gaps-results.txt,txt" -o -,txt)
+  set_tests_properties(format_gaps PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+  glancelot_test_labels(format_gaps LABELS process)
+endif()

@@ -1,0 +1,13 @@
+********* Start testing of TranslationCoverageUiTests *********
+PASS   : TranslationCoverageUiTests::initTestCase()
+PASS   : TranslationCoverageUiTests::catalogCoversEveryInterfaceMessage()
+PASS   : TranslationCoverageUiTests::pseudoLocaleLeftToRightDark()
+PASS   : TranslationCoverageUiTests::pseudoLocaleRightToLeftDark()
+PASS   : TranslationCoverageUiTests::pseudoLocaleCompactLight()
+PASS   : TranslationCoverageUiTests::pseudoLocaleRightToLeftCompactLight()
+PASS   : TranslationCoverageUiTests::standaloneLeftToRight()
+PASS   : TranslationCoverageUiTests::expandedTextClipping()
+PASS   : TranslationCoverageUiTests::standaloneRightToLeft()
+PASS   : TranslationCoverageUiTests::cleanupTestCase()
+Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 22424ms
+********* Finished testing of TranslationCoverageUiTests *********

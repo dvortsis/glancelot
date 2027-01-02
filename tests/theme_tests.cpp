@@ -45,6 +45,8 @@ private slots:
     void corruptPreferencesRemainByteIdentical();
     void unavailableConfigIsSessionOnly();
     void topBarRolesMeetContrastInEveryVariant();
+    void focusRingAndChangedDotMeetContrastInEveryVariant();
+    void theAccentColoursNoTextAndNoIcon();
     void nativeTitleBarColorsFollowTokens();
     void nativeTitleBarAppliesOnWindows();
 private:
@@ -186,6 +188,46 @@ void ThemeTests::topBarRolesMeetContrastInEveryVariant() {
     }
     QCOMPARE(variants,80);
     qInfo("border/surface separator contrast across %d variants: min %.2f, max %.2f",variants,borderMin,borderMax);
+}
+
+// CONTRAST-AFTER-E6: the roles that the focus ring of a filled button (text) and the changed-setting dot (primary) are drawn with.
+// That they are drawn with these, and where, is in contrast_ui_tests.
+void ThemeTests::focusRingAndChangedDotMeetContrastInEveryVariant() {
+    QTemporaryDir dir; QVERIFY(dir.isValid()); qputenv("GLANCELOT_CONFIG_DIR",dir.path().toUtf8());
+    ThemeManager manager; int variants=0;
+    for(const auto& entry:manager.families())for(bool dark:{false,true}) {
+        const auto id=entry.toMap().value("id").toString();
+        const auto palette=manager.preview(id,dark);
+        const auto require=[&](const char* mark,const char* around) {
+            const auto ratio=contrast(QColor(palette.value(QLatin1String(mark)).toString()),QColor(palette.value(QLatin1String(around)).toString()));
+            QVERIFY2(ratio>=3,qPrintable(id+(dark?" dark ":" light ")+mark+"/"+around+" "+QString::number(ratio,'f',2)));
+        };
+        require("text","surface"); require("text","background"); require("primary","surface");
+        ++variants;
+    }
+    QCOMPARE(variants,80);
+}
+
+// ACCENT-TEXT-CONTRAST: in the light palettes the accent can have less than 1.5:1 on the surface, so nothing that has to be read or
+// recognized is drawn in it. The colours that took its place are measured in contrast_ui_tests.
+void ThemeTests::theAccentColoursNoTextAndNoIcon() {
+    QTemporaryDir dir; QVERIFY(dir.isValid()); qputenv("GLANCELOT_CONFIG_DIR",dir.path().toUtf8());
+    ThemeManager manager; double weakest=100;
+    for(const auto& entry:manager.families())for(bool dark:{false,true}) {
+        const auto palette=manager.preview(entry.toMap().value("id").toString(),dark);
+        weakest=std::min(weakest,contrast(QColor(palette.value("accent").toString()),QColor(palette.value("surface").toString())));
+    }
+    QVERIFY2(weakest<3,"The accent can be seen in every palette now, so this rule can go.");
+    const QDir ui(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui"));
+    const auto files=ui.entryList({"*.qml"},QDir::Files);
+    QVERIFY(files.contains("MetadataHud.qml"));
+    QStringList uses;
+    for(const auto& name:files) {
+        if(name=="AnimationBar.qml")continue; // the track of its slider and the frame of its loop switch, no text and no icon
+        const auto lines=read(ui.filePath(name)).split('\n');
+        for(qsizetype i=0;i<lines.size();++i)if(QString::fromUtf8(lines[i]).section("//",0,0).contains("Theme.accent"))uses<<QString("%1:%2").arg(name).arg(i+1);
+    }
+    QVERIFY2(uses.isEmpty(),qPrintable(uses.join(", ")));
 }
 
 void ThemeTests::nativeTitleBarColorsFollowTokens() {

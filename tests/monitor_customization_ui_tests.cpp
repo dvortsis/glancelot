@@ -123,11 +123,15 @@ private slots:
         QTemporaryDir media;Harness h;QVERIFY(h.window);h.window->resize(1180,780);h.window->show();QImage generated(64,48,QImage::Format_RGB32);generated.fill(Qt::red);
         for(int i=0;i<80;++i)QVERIFY(generated.save(media.filePath(QString("photo-%1.png").arg(i,3,10,QChar('0')))));
         h.layout.setContentMode("combined");h.viewer.open(media.filePath("photo-000.png"));QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady(),15000);QTRY_COMPARE(h.grid.count(),80);
+        // As a key in the grid does. The preview does not follow a change of the model alone.
+        QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QQuickItem*>("photoGrid"),"select",Q_ARG(QVariant,2),Q_ARG(QVariant,QVariant())));
         auto* panel=h.window->findChild<QQuickItem*>("photoGrid");auto* view=h.window->findChild<QQuickItem*>("photoGridView");QVERIFY(panel);QVERIFY(view);panel->setProperty("bucketIndex",1);h.grid.select(2);QTRY_COMPARE(h.viewer.filePath(),media.filePath("photo-002.png"));QTRY_VERIFY(h.viewer.imageReady());QTest::qWait(100);view->setProperty("contentY",120.);h.window->requestActivate();view->forceActiveFocus();QTRY_VERIFY(view->hasActiveFocus());const auto scroll=view->property("contentY").toDouble();QVERIFY(scroll>0);
         const auto selected=h.grid.selectedPaths();const auto display=h.viewer.displayManager()->displays().first().id;
         QVERIFY(h.monitor.detachPane("grid",display));QTRY_VERIFY(panel->window()!=h.window);QTRY_VERIFY(view->hasActiveFocus());QTRY_VERIFY(std::abs(view->property("contentY").toDouble()-scroll)<1.);
         QVERIFY(h.monitor.redockPane("grid"));QTRY_COMPARE(panel->window(),h.window);QTRY_VERIFY(view->hasActiveFocus());QTRY_VERIFY(std::abs(view->property("contentY").toDouble()-scroll)<1.);QCOMPARE(panel->property("bucketIndex").toInt(),1);QCOMPARE(h.grid.selectedPaths(),selected);
-        QVERIFY(h.monitor.setPaneFrozen("grid",true));QVERIFY(QMetaObject::invokeMethod(h.window,"invoke",Q_ARG(QVariant,"layout-reset")));QVERIFY(!h.monitor.paneRoutes()["grid"].toMap()["frozen"].toBool());
+        QVERIFY(h.monitor.setPaneFrozen("grid",true));QVERIFY(QMetaObject::invokeMethod(h.window,"invoke",Q_ARG(QVariant,"layout-reset")));
+        auto* confirm=h.window->findChild<QObject*>("resetConfirm");QVERIFY(confirm);QTRY_VERIFY(h.window->findChild<QObject*>("resetConfirmation")->property("opened").toBool());QVERIFY(h.monitor.paneRoutes()["grid"].toMap()["frozen"].toBool());QVERIFY(QMetaObject::invokeMethod(confirm,"clicked")); // it asks first
+        QVERIFY(!h.monitor.paneRoutes()["grid"].toMap()["frozen"].toBool());
     }
     void busyDragFailureRestoresTheSavedHostGeometry() {
         Harness h;QVERIFY(h.window);h.window->show();const auto display=h.viewer.displayManager()->displays().first().id;QVERIFY(h.monitor.detachPane("grid",display));auto* panel=h.window->findChild<QQuickItem*>("photoGrid");QVERIFY(panel);QTRY_VERIFY(panel->window()!=h.window);auto* host=panel->window();QTest::qWait(100);const auto original=host->geometry();const auto preference=h.monitor.paneRoutes()["grid"].toMap()["geometry"];
@@ -154,8 +158,21 @@ private slots:
         Harness h;QVERIFY(h.window);QVERIFY(h.monitor.savePreset({},"Portable","presentation"));
         const auto package=config->filePath("portable.json");QVERIFY(h.viewer.exportSettings(package));
         QVERIFY(h.monitor.setOutputOptions({{"guides",true}}));QVERIFY(h.monitor.outputOptions()["guides"].toBool());
-        QSignalSpy reloads(&h.viewer,&ViewerController::configurationReloaded);QVERIFY(h.viewer.importSettings(package));QCOMPARE(reloads.size(),1);QVERIFY(!h.monitor.outputOptions()["guides"].toBool());QCOMPARE(h.monitor.presets().size(),1);
+        QSignalSpy reloads(&h.viewer,&ViewerController::configurationReloaded);QVERIFY(h.viewer.importSettings(package));QCOMPARE(reloads.size(),1);QVERIFY(h.monitor.outputOptions()["guides"].toBool());QCOMPARE(h.monitor.presets().size(),1); // not imported
         QVERIFY(h.viewer.resetAllSettings());QCOMPARE(reloads.size(),2);QCOMPARE(h.monitor.presets().size(),0);QVERIFY(h.monitor.setOutputOptions({{"imageInfo",true}}));
+    }
+    // FILE-SAFETY-02: the layout of the file counts for the next window, and its presets can be chosen at once.
+    void anImportLeavesThePanesOfAnOpenWindow() {
+        Harness h;QVERIFY(h.window);
+        const auto stored=[]{QJsonObject root;glancelot::readSettings(root);return root["layouts"].toObject()["1"].toObject()["panes"].toObject()["tree"].toObject()["extent"].toInt();};
+        QVERIFY(h.layout.savePreset("Mine"));QVERIFY(h.layout.resize("tree",333));QTRY_COMPARE_WITH_TIMEOUT(stored(),333,10000);
+        const auto package=config->filePath("portable.json");QVERIFY(h.viewer.exportSettings(package));
+        QVERIFY(h.layout.deletePreset("Mine"));QVERIFY(h.layout.resize("tree",444));QTRY_COMPARE_WITH_TIMEOUT(stored(),444,10000);
+        const auto before=h.layout.snapshot();QSignalSpy offered(&h.layout,&PaneLayout::presetsChanged);
+        QVERIFY(h.viewer.importSettings(package));
+        QCOMPARE(h.layout.snapshot(),before);QCOMPARE(offered.size(),1);QVERIFY(h.layout.presetNames().contains("Mine"));
+        {PaneLayout next;next.setSlot(1);QCOMPARE(next.pane("tree")["extent"].toInt(),333);}
+        QVERIFY(h.viewer.resetAllSettings());QCOMPARE(h.layout.pane("tree")["extent"],PaneLayout().pane("tree")["extent"]); // a reset does change it
     }
     void registryRouteAndLockedPredicateRemainShared() {
         Harness h;QVERIFY(h.window);QVERIFY(QMetaObject::invokeMethod(h.window,"invoke",Q_ARG(QVariant,"monitor-settings")));

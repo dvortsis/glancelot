@@ -26,3 +26,6 @@ docs/verification/integrate-cycle1-f-2026-10-24/** -text
 
 docs/verification/integrate-*/** -text
 scripts/hooks/* text eol=lf
+
+# Files as an earlier version wrote them: the journal has a checksum for each line.
+tests/fixtures/persisted/** -text

@@ -1,27 +1,65 @@
 name: Build and test
 # Hosted runners only. ci-ok is the check that branch protection requires on main (AGENTS.md, "Pull requests and
-# merging"); it always runs, so docs-only pull requests get it without the builds.
+# merging"); it always runs, so docs-only pull requests get it without the builds. A manual run is only the long
+# fuzz (docs/RELEASING.md) or, with suite=true, the whole suite. It must never report a check named ci-ok.
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '23 9 * * 0' # Sundays: the whole suite on main, which also keeps main's caches in use
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft] # back to draft ends running long jobs
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to fuzz the metadata parser (1 to 300)
+        type: number
+        default: 60
+      suite:
+        description: Run the whole test suite instead of the long fuzz
+        type: boolean
+        default: false
 permissions:
   contents: read
   pull-requests: read
 concurrency:
-  group: build-${{ github.event.pull_request.number || github.ref }}
+  # A manual or weekly run gets its own group, so it and a build of main never displace each other.
+  group: build-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   guard:
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.check.outputs.code }}
+      fuzz: ${{ steps.fuzz.outputs.fuzz }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - run: python3 -m pip install --disable-pip-version-check pyyaml==6.0.2
       - run: python3 scripts/ci/test_pr_guard.py
+      - run: python3 scripts/ci/test_ctest_report.py
+      - run: python3 scripts/ci/test_gate_scope.py
+      - run: python3 scripts/ci/test_milestone_check.py
+      - run: python3 scripts/ci/test_red_runs.py
+      - run: python3 scripts/ci/test_check_capabilities.py && python3 scripts/ci/check_capabilities.py
+      # fuzz-smoke runs for pull requests that touch the metadata parser, its fuzz target, what builds them or this job.
+      - id: fuzz
+        env:
+          EVENT: ${{ github.event_name }}
+          SUITE: ${{ inputs.suite }}
+        run: |
+          fuzz=false
+          if [ "$EVENT" = workflow_dispatch ] && [ "$SUITE" != true ]; then fuzz=true; fi
+          if [ "$EVENT" = pull_request ]; then
+            # The checkout is GitHub's merge commit, so its first parent is the base.
+            changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- 'src/app/metadata_*' \
+              'include/glancelot/metadata_*' include/glancelot/io_scheduler.hpp src/app/shared_file_read.hpp src/app/image_formats.hpp 'src/app/raw_preview.*' include/glancelot/raw_preview.hpp \
+              'src/app/xmp_engine.*' include/glancelot/asset_group.hpp include/glancelot/file_operations.hpp \
+              tests/fuzz CMakeLists.txt cmake/SafetyTests.cmake scripts/linux-bootstrap.sh .github/workflows/build.yml)"
+            if [ -n "$changed" ]; then fuzz=true; fi
+          fi
+          echo "fuzz=$fuzz" | tee -a "$GITHUB_OUTPUT"
       - id: check
         env:
           PR: ${{ github.event.pull_request.number }}
@@ -34,43 +72,209 @@ jobs:
             PR_TITLE="$(gh pr view "$PR" --json title --jq .title)"
             PR_BODY="$(gh pr view "$PR" --json body --jq .body)"
             export PR_LABELS PR_TITLE PR_BODY
+            # The checkout is GitHub's merge commit. Its first parent is the main it was merged into; the event may name an older one.
+            set -- --base HEAD^1
           fi
-          python3 scripts/ci/pr_guard.py
+          python3 scripts/ci/pr_guard.py "$@"
   core:
     needs: guard
     # A guard failure still builds, so a draft PR gets compile feedback; ci-ok fails on the guard either way.
-    if: ${{ !cancelled() && needs.guard.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.guard.outputs.code == 'true' && (github.event_name != 'workflow_dispatch' || inputs.suite) }}
     strategy:
       matrix:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: cmake -S . -B build -DGLANCELOT_BUILD_VIEWER=OFF -DBUILD_TESTING=ON
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
+      # The guard job runs these on Linux. What the runner may delete also has to hold for junctions.
+      - if: runner.os == 'Windows'
+        run: python scripts/ci/test_ctest_report.py
   viewer:
     needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.code == 'true' }}
+    # The long jobs run once a pull request is ready, not for a draft, and not again on main for a head that passed them.
+    if: ${{ !cancelled() && needs.guard.outputs.code == 'true' && (github.event_name == 'schedule' || inputs.suite || github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: windows-2022
+    env:
+      # Shared 4-vCPU runner without a GPU: timing budgets warn instead of failing (tests/budget_assert.hpp), while
+      # every functional assertion in the budget suites blocks. The authoritative gate keeps the budgets strict.
+      GLANCELOT_BUDGET_ADVISORY: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
           modules: qtshadertools qtimageformats
           cache: true
-      - run: cmake -S . -B build -DBUILD_TESTING=ON
+      # The TIFF plugin's source archives. Every configure checks them against the pins (cmake/TiffSources.cmake).
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/glancelot/sources
+          key: tiff-sources-${{ hashFiles('cmake/TiffSources.cmake') }}
+      - run: cmake -S . -B build -DBUILD_TESTING=ON -DGLANCELOT_SOURCE_CACHE="$HOME/.cache/glancelot/sources"
       - run: cmake --build build --config Release --parallel 4
-      # Shared 4-vCPU runner: one retry for timing noise. Budget tests are advisory here; the local full gate enforces them.
-      - run: ctest --test-dir build -C Release --output-on-failure -LE budget --repeat until-pass:2
-      - name: Budget tests (advisory on hosted runners)
-        continue-on-error: true
-        run: ctest --test-dir build -C Release --output-on-failure -L budget
+      # The required opt-in tests (docs/CI-GATE-RUNNER.md) always run here, because the gate PC may have no second volume
+      # and its Recycle Bin is the owner's. The folder is on the image's second drive, a throwaway like the
+      # rest of the machine.
+      - name: Set up the required opt-in tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $first = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($env:TEMP))
+          $drive = [IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.DriveType -eq 'Fixed' -and
+              $_.Name -ne $first -and $_.AvailableFreeSpace -gt 100MB } | Select-Object -First 1
+          if (-not $drive) {
+              throw 'This runner image has no second local volume for the cross-volume test: use an image that has one, or add a step here that creates one.'
+          }
+          "Second volume: $($drive.Name)"
+          $folder = (New-Item -ItemType Directory (Join-Path $drive.Name "glancelot-cross-volume-$env:GITHUB_RUN_ID")).FullName
+          "GLANCELOT_CROSS_VOLUME_DIR=$folder" >> $env:GITHUB_ENV
+          'GLANCELOT_TRASH_SMOKE=1' >> $env:GITHUB_ENV
+      # One run for the whole suite, budget tests included, then one retry of what failed, for timing noise. The report
+      # step lists retried passes with the function that failed first, so a flake stays visible.
+      # The Qt install action points QT_PLUGIN_PATH at Qt's own plugins. The tests must run on the build's (qt.conf).
+      - name: Tests
+        env:
+          QT_PLUGIN_PATH: ''
+        run: python scripts/ci/ctest_report.py run --build-dir build --config Release --retry-failed --opt-in require -- --output-on-failure --output-junit ctest-junit.xml
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: python scripts/ci/ctest_report.py --build-dir build --title "Windows viewer tests"
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: viewer-windows-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/ctest-junit*.xml
+            build/*-results.txt
+            build/Testing/Temporary/LastTest.log
+            build/Testing/run/**
+          if-no-files-found: ignore
+  linux-viewer:
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.outputs.code == 'true' && (github.event_name == 'schedule' || inputs.suite || github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    env:
+      GLANCELOT_BUDGET_ADVISORY: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # scripts/linux-bootstrap.sh installs Qt into ~/Qt unless it is already complete there.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Qt
+          key: qt-6.8.3-linux_gcc_64-qtbase-qtdeclarative-qtshadertools-qtimageformats-icu-aqt3.3.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/glancelot/sources
+          key: tiff-sources-${{ hashFiles('cmake/TiffSources.cmake') }}
+      - name: Packages, Qt and build
+        run: scripts/linux-bootstrap.sh --no-tests --jobs 4
+      - name: Tests (offscreen)
+        run: QT_QPA_PLATFORM=offscreen python3 scripts/ci/ctest_report.py run --build-dir build --retry-failed -- --output-on-failure --output-junit ctest-junit.xml
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/ctest_report.py --build-dir build --title "Linux viewer tests"
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: viewer-linux-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/ctest-junit*.xml
+            build/*-results.txt
+            build/Testing/Temporary/LastTest.log
+            build/Testing/run/**
+          if-no-files-found: ignore
+  fuzz-smoke:
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.outputs.fuzz == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 330 || 20 }}
+    permissions:
+      contents: read
+    env:
+      QT_HASH_SEED: '0'
+      ASAN_OPTIONS: detect_leaks=0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The committed corpus matches its generator
+        run: python3 tests/fuzz/corpus/generate.py --check
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Qt
+          key: qt-6.8.3-linux_gcc_64-qtbase-qtdeclarative-qtshadertools-qtimageformats-icu-aqt3.3.0
+      - name: Packages and Qt
+        run: |
+          scripts/linux-bootstrap.sh --qt-only
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang-18 libclang-rt-18-dev
+      - name: Build the fuzz targets
+        run: |
+          cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$HOME/Qt/6.8.3/gcc_64" \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DGLANCELOT_FUZZ=ON -DBUILD_TESTING=OFF
+          cmake --build build-fuzz --target metadata_fuzz xmp_fuzz --parallel 4
+      # Each committed input in its own process, so one failure doesn't hide the next. These inputs are public.
+      - name: Replay the committed corpus
+        run: |
+          failed=0
+          for input in tests/fuzz/corpus/seeds/*.bin tests/fuzz/corpus/regressions/*.bin tests/fuzz/corpus/xmp/*.xmp; do
+            case "$input" in *.xmp) target=xmp_fuzz;; *) target=metadata_fuzz;; esac
+            if "build-fuzz/$target" -timeout=10 -rss_limit_mb=2048 -artifact_prefix="$RUNNER_TEMP/" "$input" \
+                > "$RUNNER_TEMP/replay.log" 2>&1; then
+              echo "ok    $input"
+            else
+              failed=1
+              echo "::error file=$input::$target fails on this committed input"
+              grep -m 1 -E 'runtime error:|ERROR: ' "$RUNNER_TEMP/replay.log" || true
+            fi
+          done
+          exit "$failed"
+      # A new finding may be an unfixed vulnerability and this log is public. The fuzzer prints the failing input, so
+      # its output stays in a file on the runner, and nothing here is uploaded or cached.
+      - name: Fuzz
+        env:
+          MINUTES: ${{ github.event_name == 'workflow_dispatch' && inputs.minutes || '' }}
+        run: |
+          if [ -z "$MINUTES" ]; then
+            # A fixed seed and run count, so the same commit gives the same result; the time is only a safety cap.
+            options=(-seed=1 -runs=2000000 -max_total_time=240 -max_len=4096 -timeout=25 -rss_limit_mb=2048)
+            xmp_options=(-seed=1 -runs=100000 -max_total_time=120 -max_len=8192 -timeout=25 -rss_limit_mb=2048)
+          else
+            if ! [[ $MINUTES =~ ^[0-9]{1,3}$ ]] || ((10#$MINUTES < 1 || 10#$MINUTES > 300)); then
+              echo "::error::minutes must be a whole number from 1 to 300"; exit 1
+            fi
+            # A new seed each time, so repeated long runs cover new ground.
+            options=("-seed=$((GITHUB_RUN_ID % 4294967295 + 1))" "-max_total_time=$((10#$MINUTES * 60))"
+                     -max_len=262144 -timeout=120 -rss_limit_mb=4096)
+            xmp_options=()
+          fi
+          fuzz() { # <target> <corpus folders> -- <options>
+            local target=$1; shift
+            local corpus=(); while [ "$1" != -- ]; do corpus+=("$1"); shift; done; shift
+            mkdir "$RUNNER_TEMP/work-$target"
+            local command=("build-fuzz/$target" "$@" -reload=0 -print_final_stats=1)
+            echo "${command[*]} <empty folder> ${corpus[*]}"
+            "${command[@]}" -artifact_prefix="$RUNNER_TEMP/" "$RUNNER_TEMP/work-$target" "${corpus[@]}" \
+              > "$RUNNER_TEMP/fuzz.log" 2>&1 && grep -E '^(Done |stat::)' "$RUNNER_TEMP/fuzz.log"
+          }
+          # The long manual run stays with the metadata parser, whose minutes the user asks for.
+          if ! fuzz metadata_fuzz tests/fuzz/corpus/seeds tests/fuzz/corpus/regressions -- "${options[@]}" ||
+              { [ "${#xmp_options[@]}" -gt 0 ] && ! fuzz xmp_fuzz tests/fuzz/corpus/xmp -- "${xmp_options[@]}"; }; then
+            echo "::error::The fuzzer found a failing input. Details are withheld, because this log is public."
+            echo "Reproduce it locally with the command above (tests/fuzz/corpus/README.md), and report it to the"
+            echo "lead privately: no input, stack trace or description in a pull request, commit or issue."
+            exit 1
+          fi
   ci-ok:
-    needs: [guard, core, viewer]
-    if: always()
+    # A manual run skips this job. GitHub counts a skipped required check as passed, so the name changes too.
+    name: ${{ github.event_name == 'workflow_dispatch' && 'no-merge-check' || 'ci-ok' }}
+    needs: [guard, core, viewer, linux-viewer, fuzz-smoke]
+    if: ${{ always() && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Decide
@@ -78,24 +282,38 @@ jobs:
           GUARD: ${{ needs.guard.result }}
           CORE: ${{ needs.core.result }}
           VIEWER: ${{ needs.viewer.result }}
+          LINUX: ${{ needs.linux-viewer.result }}
+          FUZZ: ${{ needs.fuzz-smoke.result }}
           CODE: ${{ needs.guard.outputs.code }}
+          FUZZ_WANTED: ${{ needs.guard.outputs.fuzz }}
           PR: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           ATTEMPT: ${{ github.run_attempt }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          echo "guard=$GUARD core=$CORE viewer=$VIEWER code=$CODE"
+          echo "guard=$GUARD core=$CORE viewer=$VIEWER linux-viewer=$LINUX fuzz-smoke=$FUZZ code=$CODE fuzz=$FUZZ_WANTED"
           if [ "$GUARD" != success ]; then echo "::error::guard did not pass"; exit 1; fi
-          if [ "$CODE" != true ] && [ "$CORE" = skipped ] && [ "$VIEWER" = skipped ]; then exit 0; fi
-          if [ "$CORE" = success ] && [ "$VIEWER" = success ]; then exit 0; fi
+          # Before the docs-only exit and the label below: a finding in the parser blocks every change that runs the
+          # fuzzer, even one that was in main already. It may be skipped only when guard said it isn't needed.
+          case "$FUZZ_WANTED $FUZZ" in
+            "true success"|"false skipped") ;;
+            *) echo "::error::fuzz-smoke=$FUZZ (needed: $FUZZ_WANTED)"; exit 1;;
+          esac
+          if [ "$CODE" != true ] && [ "$CORE" = skipped ] && [ "$VIEWER" = skipped ] && [ "$LINUX" = skipped ]; then exit 0; fi
+          if [ "$CORE" = success ] && [ "$VIEWER" = success ] && [ "$LINUX" = success ]; then exit 0; fi
+          # main holds only heads whose pull request passed the long jobs. A draft skips them, so it can't be merged.
+          if [ "$EVENT" = push ] && [ "$CORE" = success ] && [ "$VIEWER" = skipped ] && [ "$LINUX" = skipped ]; then exit 0; fi
+          if [ "$DRAFT" = true ]; then echo "::error::draft: viewer and linux-viewer run when the pull request is marked ready (core=$CORE)"; exit 1; fi
           # A failure the lead has shown is also red on main, or a known flake with a fix PR open, in code this
           # pull request does not touch. The lead labels the PR, says so in a comment and reruns the failed jobs,
           # so the label counts only on a rerun: a new push has to fail again and be looked at again. A cancelled
           # build is never accepted. Labels are read here, not from the event, because a rerun replays the old event.
-          case "$CORE $VIEWER" in *cancelled*|*skipped*) echo "::error::core=$CORE viewer=$VIEWER"; exit 1;; esac
+          case "$CORE $VIEWER $LINUX" in *cancelled*|*skipped*) echo "::error::core=$CORE viewer=$VIEWER linux-viewer=$LINUX"; exit 1;; esac
           if [ -n "$PR" ] && [ "$ATTEMPT" -gt 1 ] && gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx ci-known-red; then
             echo "::warning::build failure accepted by the ci-known-red label; see the PR comment"
             exit 0
           fi
-          echo "::error::core=$CORE viewer=$VIEWER"
+          echo "::error::core=$CORE viewer=$VIEWER linux-viewer=$LINUX"
           exit 1

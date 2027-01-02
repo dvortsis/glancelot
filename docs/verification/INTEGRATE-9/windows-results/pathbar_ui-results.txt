@@ -1,0 +1,20 @@
+********* Start testing of PathBarUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : PathBarUiTests::initTestCase()
+QWARN  : PathBarUiTests::breadcrumbsJumpToAncestors(short names) QFontDatabase: Cannot find font directory C:/src/Github/glancelot/.tools/Qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : PathBarUiTests::breadcrumbsJumpToAncestors(short names) No QRhi found for window 0x1dbfb6484b0, QQuickRhiItem will not be functional
+QWARN  : PathBarUiTests::breadcrumbsJumpToAncestors(short names) No QRhi found for window 0x1dbfb6484b0, QQuickRhiItem will not be functional
+PASS   : PathBarUiTests::breadcrumbsJumpToAncestors(short names)
+QWARN  : PathBarUiTests::breadcrumbsJumpToAncestors(parent's middle scrolled out) No QRhi found for window 0x1dbfbf0ede0, QQuickRhiItem will not be functional
+QWARN  : PathBarUiTests::breadcrumbsJumpToAncestors(parent's middle scrolled out) No QRhi found for window 0x1dbfbf0ede0, QQuickRhiItem will not be functional
+PASS   : PathBarUiTests::breadcrumbsJumpToAncestors(parent's middle scrolled out)
+QWARN  : PathBarUiTests::breadcrumbsJumpToAncestors(parent scrolled out) No QRhi found for window 0x1dbfbf0e2e0, QQuickRhiItem will not be functional
+QWARN  : PathBarUiTests::breadcrumbsJumpToAncestors(parent scrolled out) No QRhi found for window 0x1dbfbf0e2e0, QQuickRhiItem will not be functional
+PASS   : PathBarUiTests::breadcrumbsJumpToAncestors(parent scrolled out)
+QWARN  : PathBarUiTests::completionListsTypedScopeAndTabAccepts() No QRhi found for window 0x1dbfbf109e0, QQuickRhiItem will not be functional
+QWARN  : PathBarUiTests::completionListsTypedScopeAndTabAccepts() No QRhi found for window 0x1dbfbf109e0, QQuickRhiItem will not be functional
+PASS   : PathBarUiTests::completionListsTypedScopeAndTabAccepts()
+PASS   : PathBarUiTests::cleanupTestCase()
+Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 6983ms
+********* Finished testing of PathBarUiTests *********

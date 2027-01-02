@@ -1,0 +1,235 @@
+ 1/90 Test  #1: selection_export ..................   Passed    0.33 sec
+ 2/90 Test  #2: perf_trace ........................   Passed    0.07 sec
+ 3/90 Test  #3: navigation ........................   Passed    2.06 sec
+ 4/90 Test  #4: directory_listing .................   Passed   10.02 sec
+ 5/90 Test  #5: file_operations ...................   Passed    0.18 sec
+ 6/90 Test  #6: startup_window_geometry ...........   Passed    0.08 sec
+ 7/90 Test  #7: viewer_acceptance .................   Passed    9.09 sec
+ 8/90 Test  #8: thumbnails ........................   Passed    5.56 sec
+ 9/90 Test  #9: folder_tree .......................   Passed    9.65 sec
+10/90 Test #10: pane_layout .......................   Passed    1.58 sec
+11/90 Test #11: window_slots ......................   Passed   26.98 sec
+12/90 Test #12: folder_grid .......................   Passed  193.91 sec
+13/90 Test #13: input_ui ..........................   Passed   72.48 sec
+14/90 Test #14: pathbar_ui ........................   Passed    7.31 sec
+15/90 Test #15: file_operation_service ............   Passed    1.30 sec
+16/90 Test #16: directory_model ...................   Passed   18.54 sec
+17/90 Test #17: viewport ..........................   Passed    0.12 sec
+18/90 Test #18: themes ............................   Passed    0.71 sec
+19/90 Test #19: platform_integration ..............   Passed    0.68 sec
+20/90 Test #20: grid_search .......................   Passed    0.27 sec
+21/90 Test #21: grid_density ......................   Passed    0.19 sec
+22/90 Test #22: ui_settings .......................   Passed    1.41 sec
+23/90 Test #23: fs_watch ..........................   Passed   81.41 sec
+24/90 Test #24: fs_watch_budget ...................   Passed   71.32 sec
+25/90 Test #25: late_baseline .....................   Passed    1.71 sec
+26/90 Test #26: fs_watch_ui .......................   Passed    2.77 sec
+27/90 Test #27: favorites .........................   Passed    0.35 sec
+28/90 Test #28: folder_history ....................   Passed    0.07 sec
+29/90 Test #29: shortcuts_help ....................   Passed    0.66 sec
+30/90 Test #30: filter ............................   Passed    2.64 sec
+31/90 Test #31: cache .............................   Passed    4.31 sec
+32/90 Test #32: io_scheduler ......................   Passed    0.24 sec
+33/90 Test #33: metadata ..........................   Passed    0.35 sec
+34/90 Test #34: animation .........................   Passed    0.89 sec
+35/90 Test #35: mutation ..........................   Passed    0.21 sec
+36/90 Test #36: copy_move .........................   Passed    1.36 sec
+37/90 Test #37: copy_safety .......................   Passed    0.73 sec
+38/90 Test #38: operation_journal .................   Passed   16.92 sec
+39/90 Test #39: format ............................   Passed    8.00 sec
+40/90 Test #40: monitor_output ....................   Passed    2.56 sec
+41/90 Test #41: recovery ..........................   Passed   13.21 sec
+42/90 Test #42: recovery_startup ..................   Passed    0.52 sec
+43/90 Test #43: recovery_controller ...............   Passed   14.24 sec
+44/90 Test #44: recovery_process ..................   Passed   29.32 sec
+45/90 Test #45: tabs_recovery .....................   Passed   66.08 sec
+46/90 Test #46: contract_headers ..................   Passed    0.08 sec
+47/90 Test #47: monitor_customization .............   Passed    8.68 sec
+48/90 Test #48: monitor_customization_ui ..........   Passed   22.31 sec
+49/90 Test #49: translation_coverage_ui ...........   Passed   21.84 sec
+50/90 Test #50: layout_presets_ui .................   Passed   30.00 sec
+51/90 Test #51: command_routing ...................   Passed    8.01 sec
+52/90 Test #52: command_handlers_ui ...............   Passed   41.25 sec
+53/90 Test #53: perf_enum .........................   Passed   39.89 sec
+54/90 Test #54: perf_enum_ui ......................   Passed  137.25 sec
+55/90 Test #55: reference_pin .....................   Passed   36.80 sec
+56/90 Test #56: reference_pin_native ..............   Passed   32.04 sec
+57/90 Test #57: asset_group .......................   Passed   15.35 sec
+58/90 Test #58: asset_group_ui ....................   Passed   79.45 sec
+59/90 Test #59: b1_followup_ui ....................   Passed   38.72 sec
+60/90 Test #60: b1_followup_targets_ui ............   Passed   53.97 sec
+61/90 Test #61: b1_followup_opened_ui .............   Passed  107.31 sec
+62/90 Test #62: b1_followup_opened_grid_1_ui ......   Passed   56.85 sec
+63/90 Test #63: b1_followup_opened_grid_2_ui ......   Passed   51.27 sec
+64/90 Test #64: b1_followup_opened_preview_1_ui ...   Passed   45.94 sec
+65/90 Test #65: b1_followup_opened_preview_2_ui ...   Passed   44.81 sec
+66/90 Test #66: export_ui .........................   Passed   31.47 sec
+67/90 Test #67: theme_contrast ....................   Passed    5.21 sec
+68/90 Test #68: high_contrast_ui ..................   Passed    7.79 sec
+69/90 Test #69: stack_confirm_ui ..................   Passed  145.49 sec
+70/90 Test #70: build_info ........................   Passed    0.27 sec
+71/90 Test #71: provenance_configure ..............   Passed   13.00 sec
+72/90 Test #72: docker_build_args .................   Passed   14.31 sec
+73/90 Test #73: own_plugins .......................   Passed   29.10 sec
+74/90 Test #74: resource_ledger ...................   Passed    0.33 sec
+75/90 Test #75: reader_limits .....................   Passed    3.12 sec
+76/90 Test #76: metadata_safety ...................   Passed    0.38 sec
+77/90 Test #77: platform_terminal_launch ..........   Passed    3.48 sec
+78/90 Test #78: literal_text_ui ...................   Passed    7.61 sec
+79/90 Test #79: decode_client .....................   Passed    1.94 sec
+80/90 Test #80: budget_selftest_strict ............   Passed    0.06 sec
+81/90 Test #81: budget_selftest_advisory ..........   Passed    0.04 sec
+82/90 Test #82: failed_open_ui ....................   Passed  174.70 sec
+83/90 Test #83: xmp_engine ........................   Passed   32.17 sec
+84/90 Test #84: diagnostics .......................   Passed   33.36 sec
+85/90 Test #85: info_pane_ui ......................   Passed   16.37 sec
+86/90 Test #86: format_fixtures ...................   Passed   10.79 sec
+87/90 Test #87: tiff_plugin .......................   Passed    0.18 sec
+88/90 Test #88: qt_sources ........................   Passed    0.42 sec
+89/90 Test #89: packaging_checks ..................   Passed    2.15 sec
+90/90 Test #90: image_plugin_list .................   Passed    0.40 sec
+100% tests passed, 0 tests failed out of 90
+Total Test time (real) = 2088.43 sec
+90 tests, 0 failed, 0 passed only on a retry.
+required opt-in tests: 0 ran, 0 skipped, 3 not run here
+- `copy_move` CopyMoveTests::testOverwriteMoveCrossVolume: not run here (covered by the hosted viewer job; GLANCELOT_CROSS_VOLUME_DIR is not set)
+- `file_operation_service` FileOperationServiceTests::realTrashSmoke: not run here (covered by the hosted viewer job; GLANCELOT_TRASH_SMOKE is not set)
+- `file_operation_service` FileOperationServiceTests::realTrashLockedFileStays: not run here (covered by the hosted viewer job; GLANCELOT_TRASH_SMOKE is not set)
+- `asset_group` AssetGroupTests::aPipeInAFolderIsReportedNotWaitedOn(): Windows folders hold no pipes.
+- `asset_group` AssetGroupTests::aFolderRenameWithoutNoReplaceNeverReplaces(): Windows always has a no-replace rename.
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens, one more tab): runs as its own tests, b1_followup_opened_grid_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `b1_followup_opened_ui` B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens, one more tab): runs as its own tests, b1_followup_opened_preview_*
+- `copy_move` CopyMoveTests::testOverwriteMoveCrossVolume(): Set GLANCELOT_CROSS_VOLUME_DIR to a folder on another volume to run this test.
+- `copy_safety` CopySafetyTests::fileSymlinkToTargetIsRefused(): This account cannot create symbolic links (Windows without Developer Mode).
+- `file_operation_service` FileOperationServiceTests::realTrashSmoke(): Set GLANCELOT_TRASH_SMOKE=1 to exercise the real Recycle Bin on generated files
+- `file_operation_service` FileOperationServiceTests::realTrashOtherMount(): POSIX only (Windows volumes have their own Recycle Bin; see substDriveRefusesWithoutDeleting)
+- `file_operation_service` FileOperationServiceTests::realTrashLockedFileStays(): Set GLANCELOT_TRASH_SMOKE=1 to exercise the real Recycle Bin on generated files
+- `folder_grid` GridUiTests::topBarReviewCaptures(): Set GLANCELOT_REVIEW_CAPTURE to write captures.
+- `folder_grid` GridUiTests::reviewCapturesMixedFolder(): Set GLANCELOT_REVIEW_CAPTURE to write review captures
+- `folder_grid` GridUiTests::reviewCapturesCombined(): Set GLANCELOT_REVIEW_CAPTURE to write review captures
+- `folder_grid` GridUiTests::deleteReviewCaptures(): Set GLANCELOT_REVIEW_CAPTURE to write review captures
+- `input_ui` InputUiTests::reviewCaptures(): Set GLANCELOT_REVIEW_CAPTURE to write captures.
+- `layout_presets_ui` LayoutPresetsUiTests::settingsPresetEvidence(): Set GLANCELOT_F049_UI_EVIDENCE to a directory to capture screenshots.
+- `monitor_customization_ui` MonitorCustomizationUiTests::nativeUiEvidence(): Native screenshots are an explicit separate run.
+- `monitor_output` MonitorOutputTests::testNativeDisplayIdentityStateRestore(): Requires native display topology; headless state tests do not qualify mixed DPI
+- `monitor_output` MonitorOutputTests::testNativeGpuColorPatch(): Opt-in native GPU readback; headless state tests do not qualify presentation pixels
+- `operation_journal` OperationJournalTests::crashBetweenLinkAndUnlink(): Windows moves the file back in one step (MoveFileExW); the link and unlink pair exists only on POSIX.
+- `perf-enum-ui` PerfEnumUiTests::traceArrivalAnchorCost(): set GLANCELOT_PERF_ENUM_ANCHOR to measure
+- `perf-enum-ui` PerfEnumUiTests::traceSelectionChangedCost(): set GLANCELOT_PERF_ENUM_SELECTION to measure
+- `reference_pin` ReferencePinTests::nativeTextureReleasedOnClose(): GPU texture admission needs a native RHI backend; the software backend has none.
+- `reference_pin` ReferencePinTests::nativeTextureReleasedOnShed(): GPU texture admission needs a native RHI backend; the software backend has none.
+- `stack_confirm_ui` StackConfirmUiTests::slideshowPatternRateRun(): set GL_STACK_RATE_PASSES to run it

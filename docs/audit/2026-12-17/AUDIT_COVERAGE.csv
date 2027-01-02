@@ -1,0 +1,59 @@
+audit_id,title,owner,applicability,maturity,disposition,evidence_ids,finding_ids,limitations
+01,Product requirements and functionality,A,Applicable,96 approved rows; three overlapping v1 definitions,"Reviewed, findings recorded",E-020;E-021,F-005;F-021,Static only
+02,Feature necessity and scope optimization,A,Applicable,About 50 points of feature-proposal packets with no requirement row,"Reviewed, findings recorded",E-021,F-005,Scope options are proposals pending user decision
+03,Competitive analysis and industry best practices,A,Applicable,n/a,Partially reviewed,E-021,F-005;F-009;F-012,"E4: general product knowledge, no external research performed"
+04,"Overall architecture, topology and design simplicity",B,Applicable,Built to M2.x/M3; Phase 3 in flight,"Reviewed, findings recorded",E-013;E-027,F-013,No runtime verification
+05,Technology stack and open-source reuse,B,Applicable,Qt 6.8.3 is the only third-party library,"Reviewed, no material findings",E-014,F-014,Supply route for the first native codec undecided (see F-014)
+06,Data architecture and integrity,B,Applicable,Settings/recovery mature; mutation services pre-journal,"Reviewed, findings recorded",E-006;E-010;E-011;E-027,F-006;F-007,Not reproduced; Linux case-sensitive and network-share paths unverified
+07,Security and privacy,D,Applicable,Worker-isolated decode; in-process metadata parser; B8 IPC and tool slots not built,"Reviewed, findings recorded",E-005;E-007;E-019;E-025,F-004;F-025;F-015;F-028;F-032,Static only; no fuzzing or runtime exploitation
+08,"Protocol, standards and ecosystem compatibility",B,Applicable,"Worker IPC, JSON settings built; XMP later","Reviewed, no material findings",E-013,,XMP interoperability unproven until C1
+09,Algorithmic efficiency and computational complexity,B,Applicable,Built,Partially reviewed,E-010,F-006,Not benchmarked; asset-plan cost addressed by B1 redo R2
+10,Testing and quality assurance strategy,C,Applicable,"Mature unit/UI/integration portfolio; no fuzz, soak or sanitizers","Reviewed, findings recorded",E-004;E-015;E-028,F-002;F-017;F-018;F-020;F-004,No local test run possible; CI logs only
+11,Human-centric UX/UI design,A,Applicable,Mature design system; open UX-audit majors,"Reviewed, findings recorded",E-009;E-022,F-008;F-009;F-011;F-012,Static only; no task-based user test
+12,Accessibility and inclusive design,A,Applicable,"Automated names, high-contrast palette, reduced motion; no AT trial",Partially reviewed,E-022,F-024,"AT, physical contrast and text-scale behaviour E5"
+13,Feature interoperability and behavioral consistency,A,Applicable,EN-06/EN-07 fixed routing; clipboard semantics conflict,"Reviewed, findings recorded",E-009,F-009;F-010,Static only
+14,Business logic and functional accuracy,A,Applicable,Navigation oracle tested; asset grouping reviewed; anchor bug open,"Reviewed, findings recorded",E-011;E-012,F-010;F-006,Relies on B1 and A1 review measurements (E3)
+15,Automation and intelligent defaults,A,Applicable,Safe defaults; paste-through risk,"Reviewed, findings recorded",E-009,F-009,
+16,User control and error prevention,A,Applicable,Delete strong; transfer feedback weak; undo planned (B2),"Reviewed, findings recorded",E-006;E-009,F-008;F-009;F-007,
+17,Internationalization and localization,A,Applicable,Pseudo-locale and RTL only; hard-coded formats,"Reviewed, findings recorded",E-020,F-029,No requirement row covers i18n; decision needed
+18,"Performance, throughput and responsiveness",C,Applicable,Instrumentation done; qualification not started,"Reviewed, findings recorded",E-029,F-019,Raw baselines lost with local checkout
+19,Scalability and capacity planning,C,Applicable,100k listing in PR 7; multi-window budget unmeasured,Partially reviewed,E-012;E-029,F-002;F-019,PR 7 trace numbers not re-read
+20,Resource management and scheduling,C,Applicable,Bounded queues with fixed constants; ledger in PR 26,"Reviewed, findings recorded",E-017;E-029,F-017;F-019,E1 ledger race unconfirmed
+21,"Search, query and data-access optimization",B,Applicable,Incremental listing in flight (A1),Partially reviewed,E-012,F-010,Runtime not measured
+22,"Data retrieval, processing and caching",C,Applicable,Source-token keyed caches; hit rate unmeasured,"Reviewed, no material findings",E-029,F-019,
+23,Storage and resource lifecycle,C,Applicable,No persistent disk cache; temp files RAII; full-volume simulated,"Reviewed, no material findings",E-027,,Checkpoint write frequency noted as F-034 (optional)
+24,Edge cases and failure modes,C,Applicable,Strong handcrafted cases; no fuzzing,"Reviewed, findings recorded",E-005;E-006;E-028,F-004;F-007;F-020,
+25,"Fault tolerance, resilience and recovery",C,Applicable,Decoder deadline/crash recovery; atomic settings; power loss untested,"Reviewed, findings recorded",E-027;E-017,F-017;F-004,Power-loss and sanitizer runs planned (F4)
+26,Backup and disaster recovery,C,Applicable,User settings good; development state failed (work lost),"Reviewed, findings recorded",E-030,F-003,
+27,Code quality and engineering standards,B,Applicable,No TODO/FIXME; dense style in places,"Reviewed, findings recorded",E-006,F-007;F-033,
+28,Maintainability and extensibility,B,Applicable,ViewerController keeps growing,"Reviewed, findings recorded",E-013,F-013,
+29,Dependency and software supply-chain management,D,Applicable,Qt only; CI actions and base images tag-pinned,"Reviewed, findings recorded",E-014;E-019,F-014;F-015,Qt support status E4 (not checked online)
+30,Configuration and state management,B,Applicable,"Mature transaction, lock and backup","Reviewed, no material findings",E-027,F-034,Optional: checkpoint file separation
+31,Development workflow and quality governance,D,Applicable,"Mature, heavy; gate broken","Reviewed, findings recorded",E-001;E-002;E-003;E-018;E-019,F-001;F-003;F-015;F-016,Lead wait time not separable from process time
+32,Documentation and knowledge management,D,Applicable,"Extensive, partly stale","Reviewed, findings recorded",E-024;E-026,F-022;F-027,
+33,Cross-platform compatibility and portability,D,Applicable,Windows primary; Docker Linux; native Linux experimental,Partially reviewed,E-015,F-002;F-030,No Linux viewer suite in CI; physical evidence user-run
+34,"Deployment, installation and packaging",D,Applicable,Portable ZIP and Docker; installer planned,"Reviewed, findings recorded",E-016;E-023,F-026;F-023,No clean-machine install run
+35,"Observability, logging and diagnostics",C,Applicable,perf_trace good; runtime logging thin,"Reviewed, findings recorded",E-015,F-018;F-031,
+36,"Updates, migrations and backward compatibility",D,Applicable,Settings schema 1; newer schema refused; no auto-update by rule,"Reviewed, no material findings",E-027,,No migration exists yet to test
+37,Operational management and supportability,D,Applicable to dev operations and Docker,"Runner, locks and sessions; Docker healthcheck","Reviewed, findings recorded",E-003,F-001;F-003,
+38,Cost and operational efficiency,D,Applicable,Hosted CI free; runner on user PC; cloud cost unmeasured,Partially reviewed,E-018,F-016,Cloud session cost E5
+39,"Legal, regulatory and licensing compliance",D,Applicable,GPL-3.0-or-later; LGPL Qt; artwork licence unresolved,"Reviewed, findings recorded",E-023,F-023,Not legal advice; qualified review advised before distribution
+40,Production readiness and release qualification,C,Applicable as future gates,No release; no milestone evidence,"Reviewed, findings recorded",E-004;E-015;E-029,F-001;F-002;F-019;F-021;F-031,Release not assessed as ready (unfinished build)
+41,End-to-end integration and system consistency,C,Applicable,viewer_acceptance and recovery_process drive the real executable; physical runbooks pending,Partially reviewed,E-015,F-002,Physical evidence E5
+42,Architectural complexity and technical debt reassessment,B,Applicable,Contracts and EN-05/EN-07 held; controller debt,"Reviewed, findings recorded",E-013,F-013;F-033,
+43,Requirements reconciliation and traceability,A,Applicable,Queue requirement links sparse; no milestone records,"Reviewed, findings recorded",E-020;E-026,F-021;F-022,
+44,Independent comprehensive final review,Parent,Applicable,n/a,"Reviewed, findings recorded",E-004;E-005;E-006;E-007;E-008;E-009,F-004;F-025,Parent re-verified 7 code claims; reviewers share one model family
+45,Implementation and architecture drift,B,Applicable,Queue and grants drift from reality,"Reviewed, findings recorded",E-001;E-013;E-026,F-003;F-013;F-022,
+46,Dead code and redundancy elimination,B,Applicable,Every source file referenced,"Reviewed, no material findings",E-013,,
+47,Legacy modernization,B,Applicable,Qt pinned at 6.8.3,"Reviewed, findings recorded",E-014,F-014,Qt patch policy E4
+48,Historical defect and regression analysis,C,Applicable,Full CI history pulled; failure-level detail absent,"Reviewed, findings recorded",E-015;E-016;E-017,F-017;F-018;F-026,
+49,Refactoring and consolidation opportunities,B,Applicable,Three collision namers; controller extractions,"Reviewed, findings recorded",E-006;E-013,F-007;F-013,
+50,Feature utilization and effectiveness,A,Applicable at design level,No release; production use unverified,Partially reviewed,E-021,F-005,Intended value only
+51,Implementation completeness and gap analysis,A,Applicable,25 of 96 rows verified; 9 v1 rows unplanned,"Reviewed, findings recorded",E-020,F-005;F-011;F-012;F-030,
+52,Development sequencing and dependency analysis,B,Applicable,Critical path mapped; queue unusable for sequencing,"Reviewed, findings recorded",E-010;E-026,F-006;F-022,
+53,Architectural feasibility and proof of concept,B,Applicable,8 feasibility docs; dependency route unproven,"Reviewed, findings recorded",E-014,F-014,
+54,Rework prevention and development efficiency,B,Applicable,Lost work; controller hot spot,"Reviewed, findings recorded",E-030;E-013,F-003;F-013,
+55,Temporary implementation and workaround review,C,Applicable,11 sleep-ok markers; 239 grandfathered qWait; perf replay env var in shipped binary,"Reviewed, findings recorded",E-015,F-017,Replay variable to gate or document before release (P4 note)
+56,Requirement-to-implementation alignment,A,Applicable,Several done rows with unmet clauses,"Reviewed, findings recorded",E-020,F-022;F-012,
+57,Premature optimization and abstraction,B,Applicable,No speculative ABI; codecs deferred,"Reviewed, no material findings",E-014,,
+58,Remaining development roadmap optimization,A (parent synthesis),Applicable,Plan exists; scope undefined; lost work,"Reviewed, findings recorded",E-021;E-018;E-030,F-005;F-016;F-003,Final roadmap is in REMEDIATION_ROADMAP.md

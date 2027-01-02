@@ -1,0 +1,81 @@
+********* Start testing of ExportUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : ExportUiTests::initTestCase()
+PASS   : ExportUiTests::exportsSnapshotOnWorkerAndLeavesOriginals()
+PASS   : ExportUiTests::missingItemIsReportedWithoutStoppingTheRest()
+PASS   : ExportUiTests::itemDeletedAfterSnapshotIsReportedMissing()
+PASS   : ExportUiTests::itemChangedAfterSnapshotIsSkipped()
+PASS   : ExportUiTests::nothingToExportLeavesTheTargetAlone(all vanished)
+PASS   : ExportUiTests::nothingToExportLeavesTheTargetAlone(all changed)
+PASS   : ExportUiTests::nothingToExportLeavesTheTargetAlone(all outside the root)
+PASS   : ExportUiTests::nothingToExportLeavesTheTargetAlone(all vanished, path list)
+PASS   : ExportUiTests::nothingToExportLeavesTheTargetAlone(all outside the root, path list)
+PASS   : ExportUiTests::nothingToExportCreatesNoNewFile()
+PASS   : ExportUiTests::oneSurvivingItemStillReplaces()
+PASS   : ExportUiTests::aBlockedReplaceIsToldApartFromOtherFailures(error 5)
+PASS   : ExportUiTests::aBlockedReplaceIsToldApartFromOtherFailures(error 32)
+PASS   : ExportUiTests::aBlockedReplaceIsToldApartFromOtherFailures(another error)
+PASS   : ExportUiTests::aBlockedReplaceIsToldApartFromOtherFailures(not a replace)
+PASS   : ExportUiTests::engineExceptionsBecomeResults()
+PASS   : ExportUiTests::loneSurrogateNameIsLeftOutNotFatal()
+PASS   : ExportUiTests::cancelMidExportLeavesNothing()
+PASS   : ExportUiTests::newerPrepareDropsTheOlderResult()
+PASS   : ExportUiTests::destroyingTheServiceStopsTheWorker()
+PASS   : ExportUiTests::progressUpdatesAreCoalesced()
+PASS   : ExportUiTests::refusalsWriteNothing(empty)
+PASS   : ExportUiTests::refusalsWriteNothing(relative)
+PASS   : ExportUiTests::refusalsWriteNothing(folder)
+PASS   : ExportUiTests::refusalsWriteNothing(no such folder)
+PASS   : ExportUiTests::refusalsWriteNothing(parent is a file)
+PASS   : ExportUiTests::refusalsWriteNothing(existing without overwrite)
+PASS   : ExportUiTests::refusalsWriteNothing(an exported item)
+PASS   : ExportUiTests::refusalsWriteNothing(a photo not in the selection)
+PASS   : ExportUiTests::tooManyItemsAreRefusedBeforeAnyWork()
+PASS   : ExportUiTests::pathListAndRelativeRootOptionsReachTheEngine()
+QWARN  : ExportUiTests::mainLoadsTheDialogOnlyOnFirstUse() QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+PASS   : ExportUiTests::mainLoadsTheDialogOnlyOnFirstUse()
+PASS   : ExportUiTests::emptySelectionExplainsAndOpensNothing()
+QWARN  : ExportUiTests::exportFromTheDialogShowsTheResult() No QRhi found for window 0x197f188f060, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::exportFromTheDialogShowsTheResult()
+QWARN  : ExportUiTests::guiStaysLiveAndEscapeCancelsARunningExport() No QRhi found for window 0x197f3483a80, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::guiStaysLiveAndEscapeCancelsARunningExport()
+QWARN  : ExportUiTests::existingFileIsReplacedOnlyAfterConfirmation() No QRhi found for window 0x197f24e1c70, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::existingFileIsReplacedOnlyAfterConfirmation()
+QWARN  : ExportUiTests::anExportedItemIsNeverOfferedForReplacing() No QRhi found for window 0x197f0e8c3a0, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::anExportedItemIsNeverOfferedForReplacing()
+QWARN  : ExportUiTests::unwritableDestinationBecomesAClearMessage() No QRhi found for window 0x197f2190e80, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::unwritableDestinationBecomesAClearMessage()
+QWARN  : ExportUiTests::engineExceptionBecomesAClearMessage() No QRhi found for window 0x197f0e8a6a0, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::engineExceptionBecomesAClearMessage()
+QWARN  : ExportUiTests::selectionChangeBehindTheDialogNeverChangesTheExport() No QRhi found for window 0x197f1891660, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::selectionChangeBehindTheDialogNeverChangesTheExport()
+QWARN  : ExportUiTests::selectionEmptiedBehindTheDialogStillExportsTheCapture() No QRhi found for window 0x197f218e780, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::selectionEmptiedBehindTheDialogStillExportsTheCapture()
+QWARN  : ExportUiTests::itemsLeftOutAreNamedWithTheirReason() No QRhi found for window 0x197f24e1270, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::itemsLeftOutAreNamedWithTheirReason()
+QWARN  : ExportUiTests::changedItemIsNamedWithItsReason() No QRhi found for window 0x197f0e8d1a0, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::changedItemIsNamedWithItsReason()
+QWARN  : ExportUiTests::confirmedReplaceWithNothingToExportKeepsTheEarlierFile() No QRhi found for window 0x197f1890d60, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::confirmedReplaceWithNothingToExportKeepsTheEarlierFile()
+QWARN  : ExportUiTests::nothingToExportSaysNoFileWasCreated() No QRhi found for window 0x197f2190680, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::nothingToExportSaysNoFileWasCreated()
+QWARN  : ExportUiTests::lockedDestinationSaysToCloseItAndKeepsTheFile() No QRhi found for window 0x197f1890160, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::lockedDestinationSaysToCloseItAndKeepsTheFile()
+QWARN  : ExportUiTests::changingTheFileTypeFollowsThroughToThePathAndOptions() No QRhi found for window 0x197f0e8d0a0, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::changingTheFileTypeFollowsThroughToThePathAndOptions()
+QWARN  : ExportUiTests::aFileChosenInTheSaveDialogFillsTheField() No QRhi found for window 0x197f1891e60, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::aFileChosenInTheSaveDialogFillsTheField()
+QWARN  : ExportUiTests::keyboardOperableWithAccessibleNames() No QRhi found for window 0x197f218e180, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::keyboardOperableWithAccessibleNames()
+QWARN  : ExportUiTests::escapeClosesAnIdleDialog() No QRhi found for window 0x197f24e2a70, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::escapeClosesAnIdleDialog()
+QWARN  : ExportUiTests::fitsAtNarrowAndWideWindows(560) No QRhi found for window 0x197f3884850, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::fitsAtNarrowAndWideWindows(560)
+QWARN  : ExportUiTests::fitsAtNarrowAndWideWindows(560 short) No QRhi found for window 0x197f24e2d70, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::fitsAtNarrowAndWideWindows(560 short)
+QWARN  : ExportUiTests::fitsAtNarrowAndWideWindows(1180) No QRhi found for window 0x197f0e8b5a0, QQuickRhiItem will not be functional
+PASS   : ExportUiTests::fitsAtNarrowAndWideWindows(1180)
+PASS   : ExportUiTests::cleanupTestCase()
+Totals: 55 passed, 0 failed, 0 skipped, 0 blacklisted, 31339ms
+********* Finished testing of ExportUiTests *********

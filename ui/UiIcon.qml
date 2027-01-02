@@ -46,11 +46,20 @@ Item {
         "info":"M8 2 A6 6 0 1 0 8 14 A6 6 0 1 0 8 2 Z M8 7.5 V11 M8 5 L8.01 5",
         // The brand delete glyph (assets/brand/icons/ui/currentColor/delete.svg) redrawn on the 16-unit grid.
         "trash": "M2.75 4.75 H13.25 M6 4.75 V2.75 H10 V4.75 M12 4.75 L11.35 13.25 H4.65 L4 4.75 M6.75 7.25 V11 M9.25 7.25 V11",
+        // The brand settings glyph (assets/brand/icons/ui/currentColor/settings.svg) on the 16-unit grid.
+        "settings": "M6.8 1.7 L9.2 1.7 L9.56 3.14 L10.76 3.62 L12.02 2.96 L13.7 4.64 L13.04 5.9 L13.52 7.1 L14.6 7.1 L14.6 8.3 L13.16 8.66 L12.68 9.86 L13.34 11.12 L11.66 12.8 L10.4 12.14 L9.2 12.62 L9.2 14.3 L6.8 14.3 L6.44 12.86 L5.24 12.38 L3.98 13.04 L2.3 11.36 L2.96 10.1 L2.48 8.9 L1.4 8.3 L1.4 7.1 L2.84 6.74 L3.32 5.54 L2.66 4.28 L4.34 2.6 L5.6 3.26 L6.8 2.78 Z M8 6.1 A1.9 1.9 0 1 0 8 9.9 A1.9 1.9 0 1 0 8 6.1 Z",
         "alert": "M8 2.25 L14.25 13.25 H1.75 Z M8 6.5 V9.25 M8 11.25 L8.01 11.25",
         "spinner": "M8 2 A6 6 0 1 1 2 8",
         "star": "M8 1.5 L9.9 5.8 L14.5 6.3 L11.1 9.4 L12 14 L8 11.7 L4 14 L4.9 9.4 L1.5 6.3 L6.1 5.8 Z",
-        "plus": "M8 3 V13 M3 8 H13"
+        "plus": "M8 3 V13 M3 8 H13",
+        "swap": "M2.5 5.5 H13 M10.25 2.75 L13 5.5 L10.25 8.25 M13.5 10.5 H3 M5.75 7.75 L3 10.5 L5.75 13.25",
+        "map-pin": "M8 14.25 Q3.5 9.75 3.5 6.5 A4.5 4.5 0 0 1 12.5 6.5 Q12.5 9.75 8 14.25 Z M8 4.9 A1.6 1.6 0 1 0 8 8.1 A1.6 1.6 0 1 0 8 4.9 Z",
+        "play": "M5 3 L12.5 8 L5 13 Z",
+        "pause": "M5.5 3.5 V12.5 M10.5 3.5 V12.5"
     })
+    // A name that isn't in the list draws nothing, which is easy to overlook.
+    readonly property bool unknown: name.length > 0 && paths[name] === undefined
+    onUnknownChanged: if (unknown) console.warn("UiIcon: there is no icon named", name)
 
     Shape {
         width: 16; height: 16
@@ -68,10 +77,10 @@ Item {
         }
     }
     // Loading is the one continuous motion in the UI; it runs only while the spinner is shown.
-    RotationAnimator on rotation {
-        running: icon.name === "spinner" && icon.visible
-        from: 0; to: 360
-        duration: 900
-        loops: Animation.Infinite
-    }
+    // It turns on the render thread, so it is smooth while the app is busy. D3: once the graphics card was lost it turns on the
+    // GUI thread, because the render thread would go on drawing in a window that is stopped. Some tests have no ImageCanvas.
+    readonly property string motion: icon.name !== "spinner" || !icon.visible ? ""
+        : typeof ImageCanvas !== "undefined" && icon.ImageCanvas.careful ? "careful" : "smooth"
+    RotationAnimator { target: icon; running: icon.motion === "smooth"; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
+    RotationAnimation { target: icon; property: "rotation"; running: icon.motion === "careful"; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
 }

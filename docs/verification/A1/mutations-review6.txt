@@ -1,0 +1,69 @@
+A1 sixth review (R6) notes: fail-before evidence. Windows, offscreen, performance cores, in a build slot.
+
+## 1. The new tests without the fix
+
+ui/PhotoGrid.qml as reviewed at bbfbcb4. The cases that pass there are guards, which the mutations below cover.
+
+PASS   : PerfEnumUiTests::initTestCase()
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(one file: notch, two clicks) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(one file: click, notch, click) Compared values are not the same
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(two files: click, notch, click)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(two files: notch, click, notch, click)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(two files: notch, click, click on the next photo)
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(two files: notch, click, a folder arrives, click) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aCancelledPressSelectsNothing(touch cancelled) Compared lists differ at index 0.
+FAIL!  : PerfEnumUiTests::aCancelledPressSelectsNothing(a dialog opened) Compared lists differ at index 0.
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(scrolled)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(Page Down)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(pressed between the items)
+FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(zoomed) Compared values are not the same
+FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(window resized) Compared values are not the same
+PASS   : PerfEnumUiTests::cleanupTestCase()
+Totals: 8 passed, 7 failed, 0 skipped, 0 blacklisted, 22432ms
+
+## 2. With the fix
+
+PASS   : PerfEnumUiTests::initTestCase()
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(one file: notch, two clicks)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(one file: click, notch, click)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(two files: click, notch, click)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(two files: notch, click, notch, click)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(two files: notch, click, click on the next photo)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(two files: notch, click, a folder arrives, click)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(scrolled)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(Page Down)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(pressed between the items)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(zoomed)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(window resized)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(touch cancelled)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(a dialog opened)
+PASS   : PerfEnumUiTests::cleanupTestCase()
+Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 24485ms
+
+## 3. One guard removed at a time
+
+== r6-stopping-press-not-noted CAUGHT ['Totals: 6 passed, 2 failed, 0 skipped, 0 blacklisted, 10026ms']
+== r6-stopping-press-has-no-cursor CAUGHT ['Totals: 6 passed, 2 failed, 0 skipped, 0 blacklisted, 10407ms']
+== r6-item-press-keeps-the-note CAUGHT ['Totals: 11 passed, 3 failed, 0 skipped, 0 blacklisted, 18678ms']
+== r6-any-second-press-opens CAUGHT ['Totals: 8 passed, 5 failed, 0 skipped, 0 blacklisted, 18025ms']
+== r6-scroll-ignored CAUGHT ['Totals: 6 passed, 2 failed, 0 skipped, 0 blacklisted, 14536ms']
+== r6-one-file-is-not-enough CAUGHT ['Totals: 7 passed, 1 failed, 0 skipped, 0 blacklisted, 21253ms']
+== r6-layout-ignored CAUGHT ['Totals: 5 passed, 2 failed, 0 skipped, 0 blacklisted, 13655ms']
+== r6-release-behind-a-dialog SURVIVED ['Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 7209ms']
+== r6-cancel-ignored CAUGHT ['Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 6193ms']
+== r6-every-cancel-counts CAUGHT ['Totals: 11 passed, 5 failed, 0 skipped, 0 blacklisted, 40812ms']
+== r5-click-by-index CAUGHT ['Totals: 3 passed, 13 failed, 0 skipped, 0 blacklisted, 31744ms']
+== r5-place-ignored CAUGHT ['Totals: 3 passed, 11 failed, 0 skipped, 0 blacklisted, 20870ms']
+== r5-any-release-counts CAUGHT ['Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2903ms']
+== r5-destroyed-item-loses-click CAUGHT ['Totals: 11 passed, 5 failed, 0 skipped, 0 blacklisted, 33746ms']
+== r5-drag-is-a-click SURVIVED ['Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 3260ms']
+== r5-gone-click-takes-first-row CAUGHT ['Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 7030ms']
+== r5-double-by-index CAUGHT ['Totals: 4 passed, 10 failed, 0 skipped, 0 blacklisted, 29005ms']
+== r5-gone-double-takes-first-row CAUGHT ['Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 5397ms']
+== r5-gone-double-clicks-the-other CAUGHT ['Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 4636ms']
+== r5-scroll-between-ignored CAUGHT ['Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 10234ms']
+== r5-key-between-ignored CAUGHT ['Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 9240ms']
+== r5-gap-press-ignored CAUGHT ['Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 12116ms']
+== r5-right-by-index CAUGHT ['Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 10175ms']
+== r5-right-gone-opens-menu CAUGHT ['Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 12224ms']
+== r5-keys-from-the-view CAUGHT ['Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3598ms']
