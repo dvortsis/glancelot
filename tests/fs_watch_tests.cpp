@@ -940,11 +940,11 @@ private slots:
     void aMarkDuringALookKeepsTheDecodedPhotos() {
         QFETCH(bool,busy);
         QTemporaryDir dir;QVERIFY(dir.isValid());
-        const auto image=dir.filePath("a.png"),sidecar=dir.filePath("a.xmp");
-        QVERIFY(png(image,Qt::red)&&png(dir.filePath("b.png"),Qt::blue));
+        const auto image=dir.filePath("a.png"),other=dir.filePath("b.png"),sidecar=dir.filePath("a.xmp");
+        QVERIFY(png(image,Qt::red)&&png(other,Qt::blue));
         auto armed=std::make_shared<std::atomic_bool>(false),written=std::make_shared<std::atomic_bool>(false);
         bool defer=false,coverage=false;int after=0;              // the looks after the one during which it was written
-        fs_watch::ControllerTestHooks hooks;
+        fs_watch::ControllerTestHooks hooks;hooks.baselineDeadlineMs=5000; // so that a decoded photo is kept
         hooks.options.read=[armed,written,sidecar,folder=dir.path()](const QString& path,std::stop_token stop) {
             if(path!=folder||!armed->exchange(false))return fs_watch::snapshot(path,stop);
             auto result=fs_watch::snapshot(path,stop,20000,fs_watch::IdentityByteBudget,[sidecar] {
@@ -958,8 +958,11 @@ private slots:
             coverage=value.coverage&&value.after->complete;
             if(*written&&value.after->complete&&value.after->entries.contains(fs_watch::key(sidecar))){++after;defer=false;}
         };
-        HookScope override(hooks);ViewerController viewer;viewer.open(image);
-        QTRY_VERIFY_WITH_TIMEOUT(coverage&&viewer.imageReady()&&!viewer.loading()&&viewer.decodedCacheCount()>=2,10000);
+        HookScope override(hooks);ViewerController viewer;viewer.open(other);
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),10000);
+        viewer.open(image);
+        QTRY_VERIFY_WITH_TIMEOUT(coverage&&viewer.imageReady()&&!viewer.loading(),10000);
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.decodedCacheCount()>=2,10000);
         auto* culling=qobject_cast<glancelot::CullingController*>(viewer.culling());QVERIFY(culling);
         QSignalSpy invalidations(&viewer,&ViewerController::filesInvalidated);
         int least=viewer.decodedCacheCount();
