@@ -8,7 +8,8 @@
 //                  the background and the surface (WCAG 1.4.11, the boundary of a field, button or card);
 //   familyHover    a hover and pressed fill mixed from the family's own surface and text, so it follows warm and
 //                  cool families instead of one fixed blue-grey (UX audit finding 19);
-//   placeholder    the "Loading preview" and "Preview unavailable" tile fill, one step stronger than familyHover.
+//   placeholder    the "Loading preview" and "Preview unavailable" tile fill, one step stronger than familyHover. Where the
+//                  limits below stop both at the same mix, as in the light olive family, the two are the same colour.
 // A fill never drops text below 4.5:1, muted text below 4.5:1 or the primary marker below 3:1.
 #include <QColor>
 #include <QString>

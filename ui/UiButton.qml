@@ -33,7 +33,7 @@ Button {
     property color foreground: variant === "primary" ? Theme.textOnPrimary : (dangerFilled ? Theme.background : Theme.text)
 
     implicitHeight: Theme.controlHeight
-    implicitWidth: iconOnly ? Theme.controlHeight : Math.max(Theme.controlHeight, implicitContentWidth + leftPadding + rightPadding)
+    implicitWidth: iconOnly ? Theme.buttonWidth : Math.max(Theme.buttonWidth, implicitContentWidth + leftPadding + rightPadding)
     leftPadding: iconOnly ? 0 : (iconName.length ? Theme.gapSm + Theme.gapXxs : Theme.gapMd)
     rightPadding: iconOnly ? 0 : Theme.gapMd
     topPadding: 0
@@ -61,6 +61,7 @@ Button {
         UiIcon {
             visible: control.iconName.length > 0
             name: control.iconName
+            size: Theme.glyphSize
             color: control.foreground
             Layout.alignment: Qt.AlignVCenter
         }

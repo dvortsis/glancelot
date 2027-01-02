@@ -96,6 +96,12 @@ Rectangle {
     readonly property bool softwareDrawn: renderer === GraphicsInfo.Software
     function inView(top, height) { return top + height - Theme.gapXs > grid.contentY && top + Theme.gapXs < grid.contentY + grid.height }
     readonly property int thumbEdge: currentBucketSize >= 220 ? 512 : 256
+    // E6: the badges on the tiles are as high as their text needs. Measured once here, not in every tile.
+    readonly property int badgeHeight: Math.max(Theme.iconSize, Math.ceil(captionMetrics.height)) + Theme.gapXs
+    readonly property int linkIconWidth: 12 + 2 * Theme.gapXs
+    readonly property int linkWordWidth: linkIconWidth + Theme.gapXxs + Math.ceil(linkMetrics.advanceWidth)
+    FontMetrics { id: captionMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.textCaption }
+    TextMetrics { id: linkMetrics; font: captionMetrics.font; text: qsTr("Link") }
     // DirectoryEntryModel::SelectMode (the model is a context property, so its enum type is not registered)
     readonly property int modeReplace: 0
     readonly property int modeToggle: 1
@@ -574,10 +580,10 @@ Rectangle {
         readonly property real lineHeight: panel.compact ? Theme.controlHeight + 2 * Theme.gapXs : Theme.barHeight
         height: lineHeight + (filterBar.visible ? filterBar.height + Theme.gapSm : 0)
         readonly property int nameRoom: 120
-        readonly property int chipWidth: Theme.controlHeight - Theme.gapXs // without its text
+        readonly property int chipWidth: Theme.buttonWidth - Theme.gapXs // without its text
         // The selection's count as a number, with Invert and Clear. A bigger number than this takes a little of the folder's name.
         readonly property real countRoom: Math.ceil(numberText.advanceWidth) + 2 * (Theme.controlHeight - Theme.gapSm) + Theme.gapSm + 3 * Theme.gapXxs
-        readonly property real least: 3 * Theme.controlHeight + countRoom + 4 * Theme.gapSm // Up, the count, trash and filter
+        readonly property real least: 3 * Theme.buttonWidth + countRoom + 4 * Theme.gapSm // Up, the count, trash and filter
         readonly property real spare: width - least - nameRoom - Theme.iconSize - Theme.gapSm
         // What the rest goes to, in this order. On a read-only drive the reason why nothing can be deleted comes first.
         readonly property real blockedRoom: panel.deleteBlocked ? Math.ceil(blockedText.advanceWidth) + Theme.gapSm : 0
@@ -596,7 +602,7 @@ Rectangle {
         readonly property bool showChipNames: showChips && showWord && afterChips - wordRoom >= chipNamesRoom
         readonly property real afterNames: afterChips - wordRoom - chipNamesRoom
         readonly property bool showTrashName: showChipNames && afterNames >= trashNameRoom
-        readonly property real trashNameRoom: Math.ceil(trashText.advanceWidth) + 2 * Theme.gapXxl - Theme.controlHeight
+        readonly property real trashNameRoom: Math.ceil(trashText.advanceWidth) + 2 * Theme.gapXxl + Theme.glyphSize - Theme.iconSize - Theme.buttonWidth
         TextMetrics { id: numberText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; font.weight: Font.Medium; text: Number(99999).toLocaleString(Qt.locale(), "f", 0) }
         TextMetrics { id: selectedText; font: numberText.font; text: numberText.text + " selected" }
         TextMetrics { id: blockedText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; text: blockedLabel.text }
@@ -1264,7 +1270,7 @@ Rectangle {
             Accessible.onPressAction: { panel.settleByUser(); panel.select(index); panel.activate() }
             ToolTip.visible: hovered
             ToolTip.delay: 600
-            ToolTip.text: name + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "")
+            ToolTip.text: name + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "") + (ratingText.length ? ", " + ratingText : "")
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
                 radius: Theme.radiusCard
@@ -1282,6 +1288,8 @@ Rectangle {
                     id: preview
                     width: parent.width
                     height: cell.availableHeight - filename.height - parent.spacing
+                    // Whether a mark of this height at the lower edge stays off the badges at the upper one.
+                    function lowRowClear(markHeight) { return Theme.gapXs + panel.badgeHeight + Theme.gapXxs <= height - Theme.gapXs - markHeight }
                     Rectangle { anchors.fill: parent; color: Theme.placeholder; visible: !cell.image || thumb.status !== Image.Ready; radius: Theme.radiusSmall }
                     Image {
                         id: thumb
@@ -1302,7 +1310,7 @@ Rectangle {
                         textFormat: Text.PlainText
                         anchors.centerIn: parent
                         width: parent.width - 12
-                        visible: cell.image && thumb.status !== Image.Ready
+                        visible: cell.image && thumb.status !== Image.Ready && implicitHeight <= preview.height
                         text: cell.previewFailed ? "Preview unavailable" : "Loading preview…"
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
@@ -1338,11 +1346,14 @@ Rectangle {
                     Rectangle {
                         id: typeBadge
                         objectName: "gridTypeBadge"
+                        // The name says the type too, so it goes where it would touch the link or what stands in the corner below it.
                         readonly property bool wanted: cell.image && cell.extension.length > 0 && preview.width >= 96
+                            && (!cell.isLink || width + panel.linkIconWidth + 3 * Theme.gapXs <= preview.width)
+                            && (!(cell.isCurrent || cell.previewFailed) || preview.lowRowClear(height))
                         visible: wanted && !ratingSlot.alone
                         anchors { left: parent.left; top: parent.top; margins: Theme.gapXs }
                         width: typeLabel.implicitWidth + 2 * Theme.gapXs
-                        height: Theme.iconSize + Theme.gapXs
+                        height: panel.badgeHeight
                         radius: Theme.radiusSmall
                         color: Theme.surface
                         border.width: Theme.borderWidth
@@ -1354,11 +1365,11 @@ Rectangle {
                         id: errorBadge
                         objectName: "gridErrorBadge"
                         readonly property real wordy: errorIcon.width + Theme.gapXxs + errorWord.implicitWidth + 2 * Theme.gapXs
-                        readonly property bool brief: cell.previewFailed && (preview.width < 96 || wordy > preview.width - 2 * Theme.gapXs - marksSlot.taken || !ratingSlot.clears(wordy, height))
+                        readonly property bool brief: cell.previewFailed && (preview.width < 96 || cell.isCurrent || wordy > preview.width - 2 * Theme.gapXs - marksSlot.taken || !ratingSlot.clears(wordy, height))
                         visible: cell.previewFailed && (!brief || ratingSlot.clears(errorIcon.width + 2 * Theme.gapXs, height))
                         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
                         width: errorRow.implicitWidth + 2 * Theme.gapXs
-                        height: Theme.iconSize + Theme.gapXs
+                        height: panel.badgeHeight
                         radius: Theme.radiusSmall
                         color: Theme.surface
                         border.width: Theme.borderWidth
@@ -1375,9 +1386,12 @@ Rectangle {
                         id: linkBadge
                         objectName: "gridLinkBadge"
                         visible: cell.isLink
+                        // The word goes before the file type or the rating has to: the icon says the same.
+                        readonly property bool brief: preview.width < 96 || (typeBadge.wanted && typeBadge.width + panel.linkWordWidth + 3 * Theme.gapXs > preview.width)
+                            || (ratingSlot.item !== null && !ratingSlot.item.fitsWith(panel.linkWordWidth))
                         anchors { right: parent.right; top: parent.top; margins: Theme.gapXs }
-                        width: linkRow.implicitWidth + 2 * Theme.gapXs
-                        height: Theme.iconSize + Theme.gapXs
+                        width: brief ? panel.linkIconWidth : panel.linkWordWidth
+                        height: panel.badgeHeight
                         radius: Theme.radiusSmall
                         color: Theme.surface
                         border.width: Theme.borderWidth
@@ -1387,7 +1401,7 @@ Rectangle {
                             anchors.centerIn: parent
                             spacing: Theme.gapXxs
                             UiIcon { name: "link"; size: 12; lineWidth: 2; color: Theme.text; visible: !panel.softwareDrawn || !cell.isLink || panel.inView(cell.y + cell.padding + linkBadge.y, linkBadge.height) }
-                            Label { textFormat: Text.PlainText; text: qsTr("Link"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
+                            Label { textFormat: Text.PlainText; text: linkMetrics.text; visible: !linkBadge.brief; color: Theme.text; font.pixelSize: Theme.textCaption }
                         }
                     }
                     // F014 rating, top right: beside the other badges; else under them; else in the top row without the file
@@ -1400,6 +1414,8 @@ Rectangle {
                         // Whether a mark of this size in the bottom left corner stays off the rating, beside it or under it. Right to
                         // left both change sides, so the room beside it comes from its margin, not from its x.
                         function clears(markWidth, markHeight) {
+                            if (markHeight + Theme.gapXs > preview.height) return false
+                            if (cell.isLink && !preview.lowRowClear(markHeight) && 2 * Theme.gapXs + markWidth + Theme.gapXxs > preview.width - linkBadge.width) return false
                             if (!item || item.spot === "none") return true
                             return Theme.gapXs + markWidth + Theme.gapXxs <= preview.width - item.badge.width - item.badge.anchors.rightMargin
                                 || item.badge.y + item.badge.height + Theme.gapXxs <= preview.height - Theme.gapXs - markHeight
@@ -1410,8 +1426,10 @@ Rectangle {
                             readonly property real room: width - Theme.gapXs - beside // in the top row, without the file type
                             readonly property real under: typeBadge.height + Theme.gapXs + Theme.gapXxs
                             readonly property bool high: Theme.gapXs + ratingBadge.height <= height
+                            readonly property bool fitsUnder: under + ratingBadge.height + marksSlot.reserved <= height && Theme.gapXs + ratingBadge.width <= width
+                            function fitsWith(linkWidth) { return fitsUnder || (high && ratingBadge.width <= width - 2 * Theme.gapXs - linkWidth) }
                             readonly property string spot: high && ratingBadge.width <= room - (typeBadge.wanted ? typeBadge.width + 2 * Theme.gapXs : 0) ? "beside"
-                                : under + ratingBadge.height + marksSlot.reserved <= height && Theme.gapXs + ratingBadge.width <= width ? "under"
+                                : fitsUnder ? "under"
                                 : high && ratingBadge.width <= room ? "alone" : "none"
                             width: preview.width; height: preview.height
                             RatingBadge {
@@ -1434,6 +1452,7 @@ Rectangle {
                         anchors { right: parent.right; bottom: parent.bottom; margins: Theme.gapXs }
                         readonly property real reserved: active && item ? item.height + Theme.gapXs + Theme.gapXxs : 0
                         readonly property bool shown: item !== null && item.width <= preview.width - 2 * Theme.gapXs
+                            && (preview.lowRowClear(item.height) || (!cell.isLink && (!typeBadge.visible || typeBadge.width + item.width + 3 * Theme.gapXs <= preview.width)))
                             && (!ratingSlot.item || ratingSlot.item.spot === "none"
                                 || ratingSlot.item.badge.y + ratingSlot.item.badge.height + Theme.gapXxs <= preview.height - Theme.gapXs - item.height)
                         readonly property real taken: shown ? item.width + Theme.gapXxs : 0 // of the bottom edge
@@ -1443,14 +1462,16 @@ Rectangle {
                     // The tag of the photo being viewed: the word, or an eye where the word has no room of its own.
                     Loader {
                         active: cell.isCurrent
-                        anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
+                        id: viewingSlot
+                        anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs; leftMargin: Theme.gapXs + past }
+                        readonly property real past: errorBadge.visible ? errorBadge.width + Theme.gapXs : 0 // beside the sign that the preview failed
                         sourceComponent: Rectangle {
                             objectName: "gridViewingTag"
-                            readonly property bool brief: word.implicitWidth > preview.width - 2 * Theme.gapXs - marksSlot.taken || word.implicitHeight > preview.height - Theme.gapXs
-                                || !ratingSlot.clears(word.implicitWidth, word.implicitHeight)
+                            readonly property bool brief: viewingSlot.past + word.implicitWidth > preview.width - 2 * Theme.gapXs - marksSlot.taken || word.implicitHeight > preview.height - Theme.gapXs
+                                || !ratingSlot.clears(viewingSlot.past + word.implicitWidth, word.implicitHeight)
                             width: brief ? eye.width + 2 * Theme.gapXxs : word.implicitWidth
                             height: brief ? eye.height + 2 * Theme.gapXxs : word.implicitHeight
-                            visible: !brief || ratingSlot.clears(width, height) // the rating stays
+                            visible: !brief || (viewingSlot.past + width <= preview.width - 2 * Theme.gapXs && ratingSlot.clears(viewingSlot.past + width, height)) // the rating stays
                             color: Theme.primary
                             radius: Theme.radiusSmall
                             Label {

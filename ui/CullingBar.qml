@@ -25,8 +25,8 @@ Item {
                                   && (!host.combinedMode || pointed || held || feedbackTimer.running)
     readonly property bool inUse: shown && held // the window's controls stay
     readonly property real edge: area.height < 200 * Theme.textScale ? Theme.gapSm : Theme.gapLg
-    readonly property int glyphSize: Math.round(Theme.iconSize * (1 + Math.max(0, Theme.textScale - 1) / 2)) // half as much as the text, to fit
-    readonly property int target: (Theme.largeTargets ? Theme.controlHeight : Theme.controlHeight - Theme.gapXs) + glyphSize - Theme.iconSize
+    readonly property int glyphSize: Theme.glyphSize
+    readonly property int target: (Theme.largeTargets ? Theme.buttonWidth : Theme.buttonWidth - Theme.gapXs) + glyphSize - Theme.iconSize
     readonly property bool saying: feedback.visible
     readonly property real noticeFloor: feedback.visible ? y + feedback.y : shown ? y : Infinity // where a notice has to end
     signal noticeRequested(string text, string kind, bool keep, var group) // `group`: undefined, or as in DeleteFlow.joinNotice()

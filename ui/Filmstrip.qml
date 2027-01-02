@@ -34,13 +34,22 @@ Rectangle {
     // Short windows get a smaller strip so it leaves the photo visible (set by the host layout).
     property bool compact: false
     property bool vertical: false
+    function takesStep(event) { return vertical && (event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !(event.modifiers & ~Qt.KeypadModifier) }
     signal itemActivated(string path)
     function centerCurrent() { if (filmstrip.currentRow >= 0) list.positionViewAtIndex(filmstrip.currentRow, ListView.Center) }
-    // Moves keyboard focus onto the current photo's cell (Tab from the canvas).
+    signal stepped(int by) // Up and Down in a strip that stands at the side
+    // Moves keyboard focus onto the current photo's cell (Tab from the canvas). The wheel may have scrolled it away, and then it has none.
     function focusCurrent() {
-        const cell = list.itemAtIndex(Math.max(0, filmstrip.currentRow))
+        const row = Math.max(0, filmstrip.currentRow)
+        list.positionViewAtIndex(row, ListView.Contain)
+        const cell = list.itemAtIndex(row)
         if (cell) cell.forceActiveFocus(Qt.TabFocusReason)
         else retryFocus.restart() // the strip was just revealed; delegates are created on the next layout pass
+    }
+    Item { // E6: the strip is one Tab stop, and this stands for the open photo's cell until the keys are there
+        objectName: "filmstripEntry"
+        activeFocusOnTab: strip.focusedCells === 0 && filmstrip.count > 0
+        onActiveFocusChanged: if (activeFocus) strip.focusCurrent()
     }
     Timer {
         id: retryFocus
@@ -56,7 +65,7 @@ Rectangle {
     implicitHeight: compact ? 68 : 92
     color: Theme.surface
     Accessible.role: Accessible.Pane
-    Accessible.name: "Filmstrip"
+    Accessible.name: qsTr("Filmstrip")
     HoverHandler { id: hover }
     MouseArea { // swallow pointer input on blank strip space so it never reaches the canvas behind
         anchors.fill: parent
@@ -80,7 +89,7 @@ Rectangle {
         cacheBuffer: 360
         boundsBehavior: Flickable.StopAtBounds
         Accessible.role: Accessible.List
-        Accessible.name: "Photos in this folder"
+        Accessible.name: qsTr("Photos in this folder")
         Component.onCompleted: strip.centerCurrent()
         Connections {
             target: filmstrip
@@ -111,17 +120,19 @@ Rectangle {
             y: 3
             height: strip.vertical ? (strip.compact ? 68 : 84) : ListView.view.height - 6
             padding: 2
-            focusPolicy: Qt.StrongFocus
+            focusPolicy: Qt.ClickFocus // the way in with Tab is filmstripEntry. Left and Right open the next photo, and the focus follows
             readonly property bool chosen: strip.marked.indexOf(path) >= 0
-            Accessible.name: name + (isCurrent ? ", current photo" : "") + (chosen ? qsTr(", selected to compare") : "")
+            Accessible.name: name + (isCurrent ? qsTr(", current photo") : "") + (chosen ? qsTr(", selected to compare") : "")
             readonly property bool previewFailed: thumb.status === Image.Error
-            Accessible.description: previewFailed ? "Preview unavailable. Open this photo" : "Open this photo"
+            Accessible.description: previewFailed ? qsTr("Preview unavailable. Open this photo") : qsTr("Open this photo")
             ToolTip.visible: hovered
             ToolTip.delay: 600
-            ToolTip.text: previewFailed ? name + " (preview unavailable)" : name
+            ToolTip.text: previewFailed ? qsTr("%1 (preview unavailable)").arg(name) : name
             onClicked: { strip.marked = []; viewer.open(path); strip.itemActivated(path) }
+            Keys.onShortcutOverride: event => event.accepted = strip.takesStep(event)
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) { if (!event.isAutoRepeat) strip.toggleMark(path); event.accepted = true }
+                else if (strip.takesStep(event)) { strip.stepped(event.key === Qt.Key_Down ? 1 : -1); event.accepted = true }
                 else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) { strip.menuRequested(path, cell, width / 2, height / 2); event.accepted = true }
             }
             MouseArea { // everything else goes on to the cell

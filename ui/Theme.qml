@@ -52,11 +52,13 @@ QtObject {
     readonly property int radiusLarge: 16   // dialogs
     readonly property int borderWidth: highContrast ? 2 : 1
     readonly property int focusWidth: highContrast ? 3 : 2
-    // F053 large targets: controls and rows reach the 44 px touch minimum.
-    readonly property int controlHeight: largeTargets ? 44 : 32
-    readonly property int rowHeight: largeTargets ? 44 : 28
+    // F053 large targets: controls and rows reach the 44 px touch minimum. E6: above 150 % text a line needs more than that, and they grow.
+    readonly property int controlHeight: Math.max(largeTargets ? 44 : 32, Math.round(textBody * 1.6))
+    readonly property int rowHeight: Math.max(largeTargets ? 44 : 28, Math.round(textBody * 1.4))
+    readonly property int buttonWidth: largeTargets ? 44 : 32 // of a button with only an icon: it doesn't grow, so the bars hold as many as before
     readonly property int barHeight: largeTargets ? 60 : 48
     readonly property int iconSize: 16
+    readonly property int glyphSize: Math.round(iconSize * (1 + Math.max(0, textScale - 1) / 2)) // an icon in a button grows half as much as the text
 
     // Typography & Accessibility (UI-SETTINGS-01 / UX-11)
     property real textScale: (typeof viewer !== "undefined" && viewer && viewer.textScale) ? viewer.textScale : 1.0

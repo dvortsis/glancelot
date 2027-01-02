@@ -10,7 +10,8 @@ ColumnLayout {
     id: picker
     property alias searchField: search
     readonly property bool viewerAvailable: typeof viewer !== "undefined" && viewer !== null
-    readonly property int columns: width >= 600 ? 4 : (width >= 420 ? 3 : 2)
+    readonly property real measure: width / Math.max(1, Theme.textScale) // large text needs wider cards for the names
+    readonly property int columns: measure >= 600 ? 4 : (measure >= 420 ? 3 : 2)
     readonly property var shown: theme.families.filter(family => family.name.toLowerCase().indexOf(search.text.trim().toLowerCase()) >= 0)
     spacing: Theme.gapMd
 
@@ -45,25 +46,19 @@ ColumnLayout {
             Accessible.role: Accessible.Grouping
             Accessible.name: qsTr("High contrast")
             readonly property bool always: picker.viewerAvailable && viewer.highContrast
-            UiButton {
+            ChoiceButton {
                 objectName: "highContrastFollowSystem"
                 text: qsTr("Follow system")
                 selected: !contrastChoice.always
                 onClicked: viewer.highContrast = false
-                Accessible.role: Accessible.RadioButton
-                Accessible.checkable: true
-                Accessible.checked: selected
                 Accessible.name: qsTr("High contrast: follow system")
                 Accessible.description: Theme.systemHighContrast ? qsTr("Your desktop's high-contrast setting is on") : qsTr("Your desktop's high-contrast setting is off")
             }
-            UiButton {
+            ChoiceButton {
                 objectName: "highContrastAlwaysOn"
                 text: qsTr("Always on")
                 selected: contrastChoice.always
                 onClicked: viewer.highContrast = true
-                Accessible.role: Accessible.RadioButton
-                Accessible.checkable: true
-                Accessible.checked: selected
                 Accessible.name: qsTr("High contrast: always on")
             }
         }
@@ -96,7 +91,7 @@ ColumnLayout {
         activeFocusOnTab: true
         keyNavigationEnabled: true
         cellWidth: width / picker.columns
-        cellHeight: 88 + Theme.gapSm
+        cellHeight: Math.max(88, Math.ceil(Theme.textBody * 1.4) + 20 + Theme.gapSm + 2 * Theme.gapMd) + Theme.gapSm // the name over the swatches
         model: picker.shown
         currentIndex: Math.max(0, picker.shown.findIndex(family => family.id === theme.family))
         onCurrentIndexChanged: if (activeFocus) Qt.callLater(picker.revealCurrent)

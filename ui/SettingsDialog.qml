@@ -47,7 +47,7 @@ UiDialog {
     // The question before a reset. The command "Reset workspace layout" asks it too, without the settings behind it.
     readonly property bool asking: resetConfirm.visible
     function askReset(what) { resetConfirm.ask(what) }
-    readonly property bool wide: availableWidth >= 600
+    readonly property bool wide: availableWidth >= Math.max(600, 400 * Theme.textScale) // large text needs the sidebar's room for the settings
     readonly property var sections: [
         { id: "appearance", label: qsTr("Appearance"), icon: "appearance" },
         { id: "viewing", label: qsTr("Viewing"), icon: "eye" },
@@ -432,25 +432,25 @@ UiDialog {
                     description: qsTr("Scale interface text and controls proportionally.")
                     visible: dialog.rowMatches(label, description)
                     modified: Math.abs(viewer.textScale - 1.0) > 0.01
-                    RowLayout {
+                    Row {
+                        id: textSizes
+                        objectName: "textSizeChoice"
+                        readonly property var sizes: [1, 1.25, 1.5, 2]
+                        // A size between two of them, from a settings file, counts as the nearer one.
+                        readonly property real chosen: sizes.reduce((best, size) => Math.abs(size - viewer.textScale) < Math.abs(best - viewer.textScale) ? size : best)
                         spacing: Theme.gapXs
-                        UiButton {
-                            text: "100%"
-                            selected: viewer.textScale < 1.15
-                            onClicked: viewer.textScale = 1.0
-                            Accessible.name: qsTr("100% text scale")
-                        }
-                        UiButton {
-                            text: "125%"
-                            selected: viewer.textScale >= 1.15 && viewer.textScale < 1.4
-                            onClicked: viewer.textScale = 1.25
-                            Accessible.name: qsTr("125% text scale")
-                        }
-                        UiButton {
-                            text: "150%"
-                            selected: viewer.textScale >= 1.4
-                            onClicked: viewer.textScale = 1.5
-                            Accessible.name: qsTr("150% text scale")
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: qsTr("Text size")
+                        Repeater {
+                            model: textSizes.sizes
+                            delegate: ChoiceButton {
+                                required property real modelData
+                                objectName: "textSize-" + Math.round(modelData * 100)
+                                text: qsTr("%1%").arg(Math.round(modelData * 100))
+                                selected: textSizes.chosen === modelData
+                                onClicked: viewer.textScale = modelData
+                                Accessible.name: qsTr("%1% text scale").arg(Math.round(modelData * 100))
+                            }
                         }
                     }
                 }
@@ -471,6 +471,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-appearance"
+                    Layout.maximumWidth: parent.width
                     text: qsTr("Reset appearance to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
@@ -538,6 +539,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-viewing"
+                    Layout.maximumWidth: parent.width
                     text: qsTr("Reset viewing to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
@@ -729,7 +731,9 @@ UiDialog {
                     enabled: !paneLayout.locked && !dialog.layoutSaving
                     onToggled: paneLayout.freeze(paneId,checked)
                 }
-                RowLayout {
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Theme.gapXs
                     UiButton {
                         text: qsTr("Move earlier")
                         enabled: !paneLayout.locked && !paneLayout.panes[paneChoice.ids[paneChoice.currentIndex]].frozen
@@ -836,6 +840,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-browsing"
+                    Layout.maximumWidth: parent.width
                     text: qsTr("Reset browsing to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
@@ -977,7 +982,7 @@ UiDialog {
                                 ShortcutRecorder {
                                     id: shortcut
                                     objectName: "shortcutRecorder-" + commandRow.commandId
-                                    Layout.preferredWidth: 168
+                                    Layout.preferredWidth: Math.round(168 * (1 + Math.max(0, Theme.textScale - 1) / 2))
                                     commandId: commandRow.commandId
                                     commandLabel: commandRow.label
                                     binding: commandRow.command ? commandRow.command.binding : ""
@@ -1022,6 +1027,7 @@ UiDialog {
                     }
                     UiButton {
                         objectName: "reset-shortcuts"
+                        Layout.maximumWidth: parent.width
                         text: qsTr("Restore default shortcuts…")
                         variant: "outline"
                         Layout.topMargin: Theme.gapSm
@@ -1045,7 +1051,8 @@ UiDialog {
                     text: qsTr("Export settings to a portable JSON file for backup or transfer between computers, or import settings to restore them.")
                     visible: dialog.rowMatches("Settings management", text)
                 }
-                RowLayout {
+                Flow { // under each other where both don't fit
+                    Layout.fillWidth: true
                     spacing: Theme.gapSm
                     visible: dialog.rowMatches("Settings management", "Export import backup reset")
                     UiButton {
@@ -1061,6 +1068,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-all"
+                    Layout.maximumWidth: parent.width
                     text: qsTr("Reset all settings to defaults…")
                     variant: "danger-quiet"
                     Layout.topMargin: Theme.gapXs
