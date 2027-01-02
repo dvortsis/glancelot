@@ -496,7 +496,7 @@ private slots:
     void theFileSaysThatMarksWereWaiting() {
         const std::vector<Mark> marks{Mark{temp->filePath("a.jpg"), {3, {}, {}}, 1}};
         const QByteArray plain = kept_marks::encode({marks, 0, {}}), waiting = kept_marks::encode({marks, 0, {}, true});
-        QVERIFY(!plain.contains("waiting")); QVERIFY(waiting.endsWith(",\"waiting\":true}"));
+        QVERIFY(!plain.contains("\"waiting\"")); /* the folder has the word in its name */ QVERIFY(waiting.endsWith(",\"waiting\":true}"));
         QVERIFY(!kept_marks::decode(plain)->waiting); QVERIFY(kept_marks::decode(waiting)->waiting);
     }
 
