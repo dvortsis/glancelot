@@ -4,7 +4,7 @@
 #include "file_grid_wiring.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/viewer_controller.hpp"
-#include "output_color.hpp"
+#include "monitor_colour.hpp"
 #include "window_placement.hpp"
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -88,12 +88,8 @@ CapabilityService::CapabilityService(ViewerController& viewer, Options options, 
     connect(displays, &DisplayManager::outputColorStatusChanged, this, &CapabilityService::publishColour);
     connect(displays, &DisplayManager::displaysChanged, this, [this] {
         publishDisplay();
-        if (!m_asked) return;
-        m_profileTries = 0;
-        askForProfiles();
     });
-    m_profileRetry.setSingleShot(true);
-    connect(&m_profileRetry, &QTimer::timeout, this, &CapabilityService::askForProfiles);
+    render::MonitorColours::all().listen(this, [this] { publishColour(); publishDisplay(); });
 
     m_askTimer.setSingleShot(true);
     connect(&m_askTimer, &QTimer::timeout, this, &CapabilityService::ask);
@@ -149,7 +145,6 @@ void CapabilityService::ask() {
         publishDecoder(facts, reason);
     });
     m_decoder->start(m_options.decoder.isEmpty() ? detail::DecodeClient::defaultProgram() : m_options.decoder, m_options.decoderDeadlineMs);
-    askForProfiles();
 }
 
 void CapabilityService::publishDecoder(const std::optional<detail::DecoderFacts>& facts, const QString& reason) {
@@ -210,18 +205,16 @@ void CapabilityService::publishColour() {
     add("colour.working", Support::Supported, Evidence::BuildFact, QCoreApplication::translate("Capabilities", "Colours on screen"),
         QCoreApplication::translate("Capabilities", "sRGB, 8 bits per colour"), QStringLiteral("sRGB 8-bit"));
     add("colour.embeddedProfiles", Support::Supported, Evidence::BuildFact, QCoreApplication::translate("Capabilities", "Colour profiles in photos"));
-    add("colour.output.main", Support::Unsupported, Evidence::BuildFact, QCoreApplication::translate("Capabilities", "Colours matched to the monitor"),
-        QCoreApplication::translate("Capabilities", "The main window shows sRGB and doesn't use the monitor's colour profile."));
-    // The texts of src/render/output_color.hpp and presentation_window.cpp.
-    const QString status = m_viewer.displayManager()->outputColorStatus(), profile = QStringLiteral("SDR output profile: ");
+    // D4: what src/render/monitor_colour.hpp does for a window, in its own words.
+    const auto matched = [&](const char* id, const QString& label, const render::MonitorLook& look) {
+        const Support support = look.matches() ? Support::Supported : look.state == render::MonitorState::Reading ? Support::Unknown : Support::Unsupported;
+        add(id, support, Evidence::RuntimeProbe, label, look.sentence(), look.state == render::MonitorState::Matched ? QStringLiteral("profile") : look.matches() ? QStringLiteral("sRGB") : QString());
+    };
+    const auto* own = render::WindowColours::of(m_window);
+    matched("colour.output.main", QCoreApplication::translate("Capabilities", "Colours matched to the monitor"),
+        own ? own->look() : render::MonitorColours::all().look(QGuiApplication::primaryScreen()));
     const QString presentation = QCoreApplication::translate("Capabilities", "Colours matched in a presentation");
-    if (status.startsWith(profile))
-        add("colour.output.presentation", Support::Supported, Evidence::RuntimeProbe, presentation,
-            QCoreApplication::translate("Capabilities", "Uses the monitor's profile: %1").arg(status.sliced(profile.size())), QStringLiteral("profile"));
-    else if (status.startsWith(QLatin1String("sRGB fallback")))
-        add("colour.output.presentation", Support::Unknown, Evidence::RuntimeProbe, presentation, status.contains(QLatin1String("pending"))
-            ? QCoreApplication::translate("Capabilities", "The monitor's colour profile is being read.")
-            : QCoreApplication::translate("Capabilities", "Shown in sRGB, because the monitor's colour profile couldn't be used."));
+    if (const auto* output = render::WindowColours::of(m_viewer.displayManager()->presentationWindow())) matched("colour.output.presentation", presentation, output->look());
     else add("colour.output.presentation", Support::Unknown, Evidence::None, presentation, QCoreApplication::translate("Capabilities", "Known once a presentation is open."));
     add("colour.hdr", Support::Unsupported, Evidence::BuildFact, QCoreApplication::translate("Capabilities", "HDR"),
         QCoreApplication::translate("Capabilities", "HDR photos are shown in the normal range."));
@@ -280,6 +273,7 @@ void CapabilityService::publishDisplay() {
     default: add(referenceId, support, reference, {}); break;
     }
 
+    const auto screens = QGuiApplication::screens();
     const QList<DisplayInfo> all = displays(), monitors = all.first((std::min)(all.size(), qsizetype(kMaxDisplays)));
     for (qsizetype i = 0; i < monitors.size(); ++i) {
         const DisplayInfo& monitor = monitors[i];
@@ -302,42 +296,12 @@ void CapabilityService::publishDisplay() {
         if (monitor.colorSpace.isEmpty() || monitor.colorSpace == QLatin1String("Unknown")) add(id + QStringLiteral("colorSpace"), Support::Unknown, space, notSaid);
         else add(id + QStringLiteral("colorSpace"), Support::Supported, space, monitor.colorSpace, monitor.colorSpace);
         const QString profile = label(QCoreApplication::translate("Capabilities", "Colour profile"));
-        const auto found = m_profiles.constFind(monitor.name);
-        if (found == m_profiles.cend()) add(id + QStringLiteral("icc"), Support::Unknown, profile, QCoreApplication::translate("Capabilities", "Not checked yet."));
-        else if (found->isEmpty()) add(id + QStringLiteral("icc"), Support::Unknown, profile, QCoreApplication::translate("Capabilities", "Glancelot found none that it can read."));
-        else add(id + QStringLiteral("icc"), Support::Supported, profile, *found, QStringLiteral("found"));
+        const render::MonitorLook look = render::MonitorColours::all().look(screens.value(monitor.index));
+        if (!look.profile.isEmpty()) add(id + QStringLiteral("icc"), Support::Supported, profile, look.profile, QStringLiteral("found"));
+        else add(id + QStringLiteral("icc"), look.state == render::MonitorState::NoProfile || look.state == render::MonitorState::Unusable ? Support::Unsupported
+            : look.matches() ? Support::Supported : Support::Unknown, profile, look.sentence(), look.matches() ? QStringLiteral("system") : QString());
     }
     publish(Section::Display, {}, items);
-}
-
-void CapabilityService::askForProfiles() {
-    if (m_askingProfiles) { m_profilesChanged = true; return; }
-    bool expected = false; // the presentation window asks the same way; whoever comes second tries again
-    if (!output_color::workerBusy.compare_exchange_strong(expected, true)) { retryProfiles(); return; }
-    QStringList screens;
-    for (const DisplayInfo& display : displays()) screens.append(display.name);
-    m_askingProfiles = m_work.run([screens] {
-        struct Release { ~Release() { output_color::workerBusy.store(false); } } release;
-        QHash<QString, QString> profiles;
-        for (const QString& screen : screens) {
-            const QColorSpace profile = output_color::systemProfile(screen);
-            const QString name = profile.description();
-            profiles.insert(screen, !profile.isValid() ? QString() : name.isEmpty() ? QStringLiteral("ICC") : name);
-        }
-        return profiles;
-    }, [this](const QHash<QString, QString>& profiles) {
-        m_askingProfiles = false;
-        m_profileTries = 0;
-        m_profiles = profiles;
-        publishDisplay();
-        if (std::exchange(m_profilesChanged, false)) askForProfiles();
-    });
-    if (!m_askingProfiles) { output_color::workerBusy.store(false); retryProfiles(); }
-}
-// A few times only. The next change of a monitor asks again.
-void CapabilityService::retryProfiles() {
-    constexpr int kTries = 5;
-    if (m_profileTries < kTries) m_profileRetry.start(m_options.profileRetryMs << m_profileTries++);
 }
 
 void CapabilityService::setWindow(QQuickWindow* window) {
@@ -345,6 +309,9 @@ void CapabilityService::setWindow(QQuickWindow* window) {
     const auto follow = [this, window] { setScreenScope(window->screen() ? DisplayManager::computeDisplayId(window->screen()) : QString()); };
     connect(window, &QWindow::screenChanged, this, follow);
     follow();
+    m_window = window;
+    render::WindowColours::follow(window)->listen(this, [this] { publishColour(); });
+    publishColour();
     const auto seen = std::make_shared<std::atomic_bool>(false);
     connect(window, &QQuickWindow::beforeRendering, this, [this, window, seen] { // on the thread that draws
         if (seen->load() || seen->exchange(true)) return;
