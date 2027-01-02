@@ -67,8 +67,8 @@ struct Rig {
     QString file(const QString& name) const { return temp.filePath("photos/" + name); }
     void make(int count) { for (int i = 0; i < count; ++i) { photos << file(QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0'))); QVERIFY(writeBytes(photos.last(), photoBytes())); } }
     void install(bool works) {
-        if (!works) return mutation_journal::install(nullptr);
-        mutation_journal::install(mutation_journal::adapt(OperationJournal::open(temp.filePath("journal"), nullptr), temp.filePath("journal")));
+        mutation_journal::install(nullptr);
+        if (works) mutation_journal::install(mutation_journal::adapt(OperationJournal::open(temp.filePath("journal"), nullptr), temp.filePath("journal")));
     }
     void start(int closeMs = 60000) {
         culling.reset(); service.reset();
