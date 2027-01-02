@@ -56,7 +56,15 @@ UiDialog {
                     required property string modelData
                     text: modelData; font.pixelSize: Theme.textBody; implicitHeight: Theme.controlHeight
                     contentItem: Label { textFormat: Text.PlainText; text: tab.text; font: tab.font; color: tab.checked ? Theme.textOnPrimary : Theme.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                    background: Rectangle { color: tab.checked ? Theme.primary : (tab.hovered ? Theme.hover : "transparent"); radius: Theme.radiusControl; border.width: tab.visualFocus ? Theme.focusWidth : 0; border.color: Theme.focusRing }
+                    background: Rectangle {
+                        color: !tab.checked && tab.hovered ? Theme.hover : "transparent"; radius: Theme.radiusControl; border.width: tab.visualFocus ? Theme.focusWidth : 0; border.color: Theme.focusRing
+                        Rectangle { // as on a filled UiButton: with the focus it leaves a gap to the ring, which can't be seen on it in many palettes
+                            visible: tab.checked
+                            anchors { fill: parent; margins: tab.visualFocus ? Theme.focusWidth + Theme.gapXxs : 0 }
+                            radius: Math.max(0, Theme.radiusControl - anchors.margins)
+                            color: Theme.primary
+                        }
+                    }
                 }
             }
         }

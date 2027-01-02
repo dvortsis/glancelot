@@ -31,6 +31,12 @@ Rectangle {
         filterInput.forceActiveFocus()
         filterInput.selectAll()
     }
+    function clearFilter() { // its name and its kind, and the field that it was typed into
+        filterInput.text = ""
+        fileGrid.clearFilter()
+        filterExpanded = false
+        focusGrid()
+    }
     // A host that pairs the grid with another pane takes Tab (GRID-PREVIEW-01); null keeps the focus chain.
     property var tabHandler: null
     // Thumbnail size buckets (F010): 96, 128, 160 (default), 220, 320
@@ -97,10 +103,10 @@ Rectangle {
     readonly property string folderPath: fileGrid.directory
     readonly property string parentPath: parentOf(folderPath)
     readonly property string directoryError: viewer.directoryError
-    // "loading" | "inaccessible" | "empty" | "none" | "" (entries showing)
+    // "loading" | "inaccessible" | "nomatch" (the filter hides everything) | "empty" | "none" | "" (entries showing)
     readonly property string stateName: !visible ? "" : folderPath.length === 0 ? "none"
         : (fileGrid.loading && fileGrid.count === 0) ? "loading" : !fileGrid.accessible ? "inaccessible"
-        : (fileGrid.count === 0 && !fileGrid.loading) ? "empty" : ""
+        : (fileGrid.count === 0 && !fileGrid.loading) ? (fileGrid.hasFilter ? "nomatch" : "empty") : ""
     signal itemActivated(string path)
     // The user moved the cursor: a key, type-ahead, a click, or a folder entered from here. Never sent when the grid places it.
     signal cursorMoved()
@@ -124,13 +130,16 @@ Rectangle {
         const picked = fileGrid.selectedPaths()
         return picked.length === 0 || (picked.length === 1 && picked[0] === fileGrid.pathAt(fileGrid.cursorRow))
     }
+    // While a command of the grid's menu runs: what the menu was opened for, as actionTarget() says it, and how it was shown (`seen`).
+    property var menuChoice: null
     // What a command in this pane takes. This is the one place that decides it: the selected paths, or the cursor's item when
     // nothing is selected. targetPath() is for commands that take one item.
     function deletionTargets() {
+        if (menuChoice) return menuChoice.paths
         const selected = awaitsPhoto() && onlyCursorSelected() ? [] : fileGrid.selectedPaths()
         return selected.length ? selected : (targetPath().length ? [targetPath()] : [])
     }
-    function targetPath() { return awaitsPhoto() ? "" : fileGrid.pathAt(fileGrid.cursorRow) }
+    function targetPath() { return menuChoice ? menuChoice.current : awaitsPhoto() ? "" : fileGrid.pathAt(fileGrid.cursorRow) }
     Accessible.role: Accessible.Pane
     Accessible.name: "Folder grid"
 
@@ -334,9 +343,9 @@ Rectangle {
         else restoreViewport(saved)
     }
     function activate() {
-        const row = fileGrid.cursorRow
+        const row = menuChoice ? fileGrid.rowOf(menuChoice.current) : fileGrid.cursorRow
         if (!inputEnabled || row < 0) return
-        if (awaitsPhoto()) { host.nothingToTake(); return }
+        if (!menuChoice && awaitsPhoto()) { host.nothingToTake(); return }
         const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
         if (kind === "folder") { enterFolder(path); return }
         if (kind === "image") { if (!viewer.isCurrentImage(path)) viewer.open(path); itemActivated(path); return }
@@ -393,10 +402,11 @@ Rectangle {
     }
     // Comes with the second press, when the two are within the system's time and distance. It is for the first press's file,
     // whatever is under the second. Only a zoom, a resize or a key that chose another file makes the second a click of its own.
-    // So does a first press that went to something else, such as a menu that it closed: the click noted here is an older one.
+    // So does a first press that went to something else, such as a menu that it closed: the click noted here is an older one. While
+    // a finger rests in the window or another button is held, pressCount stands still, and both presses have the same number.
     function doubleClick(modifiers) {
         const first = clickedOn
-        if (!first || first.press !== pressCount - 1) return
+        if (!first || first.press < pressCount - 1) return
         const row = fileGrid.rowOf(first.path), sameFile = pressedOn && pressedOn.path === first.path
         if (row >= 0 && (first.cursor !== selectedPath || (!sameFile && first.layout !== cellLayout))) return
         forgetPresses()
@@ -549,13 +559,41 @@ Rectangle {
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
 
     // Location header: parent route, folder name, item count and multi-selection count.
+    // No control here moves while the person works: what comes and goes with a selection stands between the folder's name, which
+    // gives way, and the type chips, and the filter opens in a line of its own. What a narrow pane leaves out depends on the
+    // width alone, never on the selection or the filter. The name keeps `nameRoom`.
     Item {
         id: header
         anchors { left: parent.left; right: parent.right; top: parent.top }
         anchors.leftMargin: Theme.gapMd; anchors.rightMargin: Theme.gapMd
-        height: panel.compact ? Theme.controlHeight + 2 * Theme.gapXs : Theme.barHeight
+        readonly property real lineHeight: panel.compact ? Theme.controlHeight + 2 * Theme.gapXs : Theme.barHeight
+        height: lineHeight + (filterBar.visible ? filterBar.height + Theme.gapSm : 0)
+        readonly property int nameRoom: 120
+        readonly property int chipWidth: Theme.controlHeight - Theme.gapXs // without its text
+        // The selection's count as a number, with Invert and Clear. A bigger number than this takes a little of the folder's name.
+        readonly property real countRoom: Math.ceil(numberText.advanceWidth) + 2 * (Theme.controlHeight - Theme.gapSm) + Theme.gapSm + 3 * Theme.gapXxs
+        readonly property real least: 3 * Theme.controlHeight + countRoom + 4 * Theme.gapSm // Up, the count, trash and filter
+        readonly property real spare: width - least - nameRoom - Theme.iconSize - Theme.gapSm
+        // What the rest goes to, in this order. On a read-only drive the reason why nothing can be deleted comes first.
+        readonly property real blockedRoom: panel.deleteBlocked ? Math.ceil(blockedText.advanceWidth) + Theme.gapSm : 0
+        readonly property bool showBlocked: panel.deleteBlocked && spare >= blockedRoom
+        readonly property real afterBlocked: spare - (showBlocked ? blockedRoom : 0)
+        readonly property real chipsRoom: 3 * chipWidth + 2 * Theme.gapXxs + Theme.gapSm
+        readonly property bool showChips: afterBlocked >= chipsRoom
+        readonly property real afterChips: afterBlocked - (showChips ? chipsRoom : 0)
+        readonly property real wordRoom: Math.ceil(selectedText.advanceWidth - numberText.advanceWidth)
+        readonly property bool showWord: afterChips >= wordRoom
+        readonly property real chipNamesRoom: Math.ceil(chipsText.advanceWidth) + 3 * (2 * Theme.gapMd + 2 * (Theme.gapSm - Theme.gapXxs) - chipWidth)
+        readonly property bool showChipNames: showChips && showWord && afterChips - wordRoom >= chipNamesRoom
+        readonly property bool showTrashName: showChipNames && afterChips - wordRoom - chipNamesRoom >= Math.ceil(trashText.advanceWidth) + 2 * Theme.gapXxl - Theme.controlHeight
+        TextMetrics { id: numberText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; font.weight: Font.Medium; text: Number(99999).toLocaleString(Qt.locale(), "f", 0) }
+        TextMetrics { id: selectedText; font: numberText.font; text: numberText.text + " selected" }
+        TextMetrics { id: blockedText; font.family: Theme.fontFamily; font.pixelSize: Theme.textSmall; text: blockedLabel.text }
+        TextMetrics { id: chipsText; font.family: Theme.fontFamily; font.pixelSize: Theme.textBody; text: kindChips.kinds.map(kind => kind.label).join("") }
+        TextMetrics { id: trashText; font: chipsText.font; text: trashButton.text }
         RowLayout {
-            anchors.fill: parent
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            height: header.lineHeight
             spacing: Theme.gapSm
             UiButton {
                 objectName: "gridParent"
@@ -567,13 +605,14 @@ Rectangle {
                 focusPolicy: Qt.NoFocus
                 onClicked: panel.goUp()
             }
-            UiIcon { name: "folder-open"; color: Theme.muted; visible: panel.folderPath.length > 0 }
+            UiIcon { name: "folder-open"; color: Theme.muted; visible: panel.folderPath.length > 0 && header.spare >= 0 }
             // The name and what is said about the folder share what the buttons leave, so no text here ever moves a button.
             RowLayout {
                 id: folderLine
                 readonly property real statusRoom: Math.max(0, (width - spacing) * 0.6)
+                readonly property real countsRoom: Math.min(statusRoom, width - spacing - header.nameRoom)
                 Layout.fillWidth: true
-                Layout.minimumWidth: 40
+                Layout.minimumWidth: 0
                 spacing: Theme.gapSm
                 Label {
                     textFormat: Text.PlainText
@@ -617,7 +656,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     id: itemCount
                     objectName: "gridItemCount"
-                    visible: fileGrid.count > 0 && !sortNotice.visible && implicitWidth <= folderLine.statusRoom // a cut number would be a wrong one
+                    visible: fileGrid.count > 0 && !sortNotice.visible && implicitWidth <= folderLine.countsRoom // a cut number would be a wrong one
                     text: {
                         const n = fileGrid.count.toLocaleString(Qt.locale(), "f", 0)
                         if (fileGrid.arriving) return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match so far") : qsTr("%1 matches so far").arg(n))
@@ -634,7 +673,7 @@ Rectangle {
                     objectName: "gridReviewed"
                     readonly property var culling: viewer.culling
                     visible: culling.progressKnown && fileGrid.count > 0 && !sortNotice.visible
-                             && implicitWidth + (itemCount.visible ? itemCount.implicitWidth + folderLine.spacing : 0) <= folderLine.statusRoom
+                             && implicitWidth + (itemCount.visible ? itemCount.implicitWidth + folderLine.spacing : 0) <= folderLine.countsRoom
                     text: (culling.counting ? qsTr("%1 of %2 reviewed so far") : qsTr("%1 of %2 reviewed"))
                               .arg(culling.reviewed.toLocaleString(Qt.locale(), "f", 0)).arg(culling.total.toLocaleString(Qt.locale(), "f", 0))
                     color: Theme.muted
@@ -642,21 +681,95 @@ Rectangle {
                     font.features: { "tnum": 1 }
                 }
             }
+            Rectangle { // selection count: visible only for a multi-selection, with its clear action beside it
+                objectName: "gridSelectionCount"
+                visible: fileGrid.selectedCount > 1
+                property string text: fileGrid.selectedCount.toLocaleString(Qt.locale(), "f", 0) + " selected"
+                Layout.preferredHeight: Theme.controlHeight - Theme.gapXs
+                Layout.preferredWidth: countRow.implicitWidth + Theme.gapSm + Theme.gapXxs
+                radius: Theme.radiusControl
+                color: Theme.selection
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+                RowLayout {
+                    id: countRow
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: Theme.gapSm
+                    spacing: Theme.gapXxs
+                    Label {
+                        textFormat: Text.PlainText
+                        text: header.showWord ? parent.parent.text : fileGrid.selectedCount.toLocaleString(Qt.locale(), "f", 0)
+                        color: Theme.text
+                        font.pixelSize: Theme.textSmall
+                        font.weight: Font.Medium
+                        font.features: { "tnum": 1 }
+                    }
+                    UiButton {
+                        objectName: "gridInvertSelection"
+                        visible: header.width >= header.least
+                        iconName: "swap"
+                        iconOnly: true
+                        text: qsTr("Invert selection")
+                        tip: qsTr("Invert selection (Ctrl+I)")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: Theme.controlHeight - Theme.gapSm
+                        implicitWidth: implicitHeight
+                        onClicked: { panel.changeSelection(() => fileGrid.invertSelection()); panel.focusGrid() }
+                    }
+                    UiButton {
+                        objectName: "gridClearSelection"
+                        iconName: "close"
+                        iconOnly: true
+                        text: qsTr("Clear selection")
+                        tip: qsTr("Clear selection (Esc)")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: Theme.controlHeight - Theme.gapSm
+                        implicitWidth: implicitHeight
+                        onClicked: { panel.settleByUser(); fileGrid.clearSelection(); panel.focusGrid() }
+                    }
+                }
+            }
+            Label { // a known read-only drive: the action stays visible, disabled, with the reason beside it where that has room
+                id: blockedLabel
+                textFormat: Text.PlainText
+                objectName: "gridTrashBlocked"
+                visible: header.showBlocked && fileGrid.selectedCount > 0
+                text: qsTr("Read-only drive")
+                color: Theme.muted
+                font.pixelSize: Theme.textSmall
+            }
+            UiButton {
+                id: trashButton
+                objectName: "gridMoveToTrash"
+                visible: fileGrid.selectedCount > 0
+                iconName: "trash"
+                iconOnly: !header.showTrashName
+                text: "Move to " + panel.trashName
+                tip: "Move the selected items to the " + panel.trashName + ". You can restore them from there."
+                Accessible.description: panel.deleteBlocked ? "Unavailable: this drive is read-only" : tip
+                enabled: panel.inputEnabled && !panel.deleteBlocked && !fileOperations.busy
+                focusPolicy: Qt.NoFocus
+                onClicked: panel.deleteRequested(panel.deletionTargets())
+            }
             Row { // F042 type chips: show only folders, photos or other files; a second click (or Esc) clears
                 id: kindChips
                 objectName: "gridKindChips"
-                visible: panel.width >= 600 * Theme.textScale && fileGrid.directory.length > 0
+                readonly property var kinds: [{ id: "folder", label: qsTr("Folders"), icon: "folder" }, { id: "image", label: qsTr("Photos"), icon: "image" }, { id: "file", label: qsTr("Other files"), icon: "file" }]
+                visible: header.showChips && fileGrid.directory.length > 0
                 spacing: Theme.gapXxs
                 Accessible.role: Accessible.Grouping
                 Accessible.name: qsTr("Show only")
                 Repeater {
                     id: kindRepeater
-                    model: [{ id: "folder", label: qsTr("Folders") }, { id: "image", label: qsTr("Photos") }, { id: "file", label: qsTr("Other files") }]
+                    model: kindChips.kinds
                     delegate: UiButton {
                         required property var modelData
                         required property int index
                         objectName: "gridKind-" + modelData.id
                         text: modelData.label
+                        iconOnly: !header.showChipNames
+                        iconName: iconOnly ? modelData.icon : ""
+                        width: iconOnly ? header.chipWidth : implicitWidth
                         selected: fileGrid.kindFilter === modelData.id
                         implicitHeight: Theme.controlHeight - Theme.gapSm
                         // N-1: a keyboard user reaches the chips with Ctrl+Shift+F from the grid (Tab and Shift+Tab then walk them) and switches one with
@@ -682,160 +795,91 @@ Rectangle {
                     }
                 }
             }
-            // FILTER-01: Filter bar / pill
-            Rectangle {
-                id: filterBar
-                objectName: "gridFilterBar"
-                visible: fileGrid.hasFilter || filterInput.activeFocus || panel.filterExpanded
-                Layout.preferredHeight: Theme.controlHeight - Theme.gapXs
-                Layout.preferredWidth: Math.min(260, Math.max(160, filterRow.implicitWidth + Theme.gapSm))
-                radius: Theme.radiusControl
-                color: Theme.surface
-                border.width: Theme.borderWidth
-                border.color: filterInput.activeFocus ? Theme.focusRing : (fileGrid.hasFilter ? Theme.primary : Theme.controlBorder)
-                RowLayout {
-                    id: filterRow
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.gapXs
-                    anchors.rightMargin: Theme.gapXs
-                    spacing: Theme.gapXxs
-                    UiIcon {
-                        name: "search"
-                        size: Theme.iconSize
-                        color: fileGrid.hasFilter ? Theme.primary : Theme.muted
-                    }
-                    TextInput {
-                        id: filterInput
-                        objectName: "gridFilterInput"
-                        Layout.fillWidth: true
-                        text: fileGrid.filterPattern
-                        color: Theme.text
-                        font.pixelSize: Theme.textSmall
-                        selectByMouse: true
-                        clip: true
-                        onTextEdited: fileGrid.setFilter(text, fileGrid.filterPersistent)
-                        Keys.onEscapePressed: {
-                            if (panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
-                            fileGrid.clearFilter()
-                            panel.filterExpanded = false
-                            panel.focusGrid()
-                        }
-                        Keys.onReturnPressed: panel.focusGrid()
-                        Keys.onEnterPressed: panel.focusGrid()
-                    }
-                    UiButton {
-                        id: filterPinButton
-                        objectName: "gridFilterPersistenceButton"
-                        iconName: "pin"
-                        iconOnly: true
-                        text: fileGrid.filterPersistent ? "Persistent" : "Temporary"
-                        tip: fileGrid.filterPersistent ? "Filter is persistent (pinned across folders). Click to make temporary." : "Filter is temporary (clears on crossing folders). Click to pin."
-                        focusPolicy: Qt.NoFocus
-                        implicitHeight: Theme.controlHeight - Theme.gapSm
-                        implicitWidth: implicitHeight
-                        background: Rectangle {
-                            radius: Theme.radiusControl
-                            color: fileGrid.filterPersistent ? Theme.selection : (filterPinButton.hovered ? Theme.hover : "transparent")
-                        }
-                        onClicked: fileGrid.toggleFilterPersistence()
-                    }
-                    UiButton {
-                        id: filterClearButton
-                        objectName: "gridFilterClearButton"
-                        visible: fileGrid.hasFilter || filterInput.text.length > 0
-                        iconName: "close"
-                        iconOnly: true
-                        text: "Clear filter"
-                        tip: "Clear filter (Esc)"
-                        focusPolicy: Qt.NoFocus
-                        implicitHeight: Theme.controlHeight - Theme.gapSm
-                        implicitWidth: implicitHeight
-                        onClicked: {
-                            filterInput.text = ""
-                            fileGrid.clearFilter()
-                            panel.filterExpanded = false
-                            panel.focusGrid()
-                        }
-                    }
-                }
-            }
             UiButton {
                 id: openFilterBtn
                 objectName: "gridOpenFilterButton"
-                visible: !filterBar.visible
+                selected: filterBar.visible
                 iconName: "search"
                 iconOnly: true
                 text: "Filter files"
                 tip: "Filter files in folder (Ctrl+F)"
                 focusPolicy: Qt.NoFocus
-                onClicked: panel.openFilter()
+                Accessible.checkable: true
+                Accessible.checked: selected
+                // Again closes the line, if nothing is typed in it.
+                onClicked: { if (filterBar.visible && fileGrid.filterPattern.length === 0) { panel.filterExpanded = false; panel.focusGrid() } else panel.openFilter() }
             }
-            Rectangle { // selection count: visible only for a multi-selection, with its clear action beside it
-                objectName: "gridSelectionCount"
-                visible: fileGrid.selectedCount > 1
-                property string text: fileGrid.selectedCount.toLocaleString(Qt.locale(), "f", 0) + " selected"
-                Layout.preferredHeight: Theme.controlHeight - Theme.gapXs
-                Layout.preferredWidth: countRow.implicitWidth + Theme.gapSm + Theme.gapXxs
-                radius: Theme.radiusControl
-                color: Theme.selection
-                Accessible.role: Accessible.StaticText
-                Accessible.name: text
-                RowLayout {
-                    id: countRow
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: Theme.gapSm
-                    spacing: Theme.gapXxs
-                    Label {
-                        textFormat: Text.PlainText
-                        text: parent.parent.text
-                        color: Theme.text
-                        font.pixelSize: Theme.textSmall
-                        font.weight: Font.Medium
-                        font.features: { "tnum": 1 }
-                    }
-                    UiButton {
-                        objectName: "gridInvertSelection"
-                        iconName: "refresh"
-                        iconOnly: true
-                        text: qsTr("Invert selection")
-                        tip: qsTr("Invert selection (Ctrl+I)")
-                        focusPolicy: Qt.NoFocus
-                        implicitHeight: Theme.controlHeight - Theme.gapSm
-                        implicitWidth: implicitHeight
-                        onClicked: { panel.changeSelection(() => fileGrid.invertSelection()); panel.focusGrid() }
-                    }
-                    UiButton {
-                        objectName: "gridClearSelection"
-                        iconName: "close"
-                        iconOnly: true
-                        text: qsTr("Clear selection")
-                        tip: qsTr("Clear selection (Esc)")
-                        focusPolicy: Qt.NoFocus
-                        implicitHeight: Theme.controlHeight - Theme.gapSm
-                        implicitWidth: implicitHeight
-                        onClicked: { panel.settleByUser(); fileGrid.clearSelection(); panel.focusGrid() }
-                    }
+        }
+        // FILTER-01: the filter's line, below the other. A type chip doesn't open it, unless the chips have no room.
+        Rectangle {
+            id: filterBar
+            objectName: "gridFilterBar"
+            visible: fileGrid.filterPattern.length > 0 || filterInput.activeFocus || panel.filterExpanded || (fileGrid.hasFilter && !kindChips.visible)
+            anchors.left: parent.left // mirrored like the line above it
+            y: header.lineHeight
+            height: Theme.controlHeight - Theme.gapXs
+            width: Math.min(360, parent.width)
+            radius: Theme.radiusControl
+            color: Theme.surface
+            border.width: Theme.borderWidth
+            border.color: filterInput.activeFocus ? Theme.focusRing : (fileGrid.hasFilter ? Theme.primary : Theme.controlBorder)
+            RowLayout {
+                id: filterRow
+                anchors.fill: parent
+                anchors.leftMargin: Theme.gapXs
+                anchors.rightMargin: Theme.gapXs
+                spacing: Theme.gapXxs
+                UiIcon {
+                    name: "search"
+                    size: Theme.iconSize
+                    color: fileGrid.hasFilter ? Theme.primary : Theme.muted
                 }
-            }
-            Label { // a known read-only drive: the action stays visible, disabled, with the reason beside it
-                textFormat: Text.PlainText
-                objectName: "gridTrashBlocked"
-                visible: panel.deleteBlocked && fileGrid.selectedCount > 0
-                text: qsTr("Read-only drive")
-                color: Theme.muted
-                font.pixelSize: Theme.textSmall
-            }
-            UiButton {
-                objectName: "gridMoveToTrash"
-                visible: fileGrid.selectedCount > 0
-                iconName: "trash"
-                iconOnly: panel.width < 760
-                text: "Move to " + panel.trashName
-                tip: "Move the selected items to the " + panel.trashName + ". You can restore them from there."
-                Accessible.description: panel.deleteBlocked ? "Unavailable: this drive is read-only" : tip
-                enabled: panel.inputEnabled && !panel.deleteBlocked && !fileOperations.busy
-                focusPolicy: Qt.NoFocus
-                onClicked: panel.deleteRequested(panel.deletionTargets())
+                TextInput {
+                    id: filterInput
+                    objectName: "gridFilterInput"
+                    Layout.fillWidth: true
+                    text: fileGrid.filterPattern
+                    color: Theme.text
+                    font.pixelSize: Theme.textSmall
+                    selectByMouse: true
+                    clip: true
+                    onTextEdited: fileGrid.setFilter(text, fileGrid.filterPersistent)
+                    Keys.onEscapePressed: {
+                        if (panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
+                        panel.clearFilter()
+                    }
+                    Keys.onReturnPressed: panel.focusGrid()
+                    Keys.onEnterPressed: panel.focusGrid()
+                }
+                UiButton {
+                    id: filterPinButton
+                    objectName: "gridFilterPersistenceButton"
+                    iconName: "pin"
+                    iconOnly: true
+                    text: fileGrid.filterPersistent ? "Persistent" : "Temporary"
+                    tip: fileGrid.filterPersistent ? "Filter is persistent (pinned across folders). Click to make temporary." : "Filter is temporary (clears on crossing folders). Click to pin."
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: Theme.controlHeight - Theme.gapSm
+                    implicitWidth: implicitHeight
+                    background: Rectangle {
+                        radius: Theme.radiusControl
+                        color: fileGrid.filterPersistent ? Theme.selection : (filterPinButton.hovered ? Theme.hover : "transparent")
+                    }
+                    onClicked: fileGrid.toggleFilterPersistence()
+                }
+                UiButton {
+                    id: filterClearButton
+                    objectName: "gridFilterClearButton"
+                    visible: fileGrid.hasFilter || filterInput.text.length > 0
+                    iconName: "close"
+                    iconOnly: true
+                    text: "Clear filter"
+                    tip: "Clear filter (Esc)"
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: Theme.controlHeight - Theme.gapSm
+                    implicitWidth: implicitHeight
+                    onClicked: panel.clearFilter()
+                }
             }
         }
     }
@@ -1415,7 +1459,7 @@ Rectangle {
         spacing: Theme.gapSm
         UiIcon {
             Layout.alignment: Qt.AlignHCenter
-            name: panel.stateName === "loading" ? "spinner" : panel.stateName === "inaccessible" ? "lock" : "folder"
+            name: ({ loading: "spinner", inaccessible: "lock", nomatch: "search" })[panel.stateName] || "folder"
             size: 32
             lineWidth: 1.5 * 22 / 32
             color: Theme.muted
@@ -1424,7 +1468,14 @@ Rectangle {
             textFormat: Text.PlainText
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            text: ({ loading: "Loading folder…", inaccessible: "Can't open this folder", empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : "This folder is empty",
+            objectName: "gridStateTitle"
+            readonly property string noMatch: fileGrid.filterPattern.length === 0
+                ? ({ folder: qsTr("No folders here"), image: qsTr("No photos here"), file: qsTr("No other files here") })[fileGrid.kindFilter] || ""
+                : (({ folder: qsTr("No folders match “%1”"), image: qsTr("No photos match “%1”"), file: qsTr("No other files match “%1”") })[fileGrid.kindFilter]
+                   || qsTr("Nothing matches “%1”")).arg(fileGrid.filterPattern)
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            text: ({ loading: "Loading folder…", nomatch: noMatch, inaccessible: "Can't open this folder", empty: fileGrid.hiddenOnly ? qsTr("Nothing to show") : "This folder is empty",
                      none: "No folder open" })[panel.stateName] || ""
             color: Theme.text
             font.pixelSize: Theme.textTitle
@@ -1437,7 +1488,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: text.length > 0
             horizontalAlignment: Text.AlignHCenter
-            text: ({ inaccessible: "It may have moved, or you may not have permission to read it.",
+            text: ({ nomatch: qsTr("Clear the filter to see everything in this folder."), inaccessible: "It may have moved, or you may not have permission to read it.",
                      empty: fileGrid.hiddenOnly ? qsTr("It has only hidden files and folders, which you can show in Settings, under Browsing.")
                                                 : "It has no files or folders. Go up a level or choose another folder.",
                      none: "Open a photo or choose a folder to browse." })[panel.stateName] || ""
@@ -1456,6 +1507,13 @@ Rectangle {
                 variant: "outline"
                 text: qsTr("Try again")
                 onClicked: fileGrid.refresh()
+            }
+            UiButton {
+                objectName: "gridStateClearFilter"
+                visible: panel.stateName === "nomatch"
+                variant: "outline"
+                text: qsTr("Clear filter")
+                onClicked: panel.clearFilter()
             }
             UiButton {
                 visible: (panel.stateName === "empty" || panel.stateName === "inaccessible") && panel.parentPath.length > 0
@@ -1612,31 +1670,13 @@ Rectangle {
             // C2A. On the canvas they belong to CullingBar.
             else if (id === "next-unreviewed") { if (panel.host.gridScope) viewer.culling.findUnreviewed(panel.cursorPhoto()) }
             else if (viewer.culling.isMark(id)) { if (panel.host.gridScope) panel.markPhotos(id) }
-            else if (id === "reveal-in-file-manager") {
-                let target = ""
-                const hasGridFocusOrSelection = panel.host.focusWithin(panel) || panel.host.gridScope || panel.selectedCount > 0
-                const targets = panel.deletionTargets()
-                if (hasGridFocusOrSelection && targets.length > 0) {
-                    target = panel.targetPath().length > 0 ? panel.targetPath() : targets[0]
-                } else if (viewer.filePath.length > 0) {
-                    target = viewer.filePath
-                } else {
-                    target = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
-                }
-                viewer.revealInFileManager(target)
-            }
-            else if (id === "copy-path" || id === "copy-file") {
-                let targets = []
-                const gridActive = panel.host.focusWithin(panel) || panel.host.gridScope || panel.host.gridMode || (panel.host.paneAvailable("grid") && fileGrid.count > 0) || panel.selectedCount > 0
-                if (gridActive) {
-                    const dt = panel.deletionTargets()
-                    if (dt.length > 0) targets = dt
-                }
-                if (targets.length === 0 && viewer.filePath.length > 0) {
-                    targets = [viewer.filePath]
-                }
-                if (id === "copy-path") viewer.copyFilePath(targets)
-                else viewer.copyFileUrls(targets)
+            else if (id === "reveal-in-file-manager" || id === "copy-path" || id === "copy-file") {
+                const target = panel.host.namedTarget(), none = target.paths.length === 0
+                if (id === "reveal-in-file-manager" && (!none || panel.host.namingPane() !== "tree")) // with nothing there, the folder that is shown
+                    viewer.revealInFileManager(!none ? target.current || target.paths[0] : panel.host.gridScope ? fileGrid.directory : "")
+                else if (none) panel.host.nothingToTake()
+                else if (id === "copy-path") viewer.copyFilePath(target.paths)
+                else viewer.copyFileUrls(target.paths)
             }
         }
     }

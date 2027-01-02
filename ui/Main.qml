@@ -60,6 +60,7 @@ ApplicationWindow {
             if (fileGrid.directory.length === 0) return "no-folder"
             const grid = photoGrid.stateName
             if (grid === "loading") return "loading-folder"
+            if (grid === "nomatch") return "empty" // nothing to preview either; the detail says why
             if (grid === "inaccessible" || grid === "empty") return grid
             const row = fileGrid.cursorRow, count = fileGrid.count
             if (row < 0 || row >= count) return "none"
@@ -296,7 +297,10 @@ ApplicationWindow {
             metadata:!focusMode&&!!state.metadata&&viewer.metadataVisible&&!comparing,
             preview:previewOn,grid:gridOn}
         for (const id of ["tree","grid","preview","metadata"]) if(isDetached(id)) shown[id]=false
-        const docked={tree:shown.tree&&(viewer.treePinned||state.tree.frozen),
+        // Beside a grid an open folder panel has its own space, pinned or not: over it, it would hide names, tiles and the way up.
+        // Over a photo an unpinned one floats, so that the photo stays where it is.
+        const treeHolds=viewer.treePinned||(shown.grid&&width>=720)
+        const docked={tree:shown.tree&&(treeHolds||state.tree.frozen),
             topbar:shown.topbar&&(gridOn||comparing||state.topbar.frozen),
             statusbar:shown.statusbar&&(gridOn||state.statusbar.frozen),
             filmstrip:shown.filmstrip&&state.filmstrip.frozen,
@@ -310,7 +314,7 @@ ApplicationWindow {
             preview:shown.preview,grid:shown.grid}
         const ids=all.filter(id=>active[id])
         function horizontal(id) { return ["top","bottom"].indexOf(state[id].region)>=0 }
-        function overlay(id) { return id==="tree"&&(width<720||!viewer.treePinned)&&["left","right"].indexOf(state[id].region)>=0 }
+        function overlay(id) { return id==="tree"&&(width<720||!treeHolds)&&["left","right"].indexOf(state[id].region)>=0 }
         function minimum(id) {
             if(id==="topbar"||id==="statusbar")return horizontal(id)?48:200
             if(id==="tree")return 200
@@ -652,13 +656,16 @@ ApplicationWindow {
     // tree's cursor, the grid's selection (else its cursor), or the item in the preview. A pane that shows nothing gives nothing:
     // another pane's item is never taken instead, because cut and copy don't ask first.
     // `paths` is empty when there is nothing to act on; `current` is the one item a command for a single item takes.
-    function actionTarget() {
+    // A command from the grid's menu acts on what the menu was opened for (gridMenu.run).
+    readonly property string actionPane: focusRegion === "tree" ? "tree" : gridScope ? "grid" : "preview"
+    function actionTarget() { return photoGrid.menuChoice || targetIn(actionPane) }
+    function targetIn(pane) {
         const none = { origin: "", folder: "", current: "", paths: [] }
-        if (focusRegion === "tree") {
+        if (pane === "tree") {
             const treeFolder = treePanel.currentSelectedFolder()
             return treeFolder.length > 0 ? { origin: "tree", folder: "", current: treeFolder, paths: [treeFolder] } : none // none: a drive
         }
-        if (gridScope) {
+        if (pane === "grid") {
             const picked = paneAvailable("grid") ? photoGrid.deletionTargets() : []
             // Several ticked files and a cursor that isn't on the opened photo: there is no one item.
             const one = picked.length === 1 ? picked[0] : photoGrid.targetPath().length > 0 ? photoGrid.targetPath() : photoGrid.awaitsPhoto() && picked.length > 1 ? "" : picked[0]
@@ -666,10 +673,18 @@ ApplicationWindow {
         }
         return paneAvailable("preview") && previewItem.length > 0 ? { origin: "command", folder: viewer.directory, current: previewItem, paths: [previewItem] } : none
     }
+    // The same for Copy path, Copy file, Show in folder and export, which change no file. So a pane in which nothing is chosen leaves it
+    // to the next one: the tree, while the keys are in its favourites or its address, and the grid, if there is a preview beside it.
+    function namingPane() {
+        if (actionPane === "tree" && (targetIn("tree").paths.length > 0 || treePanel.cursorIsRoot())) return "tree" // a drive: nothing
+        return gridScope && targetIn("grid").paths.length > 0 ? "grid" : "preview"
+    }
+    function namedTarget() { return photoGrid.menuChoice || targetIn(namingPane()) }
     // The files that pane showed under those paths, for the service to compare with what has the names when it gets there. Asked for
     // together with actionTarget(), before any question: a question can stay open for long. The tree only shows names.
     // For the photo on screen its picture counts, for other files the grid's pictures, then what the folder had.
-    function actionSeen() { return focusRegion === "tree" ? undefined : gridScope ? gridSeen() : previewSeen() }
+    function actionSeen() { return photoGrid.menuChoice ? photoGrid.menuChoice.seen : seenIn(actionPane) }
+    function seenIn(pane) { return pane === "tree" ? undefined : pane === "grid" ? gridSeen() : previewSeen() }
     function previewSeen() { return viewer.seenFiles(fileGrid.seenFiles()) }
     function gridSeen() { return combinedMode ? previewSeen() : fileGrid.seenFiles() }
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
@@ -1144,13 +1159,6 @@ ApplicationWindow {
         Layout.rightMargin: Theme.gapXs
     }
 
-    // A pinned folder panel makes room instead of covering the photo, except in narrow windows.
-    readonly property int treeInset: treePanel.visible && viewer.treePinned && app.width >= 720 ? treePanel.width : 0
-    // Width of the canvas hidden by the folder panel, pinned or overlaid; centred overlays avoid it.
-    readonly property int canvasCover: treePanel.visible ? treePanel.width : 0
-
-
-
     Item {
         id: previewVisuals
         z: -4 // Stable controller layer survives native reparenting.
@@ -1357,7 +1365,7 @@ ApplicationWindow {
                     lineHeight: previewStatePanel.tight ? 1.15 : 1.4
                     text: ({ folder: qsTr("Folder"), unsupported: qsTr("Glancelot can't preview this file type"),
                              failed: app.openFailed ? app.failureReason : qsTr("This photo could not be shown."),
-                             none: qsTr("Select a photo in the grid to preview it here."), empty: qsTr("This folder is empty."),
+                             none: qsTr("Select a photo in the grid to preview it here."), empty: photoGrid.stateName === "nomatch" ? qsTr("The filter hides everything in this folder.") : qsTr("This folder is empty."),
                              inaccessible: qsTr("This folder can't be opened.") })[previewStatePanel.stateName] || ""
                     color: Theme.muted
                     font.pixelSize: Theme.textSmall
@@ -1740,8 +1748,6 @@ ApplicationWindow {
         background: CommandMenuItem.Backdrop { menu: menu }
     }
     component MenuRule: CommandMenuItem.Rule {}
-    // A long file name keeps both ends so a destructive row stays on one line and still names its target.
-    function menuName(name) { return name.length > 30 ? name.slice(0, 18) + "…" + name.slice(-10) : name }
     function openCanvasMenu(x, y) {
         if (!paneAvailable("preview") || modalOpen) return
         canvasMenu.popup(canvas, Math.max(0, Math.min(x, canvas.width - 1)), Math.max(0, Math.min(y, canvas.height - 1)))
@@ -1754,7 +1760,13 @@ ApplicationWindow {
         if (row >= 0) photoGrid.chooseForMenu(row)
         photoGrid.focusGrid()
         gridMenu.row = row
-        gridMenu.targets = photoGrid.deletionTargets()
+        gridMenu.path = row >= 0 ? fileGrid.pathAt(row) : ""
+        gridMenu.targets = row >= 0 ? photoGrid.deletionTargets() : []
+        let photos = 0
+        for (const path of gridMenu.targets) if (fileGrid.kindAt(fileGrid.rowOf(path)) === "image" && ++photos > compareFlow.atMost) break
+        gridMenu.photos = photos
+        gridMenu.folder = fileGrid.directory
+        gridMenu.seen = gridSeen()
         gridMenu.popup(photoGrid, x, y)
     }
     ContextMenu {
@@ -1783,20 +1795,75 @@ ApplicationWindow {
     ContextMenu {
         id: gridMenu
         objectName: "gridContextMenu"
+        // What it was opened for. Rows can arrive, leave and move while it is open, so its commands take nothing else: the file under
+        // the pointer, or all that was selected with it, each as it was shown then. On empty space there is neither.
         property int row: -1
+        property string path: ""
         property var targets: []
-        CommandMenuItem { host: app; commandId: "grid-open"; available: gridMenu.row >= 0 }
-        CommandMenuItem { host: app; commandId: "grid-up" }
-        CommandMenuItem { host: app; commandId: "grid-select-all" }
+        property int photos: 0       // among them, counted no further than one more than can be compared
+        property string folder: ""
+        property var seen: undefined
+        readonly property bool several: targets.length > 1
+        readonly property string leaf: app.leafName(path)
+        function run(id) {
+            if (id === "grid-up" || id === "grid-select-all") { app.invoke(id); return }
+            const wanted = ["grid-open", "rename", "reveal-in-file-manager"].indexOf(id) >= 0 ? [path] : targets
+            const here = wanted.filter(path => fileGrid.rowOf(path) >= 0), gone = here.length < wanted.length
+            if (here.length === 0) {
+                deleteFlow.showNotice(wanted.length === 1 ? app.fillText(qsTr("“%1” isn't in this folder any more."), [app.leafName(wanted[0])])
+                                                          : qsTr("These items aren't in this folder any more."))
+                return
+            }
+            // The question about a deletion names those that are gone.
+            photoGrid.menuChoice = { origin: "command", folder: folder, current: path, paths: id === "delete-selection" ? wanted : here, seen: seen }
+            try { app.invoke(id) } finally { photoGrid.menuChoice = null }
+            if (gone && id === "copy-path") deleteFlow.showNotice(qsTr("Some of these items aren't in this folder any more. The paths of the others were copied."))
+        }
+        readonly property QtObject rows: QtObject { // the host of its rows
+            function scopeAllows(id) { return app.scopeAllows(id) }
+            function keyHint(id) { return app.keyHint(id) }
+            function commandLabel(id) { return app.commandLabel(id) }
+            function invoke(id) { gridMenu.run(id) }
+        }
+        CommandMenuItem {
+            host: gridMenu.rows; commandId: "grid-open"; available: gridMenu.row >= 0
+            label: gridMenu.several ? "" : qsTr("Open")
+            pattern: qsTr("Open “%1”"); targetName: gridMenu.leaf
+        }
+        CommandMenuItem { host: gridMenu.rows; commandId: "grid-up" }
+        CommandMenuItem { host: gridMenu.rows; commandId: "grid-select-all" }
         MenuRule { visible: compareRow.available || compareOpenRow.available }
-        CommandMenuItem { id: compareRow; host: app; commandId: "compare"; available: gridMenu.targets.length > 1 }
-        CommandMenuItem { id: compareOpenRow; host: app; commandId: "compare-with-current"; available: gridMenu.row >= 0 && !app.combinedMode && viewer.imageWidth > 0 && fileGrid.kindAt(gridMenu.row) === "image" }
+        CommandMenuItem {
+            id: compareRow
+            host: gridMenu.rows; commandId: "compare"; available: gridMenu.photos > 1
+            label: gridMenu.photos > compareFlow.atMost ? "" : qsTr("Compare %1 photos").arg(gridMenu.photos)
+        }
+        CommandMenuItem {
+            id: compareOpenRow
+            host: gridMenu.rows; commandId: "compare-with-current"; available: gridMenu.photos > 0 && !app.combinedMode && viewer.imageWidth > 0
+            label: gridMenu.photos === 1 ? qsTr("Compare with the open photo") : gridMenu.photos > compareFlow.atMost ? "" : qsTr("Compare %1 photos with the open one").arg(gridMenu.photos)
+        }
         MenuRule { visible: gridMenu.targets.length > 0 }
         CommandMenuItem {
-            host: app; commandId: "delete-selection"; iconName: "trash"; danger: true
+            host: gridMenu.rows; commandId: "rename"; available: gridMenu.row >= 0
+            label: gridMenu.several ? "" : qsTr("Rename…")
+            pattern: qsTr("Rename “%1”…"); targetName: gridMenu.leaf
+        }
+        CommandMenuItem {
+            host: gridMenu.rows; commandId: "reveal-in-file-manager"; available: gridMenu.row >= 0
+            label: gridMenu.several ? "" : qsTr("Show in folder")
+            pattern: qsTr("Show “%1” in its folder"); targetName: gridMenu.leaf
+        }
+        CommandMenuItem {
+            host: gridMenu.rows; commandId: "copy-path"; available: gridMenu.row >= 0
+            label: gridMenu.several ? qsTr("Copy %1 paths").arg(gridMenu.targets.length) : qsTr("Copy path")
+        }
+        MenuRule { visible: gridMenu.targets.length > 0 }
+        CommandMenuItem {
+            host: gridMenu.rows; commandId: "delete-selection"; iconName: "trash"; danger: true
             available: gridMenu.targets.length > 0
-            label: gridMenu.targets.length === 1 ? app.fillText(qsTr("Move “%1” to the %2"), [app.menuName(app.leafName(gridMenu.targets[0])), deleteFlow.trashName])
-                : qsTr("Move %1 items to the %2").arg(gridMenu.targets.length).arg(deleteFlow.trashName)
+            label: gridMenu.several ? qsTr("Move %1 items to the %2").arg(gridMenu.targets.length).arg(deleteFlow.trashName) : ""
+            pattern: qsTr("Move “%1” to the %2"); targetName: gridMenu.targets.length ? app.leafName(gridMenu.targets[0]) : ""; destination: deleteFlow.trashName
         }
     }
     ContextMenu {
@@ -2832,15 +2899,20 @@ ApplicationWindow {
         source: "ExportDialog.qml"
         anchors.fill: parent
         z: 27
+        property string pane: "" // that had the keys at the command. The dialog asks again while it is open, and has them itself then
+        property var folders: [] // in the tree, whose cursor is out of reach meanwhile
         function targets() {
             if (app.comparing) return app.previewItem.length ? [app.previewItem] : [] // never the selection of the grid, which is hidden
-            const selected = photoGrid.deletionTargets()
-            return selected.length ? selected : (viewer.filePath.length ? [viewer.filePath] : [])
+            return pane === "tree" ? folders : app.targetIn(pane || app.namingPane()).paths
         }
-        function seen() { return app.gridMode ? app.gridSeen() : app.previewSeen() }
+        function seen() { return app.comparing ? app.previewSeen() : app.seenIn(pane || app.namingPane()) }
         function request() {
             active = true
-            if (item) item.request(targets(), fileGrid.directory.length ? fileGrid.directory : viewer.directory)
+            pane = app.namingPane()
+            folders = app.targetIn("tree").paths
+            // A folder in the tree is listed relative to the folder that it is in.
+            if (item) item.request(targets(), pane === "tree" && !app.comparing ? "" : fileGrid.directory.length ? fileGrid.directory : viewer.directory)
+            if (!app.modalOpen) pane = "" // nothing to export, so no dialog
         }
         onLoaded: { item.host = app; item.targetsProvider = targets; item.seenProvider = seen }
         Connections { // here, not in ExportDialog.qml: the dialog does not exist until this first request
@@ -2850,7 +2922,7 @@ ApplicationWindow {
         Connections {
             target: exportFlow.item
             function onNotice(text) { deleteFlow.showNotice(text, "info") }
-            function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusContent) }
+            function onFlowClosed() { exportFlow.pane = ""; if (!app.modalOpen) Qt.callLater(app.focusContent) }
         }
     }
     Loader { // B2-SLIM-B: what an interruption left. It loads when there is something to say, or when the command asks

@@ -172,11 +172,12 @@ Rectangle {
                 }
 
                 Text {
+                    objectName: "exposureSummary"
                     textFormat: Text.PlainText
                     text: root.model ? root.model.exposureSummary : ""
                     font.family: Theme.monoFamily
                     font.pixelSize: Theme.textSmall
-                    color: Theme.primary
+                    color: Theme.text
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                     visible: text.length > 0
@@ -201,7 +202,7 @@ Rectangle {
                     UiIcon {
                         name: "map-pin"
                         size: 14
-                        color: Theme.accent
+                        color: Theme.muted
                     }
 
                     Text {
@@ -344,7 +345,7 @@ Rectangle {
                 text: qsTr("filtered")
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textCaption
-                color: Theme.accent
+                color: Theme.text
             }
         }
 
