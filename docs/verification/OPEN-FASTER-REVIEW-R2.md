@@ -34,7 +34,7 @@
 | Question | Result |
 | --- | --- |
 | How often is it replaced? | Once. Only the state `Silent` allows it, and the fresh one runs as `Replaced` (`decode_client.cpp:70`) |
-| A photo that crashes the decoder before its first answer | The waiting one dies, a fresh scaled one dies, one full decode dies, then the message. Three processes at most, and no loss is counted, because the fresh one didn't answer either |
+| A photo that crashes the decoder before its first answer | The waiting one dies, a fresh scaled one dies, one full decode dies, then the message. So one process more than before the change. Only if the folder's late first look is still open is the photo read once more, as before. No loss is counted, because the fresh one didn't answer either |
 | An old answer for a newer photo | Not possible. `start()` and `cancel()` end the session, both handlers compare the process and the generation first, and the old process is disconnected |
 | A second process left behind | No. The old one goes through `retireIoProcess`, as every stopped decoder does |
 | Memory and place | The fresh one books its place and memory like any decoder. The 32 MiB of the waiting one were given back when it was taken |
@@ -68,7 +68,7 @@ The other `of_fault_*` rows belong to the first review, above all `of_fault_grid
 | Question | Result |
 | --- | --- |
 | From the request to the picture on screen? | Not quite. From the moment the photo asks for a decoder to the moment its pixels reach the interface. Finding the next photo, the upload and the drawing aren't in it. They are the same code in both builds, so the difference between the builds stands, but the number isn't the whole wait |
-| The right decode? | Yes. The generation goes up once for each opened photo, and reading the same photo again keeps it. Full detail comes later and isn't taken |
+| The right decode? | Yes, as long as no photo is opened twice. Opening gives a photo a new generation, and the script takes the newest one. Full detail has the same generation, comes later and isn't taken. See R8 |
 | In turns? | Yes, but always "without" first |
 | Something thrown away? | No row is dropped silently. A cached photo, a missing decode, lost trace entries, a wrong number of photos, a window that isn't in front or an exit code stop the whole run. The first photo of each process is left out, and the README says so |
 | Cold or warm? | Everything is warm: the files are read once before, and both builds have run before they are measured. The printed table doesn't say so |
@@ -91,6 +91,7 @@ The other `of_fault_*` rows belong to the first review, above all `of_fault_grid
 - **R5.** If a run with the 67-megapixel photo fails, the script stops before it writes the table and the JSON, and the rounds before it are lost for the table. The folder `runs` keeps the raw reports, so keep it.
 - **R6.** `show_it_waits()` has no time limit of its own, and an error while it looks for processes leaves that viewer running. Look for a left-over `glancelot` on the test machine after a failed run.
 - **R7.** The Windows plan doesn't pass `GLANCELOT_SOURCE_CACHE`. Without that variable in the environment, both builds download the two TIFF sources again, or stop if they can't.
+- **R8.** If the viewer opens the same photo again by itself, because it believes that the file has changed, the script would time the second decode, without a word. Nothing changes the generated photos, so I don't expect it. One line in `measured()` would rule it out: stop if the chosen decode ends after the photo's `shown_ns`, which the driver already records.
 
 ## Unverified
 
