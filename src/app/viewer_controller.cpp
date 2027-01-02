@@ -513,7 +513,7 @@ struct ViewerController::Private {
     // Back or Forward has been pressed. Where it goes is known when the drive has answered, and the view stays until then.
     void press(const QString& folder) {
         explicitPositionIntent=true;restorePending=false;
-        if(recoveryUx.newest().kind==Move::Kind::Step&&counts(recoveryUx.newest().job))stopJobs(); // an older step must not arrive after it
+        if(counts(stepJob))stopJobs(); // an older step must not arrive after it, whatever was pressed since
         navigationIntents.clear();
         noteUserMove(Move::Kind::History,folder);
         listAgain();
