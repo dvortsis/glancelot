@@ -40,5 +40,5 @@ if(BUILD_TESTING)
   add_test(NAME mark_filter_ui COMMAND mark_filter_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/mark_filter_ui-results.txt,txt" -o -,txt)
   set_tests_properties(mark_filter_ui PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
-  glancelot_test_labels(mark_filter_ui LABELS ui process)
+  glancelot_test_labels(mark_filter_ui LABELS ui process clipboard)
 endif()
