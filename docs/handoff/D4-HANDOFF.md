@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Branch | `claude/d4-monitor-colour`, draft PR 203 with base `lead/integrate-27` |
-| Base | `545f5959778a1f0e730e7ce7c7091550af72494d`, the tip of `lead/integrate-27` |
-| Code | `61bb5657825435592e7134905d078dce003533ae`; only documents follow |
+| Base | `545f5959778a1f0e730e7ce7c7091550af72494d` of `lead/integrate-27`; its later tip `5952c9a4` is merged in without a conflict, because some of its tests didn't build before |
+| Code | `c686f77e756fadefb8a0c3052ca596bf50cd190c`; only documents follow |
 | Status | Written, not yet compiled. One Linux run and one run with faults are queued; the lead adds their results. A Windows plan is ready |
 
 On Windows, a photo is shown in the colours of the monitor it is on, by that monitor's ICC profile: in the main window, a comparison, the reference window, panels in windows of their own and a presentation. Before, only the presentation tried to, and it mostly found no profile.
@@ -41,6 +41,8 @@ Granted: `src/render/image_canvas.cpp`, `src/app/display_manager.cpp`, `tests/ou
 ## Tests
 
 `output_colour` draws the canvas, `output_colour_app` the app's own windows with the real decoder, `output_colour_displays` moves a window between two generated screens. Every display is generated.
+
+On Windows `output_colour_app` needs the desktop and is skipped elsewhere, like those of `render_reuse_app`.
 
 **Results:** none yet. Nothing was built or run when this was written. Must be green on Linux: the three above, `capability`, `capability_ui`, `monitor_output`, `monitor_customization`, `monitor_customization_ui`, `render_reuse`, `render_reuse_app`, `reference_pin`, `reference_pin_native`, `compare_panes`, `compare_panes_ui`, `view_quality`, `view_quality_ui`, `photo_canvas`, `viewport`, `translation_coverage_ui`, `resource_ledger` and every other program that compiles the canvas.
 
