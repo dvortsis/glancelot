@@ -28,7 +28,9 @@ Item {
     readonly property int glyphSize: Theme.glyphSize
     readonly property int target: (Theme.largeTargets ? Theme.buttonWidth : Theme.buttonWidth - Theme.gapXs) + glyphSize - Theme.iconSize
     readonly property bool saying: feedback.visible
-    readonly property real noticeFloor: feedback.visible ? y + feedback.y : shown ? y : Infinity // where a notice has to end
+    readonly property real noticeFloor: feedback.visible ? y + (shown ? Math.min(0, feedback.y) : feedback.y) : shown ? y : Infinity // where a notice has to end
+    // Large text in a narrow place: the four labels share a row of it, and another program's label shows only where it has room beside them.
+    readonly property real labelMost: Math.floor((room - (otherLabelSign.wanted ? otherLabelSign.implicitWidth : 0)) / 4)
     // The same for what a person presses: it keeps clear of a bar that only waits for the pointer too, or it would move away under it.
     readonly property real pressFloor: Math.min(noticeFloor, allowed && fits ? y : Infinity)
     signal noticeRequested(string text, string kind, bool keep, var group) // `group`: undefined, or as in DeleteFlow.joinNotice()
@@ -203,7 +205,7 @@ Item {
                         id: labelButton
                         required property var modelData
                         objectName: "cullingLabel-" + modelData.id
-                        implicitWidth: Math.max(bar.target, ownMark.implicitWidth + 2 * Theme.gapXs)
+                        implicitWidth: Math.max(bar.target, Math.min(ownMark.implicitWidth + 2 * Theme.gapXs, bar.labelMost))
                         selected: bar.marks.labelId === modelData.id
                         text: selected ? modelData.unset : modelData.set
                         command: "label-" + modelData.id
@@ -214,8 +216,10 @@ Item {
                     }
                 }
                 SignButton { // a label from another program that has no button here
+                    id: otherLabelSign
                     objectName: "cullingOtherLabelSign"
-                    visible: ["", "red", "yellow", "green", "blue"].indexOf(bar.marks.labelId || "") < 0
+                    readonly property bool wanted: ["", "red", "yellow", "green", "blue"].indexOf(bar.marks.labelId || "") < 0 && bar.room >= 5 * (bar.target + 2 * Theme.gapXs)
+                    visible: wanted
                     implicitWidth: Math.max(bar.target, otherMark.implicitWidth + 2 * Theme.gapXs)
                     text: qsTr("Label: %1").arg(bar.marks.label || "")
                     LabelMark { id: otherMark; objectName: "cullingOtherLabel"; anchors.centerIn: parent; labelId: bar.marks.labelId || ""; initial: bar.marks.labelInitial || "" }
@@ -231,6 +235,7 @@ Item {
                     UiIcon { anchors.centerIn: parent; size: bar.glyphSize; name: "alert" }
                 }
                 Label {
+                    id: countLabel
                     objectName: "cullingProgress"
                     visible: bar.culling.progressKnown && implicitWidth <= bar.room - 2 * bar.target - 2 * parent.spacing
                     height: bar.target
@@ -283,10 +288,17 @@ Item {
         readonly property bool comparing: bar.host.comparing
         readonly property bool wanted: feedbackTimer.running && !bar.host.gridScope && !comparing && (!bar.shown || elsewhere)
         onComparingChanged: feedbackTimer.stop() // what it says is about a photo from before, also when the comparison ends
-        width: Math.min(feedbackText.implicitWidth + 2 * Theme.gapMd, bar.area.width - 2 * Theme.gapMd)
+        // Above a high bar in a low window there is no room. Then it is in the bar's last row for that moment, over the count or beside the
+        // buttons, whichever is wider, and never over a button. Where a photo's name has no room there, it says only what the key did.
+        readonly property real overCount: countLabel.visible ? countLabel.width : 0
+        readonly property real besideButtons: (bar.host.rtl ? stepRow.x : flow.width - stepRow.x - stepRow.width) - Theme.gapSm
+        readonly property real placeInBar: Math.max(overCount, besideButtons)
+        readonly property bool inBar: bar.shown && bar.y - height - Theme.gapSm < bar.area.y && placeInBar >= 3 * Theme.textSmall
+        readonly property int padding: inBar ? Theme.gapXs : Theme.gapMd
+        width: inBar ? placeInBar : Math.min(feedbackText.implicitWidth + 2 * padding, bar.area.width - 2 * Theme.gapMd)
         height: feedbackText.implicitHeight + 2 * Theme.gapXs
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: bar.shown ? -height - Theme.gapSm : bar.height - height
+        x: !inBar ? (bar.width - width) / 2 : flow.x + (overCount >= besideButtons ? stepRow.x + countLabel.x : bar.host.rtl ? 0 : flow.width - width)
+        y: inBar ? flow.y + stepRow.y + (stepRow.height - height) / 2 : bar.shown ? -height - Theme.gapSm : bar.height - height
         visible: opacity > 0 && !comparing // it doesn't fade out over the compared photos
         opacity: wanted ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.durationFast } }
@@ -298,10 +310,12 @@ Item {
         Label {
             id: feedbackText
             anchors.centerIn: parent
-            width: Math.min(implicitWidth, parent.width - 2 * Theme.gapMd)
+            width: Math.min(implicitWidth, parent.width - 2 * parent.padding)
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
-            text: feedback.elsewhere ? bar.host.fillText(qsTr("%1: %2"), [bar.host.shownName(feedback.path), feedback.text]) : feedback.text
+            readonly property string named: bar.host.fillText(qsTr("%1: %2"), [bar.host.shownName(feedback.path), feedback.text])
+            TextMetrics { id: namedRoom; font: feedbackText.font; text: feedbackText.named }
+            text: feedback.elsewhere && !(feedback.inBar && namedRoom.advanceWidth > feedback.width - 2 * feedback.padding) ? named : feedback.text
             color: Theme.text
             font.pixelSize: Theme.textSmall
         }
