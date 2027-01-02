@@ -224,7 +224,7 @@ private slots:
         QVERIFY(asks());
         QCOMPARE(culling->filter(), QString("rejected"));
         QCOMPARE(showing(), QStringList({"p2", "p3", "p5", "p6"}));    // the grid behind it has them
-        QCOMPARE(targets(), QStringList({"p2.png", "p2.xmp", "p5.png", "p5.xmp", "p6.png", "p6.xmp"}));
+        QCOMPARE(targets(), QStringList({"p2.png", "p2.png.xmp", "p5.png", "p5.png.xmp", "p6.png", "p6.png.xmp"}));
         // The question says what they are, where they are, and that their sidecars go as well.
         const QString folder = QFileInfo(media.dir.path()).fileName();
         QVERIFY2(question().startsWith("Move 3 rejected photos in “" + folder + "” to the "), qPrintable(question()));
@@ -245,10 +245,10 @@ private slots:
         QVERIFY(seenPart("deleteLeftOut")->property("text").toString().contains("doesn't match"));
         QCOMPARE(bin->taken(), QStringList());
         clickSeen("deleteConfirm");
-        QTRY_COMPARE_WITH_TIMEOUT(bin->taken(), QStringList({"p2.png", "p2.xmp", "p3.png", "p3.xmp", "p6.png", "p6.xmp"}), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(bin->taken(), QStringList({"p2.png", "p2.png.xmp", "p3.png", "p3.png.xmp", "p6.png", "p6.png.xmp"}), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!h->fileOperations.busy() && !h->object("deleteConfirmation")->property("visible").toBool(), kWait);
         for (const int i : {0, 3, 4}) QCOMPARE(contentOf(media.path(i)), media.bytes[media.path(i)]);
-        QVERIFY(QFile::exists(media.dir.filePath("p4.xmp")) && QFile::exists(media.dir.filePath("p5.xmp")));
+        QVERIFY(QFile::exists(media.dir.filePath("p4.png.xmp")) && QFile::exists(media.dir.filePath("p5.png.xmp")));
         mark(media.path(0), "rate-2");                                 // nothing holds marks back afterwards
         QVERIFY(allWritten(media));
     }
@@ -266,8 +266,8 @@ private slots:
         clickSeen("deleteConfirm"); if (QTest::currentTestFailed()) return;
         const auto closed = qScopeGuard([this] { QMetaObject::invokeMethod(h->object("deleteResults"), "close"); });
         QTRY_VERIFY_WITH_TIMEOUT(h->object("deleteResults")->property("opened").toBool(), kWait);
-        QCOMPARE(bin->taken(), QStringList({"p3.png", "p3.xmp"}));
-        QVERIFY(QFile::exists(media.path(1)) && QFile::exists(media.dir.filePath("p2.xmp")));
+        QCOMPARE(bin->taken(), QStringList({"p3.png", "p3.png.xmp"}));
+        QVERIFY(QFile::exists(media.path(1)) && QFile::exists(media.dir.filePath("p2.png.xmp")));
         QStringList reasons;
         for (auto* reason : namedAll(h->window, "deleteFailureReason")) reasons << reason->property("text").toString();
         QCOMPARE(reasons.size(), 2);
