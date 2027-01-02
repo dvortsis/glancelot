@@ -1580,6 +1580,7 @@ private slots:
         // Grid keys win over window shortcuts remapped onto the same chords.
         QVERIFY(h.viewer.setBinding("tree", "Ctrl+A"));
         QVERIFY(h.viewer.setBinding("sort-reverse", ""));
+        QVERIFY(h.viewer.setBinding("pan-right", "")); // KEYBOARD-PAN has that key in the photo view
         QVERIFY(h.viewer.setBinding("sort", "Shift+Right"));
         auto* label = named(h.window->contentItem(), "gridSelectionCount"); QVERIFY(label);
         QVERIFY(!label->isVisible());

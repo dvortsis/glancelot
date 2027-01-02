@@ -567,6 +567,12 @@ void ImageCanvas::setImageValue(const QVariant& value) {
     if (value.metaType()==QMetaType::fromType<glancelot::PhotoImage>()) setPhoto(value.value<glancelot::PhotoImage>());
     else setPhoto(value.value<QImage>());
 }
+QVariant ImageCanvas::frameOf(const QVariant& photo,const QVariant& frame) {
+    glancelot::PhotoImage shown(frame.value<QImage>());
+    const auto of=photo.value<glancelot::PhotoImage>();
+    shown.identity=of.identity; shown.sourceToken=of.sourceToken;
+    return QVariant::fromValue(shown);
+}
 void ImageCanvas::keepDrawable(const glancelot::PhotoImage& photo) {
     m_drawable={}; m_drawableBytes.release();
     if (photo.isNull()) return;
@@ -622,11 +628,14 @@ void ImageCanvas::askForDetail() {
 }
 void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
     if (value.cacheKey()==m_photo.cacheKey()) return;
+    // The next picture of an animation that can't be shown: the same message would come back at once.
+    const bool frame=!value.isNull() && value.revision==0;
     if (value.samePhoto(m_photo)) {
         // The card was lost and the next renderer has not been here yet. If this one is too large, it draws the smaller pixels again.
         const bool fresh=m_photoState!=PhotoState::Drawn || (m_drawnIn && m_drawnIn!=glancelot::render::GraphicsWatch::generation(window()));
         if (m_drawable.isNull() && fresh && value.refines(m_photo)) keepDrawable(m_photo);
-        m_photo=value; reportRendererError({});
+        if (frame) keepDrawable({}); else reportRendererError({});
+        m_photo=value;
         emit imageChanged(); update();
         return;
     }
@@ -638,8 +647,7 @@ void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
     else if (value.identity!=0) m_graphicsName=QStringLiteral("photo %1").arg(value.identity);
     else if (m_graphicsName.isEmpty()) m_graphicsName=QStringLiteral("canvas %1").arg(quintptr(this));
     endLoupe(); m_photo=value; m_rotation=0; m_pan={}; m_fitMode="shrink";
-    // The next frame of an animation that can't be shown: the same message would come back at once.
-    if (value.isNull() || value.identity!=0) reportRendererError({});
+    if (!frame) reportRendererError({});
     followGraphics(); refreshFit();
     if (keepZoom) { m_zoom=lockedZoom; m_fitMode.clear(); emit viewChanged(); }
     emit imageChanged(); update();
@@ -738,6 +746,18 @@ void ImageCanvas::panBy(qreal dx,qreal dy) {
     if (m_photo.isNull() || !std::isfinite(dx) || !std::isfinite(dy)) return;
     m_pan+=QPointF(dx,dy); m_fitMode.clear(); emit viewChanged(); update();
 }
+QPointF ImageCanvas::panLimit() const {
+    if (m_photo.isNull()) return {};
+    const QSizeF shown=QSizeF(m_rotation%180!=0?sourceSize().transposed():sourceSize())*(m_zoom/dpr());
+    const auto beyond=[](qreal photo,qreal view) { return photo-view<1?qreal(0):(photo-view)/2; }; // less than a pixel is rounding
+    return {beyond(shown.width(),width()),beyond(shown.height(),height())};
+}
+QPointF ImageCanvas::panWithin(qreal dx,qreal dy) const {
+    if (m_photo.isNull() || !std::isfinite(dx) || !std::isfinite(dy)) return {};
+    const QPointF limit=panLimit();
+    const auto part=[](qreal at,qreal by,qreal limit) { return by>0?std::clamp(limit-at,qreal(0),by):std::clamp(-limit-at,by,qreal(0)); };
+    return {part(m_pan.x(),dx,limit.x()),part(m_pan.y(),dy,limit.y())};
+}
 QVariantMap ImageCanvas::viewState() const {
     const auto center=imagePointAt(width()/2, height()/2);
     return {{"fit",m_fitMode},{"zoom",m_zoom},{"centerX",center.x()},{"centerY",center.y()},{"sourceWidth",sourceSize().width()},{"sourceHeight",sourceSize().height()},{"rotation",m_rotation}};
@@ -825,7 +845,7 @@ void ImageCanvas::cycleBackground() {
     emit backdropPicked(next);
 }
 void ImageCanvas::geometryChange(const QRectF& now,const QRectF& old) {
-    QQuickRhiItem::geometryChange(now,old); refreshFit();
+    QQuickRhiItem::geometryChange(now,old); m_resizing=true; refreshFit(); m_resizing=false;
 }
 
 

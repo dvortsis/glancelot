@@ -36,6 +36,8 @@ class ImageCanvas : public QQuickRhiItem {
     Q_PROPERTY(qreal zoom READ zoom NOTIFY viewChanged)
     Q_PROPERTY(QString fitMode READ fitMode NOTIFY viewChanged)
     Q_PROPERTY(int rotation READ rotation NOTIFY viewChanged)
+    // KEYBOARD-PAN: how far the photo's middle can lie from the view's, each way, before an edge of the photo comes into view. 0: it fits.
+    Q_PROPERTY(QPointF panLimit READ panLimit NOTIFY viewChanged)
     Q_PROPERTY(QColor background READ background WRITE setBackground NOTIFY appearanceChanged)
     Q_PROPERTY(bool checkerboard READ checkerboard WRITE setCheckerboard NOTIFY appearanceChanged)
     // What lies behind the photo, as one value: "checker" or a colour as #rrggbb. The command steps through the presets and
@@ -72,6 +74,9 @@ public:
     void setPhoto(const glancelot::PhotoImage& photo);
     QVariant imageValue() const { return QVariant::fromValue(m_photo); }
     void setImageValue(const QVariant& value);
+    // ANIMATION-PLACE: a picture of an animation, or a page, as a PhotoImage of that photo. So the next one keeps the view, as a better
+    // tier does, unless it has another size. Its contents have no revision (0), so that it never counts as more detail of the one before.
+    Q_INVOKABLE static QVariant frameOf(const QVariant& photo, const QVariant& frame);
     qreal zoom() const { return m_zoom; }
     QString fitMode() const { return m_fitMode; }
     int rotation() const { return m_rotation; }
@@ -111,6 +116,11 @@ public:
     Q_INVOKABLE void actualSize();
     Q_INVOKABLE void zoomAt(qreal factor, qreal x, qreal y);
     Q_INVOKABLE void panBy(qreal dx, qreal dy);
+    QPointF panLimit() const;
+    // The part of such a move that stays within panLimit. A photo that was dragged past it only comes back. panBy() itself has no limit.
+    Q_INVOKABLE QPointF panWithin(qreal dx, qreal dy) const;
+    // While viewChanged comes because the view has another size. Its middle still shows the same place then, except in a mode that fits.
+    Q_INVOKABLE bool resizing() const { return m_resizing; }
     Q_INVOKABLE QVariantMap viewState() const;
     Q_INVOKABLE void setViewState(const QVariantMap& state);
     // Fixed 33-cube RGB atlas, shared by presentation canvases; null means identity.
@@ -164,7 +174,7 @@ private:
     qreal dpr() const;
     void refreshFit();
     void askForDetail();
-    // D3: what graphics_watch.hpp knows the photo by. The frames of an animation have no name and keep that of their photo.
+    // D3: what graphics_watch.hpp knows the photo by. The pictures of an animation have that of their photo (frameOf).
     QString m_graphicsName;
     QString m_leftOutName; // m_graphicsName, if that photo is left out
     QString m_drawnName; // the photo that the card drew last, or none. Written by the renderer while the GUI thread waits
@@ -185,6 +195,7 @@ private:
     QImage m_outputColorLut;
     qreal m_zoom{1};
     qreal m_lastDpr{1};
+    bool m_resizing{false};
     QPointF m_pan;
     QString m_fitMode{"shrink"};
     int m_rotation{};

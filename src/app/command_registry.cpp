@@ -152,6 +152,9 @@ static const std::vector<Command> registry {
     {"compare-remove-pane","Compare: remove this photo (the file stays)","",false,"compare"},
     {"compare-close","Close the comparison","",false,"compare"},
     {"focus-path","Edit the folder path","",false,"global"}, {"copy-folder-path","Copy the folder path","",false,"global"},
+    // KEYBOARD-PAN: a zoomed photo, in the photo view, beside the grid and in a comparison. The grid has Shift+arrow for its selection.
+    {"pan-left","Pan left","Shift+Left",true,"canvas"}, {"pan-right","Pan right","Shift+Right",true,"canvas"},
+    {"pan-up","Pan up","Shift+Up",true,"canvas"}, {"pan-down","Pan down","Shift+Down",true,"canvas"},
     // B3 (F070)
     {"export-selection", "Export selection as CSV or path list", "Ctrl+Shift+E"},
     {"paste-path","Go to the folder path on the clipboard","",false,"global"},

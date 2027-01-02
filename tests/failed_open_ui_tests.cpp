@@ -101,7 +101,7 @@ QString errorProblem(Harness& h, const QString& path, const QString& reason) {
     if (detail.contains("alpha", Qt::CaseInsensitive)) return "the reason mentions the alpha: " + detail;
     if (!sizeLabel(h).isEmpty()) return "the size label shows " + sizeLabel(h);
     for (const auto* label : {"Fit", "Rotate"}) if (!button(h, label) || button(h, label)->isEnabled()) return QString("%1 is enabled").arg(label);
-    for (const auto* id : {"fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"}) {
+    for (const auto* id : {"fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual", "pan-left"}) {
         if (allowed(h, id)) return QString("the %1 key is allowed").arg(id);
         QVariant runnable, why; // the command search
         QMetaObject::invokeMethod(h.window, "routeAllows", Q_RETURN_ARG(QVariant, runnable), Q_ARG(QVariant, QString(id)));

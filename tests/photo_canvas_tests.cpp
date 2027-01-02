@@ -106,6 +106,11 @@ QTransform placeIn(const ImageCanvas& canvas,qreal scale) {
 // Scaled from the whole one, as the decoder does it.
 PhotoImage scaled(quint64 revision=1){static const QImage pixels=photo(kWhole).scaled(kScaled,Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);return {pixels.copy(),kWhole,7,revision,DecodeTier::Fit};}
 PhotoImage whole(quint64 revision=1){static const QImage pixels=photo(kWhole);return {pixels.copy(),kWhole,7,revision,DecodeTier::Full};}
+// A picture of an animation of that photo, in one colour.
+QVariant frame(const PhotoImage& of,QColor colour,QSize size=kWhole) {
+    QImage pixels(size,QImage::Format_RGBA8888);pixels.fill(colour);
+    return ImageCanvas::frameOf(QVariant::fromValue(of),QVariant::fromValue(pixels));
+}
 }
 
 class PhotoCanvasTests : public QObject {
@@ -213,6 +218,40 @@ private slots:
         canvas.zoomTo(1);
         canvas.setImage(photo({100,80}));                               // a plain image is never the same photo
         QCOMPARE(canvas.fitMode(),QString("shrink"));
+    }
+
+    // ANIMATION-PLACE: the pictures of an animation come one after the other on top of the photo that the viewer has of it.
+    void theNextPictureKeepsTheViewAndShowsAtOnce() {
+        Stage stage({1600,1000},1);
+        if(!stage.ready)NO_DEVICE();
+        stage.canvas->setPhoto(scaled());stage.draw();
+        stage.canvas->rotateClockwise();stage.canvas->zoomTo(.3);stage.canvas->panBy(30,20); // the scaled pixels are enough there
+        const auto view=stage.canvas->viewState();
+        for(const QColor colour:{QColor(Qt::blue),QColor(Qt::red),QColor(Qt::green)}) {
+            stage.canvas->setImageValue(frame(scaled(),colour));
+            QCOMPARE(stage.draw().pixelColor(800,500),colour);QCOMPARE(stage.canvas->viewState(),view);
+            QCOMPARE(stage.canvas->rendererError(),QString());
+        }
+        stage.canvas->setPhoto(scaled());QCOMPARE(stage.canvas->viewState(),view); // and back to the photo
+    }
+    void aPictureOfAnotherPhotoOrSizeStartsANewView() {
+        ImageCanvas canvas;canvas.setSize({800,500});
+        canvas.setImageValue(frame(scaled(),Qt::blue));
+        auto another=scaled();another.identity=8;
+        for(const auto& next:{frame(another,Qt::red),frame(another,Qt::green,{3000,4000})}) {
+            canvas.rotateClockwise();canvas.zoomTo(1);
+            canvas.setImageValue(next);
+            QCOMPARE(canvas.rotation(),0);QCOMPARE(canvas.fitMode(),QString("shrink"));
+        }
+    }
+    // One that the graphics card can't take: the message neither blinks with each picture nor outlives the animation.
+    void aMessageStaysUntilAPhotoComes() {
+        ImageCanvas canvas;canvas.setSize({800,500});
+        canvas.setPhoto(scaled());canvas.setImageValue(frame(scaled(),Qt::blue));canvas.reportRendererError("too large");
+        QSignalSpy changes(&canvas,&ImageCanvas::rendererErrorChanged);
+        canvas.setImageValue(frame(scaled(),Qt::red));canvas.setImageValue(frame(scaled(),Qt::green,{3000,4000}));
+        QCOMPARE(canvas.rendererError(),QString("too large"));QCOMPARE(changes.count(),0);
+        canvas.setPhoto(scaled());QCOMPARE(canvas.rendererError(),QString());
     }
 
     void changedContentsShowAtOnce() {

@@ -104,7 +104,7 @@ ApplicationWindow {
         return true
     }
     property real keptZoom: 0 // zoom lock: the magnification from before a failed open, for the next photo that opens
-    readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"]
+    readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual", "pan-left", "pan-right", "pan-up", "pan-down"]
     // Only after a failed open: while a photo loads, or with none open, keys and chords work as always.
     function needsPicture(id) { return openFailed && !comparing && pictureCommands.indexOf(id) >= 0 }
     function plainStatus(text) { return text.replace(/^Safe mode · /, "") }
@@ -647,7 +647,7 @@ ApplicationWindow {
     function invoke(id) {
         if (comparing && compareFlow.takes(id)) return
         if (holdsBack(id)) { deleteFlow.showNotice(heldBackText, "info"); return } // in the photo view too, where there is no status bar
-        if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); return }
+        if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); else keyboardPan.explain(id); return }
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
     }
@@ -761,7 +761,7 @@ ApplicationWindow {
     // Explicit routes (toolbar, command search, menus) are looser than keys only in the combined view, where a canvas
     // command runs whichever pane has focus.
     function routeAllows(id) {
-        if (commandBlockedReason(id).length || needsPicture(id) || (comparing && compareFlow.blockedReason(id).length)) return false
+        if (commandBlockedReason(id).length || needsPicture(id) || keyboardPan.reason(id).length || (comparing && compareFlow.blockedReason(id).length)) return false
         const scope = scopeOf(id)
         if (scope === "compare") return comparing
         if (scope === "canvas") return !gridMode || isDetached("preview")
@@ -776,6 +776,7 @@ ApplicationWindow {
         const scope = scopeOf(id)
         if (scope === "compare") return comparing ? "" : qsTr("Only while you compare photos")
         if (needsPicture(id) && (!gridMode || isDetached("preview"))) return qsTr("No photo is shown")
+        if (keyboardPan.reason(id).length && (!gridMode || isDetached("preview"))) return keyboardPan.reason(id)
         return scope === "canvas" ? qsTr("Not in grid view") : scope === "grid" ? qsTr("Needs the folder grid") : scope === "tree" ? qsTr("Needs the folder tree") : ""
     }
     // Keys the grid and tree handle themselves are unbound commands; menus still show them.
@@ -859,9 +860,10 @@ ApplicationWindow {
         if (viewer.culling.isLeftover()) return // the rest of a key that was held with Ctrl or Shift, or that held the view
         chordCancel()
         const info = commandInfo[id]
-        if (info && info.hold) startHold(info); else { heldStep.begin(id); invoke(id) }
+        if (info && info.hold) startHold(info); else { heldStep.begin(id); keyboardPan.begin(id); invoke(id) }
     }
     HeldStep { id: heldStep; objectName: "heldStep"; host: app }
+    KeyboardPan { id: keyboardPan; objectName: "keyboardPan"; host: app; photoCanvas: canvas; comparison: compareFlow }
     function startHold(info) {
         if (!routeAllows(info.id)) return
         if (info.id === "hold-actual") { if (comparing) compareFlow.hold(info.steps[0]); else canvas.beginHold(pointerX, pointerY, info.steps[0]); wakeHud() }
@@ -1252,7 +1254,7 @@ ApplicationWindow {
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
             // None while photos are compared, which frees its texture. It stays visible for that, behind them.
-            image: app.comparing ? null : viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo
+            image: app.comparing ? null : viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? canvas.frameOf(viewer.photo, viewer.animationController.frameImage) : viewer.photo
             background: "#191919" // photo backdrop, deliberately independent of the interface palette
             nearest: viewer.exactPixels
             focus: !app.gridMode
