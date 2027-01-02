@@ -71,11 +71,19 @@ First do "Prepare once" in the [README](README.md). The build must contain D4.
 1. Leave a photo open on a monitor whose profile Glancelot names.
 2. Connect to this PC from the other computer with **Remote Desktop Connection**. Wait ten seconds.
 
-**You should see:** the photo in its plain colours. Capabilities says "This monitor has no colour profile, so photos are shown in sRGB."
+**You should see:** the photo in its plain colours. Capabilities says "The system doesn't tell Glancelot this monitor's colour profile, so photos are shown in sRGB."
 
 3. End the session, sign in at this PC again and wait ten seconds.
 
 **You should see:** the colours from before, and the name of the profile in Capabilities.
+
+4. Close Glancelot. Connect from the other computer again, and start Glancelot in that session with the same photo.
+
+**You should see:** the photo in its plain colours, and the same sentence as in step 2.
+
+5. Leave Glancelot open. End the session, sign in at this PC and wait ten seconds.
+
+**You should see:** the colours of this monitor, and the name of its profile in Capabilities.
 
 ## Results
 
