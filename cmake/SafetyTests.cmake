@@ -53,10 +53,10 @@ if(BUILD_TESTING)
   target_link_libraries(glancelot-perf-fixtures PRIVATE Qt6::Core Qt6::Gui)
 endif()
 
-# libFuzzer target for the metadata header parser. Off by default; never part of ctest.
+# libFuzzer targets for what comes from outside: metadata, .xmp files, a decoder's answers, settings. Off by default; never part of ctest.
 #   cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DGLANCELOT_FUZZ=ON -DBUILD_TESTING=OFF
-#   cmake --build build-fuzz --target metadata_fuzz
-option(GLANCELOT_FUZZ "Build the libFuzzer metadata target (clang only, ASan + UBSan)" OFF)
+#   cmake --build build-fuzz --target metadata_fuzz xmp_fuzz ipc_fuzz settings_fuzz
+option(GLANCELOT_FUZZ "Build the libFuzzer targets (clang only, ASan + UBSan)" OFF)
 if(GLANCELOT_FUZZ)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     message(FATAL_ERROR "GLANCELOT_FUZZ needs clang with the GNU-style driver (libFuzzer).")
@@ -76,4 +76,19 @@ if(GLANCELOT_FUZZ)
   target_link_libraries(xmp_fuzz PRIVATE Qt6::Core)
   target_compile_options(xmp_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1)
   target_link_options(xmp_fuzz PRIVATE ${glancelot_fuzz_flags})
+  # F4: what a decoder process says to the viewer. -fno-access-control: the target hands the answers to the readers' private parts.
+  qt_add_executable(ipc_fuzz tests/fuzz/ipc_fuzz.cpp src/app/decode_client.cpp src/app/decode_client.hpp
+    include/glancelot/thumbnail_service.hpp)
+  target_include_directories(ipc_fuzz PRIVATE include src/app)
+  target_link_libraries(ipc_fuzz PRIVATE glancelot_core glancelot_platform Qt6::Core Qt6::Gui Qt6::Concurrent)
+  target_compile_options(ipc_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1 -fno-access-control)
+  target_link_options(ipc_fuzz PRIVATE ${glancelot_fuzz_flags})
+  # F4: settings.json, and a file that is imported or restored.
+  qt_add_executable(settings_fuzz tests/fuzz/settings_fuzz.cpp src/app/settings_file.cpp include/glancelot/settings_file.hpp
+    src/app/settings_policy.cpp src/app/settings_recovery.cpp)
+  target_include_directories(settings_fuzz PRIVATE include src/app)
+  target_link_libraries(settings_fuzz PRIVATE Qt6::Core Qt6::Gui)
+  target_compile_options(settings_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1)
+  target_link_options(settings_fuzz PRIVATE ${glancelot_fuzz_flags})
+  qt_add_resources(settings_fuzz settings_fuzz_theme PREFIX "/" BASE assets FILES assets/themes/catalog.json)
 endif()

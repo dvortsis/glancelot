@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Writes the committed inputs for tests/fuzz/metadata_fuzz.cpp. Every byte is synthetic; see README.md.
+"""Writes the committed inputs for metadata_fuzz, ipc_fuzz and settings_fuzz (tests/fuzz). Every byte is synthetic; see README.md.
 
-    python tests/fuzz/corpus/generate.py           # write seeds/ and regressions/
+    python tests/fuzz/corpus/generate.py           # write seeds/, regressions/, ipc/ and settings/
     python tests/fuzz/corpus/generate.py --check   # fail if the committed files differ from this script
 """
+import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -220,11 +222,95 @@ def regressions():
     }
 
 
+def protocol(header, constant):
+    """The version that the viewer expects, from its source: answers of another one are refused at once and would test nothing."""
+    text = (Path(__file__).resolve().parents[3] / "src/worker" / header).read_text(encoding="utf-8")
+    return int(re.search(constant + r" = (\d+);", text)[1])
+
+
+def line(**message):
+    return json.dumps(message, separators=(",", ":")).encode() + b"\n"
+
+
+def ipc():
+    """What tests/fuzz/ipc_fuzz.cpp reads: the reader with its request, the bytes that arrive at a time, and the answers."""
+    photo, sidecar = protocol("decode_protocol.hpp", "kDecodeProtocolVersion"), protocol("sidecar_protocol.hpp", "kVersion")
+
+    def start(reader, choice=0, step=0):
+        return bytes([reader + 4 * choice, step])
+
+    def decode(tier, width, height, final, whole=False):
+        """Both answers for one photo; with `whole`, the viewer asked for all of it after the first."""
+        size = dict(sourceWidth=40, sourceHeight=30, sourceToken="r1:" + "0" * 64)
+        probe = line(protocol=photo, phase="probe", width=width, height=height, bytes=width * height * 4, held=0, scales=True, pictures=1, tier=tier, **size)
+        if whole:
+            tier, width, height = "full", 40, 30
+        return probe + line(protocol=photo, phase="decoded", width=width, height=height, stride=width * 4, final=final, color="sRGB", tier=tier, **size)
+
+    def thumb(**more):
+        return line(id=1, **more)
+
+    def animation(request, **more):
+        return line(protocol=photo, id=request, **more)
+
+    picture = dict(phase="picture", delay=50, width=4, height=2)
+    marks = dict(stars=3, flag=1, starsBefore=0, label=0, labelText="Green")
+    return {
+        "photo-full.bin": start(0) + decode("full", 40, 30, True),
+        "photo-full-in-pieces.bin": start(0, step=7) + decode("full", 40, 30, True),
+        "photo-fit.bin": start(0, 1) + decode("fit", 20, 15, False),
+        "photo-fit-raised.bin": start(0, 2) + decode("fit", 20, 15, True, whole=True),
+        "photo-revision.bin": start(0, 3) + line(protocol=photo, phase="revision", sourceToken="r1:" + "a" * 64),
+        "photo-error.bin": start(0) + line(protocol=photo, phase="error", error="Cannot decode."),
+        "thumbnail.bin": start(1, 0, 5) + thumb(phase="takes", bytes=4800) + thumb(
+            phase="thumb", width=4, height=2, bytes=32, seen=dict(volume="1", file="2", born="3", changed="4", modified="5", bytes="6", link=False)) + b"\x80" * 32,
+        "thumbnail-large.bin": start(1, 1) + thumb(phase="large", held=1000000),
+        "thumbnail-alone.bin": start(1, 2) + thumb(phase="thumb", width=1, height=1, bytes=4) + b"\xff" * 4,
+        "thumbnail-error.bin": start(1) + thumb(phase="error", error="Thumbnail failed."),
+        "animation.bin": start(2, 1, 9) + animation(1, phase="count", count=2, done=True) + animation(2, phase="room", bytes=32)
+        + animation(3, number=0, held=1000, **picture) + animation(4, phase="room", bytes=32) + animation(5, number=1, **picture)
+        + animation(6, phase="end", count=2),
+        "animation-pages.bin": start(2, 2) + animation(1, number=0, **picture) + animation(2, number=1, damaged=True, **picture)
+        + animation(3, phase="wait", count=1) + animation(4, phase="wait", count=2) + animation(5, number=2, **picture),
+        "animation-failed.bin": start(2) + animation(1, phase="failed"),
+        "sidecar-read.bin": start(3) + line(protocol=sidecar, id=1, refusal=0, marks=marks, hasStars=True, starsUnknown=False, hasFlag=True, hasLabel=True,
+                                            ratingInDoubt=False, labelInDoubt=False, bytes=0),
+        "sidecar-edit.bin": start(3) + line(protocol=sidecar, id=2, stars=5, flag=2, label="Red", bytes=100),
+    }
+
+
+def settings():
+    """What tests/fuzz/settings_fuzz.cpp reads: settings.json, a zero byte, and the file that is imported or restored."""
+    pane = dict(region="left", order=0, extent=280, visible=True, frozen=False)
+    layout = dict(version=1, locked=False, center=dict(orientation="horizontal", ratio=0.5, mode="preview"), panes=dict(tree=pane))
+    everything = dict(
+        schema=1, appearance=dict(family="slate-ice", mode="dark"), textScale=1.25, reducedMotion=True, highContrast=False, largeTargets=False,
+        boundary="loop", wheel="zoom", wheelModifiers=dict(ctrl="zoom", shift="pan-horizontal"), nearest=True, backdrop="theme", filmstrip=True,
+        tree=True, treePinned=False, hiddenItems=False, cullingAdvance=True, openInNewWindow=False, sort=dict(key="name", descending=False, seed=1),
+        storageProfile="auto", bindings={"view-grid": "G"}, layouts={"1": layout}, layoutPresets=dict(Mine=layout),
+        windows={"1": dict(folder="", image="", saved=1)}, favorites=[], unknown=dict(kept=[1, 2.5, None, "text"]),
+        monitorCustomization=dict(version=1, slots={"1": dict(panes=dict(tree=dict(detached=False)), presets={})}))
+
+    def text(value):
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
+
+    newer = dict(everything, layouts={"1": dict(layout, version=2), "2": layout}, layoutPresets=[1])
+    return {
+        "everything.bin": text(everything),
+        "small-and-everything.bin": text(dict(schema=1)) + b"\0" + text(everything),
+        "newer-layouts.bin": text(newer) + b"\0" + text(everything),
+        "import-newer-layouts.bin": text(everything) + b"\0" + text(newer),
+        "newer-schema.bin": text(dict(schema=2)) + b"\0" + text(dict(schema=2)),
+        "damaged.bin": text(everything)[:200] + b"\0" + text(everything),
+        "wrong-types.bin": text(everything) + b"\0" + text({name: [value] for name, value in everything.items() if name != "schema"}),
+    }
+
+
 def main():
     root = Path(__file__).resolve().parent
     check = "--check" in sys.argv[1:]
     errors = []
-    for folder, files in (("seeds", seeds()), ("regressions", regressions())):
+    for folder, files in (("seeds", seeds()), ("regressions", regressions()), ("ipc", ipc()), ("settings", settings())):
         directory = root / folder
         if not check:
             directory.mkdir(exist_ok=True)

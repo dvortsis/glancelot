@@ -1,0 +1,6 @@
+	{"protocol":8,"id":1,"phase":"count","count":2,"done":true}
+{"protocol":8,"id":2,"phase":"room","bytes":32}
+{"protocol":8,"id":3,"number":0,"held":1000,"phase":"picture","delay":50,"width":4,"height":2}
+{"protocol":8,"id":4,"phase":"room","bytes":32}
+{"protocol":8,"id":5,"number":1,"phase":"picture","delay":50,"width":4,"height":2}
+{"protocol":8,"id":6,"phase":"end","count":2}
