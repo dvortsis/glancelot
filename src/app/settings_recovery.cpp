@@ -1,5 +1,6 @@
 #include "glancelot/settings_recovery.hpp"
 #include "settings_raw.hpp"
+#include "settings_nesting.hpp"
 #include "settings_package.hpp"
 #include "file_lock.hpp"
 #include "name_guard.hpp"
@@ -87,7 +88,8 @@ RawMember classify(QByteArray bytes) {
     if(error.error!=QJsonParseError::NoError||!parsed.isObject())result.kind=ParseKind::Corrupt;
     else {
         const auto schema=parsed.object().value(QStringLiteral("schema"));
-        result.kind=schema.isDouble()&&schema.toDouble()==1?ParseKind::Supported:ParseKind::Unsupported;
+        // Too deep counts as unsupported, not as damaged: the bytes stay, and nothing takes their place.
+        result.kind=schema.isDouble()&&schema.toDouble()==1&&!settings_detail::nestedTooDeeply(result.bytes)?ParseKind::Supported:ParseKind::Unsupported;
     }
     return result;
 }

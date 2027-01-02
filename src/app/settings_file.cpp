@@ -4,6 +4,7 @@
 #include "layout_preset_names.hpp"
 #include "name_guard.hpp"
 #include "settings_keys.hpp"
+#include "settings_nesting.hpp"
 #include "settings_transaction.hpp"
 #include "settings_raw.hpp"
 #include "settings_retry.hpp"
@@ -48,6 +49,7 @@ SettingsStatus parseExisting(const QString& path, QJsonObject& out, QByteArray* 
     if (error.error != QJsonParseError::NoError || !document.isObject()) return {SettingsStatus::Corrupt};
     const auto object = document.object();
     if (object.value("schema").toInt() != 1) return {SettingsStatus::Unsupported};
+    if (settings_detail::nestedTooDeeply(bytes)) return {SettingsStatus::Unsupported}; // never written. Another look wouldn't help, so not "unreadable"
     out = object;
     return {};
 }
@@ -187,8 +189,9 @@ Result transact(const Request& input,const Editor& edit,const PreimageWriter& pr
         return finish(decision.decision);
     }
     decision.replacement["schema"]=1;
-    const auto bytes=QJsonDocument(decision.replacement).toJson(QJsonDocument::Indented);
-    if(bytes.size()>kMaxSettingsBytes)return finish(ordinary?Code::WriteFailed:Code::LimitExceeded);
+    const auto text=fileText(decision.replacement,kMaxSettingsBytes);
+    if(!text)return finish(ordinary?Code::WriteFailed:Code::LimitExceeded);
+    const auto& bytes=*text;
     if(stage(Stage::BeforeEvidence))return finish(Code::WriteFailed);
     if(cancelled())return finish(Code::Cancelled);
     if(request.validate) {const auto checked=request.validate();if(checked.code!=Code::Ok)return finish(checked.code,checked.detail);}
@@ -494,6 +497,10 @@ bool settings_detail::importSettings(const QString& sourceFilePath, QString* err
     const int schema = imported.value(QStringLiteral("schema")).toInt(1);
     if (schema > 1) {
         if (error) *error = QStringLiteral("Import file has an unsupported newer schema.");
+        return false;
+    }
+    if (nestedTooDeeply(bytes)) {
+        if (error) *error = QStringLiteral("Import file is nested too deeply to be used.");
         return false;
     }
     details.leftOut = settings_keys::keepPreferences(imported); // files of earlier versions hold everything

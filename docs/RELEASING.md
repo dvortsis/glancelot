@@ -129,6 +129,7 @@ Glancelot keeps six kinds of files in its settings folder: `settings.json`, `ses
 
 - **Only add.** A new key is fine, and a file without it must still work. Never rename or remove a key, give it another meaning or another kind of value, or change the order of an enumeration whose number is stored. Something that can't be done this way is a breaking change.
 - **Keep what you don't know.** A version leaves keys that it doesn't know as they are, because a newer version may have written them.
+- **At most 32 levels in `settings.json`.** A file whose lists and objects are nested deeper isn't used and isn't changed (`src/app/settings_nesting.hpp`). The deepest that the app writes today has 10. An older version keeps its limit, so stay far below it.
 - `tests/persisted_format_tests.cpp` reads the files in `tests/fixtures/persisted/1.0` and writes the journal's lines again, byte for byte. It fails when a key is renamed.
 - **A new key in `settings.json`** also goes into `src/app/settings_keys.hpp` and, with a value that isn't the default, into the newest fixture. Until 1.0.0 is out that is the folder `1.0`. After that, a released folder never changes: copy it to one for the version you work on, add the key there, and let the test read both.
 - The names and paths in the fixtures are made up. Never commit files from a real settings folder. `.gitattributes` keeps their line ends, because each journal line has a checksum.

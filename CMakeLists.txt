@@ -435,6 +435,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/IncompletePhotoTests.cmake) # INCOMPLETE-PHOTO
   include(cmake/DisplayNamesTests.cmake) # CLEAN-TEXT; also adds src/app/display_names.hpp to glancelot_platform
   include(cmake/UnreadablePresetsTests.cmake) # PRESETS-UNREADABLE
+  include(cmake/SettingsNestingTests.cmake) # SETTINGS-LIMIT
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
