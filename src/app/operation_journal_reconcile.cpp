@@ -1,5 +1,6 @@
 #include "operation_journal_internal.hpp"
 #include "copy_safety.hpp"
+#include "display_text.hpp"
 #include "name_guard.hpp"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -29,7 +30,9 @@ namespace glancelot::journal {
 using namespace detail;
 namespace {
 QString folderOf(const QString& path) { return QDir::cleanPath(QFileInfo(path).path()); }
-QString shown(const QString& path) { return QDir::toNativeSeparators(path); }
+// For sentences only.
+QString shown(const QString& path) { return glancelot::detail::displayName(QDir::toNativeSeparators(path)); }
+QString shownName(const QString& path) { return glancelot::detail::displayName(QFileInfo(path).fileName()); }
 
 #ifdef Q_OS_WIN
 // With the \\?\ prefix, so that a path over MAX_PATH isn't reported as missing.
@@ -253,11 +256,11 @@ void addFinding(OperationJournal::ReconcileReport& report, BackupFinding finding
 // program's newer one.
 QString stillThere(const ItemIntent& intent, const TargetSnapshot& original, const QString& path) {
     return (intent.preimagePath.isEmpty() ? QStringLiteral("An older copy of %1 is still in this folder as %2.")
-                                          : QStringLiteral("Another version of %1 is still in this folder as %2.")).arg(QFileInfo(original.path).fileName(), QFileInfo(path).fileName());
+                                          : QStringLiteral("Another version of %1 is still in this folder as %2.")).arg(shownName(original.path), shownName(path));
 }
 QString notTheOriginal(const QString& path) { return QStringLiteral("%1 is not the file that was recorded, so it was not moved.").arg(shown(path)); }
 QString nameIsFree(const TargetSnapshot& original, const QString& path) {
-    return QStringLiteral("%1 is no longer in this folder. An older copy is kept as %2.").arg(QFileInfo(original.path).fileName(), shown(path));
+    return QStringLiteral("%1 is no longer in this folder. An older copy is kept as %2.").arg(shownName(original.path), shown(path));
 }
 
 // One pass over one operation whose owner is gone.
@@ -411,7 +414,7 @@ private:
             if (held.seen == Seen::Absent) continue;
             const Look name = look(original.path, original.identity.volume);
             if (name.seen == Seen::Unreachable) return {Held::Unreachable, {}, path, {}};
-            const QString file = QFileInfo(original.path).fileName();
+            const QString file = shownName(original.path);
             const Held occupied{Held::Kept, BackupState::TargetOccupied, path, stillThere(intent, original, path)};
             const Held alsoHas{Held::Kept, BackupState::TargetOccupied, path, QStringLiteral("%1 also has the name %2, which couldn't be removed. Glancelot tries again when it next starts.").arg(file, shown(path))};
             if (name.seen == Seen::Present) {
@@ -454,7 +457,7 @@ private:
         if (verdict.resolved && (waits(name) || (verdict.outcome == Outcome::Done && intent.kind != Kind::Trash && syncName(name) == Synced::No))) return tryLater();
         // For example after its folder was renamed: nothing looks for the hidden name again, so the report has to say it.
         if (verdict.resolved && verdict.outcome == Outcome::Unknown && !intent.backupPath.isEmpty() && look(intent.source.path, intent.source.identity.volume).seen == Seen::Absent)
-            verdict.message += QStringLiteral("; if its folder was moved or renamed, look there for %1").arg(QFileInfo(intent.backupPath).fileName());
+            verdict.message += QStringLiteral("; if its folder was moved or renamed, look there for %1").arg(shownName(intent.backupPath));
         return verdict;
     }
     Verdict judge(const ItemState& item, const ItemIntent& intent, bool inPlace) {
@@ -1046,7 +1049,7 @@ bool matches(const TargetSnapshot& recorded, const MutationTarget& now, bool fol
 
 namespace detail {
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away) {
-    const QString file = name.original.isEmpty() ? QStringLiteral("A file") : QFileInfo(name.original).fileName();
+    const QString file = name.original.isEmpty() ? QStringLiteral("A file") : shownName(name.original);
     if (away && name.otherDrive)
         return {{id}, name.index, name.path, name.original, BackupState::RecordDamaged,
                 QStringLiteral("%1 can't be checked, because another drive is in its place now, or the drive has another number since it was connected again. The drive has to be back as it was.").arg(shown(name.path)), true};
@@ -1129,7 +1132,7 @@ OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, S
             const Look at = look(name.path, original.identity.volume), own = look(original.path, original.identity.volume);
             const auto say = [&finding](BackupState state, const QString& message) { finding.state = state; finding.message = message; };
             // A file with both names is not two versions: the next start takes the second name away.
-            if (!item->holdsOriginal() || (own.seen == Seen::Present && at.seen == Seen::Present && extraName(name.path, at, original.path, own))) finding.message = QStringLiteral("%1 is kept as %2. Glancelot looks at it again when it next starts.").arg(QFileInfo(original.path).fileName(), shown(name.path));
+            if (!item->holdsOriginal() || (own.seen == Seen::Present && at.seen == Seen::Present && extraName(name.path, at, original.path, own))) finding.message = QStringLiteral("%1 is kept as %2. Glancelot looks at it again when it next starts.").arg(shownName(original.path), shown(name.path));
             else if (own.seen == Seen::Present) say(BackupState::TargetOccupied, stillThere(intent, original, name.path));
             else if (at.seen == Seen::Present && !isOriginal(original, at)) say(BackupState::IdentityMismatch, notTheOriginal(name.path));
             else say(BackupState::RestoreFailed, nameIsFree(original, name.path));

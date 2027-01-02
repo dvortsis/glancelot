@@ -141,17 +141,25 @@ inline bool selectFormat(QImageReader& reader, QIODevice& source) {
     return false;
 }
 
-// The orientation in EXIF data, 1 if it has none. It is looked for as Qt does in a JPEG file: in each directory in turn.
-inline int exifOrientation(QByteArrayView exif) {
-    if (exif.startsWith(QByteArrayView("Exif\0\0", 6))) exif = exif.sliced(6);
-    const bool big = exif.startsWith("MM");
-    const auto number = [&](qint64 at, int bytes) -> quint32 {
-        if (at + bytes > exif.size()) return 0;
+// The numbers of 2 and 4 bytes in EXIF data. One that isn't all in there is 0.
+struct ExifNumbers {
+    QByteArrayView exif;
+    bool big = false;
+    explicit ExifNumbers(QByteArrayView bytes) : exif(bytes.startsWith(QByteArrayView("Exif\0\0", 6)) ? bytes.sliced(6) : bytes), big(exif.startsWith("MM")) {}
+    bool valid() const { return (big || exif.startsWith("II")) && (*this)(2, 2) == 42; }
+    quint32 operator()(qint64 at, int bytes) const {
+        if (at < 0 || at + bytes > exif.size()) return 0;
         const char* data = exif.data() + at;
         if (bytes == 2) return big ? qFromBigEndian<quint16>(data) : qFromLittleEndian<quint16>(data);
         return big ? qFromBigEndian<quint32>(data) : qFromLittleEndian<quint32>(data);
-    };
-    if ((!big && !exif.startsWith("II")) || number(2, 2) != 42) return 1;
+    }
+};
+
+// The orientation in EXIF data, 1 if it has none. It is looked for as Qt does in a JPEG file: in each directory in turn.
+inline int exifOrientation(QByteArrayView bytes) {
+    const ExifNumbers number(bytes);
+    const QByteArrayView exif = number.exif;
+    if (!number.valid()) return 1;
     qint64 behind = 8; // no directory starts in front of the end of the one before it
     for (qint64 at = number(4, 4); at >= behind && at + 2 <= exif.size(); at = number(behind - 4, 4)) {
         behind = at + 2 + qint64(number(at, 2)) * 12 + 4;
@@ -162,6 +170,28 @@ inline int exifOrientation(QByteArrayView exif) {
         }
     }
     return 1;
+}
+
+// Whether EXIF data says Adobe RGB (1998), as cameras do: the colour space isn't a known one (65535), and the index of the
+// interoperability directory is R03. The first alone can be any colour space. Each directory is looked through once.
+inline bool exifSaysAdobeRgb(QByteArrayView bytes) {
+    const ExifNumbers number(bytes);
+    if (!number.valid()) return false;
+    const auto find = [&](qint64 directory, quint32 tag) -> qint64 { // the place of its entry, 0 if there is none
+        if (directory < 8) return 0;
+        const int entries = int(number(directory, 2));
+        for (qint64 entry = directory + 2, end = entry + qint64(entries) * 12; entry < end && entry + 12 <= number.exif.size(); entry += 12)
+            if (number(entry, 2) == tag) return entry;
+        return 0;
+    };
+    const auto below = [&](qint64 directory, quint32 tag) -> qint64 { // the directory that an entry leads to
+        const qint64 entry = find(directory, tag);
+        return entry > 0 && number(entry + 2, 2) == 4 && number(entry + 4, 4) == 1 ? number(entry + 8, 4) : 0;
+    };
+    const qint64 details = below(number(4, 4), 0x8769), space = find(details, 0xA001);
+    if (space == 0 || number(space + 2, 2) != 3 || number(space + 8, 2) != 0xFFFF) return false;
+    const qint64 index = find(below(details, 0xA005), 1);
+    return index > 0 && number(index + 2, 2) == 2 && number(index + 4, 4) == 4 && number.exif.sliced(index + 8, 4) == QByteArrayView("R03\0", 4);
 }
 
 // How the reader's picture has to be turned. Use it in place of QImageReader::transformation, which doesn't know the
@@ -248,9 +278,10 @@ inline bool tiffRowsAreWhole(QIODevice& source, int page, bool floating) {
     return whole;
 }
 
-// Whether a JPEG file has the marker of Adobe's programs. The markers are found as libjpeg finds them: other bytes in
-// front of one are passed over.
-inline bool hasAdobeMarker(QIODevice& source) {
+// Goes through the segments in front of the pixels of a JPEG file. The markers are found as libjpeg finds them: other bytes in front of
+// one are passed over. `found` gets the marker, the place of what is in the segment and its length, and ends this with true.
+template <typename Found>
+bool findJpegSegment(QIODevice& source, Found found) {
     qint64 at = 2, start = 0;
     QByteArray block; // from start on
     const auto next = [&]() -> int {
@@ -271,39 +302,63 @@ inline bool hasAdobeMarker(QIODevice& source) {
         }
         if (marker < 0 || marker == 0xD8 || marker == 0xD9 || marker == 0xDA) return false;
         if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) continue; // these have no length
-        const QByteArray head = bytesAt(source, at, 7);
+        const QByteArray head = bytesAt(source, at, 2);
         if (head.isEmpty()) return false;
-        const int length = qFromBigEndian<quint16>(head.constData());
-        if (marker == 0xEE && length >= 14 && head.endsWith("Adobe")) return true;
-        at += (std::max)(2, length);
+        const int length = (std::max)(2, int(qFromBigEndian<quint16>(head.constData())));
+        if (found(marker, at + 2, length - 2)) return true;
+        at += length;
         block.clear();
     }
     return false;
 }
 
+// Whether a JPEG file has the marker of Adobe's programs.
+inline bool hasAdobeMarker(QIODevice& source) {
+    return findJpegSegment(source, [&](int marker, qint64 at, int length) { return marker == 0xEE && length >= 12 && bytesAt(source, at, 5) == "Adobe"; });
+}
+
+// Whether a JPEG file is in Adobe RGB (1998) by its EXIF data, the first in the file. Not one with a profile: that says more, also if
+// it can't be read.
+inline bool jpegSaysAdobeRgb(QIODevice& source) {
+    const QByteArray exif("Exif\0\0", 6), icc("ICC_PROFILE\0", 12);
+    bool looked = false, adobe = false, profile = false;
+    findJpegSegment(source, [&](int marker, qint64 at, int length) {
+        if (marker == 0xE2 && length >= icc.size() && bytesAt(source, at, icc.size()) == icc) profile = true;
+        if (marker == 0xE1 && !looked && length >= exif.size() && bytesAt(source, at, exif.size()) == exif) {
+            looked = true;
+            adobe = exifSaysAdobeRgb(bytesAt(source, at, length));
+        }
+        return profile || (looked && !adobe);
+    });
+    return adobe && !profile;
+}
+
+// What there is to say about the colours of a picture without a profile, if they aren't simply taken for sRGB.
+enum class ColourNote { None, PlainInk, AdobeRgb };
+
 // A picture in cyan, magenta, yellow and black becomes one in sRGB: by its own profile, or else as if each ink took away
-// all of its colour, which `plainInk` then says. Others stay as they are.
-inline QImage inkToRgb(QImage image, bool* plainInk = nullptr) {
+// all of its colour, which `note` then says. Others stay as they are.
+inline QImage inkToRgb(QImage image, ColourNote* note = nullptr) {
     if (image.format() != QImage::Format_CMYK8888) return image;
     if (image.colorSpace().colorModel() == QColorSpace::ColorModel::Cmyk) {
         const QImage shown = image.convertedToColorSpace(QColorSpace::SRgb, QImage::Format_RGB32);
         if (!shown.isNull()) return shown;
     }
-    if (plainInk) *plainInk = true;
+    if (note) *note = ColourNote::PlainInk;
     image.setColorSpace({});
     image.convertTo(QImage::Format_RGB32);
     return image;
 }
 
 // Reads the picture that the reader has come to, in a format whose pixels the reader gets right or nearly so.
-inline QImage readPage(QImageReader& reader, bool* plainInk = nullptr) {
+inline QImage readPage(QImageReader& reader, ColourNote* note = nullptr) {
     const QByteArray format = reader.format();
     if (format == "tiff") {
         const QImage::Format pixels = reader.imageFormat();
         const bool direct = pixels == QImage::Format_CMYK8888 || (pixels != QImage::Format_Invalid && QImage::toPixelFormat(pixels).bitsPerPixel() >= 64);
         if (direct && !tiffRowsAreWhole(*reader.device(), (std::max)(0, reader.currentImageNumber()), QImage::toPixelFormat(pixels).typeInterpretation() == QPixelFormat::FloatingPoint)) return {};
         QImage image = emptyPicture(reader, pixels);
-        return reader.read(&image) ? inkToRgb(std::move(image), plainInk) : QImage();
+        return reader.read(&image) ? inkToRgb(std::move(image), note) : QImage();
     }
     if (format == "gif") passFrontFrame(reader);
     QImage image = reader.read();
@@ -314,7 +369,11 @@ inline QImage readPage(QImageReader& reader, bool* plainInk = nullptr) {
             std::transform(line, line + qsizetype(image.width()) * 4, line, [](uchar value) { return uchar(255 - value); });
         }
     }
-    return inkToRgb(std::move(image), plainInk);
+    if (format == "jpeg" && !image.isNull() && image.format() != QImage::Format_CMYK8888 && !image.colorSpace().isValid() && jpegSaysAdobeRgb(*reader.device())) {
+        image.setColorSpace(QColorSpace::AdobeRgb);
+        if (note) *note = ColourNote::AdobeRgb;
+    }
+    return inkToRgb(std::move(image), note);
 }
 
 // Reads the first picture; the reader goes on behind it. The canvas of an animated WebP file is transparent where no
@@ -343,8 +402,8 @@ inline QImage readFirstPicture(QImageReader& reader, QBuffer& copy) {
 }
 
 // Reads the picture of a reader that selectFormat set up: the right way up, and never in CMYK. Use it in place of
-// QImageReader::read, except for RAW previews, which are JPEG, and files with several pictures (readFirstPicture, readPage).
-inline QImage readImage(QImageReader& reader, bool* plainInk = nullptr) {
+// QImageReader::read, except for files with several pictures (readFirstPicture, readPage).
+inline QImage readImage(QImageReader& reader, ColourNote* note = nullptr) {
     const QByteArray format = reader.format();
     if (format == "webp") {
         QBuffer copy;
@@ -357,7 +416,7 @@ inline QImage readImage(QImageReader& reader, bool* plainInk = nullptr) {
         const auto turns = reader.autoTransform() ? transformation(reader) : QImageIOHandler::TransformationNone;
         return transformed(reader.read(), turns);
     }
-    if (format != "tga" && format != "bmp") return readPage(reader, plainInk);
+    if (format != "tga" && format != "bmp") return readPage(reader, note);
     // Scale at the end, when the pixels are right.
     const QSize scaled = reader.scaledSize();
     reader.setScaledSize({});

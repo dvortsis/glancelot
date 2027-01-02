@@ -559,6 +559,13 @@ private slots:
         for (const char* id : {"colour.working", "colour.embeddedProfiles", "colour.output.main", "colour.output.presentation", "colour.hdr", "colour.physical"}) QVERIFY2(!service.item(QString::fromLatin1(id)).isEmpty(), id);
         QCOMPARE(service.colourSummary(), QString("Colours are shown in sRGB."));
     }
+    void adobeRgbFromTheDetailsIsNamed() { // ADOBE-RGB-EXIF
+        const QString path = media->filePath("adobe"); QVERIFY(QDir().mkpath(path)); QVERIFY(write(path + "/a.jpg", exifPhoto(0xFFFF, "R03")));
+        ViewerController viewer; CapabilityService service(viewer, quiet()); viewer.open(path + "/a.jpg");
+        QTRY_COMPARE_WITH_TIMEOUT(value(service, "colour.source", "value"), QString("Adobe RGB"), kWait);
+        QCOMPARE(value(service, "colour.source", "detail"), QString("Converted from Adobe RGB, which the photo's details name")); QCOMPARE(value(service, "colour.source", "evidence"), QString("checked"));
+        QCOMPARE(viewer.status(), QString()); // as with a profile
+    }
     void onlyAColourProblemIsInTheStatus() {
         const QString path = media->filePath("inks"); QVERIFY(QDir().mkpath(path));
         QImage inks(64, 48, QImage::Format_CMYK8888); inks.fill(0x20408010u);

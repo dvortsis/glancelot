@@ -40,7 +40,7 @@ signals:
 
 private:
     enum Kind : quint8 { Section, Block, Value, Tag, Note };
-    struct Row { Kind kind; int section; QString label, id, value; };
+    struct Row { Kind kind; int section; QString label, id, value, copied = {}; }; // `copied`: what the clipboard gets instead of the value
     QList<Row> build() const;
     QList<Row> tags(int block) const;
 

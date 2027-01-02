@@ -104,6 +104,7 @@ Rectangle {
             id: cell
             required property int index
             required property string name
+            readonly property string shownName: displayNames.of(name)
             required property string path
             required property bool isCurrent
             width: strip.vertical ? list.width-2*Theme.gapMd : (strip.compact ? 68 : 84)
@@ -113,12 +114,12 @@ Rectangle {
             padding: 2
             focusPolicy: Qt.StrongFocus
             readonly property bool chosen: strip.marked.indexOf(path) >= 0
-            Accessible.name: name + (isCurrent ? ", current photo" : "") + (chosen ? qsTr(", selected to compare") : "")
+            Accessible.name: shownName + (isCurrent ? ", current photo" : "") + (chosen ? qsTr(", selected to compare") : "")
             readonly property bool previewFailed: thumb.status === Image.Error
             Accessible.description: previewFailed ? "Preview unavailable. Open this photo" : "Open this photo"
             ToolTip.visible: hovered
             ToolTip.delay: 600
-            ToolTip.text: previewFailed ? name + " (preview unavailable)" : name
+            ToolTip.text: previewFailed ? shownName + " (preview unavailable)" : shownName
             onClicked: { strip.marked = []; viewer.open(path); strip.itemActivated(path) }
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) { if (!event.isAutoRepeat) strip.toggleMark(path); event.accepted = true }
@@ -178,7 +179,7 @@ Rectangle {
                     anchors.fill: parent
                     anchors.margins: 4
                     visible: thumb.status !== Image.Ready
-                    text: thumb.status === Image.Error ? cell.name : ""
+                    text: thumb.status === Image.Error ? cell.shownName : ""
                     color: Theme.muted
                     font.pixelSize: Theme.textCaption
                     wrapMode: Text.WrapAnywhere

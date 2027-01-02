@@ -1,4 +1,5 @@
 #include "../core/perf_context.hpp"
+#include "display_text.hpp"
 #include "../core/read_target.hpp"
 #include "../core/same_file.hpp"
 #include "name_guard.hpp"
@@ -395,7 +396,7 @@ public:
     const std::unordered_map<fs::path::string_type, QString>& kept() const { return kept_; }
 private:
     struct Seen { assets::detail::LeftInPlace left, gone; bool read{}; }; // what is still in the folder, and what was gone without us
-    static QString nameIn(const assets::detail::LeftInPlace& files, const fs::path& sidecar) { return files.neededBy(sidecar).section(QLatin1Char('/'), -1); }
+    static QString nameIn(const assets::detail::LeftInPlace& files, const fs::path& sidecar) { return glancelot::detail::displayName(files.neededBy(sidecar).section(QLatin1Char('/'), -1)); } // for a sentence
     TrashBackend& real_;
     bool wholeFolder_;
     std::stop_token cancel_;

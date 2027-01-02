@@ -240,6 +240,7 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
   - `decoded` echoes the tier that was admitted, and any other echo is an invalid decoder response.
 - **`scales`.** `probe` says whether the codec scales while it decodes. The ladder needs that as well as the 2x rule: the other codecs decode the whole photo before they scale it, so the ladder would do that work twice.
 - **`tagged`.** `decoded` says whether the photo carried a colour profile. `imageColour.tagged` comes from it and not from the status text.
+- **Adobe RGB without a profile (ADOBE-RGB-EXIF).** A JPEG file without a profile whose first EXIF data has colour space 65535 and the interoperability index `R03` is converted from Adobe RGB (1998), as a photo, a thumbnail and the preview of a RAW file. `tagged` is false, and `"color"` has a text of its own (`kAdobeRgbByExif`). Any profile in the file counts more, also one that can't be read.
 - **RAW previews** report 0 by 0 as the size of the source, because the viewer cannot know the size of the sensor image from the preview.
 - **Cache.** `reuse` also returns the facts that belong to the pixels (source size and `imageColour`), and `hit` names the whole key, bucket included, because a refresh of a reused Fit starts at its bucket.
 - **Priority.** This replaces the sentence of "Ownership, threading and bounds" that runs refinement at `Visible`. Every tier of the photo on screen runs at `Foreground`, because `IoScheduler` has no `Visible` priority, and refuses every priority below `Foreground` while two background jobs run (one on a hard disk). The photo would stay scaled. The conditions:
@@ -289,10 +290,12 @@ Granted by the lead for D1B. It adds to the protocol and to the limits; the rule
 - **A photo that can't be decoded in full** keeps its Fit, with the status "Scaled preview: the photo is too large to be shown in full detail." No Full decode of it is started while it is on screen.
 - **Damaged or unknown.** Content that starts like a supported format but can't be read is reported as damaged. Only other content gets the list of supported formats.
 
-### Protocol versions 4 and 5
+### Protocol versions 4, 5 and 7
 
 - **Version 4 (SHOWN-FILE-IDENTITY).** `decoded` adds `"seen"`, the identity of the file that was read. It is an empty object if the file changed while it was read.
 - **Version 5 (D2).** The new argument `--capabilities`, alone: the worker opens no file, answers once with `{"phase": "capabilities", "formats", "missing", "qt"}` and ends. In `decoded`, `"color"` has a text of its own for a CMYK photo without a usable profile (`kPlainInk`).
+
+- **Version 7 (INCOMPLETE-PHOTO).** `decoded` adds `"incomplete"`: a part of the picture's data isn't in the file, and what there is of it is shown. It comes from what the codecs say (`picture_end.hpp`) or from the file's own numbers, never from the pixels: JPEG, GIF (its first picture) and uncompressed BMP. PNG, WebP and TIFF can't be read then, and the error ends with `kEndsEarly`. One without a readable size ends with `kNoValidSize`. TGA, WBMP, icons and run-length BMP files can't tell. Of a RAW file only the preview is read, so nothing is said about it. Thumbnails don't ask.
 
 ### Decoder ahead (DECODER-AHEAD, protocol version 6)
 

@@ -550,6 +550,16 @@ private slots:
         QVERIFY(details.list->copy(details.row("EXIF"))); QVERIFY(clipboard->text().contains("\n0x829A Exif ExposureTime: 1/250\n"));
         QVERIFY(!details.list->copy(-1)); QVERIFY(!details.list->copy(details.list->rowCount())); QVERIFY(!details.list->toggle(details.row("Camera")));
     }
+    // CLEAN-TEXT: the line shows the name as the rest of the app does, and the clipboard gets the file's own.
+    void theFileNameIsCopiedAsItIs() {
+        const QString name = QString("a") + QChar(0x202D) + "b.jpg", shown = QString("a") + QChar(0xFFFD) + "b.jpg";
+        auto record = parsed(fullPhoto()); record.fileName = name;
+        Details details(record); auto* clipboard = QGuiApplication::clipboard();
+        QCOMPARE(details.value("File name"), shown);
+        QVERIFY(details.list->copy(details.row("File name"))); QCOMPARE(clipboard->text(), name);
+        QVERIFY(details.list->copy(details.row("More"))); QVERIFY(clipboard->text().contains(": " + name));
+        QVERIFY(details.model.copySummary().startsWith("File: " + name));
+    }
     void theSameLineInTheNextPhoto() {
         Details details(parsed(fullPhoto())); QVERIFY(details.list->toggle(details.row("IPTC")));
         const QString second = details.list->key(details.row("Keywords")), speed = details.list->key(details.row("Shutter speed"));

@@ -1,4 +1,5 @@
 #include "culling_controller.hpp"
+#include "display_text.hpp"
 #include "../core/system_path.hpp"
 #include "asset_group_internal.hpp"
 #include "directory_scan.hpp"
@@ -61,6 +62,7 @@ const QString kAdvanceKey = QStringLiteral("cullingAdvance");
 const QString kTag = QStringLiteral("toggle-tag"); // C2B
 
 QString nameOf(const QString& path) { return QFileInfo(path).fileName(); } // text only
+QString shownName(const QString& path) { return glancelot::detail::displayName(nameOf(path)); } // for sentences
 QString stemKeyOf(const QString& path) {
     const QFileInfo info(path);
     return keyFor(info.path() + QLatin1Char('/') + assets::detail::splitAssetName(info.fileName(), assets::SidecarStyle::None).stem);
@@ -77,7 +79,7 @@ LabelName nameOf(const xmp::Marks& marks) {
     case xmp::Label::Pink: return {"pink", QCoreApplication::translate("Culling", "Pink"), QCoreApplication::translate("Culling", "Pi", "initial of Pink")};
     case xmp::Label::Purple: return {"purple", QCoreApplication::translate("Culling", "Purple"), QCoreApplication::translate("Culling", "Pu", "initial of Purple")};
     case xmp::Label::Custom: { // another program's own word
-        const QString word = marks.labelText.simplified();
+        const QString word = glancelot::detail::displayLine(marks.labelText.simplified());
         return {"custom", word, word.left(1).toUpper()};
     }
     default: return {"", {}, {}};
@@ -146,17 +148,17 @@ QString say(const std::vector<Told>& parts) {
         about = part.about;
         std::array<bool, kReasons> given{};
         for (const One& one : part.photos) {
-            if (photos.isEmpty()) first = nameOf(one.path);
+            if (photos.isEmpty()) first = shownName(one.path);
             photos.insert(one.key);
             if (one.reason < 0 || std::exchange(given[std::size_t(one.reason)], true)) continue;
             const QString& text = part.reasons[one.reason];
             if (reasons.size() < kReasons && std::none_of(reasons.begin(), reasons.end(), [&text](const auto& known) { return known.second == text; }))
-                reasons.emplace_back(nameOf(one.path), text);
+                reasons.emplace_back(shownName(one.path), text);
         }
         for (const QString& name : part.kept) {
             if (kept.contains(name)) continue;
             kept.insert(name);
-            if (files.size() < kKeptNames) files << name;
+            if (files.size() < kKeptNames) files << glancelot::detail::displayName(name);
         }
     }
     if (photos.isEmpty()) return {};
@@ -1649,7 +1651,7 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
     auto edit = editFor(command);
     if (!edit || photos.isEmpty()) return 0;
     for (const auto& files : std::as_const(d->reserved)) for (const QString& path : photos) if (files.cover(path)) { // C2B
-        emit notice(QCoreApplication::translate("Culling", "Nothing was marked, because %1 is being moved, renamed or deleted. Mark it when that is done.").arg(nameOf(path)), true);
+        emit notice(QCoreApplication::translate("Culling", "Nothing was marked, because %1 is being moved, renamed or deleted. Mark it when that is done.").arg(shownName(path)), true);
         return 0;
     }
     if (photos.size() > SidecarService::kMaxPhotos) {

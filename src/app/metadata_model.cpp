@@ -199,7 +199,7 @@ void MetadataModel::clear() {
 
 QString MetadataModel::copySummary() const {
     QStringList lines;
-    if (!d->record.fileName.isEmpty()) lines << (QStringLiteral("File: ") + displayLine(d->record.fileName));
+    if (!d->record.fileName.isEmpty()) lines << (QStringLiteral("File: ") + d->record.fileName);
     const QString dims = dimensionsSummary();
     if (!dims.isEmpty()) lines << (QStringLiteral("Dimensions: ") + dims);
     const QString cam = cameraSummary();

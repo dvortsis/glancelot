@@ -1,4 +1,5 @@
 #include "glancelot/mutation_service.hpp"
+#include "display_text.hpp"
 #include "../core/read_target.hpp"
 #include "glancelot/seen_files.hpp"
 #include "name_guard.hpp"
@@ -519,7 +520,7 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
             } else {
                 result[QStringLiteral("stranded")] = true; // the item is under neither name
                 result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "The rename stopped halfway, and the old name couldn't be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.")
-                    .arg(tempName, QDir::toNativeSeparators(parentDir));
+                    .arg(tempName, glancelot::detail::displayName(QDir::toNativeSeparators(parentDir)));
             }
             finish(result.contains(QStringLiteral("stranded")) ? journal::Outcome::OriginalDisplaced : journalOutcome(code), result.value(QStringLiteral("error")).toString());
             return result;

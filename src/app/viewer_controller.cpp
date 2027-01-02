@@ -24,6 +24,7 @@
 #include "key_input.hpp"
 #include "recovery_session.hpp"
 #include "recovery_tabs.hpp"
+#include "display_text.hpp"
 #include "drive_look.hpp" // E4
 #include "recovery_ux.hpp"
 #include "restore_offer.hpp" // B9 (F057)
@@ -272,6 +273,7 @@ struct ViewerController::Private {
         viewer.contents=[](const QString& file,const glancelot::detail::DecodeClient::Result& result){return contentsOf(file,result);};
         viewer.cachedContents=[](const QString& file,const QString& sourceToken){return contentsOf(file,sourceToken);};
         viewer.seen=[this]{return shownSeen;};
+        viewer.incomplete=[this]{return shownFacts.incomplete;};
         viewer.neighbour=[this](const QString& from,int direction,const std::function<bool(const QString&)>& wanted){return neighbour(from,direction,wanted);};
         viewer.cacheChanged=[this]{notifyCacheChanged();notifyIoStatsChanged();};
         viewer.slot=[this]{return slot;};
@@ -451,7 +453,7 @@ struct ViewerController::Private {
         if(how==End::Cancelled)directoryError.clear();
         listAgain();emit q->stateChanged();
     }
-    static QString openingFolder(const QString& folder) { return QCoreApplication::translate("Status","Opening folder %1…").arg(QFileInfo(folder).fileName()); }
+    static QString openingFolder(const QString& folder) { return QCoreApplication::translate("Status","Opening folder %1…").arg(glancelot::detail::displayName(QFileInfo(folder).fileName())); }
     // Whether the result of this navigation job is still waited for.
     bool counts(quint64 job) const { return job!=0&&job==navigationGeneration&&(pendingNavigation||(navigationBusy&&navigationSequence==job)); }
     void stopJobs() {
@@ -564,7 +566,7 @@ struct ViewerController::Private {
     }
     // The tab didn't arrive: nothing of the previous tab stays on screen or under watch, so nothing can
     // reopen it into this tab. The pending position stays the target's stored location.
-    QString unavailableText() const { return QCoreApplication::translate("Status","This tab's folder is unavailable: %1. Retry when it is back, or open another photo.").arg(QDir::toNativeSeparators(pendingFolder)); }
+    QString unavailableText() const { return QCoreApplication::translate("Status","This tab's folder is unavailable: %1. Retry when it is back, or open another photo.").arg(glancelot::detail::displayName(QDir::toNativeSeparators(pendingFolder))); }
     void showUnavailable(const QString& why) {
         stopJobs();
         ++generation;cancel();
@@ -1012,6 +1014,7 @@ struct ViewerController::Private {
         if (result.code==SettingsStatus::Unreadable) { status=QCoreApplication::translate("Status","Settings could not be read; defaults are active."); return; }
         if (!result.ok()) { status=QCoreApplication::translate("Status","Settings are invalid or from a newer version; defaults are active. Start Glancelot with --reset-settings to set a damaged file aside."); return; }
         if (result.recovered) status=QCoreApplication::translate("Status","Settings were damaged; your last saved copy was restored.");
+        if (const auto aside=glancelot::settings_detail::putPresetsAside();!aside.file.isEmpty())restoreOffer.presetsAside(glancelot::settings_detail::presetsAsideText(aside.file));
         const auto resolvedBindings=glancelot::resolveCommandBindings(object.value("bindings").toObject());
         if(resolvedBindings.valid)confirmedBindings=bindings=resolvedBindings.effective;
         else status=resolvedBindings.error;
@@ -1416,6 +1419,10 @@ struct ViewerController::Private {
             return QCoreApplication::translate("Status","This RAW file has no preview that Glancelot can show, or it is damaged. Try another copy of the file.");
         if(has("alpha supports"))
             return QCoreApplication::translate("Status","This file isn't a photo Glancelot can read. It may be damaged, or its name may have the wrong extension.");
+        if(has(glancelot::detail::kEndsEarly))
+            return QCoreApplication::translate("Status","This photo can't be shown, because its file ends too early. Copy or download it again, or try another copy.");
+        if(has(glancelot::detail::kNoValidSize))
+            return QCoreApplication::translate("Status","This photo can't be shown, because its size can't be read. The file is damaged. Try another copy of it.");
         if(has("decode failed"))
             return QCoreApplication::translate("Status","This photo is damaged or incomplete. Try another copy of the file.");
         return unexpectedReason();
@@ -1485,6 +1492,7 @@ struct ViewerController::Private {
         facts.folderDenied=tab==Tab::Unavailable&&unavailableDenied;
         facts.onlyHidden=nav.snapshot().files.empty()&&nav.order()&&nav.order()->leftOut;
         facts.blank=path.isEmpty()&&(tab!=Tab::Unavailable||!recoveryUx.newest().own()); // an unavailable tab stays on screen while it is tried again
+        facts.incomplete=shownFacts.incomplete&&showsCurrentPath();
         recoveryUx.set(facts);
     }
     // After the watcher's look. The drive may turn out to be away only when the error is on screen already, and a photo that failed for
@@ -2512,7 +2520,7 @@ struct ViewerController::Private {
     static NavigationResult refusal(Navigator stays,const QString& folder) {
         std::error_code error;
         const std::filesystem::directory_iterator readable(glancelot::detail::systemPath(nativePath(folder)),error);
-        const QString name=QFileInfo(folder).fileName(),shown=folder.isEmpty()?QCoreApplication::translate("Status","That folder"):name.isEmpty()?folder:name; // a drive has no name
+        const QString name=QFileInfo(folder).fileName(),shown=folder.isEmpty()?QCoreApplication::translate("Status","That folder"):glancelot::detail::displayName(name.isEmpty()?folder:name); // a drive has no name
         const bool denied=error==std::errc::permission_denied; // by the error, and the drive isn't blamed for it
         NavigationResult refused{std::move(stays),std::nullopt,(denied?QCoreApplication::translate("Status","Glancelot isn't allowed to read %1. Check its permissions, then try again.")
             :error&&!folder.isEmpty()&&outOfReach(nativePath(folder))?QCoreApplication::translate("Status","Glancelot can't reach %1. Check that its drive or network share is connected, then try again.")
@@ -2749,13 +2757,13 @@ void ViewerController::restoreWindow(){
         }
         // The saved image is only trusted inside a listable, link-free folder, like every other open.
         if(!image.empty()&&isSupportedImage(image)&&fs::is_regular_file(glancelot::detail::systemPath(image),ec)&&childFolders(image.parent_path(),cancellation).accessible) destination=image;
-        else if(folder.empty()||!fs::is_directory(glancelot::detail::systemPath(folder),ec)) message="Your last folder for this window is unavailable: "+folderText+". Open a photo to continue; the saved location is kept.";
-        else if(!childFolders(folder,cancellation).accessible) {message="Your last folder for this window cannot be read (no access, or it is a link): "+folderText+". The saved location is kept.";denied=true;}
+        else if(folder.empty()||!fs::is_directory(glancelot::detail::systemPath(folder),ec)) message="Your last folder for this window is unavailable: "+glancelot::detail::displayName(folderText)+". Open a photo to continue; the saved location is kept.";
+        else if(!childFolders(folder,cancellation).accessible) {message="Your last folder for this window cannot be read (no access, or it is a link): "+glancelot::detail::displayName(folderText)+". The saved location is kept.";denied=true;}
         else {
             const auto files=imageFiles(folder,cancellation);
             if(!files.empty()) destination=files.front();
             else {
-                message="Your last folder for this window has no supported images: "+folderText+". The saved location is kept.";
+                message="Your last folder for this window has no supported images: "+glancelot::detail::displayName(folderText)+". The saved location is kept.";
                 Navigator visited;visited.setCancellation(cancellation); // E4: the view names the folder
                 if(visited.openDirectory(folder,ec))return Private::NavigationResult{std::move(visited),std::nullopt,message};
             }
@@ -3166,7 +3174,7 @@ void ViewerController::open(const QString& value){
     ++d->generation; d->cancel(); ++d->openSerial; // F015: a tab switch settles only on an image opened after it began
     if(copyWaits)d->copyRequest=Private::CopyRequest::Waiting; // the photo that is loaded again is still the one to copy
     d->cacheReuseAllowed=fromNavigation;
-    d->path=path;d->loading=true;d->imageReady=false;d->status=QCoreApplication::translate("Status","Opening %1…").arg(QFileInfo(path).fileName());
+    d->path=path;d->loading=true;d->imageReady=false;d->status=QCoreApplication::translate("Status","Opening %1…").arg(glancelot::detail::displayName(QFileInfo(path).fileName()));
     d->observe(true);d->pendingObservation.reset();
     d->decodeAwaitingBaseline=true;d->decodeStartedWithoutBaseline=false;d->decodeStart.start();
     emit stateChanged();
@@ -3472,6 +3480,7 @@ bool ViewerController::importSettings(const QString& sourceFilePath) {
     if (imported.unreadableLayouts && !imported.layouts && !imported.keptLayouts) add(QCoreApplication::translate("Status", "The pane layouts in the file couldn't be read, so yours stayed."));
     else if (imported.unreadableLayouts) add(QCoreApplication::translate("Status", "Some pane layouts in the file couldn't be read, so yours stayed."));
     if (imported.layouts) add(QCoreApplication::translate("Status", "Imported pane layouts apply from the next window on."));
+    if (!imported.presetsFile.isEmpty()) add(glancelot::settings_detail::presetsAsideText(imported.presetsFile));
     add(QCoreApplication::translate("Status", "Favorites, open tabs and display settings stay as they are on this computer."));
     {
         const QScopedValueRollback announced(glancelot::settings_detail::importAnnounced, true);
