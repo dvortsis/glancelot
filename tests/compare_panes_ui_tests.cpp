@@ -240,7 +240,8 @@ private slots:
         WAIT_FOR(menuOpen(menu));
         auto* entry = menu->findChild<QQuickItem*>("menuItem-compare"); QVERIFY(entry); WAIT_FOR(entry->isVisible()); QVERIFY(entry->isEnabled());
         QVERIFY(choose(menu, "compare"));
-        QTRY_VERIFY2_WITH_TIMEOUT(comparing() && allReady(), qPrintable(whatShows()), kWait); QCOMPARE(photos(), 2);
+        QTRY_VERIFY2_WITH_TIMEOUT(comparing() && allReady(), qPrintable(whatShows()), kWait);
+        QCOMPARE(photos(), 2);
         press(Qt::Key_Escape); WAIT_FOR(closed());
         QVERIFY(openGrid({1}));
         QVERIFY(QMetaObject::invokeMethod(h->window, "openGridMenu", Q_ARG(QVariant, 200), Q_ARG(QVariant, 200), Q_ARG(QVariant, h->fileGrid.rowOf(media->path(1)))));
