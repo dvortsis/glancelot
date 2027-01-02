@@ -320,7 +320,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(waiting(), always + QStringList{"rate-2"}, kWait); // the folder under its cursor
         QVERIFY(h->canvas()->photoHeldBack());       // until now
     }
-    // A key that is pressed in the window of a panel gets its answer there, and not in the main window.
+    // A key that is pressed in the window of a panel gets its answer there, and not as a notice of the main window.
     void aPanelsOwnWindowSaysThatAPhotoIsHeldBack() {
         const auto over = qScopeGuard([&] { (void)showAgain(); });
         holdBack(4); if (QTest::currentTestFailed()) return;

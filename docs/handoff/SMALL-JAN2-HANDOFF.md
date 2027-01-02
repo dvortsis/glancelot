@@ -1,6 +1,6 @@
 # Eight small points from the reviews of batches 26 and 27
 
-Tasks: D3, CLOUD-FILES, PERF-TRACE-LAZY, SIDECARS-NOT-TILES, MARKS-AT-FORCED-EXIT. Branch `claude/small-jan2`, cut from `lead/integrate-27` at `d7e6949156dfcaaf54f82d639bb47c9680eb2235`. The last code commit is `66a35d83`; only this document comes after it. Pull request 205 (draft, base `lead/integrate-27`).
+Tasks: D3, CLOUD-FILES, PERF-TRACE-LAZY, SIDECARS-NOT-TILES, MARKS-AT-FORCED-EXIT. Branch `claude/small-jan2`, cut from `lead/integrate-27` at `d7e6949156dfcaaf54f82d639bb47c9680eb2235`. The last code commit is `66a35d83`; after it come only this document and one comment in a test. The base has moved on to `3d44b86c` since, and a trial merge with that has no conflict. Pull request 205 (draft, base `lead/integrate-27`).
 
 All eight points were still open in the code of the base.
 
@@ -79,6 +79,7 @@ None.
 
 - Everything until the runs are through. The Recycle Bin's text is compiled only on Windows.
 - That the message line of a detached pane prefers the newer text has no test of its own.
+- The photo itself in a window of its own. It takes the same way as a panel, but the test for point 3 has only the information panel.
 - No look at real windows, and no measurement of the start.
 
 ## Pre-handoff checklist
@@ -91,4 +92,4 @@ None.
 
 UI skills read: application-interface-design, motion-ui.
 
-Possible conflicts: `claude/f3-gps-handoff` also changes `ui/Main.qml`, in other places as far as known. `claude/marks-waiting` may touch `ui/KeptMarks.qml`.
+Conflicts: none in trial merges with `claude/f3-gps-handoff` (`0add5973`) and `claude/marks-waiting` (`128ef2e6`). The second one doesn't touch `ui/KeptMarks.qml` or `ui/DeleteFlow.qml`.
