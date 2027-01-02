@@ -1191,6 +1191,7 @@ struct SidecarService::Private {
     const std::shared_ptr<Lane> writes, reads;
     quint64 lastId{};
     QHash<QString, std::vector<std::pair<quint64, xmp::Edit>>> pending; // by photo, oldest first
+    bool finishing{};
     bool saidPending{};                             // what the last writesPendingChanged() was about
 
     void forget(const WriteResult& result) {
@@ -1224,8 +1225,12 @@ SidecarService::~SidecarService() {
     finishQueue();
 }
 void SidecarService::finishQueue() {
+    const auto began = Clock::now();
+    if (!std::exchange(d->finishing, true)) emit finishing();
+    const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began).count();
+    const int ms = d->writes->options.closeMs;
     close(*d->reads, 0);
-    close(*d->writes, d->writes->options.closeMs);
+    close(*d->writes, ms > 0 ? int(std::max<qint64>(ms - spent, 1)) : ms); // who hangs there doesn't add to the wait for the photos' drive
 }
 
 quint64 SidecarService::write(const QStringList& photos, const xmp::Edit& edit) {

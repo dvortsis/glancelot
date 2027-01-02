@@ -186,6 +186,8 @@ static const std::vector<Command> registry {
     {"about","About Glancelot","",false,"global"},
     // B9 (F057)
     {"workspace-restore","Restore tabs after an interruption","",false,"global"},
+    // MARKS-AT-FORCED-EXIT
+    {"kept-marks","Marks that weren't saved","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
 };
     return {registry.data(),registry.size()};
