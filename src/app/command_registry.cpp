@@ -134,6 +134,8 @@ static const std::vector<Command> registry {
     {"slideshow","Start or stop the slideshow","",false,"canvas"}, {"slideshow-slower","Slideshow: longer per photo","",false,"canvas"},
     {"slideshow-faster","Slideshow: shorter per photo","",false,"canvas"},
     {"zoom-lock","Keep zoom when changing photos","",false,"canvas"}, {"navigator","Show or hide the zoom navigator","",false,"canvas"},
+    // VIEW-05-07 (VIEW-07)
+    {"exact-pixels","Enlarged photos: smooth or exact pixels","E",false,"canvas"},
     {"grid-open","Open the selected item","",false,"grid"}, {"grid-up","Up one folder","",false,"grid"},
     {"grid-select-all","Select all items","",false,"grid"},
     {"tree-open-folder","Open the focused folder","",false,"tree"},

@@ -171,7 +171,7 @@ UiDialog {
             return rowMatches("Fit current photo", "Each newly opened photo starts at Shrink only")
                 || rowMatches("Mouse wheel", "Ctrl + wheel always zooms at the pointer")
                 || rowMatches("Canvas backdrop", "Steps through the backdrop colours")
-                || rowMatches("Nearest-neighbour sampling", "Shows individual pixels sharply")
+                || rowMatches("Exact pixels when enlarged", "Nearest-neighbour sampling shows each pixel as a sharp square smooth")
                 || rowMatches("Frameless window", "Hides the system title bar")
         }
         if (secId === "browsing") {
@@ -521,11 +521,13 @@ UiDialog {
                 }
                 UiSwitch {
                     Layout.fillWidth: true
-                    text: qsTr("Nearest-neighbour sampling")
-                    description: qsTr("Shows individual pixels sharply when zoomed in.")
-                    visible: dialog.rowMatches(text, description)
-                    checked: dialog.photoCanvas.nearest
-                    onToggled: dialog.photoCanvas.nearest = checked
+                    objectName: "exactPixels"
+                    text: qsTr("Exact pixels when enlarged")
+                    description: qsTr("Shows each pixel as a sharp square. Otherwise enlarged photos are smooth.")
+                    visible: dialog.rowMatches(text, description) || dialog.rowMatches("Nearest-neighbour sampling", "")
+                    modified: viewer.exactPixels
+                    checked: viewer.exactPixels
+                    onToggled: viewer.exactPixels = checked
                 }
                 UiSwitch {
                     Layout.fillWidth: true

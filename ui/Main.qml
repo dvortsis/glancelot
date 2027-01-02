@@ -156,7 +156,10 @@ ApplicationWindow {
     // Tab in the Both view: photo, its message, a notice that stays, the divider, grid.
     function focusAfterPreview() { if (isDetached("preview") || !deleteFlow.focusNotice(Qt.TabFocusReason)) focusAfterNotice() }
     function focusAfterNotice() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
-    function focusBeforeNotice() { if (!recoveryState.focusLast(Qt.BacktabFocusReason) && !changedNotice.focusText(Qt.BacktabFocusReason)) focusPane("preview") }
+    function focusBeforeNotice() { if (!recoveryState.focusLast(Qt.BacktabFocusReason) && !changedNotice.focusText(Qt.BacktabFocusReason) && !leftOutPhoto.focusButton(Qt.BacktabFocusReason)) focusPane("preview") }
+    // Over the photo lie, in the order of Tab: the button of a photo that is left out (D3), then the buttons under or over it (E4).
+    function focusAfterLeftOut() { return recoveryState.focusFirst(Qt.TabFocusReason) || focusAfterPhoto() }
+    function focusBackToPhoto() { if (!leftOutPhoto.focusButton(Qt.BacktabFocusReason)) canvas.forceActiveFocus(Qt.BacktabFocusReason) }
     // Tab from the photo, or from the last button over it. False: the window's own order goes on.
     function focusAfterPhoto() {
         if (combinedMode) { if (!changedNotice.focusText(Qt.TabFocusReason)) focusAfterPreview(); return true }
@@ -174,17 +177,17 @@ ApplicationWindow {
         if (inputFocusItem) {
             const host = Object.keys(detachedHosts).find(hostHasKeys)
             if (host) keysHost = host
-            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice, recoveryState, compareFlow].some(focusWithin))) keysHost = ""
+            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice, recoveryState, leftOutPhoto, compareFlow].some(focusWithin))) keysHost = ""
             if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
-            else if (inputFocusItem === canvas || focusWithin(compareFlow) || focusWithin(changedNotice) || focusWithin(recoveryState) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
+            else if (inputFocusItem === canvas || focusWithin(compareFlow) || focusWithin(changedNotice) || focusWithin(recoveryState) || focusWithin(leftOutPhoto) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
             else if (host) focusRegion = host === "preview" ? "canvas" : host // a button of that window
             // Something in this window that belongs to no pane, such as the divider. The tree in its own window doesn't have the keys any more.
             else if (!modalOpen && focusRegion === "tree" && isDetached("tree")) focusRegion = gridScope ? "grid" : "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
-        else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(recoveryState)) focusedPane = "preview"
+        else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(recoveryState) || focusWithin(leftOutPhoto)) focusedPane = "preview"
     }
     // Debounced so a held arrow key issues one decode for the item it stops on; the controller's generation drops
     // any result that a newer open has replaced.
@@ -503,8 +506,9 @@ ApplicationWindow {
         detachedHosts=hosts
     }
     onClosing: close => {
-        if(!transferFlow.mayClose()) { close.accepted=false; return } // files are being moved: ask first
-        if(!savingMarks.mayClose()) { close.accepted=false; return } // C2A
+        const unseen=canvas.windowIsBlind(app) // D3: a question can't be seen here, so the message of the graphics card says it (UnseenClosing.qml)
+        if(!transferFlow.mayClose() && !(unseen && unseenClosing.mayClose())) { close.accepted=false; return } // files are being moved: ask first
+        if(!savingMarks.mayClose() && !(unseen && unseenClosing.mayCloseMarks())) { close.accepted=false; return } // C2A
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -640,6 +644,8 @@ ApplicationWindow {
     property bool treeHadKeys: false // when the dialog opened; closing it first gives the focus to this window's own pane
     readonly property var scopeRank: ({ tree: 0, grid: 1, compare: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
+    readonly property bool heldBack: leftOutPhoto.waiting // D3: no command acts on the file of a photo that nobody sees
+    readonly property string heldBackText: qsTr("Wait until the photo is shown again.")
     function commandBlockedReason(id) {
         if(id.indexOf("pane-") === 0 && app.monitor) {
             const pane=id.split("-").slice(2).join("-")
@@ -648,6 +654,9 @@ ApplicationWindow {
         }
         if (id === "kept-files") { const kept = viewer.restartReport; return !kept || (kept.state === "ready" && kept.empty) ? qsTr("There are no kept files.") : "" }
         if (id === "workspace-restore") return viewer.workspaceRestore().available ? "" : qsTr("There are no tabs to restore.")
+        if (heldBack && (["delete-current-file", "copy-image", "copy-path", "copy-file"].indexOf(id) >= 0
+            || (!gridScope && focusRegion !== "tree" && (["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 || viewer.culling.isMark(id)))))
+            return heldBackText // D3
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -1018,6 +1027,8 @@ ApplicationWindow {
         else if (id === "zoom-400") canvas.zoomTo(4)
         else if (id === "zoom-lock") { canvas.zoomLock = !canvas.zoomLock; wakeHud() }
         else if (id === "navigator") navigatorOn = !navigatorOn
+        // VIEW-07: at actual size and below nothing on screen changes, so the notice says what the key did.
+        else if (id === "exact-pixels") { viewer.exactPixels = !viewer.exactPixels; deleteFlow.showNotice(viewer.exactPixels ? qsTr("Enlarged photos show exact pixels.") : qsTr("Enlarged photos are smooth."), "info") }
         // INPUT-02
         else if (id === "hold-actual") canvas.actualSize() // reached without its key: nothing to release, so just show 1:1
         else if (id === "copy-image") {
@@ -1174,8 +1185,10 @@ ApplicationWindow {
             // None while photos are compared, which frees its texture. It stays visible for that, behind them.
             image: app.comparing ? null : viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo
             background: "#191919" // photo backdrop, deliberately independent of the interface palette
+            nearest: viewer.exactPixels
             focus: !app.gridMode
             visible: app.paneAvailable("preview")
+            onSilentPhotoLeftOut: deleteFlow.showNotice(qsTr("The graphics card stopped each time it showed the photo on the other screen, so that screen leaves it out. To try again, open the photo here."), "alert")
             // Keyboard route into the auto-hiding filmstrip: Tab wakes the HUD and focuses the current photo's cell.
             // Shift+Tab: keyboard route into the folder tree (shows it when hidden).
             Keys.onBacktabPressed: event => {
@@ -1216,7 +1229,7 @@ ApplicationWindow {
                 }
             }
             // A handler for one key takes it unless it says otherwise; without the strip Tab goes on.
-            Keys.onTabPressed: event => event.accepted = recoveryState.focusFirst(Qt.TabFocusReason) || app.focusAfterPhoto()
+            Keys.onTabPressed: event => event.accepted = leftOutPhoto.focusButton(Qt.TabFocusReason) || app.focusAfterLeftOut()
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
         }
@@ -1232,6 +1245,11 @@ ApplicationWindow {
             anchors.bottomMargin: Theme.gapLg
             z: 20
             visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode
+        }
+        LeftOutPhoto {
+            id: leftOutPhoto
+            view: canvas; photoName: app.leafName(app.previewItem); z: 21
+            leave: forward => { if (forward) return app.focusAfterLeftOut(); canvas.forceActiveFocus(Qt.BacktabFocusReason); return true }
         }
         MouseArea {
             id: interaction
@@ -1449,7 +1467,7 @@ ApplicationWindow {
             text: app.plainStatus(app.changedStatus)
             visible: app.changedShown && !app.comparing
             ownTabOrder: app.combinedMode
-            onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
+            onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else app.focusBackToPhoto() }
         }
         RecoveryState { // E4
             id: recoveryState
@@ -1466,7 +1484,7 @@ ApplicationWindow {
             room: Qt.rect(area.x, area.y, area.width, area.height)
             messageEnd: previewStatePanel.y + stateColumn.y + stateColumn.drawnHeight
             tipFor: (text, id) => app.withShortcut(text, id)
-            leave: forward => { if (forward) return app.focusAfterPhoto(); canvas.forceActiveFocus(Qt.BacktabFocusReason); return true }
+            leave: forward => { if (forward) return app.focusAfterPhoto(); app.focusBackToPhoto(); return true }
             onWanted: id => app.invoke(id)
             onKeysLost: app.keepKeys()
         }
@@ -2601,6 +2619,7 @@ ApplicationWindow {
         anchors.fill: parent
         onClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
     }
+    UnseenClosing { id: unseenClosing; flow: transferFlow; trash: deleteFlow; marks: savingMarks; view: canvas; window: app } // D3
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
         objectName: "transferHud"
@@ -2805,9 +2824,15 @@ ApplicationWindow {
     }
     // F040 reference window: the pinned photo in its own window, with its own view (fit, wheel zoom, drag pan). It never
     // follows the main window's navigation; closing it, Escape or "Close the reference window" unpins.
+    // D3: Qt never draws in a window again whose first try found no graphics card, so another one takes its place. This object
+    // stays, the window doesn't: a delayed call goes with the object that it was written in.
+    Instantiator { id: referenceMaker
+    function renew() { active = false; Qt.callLater(() => { referenceMaker.active = true }) }
     Window {
         id: referenceWindow
         objectName: "referenceWindow"
+        transientParent: app
+        function graphicsAnew() { referenceMaker.renew() }
         width: 720; height: 520; minimumWidth: 320; minimumHeight: 240
         visible: viewer.referenceName.length > 0
         title: qsTr("Reference — %1").arg(viewer.referenceName)
@@ -2845,6 +2870,7 @@ ApplicationWindow {
             // not at the next pin (Qt otherwise keeps a hidden window's scene graph).
             releaseWhenHidden: true
             background: "#191919"
+            nearest: viewer.exactPixels
             focus: true
             Accessible.name: qsTr("Reference photo %1").arg(viewer.referenceName)
             // The main window's keys work here too. These are for the reference, and a mark would go to a photo that isn't this one.
@@ -2894,6 +2920,8 @@ ApplicationWindow {
             onDoubleClicked: referenceCanvas.fit("shrink")
             onWheel: wheel => { referenceCanvas.zoomAt(Math.pow(1.0015, wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y * 3 : wheel.angleDelta.y), wheel.x, wheel.y); wheel.accepted = true }
         }
+        LeftOutPhoto { view: referenceCanvas; photoName: viewer.referenceName; z: 2 }
+    }
     }
     FileDialog {
         id: openDialog

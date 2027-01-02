@@ -77,10 +77,10 @@ Item {
         }
     }
     // Loading is the one continuous motion in the UI; it runs only while the spinner is shown.
-    RotationAnimator on rotation {
-        running: icon.name === "spinner" && icon.visible
-        from: 0; to: 360
-        duration: 900
-        loops: Animation.Infinite
-    }
+    // It turns on the render thread, so it is smooth while the app is busy. D3: once the graphics card was lost it turns on the
+    // GUI thread, because the render thread would go on drawing in a window that is stopped. Some tests have no ImageCanvas.
+    readonly property string motion: icon.name !== "spinner" || !icon.visible ? ""
+        : typeof ImageCanvas !== "undefined" && icon.ImageCanvas.careful ? "careful" : "smooth"
+    RotationAnimator { target: icon; running: icon.motion === "smooth"; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
+    RotationAnimation { target: icon; property: "rotation"; running: icon.motion === "careful"; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
 }

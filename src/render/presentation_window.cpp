@@ -76,6 +76,7 @@ PresentationWindow::PresentationWindow(QWindow* parent)
     m_canvasB->setBackground(QColor(0, 0, 0));
     m_canvasB->fit(m_fitMode);
     m_canvasB->setVisible(false);
+    m_canvasA->setSilent(true); m_canvasB->setSilent(true);
     m_guides=new PresentationGuides(contentItem());m_guides->setVisible(false);
     m_information=new PresentationInformation(m_canvasA,contentItem());m_information->setPosition({12,12});m_information->setVisible(false);
     m_cursorTimer.setSingleShot(true);m_cursorTimer.setInterval(2000);

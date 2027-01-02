@@ -358,6 +358,8 @@ Rectangle {
                             }
                         }
                     }
+                    // D3: a photo at which the graphics card stopped. Over the area of the pointer, so that its button can be pressed.
+                    LeftOutPhoto { objectName: "compareLeftOut"; view: pane.photo; place: stage; photoName: pane.row.name; tabStop: false }
                 }
                 Rectangle { // the selected photo: what every command acts on
                     objectName: "compareRing"

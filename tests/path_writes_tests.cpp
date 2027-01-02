@@ -77,6 +77,8 @@ const Reasoned kReasoned[] = {
     {"src/app/instance_router_line.cpp", "", 11, "a name it has made itself, in its own folder among the settings or in the user's runtime folder"},
     {"src/app/shell_associations.cpp", "", 6, "not on Windows; the app's own two files in the user's data folder"},
     {"src/app/window_slot.cpp", "", 4, kOwnFolder},
+    {"src/render/graphics_losses.hpp", "", 3, kOwnFolder},
+    {"src/render/graphics_watch.hpp", "QFile::remove(lossesFile());", 1, "a test forgets the losses; only in the folder that the test names for settings"},
 };
 
 // One line that opens for writing, makes, renames, changes or removes something by its path.
