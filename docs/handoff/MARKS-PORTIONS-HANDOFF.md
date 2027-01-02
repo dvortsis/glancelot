@@ -1,6 +1,6 @@
 # Ratings of a large folder: one listing for all portions (C2B)
 
-- Branch `claude/marks-portions`. Base: `lead/integrate-27` at `5952c9a48b0dd92d66261bf9a43be44cd49d80ae`. Reviewed first at `1df1017170291a0709da857bdd554a9a39a674cf`. `8f54b3b63b7db00496abc429449822efb21795a0` merges `lead/integrate-27` at `02ea8a22`, without a conflict. The fix for the review is `18c1169cc42a3847ec61cfd697c8d8493cecedd2`, and `48e627e73f485815dc089282bc39fb83f7f47c32` was approved. The fix for a large folder that is read again and again follows it: `8d464e63` and `ed580473cfd9bb9ab22db1500d4b8a9e729995e0`. After that only tests (`ddb4ffc0`, `b5c4b85143214783622bd6043578f410e9d4bf10`), until the third review (`docs/verification/MARKS-PORTIONS-REVIEW-R3.md` on `claude/review-marks-portions-r3`) found that a folder that is away was looked at again too late. `bbb209a1d0878804aaa3283032524ac4a80a2f31` corrects that and its second point; after it only this file.
+- Branch `claude/marks-portions`. Base: `lead/integrate-27` at `5952c9a48b0dd92d66261bf9a43be44cd49d80ae`. Reviewed first at `1df1017170291a0709da857bdd554a9a39a674cf`. `8f54b3b63b7db00496abc429449822efb21795a0` merges `lead/integrate-27` at `02ea8a22`, without a conflict. The fix for the review is `18c1169cc42a3847ec61cfd697c8d8493cecedd2`, and `48e627e73f485815dc089282bc39fb83f7f47c32` was approved. The fix for a large folder that is read again and again follows it: `8d464e63` and `ed580473cfd9bb9ab22db1500d4b8a9e729995e0`. After that only tests (`ddb4ffc0`, `b5c4b85143214783622bd6043578f410e9d4bf10`), until the third review (`docs/verification/MARKS-PORTIONS-REVIEW-R3.md` on `claude/review-marks-portions-r3`) found that a folder that is away was looked at again too late. `bbb209a1d0878804aaa3283032524ac4a80a2f31` corrects that and its second point. After it come only a correction of its new test (`623a5916fc1112d403b62a4f8892f6b216cfa321`) and this file.
 - The first Linux run, on `76dae6c7`, didn't compile: `metadata_keys.hpp` declares a `FolderPass` in the outer namespace, so the same name in `sidecar` was ambiguous. It is `SidecarPass` now. Lesson: before naming a type, search the headers of the outer namespace for the name.
 - The review (`docs/verification/MARKS-PORTIONS-REVIEW.md` on `claude/review-two-jan2`) found one blocking point, and it was right: with 16 photos or fewer, "Delete rejected photos" went by the old listing of the pass. This file had said that it doesn't. Lesson: when a cache begins to live longer, look at every reader that could rely on its short life, and not only at those that the change is for.
 
@@ -48,9 +48,17 @@ What is different now:
 | 50,000 | 0.12 s | 0.25 s |
 | 200,000 | 0.12 s | 1.03 s |
 
-Both run on the watcher's own thread. On Windows it isn't measured yet.
+The same on the Windows machine, at `d749caff`:
 
-In memory: the look keeps at most 20,000 files and 16 MB, as before; here it was about 7 MB. The checksum keeps one number. While it is made it holds 64 KB on Windows and one file at a time elsewhere. What the pass remembers of the sidecars is one entry for each, at most 100,000, for as long as the folder is open.
+| Files | The look, which ends at 20,000 | The checksum after it |
+| --- | --- | --- |
+| 20,000 | 1.5 s, complete | 0.11 s, not made for a complete look |
+| 50,000 | 1.5 s | 0.28 s |
+| 200,000 | 1.5 s | 1.1 to 1.2 s |
+
+Both run on the watcher's own thread. On Windows the look opens every file, and the checksum opens none. So what is saved there is mostly the looks: each event in the folder above cost one of 1.5 s, and now costs none.
+
+In memory: the look keeps at most 20,000 files and 16 MB, as before; here it was about 7 MB, and about 10 MB on Windows. The checksum keeps one number. While it is made it holds 64 KB on Windows and one file at a time elsewhere. What the pass remembers of the sidecars is one entry for each, at most 100,000, for as long as the folder is open.
 
 ## What was found
 
@@ -128,7 +136,6 @@ Runs so far, all on Linux:
 | `48e627e73f485815dc089282bc39fb83f7f47c32` | 29 programs | 28 green. `culling_question_ui` red, see "A large folder was read again and again" |
 | the same | faults 1-13 | Each red in exactly the rows of the table. Alone, `culling_question_ui` took 70 s, and as before the packet 105 s |
 | the same, with the diagnosis | 7 programs | `culling_question_ui` red, on purpose also if it had passed |
-
 | `ed580473cfd9bb9ab22db1500d4b8a9e729995e0` | 35 programs | 33 green. `culling_question_ui` took 58 s beside the others. Red: `marks_portions` and `mark_filter_ui`, see below |
 | the same | faults 1-23 | Each red as in the table. `marks_portions` was red without a fault too, so those of the marks run again |
 | `ddb4ffc02c43cea3d1b918c092ecc73bd141532e`, with the diagnosis | the two red tests | Named both causes, see below |
@@ -145,8 +152,16 @@ The two that were red, both repaired in the tests:
 | `b5c4b85143214783622bd6043578f410e9d4bf10` | these two programs, five times each | Green |
 | the same | the faults of the marks | Each red as in the table, and `marks_portions` without a fault green |
 | `d749caff`, **Windows** | 22 programs | 20 green, `fs_watch` with all its rows among them. `marks_portions` red only at the old count, and `cloud_files` for causes that are known and not of this packet |
+| the same, **Windows** | faults 1-23 | Each red as in the table, where the run got that far: 9, 19, 22 and 23 ran out of time after their first red rows. `marks_portions` was red there without a fault too, at the old count. `culling_question_ui` took 75 s, and as before the packet 75 s |
+| `bbb209a1d0878804aaa3283032524ac4a80a2f31` | 13 programs: watcher, recovery, folder listing and marks | 12 green. `fs_watch` red only in the new `aMarkDuringALookKeepsTheDecodedPhotos`, see below |
+| the same | faults 14-18, 21, 24, 25, and the tests of 19 and 22 that had run out of time | Each red as in the table. Of 25 only the watcher's own row counts, and of 26 nothing, because of that test |
 
-**Queued on `bbb209a1d0878804aaa3283032524ac4a80a2f31`, not run yet:** on Linux the watcher, recovery, folder listing and marks programs, faults 14-18, 21 and 24-26, and the tests of 19 and 22 that ran out of time. On Windows nearly the same programs, the faults and `fs_watch_cost`.
+- **`aMarkDuringALookKeepsTheDecodedPhotos` never got to its mark.** It opened one photo and waited for two decoded ones. The second one never came, in three times the time it had. Now the test opens both photos, and waits for the watcher's first look before it decodes, as the other tests of that cache do. Lesson: a test makes the state that it starts from itself, and doesn't wait for the app to get there by looking ahead.
+- `fs_watch` took 176 s there and has 180. About 60 s of that are the two red rows, because Qt waits three times as long before it gives up. So about 115 s are expected.
+
+**Queued on `623a5916fc1112d403b62a4f8892f6b216cfa321`, not run yet:** on Linux `fs_watch`, and faults 25 and 26. On Windows the watcher, recovery and marks programs, the faults and `fs_watch_cost`.
+
+**The filter itself isn't faster on the Windows machine:** `culling_question_ui` takes the same 75 s with and without the packet, when it runs alone on a local drive. On Linux it was 50 s against 59 s. There the listing is a small part of the time, and each of the 4,000 `.xmp` files still has a request of its own. What the packet brings is that the reading gets to its end beside a busy folder, and fewer listings on a slow drive. The next step for speed is many `.xmp` files in one request.
 
 `theQuestionInALargeFolder` was red at the base: 9,664 of 19,900 rows after 120 s, with the marks still being read. Here it is green. That is one run each, and the machine wasn't equally busy. A green run doesn't print its times, so the 164 s are those of the whole program.
 
@@ -177,13 +192,13 @@ Fault run: one build, and each `marks_portions_fault_<n>` or `fs_watch_fault_<n>
 | 19 | a reading starts from the beginning after a report | `aReadingGoesOnAfterAChange`, `aChangeDoesntHoldUpTheFilter` |
 | 20 | nothing is remembered of the sidecars | `aReadingGoesOnAfterAChange` (the count: 11 reads) |
 | 21 | a look that was cut short forgets what it compares with | `aLookSaysOnlyWhatItKnows` |
-| 22 | no second look | `aReadingGoesOnAfterAChange`, `aMarkThatChangedJustBeforeTheReportDecides`, `aChangeDoesntHoldUpTheFilter` |
+| 22 | no second look | `aReadingGoesOnAfterAChange`, `aChangeDoesntHoldUpTheFilter`. Not `aMarkThatChangedJustBeforeTheReportDecides`, as this table said before it had been run: the strict read shows its answer in the grid, too. That test is for 18 |
 | 23 | the headers wait for the second look | `aChangeDoesntHoldUpTheFilter`, `aReadingGoesOnAfterAChange` (the count: 8 reads) |
 | 24 | every look that isn't whole waits ten times its time | `theWaitForTheNextLook`, `aFolderThatIsAwayIsLookedAtAgainSoon` (both) |
 | 25 | the look after one that was cut short always counts as changed | `aCompleteLookIsComparedWithTheLastOne` (something was written during a look), `aMarkDuringALookKeepsTheDecodedPhotos` (both) |
 | 26 | what may have changed isn't settled by a whole look | `aMarkDuringALookKeepsTheDecodedPhotos` (the next look comes before it is told) |
 
-Of 19 and 22, `aReadingGoesOnAfterAChange` and the first row of `aChangeDoesntHoldUpTheFilter` have been seen red; then the program ran out of time. Their other tests have entries of their own now. `culling_question_ui` was green there too, in 50 s. `culling_question_ui_before` only measures: 59 s. The call in `folderChanged()` has no fault of its own, because a new pass follows within 300 ms.
+19 and 22 ran out of time at first, after `aReadingGoesOnAfterAChange` and the first row of `aChangeDoesntHoldUpTheFilter`. The rest has entries of its own now, and was seen red. `culling_question_ui` was green there too, in 50 s. `culling_question_ui_before` only measures: 59 s. The call in `folderChanged()` has no fault of its own, because a new pass follows within 300 ms.
 
 New for the third review, in `fs_watch`: the four tests from `theWaitForTheNextLook` to `aMarkDuringALookKeepsTheDecodedPhotos`. The look at a folder that is away takes 3 s there through a hook, on both systems.
 
@@ -215,7 +230,7 @@ None that holds this up. Two things that are left: many `.xmp` files in one requ
 
 ## Unverified
 
-- The code for the third review, which hasn't been compiled on either system, and its faults.
-- On Windows: what a look costs, the faults, and the corrected tests.
+- `aMarkDuringALookKeepsTheDecodedPhotos` as corrected, and the faults 25 and 26 in it.
+- On Windows: the code for the third review, which hasn't been compiled there, and the corrected tests.
 - A real network drive, a drive whose file numbers don't last, and one that can't list the numbers with the names.
 - No test shows that the check of kept marks passes `strict`, that the viewer calls `watchBegan()`, that looks come more rarely on a slow drive, or what happens when a folder goes from above the limit to below it.
