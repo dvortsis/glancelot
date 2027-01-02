@@ -121,7 +121,7 @@ For a release candidate, use `-Suffix '-rc.1'` in place of `-Kind release`, and 
 - **Sources.** THIRD_PARTY_NOTICES.md names the exact source archives of Qt and libtiff. Before each release, check that every address still answers. If one doesn't, attach the archive to the release.
 - **Not signed.** The Windows files have no signature. Put this on the download page:
 
-> Glancelot isn't signed yet, so Windows may show "Windows protected your PC" when you start it. Select **More info**, then **Run anyway**, if you downloaded it from this page. You can check your download against `SHA256SUMS` first. On a PC with Smart App Control on, Windows may block Glancelot completely, the portable version too, and there is no way to allow a single app.
+> Glancelot isn't signed yet, so Windows may show "Windows protected your PC" when you start it. Select **More info**, then **Run anyway**, if you downloaded it from this page. You can [check your download](https://github.com/dvortsis/glancelot/blob/main/docs/INSTALLING.md#check-your-download) against `SHA256SUMS` first. On a PC with Smart App Control on, Windows may block Glancelot completely, the portable version too, and there is no way to allow a single app.
 
 ## Files that a later version reads
 

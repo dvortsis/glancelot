@@ -33,4 +33,4 @@ Glancelot opens files that other people made, so this is what matters most:
 
 Glancelot sends nothing over the network and doesn't look for updates. If you see it do that, we'd like to hear about it too.
 
-The Windows files aren't signed, so Windows warns about them. That is known. [Check your download](docs/INSTALLING.md#check-your-download) says how to make sure that it's the real one.
+The Windows files aren't signed, so Windows warns about them. That is known. [Check your download](docs/INSTALLING.md#check-your-download) shows how to make sure that a file arrived unchanged. It can't show more than that, because the checksum comes from the same place as the file.

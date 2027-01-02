@@ -10,7 +10,7 @@ Glancelot runs on 64-bit Windows 10 (version 1809 or later) and Windows 11. When
 Only download Glancelot from the page above. To make sure that the file arrived unchanged:
 
 1. Download `SHA256SUMS` from the same release, into the same folder.
-2. Right-click an empty area of that folder and select **Open in Terminal**.
+2. Right-click an empty area of that folder and select **Open in Terminal**. On Windows 10, hold **Shift** while you right-click, and select **Open PowerShell window here**.
 3. Type `Get-FileHash Glancelot-* | Format-List` and press **Enter**.
 4. Open `SHA256SUMS` in Notepad and compare the letters and digits for your file. Capitals don't matter.
 
