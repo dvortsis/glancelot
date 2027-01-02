@@ -155,8 +155,9 @@ class MapLinkUiTests final : public QObject {
     // The smallest window with large text and the filmstrip: the panel has room for little more than a button.
     bool lowPanel(bool rtl) {
         QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
-        h->viewer.setTextScale(2); h->window->resize(540, 360);
-        return holdBars(true) && showPanel() && QTest::qWaitFor([&] { return h->window->contentItem()->size() == QSizeF(540, 360) && scrolls(); }, kWait);
+        const QSize smallest(540, 360);
+        h->viewer.setTextScale(2); h->window->resize(smallest);
+        return holdBars(true) && showPanel() && QTest::qWaitFor([&] { return h->window->contentItem()->size() == QSizeF(smallest) && scrolls(); }, kWait);
     }
     // The list of all details is there and laid out. Before the next frame it has lines, but no height.
     bool listShown() const {
