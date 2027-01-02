@@ -611,8 +611,7 @@ private slots:
         QVERIFY(writeBytes(photo, photoBytes()) && writeBytes(rig.file("IMG.Xmp"), sidecarOf(4)));
         QVERIFY(kept_marks::Store(rig.config()).save(nullptr, {Mark{photo, {4, {}, {}}, QDateTime::currentMSecsSinceEpoch() - 7200000, seenNow(photo), {0, xmp::Flag::None, QString()}}}, true));
         QVERIFY(rig.start());
-        QTRY_COMPARE_WITH_TIMEOUT(rig.files(), QStringList(), kWait);
-        QVERIFY(!rig.culling->keptOffered());
+        QTRY_VERIFY_WITH_TIMEOUT(rig.files().isEmpty() && !rig.culling->keptOffered(), kWait);
     }
     // The drive with the photos sleeps when the app starts. The offer comes all the same, and is put right once the drive answers.
     void aSlowDriveHidesNoOffer() {
