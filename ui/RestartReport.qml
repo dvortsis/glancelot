@@ -32,6 +32,8 @@ Item {
     property bool waiting: false        // the window is to open as soon as nothing else is going on
     property bool telling: false        // `found` is to be said as soon as somebody can see it
     property bool offered: false        // the notice about it is there
+    property real showingRatings: 0     // as `showing`, for the notice about photos without their ratings
+    property string ratingsName: ""
     readonly property bool calm: !!host && host.visible && host.visibility !== Window.Minimized && !host.modalOpen && !host.slideshowOn && !host.closingWorkspace
     readonly property bool inMenu: { // a menu has the keyboard while it is open
         for (let at = host ? host.activeFocusItem : null; at; at = at.parent) if (at === flow.Overlay.overlay) return true
@@ -79,11 +81,20 @@ Item {
     function tell() {
         if (!telling || !calm || !service) return
         telling = false
-        if (found.kept + found.unclear > 0) {
-            offered = true
+        const keeps = found.kept + found.unclear > 0
+        offered = keeps
+        const parted = apartRows()
+        if (parted.length > 0) { // it stays until it is closed: only this says where the ratings are
+            const name = parted[0].ratings[0], path = parted[0].path
+            offer({ id: "apart", text: keeps ? apartText(found.operations) : settledText() + " " + apartText(found.operations), kind: "warning",
+                    button: qsTr("Show"), spokenButton: fill(qsTr("Show “%1” in its folder"), [name]),
+                    chosen: () => { ratingsName = name; showingRatings = service.showInFolder(path) },
+                    closed: () => { if (offered) return; seen(); if (!dialog.visible) found = null } })
+        }
+        if (keeps) {
             offer({ id: "interrupted", text: keptText(), kind: "warning", button: qsTr("Show"), spokenButton: qsTr("Show files kept after an interruption"),
                     chosen: () => show(), closed: () => { offered = false; seen(); found = null } })
-        } else {
+        } else if (parted.length === 0) {
             const open = found.operations.some(o => o.failed + o.notStarted + o.unknown > 0)
             notice(settledText(), open ? "warning" : "info", false)
             seen()
@@ -104,12 +115,28 @@ Item {
         for (const o of found.operations) { done += o.done; open += o.failed + o.notStarted; unknown += o.unknown }
         if (found.operationsNotListed > 0) parts.push(qsTr("Several changes to your files were cut short."))
         else if (unknown > 0) parts.push(qsTr("A change to your files was cut short."))
+        else if (found.operations.length > 0 && found.operations.every(o => o.kind === "rename" && o.apart)) parts.push(qsTr("A change to your files was cut short.")) // the names say it better than numbers
         else if (found.operations.some(roughly)) parts.push(qsTr("A change to your files was cut short. Done: %1. Some of it may not have been done.").arg(number(done)))
         else if (open > 0) parts.push(fill(qsTr("A change to your files was cut short. Done: %1. Not done: %2."), [number(done), number(open)]))
         else if (found.operations.length > 0) parts.push(qsTr("A change to your files was cut short, but everything was done."))
         if (restored === 1 && found.restored.length === 1) parts.push(fill(qsTr("“%1” has its own name again after an interruption."), [found.restored[0].name]))
         else if (restored > 0) parts.push(qsTr("Files that have their own names again after an interruption: %1.").arg(number(restored)))
         return parts.join(" ")
+    }
+    function apartRows() { return found.operations.reduce((all, o) => all.concat(Array.from(o.apart || [])), []) }
+    // A photo and its ratings that are no longer together: both names, and where each is.
+    function apartText(operations) {
+        const texts = []
+        let more = 0
+        for (const o of operations) for (const row of Array.from(o.apart || [])) {
+            if (texts.length > 0) { ++more; continue }
+            const ratings = Array.from(row.ratings).join("”, “")
+            texts.push(o.kind === "rename" ? fill(qsTr("“%1” has its new name, but its ratings are still in “%2”. Both are in %3."), [row.photo, ratings, row.folder])
+                                           : fill(qsTr("“%1” was moved to %2, but its ratings are still in “%3”, in %4."), [row.photo, row.photoFolder, ratings, row.folder]))
+        }
+        for (const o of operations) more += o.apartNotListed || 0
+        if (more > 0) texts.push(more === 1 ? qsTr("The same happened to 1 more photo.") : qsTr("The same happened to %1 more photos.").arg(number(more)))
+        return texts.join(" ")
     }
     function showWaiting() { if (waiting && free) show() }
     function show() {
@@ -215,6 +242,7 @@ Item {
         const lines = o.folder.length > 0 ? [o.folder] : []
         lines.push(o.done > 0 && counts.length === 1 && !roughly(o) ? qsTr("Everything was done. Only the end wasn't recorded.") : qsTr("Interrupted: %1").arg(counts.join(", ")))
         if (roughly(o)) lines.push(qsTr("Some of it may not have been done."))
+        if (o.apart) lines.push(apartText([o]))
         if (o.unreachable > 0) lines.push(qsTr("Can't be checked right now: %1").arg(number(o.unreachable)))
         const names = Array.from(o.unknownPaths).slice(0, 5)
         if (names.length > 0) lines.push(qsTr("Unknown:") + "\n" + names.join("\n"))
@@ -562,7 +590,13 @@ Item {
         target: flow.service
         function onKeptChanged() { if (dialog.visible) flow.rebuild() }
         function onFinished(id, result) { if (id === flow.pending) flow.ended(result) }
-        function onShown(id, opened) { if (id === flow.showing) flow.shown(opened) }
+        function onShown(id, opened) {
+            if (id === flow.showing) flow.shown(opened)
+            else if (id === flow.showingRatings) {
+                flow.showingRatings = 0
+                if (!opened) flow.notice(flow.fill(qsTr("“%1” couldn't be shown. It may be gone, or its folder can't be opened."), [flow.ratingsName]), "warning", false)
+            }
+        }
     }
     Timer { interval: 400; running: dialog.visible && flow.busy && !flow.slow; onTriggered: flow.slow = true } // most answers come sooner
 

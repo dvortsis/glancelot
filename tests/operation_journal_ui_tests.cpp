@@ -415,14 +415,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(announced.contains(text("renameError")), kWait);
         QVERIFY(isOpen("renameDialog") && item("renameConfirm")->isEnabled() && !item("renameField")->property("readOnly").toBool());
         QTRY_VERIFY_WITH_TIMEOUT(focused("renameField"), kWait);
-        int lists = 0;                                  // of what keeps its name: it doesn't look as if another one were on its way
+        int lists = 0;                                  // of what belongs to it: it doesn't look as if another one were on its way
         for (auto* each : within(object("renameDialog")->property("contentItem").value<QQuickItem*>()))
             if (each->objectName() == "assetCompanionList" && each->isVisible()) { ++lists; QCOMPARE(each->parentItem()->opacity(), 1.0); }
         QCOMPARE(lists, 1);
         QVERIFY(QFile::remove(file("b.jpg")));
         enter();
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("renameDialog"), kWait);
-        QCOMPARE(entriesIn(work), (QStringList{"a.xmp", "b.jpg", "to"}));
+        QCOMPARE(entriesIn(work), (QStringList{"b.jpg", "b.xmp", "to"}));
         QCOMPARE(bytesOf(file("b.jpg")), QByteArray("mine"));
     }
     // Only the text says where the file is, so after Escape it comes back and stays, once no other dialog is open.

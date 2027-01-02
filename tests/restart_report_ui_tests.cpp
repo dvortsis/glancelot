@@ -478,6 +478,60 @@ private slots:
         QVERIFY(!shown("deleteNoticeOffer") && !shown("deleteNoticeClose") && !isOpen()); // an ordinary one, which goes by itself
         QCOMPARE(fake->seen, 1);
     }
+    // Nobody sees an .xmp file in the grid. So both names and the place are said until the person closes the notice, and a button shows the file.
+    void ratingsThatStayedBehind_data() {
+        QTest::addColumn<QVariantMap>("change"); QTest::addColumn<QString>("says");
+        const auto apart = [](const QString& photo, const QString& photoFolder, const QStringList& ratings) {
+            return QVariantMap{{"photo", photo}, {"photoFolder", photoFolder}, {"ratings", ratings}, {"folder", "/photos"}, {"path", "/photos/" + ratings.at(0)}};
+        };
+        const auto change = [](const QString& kind, int done, int open, const QVariantList& rows, int more = 0) {
+            return QVariantMap{{"kind", kind}, {"folder", "/photos"}, {"done", done}, {"failed", 0}, {"notStarted", open}, {"unknown", 0}, {"unreachable", 0},
+                               {"unknownPaths", QStringList()}, {"withFolders", false}, {"apart", rows}, {"apartNotListed", more}};
+        };
+        const QString cut = "A change to your files was cut short. ";
+        QTest::newRow("a rename") << change("rename", 1, 1, {apart("b.jpg", "/photos", {"a.xmp"})})
+            << cut + QStringLiteral("“b.jpg” has its new name, but its ratings are still in “a.xmp”. Both are in /photos.");
+        QTest::newRow("a rename, both styles") << change("rename", 1, 2, {apart("b.jpg", "/photos", {"a.jpg.xmp", "a.xmp"})})
+            << cut + QStringLiteral("“b.jpg” has its new name, but its ratings are still in “a.jpg.xmp”, “a.xmp”. Both are in /photos.");
+        QTest::newRow("a move") << change("move", 37, 61, {apart("b.jpg", "/there", {"b.xmp"})})
+            << cut + QStringLiteral("Done: 37. Not done: 61. “b.jpg” was moved to /there, but its ratings are still in “b.xmp”, in /photos.");
+        QTest::newRow("a move, two photos") << change("move", 37, 61, {apart("b.jpg", "/there", {"b.xmp"}), apart("c.jpg", "/there", {"c.xmp"})})
+            << cut + QStringLiteral("Done: 37. Not done: 61. “b.jpg” was moved to /there, but its ratings are still in “b.xmp”, in /photos. The same happened to 1 more photo.");
+        QTest::newRow("a move, many photos") << change("move", 37, 61, {apart("b.jpg", "/there", {"b.xmp"})}, 4)
+            << cut + QStringLiteral("Done: 37. Not done: 61. “b.jpg” was moved to /there, but its ratings are still in “b.xmp”, in /photos. The same happened to 4 more photos.");
+    }
+    void ratingsThatStayedBehind() {
+        QFETCH(QVariantMap, change); QFETCH(QString, says);
+        const QVariantMap first = change["apart"].toList().at(0).toMap();
+        const QString name = first["ratings"].toStringList().at(0);
+        QVariantMap found{{"operations", QVariantList{change}}, {"operationsNotListed", 0}, {"restored", QVariantList()}, {"restoredNotListed", 0}, {"kept", 0}, {"unclear", 0}, {"versions", 0}};
+        emit fake->announced(found);
+        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), says, kWait);
+        QVERIFY(shown("deleteNoticeOffer") && shown("deleteNoticeClose") && !isOpen());
+        QCOMPARE(fake->seen, 0);
+        press("deleteNoticeOffer"); if (QTest::currentTestFailed()) return;
+        QCOMPARE(fake->calls, QStringList{"show|/photos/" + name});
+        QCOMPARE(text("deleteNotice"), says);           // still there, to be read beside the folder
+        emit fake->shown(fake->last, false);
+        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), QStringLiteral("“%1” couldn't be shown. It may be gone, or its folder can't be opened.").arg(name), kWait);
+        QMetaObject::invokeMethod(object("deleteFlow"), "closeNotice");
+        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), says, kWait);
+        press("deleteNoticeClose"); if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), QString(), kWait);
+        QCOMPARE(fake->seen, 1);
+        // With something that is kept there are two notices, and the window says it as well.
+        fake->set({row("file", "free", "x.jpg")});
+        found["kept"] = 1;
+        emit fake->announced(found);
+        const QString only = says.mid(says.indexOf(QStringLiteral("“")));
+        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), only, kWait);
+        QMetaObject::invokeMethod(object("deleteFlow"), "closeNotice");
+        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), QString("An interruption left something that needs a look."), kWait);
+        QCOMPARE(fake->seen, 1);                        // the other one hasn't been closed
+        press("deleteNoticeOffer"); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(opened(), kWait);
+        QVERIFY2(said().join('|').contains(only), qPrintable(said().join('|')));
+    }
     // The number that was recorded for a folder counts everything in it, so the window doesn't name it either.
     void aFolderThatWasDoneInPart() {
         fake->set({row("file", "free", "a.jpg")});

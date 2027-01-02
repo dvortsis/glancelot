@@ -5,18 +5,21 @@ import Glancelot
 
 // ASSET-GROUP (F022): the part every delete, copy, move and rename confirmation shares. Lists the files that belong with the
 // named ones, each with what will happen to it, and offers the one explicit choice between the named files and the whole
-// asset. File-only is the default every time and is never remembered, so the owning flow resets `scope` per operation.
+// asset. The owning flow resets `scope` per operation: what it starts with is the same every time, and nothing is remembered.
 // Nothing is decided here: a choice asks the flow for a new plan, and what the list shows is that plan's snapshot.
 ColumnLayout {
     id: root
     property var summary: null
-    property string scope: "file"
+    property string scope: fileScope
+    // What the two choices ask the flow for.
+    property string fileScope: "file"
+    property string assetScope: "asset"
     property bool replanning: false
     property string fileLabel: qsTr("Only the selected files")
     property string assetLabel: qsTr("The selected files and the files that belong with them")
     property string excludedLabel: qsTr("Not included")
     property bool offersScope: true         // false where both choices would mean the same
-    // path -> new name, for a preview that shows where each member would end up (asset rename).
+    // path -> new name, for a preview that shows where each member would end up.
     property var previews: ({})
     property int visibleRows: 5
     signal scopeRequested(string scope)
@@ -34,6 +37,8 @@ ColumnLayout {
         case "limitReached": return qsTr("It's past the limit for one operation.")
         case "notApplicable": return root.scope === "asset" ? qsTr("An edited copy or export stays out of the set.") : ""
         case "needed": return qsTr("It stays, because “%1” may need it.").arg(row.neededBy)
+        case "copied": return qsTr("A copy of it goes along. It also stays, because “%1” may need it.").arg(row.neededBy)
+        case "neededGone": return qsTr("It stays, because “%1” is no longer there.").arg(row.neededBy)
         case "folderUnread": return qsTr("It stays, because its folder couldn't be read.")
         default: return ""
         }
@@ -62,15 +67,15 @@ ColumnLayout {
             objectName: "assetScopeFile"
             text: root.fileLabel
             ButtonGroup.group: scopeGroup
-            checked: root.scope !== "asset"
-            onClicked: root.scopeRequested("file")
+            checked: root.scope !== root.assetScope
+            onClicked: root.scopeRequested(root.fileScope)
         }
         UiRadioButton {
             objectName: "assetScopeAsset"
             text: root.assetLabel
             ButtonGroup.group: scopeGroup
-            checked: root.scope === "asset"
-            onClicked: root.scopeRequested("asset")
+            checked: root.scope === root.assetScope
+            onClicked: root.scopeRequested(root.assetScope)
         }
     }
 
@@ -137,7 +142,7 @@ ColumnLayout {
                 Label {
                     textFormat: Text.PlainText
                     visible: text.length > 0
-                    text: preview.length ? qsTr("Would become %1").arg(preview) : reason
+                    text: (preview.length ? [qsTr("Would become %1").arg(preview)] : []).concat(reason.length ? [reason] : []).join("\n")
                     color: Theme.muted
                     font.pixelSize: Theme.textCaption
                     wrapMode: Text.Wrap

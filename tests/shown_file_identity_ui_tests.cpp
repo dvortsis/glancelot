@@ -372,20 +372,21 @@ private slots:
         Album album;
         QVERIFY(album.make());
         QVERIFY(show(album, true));
-        QFile sidecar(album.file("b.xmp"));
-        QVERIFY(sidecar.open(QIODevice::WriteOnly) && sidecar.write("sidecar") == 7);
-        sidecar.close();
+        for (const char* name : {"b.xmp", "b.mov"}) { // with the .xmp file alone a move would ask nothing
+            QFile beside(album.file(name));
+            QVERIFY(beside.open(QIODevice::WriteOnly) && beside.write("generated") == 9);
+        }
         QObject* flow = h().object(move ? "transferFlow" : "deleteFlow");
         h().viewer.trigger(move ? "cut-selection" : "delete-selection");
         if (move) QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, album.to)));
         QVERIFY(inPhase(flow, "confirm"));
-        QCOMPARE(names(summaryOf(flow)["targets"]), QStringList{"b.jpg"});
+        QCOMPARE(names(summaryOf(flow)["targets"]), (QStringList{"b.jpg", "b.xmp"}));
         QVERIFY(album.anotherTakesTheName());
         QVERIFY(QMetaObject::invokeMethod(flow, "setScope", Q_ARG(QVariant, QString("asset"))));
         QTRY_COMPARE_WITH_TIMEOUT(summaryOf(flow)["scope"].toString(), QString("asset"), kWait);
         QCOMPARE(names(summaryOf(flow)["targets"]), QStringList());
         QCOMPARE(names(summaryOf(flow)["rejected"]), QStringList{"b.jpg"});
-        QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, move ? "transferRejected" : "deleteRejected")).contains("Its edits stay with it: b.xmp."), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(named(h().window, move ? "transferRejected" : "deleteRejected")).contains("Its ratings stay with it: b.xmp."), kWait);
         QVERIFY(!named(h().window, move ? "transferConfirm" : "deleteConfirm")->isEnabled());
         QVERIFY(move ? QMetaObject::invokeMethod(h().object("transferConfirmation"), "close") : QMetaObject::invokeMethod(flow, "closeConfirm"));
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h(), "modalOpen"), kWait);

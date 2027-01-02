@@ -30,6 +30,9 @@ struct TrashBackend;
 //                         Only `done` above zero: everything went through, and only the end of the operation wasn't recorded.
 //                         withFolders: the change has a folder in it, or that isn't known. `notStarted` counts everything in a folder,
 //                         and a folder can be done as one item, so with `done` above zero too it can be too high. Don't name it then
+//                         apart, of a rename or a move, and only when there are any: photos that have their new name or place while their
+//                         .xmp files are still where they were: [{photo, photoFolder, ratings [names], folder, path}], at most kMaxApart;
+//                         apartNotListed counts the others. `path` is the first .xmp file, for showInFolder
 //   operationsNotListed
 //   restored              [{name, path}], at most journal::kMaxBackupFindings, and fewer when the check found much else
 //   restoredNotListed
@@ -98,6 +101,7 @@ public:
     static constexpr int kMaxKept = 10000;
     static constexpr int kTrashTries = 3;                       // of a folder that the trash refuses, before the folder's last one decides
     static constexpr int kMaxOperations = 50;
+    static constexpr int kMaxApart = 5;
     explicit RestartReport(QObject* parent = nullptr);
     // Doesn't wait for a drive that no longer answers: the worker is left behind then, with all it uses.
     ~RestartReport() override;

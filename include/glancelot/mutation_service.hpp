@@ -61,7 +61,9 @@ public:
     // Emits pathRenamed(oldPath, newPath) on success.
     Q_INVOKABLE QVariantMap renamePath(const QString& sourcePath, const QString& newName);
 
-    // scope: "file" | "asset". Summary: renames [{from, to}], collisions, excluded. Asset scope returns a refusal until B2 lands.
+    // scope: "file" | "sidecars" | "asset". Summary: renames [{from, to}], collisions, excluded. Asset scope returns a refusal until B2 lands.
+    // "sidecars": the file's own .xmp files get the new name with it, or none of them does (docs/contracts/ASSET-GROUP.md). When they can't,
+    // the summary has `sidecarProblem`, the text that says why. The first row of renameFinished is always the file's.
     // seen: a SeenFiles (glancelot/seen_files.hpp) of the file the person saw under this path, or nothing. Another file by now isn't
     // renamed: the summary then has `error`.
     Q_INVOKABLE quint64 planRename(const QString& sourcePath, const QString& newName, const QString& scope, const QVariant& seen = {});
