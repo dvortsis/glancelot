@@ -68,7 +68,7 @@ Item {
     Connections { // somebody else has changed the view, or there is another photo: the rest of the step isn't wanted there
         target: pan.photo
         enabled: pan.rest > 0
-        function onViewChanged() { if (!pan.own) pan.rest = 0 }
+        function onViewChanged() { if (!pan.own && !pan.photo.resizing()) pan.rest = 0 } // a view of another size still shows the same place
     }
     Connections {
         target: keyInput

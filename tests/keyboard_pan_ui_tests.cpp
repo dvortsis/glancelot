@@ -342,6 +342,16 @@ private slots:
         h->viewer.trigger("actual"); QVERIFY(!moving()); up(Qt::Key_Right); nothingMore();
         QCOMPARE(picture->fitMode(), QString("actual"));
     }
+    void aViewOfAnotherSizeLeavesTheStep() { // as when a line of text comes or goes below the photo
+        Media media(2, kBig); QVERIFY(openPhotos(media)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
+        const QPointF expected = point(picture, {1, 0}); const qreal height = picture->height();
+        const auto restore = qScopeGuard([&] { h->window->resize(kLarge); QTRY_COMPARE_WITH_TIMEOUT(picture->height(), height, kWait); });
+        down(Qt::Key_Right); QVERIFY(moving());
+        h->window->resize(kLarge - QSize(0, 40)); QWindowSystemInterface::flushWindowSystemEvents(); // no frame runs in between
+        QVERIFY(picture->height() < height); QVERIFY(moving());
+        up(Qt::Key_Right); QVERIFY(stands());
+        QVERIFY2(same(point(picture), expected), qPrintable(told(point(picture), expected)));
+    }
 
     // ---- who else has these keys
     void theGridKeepsThemForItsSelection_data() { QTest::addColumn<bool>("both"); QTest::newRow("the grid") << false; QTest::newRow("the grid beside the photo") << true; }
@@ -357,7 +367,8 @@ private slots:
         Media media(2, kBig); QVERIFY(openPhotos(media)); auto* picture = h->canvas(); QVERIFY(zoomed(picture));
         h->viewer.setTreeVisible(true); h->viewer.setTreePinned(true);
         const auto restore = qScopeGuard([&] { h->viewer.setTreePinned(false); h->viewer.setTreeVisible(false); });
-        auto* address = part("folderAddress"); QVERIFY(address); QTRY_VERIFY_WITH_TIMEOUT(address->isVisible(), kWait);
+        auto *address = part("folderAddress"), *list = part("folderList"); QVERIFY(address && list);
+        QTRY_VERIFY_WITH_TIMEOUT(address->isVisible() && list->hasActiveFocus(), kWait); // the panel gives its list the keys a moment after it opens
         address->forceActiveFocus(Qt::TabFocusReason);
         QTRY_VERIFY_WITH_TIMEOUT(address->hasActiveFocus() && h->window->property("focusRegion").toString() == "tree", kWait);
         press(Qt::Key_End); const QPointF before = point(picture);

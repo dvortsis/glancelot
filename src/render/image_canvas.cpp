@@ -845,7 +845,7 @@ void ImageCanvas::cycleBackground() {
     emit backdropPicked(next);
 }
 void ImageCanvas::geometryChange(const QRectF& now,const QRectF& old) {
-    QQuickRhiItem::geometryChange(now,old); refreshFit();
+    QQuickRhiItem::geometryChange(now,old); m_resizing=true; refreshFit(); m_resizing=false;
 }
 
 

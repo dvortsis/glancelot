@@ -119,6 +119,8 @@ public:
     QPointF panLimit() const;
     // The part of such a move that stays within panLimit. A photo that was dragged past it only comes back. panBy() itself has no limit.
     Q_INVOKABLE QPointF panWithin(qreal dx, qreal dy) const;
+    // While viewChanged comes because the view has another size. Its middle still shows the same place then, except in a mode that fits.
+    Q_INVOKABLE bool resizing() const { return m_resizing; }
     Q_INVOKABLE QVariantMap viewState() const;
     Q_INVOKABLE void setViewState(const QVariantMap& state);
     // Fixed 33-cube RGB atlas, shared by presentation canvases; null means identity.
@@ -193,6 +195,7 @@ private:
     QImage m_outputColorLut;
     qreal m_zoom{1};
     qreal m_lastDpr{1};
+    bool m_resizing{false};
     QPointF m_pan;
     QString m_fitMode{"shrink"};
     int m_rotation{};
