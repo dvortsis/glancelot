@@ -77,6 +77,7 @@ xmp::Edit combined(xmp::Edit first, const xmp::Edit& then) {
 namespace {
 namespace protocol = detail::sidecar_protocol;
 using sidecar::Code;
+using sidecar::FolderPass;
 using sidecar::Options;
 using sidecar::PhotoMarks;
 using sidecar::PhotoResult;
@@ -87,7 +88,6 @@ constexpr int kMaxFailures = 3;             // in a row; then the rest of an ope
 constexpr qsizetype kBatchBytes = 16 << 20; // of new content in memory, besides journal::kMaxIntentBatch
 constexpr int kReadRounds = 5;              // for a photo that is written again and again while it is read
 constexpr int kFewPhotos = 16;              // for so few, looking for each sidecar is faster than asking the worker
-constexpr auto kListingAge = std::chrono::seconds(2); // how long a listing serves reads of single photos
 using Clock = std::chrono::steady_clock;
 
 QString xmpName(const QString& photo) { return photo + QStringLiteral(".xmp"); }
@@ -134,7 +134,7 @@ std::optional<journal::TargetSnapshot> snapshotAt(const QString& path) {
 // Belongs to one thread, which has no event loop: every step waits for the process itself.
 class Worker {
 public:
-    explicit Worker(QString program) : program_(std::move(program)) {}
+    Worker(QString program, int listingMs) : program_(std::move(program)), listingMs_(listingMs) {}
     ~Worker() { quit(); }
     Worker(const Worker&) = delete;
     Worker& operator=(const Worker&) = delete;
@@ -171,10 +171,19 @@ public:
         end();
     }
     // The folder that the process listed last. `replaced` counts the sidecars this app has written: after each, a listing is out of date.
-    void listed(const QString& folder, quint64 replaced) { folder_ = folder; replaced_ = replaced; listedAt_ = Clock::now(); }
-    bool knows(const QString& folder, quint64 replaced) const { return process_ && folder_ == folder && replaced_ == replaced && Clock::now() - listedAt_ < kListingAge; }
+    // `began`: before it looked at the folder, so what came while it did may be missing.
+    void listed(const QString& folder, quint64 replaced, Clock::time_point began) { folder_ = folder; replaced_ = replaced; began_ = began; listedAt_ = Clock::now(); }
+    // For a few photos, whose answers the caller checks.
+    bool knows(const QString& folder, quint64 replaced) const {
+        const auto pass = pass_.lock();
+        return has(folder, replaced) && (Clock::now() - listedAt_ < std::chrono::milliseconds(listingMs_) || (pass && pass->covers(began_)));
+    }
+    // For a portion of this pass.
+    bool knows(const QString& folder, quint64 replaced, const FolderPass& pass) const { return has(folder, replaced) && pass.covers(began_); }
+    void follow(const std::shared_ptr<const FolderPass>& pass) { pass_ = pass; }
 
 private:
+    bool has(const QString& folder, quint64 replaced) const { return process_ && folder_ == folder && replaced_ == replaced; }
     bool start(const QDeadlineTimer& deadline) {
         // Without an event loop, only a wait finds out that the process ended since the last request.
         if (process_ && (process_->state() == QProcess::NotRunning || process_->waitForFinished(0))) process_.reset();
@@ -195,11 +204,13 @@ private:
         return std::nullopt;
     }
     const QString program_;
+    const int listingMs_;
     std::unique_ptr<QProcess> process_;
     qint64 id_{};
     QString folder_;
     quint64 replaced_{};
-    Clock::time_point listedAt_{};
+    Clock::time_point began_{}, listedAt_{};
+    std::weak_ptr<const FolderPass> pass_;          // the last one that was read for
 };
 
 // What this app has replaced. Reads run beside writes, so what was read may be old by the time it is delivered. Every replace is added
@@ -337,14 +348,24 @@ bool stillTrue(const QString& path, const Found& found) {
     return agrees(xmpName(info.fileName())) && (found.ambiguous || agrees(stemName(info.fileName())))
         && std::all_of(found.existing.begin(), found.existing.end(), [](const QString& known) { return QFileInfo::exists(known); });
 }
+// Whether an earlier listing was wrong about a photo that couldn't be read by it: the photo is there, or a sidecar that it names isn't.
+bool isOver(const QString& path, const Found& found) {
+    if (found.code == Code::Missing) return QFileInfo::exists(path);
+    return found.code == Code::Written && std::any_of(found.existing.begin(), found.existing.end(), [](const QString& known) { return !QFileInfo::exists(known); });
+}
+// Who may be answered from an earlier listing of the folder: nobody, a few photos, whose answers the caller checks, or a portion of a pass.
+enum class Reuse { Never, ForFew, ForPass };
 // The requests of one operation. After some failures in a row it asks no more: a worker that can't run would use up its deadline for
 // each photo of the selection.
 class Session {
 public:
-    Session(Worker& worker, const Options& options, Replaced& replaced, std::stop_token stop)
-        : worker_(worker), options_(options), replaced_(replaced), stop_(std::move(stop)) {}
+    // `cancel`: whoever asked doesn't want to know any more. Nothing more is sent then, and the worker process stays. Only for a read.
+    Session(Worker& worker, const Options& options, Replaced& replaced, std::stop_token stop, std::stop_token cancel = {}, std::shared_ptr<const FolderPass> pass = {})
+        : worker_(worker), options_(options), replaced_(replaced), stop_(std::move(stop)), cancel_(std::move(cancel)), pass_(std::move(pass)) {
+        if (pass_) worker_.follow(pass_);
+    }
     std::optional<QJsonObject> ask(const QJsonObject& request, const QByteArray& document, QByteArray* body, int ms) {
-        if (failures_ >= kMaxFailures || stop_.stop_requested()) return std::nullopt;
+        if (failures_ >= kMaxFailures || stop_.stop_requested() || cancelled()) return std::nullopt;
         auto answer = worker_.ask(request, document, body, ms, stop_);
         failures_ = answer ? 0 : failures_ + 1;
         return answer;
@@ -352,12 +373,14 @@ public:
     Code failure() const { return stop_.stop_requested() ? Code::Cancelled : Code::WorkerFailed; }
     bool failed() const { return failures_ > 0; }   // the last request, or it wasn't sent any more
     const std::stop_token& stop() const { return stop_; }
+    bool cancelled() const { return cancel_.stop_requested(); }
+    bool hasPass() const { return bool(pass_); }
     const Options& options() const { return options_; }
     Replaced& replaced() const { return replaced_; }
 
     // `each` gets every photo of `paths` once, folder by folder. An empty path is left out. With `reuse`, an earlier listing of the
-    // folder may answer; the caller has to look whether that is stillTrue(). Found::half is there only with `halves`.
-    void resolve(const QStringList& paths, const std::function<void(int photo, const Found& found)>& each, bool reuse = false, bool halves = false) {
+    // folder may answer; for a few photos the caller has to look whether that is stillTrue(). Found::half is there only with `halves`.
+    void resolve(const QStringList& paths, const std::function<void(int photo, const Found& found)>& each, Reuse reuse = Reuse::Never, bool halves = false) {
         QHash<QString, std::vector<int>> byFolder;
         QStringList folders;
         for (int i = 0; i < paths.size(); ++i) {
@@ -370,18 +393,20 @@ public:
         for (const QString& folder : std::as_const(folders)) {
             const std::vector<int> photos = byFolder.value(folder);
             const quint64 replaced = replaced_.count(); // before the listing, so one that a write overlaps counts as out of date
-            const bool reused = reuse && worker_.knows(folder, replaced);
+            const bool reused = (reuse == Reuse::ForFew && worker_.knows(folder, replaced)) || (reuse == Reuse::ForPass && pass_ && worker_.knows(folder, replaced, *pass_));
+            const auto began = Clock::now();
             for (std::size_t from = 0; from < photos.size(); from += protocol::kMaxPhotos) {
                 const std::size_t to = std::min(from + protocol::kMaxPhotos, photos.size());
                 QJsonArray names;
                 for (std::size_t i = from; i < to; ++i) names.append(QFileInfo(paths[photos[i]]).fileName());
-                const auto answer = ask({{"op", "resolve"}, {"folder", folder}, {"photos", names}, {"again", reused || from > 0}, {"halves", halves}}, {}, nullptr, options_.listMs);
+                const auto answer = ask({{"op", "resolve"}, {"folder", folder}, {"photos", names}, {"again", reused || from > 0}, {"halves", halves},
+                                         {"pass", reuse == Reuse::ForPass}}, {}, nullptr, options_.listMs);
                 const QJsonArray found = answer ? answer->value("photos").toArray() : QJsonArray();
                 Found none;
                 none.code = failure();
                 if (answer && answer->value("error").toString().startsWith(QLatin1String("folder"))) none.code = Code::Unreadable;
                 const bool usable = std::size_t(found.size()) == to - from;
-                if (usable && !reused && from == 0) worker_.listed(folder, replaced);
+                if (usable && !reused && from == 0) worker_.listed(folder, replaced, began);
                 for (std::size_t i = from; i < to; ++i) {
                     const int photo = photos[i];
                     Found one = usable ? read(found.at(qsizetype(i - from)).toObject(), folder, names.at(qsizetype(i - from)).toString(),
@@ -400,6 +425,7 @@ private:
         found.ambiguous = said.value("ambiguous").toBool();
         const auto refuse = [&found](Code code, const QString& why) { found.code = code; found.detail = why; return found; };
         if (said.value("missing").toBool()) return refuse(Code::Missing, {});
+        if (said.value("none").toBool()) { found.code = Code::Written; return found; }
         if (said.contains("error")) return refuse(Code::Refused, said.value("error").toString().left(64));
         const QString base = folder.endsWith(QLatin1Char('/')) ? folder : folder + QLatin1Char('/');
         const QJsonArray existing = said.value("existing").toArray();
@@ -428,7 +454,8 @@ private:
     Worker& worker_;
     const Options& options_;
     Replaced& replaced_;
-    std::stop_token stop_;
+    std::stop_token stop_, cancel_;
+    std::shared_ptr<const FolderPass> pass_;
     int failures_{};
 };
 
@@ -513,6 +540,7 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
     }
     QHash<QString, PhotoMarks> read;                // RAW and JPEG share one
     const auto take = [&](int index, const Found& found) {
+        if (session.cancelled()) return;
         PhotoMarks& photo = all[std::size_t(index)];
         photo.known = found.code == Code::Written;
         for (const QString& path : found.existing) {
@@ -524,16 +552,19 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
             add(photo, *said);
         }
     };
-    if (photos.size() > kFewPhotos) {
-        session.resolve(paths, take);
-        return all;
-    }
-    // An overlay asks for one photo after the other. Listing the folder for each would take minutes in a large one.
+    // An overlay asks for one photo after the other, and a pass over a folder for one portion after the other. Listing the folder for each
+    // would take minutes in a large one.
+    const bool few = photos.size() <= kFewPhotos;
     QStringList late(paths.size());
     session.resolve(paths, [&](int index, const Found& found) {
-        if (!found.reused || stillTrue(paths[index], found)) take(index, found);
-        else late[index] = paths[index];
-    }, true);
+        if (few && found.reused && !stillTrue(paths[index], found)) { late[index] = paths[index]; return; }
+        take(index, found);
+        // Of a portion only what couldn't be read is looked at once more. FolderPass says how it hears of the rest.
+        if (few || !found.reused || session.cancelled() || all[std::size_t(index)].known || !isOver(paths[index], found)) return;
+        for (const QString& path : found.existing) read.remove(path);
+        all[std::size_t(index)] = {photos[index]};
+        late[index] = paths[index];
+    }, few ? Reuse::ForFew : session.hasPass() ? Reuse::ForPass : Reuse::Never);
     if (std::any_of(late.begin(), late.end(), [](const QString& path) { return !path.isEmpty(); })) session.resolve(late, take);
     return all;
 }
@@ -696,7 +727,7 @@ private:
                 own_[std::size_t(photo)].push_back(target);
                 if (found.half && QFileInfo(path).fileName().compare(stemName(QFileInfo(paths[photo]).fileName()), Qt::CaseInsensitive) == 0) targets_[target].half = found.half;
             }
-        }, false, true);
+        }, Reuse::Never, true);
         for (Target& target : targets_)     // a clear pair has only these two
             if (target.half && std::any_of(target.photos.begin(), target.photos.end(), [&](int photo) { return paths[photo].compare(target.half->photo, Qt::CaseInsensitive) == 0; })) target.half.reset();
     }
@@ -1046,6 +1077,8 @@ struct Work {
     xmp::Edit edit{};
     Clock::time_point due{};                        // a write waits until then for the next key press
     std::shared_ptr<std::promise<std::vector<PhotoMarks>>> answer{}; // who waits for it, instead of the signal
+    std::stop_token cancel{};                       // and waits no more
+    std::shared_ptr<const FolderPass> pass{};
 };
 // A queue and the thread that works on it, one item after the other, with a worker process of its own. Writes and reads have one each,
 // so that a large selection doesn't hold up the rows on screen. The thread owns a share, so one that hangs in the system can be left.
@@ -1074,7 +1107,7 @@ struct Started {
     std::unique_ptr<WriteRun> run;
 };
 void serve(Lane& lane) {
-    Worker worker(lane.options.program);
+    Worker worker(lane.options.program, lane.options.listingMs);
     Kept kept;                                      // for all writes
     std::deque<Started> waiting;                    // writes that wait for another program's save, oldest first
     const auto done = [&lane](std::size_t photos) {
@@ -1127,7 +1160,7 @@ void serve(Lane& lane) {
             work = std::move(lane.queue.front());
             lane.queue.pop_front();
         }
-        auto session = std::make_unique<Session>(worker, lane.options, *lane.replaced, lane.stop.get_token());
+        auto session = std::make_unique<Session>(worker, lane.options, *lane.replaced, lane.stop.get_token(), work.cancel, work.pass);
         if (work.write) {
             auto run = std::make_unique<WriteRun>(*session, kept, work.id, work.photos, work.edit);
             const bool whole = run->begin();
@@ -1279,8 +1312,8 @@ quint64 SidecarService::read(const QStringList& photos) {
     const std::lock_guard lock(d->reads->mutex);
     return push(d->reads, {d->lastId + 1, false, photos}) ? ++d->lastId : 0;
 }
-SidecarService::Reader SidecarService::reader() const {
-    return [lane = d->reads](const QStringList& photos, std::stop_token cancel) -> std::vector<PhotoMarks> {
+SidecarService::Reader SidecarService::reader(std::shared_ptr<const FolderPass> pass) const {
+    return [lane = d->reads, pass = std::move(pass)](const QStringList& photos, std::stop_token cancel) -> std::vector<PhotoMarks> {
         // Most photos have no sidecar. That is found out here, without waiting for the other thread.
         if (photos.isEmpty()) return {};
         if (photos.size() <= kFewPhotos && std::none_of(photos.begin(), photos.end(), [](const QString& photo) {
@@ -1295,9 +1328,10 @@ SidecarService::Reader SidecarService::reader() const {
         auto marks = answer->get_future();
         {
             const std::lock_guard lock(lane->mutex);
-            if (!push(lane, {0, false, photos, {}, {}, answer})) return {};
+            if (!push(lane, {0, false, photos, {}, {}, answer, cancel, pass})) return {};
         }
         while (marks.wait_for(std::chrono::milliseconds(kPollMs)) != std::future_status::ready) if (cancel.stop_requested()) return {};
+        if (cancel.stop_requested()) return {};     // it may have been left in the middle
         return marks.get();
     };
 }

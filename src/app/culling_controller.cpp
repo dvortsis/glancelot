@@ -283,6 +283,7 @@ struct Folder {
     std::vector<fs::path> files;
     std::atomic<int> from{-1};           // the row to go on with, or -1 to go on as before
     std::stop_source stop;
+    const std::shared_ptr<sidecar::FolderPass> pass = std::make_shared<sidecar::FolderPass>(); // its .xmp files are found with one listing
     // The worker's own; its jobs run one after the other.
     std::shared_ptr<const Listing> listing;
     std::vector<char> insideDone;       // also set where the sidecar decides
@@ -793,7 +794,7 @@ struct CullingController::Private {
         folder->files = files;
         const QString current = viewer.current();
         if (!filter.isEmpty() && !listing) tellPass(0);
-        folderPool->start([this, link = link, folder = folder, read = service.reader(), current] { readFolder(this, link, *folder, folder, read, current); });
+        folderPool->start([this, link = link, folder = folder, read = service.reader(folder->pass), current] { readFolder(this, link, *folder, folder, read, current); });
     }
     void leaveFolder() {
         photos.removeIf([this](QHash<QString, Photo>::iterator photo) { return photo.key() != shownKey && !together.contains(photo.key()) && !waits.contains(photo->path); });
@@ -2233,6 +2234,8 @@ void CullingController::follow() {
 }
 void CullingController::folderChanged() { d->folderTimer.start(); }
 void CullingController::sidecarsChanged(const QStringList& sidecars) {
+    // First of all: a later portion of the folder would go by the old listing, and take back what is read below.
+    if (d->folder) d->folder->pass->changed();
     if (!d->listing) return;
     QStringList paths;
     for (const QString& file : sidecars) {
