@@ -338,7 +338,7 @@ private slots:
     void aSidecarThatGoesTakesItsRejectionAlong() {
         Photos media(3);
         QVERIFY(writeAll(media.dir.filePath("p2.xmp"), contentOf(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/tests/fuzz/corpus/xmp/darktable-list-handwritten.xmp"))));
-        QVERIFY(openGrid(media, 3));
+        QVERIFY(openGrid(media, 4));                   // the grid lists the sidecar as well
         QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), -1, kWait);
         const auto role = [&](int which) { return h->fileGrid.data(h->fileGrid.index(h->fileGrid.rowOf(media.path(1))), which); };
         QTRY_COMPARE_WITH_TIMEOUT(role(DirectoryEntryModel::RatingRole), QVariant(-1), kWait); // the row has it from the sidecar
@@ -361,7 +361,8 @@ private slots:
         h->monitor.setControllerWindow(h->window);
         QVERIFY(h->monitor.detachPane("preview", h->viewer.displayManager()->displays().first().id));
         const auto back = qScopeGuard([&] { h->monitor.redockPane("preview"); QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() == h->window, kWait); });
-        QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() && h->canvas()->window() != h->window && bar->property("detached").toBool(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(h->canvas()->window() && h->canvas()->window() != h->window, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(bar->parentItem()->property("detached").toBool(), kWait); // the bar's surface is a part of it
         h->viewer.trigger("delete-current-file");
         QVERIFY(asks());
         QVERIFY(!bar->isEnabled());
