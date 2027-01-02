@@ -33,15 +33,15 @@ A move with "the files that belong with them" gives an `.xmp` file to both sides
 
 ## Checks
 
-Programs changed or new: `sidecar_tiles_ui`, `sidecar_move` (both new), `asset_group`, `asset_group_ui`, `operation_journal`, `culling_large_ui`, `mark_filter_ui`, `shown_file_identity`.
+Programs changed or new: `sidecar_tiles_ui`, `sidecar_move` (both new), `asset_group`, `asset_group_ui`, `operation_journal`, `culling_question_ui`, `mark_filter_ui`, `shown_file_identity`.
 
-Two tests of others were adjusted to the new behaviour: `culling_large_ui` no longer expects the `.xmp` files in the count, and `aMarkBesideTheSelection` in `shown_file_identity` turns hidden items on, because it looks at an `.xmp` tile.
+Two tests of others were adjusted to the new behaviour: `culling_question_ui` no longer expects the `.xmp` files in the count, and `aMarkBesideTheSelection` in `shown_file_identity` turns hidden items on, because it looks at an `.xmp` tile.
 
 Fail-before, as one run with the fixes taken back. These must be red, and the rest of the same programs green:
 
 | Taken back | Red |
 | --- | --- |
-| `.xmp` isn't a hidden item | `sidecar_tiles_ui`: all four; `culling_large_ui` |
+| `.xmp` isn't a hidden item | `sidecar_tiles_ui`: all four; `culling_question_ui` |
 | One sentence for each duplicate | `asset_group`: `whyAnItemIsLeftOut` |
 | The list of endings | `asset_group`: `whatNeverHasASidecar`; `sidecar_move`: "a file that never has one" |
 | `neededGone` | `asset_group`: `aSidecarStaysInDoubt`, "before the plan" |
