@@ -32,6 +32,8 @@ public:
     quint64 epoch() const;
     void setWorkerCount(int count);
     void setDeadlineMs(int milliseconds);
+    // No thumbnail starts while a photo is being opened. If that goes on without a pause for so long, one at a time does.
+    void setPhotoFirstMs(int milliseconds);
     int pending() const;
     int active() const;
     qint64 cacheBytes() const;

@@ -24,6 +24,7 @@
 #include <optional>
 
 namespace glancelot::detail {
+class DecoderAhead;
 
 // Why a session ended before a result. Callers map these to their own text (the decode path) or drop the
 // request silently (prefetch).
@@ -74,6 +75,7 @@ public:
         QStringList leadingArguments;         // test seams, placed before the worker's own arguments
         DecodeTier tier{DecodeTier::Full};
         int edge{};                           // Fit and a scaled Preview: the bucket (isFitBucket). 0: not scaled
+        DecoderAhead* ahead{};                // takes the decoder that waits there, if any, and has the next one started. Scaled only
     };
     // What a probe says about the photo, already checked against the request.
     struct Probe {

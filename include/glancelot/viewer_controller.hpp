@@ -188,6 +188,9 @@ public:
     // Numeric setWindowSlot retains ordinary legacy position-memory behavior,
     // but never authorizes recovery metadata, restore, or clean-exit marking.
     void setWindowClaim(const glancelot::WindowClaim& claim);
+    // DECODER-AHEAD: keeps one decoder process started for the next photo, one for all windows that name the same lock file. The app
+    // calls it at startup; without it none is kept.
+    void keepDecoderReady(const QString& lockFile);
     void setSafeMode(bool enabled); // startup-only, session feedback; never persisted
     // Reopens this slot's saved image, or the first image of its saved folder, unless something is already open;
     // an explicit open() always wins. A missing folder reports an actionable status and never erases the saved slot.

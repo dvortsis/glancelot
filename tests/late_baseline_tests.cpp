@@ -161,8 +161,9 @@ private slots:
         QVERIFY(same(viewer.snapshot().current,start));QVERIFY(viewer.imageReady());QVERIFY(!viewer.loading());
     }
 
-    // The baseline lands while the fallback decode is still running: nothing was
-    // shown yet, so the decode restarts once and reports normally.
+    // The baseline lands while the fallback decode is still running. That decode goes
+    // on. What it read turns out to be another revision (fixture tokens never match),
+    // so its picture isn't shown, and one fresh decode reports normally.
     // workerStarted fires on QProcess::started, before the fixture has read
     // --fixture-config, so rewriting the config there raced the fixture's read (EN-11
     // review B1: on Windows decode 1 often read the restart config and finished alone).
@@ -170,11 +171,11 @@ private slots:
     // and the controller traces every frame it receives ("decode:message"), so the
     // config is rewritten only after that frame. The controller copies its test hooks
     // at construction, so switching hooks.decoderArguments later would not reach it.
-    void lateBaselineDuringDecodeRestartsOnce() {
+    void lateBaselineDuringDecodeReadsAnotherRevisionAgain() {
         QTemporaryDir media,control;QVERIFY(media.isValid()&&control.isValid());
-        const auto start=media.filePath("p1.png"),worker=control.filePath("worker.json"),traceFile=control.filePath("trace.txt");
+        const auto start=media.filePath("p1.png"),worker=control.filePath("worker.json"),traceFile=control.filePath("trace.txt"),go=control.filePath("go");
         QVERIFY(png(start,Qt::red));
-        QVERIFY(write(worker,R"({"color":"red","decodeDelayMs":60000})"));
+        QVERIFY(write(worker,QString(R"({"color":"red","holdMarker":"%1"})").arg(go).toUtf8()));
         const bool hadTrace=qEnvironmentVariableIsSet("GLANCELOT_TRACE_FILE");const auto oldTrace=qgetenv("GLANCELOT_TRACE_FILE");
         qputenv("GLANCELOT_TRACE_FILE",traceFile.toUtf8());
         const auto restoreTrace=qScopeGuard([&]{if(hadTrace)qputenv("GLANCELOT_TRACE_FILE",oldTrace);else qunsetenv("GLANCELOT_TRACE_FILE");});
@@ -183,19 +184,27 @@ private slots:
         hooks.decoderProgram=executable("fs_watch_decoder_fixture");hooks.decoderArguments={"--fixture-config",worker};
         QPointer<QProcess> first;int decodes=0;
         hooks.workerStarted=[&](QProcess* process,const QString& purpose,const QString&){if(purpose=="decode"&&++decodes==1)first=process;};
+        bool baseline=false;hooks.pending=[&](const fs_watch::Observation& value){baseline=baseline||value.baseline;};
         HookScope override(hooks);ViewerController viewer;
         const auto unblock=qScopeGuard([scan]{scan->release.store(true);});
+        bool stale=false;
+        connect(&viewer,&ViewerController::imageChanged,this,[&]{stale=stale||(!viewer.image().isNull()&&viewer.image().pixelColor(0,0)==QColor(Qt::red));});
         viewer.setBoundaryMode("stop");viewer.open(start);
         QTRY_COMPARE_WITH_TIMEOUT(decodes,1,15000);
-        // Decode 1's probe frame: its fixture has read the 60 s config. The baseline is
+        // Decode 1's probe frame: its fixture has read the config that holds it. The baseline is
         // still held, so no second decode can launch before the rewrite below.
         QTRY_VERIFY_WITH_TIMEOUT(traceCount(traceFile,"decode:message")>=1,15000);
         QCOMPARE(decodes,1);QVERIFY(first&&first->state()==QProcess::Running);
         QVERIFY(viewer.loading());QVERIFY(!viewer.imageReady());
         QVERIFY(write(worker,R"({"color":"blue"})"));
         scan->release.store(true);
+        QTRY_VERIFY_WITH_TIMEOUT(baseline,15000);
+        if(!fs_watch::sourceToken(fs_watch::probe(fs_watch::native(start))).isEmpty()) { // without an identity it restarts at once
+            QCOMPARE(decodes,1);QVERIFY(first&&first->state()==QProcess::Running);QVERIFY(viewer.loading());
+        }
+        QVERIFY(write(go,"go"));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),15000);
-        QCOMPARE(decodes,2);QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));
+        QCOMPARE(decodes,2);QVERIFY(!stale);QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));
         QVERIFY2(viewer.status().isEmpty(),qPrintable(viewer.status()));
         QTRY_VERIFY_WITH_TIMEOUT(!first||first->state()==QProcess::NotRunning,5000);
     }
