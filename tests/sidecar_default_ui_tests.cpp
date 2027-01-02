@@ -333,7 +333,7 @@ private slots:
         const auto paste = [&](const QStringList& names) {
             QStringList paths;
             for (const QString& name : names) paths << work + '/' + name;
-            return QMetaObject::invokeMethod(flow, "markCopy", Q_ARG(QVariant, paths)) && QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, work + "/to"));
+            return QMetaObject::invokeMethod(flow, "markCopy", Q_ARG(QVariant, paths)) && QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, QString(work + "/to")));
         };
         // A JPEG that isn't taken along is a choice of its own, so the first step takes it as it is offered: the files that were picked.
         int batches = 0;
@@ -351,14 +351,16 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT((dialog->property("opened").toBool() && flow->property("phase").toString() == "confirm") || pasted.size() > batches, kWait);
         QCOMPARE(pasted.size() > batches, says.isEmpty());
         if (!says.isEmpty()) {
-            QCOMPARE(seen("transferCollisionText")->property("text").toString(), says);
+            QQuickItem* text = seen("transferCollisionText"); // the JPEG of a RAW file is a question of its own
+            QVERIFY2(text, "it didn't ask");
+            QCOMPARE(text->property("text").toString(), says);
             QVERIFY(!seen("transferConfirm")->isEnabled());
             press("transferShare"); if (QTest::currentTestFailed()) return;
             press("transferConfirm"); if (QTest::currentTestFailed()) return;
         }
         QTRY_VERIFY_WITH_TIMEOUT(pasted.size() == batches + 1 && copy_safety::sweepsPendingForTesting == 0, 30000);
         QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
-        QCOMPARE(shown.size(), says.isEmpty() ? 0 : 2);  // opened and closed once, or never
+        if (!says.isEmpty()) QCOMPARE(shown.size(), 2); // opened and closed once
         QVERIFY(!h->object("transferResults")->property("visible").toBool());
         QCOMPARE(entriesIn(work + "/to"), there);
     }

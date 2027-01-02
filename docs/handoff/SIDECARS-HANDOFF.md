@@ -219,7 +219,7 @@ The other rows of these tests stay green in runs 2 and 3.
 ## Notes of the review that stay as they are
 
 - Note 2: two choices that do the same, where the whole set would take nothing more than the first choice.
-- Note 3: the two halves of a pair moved one after the other. The second one's `.xmp` file finds the name taken.
+- Note 3: the two halves of a pair moved one after the other. The second one's `.xmp` file finds the name taken, so the question is the ordinary one about a name, with a number or skip and without "Same photo". When the second one brings no `.xmp` file, the new question comes.
 - Note 4: a stop between a photo and its `.xmp` file leaves them apart, and says so.
 - Links: nothing changes, as the lead decided.
 - For 1.1, accepted for 1.0 by the lead: the notice after an interruption is lost if the program is closed before somebody has read it.

@@ -149,7 +149,7 @@ Viewing never writes to your photos. Every change below happens only on an expli
 - **Asks only when there is something to decide:** paste runs at once if nothing stands in the way (`ui/TransferFlow.qml`). It asks first when:
   - a name is already taken in the folder; you choose Keep both or Skip. A copy pasted into its own folder doesn't ask and gets a numbered name;
   - a file has companions, such as a RAW original or an `.xmp` sidecar; you choose whether they go along;
-  - a photo of the same name is already there and would share the ratings in an `.xmp` sidecar; you choose whether they are the same photo;
+  - a photo would share the ratings in an `.xmp` sidecar with one of the same name that is already there or comes from another folder; you choose whether they are the same photo;
   - an item can't be copied or moved, the folder is gone, or not everything could be checked.
 
 | Operation | Default key | Windows | Native Linux | Docker | Evidence |
