@@ -84,6 +84,24 @@ class ComparePanesUiTests final : public QObject {
     void click(QQuickItem* item, Qt::MouseButton button = Qt::LeftButton, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
         QTest::mouseMove(h->window, sceneCenter(item)); QTest::mouseClick(h->window, button, modifiers, sceneCenter(item));
     }
+    // Clicks a row of an open menu. The rows get their places when the menu is laid out, so the row has to stay where it is for two frames.
+    bool choose(QObject* menu, const QString& id) {
+        auto* entry = menu->findChild<QQuickItem*>("menuItem-" + id);
+        if (!entry) return false;
+        QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
+        QPoint at; int still = 0;
+        if (!QTest::qWaitFor([&] {
+            if (frames.isEmpty()) { h->window->update(); return false; }
+            frames.clear();
+            const QPoint now = sceneCenter(entry);
+            still = menu->property("opened").toBool() && entry->isVisible() && entry->isEnabled() && now == at ? still + 1 : 0;
+            at = now;
+            return still >= 2;
+        }, kWait)) return false;
+        click(entry);
+        return QTest::qWaitFor([&] { return !menuOpen(menu); }, kWait);
+    }
+    QString whatShows() { return QString("%1, %2 photos: %3; the window says \"%4\"").arg(mode()).arg(photos()).arg(names().join(' '), notice()); }
     // As the system reports a key that stays down: one press, then its repeats, through the window's shortcuts.
     void holdKey(Qt::Key key, int repeats, bool pressed = true) {
         using Input = QWindowSystemInterface;
@@ -215,8 +233,8 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(h->window, "openGridMenu", Q_ARG(QVariant, 200), Q_ARG(QVariant, 200), Q_ARG(QVariant, h->fileGrid.rowOf(media->path(1)))));
         WAIT_FOR(menuOpen(menu));
         auto* entry = menu->findChild<QQuickItem*>("menuItem-compare"); QVERIFY(entry); WAIT_FOR(entry->isVisible()); QVERIFY(entry->isEnabled());
-        click(entry);
-        WAIT_FOR(comparing() && allReady()); QCOMPARE(photos(), 2);
+        QVERIFY(choose(menu, "compare"));
+        QTRY_VERIFY2_WITH_TIMEOUT(comparing() && allReady(), qPrintable(whatShows()), kWait); QCOMPARE(photos(), 2);
         press(Qt::Key_Escape); WAIT_FOR(closed());
         QVERIFY(openGrid({1}));
         QVERIFY(QMetaObject::invokeMethod(h->window, "openGridMenu", Q_ARG(QVariant, 200), Q_ARG(QVariant, 200), Q_ARG(QVariant, h->fileGrid.rowOf(media->path(1)))));
@@ -234,13 +252,13 @@ private slots:
         QObject* menu = h->object("filmstripContextMenu"); QVERIFY(menu);
         click(stripCell(2), Qt::RightButton); WAIT_FOR(menuOpen(menu));
         auto* entry = menu->findChild<QQuickItem*>("menuItem-compare"); QVERIFY(entry && entry->isVisible());
-        click(entry);
+        QVERIFY(choose(menu, "compare"));
         WAIT_FOR(comparing() && allReady()); QCOMPARE(names(), QStringList({"p1.png", "p3.png"}));
         press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(showStrip());
         QVERIFY(!stripCell(2)->property("chosen").toBool());
         // One photo from its own menu, with the open one.
         WAIT_FOR(!menuOpen(menu)); click(stripCell(1), Qt::RightButton); WAIT_FOR(menuOpen(menu));
-        click(menu->findChild<QQuickItem*>("menuItem-compare-with-current"));
+        QVERIFY(choose(menu, "compare-with-current"));
         WAIT_FOR(comparing() && allReady()); QCOMPARE(names(), QStringList({"p1.png", "p2.png"}));
         // A plain click still opens, and the marks are gone.
         press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(showStrip());
@@ -653,7 +671,7 @@ private slots:
             QVERIFY2(entry->isVisible() && entry->isEnabled() && !entry->property("text").toString().isEmpty() && ask(flow(), "useOf", id).toString().size() > 0, qPrintable(id));
         }
         auto* file = menu->findChild<QQuickItem*>("menuItem-delete-current-file"); QVERIFY(file && file->property("text").toString().contains("p4.png"));
-        click(menu->findChild<QQuickItem*>("menuItem-compare-remove-pane"));
+        QVERIFY(choose(menu, "compare-remove-pane"));
         WAIT_FOR(photos() == 2); QCOMPARE(names(), QStringList({"p2.png", "p3.png"})); QVERIFY(QFileInfo::exists(media->path(3)));
     }
 
