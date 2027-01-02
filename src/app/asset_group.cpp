@@ -580,6 +580,7 @@ QString exclusionName(Exclusion reason) {
 }
 bool namedAsSidecar(const fs::path& path) { return classify(leaf(path)).role == Role::Sidecar; }
 bool namedAsPhoto(const fs::path& path) { const Role role = classify(leaf(path)).role; return role == Role::Raw || role == Role::Rendered || role == Role::Derived; }
+bool namedAsVideo(const fs::path& path) { return classify(leaf(path)).role == Role::MotionVideo; }
 bool requestedByName(const SeenFile& seen, const MutationTarget& now) {
     if (seen.folder || now.kind != TargetKind::File || !namedAsSidecar(now.path)) return false;
 #ifdef Q_OS_WIN
@@ -598,10 +599,16 @@ std::array<std::string, 2> sidecarKeysOf(const fs::path& photo) {
     return {sidecarKey(photo, name), sidecarKey(photo, splitAssetName(name, SidecarStyle::None).stem)};
 }
 std::string sidecarKeyOf(const fs::path& sidecar) { return sidecarKey(sidecar, splitAssetName(leaf(sidecar), SidecarStyle::None).stem); }
-void LeftInPlace::photo(const fs::path& path, bool anyFormat) {
+void LeftInPlace::photo(const fs::path& path, bool anyFormat, bool ownNameOnly) {
     if (const Role role = classify(leaf(path)).role; role == Role::Sidecar || (role == Role::Other && !anyFormat)) return;
     const QString shown = displayPath(path);
-    for (std::string& key : sidecarKeysOf(path)) photos_.try_emplace(std::move(key), shown);
+    auto keys = sidecarKeysOf(path);
+    photos_.try_emplace(std::move(keys[0]), shown);
+    if (!ownNameOnly) photos_.try_emplace(std::move(keys[1]), shown);
+}
+QString LeftInPlace::neededBy(const fs::path& sidecar) const {
+    const auto photo = photos_.find(sidecarKeyOf(sidecar));
+    return photo == photos_.end() ? QString() : photo->second;
 }
 bool LeftInPlace::sidecar(const fs::path& path) {
     const QString name = leaf(path);

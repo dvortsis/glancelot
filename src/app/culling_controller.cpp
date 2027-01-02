@@ -1239,7 +1239,7 @@ struct CullingController::Private {
             const bool rejects = one.filter == QLatin1String("rejected");
             const Verdict verdict = verdictOf(one.filter, key, photo);
             if (verdict == Verdict::No) ++others;
-            else if (lost.contains(stemKeyOf(path))) ++unsaved;
+            else if (!lost.isEmpty() && lost.contains(stemKeyOf(path))) ++unsaved;
             else if (photo.starsInDoubt || photo.flagInDoubt || (rejects && photo.labelInDoubt)) ++conflicting;
             else if (verdict != Verdict::Yes) ++unread;
             else if (const bool inSidecar = photo.marks.stars > 0 || photo.marks.starsBeforeReject > 0 || now->starsElsewhere; rejects && !one.withStars && (inSidecar || in->own == OwnStars::Some)) ++stars;
