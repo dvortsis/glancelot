@@ -1,8 +1,8 @@
 # KEYBOARD-PAN handoff: move a zoomed photo with the keyboard
 
-- Branch `claude/keyboard-pan`, draft PR 210 on `lead/integrate-27`. Code tip: `08d7b822`. What comes after it changes only this file.
+- Branch `claude/keyboard-pan`, draft PR 210 on `lead/integrate-27`. Code tip: `226dbe6b`. What comes after it changes only this file.
 - Exact base: `a1ee5ab72ee445241acde54e75f4bd30debbc145` (`lead/integrate-27` when the branch was cut). That branch has moved on since; a trial merge with it has no conflict.
-- **Nothing had been compiled or run when this was written.** Two runs wait in the line of the Linux machine. Don't review or batch the head before the first one is green.
+- **The code tip hasn't been compiled or run yet.** All runs are paused. The commit before it, `08d7b822`, was: on Linux it compiled, and 22 of the 23 programs of the plain run were green. `keyboard_pan_ui` had 2 red tests of 35, see "The first run". No fault run has been read, so the faults below are what is expected and not what was seen.
 
 ## What a person notices
 
@@ -35,6 +35,15 @@
 | Loupe | It ended with the next picture. It stays now |
 | Preview beside the grid, and in a window of its own | The same canvas and binding, so the same fix. Both are rows of the test |
 | Comparison | The panes show still photos and were never affected. Coming back, the restored view was lost with the next picture. It stays now |
+
+## The first run
+
+Linux, `08d7b822`, plain. Both causes were found by reading the log and the code; the next run has to confirm them.
+
+| Red | Cause | Fix in `226dbe6b` |
+| --- | --- | --- |
+| `aTextFieldKeepsThem`: 0 characters selected instead of 2 | **The test.** The folder panel gives its list the keys a moment after it opens. The test had put them into the address field before that, so Shift and the arrow went to the list | It waits until the list has had them. The address field itself is unchanged |
+| `inAWindowOfItsOwn`: the photo stayed where it was | **The app.** In a window of its own, a notice such as "Zoom in to move the photo" is a line below the photo. When it comes or goes, the photo's view gets another height, and the step took that for another command and ended | A new size doesn't end a step. `ImageCanvas::resizing()` tells it. `aViewOfAnotherSizeLeavesTheStep` is a new test for it |
 
 ## The keys
 
@@ -88,6 +97,7 @@ The patch sets one fault for each test of `keyboard_pan_ui`, by the test's name,
 | `unlinkedOnlyTheSelectedPhotoMoves` | The step links the photos |
 | `theEdgeOfThePhotoStopsAtTheEdgeOfTheView` (3 rows) | No limit |
 | `aShortcutFromBeforeTheUpdateWins` | The new default keeps its key beside the person's own |
+| `aViewOfAnotherSizeLeavesTheStep` | A new size ends the step |
 | `aPhotoThatFitsOnlyOneWaySaysSo` (2 rows) | The general sentence |
 | `theSmallerOfTwoLinkedPhotosNamesTheLarger` | The sentence for one photo |
 | `aHeldKeyJumpsNoFasterThanItMoves` | Every repeat jumps |
