@@ -24,7 +24,7 @@ class KeyboardPanUiTests : public QObject, private CullingWindow {
         QKeyEvent release(QEvent::KeyRelease, key, modifiers, scanCode, 0, 0); QCoreApplication::sendEvent(h->window, &release);
     }
     void nothingMore() const { QTest::qWait(300); } // sleep-ok: nothing may come now
-    bool moving() const { return h->object("keyboardPan")->property("left").toReal() > 0; }
+    bool moving() const { return h->object("keyboardPan")->property("rest").toReal() > 0; }
     bool stands() const { return QTest::qWaitFor([&] { return !moving(); }, kWait); }
     QVariant ask(QObject* object, const char* function, const QString& id) const {
         QVariant answer;

@@ -15,7 +15,7 @@ Item {
     property bool repeating: false
     property var photo: null         // the canvas that moves, and how
     property point way
-    property real left: 0            // what is still to go, in steps: 1 at most
+    property real rest: 0            // what is still to go, in steps: 1 at most
     property bool own: false         // the view changes because of this
 
     function target() { return host.comparing ? comparison.shownCanvas() : viewer.imageWidth > 0 ? photoCanvas : null }
@@ -36,31 +36,31 @@ Item {
         if (command.length) keyInput.hold()
     }
     function move(id) {
-        if (left > 0) pay(left) // the press before this one counts in full
+        if (rest > 0) pay(rest) // the press before this one counts in full
         photo = target()
         if (!photo) return
         way = ways[id]
-        left = 1
+        rest = 1
         if (Theme.durationFast <= 0) pay(1)
     }
     function pay(part) {
-        if (!photo) { left = 0; return } // its pane is gone
+        if (!photo) { rest = 0; return } // its pane is gone
         if (part <= 0) return
         const by = photo.panWithin(way.x * part * photo.width / 10, way.y * part * photo.height / 10)
-        left -= part
-        if (by.x === 0 && by.y === 0) { left = 0; return } // panBy() would end "fit" even so
+        rest -= part
+        if (by.x === 0 && by.y === 0) { rest = 0; return } // panBy() would end "fit" even so
         own = true
         photo.panBy(by.x, by.y)
         own = false
     }
     FrameAnimation {
-        running: pan.left > 0
-        onTriggered: pan.pay(Math.min(pan.left, frameTime * 1000 / Math.max(1, pan.repeating ? Theme.durationFast / 2 : Theme.durationFast)))
+        running: pan.rest > 0
+        onTriggered: pan.pay(Math.min(pan.rest, frameTime * 1000 / Math.max(1, pan.repeating ? Theme.durationFast / 2 : Theme.durationFast)))
     }
     Connections { // somebody else has changed the view, or there is another photo: the rest of the step isn't wanted there
         target: pan.photo
-        enabled: pan.left > 0
-        function onViewChanged() { if (!pan.own) pan.left = 0 }
+        enabled: pan.rest > 0
+        function onViewChanged() { if (!pan.own) pan.rest = 0 }
     }
     Connections {
         target: keyInput
@@ -68,10 +68,10 @@ Item {
         function onRepeated() {
             if (!pan.host.keysLive || !pan.host.scopeAllows(pan.command)) { keyInput.release(); return }
             pan.repeating = true
-            if (pan.left > 0) pan.left = 1; else pan.move(pan.command)
+            if (pan.rest > 0) pan.rest = 1; else pan.move(pan.command)
         }
         function onReleased() {
-            if (pan.repeating) pan.left = 0 // a single press still goes its step
+            if (pan.repeating) pan.rest = 0 // a single press still goes its step
             pan.command = ""
             pan.repeating = false
         }
