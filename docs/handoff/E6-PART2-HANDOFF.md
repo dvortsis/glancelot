@@ -3,9 +3,9 @@
 One bundle on `claude/text`, PR 193: E6-PART2, MENU-ROW-CONTRAST, CONTRAST-AFTER-E6 (what was left), ACCENT-TEXT-CONTRAST (`ui/AnimationBar.qml`), LOCALE, LOST-FOLDER-STATUS and MKPATH-RACE. PRESETS-UNREADABLE is left out, see "Decisions taken".
 
 - **Base:** `e9f1f54ecde3fdb5275de6d8a13637b448419794`, the tip of `lead/integrate-25` when the branch was cut.
-- **Tip:** the head of the PR. The code is complete at `01d4592393a071e2dcebdd6e2abc03c23e5b9d5c`, unless a later commit on the PR says otherwise.
+- **Tip:** the head of the PR. The code is complete at `62dbeb97aa9f42897e9806fa8430d69c7b2f63d7`, unless a later commit on the PR says otherwise.
 - **ui-design-skills:** read before the work: application-interface-design, layout-spacing, typography-ui, component-geometry, responsive-layout. design-review at the end, over the code alone, because there were no pictures yet.
-- Nothing was built or run when this was written. The runs are queued on the Linux gate machine, see "Runs".
+- **Nothing has been compiled or run yet.** The runs are queued on the Linux gate machine, see "Runs".
 
 ## What a person sees
 
@@ -50,19 +50,21 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 
 ## Tests, and what each fault must turn red
 
-| Test | Checks | Fault in the run `faults` |
+| Test | Checks | Fault, in the run `faults` unless named |
 | --- | --- | --- |
 | `a11y_layout_ui` `nothingIsCutOrCovered` | 540x360 at 200 %, with and without large targets: 13 screens, no control is cut, covered or has shortened text | Buttons that don't grow |
 | `theEmptyScreenKeepsItsHint` | 100, 125, 150 and 200 %: everything between the bars, at full size | The name always shows |
-| `textGoesTo200InTheSettings`, `theViewSwitchIsOneTabStop` | One Tab stop, arrows move only | Every choice is a Tab stop |
+| `textGoesTo200InTheSettings` | 200 % can be chosen, and the buttons grow | Buttons that don't grow |
+| `theViewSwitchIsOneTabStop` | One Tab stop, arrows move only | Every choice is a Tab stop |
 | `tabGoesFromBarToBar` | 36 photos: from the top bar to the status bar in at most four presses, the focus seen after each | The tiles are Tab stops again |
-| `arrowsGoAlongTheFilmstrip` | The next tile, in view, also after scrolling away | The list isn't scrolled first |
+| `arrowsGoAlongTheFilmstrip` | The next tile, in view, also after scrolling away | `faults2`: the list isn't scrolled first |
 | `theQuestionCountsInWords` | One file and two | The plural for one |
 | `contrast_ui` `theMenuRowChosenByKeyStandsOut` | Four menus and a list of choices; one menu in every palette, and high contrast | No ring |
 | `everySelectedItemHasAPrimaryMark` (in the filter's line) | The pin that is on has a mark, the button beside it has none | The pin isn't marked |
 | `rating_badge_ui` `theBadgeFitsEveryTile` | No pair of badges touches | The low row always counts as clear |
 | `themes` `theAccentColoursNoTextAndNoIcon` | No exception for `AnimationBar.qml` any more | The accent colour is back |
-| `locale_format` | German and US format in the grid's list, the overview and all details; what cameras write | The date as the camera writes it |
+| `locale_format` `theSameFileInTwoFormats` | German and US format in the overview, all details and the grid's list | The date as the camera writes it; `faults2`: the old date in the grid's list |
+| `locale_format` `whatCamerasWrite` | Dates with and without a time, and texts that are no date | The date as the camera writes it |
 | `metadata_inspector` | Dates and sizes in US format | The same fault |
 | `translation_coverage_ui` `thePanelsAndTheDeleteQuestion` | Folder panel, filmstrip, grid, delete question, shortcuts | "Nothing can be moved" without `qsTr()` |
 | `recovery_ux` `aPhotoStaysWhenItsFolderIsLost` | No counter beside the photo, both views of the details | The counter shows |
@@ -72,9 +74,10 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 
 ## Runs
 
-Queued on the Linux gate machine for `01d45923`, none seen yet:
+Queued on the Linux gate machine for `62dbeb97`, none seen yet:
 - the test run: every test named above, and the tests that load the shipped window or compile a changed file, must be green;
 - `faults`: all tests in the table except `make_folder` must be red, each in the function named there;
+- `faults2`: `arrowsGoAlongTheFilmstrip` in `a11y_layout_ui` and `theSameFileInTwoFormats` in `locale_format` must be red, and nothing else. These two faults have a run of their own, because in `faults` other ones turn the same functions red before they are reached;
 - `shots`: pictures at 200 % and 540x360, light and dark, for the reviewer. They aren't part of the branch.
 
 Windows, in the plan for the lead: the build, the same tests, and the fault `mkpath`, which must turn `make_folder` red. A race may need more than one run to show.
