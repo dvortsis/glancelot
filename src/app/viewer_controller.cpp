@@ -270,6 +270,7 @@ struct ViewerController::Private {
     std::optional<fs_watch::Observation> pendingObservation;
     std::shared_ptr<const fs_watch::Snapshot> folderLook; // the last one, whichever photo it was made for
     quint64 observationRevision{};
+    QString changedFolder; // key: a look says that it has changed, or may have, and nobody has been told yet
 #ifdef GLANCELOT_FS_WATCH_TESTING
     std::optional<fs_watch::ControllerTestHooks> testHooks=fs_watch::controllerTestHooks?
         std::optional{*fs_watch::controllerTestHooks}:std::nullopt;
@@ -828,6 +829,7 @@ struct ViewerController::Private {
         monitor=std::make_unique<fs_watch::Monitor>(q,[this](fs_watch::Observation value){
             noteFolder(value); // also when it comes too late for the photo that it was about
             if(value.newFolder)culling.watchBegan(); // C2B
+            if(value.change>=fs_watch::Change::Unknown)changedFolder=fs_watch::key(value.directory);
             compare.folderChanged(fs_watch::asItWas(value.before),fs_watch::asItWas(value.after));
             if(value.scope!=monitor->generation()||value.revision<=observationRevision)return;
             observationRevision=value.revision;
@@ -1639,6 +1641,7 @@ struct ViewerController::Private {
         const bool retried=value.forced&&std::exchange(photoRetried,false);
         if(manual)for(const auto& folder:{value.directory,displayPath(nav.snapshot().directory)})if(!folder.isEmpty())glancelot::refreshSortKeys(folder);
         const auto& current=*value.after;
+        const bool seenToChange=std::exchange(changedFolder,{})==fs_watch::key(value.directory); // also by a look from before a step
         const bool arriving=!manual&&fetching(); // what has changed is that its content comes in; the download ends with a decode
         const bool same=value.imageBefore.known&&value.imageAfter.known&&value.imageBefore.size==value.imageAfter.size&&value.imageBefore.modified==value.imageAfter.modified;
         // A proven original identity wins even when a new object already reused
@@ -1665,7 +1668,8 @@ struct ViewerController::Private {
             // A bounded/failed membership scan cannot prove deletion or rename.
             // The independent current-file probe can still establish a revision,
             // and explicit refresh must remain useful in a larger directory.
-            if(value.subsequent||value.forced)emit q->filesInvalidated();
+            // Nothing is told of a folder that is as it was, or all of it would be listed and read again after every look.
+            if(seenToChange||value.forced)emit q->filesInvalidated();
             const bool changed=value.imageBefore.known&&value.imageAfter.known&&!(value.imageBefore==value.imageAfter);
             if(value.forced||value.fileEvent||changed)orderDoubt=fs_watch::key(value.directory);
             if(!path.isEmpty()&&!arriving&&value.imageAfter.known&&((value.forced&&!retried)||value.fileEvent||changed)) {
@@ -1674,10 +1678,10 @@ struct ViewerController::Private {
             return;
         }
         setMonitorError(value.coverage?QString{}:QStringLiteral("Folder monitoring is degraded; periodic refresh and F5 remain available."));
-        if(!value.before&&!value.forced&&!value.fileEvent)return;
-        const bool changed=value.before&&value.before->entries!=current.entries;
+        if(!value.before&&!seenToChange&&!value.forced&&!value.fileEvent)return;
+        const bool changed=value.before?value.before->entries!=current.entries:seenToChange; // without `before` it was too large until now
         if(!changed&&!value.fileEvent&&!value.forced)return;
-        if(changed&&!value.fileEvent&&!value.forced)
+        if(changed&&value.before&&!value.fileEvent&&!value.forced)
             if(const auto sidecars=onlySidecars(*value.before,current)) {
                 culling.sidecarsChanged(*sidecars);
                 // The photo itself can have changed between its opening and the first look at the folder, which both lists have then.

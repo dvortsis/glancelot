@@ -40,15 +40,15 @@ QByteArray fourStars() { return sample("lightroom-attributes"); }
 QByteArray rejection() { return sample("darktable-list"); }
 QString numbered(int i) { return QStringLiteral("p%1").arg(i, 4, 10, QLatin1Char('0')); }
 
-// ---- the helper process. It writes down each listing and each document that it reads. With kHold it waits at the first document until the
-// test makes the file "<log>.go".
+// ---- the helper process. It writes down each listing and each document that it reads. kHold has the numbers of the documents at which it
+// waits, as in "3,4", until the test makes the file "<log>.go3", or "<log>.go" for all of them.
 void noted(const char* what) {
     const QString path = qEnvironmentVariable(kLog);
     if (QFile log(path); log.open(QIODevice::WriteOnly | QIODevice::Append)) log.write(QByteArray(what) + '\n');
     static int reads = 0;
-    if (QByteArray(what) != "read" || ++reads > 1 || !qEnvironmentVariableIsSet(kHold)) return;
+    if (QByteArray(what) != "read" || !qgetenv(kHold).split(',').contains(QByteArray::number(++reads))) return;
     const QDeadlineTimer most(4 * kWait);
-    while (!QFile::exists(path + QStringLiteral(".go")) && !most.hasExpired()) QThread::msleep(5); // sleep-ok: a process of its own, which has nothing to wait on
+    while (!QFile::exists(path + QStringLiteral(".go")) && !QFile::exists(path + QStringLiteral(".go%1").arg(reads)) && !most.hasExpired()) QThread::msleep(5); // sleep-ok: a process of its own, which has nothing to wait on
 }
 
 struct Rig {
@@ -59,12 +59,14 @@ struct Rig {
     std::unique_ptr<SidecarService> service;
     std::unique_ptr<CullingController> culling;
 
-    explicit Rig(int photos, bool hold = false) {
+    mutable int asked = 0;                          // whether a step is under way, which a reading asks before it starts
+
+    explicit Rig(int photos, const QByteArray& hold = {}) {
         QDir().mkpath(folder);
         QDir().mkpath(temp.filePath("config"));
         qputenv("GLANCELOT_CONFIG_DIR", temp.filePath("config").toUtf8());
         qputenv(kLog, log.toUtf8());
-        if (hold) qputenv(kHold, "1");
+        if (!hold.isEmpty()) qputenv(kHold, hold);
         MetadataKeyCache::instance().clear();
         journal = OperationJournal::open(temp.filePath("profile/journal"), nullptr);
         mutation_journal::install(mutation_journal::adapt(journal, temp.filePath("profile/journal")));
@@ -76,7 +78,7 @@ struct Rig {
         sidecar::Options options;
         options.program = QCoreApplication::applicationFilePath();
         options.deadlineMs = options.listMs = options.closeMs = 5 * kWait;
-        options.settleMs = 0;
+        options.settleMs = options.restMs = 0;
         options.listingMs = 0;                      // without a pass, each read of single photos lists the folder
         service = std::make_unique<SidecarService>(nullptr, options);
     }
@@ -96,11 +98,11 @@ struct Rig {
         return some;
     }
     void put(const QString& name, const QByteArray& bytes) const { if (!writeBytes(file(name), bytes)) QTest::qFail(qPrintable("can't create " + name), __FILE__, __LINE__); }
-    void go() const { writeBytes(log + ".go", "go"); }
+    void go(const QString& number = {}) const { writeBytes(log + ".go" + number, "go"); }
     int count(const char* what) const { return int(contentOf(log).count(what)); }
     void startCulling(const QString& filter) {
         culling = std::make_unique<CullingController>(*service, CullingController::Viewer{
-            [this] { return current; }, [this] { return current; }, [] { return true; }, [] {}, [this] { return folder; },
+            [this] { return current; }, [this] { return current; }, [this] { ++asked; return true; }, [] {}, [this] { return folder; },
             [this]() -> const std::vector<std::filesystem::path>& { return files; }, [](const QString&) { return true; }, {}, {}, {}, {}, [] { return false; }});
         culling->installOverlay();
         current = photo(0);
@@ -247,7 +249,7 @@ private slots:
     }
     void theWatcherIsHeardDuringThePass() {
         QFETCH(QString, file); QFETCH(bool, there);
-        Rig rig(700, true);
+        Rig rig(700, "1");
         rig.put("p0010.xmp", fourStars());
         if (!there) rig.put(file, fourStars());
         rig.startCulling("stars-3");
@@ -263,7 +265,7 @@ private slots:
     // It came after the folder was listed for the marks, and before the watcher looked at it for the first time. So it is in both of the
     // watcher's lists, and nobody tells of it by name.
     void whatCameBeforeTheWatcherIsFound() {
-        Rig rig(700, true);
+        Rig rig(700, "1");
         rig.put("p0010.xmp", fourStars());
         rig.startCulling("stars-3");
         QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 1, kWait);
@@ -275,9 +277,65 @@ private slots:
         QCOMPARE(rig.shows(), QStringList({"p0010", "p0600"}));
         QCOMPARE(rig.count("list"), 2);
     }
+    // The folder changes in the middle of the third portion, and the watcher can't say how. What is read already counts, the photos after it
+    // come next, and only then is the rest looked at again. Of that, only what has changed is opened.
+    void aReadingGoesOnAfterAChange_data() {
+        QTest::addColumn<bool>("more");
+        QTest::newRow("the same photos") << false;
+        QTest::newRow("one more") << true;
+    }
+    void aReadingGoesOnAfterAChange() {
+        QFETCH(bool, more);
+        Rig rig(3000, "3,4");
+        for (const int i : {10, 20, 1500, 2900}) rig.put(numbered(i) + ".xmp", fourStars());
+        rig.startCulling("stars-3");
+        QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 3, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.shows(), QStringList({"p0010", "p0020"}), kWait);
+
+        rig.put("p0020.xmp", rejection());                      // read already
+        rig.put("p0700.xmp", fourStars());                      // the same, and it had none
+        rig.put("p2950.xmp", fourStars());                      // still to come
+        if (more) {
+            rig.put("p3000.jpg", jpeg(QSize(9, 9)));
+            rig.put("p3000.xmp", fourStars());
+            rig.files.push_back(directory_scan::nativePath(rig.photo(3000)));
+        }
+        const int asked = rig.asked;
+        rig.culling->folderChanged();
+        QTRY_VERIFY_WITH_TIMEOUT(rig.asked > asked, kWait);
+        rig.go("3");
+        QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 4, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->pass()->isOpen(rig.photo(2000)), kWait);
+        QVERIFY(rig.culling->pass()->isOpen(rig.photo(2900)));  // so this is the one that it reads now
+        QCOMPARE(rig.shows(), QStringList({"p0010", "p0020", "p1500"}));
+        rig.go("4");
+        QStringList names{"p0010", "p0700", "p1500", "p2900", "p2950"};
+        if (more) names << "p3000";
+        QTRY_COMPARE_WITH_TIMEOUT(rig.shows(), names, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->progressKnown(), kWait);
+        QCOMPARE(rig.count("read"), more ? 8 : 7);              // p0010 and p1500 are as they were
+        QCOMPARE(rig.count("list"), 2);
+    }
+    // "Delete rejected photos" doesn't wait until the reading has come round to them again. It reads the marks itself.
+    void aMarkThatChangedJustBeforeTheReportDecides() {
+        Rig rig(700, "21");
+        QStringList rejected;
+        for (int i = 5; i < 200; i += 10) rejected << rig.photo(i);
+        for (int i = 300; i < 350; i += 10) rejected << rig.photo(i);
+        for (const QString& photo : std::as_const(rejected)) rig.put(QFileInfo(photo).completeBaseName() + ".xmp", rejection());
+        rig.startCulling("rejected");
+        QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 21, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.shows().size(), 20, kWait);
+        rig.put("p0005.xmp", fourStars());
+        rig.culling->folderChanged();
+        rig.go();
+        QCOMPARE(rig.settled(rejected), rejected.mid(1));
+        QVERIFY(rig.filled());
+        QTRY_COMPARE_WITH_TIMEOUT(rig.shows().size(), 24, kWait);
+    }
     // The person goes to another folder in the middle of a portion. The rest of it isn't read, and the next photo is.
     void aPortionThatNobodyWaitsForEnds() {
-        Rig rig(40, true);
+        Rig rig(40, "1");
         for (int i = 0; i < 40; ++i) rig.put(numbered(i) + ".xmp", fourStars());
         std::stop_source left;
         std::vector<PhotoMarks> marks(1);

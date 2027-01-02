@@ -375,6 +375,7 @@ public:
     const std::stop_token& stop() const { return stop_; }
     bool cancelled() const { return cancel_.stop_requested(); }
     bool hasPass() const { return bool(pass_); }
+    const SidecarPass* pass() const { return pass_.get(); }
     bool strict() const { return strict_; }
     const Options& options() const { return options_; }
     Replaced& replaced() const { return replaced_; }
@@ -486,6 +487,34 @@ std::optional<Said> saidBy(Session& session, const QString& sidecar) {
     const auto answer = session.ask({{"op", "read"}, {"bytes", content->size()}}, *content, nullptr, session.options().deadlineMs);
     return answer ? marksIn(*answer) : std::nullopt;
 }
+}
+// By path, with the file as it was just before it was read: if it changes after that, the two don't match.
+struct SidecarPass::Memory { QHash<QString, std::pair<fs_watch::Revision, PhotoMarks>> said; };
+namespace {
+constexpr qsizetype kMaxRemembered = 100000; // as many as a listing has photos
+// Whether the file's last change is so old that another one would have another time.
+bool restedFor(int ms, const fs_watch::Revision& file) {
+#ifdef Q_OS_WIN
+    FILETIME time;
+    GetSystemTimePreciseAsFileTime(&time);
+    const quint64 now = (quint64(time.dwHighDateTime) << 32) | time.dwLowDateTime, rest = quint64(ms) * 10000;
+#else
+    const quint64 now = quint64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count()), rest = quint64(ms) * 1000000;
+#endif
+    return file.changed != 0 && file.changed + rest <= now; // 0: this drive doesn't keep that time
+}
+// For a pass: the same, but a file that is as it was isn't read again.
+PhotoMarks saidInPass(Session& session, const QString& sidecar) {
+    auto& memory = session.pass()->memory;
+    if (!memory) memory = std::make_shared<SidecarPass::Memory>();
+    const fs_watch::Revision now = fs_watch::probe(fs_watch::native(sidecar));
+    const auto before = memory->said.constFind(sidecar);
+    if (before != memory->said.constEnd() && now.known && before->first == now) return before->second;
+    const PhotoMarks said = saidBy(session, sidecar).value_or(Said());
+    if (said.known && now.regular && restedFor(session.options().restMs, now) && (before != memory->said.constEnd() || memory->said.size() < kMaxRemembered)) memory->said.insert(sidecar, {now, said});
+    else memory->said.remove(sidecar);
+    return said;
+}
 bool rejects(const PhotoMarks& m) { return m.marks.flag == xmp::Flag::Reject; }
 // Also the ones that a rejection hides.
 int starsOf(const PhotoMarks& m) { return m.marks.stars > 0 ? m.marks.stars : m.marks.starsBeforeReject; }
@@ -532,7 +561,7 @@ void add(PhotoMarks& photo, const PhotoMarks& from) {
 
 // ---- reading ---------------------------------------------------------------------------------------------------------
 std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
-    const bool few = photos.size() <= kFewPhotos && !session.strict();
+    const bool few = photos.size() <= kFewPhotos && !session.strict(), inPass = !few && session.hasPass() && !session.strict();
     std::vector<PhotoMarks> all;
     QStringList paths;
     for (const QString& photo : photos) {
@@ -549,7 +578,7 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
         photo.known = found.code == Code::Written;
         for (const QString& path : found.existing) {
             auto said = read.constFind(path);
-            if (said == read.constEnd()) said = read.insert(path, saidBy(session, path).value_or(Said()));
+            if (said == read.constEnd()) said = read.insert(path, inPass ? saidInPass(session, path) : saidBy(session, path).value_or(Said()));
             photo.known = photo.known && said->known;
             if (!said->known) continue;
             photo.sidecars << path;
@@ -567,7 +596,7 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
         for (const QString& path : found.existing) read.remove(path);
         all[std::size_t(index)] = {photos[index]};
         late[index] = paths[index];
-    }, few ? Reuse::ForFew : session.hasPass() && !session.strict() ? Reuse::ForPass : Reuse::Never);
+    }, few ? Reuse::ForFew : inPass ? Reuse::ForPass : Reuse::Never);
     if (std::any_of(late.begin(), late.end(), [](const QString& path) { return !path.isEmpty(); })) session.resolve(late, take);
     return all;
 }

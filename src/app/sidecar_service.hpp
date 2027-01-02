@@ -94,6 +94,7 @@ struct Options {
     int maxQueuedPhotos{100000}; // in all writes that wait or run, and as many in reads. A single request is always taken
     std::function<void()> beforeReadForTesting{}; // on the reading thread, before each read
     int listingMs{2000};         // how long a listing serves reads of a few photos when no SidecarPass has it
+    int restMs{2000};            // a sidecar that had changed less than this before it was read is read again, whatever its time says
 };
 // All photos of a folder, read in portions with one reader(pass): the folder is listed for the first portion, and the others go by that
 // listing. Reads of a few photos there use it as well, for as long as the pass lives, and check what it says of their sidecars. A listing
@@ -104,6 +105,10 @@ class SidecarPass {
 public:
     void changed() { from_ = std::chrono::steady_clock::now().time_since_epoch().count(); }
     bool covers(std::chrono::steady_clock::time_point listing) const { return listing.time_since_epoch().count() >= from_; } // that began then
+    // What the sidecars said, so that a pass that reads a folder again opens only those that aren't as they were: another size, time or
+    // number on the disk. Only for its portions, and not for a `strict` read. For the reading thread.
+    struct Memory;
+    mutable std::shared_ptr<Memory> memory;
 private:
     std::atomic<std::chrono::steady_clock::rep> from_{std::chrono::steady_clock::now().time_since_epoch().count()};
 };

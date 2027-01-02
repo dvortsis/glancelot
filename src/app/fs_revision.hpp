@@ -7,6 +7,9 @@
 #include <QHash>
 #include <QSet>
 #include "../core/same_file.hpp"
+#include <initializer_list>
+#include <string_view>
+#include <vector>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -228,6 +231,59 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
     result.complete=readable&&stableAlias&&finalRevision==result.revision&&!error&&!stop.stop_requested();
     result.cancelled=stop.stop_requested();
     return result;
+}
+// What everything in a folder comes to, in one number, for a folder with more files than a look takes in. It has what two complete looks
+// compare: name, kind, size, times and, if `numbers` say anything here (numbersLast()), the file's own number. It is a sum over the files, so
+// the order in which the drive lists them doesn't matter. Only the count of hard links is left out on Windows, where all of it comes with the
+// names and no file is opened. Empty if something couldn't be read, or if `stop` ended it: then nothing is known. Worker only.
+inline std::optional<std::uint64_t> checksum(const QString& directory,bool numbers,std::stop_token stop={}) {
+    std::uint64_t sum=0;
+    const auto add=[&sum](std::uint64_t one,std::initializer_list<std::uint64_t> facts) {
+        for(const auto fact:facts) { // splitmix64
+            one+=fact+0x9e3779b97f4a7c15ULL;one=(one^(one>>30))*0xbf58476d1ce4e5b9ULL;one=(one^(one>>27))*0x94d049bb133111ebULL;one^=one>>31;
+        }
+        sum+=one;
+    };
+    std::filesystem::path resolved;
+    if(!directoryProbe(native(directory),nullptr,&resolved).known||resolved.empty())return {};
+#ifdef Q_OS_WIN
+    const HANDLE folder=CreateFileW(glancelot::detail::systemPath(resolved).c_str(),FILE_LIST_DIRECTORY,
+        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+    if(folder==INVALID_HANDLE_VALUE)return {};
+    std::vector<std::uint64_t> buffer(8192); // 64 KB, and aligned as the entries have to be
+    bool any=false,stopped=false;
+    while(!(stopped=stop.stop_requested())&&GetFileInformationByHandleEx(folder,any?FileIdBothDirectoryInfo:FileIdBothDirectoryRestartInfo,
+                                                                       buffer.data(),DWORD(buffer.size()*sizeof(buffer[0])))) {
+        any=true;
+        const auto* at=reinterpret_cast<const unsigned char*>(buffer.data());
+        for(;;) {
+            const auto& one=*reinterpret_cast<const FILE_ID_BOTH_DIR_INFO*>(at);
+            const std::wstring_view name(one.FileName,one.FileNameLength/sizeof(wchar_t));
+            if(name!=L"."&&name!=L"..")
+                add(std::hash<std::wstring_view>{}(name),{one.FileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT),
+                    std::uint64_t(one.EndOfFile.QuadPart),std::uint64_t(one.LastWriteTime.QuadPart),std::uint64_t(one.ChangeTime.QuadPart),
+                    std::uint64_t(one.CreationTime.QuadPart),numbers?std::uint64_t(one.FileId.QuadPart):0});
+            if(one.NextEntryOffset==0)break;
+            at+=one.NextEntryOffset;
+        }
+    }
+    const DWORD why=GetLastError();
+    CloseHandle(folder);
+    if(stopped)return {};
+    if(any)return why==ERROR_NO_MORE_FILES?std::optional(sum):std::nullopt;
+    // This drive can't tell it with the names, so each file is asked, as below.
+#endif
+    std::error_code error;
+    std::filesystem::directory_iterator it(glancelot::detail::systemPath(resolved),error),end;
+    for(;!error&&it!=end;it.increment(error)) {
+        if(stop.stop_requested())return {};
+        const auto& path=it->path();
+        const auto one=glancelot::detail::entryNeedsOtherForm(path)?probe(path):probeAsGiven(path);
+        if(!one.known)return {};
+        add(std::filesystem::hash_value(path.filename()),{std::uint64_t(one.directory)|std::uint64_t(one.link)<<1|std::uint64_t(one.regular)<<2,
+            one.size,one.modified,one.changed,one.born,one.volume,one.links,numbers?one.object:0});
+    }
+    return error?std::nullopt:std::optional(sum);
 }
 namespace follow {
 // Some drives give their files other numbers at each look. Then everything that has stayed as it was has a number that no file had

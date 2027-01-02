@@ -16,6 +16,7 @@
 #include "glancelot/metadata_model.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "file_grid_wiring.hpp"
+#include "culling_controller.hpp"
 #include <QSaveFile>
 #include <QImage>
 #include <QDateTime>
@@ -58,6 +59,30 @@ class FSWatchTests : public QObject {
         const fs_watch::ControllerTestHooks* previous{fs_watch::controllerTestHooks};
         explicit HookScope(const fs_watch::ControllerTestHooks& hooks){fs_watch::controllerTestHooks=&hooks;}
         ~HookScope(){fs_watch::controllerTestHooks=previous;}
+    };
+    // ---- a folder with more files than a look takes in. Here a look takes three
+    struct Large {
+        QTemporaryDir root;
+        QDir dir{root.filePath("photos")};
+        std::shared_ptr<std::atomic_int> looks=std::make_shared<std::atomic_int>(0); // at the folder, and not at the one above
+        bool make(int files) const {
+            if(!root.isValid()||!QDir().mkpath(dir.path()))return false;
+            for(int i=0;i<files;++i)if(!write(dir.filePath(QString("%1.dat").arg(i,4,10,QChar('0'))),"generated"))return false;
+            return true;
+        }
+        fs_watch::MonitorOptions options(bool native) const {
+            fs_watch::MonitorOptions result;result.registerNative=native;
+            result.read=[looks=looks,folder=dir.path()](const QString& path,std::stop_token stop) {
+                if(path!=folder)return fs_watch::snapshot(path,stop);
+                ++*looks;return fs_watch::snapshot(path,stop,3);
+            };
+            return result;
+        }
+        QString pastTheLimit() const { // a file that no look names
+            const auto seen=fs_watch::snapshot(dir.path(),{},3);
+            for(const auto& name:dir.entryList({"*.dat"},QDir::Files,QDir::Name))if(!seen.entries.contains(fs_watch::key(dir.filePath(name))))return dir.filePath(name);
+            return {};
+        }
     };
     static QString decoder(const QString& name="glancelot-decoder") {
         return QCoreApplication::applicationDirPath()+"/"+name+
@@ -749,6 +774,152 @@ private slots:
         // No forced refresh: both incomplete scans coalesced with the initial marker.
         QTRY_VERIFY_WITH_TIMEOUT(invalidations.count()>0,5000);
         QCOMPARE(viewer.filePath(),image);QVERIFY(viewer.imageReady());
+    }
+    void theChecksumSeesWhatTwoLooksWouldSee_data() {
+        QTest::addColumn<int>("what");
+        int what=0;
+        for(const char* row:{"nothing","a new file","a file goes","a new name","another size, same time","another time, same size","another file, same name, size and time"})
+            QTest::newRow(row)<<what++;
+    }
+    void theChecksumSeesWhatTwoLooksWouldSee() {
+        QFETCH(int,what);
+        Large large;QVERIFY(large.make(8));
+        const auto one=large.dir.filePath("0005.dat");
+        const auto stamp=QDateTime::fromSecsSinceEpoch(1700000000,Qt::UTC);
+        const auto put=[&](const QString& path,const QByteArray& bytes,const QDateTime& when) {
+            QFile file(path);return file.open(QIODevice::ReadWrite)&&file.write(bytes)==bytes.size()&&file.flush()&&file.setFileTime(when,QFileDevice::FileModificationTime);
+        };
+        QVERIFY(put(one,"generated",stamp));
+        const bool numbers=fs_watch::numbersLast(large.dir.path());
+        const auto before=fs_watch::checksum(large.dir.path(),numbers);QVERIFY(before);
+        switch(what) {
+        case 1:QVERIFY(write(large.dir.filePath("new.dat"),"generated"));break;
+        case 2:QVERIFY(QFile::remove(one));break;
+        case 3:QVERIFY(QFile::rename(one,large.dir.filePath("renamed.dat")));break;
+        case 4:QVERIFY(put(one,"generated and more",stamp));break;
+        case 5:QVERIFY(put(one,"GENERATED",stamp.addSecs(2)));break;
+        case 6:QVERIFY(put(large.root.filePath("other"),"GENERATED",stamp)&&QFile::remove(one)&&QFile::rename(large.root.filePath("other"),one));break;
+        default:break;
+        }
+        const auto after=fs_watch::checksum(large.dir.path(),numbers);QVERIFY(after);
+        QCOMPARE(*after==*before,what==0);
+    }
+    void theChecksumIsWholeOrNothing() {
+        Large large;QVERIFY(large.make(40));
+        QVERIFY(fs_watch::checksum(large.dir.path(),false).has_value());
+        std::stop_source stop;stop.request_stop();
+        QVERIFY(!fs_watch::checksum(large.dir.path(),false,stop.get_token()).has_value());
+        QVERIFY(!fs_watch::checksum(large.dir.filePath("nowhere"),false).has_value());
+    }
+    // Such a folder was listed again, and its ratings read again, after every look, although nothing had changed.
+    void aLargeFolderIsToldOfOnlyWhenItChanges() {
+        Large large;QVERIFY(large.make(8));
+        const auto image=large.dir.filePath("a.png");QVERIFY(png(image,Qt::red));
+        fs_watch::ControllerTestHooks hooks;hooks.options=large.options(false);
+        int looks=0;hooks.pending=[&](const auto& value){looks+=value.looked;};
+        HookScope override(hooks);ViewerController viewer;viewer.open(image);
+        QTRY_VERIFY_WITH_TIMEOUT(looks>0&&viewer.imageReady(),10000);
+        QSignalSpy invalidations(&viewer,&ViewerController::filesInvalidated);
+        const int first=looks;
+        QTRY_VERIFY_WITH_TIMEOUT(looks>first,20000);QCOMPARE(invalidations.count(),0);
+        QFile file(large.pastTheLimit());QVERIFY(file.open(QIODevice::WriteOnly|QIODevice::Append)&&file.write("more")==4);file.close();
+        QTRY_VERIFY_WITH_TIMEOUT(invalidations.count()>0,30000);
+        QCOMPARE(viewer.filePath(),image);QVERIFY(viewer.imageReady());
+    }
+    void aLookSaysOnlyWhatItKnows() {
+        Large large;QVERIFY(large.make(8));
+        using fs_watch::Change;
+        QVector<fs_watch::Observation> values;
+        std::function<void()> meanwhile; // on the watcher's thread, in the middle of its next look
+        std::atomic_bool interrupt{};
+        auto options=large.options(false);
+        options.read=[&,read=options.read](const QString& path,std::stop_token stop) {
+            if(path==large.dir.path()&&interrupt.exchange(false))meanwhile();
+            return read(path,stop);
+        };
+        fs_watch::Monitor monitor(this,[&](auto value){values.push_back(std::move(value));},options);
+        meanwhile=[&]{monitor.refresh();};
+        const auto next=[&]{const auto before=values.size();monitor.refresh();return QTest::qWaitFor([&]{return values.size()>before;},10000);};
+        const auto edit=[&]{QFile file(large.pastTheLimit());return file.open(QIODevice::WriteOnly|QIODevice::Append)&&file.write("more")==4;};
+        monitor.setScope(large.dir.path(),{});
+        QTRY_VERIFY_WITH_TIMEOUT(!values.isEmpty(),10000);QVERIFY(values[0].change==Change::Later); // there was no look before it
+        QVERIFY(next());QVERIFY(next());QVERIFY(values.last().change==Change::None);
+        QVERIFY(edit());
+        QVERIFY(next());QVERIFY(values.last().change==Change::Seen);
+        QVERIFY(next());QVERIFY(values.last().change==Change::None);
+        // A new file is seen without the checksum. What is written while that is told could be missing later, so the next look tells once more.
+        QVERIFY(write(large.dir.filePath("new.dat"),"generated"));
+        QVERIFY(next());QVERIFY(values.last().change==Change::Seen);
+        QVERIFY(next());QVERIFY(values.last().change==Change::Unknown);
+        QVERIFY(next());QVERIFY(values.last().change==Change::None);
+        // Somebody needs the watcher in the middle of a look. The look says nothing then, and the next one still finds the change.
+        QVERIFY(edit());
+        const auto from=values.size();interrupt=true;monitor.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(values.size()>from&&values.last().change==Change::Seen,10000);
+        for(auto i=from;i<values.size();++i)QVERIFY(values[i].change==Change::Later||values[i].change==Change::Seen);
+    }
+    // What the watch on the folder above is for. The regular look comes half a minute later, so it isn't what finds it.
+    void aLargeFolderThatMovesIsFoundAtOnce_data() {
+        QTest::addColumn<QString>("what");
+        for(const char* row:{"renamed","moved away","deleted","replaced","back again"})QTest::newRow(row)<<QString(row);
+    }
+    void aLargeFolderThatMovesIsFoundAtOnce() {
+        QFETCH(QString,what);
+        Large large;QVERIFY(large.make(8)&&QDir(large.root.path()).mkdir("elsewhere"));
+        const auto folder=large.dir.path(),away=large.root.filePath("elsewhere/photos"),renamed=large.root.filePath("renamed");
+        QVector<fs_watch::Observation> values;
+        fs_watch::Monitor monitor(this,[&](auto value){values.push_back(std::move(value));},large.options(true));
+        monitor.setScope(folder,{});
+        QTRY_VERIFY_WITH_TIMEOUT(!values.isEmpty()&&values.last().coverage,10000);
+        QVERIFY(!values.last().after->complete);
+        const auto original=values.last().after->revision;
+        if(what=="back again") {
+            QVERIFY(QDir().rename(folder,away));
+            QTRY_VERIFY_WITH_TIMEOUT(!values.last().after->revision.known,10000);
+        }
+        for(int i=0;i<4;++i) { // each look makes the wait for the next one longer
+            const auto before=values.size();monitor.refresh();QTRY_VERIFY_WITH_TIMEOUT(values.size()>before,10000);
+        }
+        const auto from=values.size();
+        const auto later=[&](const auto& says){return std::any_of(values.cbegin()+from,values.cend(),says);};
+        if(what=="renamed") {
+            if(original.identity().isEmpty())QSKIP("this drive doesn't say which folder it is");
+            QVERIFY(QDir().rename(folder,renamed));
+            QTRY_VERIFY_WITH_TIMEOUT(later([&](const auto& value){return value.renamedDirectory==renamed;}),15000);
+        } else if(what=="back again") {
+            QVERIFY(QDir().rename(away,folder));
+            QTRY_VERIFY_WITH_TIMEOUT(later([](const auto& value){return value.after->revision.known&&value.change==fs_watch::Change::Seen;}),15000);
+        } else if(what=="replaced") {
+            QVERIFY(QDir().rename(folder,away)&&large.make(8));
+            QTRY_VERIFY_WITH_TIMEOUT(later([&](const auto& value){return value.after->revision.known&&!(value.after->revision==original)&&value.change==fs_watch::Change::Seen;}),15000);
+        } else {
+            QVERIFY(what=="deleted"?QDir(folder).removeRecursively():QDir().rename(folder,away));
+            QTRY_VERIFY_WITH_TIMEOUT(later([](const auto& value){return !value.after->revision.known;}),15000);
+        }
+    }
+    // Other programs make files in the folder above, one after the other, while the marks of a large folder are read. Each of them had it
+    // looked at, and its marks read from the beginning. Counted, because a time would say nothing on a busy machine.
+    void aBusyFolderAboveLeavesALargeOneAlone() {
+        Large large;QVERIFY(large.make(8));
+        const auto image=large.dir.filePath("a.png");QVERIFY(png(image,Qt::red));
+        for(int i=0;i<600;++i)QVERIFY(QFile::copy(image,large.dir.filePath(QString("b%1.png").arg(i,4,10,QChar('0')))));
+        fs_watch::ControllerTestHooks hooks;hooks.options=large.options(true);
+        int told=0;bool coverage=false;hooks.pending=[&](const auto& value){++told;coverage=value.coverage;};
+        HookScope override(hooks);ViewerController viewer;viewer.open(image);
+        QTRY_VERIFY_WITH_TIMEOUT(coverage&&viewer.imageReady()&&viewer.fileCount()==601,10000);
+        auto* culling=qobject_cast<glancelot::CullingController*>(viewer.culling());QVERIFY(culling);
+        QSignalSpy invalidations(&viewer,&ViewerController::filesInvalidated);
+        const int before=*large.looks;
+        culling->setFilter("rejected");
+        constexpr int kFiles=20;
+        for(int i=0;i<kFiles;++i) {
+            const int known=told;
+            QVERIFY(write(large.root.filePath(QString("temporary-%1").arg(i)),"generated"));
+            QTRY_VERIFY_WITH_TIMEOUT(told>known,10000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling(),30000);
+        QCOMPARE(invalidations.count(),0);
+        QVERIFY2(*large.looks-before<kFiles/2,qPrintable(QString("%1 looks at the folder for %2 files above it").arg(*large.looks-before).arg(kFiles)));
     }
     void permanentlyIncompleteScopeStillRefreshesAutomatically() {
         QTemporaryDir dir;QVERIFY(dir.isValid());const auto image=dir.filePath("a.png");QVERIFY(png(image,Qt::red));
