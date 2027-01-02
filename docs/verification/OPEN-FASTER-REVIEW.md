@@ -27,7 +27,9 @@
 
 An ordinary decoder can inherit the handle too, but it ends with its photo. The waiting one lives for minutes.
 
-**Fix:** close the stream before the listing, for example by giving the check a block of its own. `navigation.cpp` is outside the packet's grant, so it needs the lead's word. Alternatively, or as well, give the waiting process only its own three handles, with `setCreateProcessArgumentsModifier` and a handle list. That would also cover any other file that the viewer has open at that moment, such as the temporary file of a list export (`selection_export.cpp:330`).
+**Fix:** close the stream before the listing, for example by giving the check a block of its own. That alone settles B1: I searched the viewer's code, and this is the only place that holds a photo open in a way that a child inherits. All other files are opened with `CreateFileW` without inheritance, or through Qt. `navigation.cpp` is outside the packet's grant, so it needs the lead's word.
+
+The temporary file of a list export has the same weakness (`src/core/selection_export.cpp:330`). If a waiting decoder starts while a list is written, the export can't give the file its name at the end, and fails. That is rarer, so I don't make it a condition. One change would cover both, without touching either file: give the waiting process only its own three handles, with `setCreateProcessArgumentsModifier` and a handle list. It is more code than closing the stream. Either way is fine for B1.
 
 A Windows test can hold the listing, wait for the waiting decoder, end the listing, and then rename the photo.
 
@@ -81,7 +83,7 @@ A running decode is now kept if the watcher's first look comes before the first 
 
 What a person may notice: a file that did change is now read again only when the first decode has ended. That is the price, and it is right.
 
-The tests hold the decoder and the first look with files and gates. Each row can fail for its reason, and the faults aim at the right lines. I searched the other tests that hold back the first look and found none that still expects the immediate restart.
+The tests hold the decoder and the first look with files and gates. Each row can fail for its reason, and the faults aim at the right lines. I read the other tests that hold back or change the first look (`decode_tier`, `fs_watch`, `failed_open_ui`, `compare_panes`, `shown_file_identity`, `step_without_listing`, `culling_ui`, `recovery_ux_ui`). None expects a restart while the first decode still runs: they let the look come after the first picture, or while no decode is active.
 
 ## OPEN-BEFORE-THUMBNAILS
 
