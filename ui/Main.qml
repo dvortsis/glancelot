@@ -1155,10 +1155,12 @@ ApplicationWindow {
     }
     Timer {
         id: hideHud
+        objectName: "hideHud"
         interval: 2400
         running: true
         onTriggered: {
-            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && !app.comparing && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen && !cullingBar.inUse)
+            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && !app.comparing && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen && !cullingBar.inUse
+                && (app.downloadRect === null || app.focusMode || app.slideshowOn)) // else the Stop button would move when the pointer brings them back
                 app.hudVisible = false
             else restart()
         }
@@ -1486,14 +1488,16 @@ ApplicationWindow {
                 readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
                 visible: app.combinedMode || downloading
                 // Beside the button a narrow preview or large text leaves the sentence only a few letters. Then the button goes below it.
+                // The numbers come later and grow. Their room is there from the start, so that the button keeps its place.
+                readonly property real sentence: downloading ? Math.max(loadingText.implicitWidth, Math.ceil(longestSentence.advanceWidth)) : loadingText.implicitWidth
                 readonly property real beside: area.width - 3 * Theme.gapMd - Theme.gapXs - Theme.iconSize - 2 * Theme.gapSm - stopDownloadButton.implicitWidth
-                readonly property bool stacked: downloading && beside < Math.min(loadingText.implicitWidth, 14 * Theme.textSmall)
+                readonly property bool stacked: downloading && beside < Math.min(sentence, 14 * Theme.textSmall)
                 readonly property int lines: Math.max(1, Math.floor((area.height - 2 * Theme.gapXs - 2 * Theme.gapMd - (stacked ? stopDownloadButton.implicitHeight + Theme.gapSm : 0)) / (1.5 * Theme.textSmall)))
                 // In the window: above the progress of a copy, if that is in the same place, and above the marks and what a key did there.
                 // In a low window there is no room above a high marks bar. That one goes meanwhile.
                 readonly property real boxX: area.x + (area.width - width) / 2
                 readonly property bool needsBarsPlace: downloading && cullingBar.y - Theme.gapSm - height < area.y + Theme.gapXs
-                readonly property real lowest: Math.min(area.y + area.height - Theme.gapLg, downloading ? Math.max(area.y + Theme.gapXs + height, cullingBar.noticeFloor - Theme.gapSm) : Infinity) - height
+                readonly property real lowest: Math.min(area.y + area.height - Theme.gapLg, downloading ? Math.max(area.y + Theme.gapXs + height, cullingBar.pressFloor - Theme.gapSm) : Infinity) - height
                 readonly property bool overCopy: downloading && transferHud.visible && !app.isDetached("preview")
                     && boxX < transferHud.x + transferHud.width && boxX + width > transferHud.x && lowest < transferHud.y + transferHud.height && lowest + height > transferHud.y - Theme.gapSm
                 readonly property real boxY: overCopy ? Math.max(area.y + Theme.gapXs, transferHud.y - Theme.gapSm - height) : lowest
@@ -1507,6 +1511,11 @@ ApplicationWindow {
                 color: Theme.surface
                 border.width: Theme.borderWidth
                 border.color: Theme.border
+                TextMetrics {
+                    id: longestSentence
+                    font: loadingText.font
+                    text: qsTranslate("Status", "Downloading this photo: %1 of %2 MB. Press Esc to stop.").arg("888").arg("888")
+                }
                 GridLayout {
                     id: loadingRow
                     columns: progressBox.stacked ? 2 : 3
@@ -1521,6 +1530,8 @@ ApplicationWindow {
                         objectName: "previewProgressText"
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
+                        Layout.preferredWidth: progressBox.sentence
+                        horizontalAlignment: app.rtl && !app.isDetached("preview") ? Text.AlignRight : Text.AlignLeft // beside the icon. A window of its own mirrors by itself
                         text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.shownName(app.previewSubject))
                         wrapMode: progressBox.downloading ? Text.Wrap : Text.NoWrap
                         maximumLineCount: progressBox.downloading ? progressBox.lines : 1

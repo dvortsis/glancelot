@@ -6,6 +6,7 @@
 #include "../src/core/link_policy.hpp"
 #include "../src/core/read_target.hpp"
 #include <QAccessible>
+#include <QFontMetricsF>
 #include <QSignalSpy>
 #include <algorithm>
 #include <atomic>
@@ -225,10 +226,20 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(button->width() >= 44 && button->height() >= 44, kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(coverOf(button).isEmpty(), qPrintable(coverOf(button)), kWait);
         QVERIFY(!toast->isVisible()); // the box has the sentence
-        // The box becomes wider with the button, and once more with the first numbers, and the button moves with it each time.
         QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.status().contains("3 of 8 MB"), qPrintable(now(h)), kWait);
         QVERIFY(atRest(button));
         QVERIFY(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
+        // The room for larger numbers is there already.
+        const QString longest = QString("Downloading this photo: 888 of 888 MB. Press Esc to stop.");
+        QQuickItem* text = named(h.window, "previewProgressText"); QVERIFY(text);
+        QVERIFY(text->width() + 1 >= QFontMetricsF(text->property("font").value<QFont>()).horizontalAdvance(longest));
+        // The window's controls don't go, and the pointer that comes brings nothing that takes the button's place.
+        const QRectF rest = sceneRect(button);
+        QVERIFY(QMetaObject::invokeMethod(h.object("hideHud"), "triggered")); QVERIFY(flag(h, "hudVisible"));
+        QTest::mouseMove(button->window(), sceneCenter(button)); QVERIFY(atRest(button));
+        QVERIFY2(sceneRect(button) == rest, qPrintable(QString("it was at %1,%2").arg(rest.x()).arg(rest.y()) + whereIs(button)));
+        if (both) QVERIFY(named(h.window, "cullingBar")->isVisible());
+        QTest::mouseMove(button->window(), QPoint(2, 2)); QVERIFY(atRest(button));
         const bool grid = flag(h, "gridScope");
         const QPoint center = sceneCenter(button); const QString clicked = QString("%1,%2").arg(center.x()).arg(center.y());
         QSignalSpy clicks(button, SIGNAL(clicked()));
