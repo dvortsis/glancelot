@@ -7,6 +7,7 @@
 #include <array>
 #include <compare>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <stop_token>
 #include <type_traits>
@@ -23,9 +24,9 @@ inline bool isSidecar(const MutationTarget& target) { return target.kind == Targ
 class SidecarRule {
 public:
     // `wholeFolder`: the command takes what belongs with its files, so every file in the folder counts. Else the person named each file,
-    // and a sidecar stays only for one of these.
-    SidecarRule(const std::vector<MutationTarget>& targets, bool wholeFolder) : wholeFolder_(wholeFolder) {
-        for (const auto& target : targets) if (isSidecar(target)) {
+    // and a sidecar stays only for one of these. `mine`: the sidecars that this is about, if not all of them.
+    SidecarRule(const std::vector<MutationTarget>& targets, bool wholeFolder, const std::function<bool(const MutationTarget&)>& mine = {}) : wholeFolder_(wholeFolder) {
+        for (const auto& target : targets) if (isSidecar(target) && (!mine || mine(target))) {
             wanted_[sidecarKeyOf(target.path)];
             folders_.try_emplace(target.path.parent_path(), target.path.filename());
         }

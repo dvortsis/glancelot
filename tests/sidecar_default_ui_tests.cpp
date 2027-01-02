@@ -1,0 +1,205 @@
+// SIDECARS through the shipped Main.qml: the .xmp files aren't tiles, so a delete, a move and a copy take those of the selected photos along
+// unless the person says otherwise, with as many steps as without them. Generated files in a temporary folder, a real journal, a fake trash.
+// One window for all cases.
+#include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
+#include "ui_test_support.hpp"
+#include "asset_group_internal.hpp"
+#include "copy_safety.hpp"
+#include "copy_safety_test_support.hpp"
+#include "mutation_journal.hpp"
+#include "glancelot/copy_move_service.hpp"
+#include <QSignalSpy>
+#include <algorithm>
+#include <memory>
+
+using namespace glancelot;
+using cstest::entriesIn;
+using cstest::writeBytes;
+namespace {
+constexpr int kWait = 15000;
+const QString kOnly = QStringLiteral("Only the selected files"), kWithRatings = QStringLiteral("Only the selected files, with their ratings");
+struct BinTrash final : TrashBackend { // keeps the files in a folder of the test
+    std::shared_ptr<QString> bin;
+    explicit BinTrash(std::shared_ptr<QString> folder) : bin(std::move(folder)) {}
+    DeleteResult moveToTrash(const MutationTarget& target) override {
+        const QFileInfo file(assets::detail::displayPath(target.path));
+        return {target.path, QFile::rename(file.filePath(), *bin + '/' + file.fileName()) ? DeleteOutcome::Trashed : DeleteOutcome::Failed, {}};
+    }
+};
+struct Case {
+    QString how;                // "delete", "move", "copy", or "double": a copy into the folder that the files are in
+    QStringList files, picked;
+    QString label{};            // of the first choice. Empty: there is no choice
+    bool second{};              // whether the second choice is the one that is made
+    QString title{}, counted{}; // what the question says
+    QString choose{};           // the choice that the person makes instead
+    QStringList left, there;    // what is in the two folders afterwards
+    QString said{};             // the notice begins with this. Empty: there is none
+};
+}
+Q_DECLARE_METATYPE(Case)
+
+class SidecarDefaultUiTests final : public QObject {
+    Q_OBJECT
+    QTemporaryDir config, root;
+    std::shared_ptr<QString> bin = std::make_shared<QString>();
+    std::unique_ptr<Harness> h;
+    int cases = 0;
+
+    QQuickItem* seen(const char* name) const { // each flow holds its own copy of the shared parts
+        for (QQuickItem* one : namedAll(h->window, name)) if (one->isVisible()) return one;
+        return nullptr;
+    }
+    void press(const char* name) const {
+        QQuickItem* button = seen(name);
+        QVERIFY2(button && button->isEnabled(), name);
+        button->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(h->window, Qt::Key_Space);
+    }
+private slots:
+    void initTestCase() {
+        QVERIFY(config.isValid() && root.isValid());
+        qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        QQuickStyle::setStyle("Basic");
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+        h = std::make_unique<Harness>(std::make_unique<BinTrash>(bin));
+        QVERIFY(h->window);
+        h->window->resize(1280, 800);
+        h->window->show();
+        QVERIFY(activate(*h));
+        h->object("transferFlow")->setProperty("progressDelay", 3600000); // "no dialog" can't depend on how busy the machine is
+    }
+    void cleanup() {
+        mutation_journal::install(nullptr);
+        if (!h) return;
+        for (const char* name : {"deleteConfirmation", "deleteResults", "transferConfirmation", "transferResults"}) { // after a failure
+            QMetaObject::invokeMethod(h->object(name), "close");
+            QTRY_VERIFY_WITH_TIMEOUT(!h->object(name)->property("visible").toBool(), kWait);
+        }
+        h->viewer.copyMoveService()->clearClipboard();
+        QMetaObject::invokeMethod(h->object("deleteFlow"), "closeNotice");
+    }
+    void cleanupTestCase() { h.reset(); qunsetenv("GLANCELOT_CONFIG_DIR"); }
+
+    void whatGoesAlong_data() {
+        QTest::addColumn<Case>("one");
+        const QStringList rated{"a.jpg", "a.xmp"}, pair{"a.CR2", "a.CR2.xmp", "a.jpg"}, shared{"a.jpg", "a.psd", "a.xmp"};
+        const QStringList three{"a.jpg", "a.xmp", "b.jpg", "b.jpg.xmp", "c.jpg"}, photos{"a.jpg", "b.jpg", "c.jpg"};
+        const QString file = "Move this file to the ", one = "Moved 1 item to the ";
+        const auto add = [](const char* name, const Case& row) { QTest::newRow(name) << row; };
+        // A question each time, which counts what the person selected.
+        add("delete, no .xmp file", {.how = "delete", .files = {"a.jpg"}, .picked = {"a.jpg"}, .title = file, .counted = "1 file", .left = {}, .there = {"a.jpg"}, .said = one});
+        add("delete", {.how = "delete", .files = rated, .picked = {"a.jpg"}, .label = kOnly, .second = true, .title = file, .counted = "1 file and 1 .xmp file",
+                       .left = {}, .there = rated, .said = one});
+        add("delete, three photos", {.how = "delete", .files = three, .picked = photos, .label = kOnly, .second = true, .title = "Move 3 items to the ", .counted = "3 files and 2 .xmp files",
+                                     .left = {}, .there = three, .said = "Moved 3 items to the "});
+        add("delete, without them", {.how = "delete", .files = rated, .picked = {"a.jpg"}, .label = kOnly, .second = true, .title = file, .counted = "1 file and 1 .xmp file",
+                                     .choose = "assetScopeFile", .left = {"a.xmp"}, .there = {"a.jpg"}, .said = one});
+        add("delete, a RAW file with its JPEG", {.how = "delete", .files = pair, .picked = {"a.CR2"}, .label = kWithRatings, .title = file, .counted = "1 file and 1 .xmp file",
+                                                 .left = {"a.jpg"}, .there = {"a.CR2", "a.CR2.xmp"}, .said = one});
+        add("delete, all of a RAW file", {.how = "delete", .files = pair, .picked = {"a.CR2"}, .label = kWithRatings, .title = file, .counted = "1 file and 1 .xmp file",
+                                          .choose = "assetScopeAsset", .left = {}, .there = pair, .said = "Moved 3 items to the "});
+        add("delete, a photo with a video", {.how = "delete", .files = {"a.jpg", "a.jpg.xmp", "a.mov", "a.xmp"}, .picked = {"a.jpg"}, .label = kWithRatings, .title = file,
+                                             .counted = "1 file and 2 .xmp files", .left = {"a.mov"}, .there = {"a.jpg", "a.jpg.xmp", "a.xmp"}, .said = one});
+        add("delete, another file needs it", {.how = "delete", .files = shared, .picked = {"a.jpg"}, .label = kOnly, .second = true, .title = file, .counted = "1 file",
+                                              .left = {"a.psd", "a.xmp"}, .there = {"a.jpg"}, .said = one});
+        // With "Show hidden files" on, an .xmp file can be selected as well. Then it is taken as what it is.
+        add("delete, the .xmp file by itself", {.how = "delete", .files = rated, .picked = {"a.xmp"}, .label = kOnly, .title = file, .counted = "1 file",
+                                                .left = {"a.jpg"}, .there = {"a.xmp"}, .said = one});
+        add("delete, both selected, another file needs it", {.how = "delete", .files = shared, .picked = rated, .title = "Move 2 items to the ", .counted = "2 files",
+                                                             .left = {"a.psd"}, .there = rated, .said = "Moved 2 items to the "});
+        // No question where nothing else belongs to the files.
+        add("move", {.how = "move", .files = rated, .picked = {"a.jpg"}, .left = {}, .there = rated});
+        add("move, three photos", {.how = "move", .files = three, .picked = photos, .left = {}, .there = three});
+        add("move, another file needs it", {.how = "move", .files = shared, .picked = {"a.jpg"}, .left = {"a.psd", "a.xmp"}, .there = rated,
+                                            .said = QStringLiteral("“a.xmp” was copied and also stays, because another file may need it.")});
+        add("move, both selected, another file needs it", {.how = "move", .files = shared, .picked = rated, .left = {"a.psd"}, .there = rated});
+        add("move, a RAW file with its JPEG", {.how = "move", .files = pair, .picked = {"a.CR2"}, .label = kWithRatings, .title = "Move this item here?",
+                                               .left = {"a.jpg"}, .there = {"a.CR2", "a.CR2.xmp"}});
+        add("move, the .xmp file by itself", {.how = "move", .files = rated, .picked = {"a.xmp"}, .label = kOnly, .title = "Move this item here?", .left = {"a.jpg"}, .there = {"a.xmp"}});
+        add("copy", {.how = "copy", .files = rated, .picked = {"a.jpg"}, .left = rated, .there = rated});
+        add("copy, three photos", {.how = "copy", .files = three, .picked = photos, .left = three, .there = three});
+        add("copy, a RAW file with its JPEG", {.how = "copy", .files = pair, .picked = {"a.CR2"}, .label = kWithRatings, .title = "Copy this item here?",
+                                               .left = pair, .there = {"a.CR2", "a.CR2.xmp"}});
+        add("copy, only the JPEG has one", {.how = "copy", .files = {"a.CR2", "a.jpg", "a.jpg.xmp"}, .picked = {"a.CR2"}, .label = kOnly, .title = "Copy this item here?",
+                                            .left = {"a.CR2", "a.jpg", "a.jpg.xmp"}, .there = {"a.CR2"}});
+        add("copy into its own folder", {.how = "double", .files = rated, .picked = {"a.jpg"}, .left = {"a (2).jpg", "a (2).xmp", "a.jpg", "a.xmp"}, .there = {}});
+    }
+    void whatGoesAlong() {
+        QFETCH(Case, one);
+        const QString work = root.filePath(QString("case%1").arg(++cases)), from = work + "/from", to = work + "/to";
+        QVERIFY(QDir().mkpath(from) && QDir().mkpath(to));
+        *bin = to;
+        for (const QString& name : one.files) QVERIFY(writeBytes(from + '/' + name, name.toUtf8()));
+        const std::shared_ptr<OperationJournal> journal = OperationJournal::open(work + "/journal", nullptr);
+        QVERIFY(journal);
+        mutation_journal::install(mutation_journal::adapt(journal, work + "/journal"));
+        QStringList paths;
+        for (const QString& name : one.picked) paths << from + '/' + name;
+
+        const bool trash = one.how == "delete", move = one.how == "move";
+        QObject* flow = h->object(trash ? "deleteFlow" : "transferFlow");
+        QObject* dialog = h->object(trash ? "deleteConfirmation" : "transferConfirmation");
+        QSignalSpy shown(dialog, SIGNAL(visibleChanged()));
+        QSignalSpy trashed(&h->fileOperations, &FileOperationService::finished), pasted(h->viewer.copyMoveService(), &CopyMoveService::batchFinished);
+        if (trash) QVERIFY(QMetaObject::invokeMethod(flow, "request", Q_ARG(QVariant, paths), Q_ARG(QVariant, QString("grid")), Q_ARG(QVariant, from)));
+        else {
+            QVERIFY(QMetaObject::invokeMethod(flow, move ? "markCut" : "markCopy", Q_ARG(QVariant, paths)));
+            QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, one.how == "double" ? from : to)));
+        }
+        const bool asks = !one.title.isEmpty();
+        if (asks) {
+            QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool() && flow->property("phase").toString() == "confirm", kWait);
+            QQuickItem* first = seen("assetScopeFile");
+            QCOMPARE(first ? first->property("text").toString() : QString(), one.label);
+            if (first) {
+                QCOMPARE(first->property("checked").toBool(), !one.second);
+                QCOMPARE(seen("assetScopeAsset")->property("checked").toBool(), one.second);
+            }
+            QVERIFY2(dialog->property("title").toString().startsWith(one.title), qPrintable(dialog->property("title").toString()));
+            if (trash) QCOMPARE(seen("deleteScope")->property("text").toString(), one.counted);
+            if (!one.choose.isEmpty()) {
+                press(qPrintable(one.choose)); if (QTest::currentTestFailed()) return;
+                QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == (one.second ? "file" : "asset") && !flow->property("replanning").toBool(), kWait);
+                QCOMPARE(seen("assetScopeFile")->property("checked").toBool(), one.second);
+            }
+            press(trash ? "deleteConfirm" : "transferConfirm"); if (QTest::currentTestFailed()) return;
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(trashed.size() + pasted.size() == 1 && copy_safety::sweepsPendingForTesting == 0, 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
+        QCOMPARE(shown.size(), asks ? 2 : 0);          // opened and closed once, or never
+        QVERIFY(!h->object("deleteResults")->property("visible").toBool() && !h->object("transferResults")->property("visible").toBool());
+        const QString notice = h->object("deleteFlow")->property("shownNotice").toString();
+        QVERIFY2(one.said.isEmpty() ? notice.isEmpty() : notice.startsWith(one.said), qPrintable(notice));
+        QCOMPARE(entriesIn(from), one.left);
+        QCOMPARE(entriesIn(to), one.there);
+        for (const QString& folder : {from, to}) for (const QString& name : entriesIn(folder)) {
+            QFile file(folder + '/' + name);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromUtf8(file.readAll()), QString(name).remove(" (2)"));
+        }
+
+        // The journal has one operation with each file that went, and says of each what was done with it.
+        const auto operations = journal->list(10);
+        QCOMPARE(operations.size(), std::size_t(1));
+        QCOMPARE(operations[0].state, journal::State::Completed);
+        QCOMPARE(operations[0].header.kind, trash ? journal::Kind::Trash : move ? journal::Kind::Move : journal::Kind::Copy);
+        QCOMPARE(operations[0].header.scope, QString(one.choose.isEmpty() ? "sidecars" : one.second ? "file" : "asset"));
+        QStringList recorded;
+        for (const auto& item : journal->items(operations[0].id, 0, journal::kMaxIntentBatch, nullptr)) {
+            QVERIFY(item.outcome);
+            if (item.outcome->outcome != journal::Outcome::Done) continue;
+            const QString name = QFileInfo(item.intent.source.path).fileName();
+            recorded << name;
+            if (move) QCOMPARE(item.intent.kind, one.left.contains(name) ? journal::Kind::Copy : journal::Kind::Move);
+        }
+        recorded.sort();
+        QCOMPARE(recorded, one.how == "double" ? one.files : one.there);
+    }
+};
+
+QTEST_MAIN(SidecarDefaultUiTests)
+#include "sidecar_default_ui_tests.moc"

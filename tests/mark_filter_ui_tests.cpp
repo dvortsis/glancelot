@@ -455,10 +455,11 @@ private slots:
         mark(media.path(1), "flag-none"); if (QTest::currentTestFailed()) return;
         QVERIFY(allWritten(media));
         QTemporaryDir there; QVERIFY(there.isValid());
+        QVERIFY(writeAll(QDir(there.path()).filePath("p4.png"), "x"));
         QVERIFY(QMetaObject::invokeMethod(h->object("transferFlow"), "paste", Q_ARG(QVariant, there.path())));
-        QTRY_COMPARE_WITH_TIMEOUT(h->object("transferFlow")->property("phase").toString(), QString("confirm"), kWait); // for the sidecar
+        QTRY_COMPARE_WITH_TIMEOUT(h->object("transferFlow")->property("phase").toString(), QString("confirm"), kWait); // for the name that is taken
         const auto targets = plain(h->object("transferFlow")->property("summary")).toMap()["targets"].toList();
-        QCOMPARE(targets.size(), 1); QVERIFY(targets[0].toMap()["path"].toString().endsWith("p4.png"));
+        QCOMPARE(targets.size(), 2); QVERIFY(targets[1].toMap()["alongside"].toBool()); QVERIFY(targets[0].toMap()["path"].toString().endsWith("p4.png"));
         QVERIFY(canvasNotice().contains("left out"));
         QTRY_VERIFY_WITH_TIMEOUT(h->object("transferConfirmation")->property("visible").toBool(), kWait);
         closeDialog("transferConfirmation");
@@ -475,6 +476,7 @@ private slots:
         QFETCH(QString, command); QFETCH(QString, flow); QFETCH(QString, list); QFETCH(QString, dialog);
         Photos media(2); QVERIFY(openGrid(media, 2));
         QTemporaryDir there; QVERIFY(there.isValid());
+        QVERIFY(writeAll(QDir(there.path()).filePath(QFileInfo(media.path(0)).fileName()), "x")); // or the move would ask nothing
         QSemaphore gate;
         holdWrites(gate);
         const auto open = qScopeGuard([&gate] { gate.release(100); journal::detail::setHookForTesting({}); });

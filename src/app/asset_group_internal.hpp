@@ -64,6 +64,11 @@ AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar);
 // A sidecar belongs to its photo by name: if that is the photo that was seen, the sidecar goes along, also when another program has
 // written it since. Every other companion has something to show, so it has to be the file that was seen itself.
 inline bool goesByName(const Planned& planned) { return planned.companion && planned.member.role == Role::Sidecar; }
+// The plan scope "sidecars", which every delete, copy and move starts with: of the companions only the .xmp files go, and of these only
+// those of a file that was asked for. Every other one is left out as NotApplicable. `assetKeys`, if given, loses the same entries. One
+// that was asked for itself brings nothing along.
+inline constexpr char kSidecarsScope[] = "sidecars";
+void onlyOwnSidecars(Expansion& expansion, std::vector<std::string>* assetKeys = nullptr);
 // The same for a sidecar that was asked for itself: a mark writes it, and the grid doesn't list the folder again for that, so what it
 // says of the file may be older. `seen` is what was seen under the name of `now`. Only a file that holds its contents itself goes by
 // its name, not a link or a folder. Worker only: it may look at the file.

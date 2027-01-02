@@ -372,14 +372,15 @@ private slots:
         Album album;
         QVERIFY(album.make());
         QVERIFY(show(album, true));
-        QFile sidecar(album.file("b.xmp"));
-        QVERIFY(sidecar.open(QIODevice::WriteOnly) && sidecar.write("sidecar") == 7);
-        sidecar.close();
+        for (const char* name : {"b.xmp", "b.mov"}) { // with the .xmp file alone a move would ask nothing
+            QFile beside(album.file(name));
+            QVERIFY(beside.open(QIODevice::WriteOnly) && beside.write("generated") == 9);
+        }
         QObject* flow = h().object(move ? "transferFlow" : "deleteFlow");
         h().viewer.trigger(move ? "cut-selection" : "delete-selection");
         if (move) QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, album.to)));
         QVERIFY(inPhase(flow, "confirm"));
-        QCOMPARE(names(summaryOf(flow)["targets"]), QStringList{"b.jpg"});
+        QCOMPARE(names(summaryOf(flow)["targets"]), (QStringList{"b.jpg", "b.xmp"}));
         QVERIFY(album.anotherTakesTheName());
         QVERIFY(QMetaObject::invokeMethod(flow, "setScope", Q_ARG(QVariant, QString("asset"))));
         QTRY_COMPARE_WITH_TIMEOUT(summaryOf(flow)["scope"].toString(), QString("asset"), kWait);

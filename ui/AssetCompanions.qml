@@ -5,12 +5,15 @@ import Glancelot
 
 // ASSET-GROUP (F022): the part every delete, copy, move and rename confirmation shares. Lists the files that belong with the
 // named ones, each with what will happen to it, and offers the one explicit choice between the named files and the whole
-// asset. File-only is the default every time and is never remembered, so the owning flow resets `scope` per operation.
+// asset. The owning flow resets `scope` per operation: what it starts with is the same every time, and nothing is remembered.
 // Nothing is decided here: a choice asks the flow for a new plan, and what the list shows is that plan's snapshot.
 ColumnLayout {
     id: root
     property var summary: null
-    property string scope: "file"
+    property string scope: fileScope
+    // What the two choices ask the flow for.
+    property string fileScope: "file"
+    property string assetScope: "asset"
     property bool replanning: false
     property string fileLabel: qsTr("Only the selected files")
     property string assetLabel: qsTr("The selected files and the files that belong with them")
@@ -64,15 +67,15 @@ ColumnLayout {
             objectName: "assetScopeFile"
             text: root.fileLabel
             ButtonGroup.group: scopeGroup
-            checked: root.scope !== "asset"
-            onClicked: root.scopeRequested("file")
+            checked: root.scope !== root.assetScope
+            onClicked: root.scopeRequested(root.fileScope)
         }
         UiRadioButton {
             objectName: "assetScopeAsset"
             text: root.assetLabel
             ButtonGroup.group: scopeGroup
-            checked: root.scope === "asset"
-            onClicked: root.scopeRequested("asset")
+            checked: root.scope === root.assetScope
+            onClicked: root.scopeRequested(root.assetScope)
         }
     }
 

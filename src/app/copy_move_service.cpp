@@ -1828,6 +1828,7 @@ struct BatchItem {
     std::optional<MutationTarget> snapshot;
     int asset{-1}; // planned items of one asset share it, and all of them run or none; -1 for enqueueTransfer's items
     bool copy{};   // a sidecar in a move that another file still needs: the original stays
+    bool picked{}; // a sidecar that was asked for itself, where the others go along with their photos
 };
 struct PlannedItem {
     BatchItem item;
@@ -1857,10 +1858,12 @@ QVariantMap rejection(const std::filesystem::path& path, const QString& reason) 
 // either scope; anything ungrouped is its own (contract, "What counts as one asset"). The destination is read once, and every
 // collision below is a lookup in that set (contract, "Plan cost and cancel").
 TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& requested, const QString& destination,
-                               CopyMoveService::TransferMode mode, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel,
+                               CopyMoveService::TransferMode mode, const QString& scopeName, const SeenFiles& seen, std::stop_token cancel,
                                assets::detail::LeftInPlace left = {}) { // `left`: what stays by an earlier pass
     namespace fs = std::filesystem;
     using namespace assets::detail;
+    const bool ownSidecars = scopeName == QLatin1String(kSidecarsScope);
+    const assets::Scope scope = ownSidecars ? assets::Scope::Asset : scopeFromName(scopeName);
     TransferPlan plan;
     plan.mode = mode;
     const auto stopped = [&] {
@@ -1869,12 +1872,18 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         plan.cancelled = true;
         return true;
     };
-    const auto keyed = expandWithAssetKeys(requested, scope,
+    auto keyed = expandWithAssetKeys(requested, scope,
         mode == CopyMoveService::TransferMode::Move ? assets::Operation::Move : assets::Operation::Copy, nullptr, cancel);
     const assets::Expansion& expansion = keyed.expansion;
     if (expansion.cancelled) { plan.cancelled = true; return plan; }
+    if (ownSidecars) onlyOwnSidecars(keyed.expansion, &keyed.assetKeys);
+    const auto picked = [&](const assets::Planned& one) { return ownSidecars && !one.companion && one.member.role == assets::Role::Sidecar; };
     QVariantMap summary;
     addCompanionSummary(summary, expansion, scope);
+    if (ownSidecars) {
+        summary.insert(QStringLiteral("scope"), scopeName);
+        if (!expansion.excluded.empty()) summary.insert(QStringLiteral("otherCompanions"), true);
+    }
     const QString destinationDir = clean(destination);
     const QString destinationKey = transferKey(destinationDir);
     QVariantList rejected, targets, collisions;
@@ -1889,6 +1898,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     std::optional<copy_safety::EnclosingFolders> enclosing; // read once, for the first folder
     std::set<fs::path> refused; // requested files that aren't the ones that were seen
     QVariantList refusals;
+    std::vector<fs::path> hereToo; // .xmp files that would only go along with a photo that is there already
     for (std::size_t i = 0; i < expansion.included.size(); ++i) {
         if (stopped()) return plan;
         const assets::Planned& planned = expansion.included[i];
@@ -1916,6 +1926,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         const QString name = displayPath(planned.member.path.filename());
         const bool sameFolder = transferKey(displayPath(planned.member.path.parent_path())) == destinationKey;
         if (move && sameFolder) {
+            if (ownSidecars && planned.companion) { hereToo.push_back(planned.member.path); continue; } // said with its photo
             rejected.append(rejection(planned.member.path, QStringLiteral("sameFolder")));
             continue;
         }
@@ -1964,7 +1975,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         }
         for (const auto& path : refused) left.photo(path);
         leaveSidecars(); // for their names
-        plan = buildTransferPlan(rest, destination, mode, scope, seen, cancel, left);
+        plan = buildTransferPlan(rest, destination, mode, scopeName, seen, cancel, left);
         if (plan.cancelled) return plan;
         const QVariantList again = plan.summary.value(QStringLiteral("rejected")).toList(); // also one that is a companion of what is left
         std::set<QString> named;
@@ -1976,6 +1987,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     }
     for (const auto& row : rejected) // the companions that stay, and what can't be moved for another reason
         if (row.toMap().value(QStringLiteral("reason")).toString() != QLatin1String("missing")) left.photo(nativePath(row.toMap().value(QStringLiteral("path")).toString()));
+    for (const fs::path& path : hereToo) left.sidecar(path);
     leaveSidecars();
     if (stopped()) return plan;
 
@@ -2019,14 +2031,14 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     std::map<QString, QString> copied; // for which file the original stays
     if (mode == CopyMoveService::TransferMode::Move && scope == assets::Scope::Asset) {
         std::vector<MutationTarget> going;
-        for (const auto& asset : assetsInOrder) for (const auto& member : asset) going.push_back(member.snapshot);
+        for (const auto& asset : assetsInOrder) for (const auto& member : asset) if (!picked(member.planned)) going.push_back(member.snapshot);
         SidecarRule rule(going, true);
         LeftInPlace staying;
         for (const auto& folder : rule.folders()) if (!rule.look(folder.first, true, staying, cancel)) summary.insert(QStringLiteral("companionsIncomplete"), true);
         if (stopped()) return plan;
         for (auto& asset : assetsInOrder) {
             for (auto& member : asset) {
-                if (!isSidecar(member.snapshot)) continue;
+                if (!isSidecar(member.snapshot) || picked(member.planned)) continue;
                 const fs::path& path = member.snapshot.path;
                 member.neededBy = staying.neededBy(path).section(QLatin1Char('/'), -1);
                 if (member.neededBy.isEmpty()) continue;
@@ -2055,9 +2067,11 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
                                               {"requestedBy", displayPath(member.planned.requestedBy)}, {"name", member.name},
                                               {"self", member.sameFolder}});
             }
-            targets.append(QVariantMap{{"path", source}, {"name", member.name}, {"kind", member.snapshot.kind == TargetKind::Folder ? "folder" : "file"},
-                                       {"link", member.snapshot.link}, {"bytes", double(member.snapshot.bytes)}, {"renamedTo", chosen == member.name ? QString() : chosen}, {"copied", !member.neededBy.isEmpty()}});
-            plan.items.push_back({{source, chosen, member.snapshot, assetIndex, !member.neededBy.isEmpty()}, collides});
+            QVariantMap row{{"path", source}, {"name", member.name}, {"kind", member.snapshot.kind == TargetKind::Folder ? "folder" : "file"},
+                            {"link", member.snapshot.link}, {"bytes", double(member.snapshot.bytes)}, {"renamedTo", chosen == member.name ? QString() : chosen}, {"copied", !member.neededBy.isEmpty()}};
+            if (ownSidecars && member.planned.companion) row.insert(QStringLiteral("alongside"), true);
+            targets.append(row);
+            plan.items.push_back({{source, chosen, member.snapshot, assetIndex, !member.neededBy.isEmpty(), picked(member.planned)}, collides});
             (member.snapshot.kind == TargetKind::Folder ? folders : files) += 1;
             bytes += double(member.snapshot.bytes);
         }
@@ -2363,7 +2377,7 @@ quint64 CopyMoveService::planTransfer(const QStringList& sourcePaths, const QStr
         emit transferPlanReady(id, summary);
     });
     watcher->setFuture(QtConcurrent::run(d->planPool, [requested = std::move(requested), destinationDirectory, mode,
-                                                       scope = assets::detail::scopeFromName(scope), expected = SeenFiles::from(seen), cancel = d->planStop.get_token()] {
+                                                       scope, expected = SeenFiles::from(seen), cancel = d->planStop.get_token()] {
         TransferPlan plan = buildTransferPlan(requested, destinationDirectory, mode, scope, expected, cancel);
         if (!plan.cancelled && !plan.items.empty()) mutation_journal::markUnrecorded(plan.summary, mutation_journal::cannotRecord());
         return plan;
@@ -3379,29 +3393,32 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         // Which sidecars a move takes (SidecarRule). The plan said so, and it is asked again right before each goes, which is when all of its
         // files have run: one of these can have failed, and another file can have come. The folder is read again now and then, never for
         // more than a small part of the time.
-        const bool wholeSets = plan && plan->summary.value(QStringLiteral("scope")).toString() == assets::detail::scopeName(assets::Scope::Asset);
+        // One that was asked for itself stays only for a file of the command that didn't go, as in scope "file".
+        const bool wholeSets = plan && plan->summary.value(QStringLiteral("scope")).toString() != assets::detail::scopeName(assets::Scope::FileOnly);
         std::vector<MutationTarget> targets;
         if (batchMode == TransferMode::Move) for (const auto& item : items) if (item.snapshot) targets.push_back(*item.snapshot);
         assets::detail::SidecarRule rule(targets, wholeSets);
-        struct Seen { assets::detail::LeftInPlace left; bool read{true}; QElapsedTimer since; qint64 took{}; };
+        struct Seen { assets::detail::LeftInPlace notMoved, left; bool read{true}; QElapsedTimer since; qint64 took{}; }; // of the command, and by the last looks
         std::map<std::filesystem::path, Seen> folders;  // what stays in each
         std::unordered_set<std::string> gone;           // what the sidecars of the files that moved are called
         const auto ran = [&](const MutationTarget& file, bool moved) {
             if (rule.empty() || file.kind != TargetKind::File || assets::detail::isSidecar(file)) return;
             if (moved) for (const std::string& key : assets::detail::sidecarKeysOf(file.path)) gone.insert(key);
-            if (!moved || originalStays) folders[file.path.parent_path()].left.photo(file.path, true);
+            if (!moved || originalStays) folders[file.path.parent_path()].notMoved.photo(file.path, true);
         };
         // Nothing: it moves. Else the file that it stays for, or no name when that isn't known. A copy of it goes if one of its files did.
         const auto staysFor = [&](const BatchItem& item) -> std::optional<QString> {
             const std::filesystem::path& path = item.snapshot->path;
             Seen& now = folders[path.parent_path()];
-            if (wholeSets && (!now.since.isValid() || now.since.elapsed() > 1000 + 20 * now.took)) {
+            const bool whole = wholeSets && !item.picked;
+            if (whole && (!now.since.isValid() || now.since.elapsed() > 1000 + 20 * now.took)) {
                 now.since.start();
                 now.read = rule.look(path.parent_path(), true, now.left, {});
                 now.took = now.since.restart();
             }
-            const QString name = now.left.neededBy(path).section(QLatin1Char('/'), -1);
-            const bool sure = name.isEmpty() && (!wholeSets || (now.read && rule.listed(path)));
+            QString name = now.notMoved.neededBy(path).section(QLatin1Char('/'), -1);
+            if (whole && name.isEmpty()) name = now.left.neededBy(path).section(QLatin1Char('/'), -1);
+            const bool sure = name.isEmpty() && (!whole || (now.read && rule.listed(path)));
             if (sure && !item.copy && (!rule.hasAsked(path) || gone.contains(assets::detail::sidecarKeyOf(path)))) return std::nullopt;
             return name;
         };

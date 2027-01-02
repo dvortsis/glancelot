@@ -67,7 +67,7 @@ public:
                                        glancelot::CopyMoveService::TransferMode mode,
                                        glancelot::CopyMoveService::CollisionPolicy collision = glancelot::CopyMoveService::CollisionPolicy::RenameBoth);
 
-    // scope: "file" | "asset". Summary as planScoped, plus collisions [{path, target, requestedBy}] and, from B2, replaceFate
+    // scope: "file" | "asset" | "sidecars". Summary as planScoped, plus collisions [{path, target, requestedBy}] and, from B2, replaceFate
     // "trash" | "permanent" per the trash probe. confirmTransfer executes exactly the snapshotted list; one collision policy per plan.
     // seen: a SeenFiles (glancelot/seen_files.hpp) of the files the person saw under these paths, or nothing; as in planScoped.
     Q_INVOKABLE quint64 planTransfer(const QStringList& sourcePaths, const QString& destinationDirectory,

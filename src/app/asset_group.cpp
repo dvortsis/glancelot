@@ -607,6 +607,28 @@ std::array<std::string, 2> sidecarKeysOf(const fs::path& photo) {
     return {sidecarKey(photo, name), sidecarKey(photo, splitAssetName(name, SidecarStyle::None).stem)};
 }
 std::string sidecarKeyOf(const fs::path& sidecar) { return sidecarKey(sidecar, splitAssetName(leaf(sidecar), SidecarStyle::None).stem); }
+void onlyOwnSidecars(Expansion& expansion, std::vector<std::string>* assetKeys) {
+    std::vector<Planned>& all = expansion.included;
+    if (std::none_of(all.begin(), all.end(), [](const Planned& one) { return one.companion; })) return;
+    std::unordered_set<std::string> own;
+    for (const Planned& one : all) if (!one.companion && one.member.role != Role::Sidecar) for (std::string& key : sidecarKeysOf(one.member.path)) own.insert(std::move(key));
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        Planned& one = all[i];
+        if (one.companion && !(goesByName(one) && own.contains(sidecarKeyOf(one.member.path)))) {
+            if (expansion.excluded.size() < kMaxExcludedListed) expansion.excluded.push_back({one.member.path, one.requestedBy, Exclusion::NotApplicable});
+            else ++expansion.excludedNotListed;
+            continue;
+        }
+        if (kept != i) {
+            all[kept] = std::move(one);
+            if (assetKeys) (*assetKeys)[kept] = std::move((*assetKeys)[i]);
+        }
+        ++kept;
+    }
+    all.erase(all.begin() + std::ptrdiff_t(kept), all.end());
+    if (assetKeys) assetKeys->erase(assetKeys->begin() + std::ptrdiff_t(kept), assetKeys->end());
+}
 void LeftInPlace::photo(const fs::path& path, bool anyFormat, bool ownNameOnly) {
     if (neverHasSidecar(path) || (!anyFormat && classify(leaf(path)).role == Role::Other)) return;
     const QString shown = displayPath(path);

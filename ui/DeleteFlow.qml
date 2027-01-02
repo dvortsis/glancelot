@@ -21,8 +21,13 @@ Item {
     property int requestedCount: 0
     property string requestFolder: ""
     property var summary: null
-    // ASSET-GROUP: file-only every time, an explicit choice per operation, never remembered.
-    property string scope: "file"
+    // ASSET-GROUP: the same every time, with an explicit choice per operation that is never remembered. "sidecars": the selected files with
+    // their own .xmp files, which the grid doesn't show, so that no ratings are left behind out of sight (SIDECARS). "file": without them.
+    // "asset": with everything that belongs to them.
+    property string scope: "sidecars"
+    // As the first plan has it: whether nothing but .xmp files belongs to the selected ones, and whether any of these goes.
+    property bool onlyRatings: false
+    property bool takesRatings: false
     property bool replanning: false
     property var requestPaths: []
     property string requestOrigin: ""
@@ -167,9 +172,10 @@ Item {
     // What goes, in one pass, because it can be 100,000 photos with their sidecars. `names` are the first ones to name, `named` is how
     // many there are. Companions are named in their own list below, each with its state, so they aren't named twice.
     readonly property var going: {
-        const listed = {}, found = { photos: 0, sidecars: 0, named: 0, names: [] }
+        const listed = {}, found = { photos: 0, sidecars: 0, alongside: 0, named: 0, names: [] }
         for (const row of (summary && summary.companions ? summary.companions : [])) if (row.included) listed[row.path] = true
         for (const target of targets) {
+            if (target.alongside && !rejects) { ++found.alongside; continue } // nobody selected it, so it isn't an item of its own
             const photo = rejects && isPhoto(target.name)
             if (photo) ++found.photos
             else if (rejects && /\.xmp$/i.test(target.name)) ++found.sidecars
@@ -178,7 +184,10 @@ Item {
         }
         return found
     }
+    readonly property int items: targets.length - going.alongside
     readonly property string movedText: { // what goes, in numbers
+        if (going.alongside > 0) return qsTr("%1 and %2").arg(scopeText(Object.assign({}, summary, { fileCount: summary.fileCount - going.alongside })))
+                                                         .arg(count(going.alongside, qsTr(".xmp file"), qsTr(".xmp files")))
         if (!rejects || photosGoing + sidecarsGoing !== targets.length) return scopeText(summary)
         const photos = count(photosGoing, qsTr("photo"), qsTr("photos"))
         return sidecarsGoing === 0 ? photos : qsTr("%1 and %2").arg(photos).arg(count(sidecarsGoing, qsTr(".xmp file"), qsTr(".xmp files")))
@@ -200,8 +209,8 @@ Item {
                                  [photosGoing.toLocaleString(Qt.locale(), "f", 0), folderName, trashName])
         if (phase === "planning") return requestedCount === 1 ? qsTr("Move this item to the %1?").arg(trashName) : qsTr("Move %1 items to the %2?").arg(requestedCount).arg(trashName)
         if (targets.length === 0) return "Nothing can be moved"
-        if (targets.length === 1) return "Move this " + (targets[0].kind === "folder" ? "folder" : "file") + " to the " + trashName + "?"
-        return "Move " + count(targets.length, "item", "items") + " to the " + trashName + "?"
+        if (items === 1) return "Move this " + (targets[0].kind === "folder" ? "folder" : "file") + " to the " + trashName + "?"
+        return "Move " + count(items, "item", "items") + " to the " + trashName + "?"
     }
 
     // Entry point for every origin (grid header, tree row menu, command). Nothing is touched until confirm.
@@ -214,7 +223,7 @@ Item {
         if (!paths || paths.length === 0) return
         if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish."); return }
         summary = null; stopping = false; held = false; offerWaits = false; done = 0; total = 0
-        scope = "file"; replanning = false
+        scope = "sidecars"; onlyRatings = false; takesRatings = false; replanning = false
         requestPaths = paths; requestOrigin = origin; requestSeenFiles = seen
         requestedCount = paths.length
         requestFolder = folder || ""
@@ -234,8 +243,7 @@ Item {
     }
     function planFor(paths) {
         plannedPaths = paths
-        const which = !rejects ? scope : scope === "asset" ? "asset" : "sidecars"
-        if (paths.length > 0) { planId = fileOperations.planScoped(paths, requestOrigin, which, requestSeenFiles); return }
+        if (paths.length > 0) { planId = fileOperations.planScoped(paths, requestOrigin, scope, requestSeenFiles); return }
         summary = { id: 0, targets: [], rejected: [], fileCount: 0, folderCount: 0, // the dialog says why
                     companions: halves > 0 && summary ? summary.companions : [] } // and offers the other choice still
         phase = "confirm"
@@ -295,7 +303,7 @@ Item {
         if (!fileOperations.confirm(id)) { viewer.culling.reserve("delete", []); closeConfirm(); showNotice("That list is out of date. Select the items again.", "alert"); return }
         executionId = id; planId = 0
         total = targets.length; done = 0
-        if (total > 1) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
+        if (items > 1) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
         else { phase = ""; confirmDialog.close() }
     }
     function cancelOrStop() {
@@ -446,6 +454,10 @@ Item {
                 }
             }
             flow.summary = plan
+            if (plan.scope === "sidecars" && !flow.rejects) {
+                flow.onlyRatings = !plan.otherCompanions
+                flow.takesRatings = flow.going.alongside > 0
+            }
             flow.phase = "confirm"
             flow.replanning = false
             const rejected = plan.rejected
@@ -467,7 +479,7 @@ Item {
             const unread = flow.resultsWait || resultsDialog.visible // a list that nobody has closed yet: this one joins it
             let moved = unread ? flow.movedCount : 0
             const failed = unread ? flow.failures.slice() : []
-            for (const r of results) { if (r.outcome === "trashed") ++moved; else failed.push(r) }
+            for (const r of results) { if (r.outcome !== "trashed") failed.push(r); else if (!r.alongside || flow.rejects) ++moved }
             flow.movedCount = moved
             flow.failures = failed
             flow.phase = ""
@@ -512,7 +524,7 @@ Item {
             id: deleteSubject
             objectName: "deleteSubject"
             readonly property var first: flow.going.named > 0 ? flow.going.names[0] : null
-            readonly property int others: (flow.rejects ? flow.photosGoing : flow.targets.length) - 1
+            readonly property int others: (flow.rejects ? flow.photosGoing : flow.items) - 1
             visible: flow.compactHeight && deleteUnrecorded.text.length > 0
             name: first ? first.name : ""
             iconName: first && first.kind === "folder" ? "folder" : "file"
@@ -622,9 +634,12 @@ Item {
                 id: assetCompanions
                 summary: flow.summary
                 scope: flow.scope
+                fileScope: flow.onlyRatings ? "file" : "sidecars"
+                assetScope: flow.onlyRatings ? "sidecars" : "asset"
                 replanning: flow.replanning
                 visibleRows: flow.compactHeight ? 3 : 5
-                fileLabel: flow.rejects ? qsTr("The photos and their .xmp files") : qsTr("Only the selected files")
+                fileLabel: flow.rejects ? qsTr("The photos and their .xmp files")
+                         : flow.takesRatings && !flow.onlyRatings ? qsTr("Only the selected files, with their ratings") : qsTr("Only the selected files")
                 assetLabel: flow.rejects ? qsTr("The photos and all files that belong with them") : qsTr("The selected files and the files that belong with them")
                 offersScope: !flow.rejects || flow.scope === "asset" || notListed > 0 || companions.some(row => row.role !== "sidecar")
                 // Hidden during a batch: the list is about what the choice would do, and that has been decided.
@@ -666,10 +681,10 @@ Item {
                                       : flow.sidecarsGoing > 0 ? qsTr("Each .xmp file goes with its photo, unless another file needs it too.") : qsTr("Only these photos are moved."))
                                      + " " + qsTr("You can restore moved items from the %1.").arg(flow.trashName)
                       : assetCompanions.hasCompanions
-                      ? (flow.scope === "asset" ? qsTr("You can restore moved items from the %1.").arg(flow.trashName)
+                      ? (flow.scope === "asset" || flow.going.alongside > 0 ? qsTr("You can restore moved items from the %1.").arg(flow.trashName)
                                                 : qsTr("Only the selected items are moved. You can restore them from the %1.").arg(flow.trashName))
-                      : flow.compactHeight ? "Only these items are moved; sidecars and pairs stay. You can restore them from the " + flow.trashName + "."
-                      : "Only these items are moved. Files that share their names, such as .xmp sidecars or RAW+JPEG pairs, stay where they are. You can restore moved items from the " + flow.trashName + "."
+                      : flow.compactHeight ? "Only these items are moved; other files with the same names stay. You can restore them from the " + flow.trashName + "."
+                      : "Only these items are moved. Other files that share their names stay where they are. You can restore moved items from the " + flow.trashName + "."
             }
             ColumnLayout { // batch progress
                 objectName: "deleteProgress"

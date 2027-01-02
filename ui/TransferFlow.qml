@@ -5,8 +5,8 @@ import Glancelot
 
 // ASSET-GROUP (F022): what stands behind Paste. CopyMoveService owns the work; this file presents one captured plan, so nothing
 // that changes behind the dialog can change what is confirmed. Plain files with nothing to decide run straight through, with no
-// dialog, as Paste always has. Anything else (a companion, a collision, an exclusion, a check that couldn't finish) waits for
-// Copy or Move to be pressed, and a held key can't press it. This file also remembers what was cut or copied, because the
+// dialog, as Paste always has. So do photos of which only .xmp files are companions: these go along (SIDECARS). Anything else (another
+// companion, a collision, an exclusion, a check that couldn't finish) waits for Copy or Move to be pressed, and a held key can't press it. This file also remembers what was cut or copied, because the
 // service's clipboard list isn't readable from QML. It owns the cut, copy and paste commands (EN-07), so nothing reaches the
 // service's pasteTo from the UI without going through this plan.
 Item {
@@ -23,7 +23,9 @@ Item {
     property real planId: 0
     property bool replanning: false
     property var summary: null
-    property string scope: "file"
+    property string scope: "sidecars"   // as in DeleteFlow, and so are these two
+    property bool onlyRatings: false
+    property bool takesRatings: false
     property bool keepBoth: true
     property var clipboardPaths: []
     property var clipboardSeen          // the files that were shown under them when they were cut or copied (SeenFiles)
@@ -65,8 +67,11 @@ Item {
     readonly property var namedTargets: {
         const listed = {}
         for (const row of (summary && summary.companions ? summary.companions : [])) if (row.included) listed[row.path] = true
-        return targets.filter(t => !listed[t.path])
+        return targets.filter(t => !listed[t.path] && !t.alongside)
     }
+    function along(plan) { return plan ? plan.targets.filter(t => t.alongside).length : 0 } // .xmp files that nobody selected
+    readonly property int items: targets.length - along(summary)
+    property string copiedNote: "" // for a move that nobody was asked about: which .xmp files also stay
     // path -> the name it would take under keep-both, shown beside it before anything runs.
     readonly property var renamed: {
         const names = {}
@@ -98,7 +103,9 @@ Item {
         summary = null
         held = false
         confirmWaits = false
-        scope = "file" // never remembered: every operation starts file-only
+        scope = "sidecars" // never remembered: every operation starts with this
+        onlyRatings = false
+        takesRatings = false
         keepBoth = true
         replanning = false
         request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen, filter: clipboardFilter }
@@ -107,11 +114,11 @@ Item {
         progressDelayTimer.interval = progressDelay
         progressDelayTimer.restart()
     }
-    // Nothing to show and nothing to choose. File-only is the default, so no companion can be carried along by this.
+    // Nothing to show and nothing to choose. The only companions that this carries along are .xmp files of the files themselves.
     function nothingToDecide(plan) { return plan.collisions.length === 0 && nothingElseToDecide(plan) }
     function nothingElseToDecide(plan) {
         return plan.targets.length > 0 && plan.rejected.length === 0
-            && plan.companions.length === 0 && !plan.companionsNotListed && !plan.companionsIncomplete && !plan.error
+            && plan.companions.length + (plan.companionsNotListed || 0) === along(plan) && !plan.companionsIncomplete && !plan.error
     }
     // A copy pasted into its own folder collides only with itself, so keep both is the only useful answer: it duplicates with
     // no dialog, as a file manager's duplicate does, and files of one group share one (n). Any other collision, a companion,
@@ -140,7 +147,7 @@ Item {
             if (id !== flow.settleId) return
             flow.settleId = 0
             const gone = flow.request.paths.length - now.paths.length
-            if (gone > 0 && flow.scope === "file")
+            if (gone > 0 && flow.scope === "sidecars")
                 flow.noticeRequested(gone === 1 ? qsTr("1 photo was left out, because its marks don't match the filter any more, can't be read or weren't saved.")
                                                 : qsTr("%1 photos were left out, because their marks don't match the filter any more, can't be read or weren't saved.").arg(gone.toLocaleString(Qt.locale(), "f", 0)))
             if (now.paths.length > 0) { flow.planFor(now.paths); return }
@@ -161,6 +168,7 @@ Item {
         const pasted = request.paths
         const id = planId
         const reason = summary.unrecorded ? summary.unrecordedReason : ""
+        const copied = unasked === true ? summary.companions.filter(row => row.exclusion === "copied") : []
         const unseen = reason.length > 0 && unasked === true && (wasMove || reason !== toldCopyReason) ? summary.unrecordedText : ""
         // Collision policies: 0 skip, 2 keep both. Overwrite arrives with the operation journal.
         if (!service.confirmTransfer(planId, keepBoth ? 2 : 0)) {
@@ -180,7 +188,9 @@ Item {
         // Skip leaves out every item of an asset with a name taken here, and those are the ones the plan numbered.
         const running = {}
         let total = 0
-        for (const t of targets) if (keepBoth || !t.renamedTo) { running[t.path] = true; ++total }
+        for (const t of targets) if (!t.alongside && (keepBoth || !t.renamedTo)) { running[t.path] = true; ++total }
+        copiedNote = copied.length === 0 ? "" : copied.length === 1 ? qsTr("“%1” was copied and also stays, because another file may need it.").arg(copied[0].name)
+            : qsTr("%1 .xmp files were copied and also stay, because other files may need them.").arg(copied.length.toLocaleString(Qt.locale(), "f", 0))
         batchItems = running
         batchTotal = total
         transferredCount = 0
@@ -497,6 +507,7 @@ Item {
             progressDelayTimer.stop()
             const first = flow.phase === "planning"
             flow.summary = plan
+            if (plan.scope === "sidecars") { flow.onlyRatings = !plan.otherCompanions; flow.takesRatings = flow.along(plan) > 0 }
             flow.phase = "confirm"
             flow.replanning = false
             if (flow.closePhase === "stopping") return // nothing starts any more
@@ -544,6 +555,7 @@ Item {
             flow.cutSpent = false
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
+            else if (flow.copiedNote.length > 0 && flow.transferredCount === flow.batchTotal) flow.trashFlow.showNotice(flow.copiedNote, "warning")
         }
     }
 
@@ -568,7 +580,7 @@ Item {
         initialFocus: flow.canConfirm && !flow.needsAgreement ? confirmAction : cancelAction
         message: flow.phase === "confirm" ? (transferUnrecorded.said + " " + transferDestination.text).trim() : ""
         title: {
-            const n = flow.targets.length
+            const n = flow.items || flow.targets.length
             if (flow.phase === "confirm" && (n === 0 || flow.destinationMissing)) return flow.isMove ? qsTr("Nothing can be moved") : qsTr("Nothing can be copied")
             if (flow.isMove) return n === 1 ? qsTr("Move this item here?") : flow.phase === "confirm" ? qsTr("Move %L1 items here?").arg(n) : qsTr("Move these items here?")
             return n === 1 ? qsTr("Copy this item here?") : flow.phase === "confirm" ? qsTr("Copy %L1 items here?").arg(n) : qsTr("Copy these items here?")
@@ -581,7 +593,7 @@ Item {
             id: transferSubject
             objectName: "transferSubject"
             readonly property var first: flow.namedTargets.length > 0 ? flow.namedTargets[0] : null
-            readonly property int others: flow.targets.length - 1
+            readonly property int others: flow.items - 1
             // Everything there is to say about the item is said here.
             readonly property bool complete: visible && !cut && others === 0 && !!first && !flow.renamed[first.path]
             visible: flow.compactHeight && transferUnrecorded.text.length > 0
@@ -675,6 +687,9 @@ Item {
                 id: companions
                 summary: flow.summary
                 scope: flow.scope
+                fileScope: flow.onlyRatings ? "file" : "sidecars"
+                assetScope: flow.onlyRatings ? "sidecars" : "asset"
+                fileLabel: flow.takesRatings && !flow.onlyRatings ? qsTr("Only the selected files, with their ratings") : qsTr("Only the selected files")
                 replanning: flow.replanning
                 previews: flow.renamed
                 visibleRows: flow.compactHeight ? 3 : 5

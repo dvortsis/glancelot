@@ -235,7 +235,7 @@ private slots:
         // There and back and there again, so both choices have been clicked before the next operation resets them.
         for (const char* choice : {"assetScopeAsset", "assetScopeFile", "assetScopeAsset"}) {
             click(h, item(h, choice));
-            const QString expected = QString(choice) == "assetScopeAsset" ? "asset" : "file";
+            const QString expected = QString(choice) == "assetScopeAsset" ? "asset" : "sidecars";
             QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == expected, kWait);
         }
         QVERIFY(!flow->property("replanning").toBool());
@@ -247,14 +247,14 @@ private slots:
         click(h, item(h, "deleteConfirm"));
         QTRY_COMPARE_WITH_TIMEOUT(asked->names().size(), 2, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
-        // The next delete starts file-only again.
+        // The next delete starts as the first one did. Only an .xmp file belongs to this photo, so the second choice is the one that takes it.
         const QString other = scene.touch("next.jpg");
         scene.touch("next.xmp");
         QTRY_VERIFY_WITH_TIMEOUT(!h.fileOperations.busy(), kWait);
         QVERIFY(requestDelete(h, {other}, scene.media.path()));
-        QTRY_COMPARE_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString(), QString("file"), kWait);
-        QVERIFY(item(h, "assetScopeFile")->property("checked").toBool());
-        QVERIFY(!item(h, "assetScopeAsset")->property("checked").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString(), QString("sidecars"), kWait);
+        QVERIFY(!item(h, "assetScopeFile")->property("checked").toBool());
+        QVERIFY(item(h, "assetScopeAsset")->property("checked").toBool());
     }
     // Another file came while the question was open. That isn't a failure, so the notice says it, and no list opens.
     void aSidecarThatStaysIsSaidInTheNotice() {
@@ -266,8 +266,6 @@ private slots:
         QVERIFY(requestDelete(h, {jpg}, scene.media.path()));
         waitForPhase(h, "deleteFlow");
         QObject* flow = h.object("deleteFlow");
-        click(h, item(h, "assetScopeAsset"));
-        QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "asset" && !flow->property("replanning").toBool(), kWait);
         QCOMPARE(flow->property("summary").toMap()["targets"].toList().size(), 2);
         scene.touch("IMG.txt");
         click(h, item(h, "deleteConfirm"));
@@ -293,9 +291,11 @@ private slots:
             for (int i = 0; i < staying; ++i) scene.touch(QString("p%1.txt").arg(i));
             QVERIFY(requestDelete(h, photos, scene.media.path()));
             waitForPhase(h, "deleteFlow");
+            click(h, item(h, "assetScopeFile"));
+            QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "file" && !flow->property("replanning").toBool(), kWait);
             QCOMPARE(item(h, "deleteStaying")->property("text").toString(), QString()); // only these files, and the list says what stays
             click(h, item(h, "assetScopeAsset"));
-            QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "asset" && !flow->property("replanning").toBool(), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "sidecars" && !flow->property("replanning").toBool(), kWait);
             QCOMPARE(item(h, "deleteStaying")->property("text").toString(), staying == 0 ? QString() : staying == 1 ? QString("1 .xmp file stays, because another file may need it.")
                                                                                                                   : QString("3 .xmp files stay, because other files may need them."));
             QCOMPARE(item(h, "deleteStaying")->isVisible(), staying > 0);
@@ -316,7 +316,7 @@ private slots:
         waitForPhase(h, "deleteFlow");
         GatedLookup gate;
         assets::detail::setLookupBackendForTests(&gate);
-        click(h, item(h, "assetScopeAsset"));
+        click(h, item(h, "assetScopeFile"));
         QTRY_VERIFY_WITH_TIMEOUT(gate.entered.load() == 1, kWait);
         QObject* flow = h.object("deleteFlow");
         QVERIFY(flow->property("replanning").toBool());
@@ -337,7 +337,7 @@ private slots:
         QVERIFY(requestDelete(h, {jpg}, scene.media.path()));
         waitForPhase(h, "deleteFlow");
         QVERIFY(!item(h, "assetCompanions")->isVisible());
-        QVERIFY(item(h, "deleteNote")->property("text").toString().contains("sidecars"));
+        QVERIFY(item(h, "deleteNote")->property("text").toString().contains("share their names"));
     }
     void aCollisionIsExplainedInTheConfirmation() {
         Scene scene;
@@ -374,7 +374,7 @@ private slots:
     void pasteAsksFirstAndRunsNothingUntilConfirmed() {
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
-        scene.touch("IMG.xmp");
+        scene.touch("IMG.jpg");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         auto* service = h.viewer.copyMoveService();
@@ -382,7 +382,7 @@ private slots:
         paste(h, {cr2}, scene.target.path());
         QVERIFY(QDir(scene.target.path()).isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "transferConfirm")->hasActiveFocus(), kWait);
-        QVERIFY(textIn(item(h, "assetCompanions")).contains("IMG.xmp"));
+        QVERIFY(textIn(item(h, "assetCompanions")).contains("IMG.jpg"));
         QVERIFY(item(h, "assetScopeFile")->property("checked").toBool());
         capture(h, "copy-file-only");
         click(h, item(h, "transferCancel"));
@@ -394,7 +394,7 @@ private slots:
     void pasteOfAWholeAsset() {
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
-        const QString xmp = scene.touch("IMG.xmp");
+        const QString jpg = scene.touch("IMG.jpg");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         auto* service = h.viewer.copyMoveService();
@@ -407,14 +407,15 @@ private slots:
         capture(h, "move-asset");
         click(h, item(h, "transferConfirm"));
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
-        QVERIFY(!QFile::exists(cr2) && !QFile::exists(xmp));
-        QVERIFY(QFile::exists(QDir(scene.target.path()).filePath("IMG.CR2")) && QFile::exists(QDir(scene.target.path()).filePath("IMG.xmp")));
+        QVERIFY(!QFile::exists(cr2) && !QFile::exists(jpg));
+        QVERIFY(QFile::exists(QDir(scene.target.path()).filePath("IMG.CR2")) && QFile::exists(QDir(scene.target.path()).filePath("IMG.jpg")));
         QVERIFY(!service->hasClipboardTargets()); // a finished cut is spent
     }
     // The .xmp file is another program's too, so both files have their marks afterwards, and the question says so.
     void aMoveLeavesTheSidecarWhereItIsNeeded() {
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2"), xmp = scene.touch("IMG.xmp"), other = scene.touch("IMG.psd");
+        scene.touch("IMG.jpg"); // or nothing would be asked
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         QSignalSpy batch(h.viewer.copyMoveService(), &CopyMoveService::batchFinished);
@@ -422,7 +423,7 @@ private slots:
         click(h, item(h, "assetScopeAsset"));
         QTRY_VERIFY_WITH_TIMEOUT(h.object("transferFlow")->property("summary").toMap()["scope"].toString() == "asset", kWait);
         QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("A copy of it goes along. It also stays, because “IMG.psd” may need it."), kWait);
-        QCOMPARE(rowsOf(item(h, "assetCompanionList")).count("Included"), 1);
+        QCOMPARE(rowsOf(item(h, "assetCompanionList")).count("Included"), 2);
         click(h, item(h, "transferConfirm"));
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QVERIFY(!QFile::exists(cr2) && QFile::exists(xmp) && QFile::exists(other));
@@ -439,8 +440,7 @@ private slots:
         auto* service = h.viewer.copyMoveService();
         QSignalSpy batch(service, &CopyMoveService::batchFinished);
         paste(h, {cr2}, scene.target.path());
-        click(h, item(h, "assetScopeAsset"));
-        QTRY_VERIFY_WITH_TIMEOUT(h.object("transferFlow")->property("summary").toMap()["scope"].toString() == "asset", kWait);
+        QVERIFY(item(h, "assetScopeAsset")->property("checked").toBool());
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "transferCollisions")->isVisible(), kWait);
         QVERIFY(item(h, "transferKeepBoth")->property("checked").toBool()); // never overwrites by default
         QVERIFY(!item(h, "transferOverwrite"));
@@ -457,7 +457,7 @@ private slots:
     void aMemberChangedAfterConfirmationIsReported() {
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
-        scene.touch("IMG.xmp"); // something to show, so the confirmation waits
+        scene.touch("IMG.jpg"); // something to show, so the confirmation waits
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         auto* service = h.viewer.copyMoveService();
@@ -1147,11 +1147,11 @@ private slots:
     }
     void thePasteCommandGoesThroughTheConfirmation() {
         Scene scene;
-        const QString file = scene.touch("p.png");
+        const QString file = scene.touch("p.jpg");
         QImage image(64, 64, QImage::Format_RGB32);
         image.fill(Qt::darkCyan);
         QVERIFY(image.save(file));
-        scene.touch("p.xmp");
+        scene.touch("p.mov");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         h.viewer.open(file);
@@ -1161,7 +1161,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferConfirmation"), kWait);
         QVERIFY(h.window->property("modalOpen").toBool());
         waitForPhase(h, "transferFlow");
-        QCOMPARE(h.object("transferFlow")->property("summary").toMap()["targets"].toList().at(0).toMap()["name"].toString(), QString("p.png"));
+        QCOMPARE(h.object("transferFlow")->property("summary").toMap()["targets"].toList().at(0).toMap()["name"].toString(), QString("p.jpg"));
     }
 
     void aPlainPasteRunsWithNoDialog_data() {
@@ -1216,6 +1216,10 @@ private slots:
         const QVariantList one{QVariantMap{{"path", "x"}}};
         QTest::newRow("plain") << QVariantMap{} << true;
         QTest::newRow("listed companion") << QVariantMap{{"companions", one}} << false;
+        const QVariantList both{QVariantMap{{"path", "a"}}, QVariantMap{{"path", "x"}, {"alongside", true}}};
+        QTest::newRow("an .xmp file that goes along") << QVariantMap{{"targets", both}, {"companions", one}} << true;
+        QTest::newRow("and a companion that doesn't") << QVariantMap{{"targets", both}, {"companions", one + QVariantList{QVariantMap{{"path", "y"}}}}} << false;
+        QTest::newRow("one that goes along past the list") << QVariantMap{{"targets", both}, {"companionsNotListed", 1}} << true;
         QTest::newRow("companion past the list") << QVariantMap{{"companionsNotListed", 3}} << false;
         QTest::newRow("collision") << QVariantMap{{"collisions", one}} << false;
         QTest::newRow("exclusion") << QVariantMap{{"rejected", one}} << false;
@@ -1246,7 +1250,7 @@ private slots:
         const QString jpg = scene.touch("IMG.jpg");
         QStringList paths{jpg};
         QString destination = scene.target.path();
-        if (condition == "companion") scene.touch("IMG.xmp");
+        if (condition == "companion") scene.touch("IMG.mov");
         if (condition == "collision") scene.touchTarget("IMG.jpg");
         if (condition == "missing source") paths << scene.media.filePath("gone.jpg");
         if (condition == "missing destination") destination = scene.target.filePath("gone");
@@ -1421,7 +1425,7 @@ private slots:
         QTemporaryDir elsewhere;
         QStringList paths{scene.touch("IMG.CR2")};
         if (kind == "companion") {
-            scene.touch("IMG.CR2.xmp"); // not selected: listed as a companion that stays out
+            scene.touch("IMG.jpg"); // not selected: listed as a companion that stays out
         } else {
             QFile other(QDir(elsewhere.path()).filePath("p.png"));
             QVERIFY(other.open(QIODevice::WriteOnly));
@@ -1459,7 +1463,7 @@ private slots:
         QFETCH(QString, kind);
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
-        scene.touch("IMG.xmp");
+        scene.touch("IMG.jpg");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         h.window->resize(1180, 780);
@@ -1480,6 +1484,7 @@ private slots:
             paste(h, {cr2}, scene.target.path(), kind == "move" ? "markCut" : "markCopy");
         }
         const auto scope = [&] { return flow->property(scopeProperty).toString(); };
+        const QString only = kind == "rename" ? "file" : "sidecars";
         tabTo(h, "assetScopeFile");
         QVERIFY(item(h, "assetScopeFile")->property("visualFocus").toBool()); // the ring
         QVERIFY(!item(h, "assetScopeAsset")->activeFocusOnTab()); // one stop per group
@@ -1495,13 +1500,13 @@ private slots:
         // The other arrows, wrapping at both ends.
         QTest::keyClick(h.window, Qt::Key_Down);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "assetScopeFile")->hasActiveFocus(), kWait);
-        QCOMPARE(scope(), QString("file"));
+        QCOMPARE(scope(), only);
         QTest::keyClick(h.window, Qt::Key_Up);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "assetScopeAsset")->hasActiveFocus(), kWait);
         QCOMPARE(scope(), QString("asset"));
         QTest::keyClick(h.window, Qt::Key_Left);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "assetScopeFile")->hasActiveFocus(), kWait);
-        QCOMPARE(scope(), QString("file"));
+        QCOMPARE(scope(), only);
         QTest::keyClick(h.window, Qt::Key_Right);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "assetScopeAsset")->hasActiveFocus(), kWait);
         QCOMPARE(scope(), QString("asset"));
@@ -1516,7 +1521,7 @@ private slots:
         QCoreApplication::sendEvent(h.window, &repeat);
         QTest::keyRelease(h.window, Qt::Key_Down, Qt::NoModifier);
         QVERIFY(item(h, "assetScopeFile")->hasActiveFocus());
-        QCOMPARE(scope(), QString("file"));
+        QCOMPARE(scope(), only);
     }
     void theKeyboardMakesTheCollisionChoice() {
         Scene scene;
@@ -1585,7 +1590,7 @@ private slots:
         Scene scene;
         QStringList paths;
         for (int i = 0; i < 5; ++i) paths << scene.touch(QString("IMG_%1.CR2").arg(i));
-        scene.touch("IMG_0.xmp");
+        scene.touch("IMG_0.jpg");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         h.window->resize(560, 320);
