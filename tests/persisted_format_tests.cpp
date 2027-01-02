@@ -112,6 +112,7 @@ private slots:
     void aResetTakesNearestAway() {
         const Config config; QVERIFY(config.ready);
         QVERIFY(read(config.file).contains("nearest"));
+        QVERIFY(read(config.file).contains("mapWithoutAsking"));
         QVERIFY(resetSection("viewing"));
         QVERIFY(!read(config.file).contains("nearest"));
         QVERIFY(!read(config.file).contains("mapWithoutAsking"));

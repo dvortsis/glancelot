@@ -219,16 +219,6 @@ QString MetadataModel::copySummary() const {
     return text;
 }
 
-QString MetadataModel::copyGps() const {
-    const QString loc = locationSummary();
-    if (!loc.isEmpty()) {
-        if (auto* clip = QGuiApplication::clipboard()) {
-            clip->setText(loc);
-        }
-    }
-    return loc;
-}
-
 QString MetadataModel::copyTag(const QString& key) const {
     for (const auto& item : d->record.items) {
         if (item.key == key) {

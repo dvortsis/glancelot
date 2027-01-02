@@ -53,6 +53,16 @@ Rectangle {
         }
     }
 
+    component PageIcon: UiIcon { // isn't drawn while it is scrolled out of sight: the software renderer doesn't cut off a shape that lies wholly outside the page
+        id: glyph
+        opacity: {
+            if (!page.overflows) return 1
+            let top = -page.contentY
+            for (let at = glyph; at && at !== page.contentItem; at = at.parent) top += at.y
+            return top + height > 0 && top < page.height ? 1 : 0
+        }
+    }
+
     Binding { // the list has rows only while it can be seen
         target: root.model ? root.model.details : null
         when: root.model !== null
@@ -80,7 +90,20 @@ Rectangle {
         color: Theme.border
     }
 
+    Rectangle { // the overview has the keys
+        visible: page.visible && page.activeFocus
+        x: column.x + page.x - Theme.gapXs
+        y: column.y + page.y - Theme.gapXs
+        width: page.width + 2 * Theme.gapXs
+        height: page.height + 2 * Theme.gapXs
+        color: "transparent"
+        radius: Theme.radiusControl
+        border.width: Theme.focusWidth
+        border.color: Theme.focusRing
+    }
+
     ColumnLayout {
+        id: column
         anchors.fill: parent
         anchors.margins: Theme.gapMd
         spacing: Theme.gapSm
@@ -160,6 +183,71 @@ Rectangle {
             }
         }
 
+        // The overview. Where it doesn't fit, as with large text in a small window, all of it scrolls, and the list of tags keeps some lines.
+        Flickable {
+            id: page
+            objectName: "metadataPage"
+            readonly property bool overflows: sheet.implicitHeight > height + 1
+            visible: !root.showAll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: width
+            contentHeight: sheet.height
+            clip: true
+            interactive: overflows
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            activeFocusOnTab: overflows || activeFocus // so that the keys can read it to its end
+            Accessible.role: Accessible.Pane
+            Accessible.name: qsTr("Overview")
+            Accessible.focusable: overflows
+            onOverflowsChanged: { if (!overflows) contentY = 0; Qt.callLater(revealFocus) }
+            onHeightChanged: Qt.callLater(revealFocus)
+            function scrollTo(y) { contentY = Math.max(0, Math.min(contentHeight - height, y)) }
+            // The control in here that has the focus, and its place. It follows every move of the layout (as UiDialog.Body).
+            readonly property var focused: {
+                const item = Window.activeFocusItem
+                let top = 0
+                for (let at = item; at !== sheet; at = at.parent) { if (!at || at === tagList) return { item: null }; top += at.y }
+                return { item: item, top: top, height: item.height }
+            }
+            onFocusedChanged: Qt.callLater(revealFocus)
+            function revealFocus() { // not after a click: the control would move away under the pointer
+                if (!overflows || !focused.item || focused.item.focusReason === Qt.MouseFocusReason) return
+                const bottom = focused.top + focused.height
+                if (focused.top < contentY || focused.height > height) scrollTo(focused.height > height ? focused.top : focused.top - Theme.gapSm)
+                else if (bottom > contentY + height) scrollTo(Math.min(focused.top, bottom + Theme.gapSm - height))
+            }
+            // Undefined for a key that isn't its own, or one that a button in it has.
+            function target(event) {
+                if (!activeFocus || !overflows || event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)) return undefined
+                const line = 3 * Theme.textSmall, most = Math.max(line, height - line)
+                return ({
+                    [Qt.Key_Up]: contentY - line, [Qt.Key_Down]: contentY + line, [Qt.Key_PageUp]: contentY - most, [Qt.Key_PageDown]: contentY + most,
+                    [Qt.Key_Home]: 0, [Qt.Key_End]: contentHeight
+                })[event.key]
+            }
+            Keys.onShortcutOverride: event => event.accepted = target(event) !== undefined
+            Keys.onPressed: event => {
+                const to = target(event)
+                event.accepted = to !== undefined
+                if (event.accepted) scrollTo(to)
+            }
+            ScrollBar.vertical: UiScrollBar { // in the margin, and always there when there is more
+                objectName: "metadataPageBar"
+                parent: root
+                visible: page.visible && page.overflows
+                policy: ScrollBar.AlwaysOn
+                x: column.x + page.x + (mirrored ? -width - Theme.gapXxs : page.width + Theme.gapXxs)
+                y: column.y + page.y
+                height: page.height
+            }
+        ColumnLayout {
+            id: sheet
+            width: page.width
+            height: Math.max(page.height, implicitHeight)
+            spacing: Theme.gapSm
+
         // Fast Overview / Camera & Exposure Card
         Rectangle {
             Layout.fillWidth: true
@@ -168,7 +256,7 @@ Rectangle {
             radius: Theme.radiusControl
             border.color: Theme.border
             border.width: Theme.borderWidth
-            visible: !root.showAll && root.model && root.model.hasMetadata
+            visible: root.model && root.model.hasMetadata
 
             ColumnLayout {
                 id: cardLayout
@@ -223,7 +311,7 @@ Rectangle {
                         spacing: Theme.gapXs
                         Layout.fillWidth: true
                         Layout.fillHeight: false
-                        UiIcon {
+                        PageIcon {
                             name: "map-pin"
                             size: 14
                             color: Theme.muted
@@ -264,7 +352,7 @@ Rectangle {
                             objectName: "metadataCopyCoordinates"
                             enabled: mapButton.enabled
                             text: qsTr("Copy coordinates")
-                            tip: root.place !== null ? root.place.coordinates : ""
+                            tip: root.place !== null ? root.place.shownCoordinates : ""
                             onClicked: if (root.place.copy()) root.showCopied(qsTr("Copied!"))
                         }
                     }
@@ -281,7 +369,7 @@ Rectangle {
             readonly property var source: root.capabilities && root.capabilities.colourSummary.length ? root.capabilities.item("colour.source") : ({})
             // The decoder tells only of the first page of a document.
             readonly property bool pages: viewer.animationController.frameCount > 1 && !viewer.animationController.isAnimated
-            visible: !root.showAll && root.capabilities !== null && viewer.imageTier.length > 0 && root.about.length === 0 // there is a photo, and it is shown
+            visible: root.capabilities !== null && viewer.imageTier.length > 0 && root.about.length === 0 // there is a photo, and it is shown
             spacing: Theme.gapXxs
             Layout.fillWidth: true
             Layout.fillHeight: false // the room belongs to the list
@@ -304,7 +392,7 @@ Rectangle {
                 spacing: Theme.gapXs
                 Layout.fillWidth: true
                 Layout.fillHeight: false
-                UiIcon { name: "lock"; size: Theme.textSmall + 2; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                PageIcon { name: "lock"; size: Theme.textSmall + 2; color: Theme.text; Layout.alignment: Qt.AlignTop }
                 Fact {
                     color: Theme.text
                     text: qsTr("Read-only drive: this photo can't be renamed, moved or deleted.")
@@ -314,7 +402,6 @@ Rectangle {
 
         // Category Filter Pills: wrap onto a second line instead of running past a narrow panel or longer translations.
         Flow {
-            visible: !root.showAll
             Layout.fillWidth: true
             spacing: Theme.gapXs
 
@@ -360,7 +447,6 @@ Rectangle {
         UiTextField {
             id: searchField
             objectName: "metadataSearch"
-            visible: !root.showAll
             Layout.fillWidth: true
             placeholderText: qsTr("Search tags (e.g. ISO, Lens, GPS)...")
             Accessible.name: qsTr("Search metadata tags")
@@ -371,7 +457,7 @@ Rectangle {
         // Matching tag counter
         RowLayout {
             Layout.fillWidth: true
-            visible: !root.showAll && root.model && root.model.count > 0
+            visible: root.model && root.model.count > 0
 
             Text {
                 textFormat: Text.PlainText
@@ -395,9 +481,12 @@ Rectangle {
         // Virtualized Tag List
         ListView {
             id: tagList
-            visible: !root.showAll
+            readonly property real least: Math.min(page.height, 12 * Theme.textSmall) // about two tags
+            visible: root.model !== null && root.model.count > 0
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: least
+            Layout.preferredHeight: least
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: root.model
@@ -493,14 +582,16 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            implicitHeight: nothing.implicitHeight
             color: "transparent"
-            visible: !root.showAll && (!root.model || root.model.count === 0) && (!root.model || !root.model.loading)
+            visible: (!root.model || root.model.count === 0) && (!root.model || !root.model.loading)
 
             ColumnLayout {
+                id: nothing
                 anchors.centerIn: parent
                 spacing: Theme.gapSm
 
-                UiIcon {
+                PageIcon {
                     name: "info"
                     size: 32
                     color: Theme.muted
@@ -529,14 +620,16 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            implicitHeight: reading.implicitHeight
             color: "transparent"
-            visible: !root.showAll && root.model && root.model.loading
+            visible: root.model && root.model.loading
 
             ColumnLayout {
+                id: reading
                 anchors.centerIn: parent
                 spacing: Theme.gapSm
 
-                UiIcon {
+                PageIcon {
                     objectName: "metadataLoading"
                     name: "spinner"
                     size: 32
@@ -554,5 +647,7 @@ Rectangle {
                 }
             }
         }
+        } // sheet
+        } // page
     }
 }

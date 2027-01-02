@@ -170,7 +170,7 @@ private slots:
         if (!north.isEmpty()) gps << text(1, north);
         if (!east.isEmpty()) gps << text(3, east);
         const Details details(parsed(tiff({}, {}, gps))); const auto& record = details.model.record();
-        QCOMPARE(record.hasGps, position); QCOMPARE(details.model.hasGps(), position); QCOMPARE(details.model.locationSummary().isEmpty(), !position); QCOMPARE(details.model.copyGps().isEmpty(), !position);
+        QCOMPARE(record.hasGps, position); QCOMPARE(details.model.hasGps(), position); QCOMPARE(details.model.locationSummary().isEmpty(), !position);
         QVERIFY(std::abs(record.latitude - (position ? -51.509333 : 0)) < 0.00001); QVERIFY(std::abs(record.longitude - (position ? -0.116667 : 0)) < 0.00001);
         QCOMPARE(details.value("Altitude"), QString("43.0 m"));
     }

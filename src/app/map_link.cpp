@@ -46,6 +46,11 @@ void MapLink::saved(bool ok) {
     emit asksChanged();
 }
 
+void MapLink::reload() {
+    if (!m_asks) glancelot::settings_detail::cancelPendingSettings(this, kWithoutAsking); // written later, it would undo a reset
+    refresh();
+}
+
 void MapLink::refresh() {
     if (glancelot::settings_detail::hasPendingSettings(this)) return;
     const bool value = asksNow();

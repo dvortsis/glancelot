@@ -163,7 +163,6 @@ public:
     void clear();
 
     Q_INVOKABLE QString copySummary() const;
-    Q_INVOKABLE QString copyGps() const;
     Q_INVOKABLE QString copyTag(const QString& key) const;
     Q_INVOKABLE QVariantMap get(int index) const;
 

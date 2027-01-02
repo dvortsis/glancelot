@@ -17,6 +17,7 @@ public:
     bool notSaved() const { return m_notSaved; }
     static bool asksNow(); // what the settings file says
     Q_INVOKABLE void refresh(); // another window may have changed it
+    Q_INVOKABLE void reload();  // after a reset or an import: the file counts, not an agreement that still waits for it
 
     // `details` is a MetadataModel. Empty if its photo has a position. Otherwise "none", "partial" (without the direction or one of the
     // numbers) or "zero" (0, 0, which cameras write when they don't know).

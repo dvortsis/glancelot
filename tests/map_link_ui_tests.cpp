@@ -3,11 +3,14 @@
 #include "main_thread_warnings.hpp"
 #include "ui_test_support.hpp"
 #include "about_links.hpp"
+#include "file_lock.hpp"
 #include "fs_monitor.hpp"
 #include "glancelot/settings_file.hpp"
 #include "map_link.hpp"
 #include "metadata_inspector_test_support.hpp"
 #include "metadata_payload.hpp"
+#include "open_address.hpp"
+#include "settings_retry.hpp"
 #include <QJsonObject>
 #include <QMutex>
 #include <QWaitCondition>
@@ -36,13 +39,14 @@ QList<mf::Entry> place(const QByteArray& north, quint32 latitude, const QByteArr
     if (!east.isEmpty()) tags << mf::text(3, east);
     return tags << mf::ratio(4, {longitude, 1000000, 0, 1, 0, 1});
 }
-QByteArray photo(const QList<mf::Entry>& gps) { return mf::jpeg(mf::exifSegment(mf::tiff(mf::mainTags(), {}, gps))); }
+QByteArray photo(const QList<mf::Entry>& gps, const QList<mf::Entry>& exif = {}) { return mf::jpeg(mf::exifSegment(mf::tiff(mf::mainTags(), exif, gps))); }
 glancelot::MetadataRecord parsed(const QByteArray& bytes) {
     glancelot::MetadataRecord record; record.valid = true;
     glancelot::detail::parseMetadataHeader(bytes, record);
     return record;
 }
 const QString kTower = QStringLiteral("48.858370, 2.294481");
+const QString kTowerInOrder = QChar(0x2066) + kTower + QChar(0x2069); // kept together in a right-to-left sentence
 const QString kTowerMap = QStringLiteral("https://www.openstreetmap.org/?mlat=48.858370&mlon=2.294481#map=15/48.858370/2.294481");
 const QString kOperaMap = QStringLiteral("https://www.openstreetmap.org/?mlat=-33.856784&mlon=-70.215297#map=15/-33.856784/-70.215297");
 
@@ -51,7 +55,19 @@ QList<QQuickItem*> below(QQuickItem* root) {
     while (!pending.isEmpty()) { auto* at = pending.takeFirst(); if (!at->isVisible()) continue; found << at; pending << at->childItems(); }
     return found;
 }
-// Text that can't be read to its end, or lies past the edge.
+QRectF place(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
+// What keeps a person from seeing all of the item: the window, or an item around it that cuts it off. Empty if nothing does.
+QString hiddenBy(QQuickItem* item) {
+    const QRectF box = place(item);
+    const auto words = [](const QRectF& r) { return QString("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); };
+    const auto outside = [&](const QRectF& room) { return !room.adjusted(-0.5, -0.5, 0.5, 0.5).contains(box); };
+    if (!item->isVisible() || box.isEmpty()) return "it isn't shown";
+    if (outside(QRectF(QPointF(), item->window()->contentItem()->size()))) return words(box) + " is outside the window";
+    for (auto* above = item->parentItem(); above; above = above->parentItem())
+        if (above->clip() && outside(place(above))) return words(box) + " is cut off by " + above->objectName() + ' ' + words(place(above));
+    return {};
+}
+// Text that can't be read to its end, or lies past an edge.
 QStringList cutOff(QQuickItem* root) {
     QStringList problems;
     for (auto* at : below(root)) {
@@ -61,7 +77,8 @@ QStringList cutOff(QQuickItem* root) {
         if (at->property("truncated").toBool()) problems << "elided: " + text;
         if (at->property("contentWidth").toReal() > at->width() + 1) problems << "wider than its place: " + text;
         if (at->property("contentHeight").toReal() > at->height() + 1) problems << "higher than its place: " + text;
-        if (box.left() < -0.5 || box.right() > root->width() + 0.5) problems << "past the edge: " + text;
+        if (box.left() < -0.5 || box.right() > root->width() + 0.5) problems << "past the edge at a side: " + text;
+        if (box.top() < -2 || box.bottom() > root->height() + 2) problems << "past the edge above or below: " + text; // a line may be a little higher than its button, its letters aren't
     }
     return problems;
 }
@@ -118,6 +135,26 @@ class MapLinkUiTests final : public QObject {
         QTest::mouseClick(window, Qt::LeftButton, {}, at);
         return true;
     }
+    // The page of the panel, where it scrolls.
+    bool scrolls() const { auto* const page = item("metadataPage"); return page && page->property("overflows").toBool(); }
+    void toTop() const { if (auto* const page = item("metadataPage")) page->setProperty("contentY", 0); }
+    // On with the Tab key from the button above the page, as far as `name`.
+    bool tabTo(const char* name) {
+        item("metadataAll")->forceActiveFocus(Qt::TabFocusReason);
+        for (int stop = 0; stop < 5 && !item(name)->hasActiveFocus(); ++stop) QTest::keyClick(h->window, Qt::Key_Tab);
+        return item(name)->hasActiveFocus();
+    }
+    bool inSight(const char* name) const { return QTest::qWaitFor([&] { return hiddenBy(item(name)).isEmpty(); }, kWait); }
+    // With the wheel over the panel, a notch at a time.
+    bool wheelTo(const char* name) {
+        auto* const panel = item("metadataHud");
+        const QPoint at = panel->mapToScene(QPointF(panel->width() / 2, panel->height() - 30)).toPoint();
+        for (int turn = 0; turn < 20 && !hiddenBy(item(name)).isEmpty(); ++turn) {
+            sendWheel(*h, at, {}, {0, -120}, {});
+            if (!QTest::qWaitFor([&] { auto* const page = item("metadataPage"); return !page || !page->property("moving").toBool(); }, kWait)) return false;
+        }
+        return hiddenBy(item(name)).isEmpty();
+    }
     bool agree() { links()->setAsks(false); return !MapLink::asksNow(); }
 private slots:
     void initTestCase() {
@@ -129,7 +166,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
         AboutLinks::setUrlOpener([](const QUrl& url) { opened << url.toString(QUrl::FullyEncoded); return browserWorks; });
         QVERIFY(config.isValid() && dir.isValid() && QDir(dir.path()).mkdir("photos")); qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
-        QVERIFY(mf::write(path("a tower.jpg"), photo(place("N", 48858370, "E", 2294481))));
+        QVERIFY(mf::write(path("a tower.jpg"), photo(place("N", 48858370, "E", 2294481), mf::exifTags()))); // the only one with an exposure, a line more in the panel
         QVERIFY(mf::write(path("b south-west.jpg"), photo(place("S", 33856784, "W", 70215297))));
         QVERIFY(mf::write(path("c none.jpg"), photo({})));
         QVERIFY(mf::write(path("d partial.jpg"), photo(place("N", 48858370, "", 2294481))));
@@ -158,6 +195,7 @@ private slots:
         QMetaObject::invokeMethod(question(), "close"); QMetaObject::invokeMethod(h->object("settingsDialog"), "close"); closeMenu(h->object("canvasContextMenu"));
         if (infoWindow()) h->viewer.trigger("toggle-metadata");
         QTRY_VERIFY_WITH_TIMEOUT(!infoWindow() && !flag(*h, "modalOpen"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!flow()->property("justOpened").toBool(), kWait); // the next test opens the same place
     }
     void cleanupTestCase() { AboutLinks::setUrlOpener({}); h.reset(); }
 
@@ -194,6 +232,14 @@ private slots:
         QCOMPARE(MapLink().problem(nullptr), QString("none"));
     }
 
+    // The About page and the map share it. Nothing but a web address with https goes out, whoever calls.
+    void theOpenerTakesOnlyHttps() {
+        for (const char* address : {"http://www.openstreetmap.org/", "file:///C:/Windows/System32/calc.exe", "file:///etc/passwd", "ms-settings:privacy", "mailto:a@example.org", "javascript:alert(1)", "www.openstreetmap.org", "https:", "https:///path", ""}) {
+            QVERIFY2(!glancelot::openAddress(QUrl(QString::fromLatin1(address))), address); QVERIFY2(opened.isEmpty(), address);
+        }
+        QVERIFY(glancelot::openAddress(QUrl("HTTPS://example.org/a"))); QCOMPARE(opened, QStringList{"https://example.org/a"});
+    }
+
     // ---- the question ----
     void nothingOpensBeforeTheAnswer() {
         run("show-on-map"); QVERIFY(asking(true)); QVERIFY(opened.isEmpty());
@@ -221,6 +267,35 @@ private slots:
         QVERIFY(agree()); browserWorks = false;
         run("show-on-map"); QCOMPARE(opened.size(), 1); QVERIFY2(notice().contains("copy the coordinates instead"), qPrintable(notice()));
     }
+    // The second press of a double-click is no second request. Another photo is, and so is the same one later.
+    void aDoubleClickOpensOneTab() {
+        const QVariant usual = flow()->property("doubleClickTime"); const auto back = qScopeGuard([&] { flow()->setProperty("doubleClickTime", usual); });
+        flow()->setProperty("doubleClickTime", 600000); // so that a slow computer doesn't make two requests of it
+        QVERIFY(agree()); QVERIFY(showPanel());
+        QVERIFY(click(h->window, "metadataShowOnMap")); QTest::mouseClick(h->window, Qt::LeftButton, {}, sceneCenter(item("metadataShowOnMap")));
+        QCOMPARE(opened, QStringList{kTowerMap});
+        QVERIFY(open("b south-west.jpg")); run("show-on-map"); QCOMPARE(opened, (QStringList{kTowerMap, kOperaMap}));
+        flow()->setProperty("doubleClickTime", 1); QTRY_VERIFY_WITH_TIMEOUT(!flow()->property("justOpened").toBool(), kWait);
+        run("show-on-map"); QCOMPARE(opened, (QStringList{kTowerMap, kOperaMap, kOperaMap}));
+    }
+    // Another program holds the settings file, so the agreement waits. A reset says that the app asks again, and it does.
+    void aResetEndsTheAgreementThatWaits() {
+        const QString lock = config.filePath("settings.json.lock");
+        {
+            FileLock other(lock); QVERIFY(other.acquire(kWait));
+            links()->setAsks(false); QVERIFY(glancelot::settings_detail::hasPendingSettings(links()));
+        }
+        QVERIFY(h->viewer.resetSection("viewing")); glancelot::settings_detail::attemptPendingSettingsNow(links());
+        QVERIFY(MapLink::asksNow()); QVERIFY(links()->asks()); QVERIFY(!glancelot::settings_detail::hasPendingSettings(links()));
+        // The other way round, the wish to be asked again isn't lost when settings are read again, as after an import.
+        QVERIFY(agree());
+        {
+            FileLock other(lock); QVERIFY(other.acquire(kWait));
+            links()->setAsks(true); QVERIFY(glancelot::settings_detail::hasPendingSettings(links()));
+        }
+        emit h->viewer.configurationReloaded(); glancelot::settings_detail::attemptPendingSettingsNow(links());
+        QVERIFY(MapLink::asksNow()); QVERIFY(links()->asks());
+    }
     void anotherWindowChangesTheAnswer() {
         QVERIFY(agree());
         QVERIFY(glancelot::updateSettings([](QJsonObject& settings) { settings.remove("mapWithoutAsking"); }).ok());
@@ -241,6 +316,12 @@ private slots:
         QLocale::setDefault(QLocale(QLocale::German));
         run("copy-coordinates"); QCOMPARE(QGuiApplication::clipboard()->text(), kTower); QVERIFY(notice().contains(kTower));
         QVERIFY(opened.isEmpty()); QVERIFY(!question()->property("visible").toBool());
+    }
+    // In a right-to-left sentence the numbers would change places. What is copied has nothing added to it.
+    void theTwoNumbersKeepTheirOrder() {
+        run("copy-coordinates"); QVERIFY2(notice().contains(kTowerInOrder), qPrintable(notice())); QCOMPARE(QGuiApplication::clipboard()->text(), kTower);
+        QVERIFY(showPanel()); QCOMPARE(item("metadataCopyCoordinates")->property("tip").toString(), kTowerInOrder);
+        run("show-on-map"); QVERIFY(asking(true)); QVERIFY(item("mapQuestionText")->property("text").toString().contains(kTowerInOrder));
     }
     void withoutAPositionItSaysWhy_data() {
         QTest::addColumn<QString>("name"); QTest::addColumn<QString>("reason");
@@ -300,6 +381,21 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(item("metadataNoPlace")->isVisible() && !item("metadataShowOnMap")->isVisible(), kWait);
         QVERIFY(open("c none.jpg")); QTRY_VERIFY_WITH_TIMEOUT(!item("metadataPlace")->isVisible(), kWait);
     }
+    // With the keys the overview can be read to its end where it doesn't fit, and the photo stays.
+    void theKeysScrollTheOverview() {
+        h->viewer.setTextScale(2); h->window->resize(540, 360); QVERIFY(showPanel()); QTRY_VERIFY_WITH_TIMEOUT(scrolls(), kWait);
+        auto* const page = item("metadataPage"); QVERIFY(tabTo("metadataPage"));
+        const auto y = [&] { return page->property("contentY").toReal(); };
+        const auto end = [&] { return page->property("contentHeight").toReal() - page->height(); };
+        QTest::keyClick(h->window, Qt::Key_Down); QVERIFY(y() > 0 && y() < end());
+        QTest::keyClick(h->window, Qt::Key_Up); QCOMPARE(y(), 0.0);
+        QTest::keyClick(h->window, Qt::Key_End); QVERIFY(std::abs(y() - end()) < 1);
+        QTest::keyClick(h->window, Qt::Key_Home); QCOMPARE(y(), 0.0);
+        QCOMPARE(h->viewer.filePath(), path("a tower.jpg")); QVERIFY(page->hasActiveFocus());
+        // In a large window nothing scrolls, and the Tab key goes from button to button as before.
+        h->viewer.setTextScale(1); h->window->resize(1180, 780); QTRY_VERIFY_WITH_TIMEOUT(!scrolls(), kWait);
+        QCOMPARE(y(), 0.0); item("metadataAll")->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h->window, Qt::Key_Tab); QVERIFY(item("metadataShowOnMap")->hasActiveFocus());
+    }
     // Its own window stays while photos are compared. It is about the photo that was open before, says so, and its buttons are too.
     void thePanelsOwnWindowInAComparison() {
         QVERIFY(showPanel()); QVERIFY(h->monitor.detachPane("metadata", h->viewer.displayManager()->displays().first().id));
@@ -315,9 +411,10 @@ private slots:
     }
     void nothingIsCutOff_data() {
         QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("rtl");
-        for (const QSize size : {QSize(1180, 780), QSize(560, 400)}) for (const qreal scale : {1.0, 2.0})
+        for (const QSize size : {QSize(1180, 780), QSize(560, 400), QSize(540, 360)}) for (const qreal scale : {1.0, 2.0})
             QTest::addRow("%dx%d-%d", size.width(), size.height(), int(scale * 100)) << size << scale << false;
         QTest::newRow("560x400-200-rtl") << QSize(560, 400) << 2.0 << true;
+        QTest::newRow("540x360-200-rtl") << QSize(540, 360) << 2.0 << true;
     }
     void nothingIsCutOff() {
         QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, rtl);
@@ -327,6 +424,18 @@ private slots:
         auto* const spot = item("metadataPlace"); QVERIFY(spot);
         QTRY_VERIFY_WITH_TIMEOUT(spot->isVisible() && item("metadataShowOnMap")->height() >= item("metadataShowOnMap")->property("implicitContentHeight").toReal(), kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(cutOff(spot).isEmpty(), qPrintable(cutOff(spot).join('\n')), kWait);
+        const auto why = [&](const char* name) { return QString("%1: %2; the focus is on %3").arg(QString(name), hiddenBy(item(name)), h->window->activeFocusItem() ? h->window->activeFocusItem()->objectName() : QString("nothing")); };
+        for (const char* button : {"metadataShowOnMap", "metadataCopyCoordinates"}) { // by key, as a screen reader gives the focus, and with the mouse
+            toTop(); QVERIFY2(tabTo(button), qPrintable(why(button))); QVERIFY2(inSight(button), qPrintable(why(button)));
+            focusCanvas(*h); toTop(); item(button)->forceActiveFocus(Qt::OtherFocusReason); QVERIFY2(inSight(button), qPrintable(why(button)));
+            focusCanvas(*h); toTop(); QVERIFY2(wheelTo(button), qPrintable(why(button)));
+        }
+        QVERIFY(click(h->window, "metadataCopyCoordinates")); QCOMPARE(QGuiApplication::clipboard()->text(), kTower);
+        // Where there is more than fits, a bar says so, beside the page and inside the panel.
+        if (size.width() < 600 && scale > 1) QVERIFY(scrolls());
+        auto* const bar = item("metadataPageBar");
+        if (scrolls()) { QVERIFY(bar); QCOMPARE(hiddenBy(bar), QString()); QVERIFY(!place(bar).intersects(place(item("metadataPage")))); }
+        else QVERIFY(!bar || !bar->isVisible());
         run("show-on-map"); QVERIFY(asking(true));
         auto* const body = item("mapQuestionText")->parentItem();
         QTRY_VERIFY2_WITH_TIMEOUT(cutOff(body).isEmpty(), qPrintable(cutOff(body).join('\n')), kWait);

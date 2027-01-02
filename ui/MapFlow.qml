@@ -24,6 +24,7 @@ Item {
         return same ? links.problem(details) : "unread"
     }
     readonly property string coordinates: problem === "" && details.filePath.length > 0 ? links.coordinates(details) : ""
+    readonly property string shownCoordinates: isolated(coordinates)
     readonly property string reason: problem === "" ? ""
         : problem === "closed" ? qsTr("Open a photo first.")
         : problem === "reading" ? qsTr("The location of this photo is still being read.")
@@ -35,6 +36,13 @@ Item {
     property string asked: ""     // what the question is about; it closes when the photo changes
     property string askedName: ""
     property Item origin: null    // the button that gets the keys back
+    property string opened: ""    // the second press of a double-click doesn't open the same place once more
+    property int doubleClickTime: Application.styleHints.mouseDoubleClickInterval
+    readonly property bool justOpened: doubleClick.running
+    Timer { id: doubleClick; interval: flow.doubleClickTime }
+
+    // In a right-to-left sentence the two numbers would change places. Only for what is shown, never for what is copied.
+    function isolated(text) { return text.length ? "\u2066" + text + "\u2069" : "" }
 
     // Where the person is: a pane with a window of its own shows such a text itself.
     function say(text, kind) { if (host.detachedHosts[host.keysHost]) host.showSplitMessage(text); else notices.showNotice(text, kind || "info") }
@@ -49,6 +57,9 @@ Item {
         question.open()
     }
     function openMap() {
+        if (justOpened && opened === coordinates) return
+        opened = coordinates
+        doubleClick.restart()
         if (links.open(details)) say(qsTr("The map opens in your browser."))
         else say(qsTr("Your browser couldn't be opened. You can copy the coordinates instead."), "warning")
     }
@@ -62,9 +73,9 @@ Item {
         target: viewer
         function onViewCommand(id) {
             if (id === "show-on-map") flow.show(null)
-            else if (id === "copy-coordinates" && flow.copy()) flow.say(qsTr("Coordinates copied: %1").arg(flow.coordinates))
+            else if (id === "copy-coordinates" && flow.copy()) flow.say(qsTr("Coordinates copied: %1").arg(flow.shownCoordinates))
         }
-        function onConfigurationReloaded() { if (flow.links) flow.links.refresh() }
+        function onConfigurationReloaded() { if (flow.links) flow.links.reload() }
     }
     UiDialog {
         id: question
@@ -73,7 +84,7 @@ Item {
         initialFocus: cancel
         title: qsTr("Show this location on a map?")
         message: flow.host.fillText(qsTr("Your browser opens %1, and that website gets the location of “%2”: %3. Nothing else about the photo is sent."),
-                                    [flow.links ? flow.links.host : "", flow.askedName, flow.asked])
+                                    [flow.links ? flow.links.host : "", flow.askedName, flow.isolated(flow.asked)])
         onClosed: {
             const back = flow.origin
             flow.origin = null
