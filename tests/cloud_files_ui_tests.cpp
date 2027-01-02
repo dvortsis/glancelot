@@ -212,7 +212,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(button->width() >= 44 && button->height() >= 44, kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(coverOf(button).isEmpty(), qPrintable(coverOf(button)), kWait);
         QVERIFY(!toast->isVisible()); // the box has the sentence
-        QVERIFY(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
+        // In the Both view the box is there before the button, which gets its place in it with the next layout.
+        QTRY_VERIFY_WITH_TIMEOUT(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))), kWait);
         const bool grid = flag(h, "gridScope");
         QTest::mouseClick(button->window(), Qt::LeftButton, Qt::NoModifier, sceneCenter(button));
         QTRY_VERIFY2_WITH_TIMEOUT(!h.viewer.loading() && h.viewer.status().contains("stopped the download"), qPrintable(now(h)), kWait);
