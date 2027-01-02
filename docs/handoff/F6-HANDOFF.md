@@ -65,6 +65,8 @@ One Linux run and one run with faults are queued. I have no result of either yet
 - **Green** (`f6-packaging`, tag `final`): `persisted_format`, `shell_associations`, `recovery_startup`, `file_opening_ui`, `single_instance`, `about_page_ui`, `build_info`, `path_writes`, `handed_paths`, `open_filter_ui`, `provenance_configure`, `docker_build_args`, `packaging_checks`, `build_hardening`.
 - **Red** (tag `faults`): `persisted_format` in all its functions except `everySettingIsInTheFile`, `shell_associations` in `theInstallersSteps`, `recovery_startup` in the rows `association-image`, `association-safe`, `provenance_configure`, `docker_build_args`, `packaging_checks`. The patch renames one key in each format, for reading and writing alike: the settings, the layouts, the displays, the window slots, the checkpoint and the journal.
 
+**Not shown to fail:** `everySettingIsInTheFile`, `earlyParserTakesTheInstallersSteps`, and the rows `association-step`, `association-none`, `association-help` and `association-maintenance` of `recovery_startup`. The patch with the faults doesn't reach what they check.
+
 The small Python tests ran on the PC, which the brief allows:
 
 ```text
@@ -100,6 +102,9 @@ Ran 13 tests in 10.996s    FAILED (failures=1)
 - The Docker image with a foreign plugin folder, and the Open dialog on a KDE desktop. Not done.
 - The fixtures come from a script, not from the release build, which doesn't exist yet. The journal's lines are proved equal to what this version writes. The settings are proved only through the readers.
 
+- "No file outside the settings folder" after an uninstall. Two things may stay: temporary folders named `Glancelot-safe-*` from a safe-mode run that was cut off, and Windows' own note of a default app that the person chose. I know both only from reading the code. The run on the clean virtual machine decides.
+- That the installer and the app use the same words for `--file-associations`. I compared them by eye, and they match. No test does it.
+
 **Left out:** symbol files beside the release. They need linker options that change the binaries, so I'd do them as their own row.
 
 ## Decisions taken
@@ -127,6 +132,7 @@ Ran 13 tests in 10.996s    FAILED (failures=1)
 
 - `CMakeLists.txt`, one include line: C2B, open-faster, grid-look and B9. Keep both lines.
 - `scripts/build.ps1`: `lead/parallel-tests`.
+- `cloud-files`, `view-05-07`, `d3-render-reuse`, `f3-gps-handoff` and `a1-load-more` conflict with the base already, in the same files with and without this branch.
 - **A packet that adds a setting** now also adds it to `tests/fixtures/persisted/1.0/settings.json`, or `persisted_format` fails.
 
 ## Open questions for the lead
