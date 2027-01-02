@@ -93,12 +93,23 @@ The whole Linux suite of `5952c9a4` had nine red programs of 178. Each was trace
 | `mark_filter_ui`, `aSidecarThatGoesTakesItsRejectionAlong` | **The test.** It counted the `.xmp` file as a row of the grid. Since `SIDECARS` it has none | Three rows. The rest means what it did: the folder's watcher still sees the file go, and the tile and the filter follow |
 | `incomplete_photo_ui`, `aComparisonNamesIt` | **The test.** It started the comparison behind the window's back, so the window never changed to it | Both tests of a comparison start it as the command does, and both check that the window shows it |
 | `display_names_ui`, `everyPlaceShowsItTheSameWay` | **The test.** It put the folder panel into the layout and never opened it | It opens the panel, and looks at its list and its path |
-| `cloud_files_ui`, `aButtonStopsTheDownload`, the Both view | **The app.** There the bar with the marks shows only while the pointer is over the photo. The box of the download moved up by 44 pixels above it as soon as the pointer came. So the first click met the bar's place and not the button, six times of six in the run `b27`, `diag3`. Where the pointer was over the photo already, as at a second click, it worked | `b7fac684`. The box keeps clear of the bar's place from the start. It has room for three digits of megabytes, because it also moved the button by 32 pixels when the first numbers came. In the photo view the controls stay as long as the box shows. The test clicks without a pointer there before, and checks each of the three |
+| `cloud_files_ui`, `aButtonStopsTheDownload`, the Both view | **The app.** There the bar with the marks shows only while the pointer is over the photo. The box of the download moved up by 44 pixels above it as soon as the pointer came. So the first click met the bar's place and not the button, six times of six in the run `b27`, `diag3`. Where the pointer was over the photo already, as at a second click, it worked | `b7fac684`. The box keeps clear of the bar's place from the start. It has room for three digits of megabytes, because it also moved the button by 32 pixels when the first numbers came. In the photo view the controls stay as long as the box shows. The test clicks without a pointer there before, and checks each of the three. `f5ef0163`, after the review: the controls also stay when the photo is in a window of its own, and they come when the download begins |
 | `culling_question_ui`, `theQuestionInALargeFolder` | Known: the `.xmp` files of a large folder are read too slowly | Not touched here. `claude/marks-portions` (PR 204) is the fix in work |
 
-The Windows run of `5952c9a4` was at 142 of 164 when this was written. Red there are `sidecar_move`, `sidecar_default_ui` and `mark_filter_ui`, as in the table, and `recovery_process` and `reference_pin_native`. The last two are the known cause `a-window-test-without-a-screen`: started over SSH, a window is never shown. They are out of the plan for the next run over SSH, and belong to the full gate on the desktop.
+**Windows.** The run of `5952c9a4`, started over SSH, has ended with 11 red programs of 164.
 
-**What a person would have noticed.** In the Both view, "Stop" jumped up when the pointer came onto the photo. Who was quick, or came from just below, clicked beside it: the download went on, and the click landed on the bar with the marks, where it could have rated the photo. Esc worked. This is new with the cloud files and was never in `main`. Of the others, only the option without a value is a fault of the app, and it left no more than a line in the log. A move with a second record in the journal looks the same as one with one.
+| Red on Windows | Cause | Now |
+|---|---|---|
+| `sidecar_move`, `sidecar_default_ui`, `mark_filter_ui`, `incomplete_photo_ui`, `display_names_ui` | As in the table above | `3d44b86c` |
+| `recovery_process`, `reference_pin_native` | The known cause `a-window-test-without-a-screen`: started over SSH, a window is never shown | Out of the plan for the next run over SSH. The full gate on the desktop has to cover them |
+| `batch27_join`, `aHeldKeyPassesPhotosThatAreOnlyOnline` (compared photos); `keys_ui`, `itGoesOnInAComparison` | **The tests.** After a step a pane names its photo as the folder's list does, on Windows with backslashes. The tests compared that text with their own, which has slashes. The photo was the right one, and the app compares such paths by key | `77d66e89`: by key, in both programs |
+| `cloud_files_ui`, `aButtonStopsTheDownload` (own window beside the grid) | **The test.** It looked once, before the button had its place in the box. The next layout gives it one. The app was right | `b3a299e9` waited for it, and since `4cfcb2cd` the test waits until the button rests |
+| `cloud_files`, `theViewerLooksAheadOnlyAtPhotosThatAreHere` | **The test.** It waited for the next photo of the same folder to be read ahead. The viewer reads ahead only the first photo of the next folder, and only when steps go on into it, which the test had switched off. It ran on Windows only and had never run | `e5f8bfdb`: the next folder, with its photo online first and then here. It runs on both systems |
+| `cloud_files`, the six functions with a real sync root, and the time limit of 300 seconds | **Open.** Windows refused the downloads and the reads. Probably that is because the session over SSH has no desktop, and the time limit is the sum of their waits | Not changed. The lead runs them on the desktop first |
+
+All tests that came or changed with batches 25 to 27 were searched for paths that are compared as text. The others passed in this run. In `cloud_files` the part after the time limit has never run on Windows; read there, no such comparison was found.
+
+**What a person would have noticed.** In the Both view, "Stop" jumped up when the pointer came onto the photo. Who was quick, or came from just below, clicked beside it: the download went on, and the click landed on the bar with the marks, where it could have rated the photo. Esc worked. The same could happen after 2.4 seconds without the pointer in the photo view, also with the photo in a window of its own. This is new with the cloud files and was never in `main`. Of the others, only the option without a value is a fault of the app, and it left no more than a line in the log. A move with a second record in the journal looks the same as one with one.
 
 **Two records, after an end in the middle.** Each item says by itself what was done with it, and the new item is written down before the old one is closed. So there is no moment in which a copy has no open item, and each record is checked by itself at the next start. `b.xmp` stays in its folder either way, because another photo needs it.
 
@@ -106,7 +117,7 @@ The Windows run of `5952c9a4` was at 142 of 164 when this was written. Red there
 
 - **The further record stays.** The alternative was to announce one item more for each file that could be copied instead. The number of announced items is also what the progress and the notice after an interruption count with, so it would be wrong in every move in which nothing changes.
 - **The box of a download keeps the bar's place free in the Both view, also while the bar is hidden.** The alternatives were to keep the bar away during a download, which takes the marks from a mouse, or to let it cover the photo elsewhere. The box now stands a bar's height higher above the lower edge.
-- **The photo view's controls don't hide during a download**, except in focus mode and in a slideshow. Otherwise the first movement of the pointer would bring them back and move the button. There is no picture that they could cover.
+- **The photo view's controls come with a download and don't hide during it**, except in focus mode and in a slideshow. Otherwise the first movement of the pointer would bring them back and move the button. There is no picture that they could cover.
 - **The box is as wide as "888 of 888 MB" needs.** With smaller numbers there is a little room before the button. Very large files still move it once.
 - **The folder panel is closed again in the test**, so that the other tests have the window that they had.
 - **`theQuestionInALargeFolder` keeps its limit.** It is right about a fault that is being fixed.
@@ -117,9 +128,10 @@ The Windows run of `5952c9a4` was at 142 of 164 when this was written. Red there
 |---|---|
 | `b27`, `reds`, of `4cfcb2cd` | 14 of 15 green: all repaired programs and their neighbours, `batch26_join` and `batch27_join`. Red was `cloud_files_ui` at the button, before its fix |
 | `b27`, `stop`, of `b7fac684` | 8 of 9 green: what shows the same box, bar or notices. Red was `cloud_files_ui`, at two new lines of its test: one looked for the text in the wrong window, one expected the bar with the pointer on the button and not on the photo. `4796cb76` corrects both |
-| `b27`, `stop`, of `4796cb76` | Queued: `cloud_files_ui` alone, all green |
-| `b27`, `faults`, of `4796cb76` | Queued, fourteen faults: the eight of the join, and six for the table above. Red: all nine cases of `batch27_join`; `theyStayWhenTheSettingsCantBeWritten` and the three rows of `aStartPutsThemAside` in `unreadable_presets`; `path_writes`; `theJournalTellsACopyFromAMove`; `aSidecarThatGoesTakesItsRejectionAlong`; `aComparisonNamesIt`; `everyPlaceShowsItTheSameWay`; in `aButtonStopsTheDownload` the rows "both" and "photo view" |
-| `b27`, `room`, of `4796cb76` | Queued: the box without room for larger numbers. Red: all rows of `aButtonStopsTheDownload` |
+| `b27`, `stop`, of `e5f8bfdb` | Queued: `cloud_files`, `cloud_files_ui`, `culling_ui`, `lasting_notice_ui`, `batch26_join`, `batch27_join`, `input_layout_ui`, `keys_ui`. All green |
+| `b27`, `faults`, of `e5f8bfdb` | Queued, seventeen faults: the eight of the join, and nine for the tables above. Red: all nine cases of `batch27_join`; `theyStayWhenTheSettingsCantBeWritten` and the three rows of `aStartPutsThemAside` in `unreadable_presets`; `path_writes`; `theJournalTellsACopyFromAMove`; `aSidecarThatGoesTakesItsRejectionAlong`; `aComparisonNamesIt`; `everyPlaceShowsItTheSameWay`; `theViewerLooksAheadOnlyAtPhotosThatAreHere`; in `nothingLiesOverTheDownload` the look "right to left"; and three rows of `aButtonStopsTheDownload`: "both" (the button left its place), "photo view" (the download didn't bring the controls), and "own window, main window in the photo view" (the controls went, with the condition of `b7fac684`) |
+| `b27`, `room`, of `e5f8bfdb` | Queued: the box without room for larger numbers. Red: all four rows of `aButtonStopsTheDownload`, at the width of the text |
+| `b27`, `hud`, of `e5f8bfdb` | Queued: the controls hide during a download. Red: both rows of `aButtonStopsTheDownload` with the photo view, at "the controls went during the download" |
 
 In the earlier run with faults, the rows of `batch27_join` after the third failed only because a question had been left open. That was corrected, so this run is the first to show them by themselves.
 
@@ -169,5 +181,29 @@ In the earlier run with faults, the rows of `batch27_join` after the third faile
     cause: "A fault of the app. The bar with the marks comes with the pointer, and the box of the download moved up above it, away from under the click."
     lesson: "What appears under the pointer must not move what the pointer is going to press. Keep its place free from the start, and let a test click without moving the pointer there first. When a click is lost, print where the button was before and after it."
     fix: "The box keeps clear of the bar's place, also while the bar is hidden."
-    fixed_in: "b7fac684"
+    fixed_in: "f5ef0163"
+
+  - id: button-not-yet-in-its-box
+    match: "CloudFilesUiTests::aButtonStopsTheDownload: \\(own window[^)]*\\) 'box->contains"
+    example: "test CloudFilesUiTests::aButtonStopsTheDownload: (own window beside the grid) 'box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1)))' returned FALSE. ()"
+    cause: "The button was visible and had its size, but the layout hadn't yet put it into the box. The test looked once."
+    lesson: "Visible and sized doesn't mean placed. Wait until an item has been in the same place for some frames before you compare its place."
+    fix: "The test waits until the button rests."
+    fixed_in: "4cfcb2cd"
+
+  - id: a-pane-names-its-photo-as-the-list-does
+    match: "Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: \\(compared photos\\) .*\\([A-Z]:\\\\\\\\|KeysUiTests::itGoesOnInAComparison: 'stands"
+    example: "test Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: (compared photos) '(down(key, true), place() == files.path(5))' returned FALSE. (C:\\Temp\\p6.png | C:/Temp/p2.png: | downloads: | notice: )"
+    cause: "After a step a pane names its photo with the separators of the system. On Windows the tests compared that with slashes, as text."
+    lesson: "Compare paths by fs_watch::key() in every test, also where the text is the same on Linux. This is the third time."
+    fix: "Both tests compare by key."
+    fixed_in: "77d66e89"
+
+  - id: looking-ahead-in-the-same-folder
+    match: "CloudFilesTests::theViewerLooksAheadOnlyAtPhotosThatAreHere: 'place\\.of"
+    example: "test CloudFilesTests::theViewerLooksAheadOnlyAtPhotosThatAreHere: 'place.of(\"prefetch\").contains(\"p3.png\")' returned FALSE. ()"
+    cause: "The viewer reads ahead only the first photo of the next folder. The test expected the next one of the same folder. It was for Windows only and had never run."
+    lesson: "A test for one system only is unproven until it has run there. Where a hook can play the system's part, let it run on both."
+    fix: "The test has a next folder, and runs on both systems."
+    fixed_in: "e5f8bfdb"
 ```
