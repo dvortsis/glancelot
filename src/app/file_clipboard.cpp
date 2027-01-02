@@ -12,6 +12,8 @@ namespace {
 const QString kMark = QStringLiteral("application/x-glancelot-files");
 struct Written { QByteArray mark; QPointer<QMimeData> data; }; // the system has one clipboard, so there is one of these
 Written& written() { static Written last; return last; }
+QByteArray newMark() { return QUuid::createUuid().toByteArray(QUuid::WithoutBraces); }
+const QByteArray& thisProgram() { static const QByteArray start = newMark(); return start; } // every mark from here begins with it
 bool isThere() {
     const auto& last = written();
     if (last.mark.isEmpty() || !last.data) return false; // Qt deletes it when another program takes over; then nobody has to be asked
@@ -19,7 +21,7 @@ bool isThere() {
     return there && there->data(kMark) == last.mark;
 }
 bool write(QMimeData* data) {
-    written() = {QUuid::createUuid().toByteArray(QUuid::WithoutBraces), data}; // before the clipboard says that it has changed
+    written() = {thisProgram() + newMark(), data}; // before the clipboard says that it has changed
     data->setData(kMark, written().mark);
     if (FileClipboard::refusesForTesting) delete data; else QGuiApplication::clipboard()->setMimeData(data);
     if (isThere()) return true;
@@ -63,10 +65,13 @@ void FileClipboard::adopt() {
 }
 bool FileClipboard::ours() const { return !mark_.isEmpty() && mark_ == written().mark && isThere(); }
 bool FileClipboard::vacant() const { const auto* there = QGuiApplication::clipboard()->mimeData(); return !there || there->formats().isEmpty(); }
-bool FileClipboard::othersFiles() const { const auto* there = QGuiApplication::clipboard()->mimeData(); return !isThere() && there && there->hasUrls(); }
+bool FileClipboard::othersFiles() const {
+    const auto* there = QGuiApplication::clipboard()->mimeData();
+    return there && there->hasUrls() && !there->data(kMark).startsWith(thisProgram()); // after a copy that failed, an older one can still be there
+}
 bool FileClipboard::otherWindows() const {
     const auto* there = QGuiApplication::clipboard()->mimeData();
-    return !isThere() && there && there->hasFormat(kMark);
+    return there && there->hasFormat(kMark) && !there->data(kMark).startsWith(thisProgram());
 }
 bool FileClipboard::isCut(const QString& path) const { return !cut_.isEmpty() && cut_.contains(fs_watch::key(path)); }
 void FileClipboard::forget() {

@@ -113,12 +113,15 @@ private slots:
         QVERIFY(part("transferRejected")->isVisible()); QCOMPARE(contentOf(photos->path(0)), another); QVERIFY(QDir(other()).isEmpty());
     }
     // Another program keeps the clipboard, so nothing was copied. What was cut before is gone from it too, and its tiles say so.
+    void aCopyThatFailsLeavesNoMarks_data() { QTest::addColumn<bool>("cut"); QTest::newRow("after a cut") << true; QTest::newRow("after a copy") << false; }
     void aCopyThatFailsLeavesNoMarks() {
-        choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
+        QFETCH(bool, cut);
+        choose({0}); press(cut ? Qt::Key_X : Qt::Key_C, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(service()->hasClipboardTargets() && marked(0) == cut, kWait);
         choose({1}); FileClipboard::refusesForTesting = true; press(Qt::Key_C, Qt::ControlModifier);
         QTRY_VERIFY_WITH_TIMEOUT(h->viewer.status().contains("another program is using the clipboard"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!marked(0), kWait); QVERIFY(!service()->hasClipboardTargets());
-        pasteInto(other()); QCOMPARE(flow()->property("phase").toString(), QString()); QVERIFY(QDir(other()).isEmpty()); QVERIFY(photos->untouched());
+        clearNotices(); pasteInto(other()); QCOMPARE(flow()->property("phase").toString(), QString()); QVERIFY(QDir(other()).isEmpty()); QVERIFY(photos->untouched());
+        QVERIFY2(!canvasNotice().contains("aste"), qPrintable(canvasNotice())); // neither other window nor other program has anything there
     }
     // Each window is a program of its own. What another one cut or copied has the same kind of mark, but not this window's.
     void anotherWindowsFilesArePastedThere_data() { QTest::addColumn<bool>("cut"); QTest::newRow("cut") << true; QTest::newRow("copied") << false; }
@@ -133,14 +136,15 @@ private slots:
     }
     // A folder in the tree has no tile that could show it, also with the grid open.
     void aFolderCutInTheTreeIsSaid() {
+        QVERIFY(QDir().mkpath(other("outer/inner"))); QVERIFY(visit(other())); // the grid shows "outer" only
         h->viewer.setTreeVisible(true); auto* list = part("folderList"); QVERIFY(list); QVERIFY(activate(*h));
-        const auto row = [&] { for (int i = 0; i < h->folders.count(); ++i) if (fs_watch::key(h->folders.rowInfo(i).value("path").toString()) == fs_watch::key(photos->dir.path())) return i; return -1; };
-        QTRY_VERIFY_WITH_TIMEOUT(row() > 0, kWait);
-        list->forceActiveFocus(Qt::TabFocusReason); list->setProperty("currentIndex", row());
+        const auto row = [&](const QString& folder) { for (int i = 0; i < h->folders.count(); ++i) if (fs_watch::key(h->folders.rowInfo(i).value("path").toString()) == fs_watch::key(folder)) return i; return -1; };
+        QVERIFY(QTest::qWaitFor([&] { h->folders.expand(row(other())); h->folders.expand(row(other("outer"))); return row(other("outer/inner")) > 0; }, kWait));
+        list->forceActiveFocus(Qt::TabFocusReason); list->setProperty("currentIndex", row(other("outer/inner")));
         QTRY_VERIFY_WITH_TIMEOUT(list->hasActiveFocus() && h->window->property("focusRegion").toString() == "tree", kWait);
         press(Qt::Key_X, Qt::ControlModifier);
         QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().startsWith("Cut."), kWait);
-        QCOMPARE(service()->clipboardMode(), QString("cut")); QVERIFY(photos->untouched());
+        QCOMPARE(service()->clipboardMode(), QString("cut")); QVERIFY(QDir(other("outer/inner")).exists());
     }
     void filesOfAnotherProgramAreNotPasted() {
         choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
