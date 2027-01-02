@@ -45,6 +45,7 @@ enum class MonitorState {
     BySystem, // the system turns sRGB into the monitor's colours itself (HDR, automatic colour management)
     NoProfile,
     Unusable, // there is a profile, but it can't be read, or isn't for an RGB display
+    Remote,   // a remote desktop session: the system doesn't know the monitor that the person sits at
     Unsaid    // the system doesn't say, and hasn't since the display is there
 };
 struct MonitorLook {
@@ -63,7 +64,7 @@ struct MonitorLook {
         case MonitorState::BySystem: return QCoreApplication::translate("MonitorColour","Windows matches the colours to this monitor.");
         case MonitorState::NoProfile: return QCoreApplication::translate("MonitorColour","This monitor has no colour profile, so photos are shown in sRGB.");
         case MonitorState::Unusable: return QCoreApplication::translate("MonitorColour","This monitor's colour profile can't be used, so photos are shown in sRGB.");
-        case MonitorState::Unsaid: break;
+        case MonitorState::Remote: case MonitorState::Unsaid: break;
         }
         return QCoreApplication::translate("MonitorColour","The system doesn't tell Glancelot this monitor's colour profile, so photos are shown in sRGB.");
     }
@@ -71,9 +72,9 @@ struct MonitorLook {
 // What the system says: Matched with the bytes of a profile, or a state without one.
 struct MonitorAnswer { MonitorState state{MonitorState::Unsaid}; QByteArray profile; };
 // In a remote desktop session the system knows nothing about the monitor that the person sits at, and may say nothing at all, or still
-// name the profile of the one here. So the answer there is "no profile", which also ends what was known before the session began.
+// name the profile of the one here. So "remote" is an answer of its own. Unlike silence, it ends what was known before the session began.
 inline MonitorAnswer answerIn(bool remoteSession,const std::function<MonitorAnswer()>& system) {
-    return remoteSession ? MonitorAnswer{MonitorState::NoProfile,{}} : system();
+    return remoteSession ? MonitorAnswer{MonitorState::Remote,{}} : system();
 }
 
 #ifdef Q_OS_WIN

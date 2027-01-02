@@ -219,7 +219,8 @@ private slots:
         const auto look = [this] { return WindowColours::of(stage->window.get())->look(); };
         const auto key = stage->canvas->outputColorLut().cacheKey();
         displays.change(displays.here, {MonitorState::Unsaid, {}}); *remote = true; MonitorColours::all().refresh();
-        QTRY_COMPARE_WITH_TIMEOUT(int(look().state), int(MonitorState::NoProfile), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(int(look().state), int(MonitorState::Remote), kWait);
+        QCOMPARE(look().sentence(), QString("The system doesn't tell Glancelot this monitor's colour profile, so photos are shown in sRGB."));
         QVERIFY(stage->canvas->outputColorLut().isNull()); QCOMPARE(farthest(stage->settle(), photo), 0);
         *remote = false; displays.set(displays.here, display.profile()); // back at the monitor: the same colours as before
         QTRY_COMPARE_WITH_TIMEOUT(int(look().state), int(MonitorState::Matched), kWait);

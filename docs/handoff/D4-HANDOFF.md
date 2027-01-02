@@ -5,7 +5,7 @@
 | Branch | `claude/d4-monitor-colour`, draft PR 203 with base `lead/integrate-27` |
 | Base | `545f5959778a1f0e730e7ce7c7091550af72494d` of `lead/integrate-27`; its later tips `5952c9a4` and `8771bf9d` are merged in without a conflict |
 | Code | `dd058019a3f305e6cc677ef7c26d3c8f9a606772`; only documents follow |
-| Status | Both reviews answered; the answer to a remote desktop session is new since then. The other faults have run on Linux (see the end). Queued there: one plain run from before the last change of `output_colour_app`, one with fault `r`, and that program again with its faults. The lead adds their results. A Windows plan is ready |
+| Status | Both reviews answered; the answer to a remote desktop session is new since then. The other faults have run on Linux (see the end). The state for a remote desktop session is newer than those runs. Queued for it: `output_colour`, `capability` and the faults q and r. The lead adds the results. A Windows plan is ready |
 
 On Windows, a photo is shown in the colours of the monitor it is on, by that monitor's ICC profile: in the main window, a comparison, the reference window, panels in windows of their own and a presentation. Before, only the presentation tried to, and it mostly found no profile.
 
@@ -21,7 +21,7 @@ On Windows, a photo is shown in the colours of the monitor it is on, by that mon
 - **Kept tables:** eight, by the profile's content, in normal memory. They outlive a lost graphics card.
 - **The system converts already** (HDR, wide colour, automatic colour management): Glancelot doesn't. If Windows has never said, it doesn't either, and says so.
 - **No answer for a moment** (a lock screen, a question of Windows, a sleeping display): the last answer under that name stays. It changes only with a new answer, or when its name goes. Another monitor that gets the same name keeps the colours of the one before until Windows answers, which it normally does at the next look.
-- **A remote desktop session:** Windows doesn't know the monitor that the person sits at, and may say nothing there at all. So such a session is answered with "no profile", photos are shown in sRGB, and the sentence is "This monitor has no colour profile, so photos are shown in sRGB." Once the session is back at the PC, the next look gives the real answer.
+- **A remote desktop session:** Windows doesn't know the monitor that the person sits at, and may say nothing there at all. So such a session has a state of its own (`MonitorState::Remote`), photos are shown in sRGB, and the sentence is "The system doesn't tell Glancelot this monitor's colour profile, so photos are shown in sRGB." It is the sentence for a system that says nothing, so there is no new text to translate. Unlike silence, this state ends the colours from before the session. Once the session is back at the PC, the next look gives the real answer.
 - **Profiles that can't be used** (broken, over 4 MiB, not for an RGB display, on a network drive): sRGB, and one sentence in Settings > Capabilities and in the display settings. Nothing on the canvas.
 - Copied and exported photos and sidecars come from the decoded photo and never have a monitor's colours.
 
@@ -118,7 +118,7 @@ No open questions.
 - `aPhotoMatchesTheReference` allows 5 for random colours only. Worked out again with Qt's steps: 4 at most, in both rows with a plain gamma.
 - "almost sRGB" is now the curve of sRGB as a table of 256 places. Qt doesn't take it for sRGB, which the test checks first, so the comparison within 1 of 255 is reached.
 
-The second review approved it and named one more case, a remote desktop session. `windows_colour::ask` now checks for one (`GetSystemMetrics(SM_REMOTESESSION)`) before it asks for a profile. The rule itself, `answerIn`, is the same code on both systems, so its test and fault `r` run on Linux too. What only Windows compiles is the one line that calls it. Check 7 of the runbook tries a real session.
+The second review approved it and named one more case, a remote desktop session. `windows_colour::ask` now checks for one (`GetSystemMetrics(SM_REMOTESESSION)`) before it asks for a profile. The rule itself, `answerIn`, is the same code on both systems, so its test and fault `r` run on Linux too. What only Windows compiles is the one line that calls it. Check 7 of the runbook tries a real session, begun at the PC and begun remotely.
 
 `application-interface-design` was used for the sentence in the display settings.
 
@@ -130,4 +130,4 @@ The second review approved it and named one more case, a remote desktop session.
 
 All 21 faults were red and four of the five controls green. `d4_control_app` was red: the presentation opened without a window, a mistake of the test. `display_manager.cpp` is in a library, whose variables get their first values after those of the program. So the window that `presentation_window.cpp` registers at the start is forgotten again, and every program has to call `registerPresentationWindowFactory()`, as `app/main.cpp` does. This test does it now. The rest of it, the presentation and the two panes of a comparison, had never run.
 
-Fault s was red too, but only later, when the reference window got no photo. The count of decodes was compared before the photo was read again. The test waits for the photo first now, so s has to be red at that wait or at the count.
+Fault s was red too, but only later, when the reference window got no photo. The count of decodes was compared before the photo was read again. The test waits for the photo first now, and s is red at the count (`8cee33cc`). In the same run `output_colour_app` and `d4_control_app` were green, so the presentation and the comparison work in the test, and f2, f3 and h2 were red.

@@ -508,6 +508,7 @@ private slots:
         row("no profile", {}, State::NoProfile, "unsupported", "unsupported", "This monitor has no colour profile, so photos are shown in sRGB.", false);
         row("broken", QByteArray(500, 'x'), State::Matched, "unsupported", "unsupported", "This monitor's colour profile can't be used, so photos are shown in sRGB.", false);
         row("unsaid", {}, State::Unsaid, "unsupported", "unknown", "The system doesn't tell Glancelot this monitor's colour profile, so photos are shown in sRGB.", false);
+        row("a remote desktop session", {}, State::Remote, "unsupported", "unknown", "The system doesn't tell Glancelot this monitor's colour profile, so photos are shown in sRGB.", false);
     }
     void whatAMonitorDoesWithColours() {
         QFETCH(QByteArray, profile); QFETCH(int, state); QFETCH(QString, support); QFETCH(QString, icc); QFETCH(QString, sentence); QFETCH(bool, matched);
