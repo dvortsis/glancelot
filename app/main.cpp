@@ -29,6 +29,7 @@
 #include "settings_maintenance.hpp"
 #include "presentation_window.hpp"
 #include "restart_report.hpp"
+#include "restore_offer.hpp"
 #include "sidecar_service.hpp"
 #include "build_info.hpp"
 #include "diagnostics.hpp"
@@ -232,7 +233,8 @@ int main(int argc,char** argv) {
             std::fprintf(stderr,"Glancelot: bundled font %s could not be registered; using a system font\n",face);
     if (parser.isSet("perf-report")) glancelot::perf::Recorder::instance().setEnabled(true);
     QElapsedTimer elapsed;elapsed.start();
-    if(parser.isSet("reset-settings")){QString moved;if(glancelot::resetSettings(&moved)&&!moved.isEmpty())std::fprintf(stderr,"Glancelot: settings set aside as %s\n",qPrintable(moved));}
+    QString settingsMoved;
+    if(parser.isSet("reset-settings")){if(!glancelot::resetSettings(&settingsMoved))settingsMoved.clear();else if(!settingsMoved.isEmpty())std::fprintf(stderr,"Glancelot: settings set aside as %s\n",qPrintable(settingsMoved));}
     // The slot is claimed before the window shows; it is released on normal exit, and a crashed window's slot is
     // reclaimed by the next claim (pid plus process start time).
     std::unique_ptr<WindowSlot> windowSlot;
@@ -247,6 +249,7 @@ int main(int argc,char** argv) {
     viewer.setRestartReport(&restartReport);
     const glancelot::resource::LimitProbe memoryLimits; // after the controller, which sets up the ledger
     viewer.setSafeMode(intent.safeMode);
+    if(!settingsMoved.isEmpty())qobject_cast<glancelot::RestoreOffer*>(viewer.workspaceRestore())->settingsReset(settingsMoved); // B9
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});
     // If coordination was busy at startup, keep trying for a while instead of silently running without memory.

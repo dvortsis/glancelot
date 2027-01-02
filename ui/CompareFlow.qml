@@ -32,7 +32,7 @@ Item {
         "layout-preset-next", "view-preview", "view-grid", "view-combined", "combined-orientation", "open-terminal", "refresh", "add-to-favorites", "navigate-back",
         "navigate-forward", "next-folder", "previous-folder", "shortcuts-help", "storage-profile-auto", "storage-profile-ssd", "storage-profile-hdd", "storage-profile-network",
         "clear-filter", "toggle-filter-persistence", "new-folder", "paste", "delete-current-folder", "focus-mode", "tab-new", "tab-close", "tab-next", "tab-previous",
-        "tree-open-folder", "focus-path", "copy-folder-path", "paste-path", "open-diagnostics-folder", "kept-files", "about", "quit", "reference-close",
+        "tree-open-folder", "focus-path", "copy-folder-path", "paste-path", "open-diagnostics-folder", "kept-files", "workspace-restore", "about", "quit", "reference-close",
         "monitor-settings", "monitor-identify", "monitor-move-output", "monitor-swap", "monitor-disable", "monitor-recover", "workspace-save", "workspace-apply", "workspace-reset",
         "pane-detach-tree", "pane-redock-tree", "pane-freeze-tree", "presentation-close", "presentation-fit", "presentation-view-rotate", "presentation-view-actual",
         "presentation-view-zoom-in", "presentation-view-zoom-out", "presentation-view-pan-left", "presentation-view-pan-right", "presentation-view-pan-up", "presentation-view-pan-down",

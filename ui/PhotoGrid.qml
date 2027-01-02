@@ -1406,7 +1406,9 @@ Rectangle {
         }
     }
     // Folder states: one message and, where it helps, one action.
+    readonly property real stateEnd: gridState.visible && gridState.stateName !== "loading" ? gridState.y + gridState.height : 0 // B9
     ColumnLayout {
+        id: gridState
         objectName: "gridState"
         readonly property string stateName: panel.stateName
         visible: stateName.length > 0
