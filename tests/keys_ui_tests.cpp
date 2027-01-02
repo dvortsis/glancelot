@@ -4,6 +4,7 @@
 #include "drive_look.hpp"
 #include "folder_history_wiring.hpp"
 #include "glancelot/animation_controller.hpp"
+#include "main_thread_warnings.hpp"
 #include <QThread>
 
 class KeysUiTests : public QObject, private CullingWindow {
@@ -62,7 +63,7 @@ private slots:
         for (const char* key : {"Right", "Left", "Space", "R", "3"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
-        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)"));
+        failOnMainThreadWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)"));
         if (flag(*h, "gridMode")) h->viewer.trigger("grid");
         culling->setAdvance(false); h->viewer.setBoundaryMode("stop"); h->viewer.setWheelMode("navigate"); h->viewer.resetBindings();
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "gridMode") && !flag(*h, "comparing"), kWait);
