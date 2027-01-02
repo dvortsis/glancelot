@@ -14,6 +14,7 @@
 #include <QtEndian>
 #include <algorithm>
 #include <atomic>
+#include <barrier>
 #include <cstdio>
 #include <iostream>
 #include <memory>
@@ -506,6 +507,22 @@ private slots:
         QCOMPARE(found.open, QStringList{place.photo("b.png")});
         QCOMPARE(found.more, QStringList{place.photo("a.png")}); // and not without a word
         QVERIFY(first.says("handed") && second.says("handed"));
+    }
+    void everyoneHasTheFolderWhenManyMakeIt() { // a selection that is opened before there is any
+        const Place place;
+        constexpr int kThreads = 8, kRounds = 200;
+        std::barrier together(kThreads);
+        std::atomic_int without{0};
+        std::vector<std::thread> threads;
+        for (int i = 0; i < kThreads; ++i) threads.emplace_back([&] {
+            for (int round = 0; round < kRounds; ++round) {
+                const QString settings = place.path(QStringLiteral("new/%1/settings").arg(round)); // none of these is there yet
+                together.arrive_and_wait();
+                if (glancelot::instance::folder(settings).isEmpty()) ++without;
+            }
+        });
+        for (std::thread& thread : threads) thread.join();
+        QVERIFY2(without == 0, qPrintable(QStringLiteral("%1 of %2 had no folder").arg(without.load()).arg(kThreads * kRounds)));
     }
     // Explorer starts one process for each file of a selection, up to a hundred.
     void aHundredFilesAtOnce_data() {
