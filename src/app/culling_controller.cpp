@@ -882,8 +882,7 @@ struct CullingController::Private {
         QHash<QString, int> known;
         known.reserve(paths.size());
         for (qsizetype i = 0; i < paths.size() && paths.size() > 1; ++i) {
-            const int row = listing ? listing->rows.value(keyFor(paths[i]), -1) : -1;
-            const QString stem = row < 0 ? stemKeyOf(paths[i]) : listing->stemOf[std::size_t(row)];
+            const QString stem = stemOf(paths[i]);
             const auto same = known.constFind(stem);
             groups[std::size_t(i)] = same == known.constEnd() ? int(known.size()) : *same;
             if (same == known.constEnd()) known.insert(stem, groups[std::size_t(i)]);
@@ -924,9 +923,59 @@ struct CullingController::Private {
         held.erase(from, held.end());
         for (const Held& one : rest) takeBack(one, code, why, help);
     }
-    // Gives the service as much as it should have. Each write that ends calls it again.
-    void handOver() {
-        if (queueClosed || probing) return;
+    // The app closes. The service gets all that is still here, in the order of the marks, and writes for as long as it may.
+    void handOverAll() {
+        fold();
+        portion = std::max(portion, pace.most);
+        handOver(true);
+    }
+    // A photo that was marked several times is written once, with all of it, where its last mark stands. Not if a photo that can share its
+    // sidecar was marked in between: there, the last key wins.
+    void fold() {
+        if (std::all_of(held.begin(), held.end(), [this](const Held& one) { return one.command == held.front().command; })) return;
+        struct Step { const Held* from{}; QString path{}, stem{}; xmp::Edit edit{}; Kinds kinds{}; bool over{}; };
+        std::vector<Step> steps;
+        steps.reserve(std::size_t(heldPhotos));
+        QHash<QString, std::size_t> last;       // by what can share a sidecar
+        for (const Held& one : held) {
+            for (qsizetype i = one.at; i < one.photos.size(); ++i) {
+                Step now{&one, one.photos[i], stemOf(one.photos[i]), one.edit, one.kinds};
+                if (const auto before = last.constFind(now.stem); before != last.constEnd() && steps[*before].path == now.path) {
+                    Step& earlier = steps[*before];
+                    now.edit = sidecar::combined(earlier.edit, now.edit);
+                    now.kinds |= earlier.kinds;
+                    earlier.over = true;
+                    drop(now.path, [id = earlier.from->id](const Wait& wait) { return wait.held == id; });
+                }
+                last.insert(now.stem, steps.size());
+                steps.push_back(std::move(now));
+            }
+        }
+        std::deque<Held> left;
+        const Step* before = nullptr;
+        heldPhotos = 0;
+        for (const Step& step : steps) {
+            if (step.over) continue;
+            const bool follows = before && before->from == step.from && isSame(before->edit, step.edit);
+            if (!follows) left.push_back({++lastHeld, step.from->command, step.from->mark, 0, 0, {}, {}, step.edit, step.kinds});
+            Held& now = left.back();
+            now.kinds |= step.kinds;
+            now.groups.push_back(!follows ? 0 : now.groups.back() + (before->stem == step.stem ? 0 : 1));
+            now.photos << step.path;
+            ++heldPhotos;
+            for (Wait& wait : waits[step.path]) if (wait.held == step.from->id) { wait.held = now.id; wait.edit = now.edit; }
+            before = &step;
+        }
+        held = std::move(left);
+    }
+    static bool isSame(const xmp::Edit& a, const xmp::Edit& b) { return a.stars == b.stars && a.flag == b.flag && a.label == b.label && a.starsUnknown == b.starsUnknown; }
+    QString stemOf(const QString& path) const {
+        const int row = listing ? listing->rows.value(keyFor(path), -1) : -1;
+        return row < 0 ? stemKeyOf(path) : listing->stemOf[std::size_t(row)];
+    }
+    // Gives the service as much as it should have, or `all` if the app closes. Each write that ends calls it again.
+    void handOver(bool all = false) {
+        if (queueClosed || (probing && !all)) return;
         qsizetype open = 0;
         for (const auto& write : std::as_const(sent)) open += write.weight;
         const bool before = std::exchange(handing, true);
@@ -934,11 +983,11 @@ struct CullingController::Private {
             Held& next = held.front();
             qsizetype end = std::min(next.at + portion, next.photos.size());
             const int weight = int(end - next.at);
-            if (open > 0 && open + weight > qsizetype(kAhead) * portion) break;
+            if (!all && open > 0 && open + weight > qsizetype(kAhead) * portion) break;
             while (end < next.photos.size() && next.groups[std::size_t(end)] == next.groups[std::size_t(end - 1)]) ++end; // a RAW file and its JPEG
             const QStringList photos = next.photos.mid(next.at, end - next.at);
             const quint64 id = service.write(photos, next.edit);
-            if (id == 0 && open > 0) break;     // there is room when one of them has ended
+            if (id == 0 && (all || open > 0)) break; // there is room when one of them has ended
             if (id == 0) {
                 const Held one = std::move(next);
                 held.pop_front();
@@ -1438,6 +1487,7 @@ CullingController::CullingController(SidecarService& service, Viewer viewer, QOb
         d->announce();
     });
     connect(&service, &SidecarService::writesPendingChanged, this, [this] { d->followSaving(); });
+    connect(&service, &SidecarService::finishing, this, [this] { d->handOverAll(); });
     // After the service, which has made its last writes then. Nothing is left to wait for.
     if (auto* app = QCoreApplication::instance()) connect(app, &QCoreApplication::aboutToQuit, this, [this] { d->queueClosed = true; d->followSaving(); d->followEnd(); });
     if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {

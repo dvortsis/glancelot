@@ -142,9 +142,11 @@ public:
     // nothing. An empty answer when it was cancelled.
     using Reader = std::function<std::vector<sidecar::PhotoMarks>(const QStringList& photos, std::stop_token cancel)>;
     Reader reader() const;
-    // Writes what is queued, for at most Options::closeMs, and takes nothing more. It runs by itself when the app quits.
+    // Asks for what is still to come with finishing(), writes what is queued, for at most Options::closeMs, and takes nothing more. It
+    // runs by itself when the app quits.
     void finishQueue();
 signals:
+    void finishing();                          // once, while write() still takes something: whoever holds writes back gives them now
     void finished(const glancelot::sidecar::WriteResult& result);
     void pendingChanged(const QStringList& photos);
     void writesPendingChanged();               // after finished() and pendingChanged()

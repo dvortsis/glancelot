@@ -1198,6 +1198,7 @@ struct SidecarService::Private {
     const std::shared_ptr<Lane> writes, reads;
     quint64 lastId{};
     QHash<QString, std::vector<std::pair<quint64, xmp::Edit>>> pending; // by photo, oldest first
+    bool finishing{};
     bool saidPending{};                             // what the last writesPendingChanged() was about
 
     void forget(const WriteResult& result) {
@@ -1231,6 +1232,7 @@ SidecarService::~SidecarService() {
     finishQueue();
 }
 void SidecarService::finishQueue() {
+    if (!std::exchange(d->finishing, true)) emit finishing();
     close(*d->reads, 0);
     close(*d->writes, d->writes->options.closeMs);
 }
