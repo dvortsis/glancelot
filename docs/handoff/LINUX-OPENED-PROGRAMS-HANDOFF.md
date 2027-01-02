@@ -6,7 +6,7 @@ Written for: the lead and the reviewer.
 | --- | --- |
 | Branch | `claude/linux-run-path`, draft pull request on `lead/integrate-25` |
 | Base | `8a2e297375381c1e79b0e573539fbaae67fd9b3e` |
-| Code tip | `413ab460`; after it only this document |
+| Code tip | the last commit named `fix(release)`; after it only this document |
 | Origin | Note N-2 of `docs/verification/KEYS-REVIEW-R3.md` |
 
 **No result yet.** Two runs are queued on the Linux machine. Nothing was built or run on the PC, the Python tests included.
@@ -33,10 +33,10 @@ F6 never ran the package build: its handoff lists `stage_linux.py` as unverified
 **Green** (`linux-run-path`, tag `package`):
 
 - `linux_package_stage`, `linux_package_audit`, `linux_package_smoke` (on Xvfb).
-- `linux_package_why`: with Qt's own marks the program starts without the variable, and doesn't start with another Qt in it. If only this one is red, the changed mark isn't needed and `prefer_own_libraries` can go.
+- `linux_package_why`: only our two programs keep the changed mark, and Qt's files get their own back. Expected line: `without the variable starts - with another Qt in it doesn't start`. If it says `starts` both times, Qt's files needn't be changed, and `prefer_own_libraries` is for `bin` only.
 - `packaging_checks`, `build_hardening`, `shell_associations`, `file_opening_ui`, `single_instance`, `own_plugins`, `tiff_plugin`, `recovery_startup`, `recovery_process`, `viewer_acceptance`.
 
-The log of `linux_package_stage` prints the run paths that Qt's libraries, ICU and plugins have before the change.
+The run is verbose, so its log has the output of green tests too. `linux_package_stage` prints the run paths that Qt's libraries, ICU and plugins have before the change.
 
 **Red** (tag `faults`): the programs have no run path, the script exports the variable again, and the mark isn't changed.
 
@@ -47,13 +47,13 @@ The log of `linux_package_stage` prints the run paths that Qt's libraries, ICU a
 | `linux_package_smoke` | red: `a program that the app opened got a changed LD_LIBRARY_PATH` |
 | `packaging_checks` | red: `test_own_libraries_come_first` only |
 
-A red `linux_package_stage` in the first run can come from F6 and not from this change: its notices for ICU and Qt's Linux documents have never met real files.
+A red `linux_package_stage` in the first run can come from F6 and not from this change: its notices for ICU and Qt's Linux documents have never met real files. The same goes for the `--version` and safe-mode steps of `linux_package_smoke`, which come before the JPEG with the wrong variable. The check of opened programs comes before all of them.
 
 ## Decisions taken
 
 - **`DT_RPATH` in the package.** The loader looks along `DT_RPATH` before `LD_LIBRARY_PATH`, and along `DT_RUNPATH` after it. The old script put our folder first. With `DT_RUNPATH`, a person whose own variable names another Qt 6 would get a mix of two Qts, so the package would be worse for them than before. `DT_RPATH` also serves libraries that have no run path of their own.
   - Changing it takes one number in each file, so no new tool. Alternatives: `patchelf` (a new dependency), or leaving that person with the mix.
-  - It changes Qt's files in the package, which their licences allow. `LINUX-PACKAGE.md` says so. Qt's SBOM documents in the package still have the checksums of Qt's own files; the package's `provenance.json` has those of the files in it.
+  - It changes Qt's files in the package, which their licences allow. `LINUX-PACKAGE.md` says so. In the SBOM documents, the TIFF plugin has the checksum of the file in the package, because they are now written after the change. Qt's own files still have Qt's checksums there. `provenance.json` has those of all files in the package.
 - **The build folder and the Docker image keep the usual order.** Only the packaging changes the mark. The Docker image sets its own variable, as before.
 - **The line in `shell_associations.cpp` is gone.** It would also have removed the person's own value, and with it the new test couldn't fail.
 - **No new permanent test in the suite.** Packing takes time, and the normal image has no `README.md` to pack. `Dockerfile.package` runs the audit and the smoke test for every package.
