@@ -35,10 +35,10 @@ using namespace glancelot::assets;
 namespace {
 constexpr int kWait = 10000;
 fs::path root() { return fs::path("/fixture"); }
-QString name(const fs::path& path) { return detail::displayPath(path.filename()); }
+QString name(const fs::path& path) { return assets::detail::displayPath(path.filename()); }
 std::vector<ListingInput> listing(const QStringList& names, const fs::path& directory = root()) {
     std::vector<ListingInput> entries;
-    for (const auto& n : names) entries.push_back({directory / detail::nativePath(n), true});
+    for (const auto& n : names) entries.push_back({directory / assets::detail::nativePath(n), true});
     return entries;
 }
 GroupingSnapshot groups(const QStringList& names, bool caseSensitive = false, bool truncated = false) {
@@ -62,7 +62,7 @@ std::map<QString, Exclusion> excluded(const Expansion& e) {
 }
 
 // A volume that exists only as name lists, so bounds and budgets don't need 100,000 real files or real seconds.
-struct FakeVolume final : detail::LookupBackend {
+struct FakeVolume final : assets::detail::LookupBackend {
     std::map<fs::path, QStringList> directories;
     std::map<fs::path, std::vector<std::pair<fs::path, bool>>> extra; // non-regular entries
     std::set<fs::path> gone;
@@ -80,7 +80,7 @@ struct FakeVolume final : detail::LookupBackend {
         clock += costPerRead;
         for (const auto& n : directories[directory]) {
             clock += costPerEntry;
-            if (!visit({directory / detail::nativePath(n), true})) return true;
+            if (!visit({directory / assets::detail::nativePath(n), true})) return true;
         }
         return true;
     }
@@ -95,11 +95,11 @@ struct FakeVolume final : detail::LookupBackend {
     std::chrono::steady_clock::time_point now() override { return clock; }
 };
 struct InstallVolume {
-    explicit InstallVolume(detail::LookupBackend& backend) { detail::setLookupBackendForTests(&backend); }
-    ~InstallVolume() { detail::setLookupBackendForTests(nullptr); }
+    explicit InstallVolume(assets::detail::LookupBackend& backend) { assets::detail::setLookupBackendForTests(&backend); }
+    ~InstallVolume() { assets::detail::setLookupBackendForTests(nullptr); }
 };
 // Holds a lookup open until the test lets it go, so cancellation and supersession are deterministic.
-struct GatedVolume final : detail::LookupBackend {
+struct GatedVolume final : assets::detail::LookupBackend {
     std::mutex mutex;
     std::condition_variable wake;
     bool open{false};
@@ -115,7 +115,7 @@ struct GatedVolume final : detail::LookupBackend {
     bool caseSensitive(const fs::path&, const fs::path&) override { return false; }
     std::chrono::steady_clock::time_point now() override { return std::chrono::steady_clock::now(); }
 };
-fs::path nativeOf(const QString& path) { return detail::nativePath(path); }
+fs::path nativeOf(const QString& path) { return assets::detail::nativePath(path); }
 QString touch(const QTemporaryDir& dir, const QString& fileName, const QByteArray& bytes = "generated") {
     QFile file(dir.filePath(fileName));
     if (file.open(QIODevice::WriteOnly)) file.write(bytes);
@@ -143,12 +143,12 @@ QStringList namesIn(const QVariantList& rows, const char* key = "name") {
 }
 // The real filesystem, with the reads counted per folder and the case rule optionally forced, so a test can see how often a
 // plan reads its destination and what an insensitive volume does on a sensitive test machine.
-struct CountingRealVolume final : detail::LookupBackend {
-    detail::LookupBackend& real = detail::activeLookupBackend();
+struct CountingRealVolume final : assets::detail::LookupBackend {
+    assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
     std::map<QString, int> reads;
     std::optional<bool> forceCaseSensitive;
     bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
-        ++reads[QDir::cleanPath(detail::displayPath(directory))];
+        ++reads[QDir::cleanPath(assets::detail::displayPath(directory))];
         return real.readDirectory(directory, visit);
     }
     std::optional<MutationTarget> snapshot(const fs::path& path) override { return real.snapshot(path); }
@@ -166,8 +166,8 @@ struct FaultHookScope { // clears the copy worker's hook when a test ends, passe
     ~FaultHookScope() { copy_safety::setFaultHookForTesting({}); }
 };
 struct NumberLimitScope {
-    explicit NumberLimitScope(int limit) { detail::setNumberLimitForTests(limit); }
-    ~NumberLimitScope() { detail::setNumberLimitForTests(0); }
+    explicit NumberLimitScope(int limit) { assets::detail::setNumberLimitForTests(limit); }
+    ~NumberLimitScope() { assets::detail::setNumberLimitForTests(0); }
 };
 QStringList warningsOf(const QSignalSpy& finished) { // successes that aren't clean
     QStringList out;
@@ -238,8 +238,8 @@ Ran runWith(const QStringList& sources, const QString& destination, CopyMoveServ
     return {failuresOf(finished), warningsOf(finished), batch[0][1].toInt()};
 }
 struct LookupScope { // restores the real filesystem when a test ends, passed or not
-    explicit LookupScope(detail::LookupBackend* backend) { detail::setLookupBackendForTests(backend); }
-    ~LookupScope() { detail::setLookupBackendForTests(nullptr); }
+    explicit LookupScope(assets::detail::LookupBackend* backend) { assets::detail::setLookupBackendForTests(backend); }
+    ~LookupScope() { assets::detail::setLookupBackendForTests(nullptr); }
 };
 QVariantMap planOf(CopyMoveService& service, const QStringList& paths, const QString& destination, const QString& scope,
                    CopyMoveService::TransferMode mode = CopyMoveService::TransferMode::Copy) {
@@ -407,9 +407,9 @@ private slots:
     }
     void hintsAreFencedByGeneration() {
         const auto snapshot = groups({"a.CR2", "a.jpg"});
-        QCOMPARE(detail::hintIfCurrent(&snapshot, 7), &snapshot);
-        QVERIFY(!detail::hintIfCurrent(&snapshot, 8));
-        QVERIFY(!detail::hintIfCurrent(nullptr, 7));
+        QCOMPARE(assets::detail::hintIfCurrent(&snapshot, 7), &snapshot);
+        QVERIFY(!assets::detail::hintIfCurrent(&snapshot, 8));
+        QVERIFY(!assets::detail::hintIfCurrent(nullptr, 7));
     }
 
     // --- File-only versus asset
@@ -549,7 +549,7 @@ private slots:
         for (std::size_t i = 0; i < requests; ++i) {
             const QString file = QString("IMG_%1.CR2").arg(i);
             files << file;
-            requested.push_back(root() / detail::nativePath(file));
+            requested.push_back(root() / assets::detail::nativePath(file));
         }
         volume.directories[root()] = files;
         const auto e = expand(requested, Scope::Asset, Operation::Trash, nullptr);
@@ -568,7 +568,7 @@ private slots:
         for (std::size_t i = 0; i < requests; ++i) {
             const QString stem = QString("IMG_%1").arg(i);
             files << stem + ".CR2" << stem + ".JPG";
-            requested.push_back(root() / detail::nativePath(stem + ".CR2"));
+            requested.push_back(root() / assets::detail::nativePath(stem + ".CR2"));
         }
         volume.directories[root()] = files;
         const auto e = expand(requested, Scope::Asset, Operation::Trash, nullptr);
@@ -585,7 +585,7 @@ private slots:
         std::vector<fs::path> requested;
         for (int i = 0; i < 1000; ++i) {
             files << QString("IMG_%1.CR2").arg(i) << QString("IMG_%1.JPG").arg(i);
-            requested.push_back(root() / detail::nativePath(QString("IMG_%1.CR2").arg(i)));
+            requested.push_back(root() / assets::detail::nativePath(QString("IMG_%1.CR2").arg(i)));
         }
         volume.directories[root()] = files;
         const auto e = expand(requested, Scope::FileOnly, Operation::Trash, nullptr);
@@ -1153,8 +1153,8 @@ private slots:
     void sidecarsStayWhenTheirFolderCantBeRead() {
         QFETCH(int, good);
         QFETCH(QString, then);
-        struct Once final : detail::LookupBackend {
-            detail::LookupBackend& real = detail::activeLookupBackend();
+        struct Once final : assets::detail::LookupBackend {
+            assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
             int good{};
             QString then;
             std::atomic_int reads{};
@@ -1171,8 +1171,8 @@ private slots:
         volume.then = then;
         QTemporaryDir media, bin;
         const QString jpg = touch(media, "a.jpg"), xmp = touch(media, "a.xmp");
-        detail::setLookupBackendForTests(&volume);
-        const auto real = qScopeGuard([] { detail::setLookupBackendForTests(nullptr); });
+        assets::detail::setLookupBackendForTests(&volume);
+        const auto real = qScopeGuard([] { assets::detail::setLookupBackendForTests(nullptr); });
         FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
         QSignalSpy ready(&service, &FileOperationService::planReady), finished(&service, &FileOperationService::finished);
         const quint64 id = service.planScoped({jpg}, "grid", "sidecars");
@@ -1292,8 +1292,8 @@ private slots:
     void aSidecarStaysInDoubt() {
         QFETCH(QString, scope);
         QFETCH(bool, late);
-        struct TakesItAway final : detail::LookupBackend {
-            detail::LookupBackend& real = detail::activeLookupBackend();
+        struct TakesItAway final : assets::detail::LookupBackend {
+            assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
             std::function<void()> then;                         // once, after the first look at the folder
             bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
                 const bool read = real.readDirectory(directory, visit);
@@ -1462,8 +1462,8 @@ private slots:
     }
     // Stop during the look at the folder is a Stop, and no sidecar is said to stay for a file.
     void stopWhileTheFolderIsReadAgain() {
-        struct Stops final : detail::LookupBackend {
-            detail::LookupBackend& real = detail::activeLookupBackend();
+        struct Stops final : assets::detail::LookupBackend {
+            assets::detail::LookupBackend& real = assets::detail::activeLookupBackend();
             std::atomic_int reads{};
             std::function<void()> stop;
             bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override { if (++reads == 3) stop(); return real.readDirectory(directory, visit); }
@@ -1607,14 +1607,14 @@ private slots:
         const QString jpg = touch(media, "IMG.jpg");
         touch(media, "IMG.xmp");
         GatedVolume volume;
-        detail::setLookupBackendForTests(&volume);
+        assets::detail::setLookupBackendForTests(&volume);
         FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
         QSignalSpy ready(&service, &FileOperationService::planReady);
         const quint64 fileScope = service.plan({jpg}, "grid");
         QTRY_VERIFY_WITH_TIMEOUT(volume.entered.load() == 1, kWait);
         const quint64 assetScope = service.planScoped({jpg}, "grid", "asset");
         volume.release();
-        detail::setLookupBackendForTests(nullptr); // the second plan's lookups run on the real volume
+        assets::detail::setLookupBackendForTests(nullptr); // the second plan's lookups run on the real volume
         QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, kWait);
         QCOMPARE(ready[0][0].toULongLong(), assetScope);
         QCOMPARE(ready[0][1].toMap()["scope"].toString(), QString("asset"));
@@ -1734,21 +1734,21 @@ private slots:
         std::stop_source stop;
         int asked = 0;
         stop.request_stop();
-        QCOMPARE(detail::firstFreeNumber([&](int) { ++asked; return false; }, stop.get_token()), 0);
+        QCOMPARE(assets::detail::firstFreeNumber([&](int) { ++asked; return false; }, stop.get_token()), 0);
         QCOMPARE(asked, 0);
-        QCOMPARE(detail::firstFreeNumber([&](int n) { return n == 7; }), 7);
-        detail::setNumberLimitForTests(5);
-        QCOMPARE(detail::firstFreeNumber([&](int n) { return n == 7; }), 0);
-        detail::setNumberLimitForTests(0);
+        QCOMPARE(assets::detail::firstFreeNumber([&](int n) { return n == 7; }), 7);
+        assets::detail::setNumberLimitForTests(5);
+        QCOMPARE(assets::detail::firstFreeNumber([&](int n) { return n == 7; }), 0);
+        assets::detail::setNumberLimitForTests(0);
     }
     void theDestinationReadStopsOnCancel() {
         QTemporaryDir target;
         for (int i = 0; i < 3; ++i) touch(target, QString("p%1.png").arg(i));
         std::stop_source stop;
         stop.request_stop();
-        const auto names = detail::NameSet::read(detail::nativePath(target.path()), stop.get_token());
+        const auto names = assets::detail::NameSet::read(assets::detail::nativePath(target.path()), stop.get_token());
         QVERIFY(!names.listed());
-        QVERIFY(detail::NameSet::read(detail::nativePath(target.path())).listed());
+        QVERIFY(assets::detail::NameSet::read(assets::detail::nativePath(target.path())).listed());
     }
 
     // ---- F-007: a copy never truncates or writes through a name that is taken, whenever it was taken
@@ -1775,7 +1775,7 @@ private slots:
         QVERIFY(service.confirmTransfer(summary["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth));
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 3, kWait);
         QVERIFY(!QFileInfo::exists(escaped));                // nothing written outside the destination
-        QVERIFY(detail::occupiedOnDisk(link));
+        QVERIFY(assets::detail::occupiedOnDisk(link));
         QCOMPARE(contents(target.filePath("a (2)")), QByteArray("ours"));
         QCOMPARE(contents(target.filePath("a (3)")), QByteArray("ours"));
         QCOMPARE(cstest::entriesIn(target.path()).size(), 3);
@@ -2029,7 +2029,7 @@ private slots:
         while (deep.size() < 300) deep += "/" + QString(40, 'd');
         QVERIFY(QDir().mkpath(deep));
         const QString a = touch(source, "a.txt", "first");
-        QVERIFY(!detail::occupiedOnDisk(deep + "/a.txt"));
+        QVERIFY(!assets::detail::occupiedOnDisk(deep + "/a.txt"));
         CopyMoveService service;
         QSignalSpy batch(&service, &CopyMoveService::batchFinished);
         int renames = 0, copies = 0;
@@ -2044,7 +2044,7 @@ private slots:
         QCOMPARE(contents(deep + "/a.txt"), QByteArray("first"));
         QCOMPARE(renames, 1);
         QCOMPARE(copies, 0); // renamed, not copied and deleted
-        QVERIFY(detail::occupiedOnDisk(deep + "/a.txt"));
+        QVERIFY(assets::detail::occupiedOnDisk(deep + "/a.txt"));
         touch(source, "a.txt", "second");
         service.enqueueTransfer({a}, deep, CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 2, kWait);
@@ -2533,7 +2533,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(warningsOf(finished), QStringList{});
         QCOMPARE(failuresOf(finished), QStringList{});
-        QVERIFY(!detail::occupiedOnDisk(source.filePath("Album")));
+        QVERIFY(!assets::detail::occupiedOnDisk(source.filePath("Album")));
         QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
 #endif
     }
@@ -3102,14 +3102,14 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(failuresOf(finished), QStringList{"link: LinkKept: a link to a folder is not moved file by file."});
         QCOMPARE(service.totalItems(), where.isEmpty() ? 1 : 4); // what is behind the link isn't counted as work
-        QVERIFY(detail::occupiedOnDisk(link));
+        QVERIFY(assets::detail::occupiedOnDisk(link));
         if (!dangling) QCOMPARE(contents(source.filePath("Elsewhere/theirs.txt")), QByteArray("theirs"));
         QStringList kept;
         if (where == "Album/Sub") kept << "Sub: SourceKept: the original folder could not be removed.";
         if (!where.isEmpty()) kept << "Album: SourceKept: the original folder could not be removed.";
         QCOMPARE(warningsOf(finished), kept);
         QCOMPARE(contents(target.filePath("Album/p.txt")) == "ours", !where.isEmpty());
-        QVERIFY(!detail::occupiedOnDisk(target.filePath((where.isEmpty() ? QString() : where + "/") + "link")));
+        QVERIFY(!assets::detail::occupiedOnDisk(target.filePath((where.isEmpty() ? QString() : where + "/") + "link")));
     }
     void aRenamedFolderKeepsItsLinks_data() {
         QTest::addColumn<bool>("noReplace"); // whether the filesystem has a no-replace rename
@@ -3195,8 +3195,8 @@ private slots:
         QCOMPARE(warningsOf(finished), QStringList{});
         QCOMPARE(contents(target.filePath("Album/s.lnk")), bytes);
         QCOMPARE(contents(target.filePath("s.lnk")), aloneBytes);
-        QCOMPARE(detail::occupiedOnDisk(inside), !move);
-        QCOMPARE(detail::occupiedOnDisk(alone), !move);
+        QCOMPARE(assets::detail::occupiedOnDisk(inside), !move);
+        QCOMPARE(assets::detail::occupiedOnDisk(alone), !move);
         QCOMPARE(service.totalBytes(), bytes.size() + aloneBytes.size());
         if (goal == "photo") QCOMPARE(QFileInfo(source.filePath("photo")).size(), 100 * 1024);
 #endif

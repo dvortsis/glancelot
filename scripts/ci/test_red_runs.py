@@ -39,6 +39,27 @@ class Failures(unittest.TestCase):
         log = "#31 1417.5 85/96 Test #85: a_ui ....***Failed 26.38 sec\n#31 1417.6 FAIL!  : ATests::late() Compared values are not the same\n"
         self.assertEqual(red_runs.failures(log), ["test ATests::late: Compared values are not the same"])
 
+    def test_output_with_the_number_of_its_test(self):
+        # ctest -V, as the Windows machine runs it: the output comes before the line that says how the program ended.
+        start, end = "      Start 101: a_ui\n", "13/14 Test #101: a_ui ....***Failed  188.24 sec\n"
+        late = "101: FAIL!  : ATests::late(row 1) no\n"
+        before = "      Start 7: b_tool\n1/14 Test   #7: b_tool ....***Failed  1 sec\n"
+        self.assertEqual(red_runs.failures(start + late + end), ["test ATests::late: (row 1) no"])
+        self.assertEqual(red_runs.failures(before + start + late + end), ["test ATests::late: (row 1) no", "test b_tool: Failed"])
+        self.assertEqual(red_runs.failures(start + late), ["test ATests::late: (row 1) no"])     # the log was cut off
+        self.assertEqual(red_runs.failures(late), ["test ATests::late: (row 1) no"])
+        self.assertEqual(red_runs.failures(start + late + "13/14 Test #101: a_ui ....   Passed    1 sec\n"), [])    # on purpose
+        two = start + "      Start 7: b_ui\n7: FAIL!  : BTests::early() no\n" + late + end + "14/14 Test   #7: b_ui ....***Failed  1 sec\n"
+        self.assertEqual(red_runs.failures(two), ["test ATests::late: (row 1) no", "test BTests::early: no"])
+
+    def test_why_the_recovery_process_failed(self):
+        said = "Recovery process verification FAILED: No actual software device evidence: rhi={'backend': 3}; evidence: /build/run-1\n"
+        reason = ["test recovery_process: Recovery process verification FAILED: No actual software device evidence: rhi={'backend': 3}"]
+        ended = "2/2 Test #48: recovery_process ....***Failed    8.94 sec\n"
+        self.assertEqual(red_runs.failures("    Start 48: recovery_process\n48: " + said + ended), reason)
+        self.assertEqual(red_runs.failures(ended + said), reason)
+        self.assertEqual(red_runs.failures(ended.replace("Failed", "Timeout")), ["test recovery_process: Timeout"])
+
     def test_a_program_without_a_named_test(self):
         self.assertEqual(red_runs.failures("1/2 Test #1: a_tool ...***Failed 1 sec\n"), ["test a_tool: Failed"])
         both = "FAIL!  : ATests::late() no\n1/2 Test #1: a_ui ...***Timeout 300 sec\n"
@@ -197,11 +218,13 @@ class LogFiles(unittest.TestCase):
     def test_which_files_are_red(self):
         with tempfile.TemporaryDirectory() as folder:
             for name, text in {"passed": "100% tests passed\nTT EXIT 0", "running": "building", "stopped": "LT EXIT 130", "broken": f"{HEAD}\nTT EXIT 91",
+                               "built": "built in 373 s\nno test matches\nTT EXIT 93", "no-image": "no test matches\nTT EXIT 93",
+                               "no-list": "built in 373 s\nTT EXIT 93", "no-build": "built in 3 s\nno test matches\nTT EXIT 95",
                                "red": "FAIL!  : ATests::late() no\n"}.items():
                 Path(folder, name + ".log").write_text(text, encoding="utf-8")
             files = [os.path.join(folder, name) for name in sorted(os.listdir(folder))]
             found = {r["name"]: r for r in red_runs.file_runs(files, set())}
-            self.assertEqual(sorted(found), ["broken", "red"])
+            self.assertEqual(sorted(found), ["broken", "no-build", "no-image", "no-list", "red"])
             self.assertEqual(found["broken"]["tested"], [HEAD])
             self.assertEqual(list(red_runs.file_runs(files, {r["key"] for r in found.values()})), [])
             old = time.time() - 4 * 3600
