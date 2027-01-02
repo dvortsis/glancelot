@@ -354,6 +354,7 @@ private slots:
         QVERIFY2(ended.code == 0, ended.errors.constData());
         QCOMPARE(log(), QStringList{"input in glancelot"});
         QVERIFY2(!ended.errors.contains("qttestability"), ended.errors.constData());
+        QVERIFY2(!ended.errors.contains("not expecting values"), ended.errors.constData()); // --no-resume has none
     }
     void qtsOptionsStillWork() {
         auto values = environment();

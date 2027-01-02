@@ -96,8 +96,14 @@ private slots:
         QCOMPARE(h->window->title(), kPhotoShown + kTitle);
         QTRY_VERIFY_WITH_TIMEOUT(says("topBarTitle", kPhotoShown), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(says("filmstripList", kPhotoShown), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(says("folderTree", kFolderShown), kWait);
         QVERIFY2(unusual().isEmpty(), qPrintable(unusual()));
+        {   // The folder panel shows when the layout has it and the person has opened it. Pinned, it doesn't hide with the other controls.
+            const auto closed = qScopeGuard([&] { h->viewer.setTreePinned(false); h->viewer.setTreeVisible(false); });
+            h->viewer.setTreePinned(true); h->viewer.setTreeVisible(true);
+            QTRY_VERIFY_WITH_TIMEOUT(named(h->window, "folderTree")->isVisible(), kWait);
+            for (const char* part : {"folderList", "pathBreadcrumbs"}) QTRY_VERIFY2_WITH_TIMEOUT(says(part, kFolderShown), part, kWait);
+            QVERIFY2(unusual().isEmpty(), qPrintable(unusual()));
+        }
         h->viewer.trigger("view-combined");
         QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "combinedMode") && says("photoGridView", kPhotoShown), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(says("gridFolderName", kFolderShown), kWait);
