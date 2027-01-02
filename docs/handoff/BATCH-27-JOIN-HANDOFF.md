@@ -133,8 +133,8 @@ All tests that came or changed with batches 25 to 27 were searched for paths tha
 | `b27`, `diaghud`, of `a3c18340` | Printed why: the top bar of the main window counted as under the pointer, and nothing else kept the controls. The pointer of the offscreen platform starts at 10,10, which is on that bar, and only a move in the same window ends it. So it was the test. It also meant that the check "the controls went during the download" couldn't fail in the row "photo view". Both rows now move the pointer off the bars before the download, and check that it is off them (`ce1c9524`) |
 | `b27`, `toast`, of `ce1c9524` | Queued: `cloud_files`, `cloud_files_ui`, `render_reuse`. All green |
 | `b27`, `faults`, of `ce1c9524` | Queued, seventeen faults: the eight of the join, and nine for the tables above. Red: all nine cases of `batch27_join`; `theyStayWhenTheSettingsCantBeWritten` and the three rows of `aStartPutsThemAside` in `unreadable_presets`; `path_writes`; `theJournalTellsACopyFromAMove`; `aSidecarThatGoesTakesItsRejectionAlong`; `aComparisonNamesIt`; `everyPlaceShowsItTheSameWay`; `theViewerLooksAheadOnlyAtPhotosThatAreHere`; in `nothingLiesOverTheDownload` the look "right to left"; and three rows of `aButtonStopsTheDownload`: "both" (the button left its place), "photo view" (the download didn't bring the controls), and "own window, main window in the photo view" (the controls went, with the condition of `b7fac684`) |
-| `b27`, `room`, of `ce1c9524` | Queued: the box without room for larger numbers. Red: all four rows of `aButtonStopsTheDownload`, at the width of the text |
-| `b27`, `hud`, of `ce1c9524` | Queued: the controls hide during a download. Red: both rows of `aButtonStopsTheDownload` with the photo view, at "the controls went during the download" |
+| `b27`, `room`, of `ce1c9524` | Replaced by the fault `width` in "The Stop button on Windows" |
+| `b27`, `hud`, of `ce1c9524` | Replaced by the fault `hud` in the same section |
 
 In the earlier run with faults, the rows of `batch27_join` after the third failed only because a question had been left open. That was corrected, so this run is the first to show them by themselves.
 
@@ -273,3 +273,50 @@ On the test machine's desktop the callback didn't come within 30 seconds. That i
 | The same build on the desktop | Green, without `SYNC-ROOT-`, and with the lines `CANCEL-FETCH:` and `ALLOCATED` |
 
 **Unverified.** The new lines for Stop and for the first read are for Windows only, so the Linux run doesn't even compile them. No fault was run against them: that Stop without the end of the process turns the test red is from reading.
+
+## The Stop button on Windows
+
+`f1747a37`, on `64738daf`. Changed: `ui/Main.qml` (the box of the download) and `tests/cloud_files_ui_tests.cpp`. **Nothing of it has been compiled or run yet**, because all runs are paused.
+
+On Windows three rows of `aButtonStopsTheDownload` were red, and all were green on Linux. A diagnosis on Linux measured the box, the bars and the pointer, with and without the program's fonts, at 100, 125 and 150 % scale. The same diagnosis hasn't run on Windows.
+
+| What | Cause | How sure | Now |
+|---|---|---|---|
+| "both" and "own window beside the grid": the text was narrower than the longest sentence | **The test.** It didn't load the program's fonts. The Windows log says that there is no font folder, and without any font Qt draws each letter as a wide box. The sentence then wraps, which it may | From the log and from reading. Linux had fonts, so it didn't show this | The test loads the fonts as the program does. It no longer measures the text, but checks what a person needs: the new test below |
+| "own window, main window in the photo view": the pointer was over a bar | **The test.** The pointer of the offscreen platform is at 10,10, on the top bar. The window with the photo came up while the test moved the pointer, and the move was lost | Seen on Linux: the top bar stayed hovered for 15 seconds, and a second move ended it. That Windows fails the same way is concluded from it | The test moves the pointer until it stays off the bars, and once more right before it looks |
+| The button moves when the numbers grow | **The app.** With large text the sentence can need one more line for larger numbers. The box grew and the button went up by 6 to 14 pixels, with no movement of the pointer | Measured on Linux, for example at 150 % text in a window of 1180 by 780 with the program's fonts | The box has the height for "888 of 888 MB" from the start, as it had the width |
+
+At 125 and 150 % scale the measured width of the sentence was the same as at 100 %. The width now comes from a text that is laid out like the real one, and no longer from `TextMetrics`.
+
+`growingNumbersLeaveTheButton` (new, two rows: in the main window and in a window of its own) lets the numbers grow at three text sizes and many widths of the window. Box and button must keep their place and the sentence must be whole. It also checks that it has seen a sentence with one line and one that got another line.
+
+**Decision taken.** With large text there can be room for a line that is still empty, and the sentence stands in the middle of it. The alternative was to let the box grow upward and keep the button at its lower edge, which would leave it off the middle of the box.
+
+**Found, and left.** The text in a pane that has a window of its own isn't in the program's font: that window doesn't pass the font on, so the system's own is used there. It can be read, but it looks different.
+
+**Runs to come**
+
+| Run | Has to show |
+|---|---|
+| Linux, `cloud-tests`, `stop`, of `f1747a37` | Green: `cloud_files`, `cloud_files_ui`, `batch26_join`, `batch27_join`, `translation_coverage_ui` |
+| Linux, `cloud-tests`, `stopfaults`, of `f1747a37` | Green: `stop_none`, `stop_none_125`, `stop_none_150`, `stop_none_nofonts`. Red: `stop_height` and `stop_width` in `growingNumbersLeaveTheButton`; `stop_hud` in the two rows of `aButtonStopsTheDownload` with the photo view |
+| Linux, `cloud-tests`, `oldnofonts`, of `64738daf` | A trial: the old test without any font. If the cause above is right, its rows "both" and "own window beside the grid" are red as on Windows |
+| Windows, `cloud-tests`, `plain` and `faults`, of `f1747a37` | The same, without `stop_none_nofonts` |
+
+For `docs/RED-RUNS.yaml`, once the runs have confirmed it:
+
+```yaml
+  - id: test-window-without-fonts
+    match: "CloudFilesUiTests::aButtonStopsTheDownload: .*'text->width\\(\\) \\+ 1 >="
+    cause: "The test program didn't load the program's fonts. Offscreen on Windows there are no others, so each letter was a wide box and the sentence wrapped."
+    lesson: "A test that loads the window loads the program's fonts first. It checks that nothing moves or is cut off, and doesn't compare a text with a width that it measured itself."
+    fix: "The test loads the fonts and looks at the button at many widths."
+    fixed_in: "f1747a37"
+
+  - id: pointer-move-lost-to-a-new-window
+    match: "CloudFilesUiTests::aButtonStopsTheDownload: \\(own window, main window in the photo view\\) '!overBars"
+    cause: "The test moved the pointer once, while another window came up. The bar under the old place stayed hovered."
+    lesson: "After a window has come up, move the pointer until the place has changed. Move between two points, because a move to the same one is none."
+    fix: "The test repeats the move until the pointer is off the bars, and again right before it looks."
+    fixed_in: "f1747a37"
+```
