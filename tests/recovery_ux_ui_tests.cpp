@@ -77,6 +77,7 @@ QPoint atRest(Harness& h, const std::function<QPoint()>& place) {
 void press(Harness& h, const QString& name) { QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, atRest(h, [&] { return sceneCenter(item(h, name)); })); }
 // The grid has listed its folder and placed its cursor. Until then it would undo what a test picks.
 bool gridAtRest(Harness& h) { return !h.viewer.loading() && !h.viewer.navigating() && !h.fileGrid.loading() && !item(h, "photoGrid")->property("placeCursor").toBool(); }
+QString slashes(const QString& folder) { return QDir::fromNativeSeparators(folder); } // without a photo, a folder has the system's separators
 bool opened(Harness& h, const QString& path) {
     return QTest::qWaitFor([&] { return h.viewer.isCurrentImage(path) && h.viewer.imageReady() && !h.viewer.loading() && !h.viewer.navigating(); }, kWait);
 }
@@ -426,7 +427,7 @@ private slots:
         Hold hold(rest->filePath("Nothing yet")); QVERIFY(h.viewer.activateTab(0)); QTRY_VERIFY_WITH_TIMEOUT(hold.state->asked > 0, kWait);
         QCOMPARE(h.viewer.filePath(), folder.path("p2.png")); h.viewer.trigger("refresh");
         QVERIFY(h.viewer.directoryPending()); QVERIFY(!h.viewer.loading()); hold.release();
-        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.filePath().isEmpty() && !h.viewer.directoryPending() && !h.viewer.navigating(), kWait); QCOMPARE(h.viewer.directory(), rest->filePath("Nothing yet"));
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.filePath().isEmpty() && !h.viewer.directoryPending() && !h.viewer.navigating(), kWait); QCOMPARE(slashes(h.viewer.directory()), rest->filePath("Nothing yet"));
         QCOMPARE(h.viewer.tabs().last().toMap()["image"].toString(), folder.path("p2.png"));
     }
     void backDoesNotWaitForTheDrive() {
@@ -793,10 +794,10 @@ private slots:
             QVERIFY(h.viewer.filePath().isEmpty()); QVERIFY(hold.state->held);
             h.viewer.next(); h.viewer.nextFolder(); h.viewer.openFolder(a.dir.filePath("away/y"));
             QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.directoryPending() && h.viewer.status().contains("can't reach y"), kWait);
-            QCOMPARE(buttons(h), QString("Retry*, Open a photo")); QCOMPARE(h.viewer.tabs().last().toMap()["folder"].toString(), later.root);
+            QCOMPARE(buttons(h), QString("Retry*, Open a photo")); QCOMPARE(slashes(h.viewer.tabs().last().toMap()["folder"].toString()), later.root);
         }
         QJsonObject settings; QVERIFY(readSettings(settings).ok()); const auto saved = settings["windows"].toObject()["9"].toObject();
-        QCOMPARE(saved["folder"].toString(), later.root); QCOMPARE(saved["image"].toString(), QString());
+        QCOMPARE(slashes(saved["folder"].toString()), later.root); QCOMPARE(saved["image"].toString(), QString());
         App h; QVERIFY(h.window); QVERIFY(activate(h)); h.viewer.setWindowSlot(9); h.viewer.restoreWindow(); QVERIFY(opened(h, later.path("p1.png")));
     }
     // The photo on screen gets another name, or is deleted, while the person is on the way to another folder. They still get there, and
