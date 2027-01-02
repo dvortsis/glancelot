@@ -75,3 +75,51 @@ Before the merge, the first of the two open runs has to pass, and the fault run 
 
 - Every test result, on both systems. On Windows the decoder and the changed tests haven't been compiled.
 - Real icons. None with a wrong checksum is known.
+
+# Second round
+
+**Verdict: APPROVED.** Nothing blocking in `git diff 117e62d7 2652790b`. The code is `2ddcac19`; `2652790b` only changes the handoff. By reading, as before; the same reviewer. The two fault runs are still open.
+
+The lead has decided D-1: a PNG with a damaged header gives an error if that picture could be the largest, and a damaged smaller one doesn't matter. This round checks that the code does so.
+
+| From the first round | Now |
+| --- | --- |
+| D-1 | Done. The damaged PNG is passed over if the directory lists it as smaller than the largest whole picture. A side of 0 counts as any size, and the same size isn't smaller |
+| N-1: `failDecode()` without a test | Done for Linux: `aFileReplacedWhileItsFormatIsReadCanPass`, with a fault. It is skipped on Windows |
+| N-2: the capabilities page | Done |
+| N-3: length and checksum in one fault | Done: a fault and a row for each |
+| N-4: bitmaps | As before, nothing to do |
+
+## What was checked
+
+- **Bounds.** The two looks at a PNG header get 40 bytes or none, and without bytes the first one says no. The listed size is two single bytes, so the largest product is 65,025, or the highest 64-bit number for a side of 0. It is only compared, never added to or multiplied. The number of pictures, the offsets and the lengths are limited as before.
+- **Made-up sizes.** No size from a damaged header is used any more. A whole header with a made-up size meets the same limits as before: 32,768 a side and 256 MiB, before any pixel is read. Nothing new is allocated.
+- **Order.** The comparison comes after all pictures, so the place of the damaged one plays no part. If no picture is whole, the file is refused: a listed size is at least 1, and so is the area of "none yet".
+- **Good icons.** With no damaged PNG header in the file, each step is the one from `main`, and so are the size, the colours and the transparency. No good icon can become smaller or blurred through this.
+- **The choice is the same everywhere,** because it is still made in one function.
+- **The test with the pipe** depends on no time. The decoder looks at the file without opening it, then opens it and waits there for the other end. The test gets that end only then, replaces the file, and lets go. The wait has a deadline of 20 s.
+
+## Notes, not blocking
+
+- **R2-1: one kind of damaged file is worse off than on `main`.** A PNG of 400 by 300 is listed as 144 by 44, because the program that wrote it cut the numbers off at one byte. A wrong byte in its checksum or its colours gave an error on `main`. Now it is passed over beside a whole picture of 256 by 256, and that one is shown without a word. It takes two faults in one file, and the handoff names the case, though not that `main` gave an error. To close it: if the damaged header states a size whose last bytes are the listed ones, count the stated size too.
+- **R2-2: the handoff still says that no test has run.** It needs the results once the fault runs are in.
+
+## Runs
+
+On the Linux test machine at `2652790b`, all 10 passed: `format`, `decode_tier`, `format_fixtures`, `format_gaps`, `gif_clear_pixels`, `metadata`, `reader_limits`, `thumbnails`, `diagnostics`, `fs_watch`. The hosted `guard` and `core` jobs passed. The tip merges with `main` without a conflict.
+
+**What the fault runs have to show.** These follow from reading the two patches:
+
+| Patch | Has to be red | Has to stay green |
+| --- | --- | --- |
+| `fault1`, `format` | `testDamagedIcon`: the 4 rows that begin with "PNG:". `testIconWithDamagedHeader`: `length`, `size and colours`, `checksum`. `testIconReplacedWhileItIsRead`. `testIconLargerThanItsDirectoryCanSay`. The older `testBitmapOverSizeLimit` | `testIconWithDamagedHeader`: `signature`, `kind`. `testIconWithDamagedSmallerPicture` |
+| `fault1`, `decode_tier` | `aLargeIconIsRaisedToFullDetail`: `icon`, `cursor`. `aFileReplacedWhileItsFormatIsReadCanPass`: `replaced`. The older `theAdmissionMayOnlyRaiseAFit` | `aFileReplacedWhileItsFormatIsReadCanPass`: `the same`. `aSmallIconIsTheSameInBothSteps` |
+| `fault2`, `format` | `testDamagedIcon`: "PNG: damaged, listed as 256 or more" and "PNG: damaged, listed as large as the whole one". `testIconWithDamagedSmallerPicture`. `testIconWithDamagedHeader`: `length`, `kind`, `size and colours`, `checksum` | `testDamagedIcon`: "PNG: the largest is damaged" and "PNG: all damaged". `testIconWithDamagedHeader`: `signature` |
+
+A row that should be red and is green means that its test doesn't catch its fault, and the packet goes back.
+
+## Not verified
+
+- The two fault runs.
+- Windows: neither the decoder nor the changed tests have been compiled there.
+- Real icons with a damaged header. None is known.
