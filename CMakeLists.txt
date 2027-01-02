@@ -416,6 +416,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/FolderPanelTests.cmake) # FOLDER-PANEL-OVERLAY
   include(cmake/MenuTargetTests.cmake) # MENU-TARGET
   include(cmake/OpenFasterTests.cmake) # NO-NEEDLESS-RESTART, OPEN-BEFORE-THUMBNAILS, GRID-KEEPS-LIST, DECODER-AHEAD
+  include(cmake/B9Tests.cmake) # B9 (F057)
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

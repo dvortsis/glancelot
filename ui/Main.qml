@@ -647,6 +647,7 @@ ApplicationWindow {
             if(id.indexOf("pane-freeze-") !== 0 && app.monitor.paneRoutes[pane] && app.monitor.paneRoutes[pane].frozen) return qsTr("Unfreeze the pane before moving it.")
         }
         if (id === "kept-files") { const kept = viewer.restartReport; return !kept || (kept.state === "ready" && kept.empty) ? qsTr("There are no kept files.") : "" }
+        if (id === "workspace-restore") return viewer.workspaceRestore().available ? "" : qsTr("There are no tabs to restore.")
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -2555,6 +2556,8 @@ ApplicationWindow {
         onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
         z: 25
+        noticeTop: Math.max(app.isDetached("preview") ? 0 : Math.max(recoveryState.end, emptyState.visible ? emptyState.y + emptyState.height * (1 + emptyState.scale) / 2 : 0),
+                            photoGrid.visible && !app.isDetached("grid") ? photoGrid.y + photoGrid.stateEnd : 0) // B9
         noticeBottom: Math.min(cullingBar.detached ? Infinity : cullingBar.noticeFloor, statusToast.visible && statusToast.waiting ? statusToast.y : Infinity)
         onFlowClosed: Qt.callLater(() => { if (!app.modalOpen) app.focusContent() }) // the results of a paste may open now
     }
@@ -2587,6 +2590,7 @@ ApplicationWindow {
             if (text === unconfirmedText) deleteFlow.keepNotice(text, "info"); else deleteFlow.showNotice(text, "info")
         }
     }
+    WorkspaceRestore { host: app; notices: deleteFlow } // B9 (F057)
     SavingMarks { // C2A: the window waits for marks that are being written
         id: savingMarks
         host: app

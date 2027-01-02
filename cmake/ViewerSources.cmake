@@ -14,7 +14,9 @@ set(GLANCELOT_VIEWER_SOURCES
   src/app/compare_follow.cpp src/app/compare_follow.hpp
   src/app/compare_session.cpp include/glancelot/compare_panes.hpp
   src/app/compare_surface.cpp src/app/compare_surface.hpp
-  src/app/settings_file.cpp include/glancelot/settings_file.hpp)
+  src/app/settings_file.cpp include/glancelot/settings_file.hpp
+  # B9 (F057): the tabs that a crash left open.
+  src/app/restore_offer.cpp src/app/restore_offer.hpp)
 # EN-04: the context services src/app/viewer_context.hpp installs beyond the controller.
 # Every target that loads the shipped ui/Main.qml through that helper compiles this list
 # (input_ui, pathbar_ui, grid_ui, fs_watch_ui, monitor_customization_ui, command_routing).

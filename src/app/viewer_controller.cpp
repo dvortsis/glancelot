@@ -26,6 +26,7 @@
 #include "recovery_tabs.hpp"
 #include "drive_look.hpp" // E4
 #include "recovery_ux.hpp"
+#include "restore_offer.hpp" // B9 (F057)
 #include "window_claim_guard.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/filter_state.hpp"
@@ -726,6 +727,7 @@ struct ViewerController::Private {
             if(state.begun&&(!recoveryResumeReady||beginFailureReported)) {
                 beginFailureReported=false;
                 recoveryResumeReady=true;recoveryResume=state.beginning.previous;
+                restoreOffer.recovered(recoveryResume); // B9
                 if(status=="Browsing recovery is unavailable. You can keep viewing images.") {
                     status="Browsing recovery is available.";emit q->stateChanged();
                     if(!alive||epoch!=recoveryEpoch)return;
@@ -2613,6 +2615,36 @@ struct ViewerController::Private {
         },{},displayPath(nav.snapshot().directory)});
         recoveryUx.steps(navigationGeneration);stepJob=navigationGeneration;
     }
+    // B9 (F057): adds the tabs of before a crash beside the open ones and goes to `active`, like a switch to any other tab. Returns what
+    // doesn't fit in. What was opened since keeps its tab, and with nothing open the tabs take the window, as restoreWindow() does.
+    QList<TabRecord> addTabs(const QList<TabRecord>& saved,int active) {
+        const auto here=activeLocation(),target=saved.at(active);
+        const bool nothing=tabList.isEmpty()&&here==TabRecord{};
+        auto all=tabList.isEmpty()?QList<TabRecord>{here}:tabList;
+        all[activeTabIndex]=here;
+        if(nothing)all.clear();
+        const auto room=recovery::MaxTabs-all.size();
+        QList<TabRecord> fresh,left;
+        for(const auto& record:saved)if(!all.contains(record))fresh.append(record);
+        while(fresh.size()>room) { // the one that was active is the last to stay out
+            const auto last=fresh.size()>1&&fresh.last()==target?fresh.size()-2:fresh.size()-1;
+            left.prepend(fresh.takeAt(last));
+        }
+        all+=fresh;
+        const auto index=int(all.indexOf(target));
+        if(index<0)return left; // no room for any
+        if(all.size()>1)tabList=all;
+        if(!nothing){if(!q->activateTab(index)){positionDirty=slot>0;if(positionDirty)positionTimer.start();emit q->tabsChanged();}return left;}
+        activeTabIndex=all.size()>1?index:0;
+        compare.end();settleOn(target);
+        positionDirty=slot>0;if(positionDirty)positionTimer.start();
+        emit q->tabsChanged();
+        goToTarget();
+        return left;
+    }
+    // Declared last, so that it goes first.
+    glancelot::RestoreOffer restoreOffer{q,{[this]{return glancelot::RestoreOffer::Now{safeMode,explicitPositionIntent,restoreRequested,!loading&&!q->navigating(),activeLocation()};},
+                                            [this](const QList<TabRecord>& saved,int active){return addTabs(saved,active);}}};
 };
 
 ViewerController::ViewerController(QObject* parent):QObject(parent),d((glancelot::resource::configureProcessLedger(),std::make_unique<Private>(this))){ // E1: ledger budget construction first
@@ -2674,6 +2706,7 @@ void ViewerController::setWindowClaim(const glancelot::WindowClaim& identity){
 void ViewerController::keepDecoderReady(const QString& lockFile){d->decoderAhead.enable(lockFile);}
 void ViewerController::setSafeMode(bool enabled){if(d->safeMode==enabled)return;d->safeMode=enabled;emit stateChanged();}
 void ViewerController::flushWindowPosition(){d->writePosition();}
+QObject* ViewerController::workspaceRestore() const{return &d->restoreOffer;} // B9 (F057)
 void ViewerController::restoreWindow(){
     if(d->safeMode||d->explicitPositionIntent||d->slot<=0||!d->path.isEmpty()||d->restoreRequested)return;
     QString folder,image;
