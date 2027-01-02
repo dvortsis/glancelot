@@ -18,7 +18,7 @@ Nothing is blocking.
 
 ## Not blocking
 
-- **R1, PRESETS-UNREADABLE, tests, `pane_layout.cpp:331`.** No row covers the case that the settings can't be written after the old presets have their own file. Without that line, every row would stay green. By reading, the line is right, and the handoff names the case as only read through. A row is cheap: make a folder called `settings.json.bak` in the settings folder, save a preset, and expect no kept file, the old value still in the settings and "The preset could not be saved."
+- **R1, PRESETS-UNREADABLE, tests, `pane_layout.cpp:332`.** No row covers the case that the settings can't be written after the old presets have their own file. Without that line, every row would stay green. By reading, the line is right, and the handoff names the case as only read through. A row is cheap: make a folder called `settings.json.bak` in the settings folder, save a preset, and expect no kept file, the old value still in the settings and "The preset could not be saved."
 
 ## The points of the first review
 
