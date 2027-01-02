@@ -219,8 +219,10 @@ Item {
         return list.slice(0, first).concat(rest.filter(n => !n.canWait), rest.filter(n => n.canWait))
     }
     // A second one doesn't take the place of the first, which nobody may have read. It is spoken now, and shown when that is closed.
-    function keepNotice(text, kind, canWait) {
-        if (!keptNotices.some(n => n.text === text)) keptNotices = queued(keptNotices.concat([{ text: text, kind: kind || "info", canWait: canWait === true }]))
+    function keepNotice(text, kind) { keep(text, kind, false) }
+    function keepWaitingNotice(text, kind) { keep(text, kind, true) } // its own name: C++ calls keepNotice with exactly two arguments
+    function keep(text, kind, canWait) {
+        if (!keptNotices.some(n => n.text === text)) keptNotices = queued(keptNotices.concat([{ text: text, kind: kind || "info", canWait: canWait }]))
         noticeLabel.Accessible.announce(text)
     }
     // One of several that differ only in a name, such as ten new folders. The next one joins the first, so that nobody closes ten of them.

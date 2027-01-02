@@ -23,8 +23,8 @@ Item {
                               chosen: () => { flow.offer.restore(); if (!flow.host.modalOpen) Qt.callLater(flow.host.focusContent) }, closed: () => {} })
     }
     function begin() {
-        if (offer.safeMode) notices.keepNotice(qsTr("Safe mode starts without your folders, tabs and settings. They are kept, and come back when you start Glancelot as usual."), "info", true)
-        else if (offer.resetFile.length > 0) notices.keepNotice(host.fillText(qsTr("Glancelot has started with its default settings, and without your folders and tabs. The settings from before are kept in “%1”."), [offer.resetFile]), "info", true)
+        if (offer.safeMode) notices.keepWaitingNotice(qsTr("Safe mode starts without your folders, tabs and settings. They are kept, and come back when you start Glancelot as usual."), "info")
+        else if (offer.resetFile.length > 0) notices.keepWaitingNotice(host.fillText(qsTr("Glancelot has started with its default settings, and without your folders and tabs. The settings from before are kept in “%1”."), [offer.resetFile]), "info")
         if (offer.available) ask()
     }
     Component.onCompleted: Qt.callLater(begin) // the notices are there by then

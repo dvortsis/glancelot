@@ -102,6 +102,20 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(isOpen(there->path(0)), kWait); QCOMPARE(h->viewer.tabs().size(), qsizetype(2));
         h->viewer.trigger("workspace-restore"); QCOMPARE(h->viewer.tabs().size(), qsizetype(2));
     }
+    // The same button brings the last one, once a tab is closed.
+    void itSaysWhatHasNoRoom() {
+        QList<TabLocation> tabs{at(*there)};
+        for (int i = 1; i < recovery::MaxTabs; ++i) tabs << TabLocation{other.filePath(QString("t%1").arg(i)), {}};
+        recover(tabs, 0); QTRY_COMPARE_WITH_TIMEOUT(text(), QString("Glancelot closed unexpectedly while 8 tabs were open."), kWait);
+        click("deleteNoticeOffer");
+        QTRY_COMPARE_WITH_TIMEOUT(text(), QString("There is no room for the tab “t7”. Close another tab, then restore it."), kWait);
+        QVERIFY(shown("deleteNoticeOffer")); QCOMPARE(h->viewer.tabs().size(), qsizetype(recovery::MaxTabs));
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(there->path(0)), kWait);
+        QVERIFY(h->viewer.closeTab(2)); QCOMPARE(text(), QString("There is no room for the tab “t7”. Close another tab, then restore it."));
+        click("deleteNoticeOffer");
+        QTRY_COMPARE_WITH_TIMEOUT(h->viewer.tabs().size(), qsizetype(recovery::MaxTabs), kWait); QCOMPARE(h->viewer.activeTab(), recovery::MaxTabs - 1);
+        QVERIFY(h->viewer.tabs().last().toMap().value("folder").toString().endsWith("t7")); QTRY_COMPARE_WITH_TIMEOUT(text(), QString(), kWait);
+    }
     void itEndsAComparisonAsAnyTabDoes() {
         QMetaObject::invokeMethod(h->object("compareFlow"), "begin", Q_ARG(QVariant, QStringList({here->path(0), here->path(1)})));
         QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "comparing"), kWait);
