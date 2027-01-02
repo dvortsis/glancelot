@@ -26,6 +26,7 @@ Item {
     property bool replanning: false
     property var requestPaths: []
     property string requestOrigin: ""
+    property var requestSeenFiles
     property int done: 0
     property int total: 0
     property bool stopping: false
@@ -43,6 +44,7 @@ Item {
     property int movedCount: 0
     property var failures: []
     property string noticeText: ""
+    property real noticeBottom: Infinity // C2A: the top of what else is at the bottom of the photo
     // "info" (nothing happened, and why), "alert" (something went wrong), "warning" (it was done, with a word about it) or "success"
     property string noticeKind: "info"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
@@ -84,7 +86,10 @@ Item {
         }
         return text
     }
-    function rejectionText(reason, message) {
+    function rejectionText(reason, message, path) {
+        const notShown = reason === "anotherFile" || reason === "anotherFolder" || reason === "changedSinceSeen"
+        if (notShown && fileGrid.ticksBehind && fileGrid.standsForEarlier(path))
+            return qsTr("It was replaced or changed after you selected it, so it stays in place. Check it, select it again, then try again.")
         const inside = message && message.length > 90 ? message.slice(0, 40) + "…" + message.slice(-49) : message
         return ({ missing: "It no longer exists.",
                   root: "Drives and other top-level locations can't be moved to the " + trashName + ".",
@@ -95,6 +100,9 @@ Item {
                   pathTooLong: "Its path is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
                   pathInsideTooLong: "The path of “" + inside + "” in it is too long for the " + trashName + ". Shorten a folder name in that path, then try again.",
                   notChecked: "Not everything in it could be checked, so it can't be moved. Make sure you can open every folder in it, then try again.",
+                  anotherFile: qsTr("It's another file by now, so it stays in place. Check it, then try again."),
+                  anotherFolder: qsTr("It's another folder by now, so it stays in place. Check it, then try again."),
+                  changedSinceSeen: qsTr("It changed after it was shown here, so it stays in place. Check it, then try again."),
                   special: "It's a device or system file." })[reason] || "It can't be moved."
     }
     function outcomeText(outcome, message) {
@@ -127,16 +135,19 @@ Item {
     }
 
     // Entry point for every origin (grid header, tree row menu, command). Nothing is touched until confirm.
-    function request(paths, origin, folder) {
+    function request(paths, origin, folder) { requestSeen(paths, origin, folder, undefined) }
+    // `seen`: the files that were shown under these paths (SeenFiles), from the pane the command came from. Every plan of this request
+    // is compared with it, also a later one for another scope.
+    function requestSeen(paths, origin, folder, seen) {
         if (!paths || paths.length === 0) return
         if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish."); return }
         summary = null; stopping = false; held = false; offerWaits = false; done = 0; total = 0
         scope = "file"; replanning = false
-        requestPaths = paths; requestOrigin = origin
+        requestPaths = paths; requestOrigin = origin; requestSeenFiles = seen
         requestedCount = paths.length
         requestFolder = folder || ""
         phase = "planning"
-        planId = fileOperations.planScoped(paths, origin, scope)
+        planId = fileOperations.planScoped(paths, origin, scope, seen)
         confirmDialog.open()
     }
     // A new immutable plan, which supersedes the one on screen. Move to the Trash waits for it, so what's confirmed is what's shown.
@@ -144,7 +155,7 @@ Item {
         if (phase !== "confirm" || next === scope) return
         scope = next
         replanning = true
-        planId = fileOperations.planScoped(requestPaths, requestOrigin, scope)
+        planId = fileOperations.planScoped(requestPaths, requestOrigin, scope, requestSeenFiles)
     }
     function confirmPlan() {
         if (phase !== "confirm" || replanning || targets.length === 0 || summary.id !== planId) return
@@ -206,13 +217,17 @@ Item {
     }
     // One of several that differ only in a name, such as ten new folders. The next one joins the first, so that nobody closes ten of them.
     // `group`: { id, name, say(names, whole) }, where say() puts all of them into one text, for the screen or, with the whole names, for a
-    // screen reader. `text` is about the new one only, and is what is spoken now.
+    // screen reader. `text` is about the new one only, and is what is spoken now. closed(names), if there is one, is for the person's closing.
     function joinNotice(text, kind, group) {
         const at = keptNotices.findIndex(n => n.group === group.id)
         const names = (at < 0 ? [] : keptNotices[at].names).concat([group.name])
-        const one = { text: group.say(names, false), spoken: group.say(names, true), kind: kind, group: group.id, names: names }
+        const one = { text: group.say(names, false), spoken: group.say(names, true), kind: kind, group: group.id, names: names, closed: group.closed }
         keptNotices = at < 0 ? keptNotices.concat([one]) : keptNotices.map((n, i) => i === at ? one : n)
         noticeLabel.Accessible.announce(text)
+    }
+    // What a joined one says has changed without a new one. With nothing left to say, it goes.
+    function restateNotice(group, say) {
+        keptNotices = keptNotices.map(n => n.group === group ? Object.assign({}, n, { text: say(n.names, false), spoken: say(n.names, true) }) : n).filter(n => n.text.length > 0)
     }
     // One that leads somewhere. `offer`: { id, text, kind, button, spokenButton, chosen(), closed() }. closed() is only for the person's own
     // closing. There is one of each id.
@@ -224,11 +239,11 @@ Item {
     function withdrawNotice(id) { keptNotices = keptNotices.filter(n => !n.offer || n.offer.id !== id) }
     function closeNotice() { // the one on screen
         if (noticeText.length > 0) { noticeText = ""; noticeTimer.stop(); return }
-        const offer = keptOffer
+        const offer = keptOffer, one = keptNotices[0]
         if (noticeOffer.activeFocus && keptNotices.length > 1) noticeClose.forceActiveFocus(Qt.TabFocusReason) // the next one may have no such button
         keptNotices = keptNotices.slice(1)
         if (keptNotice.length > 0) noticeLabel.Accessible.announce(spokenNotice)
-        if (offer) offer.closed()
+        if (offer) offer.closed(); else if (one && one.closed) one.closed(one.names)
     }
     // The keys that press its buttons or close it do nothing else then, also where one is a shortcut, as Space is at a photo.
     function pressesNotice(event) {
@@ -250,13 +265,13 @@ Item {
                 const blocked = flow.host.commandBlockedReason(id)
                 if (blocked.length) { flow.showNotice(blocked); return }
                 const target = flow.host.actionTarget()
-                if (target.paths.length > 0) flow.request(target.paths, target.origin, target.folder)
+                if (target.paths.length > 0) flow.requestSeen(target.paths, target.origin, target.folder, flow.host.actionSeen())
                 else flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
             }
             else if (id === "delete-current-file") {
                 const item = flow.host.previewItem // what the preview shows, whichever pane has the keys
                 if (item.length > 0) {
-                    flow.request([item], "command", viewer.directory)
+                    flow.requestSeen([item], "command", viewer.directory, flow.host.previewSeen())
                 } else {
                     flow.showNotice(qsTranslate("Main", "No photo is currently open to move to the %1.").arg(flow.trashName))
                 }
@@ -451,7 +466,7 @@ Item {
                         spacing: 0
                         Layout.fillWidth: true
                         Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.message) }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: "and " + (flow.rejected.length - flow.shownNames) + " more" }
@@ -593,7 +608,7 @@ Item {
         readonly property string text: flow.shownNotice
         readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
         readonly property bool raised: flow.noticeFloor !== null && flow.noticeFloor.visible
-        readonly property real lowest: area.y + area.height - Theme.gapXxl
+        readonly property real lowest: Math.min(area.y + area.height - Theme.gapXxl, flow.noticeBottom - Theme.gapSm)
         readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
         readonly property bool hasOffer: flow.keptOffer !== null && (flow.noticeText.length === 0 || noticeOffer.activeFocus)
         readonly property bool hasClose: flow.keptNotice.length > 0 // also under a short text, so that it doesn't go while it has the keyboard

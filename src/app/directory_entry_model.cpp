@@ -3,6 +3,7 @@
 #include "../core/perf_context.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filter_state.hpp"
+#include "glancelot/seen_files.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "../core/hidden_items.hpp"
 #include "directory_scan.hpp"
@@ -74,6 +75,14 @@ struct DirectoryEntryModel::Private {
     QSet<QString> previousSelection;
     QString previousAnchor,previousCursor;
     fs_watch::Snapshot identities;
+    // What a row stands for: the file that its picture of this epoch was read from, else what the listing on screen had for it. Both by key.
+    std::shared_ptr<const directory_scan::RowFacts> facts;
+    QHash<QString, glancelot::SeenFile> pictures; // pictureRead()
+    bool newFacts{};
+    // A tick stands for what the row stood for. Only ticks whose row stands for something else by now are in here, until tileShown().
+    QHash<QString, glancelot::SeenFile> ticked, previousTicked;
+    int tickChanges{};
+    std::shared_ptr<const directory_scan::RowFacts> tickedIn; // while no listing is on screen: the one that the ticks belong to
     QString anchorKey, cursorKey;
     glancelot::SortSpec sort;
     bool includeHidden{}, active{}, loading{}, accessible{true}, truncated{}, wanted{};
@@ -430,7 +439,7 @@ struct DirectoryEntryModel::Private {
             look->folder = folder; // the real one, where the way to it has a link
             return from ? from(folder, hidden, cancel, limit, others) : directory_scan::enumerate(folder, hidden, cancel, limit, others);
         };
-        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, std::move(source), beforeProbes};
+        directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, std::move(source), beforeProbes, facts ? facts : tickedIn};
         watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token, look] {
             glancelot::perf::detail::GenerationContext context(token);
             auto listing = directory_scan::scan(scan, queue, cancel);
@@ -547,6 +556,38 @@ struct DirectoryEntryModel::Private {
 #endif
         if (refreshAfterArrival) { refreshAfterArrival = false; request(); }
     }
+    void keepTick(const QString& key, const glancelot::SeenFile& was) {
+        if (!was.known || !selected.contains(key) || ticked.contains(key)) return;
+        ticked.insert(key, was);
+        ++tickChanges;
+    }
+    void leaveFacts() {
+        if (facts && !selected.isEmpty()) tickedIn = std::move(facts);
+        facts.reset();
+    }
+    // Only together with the rows they belong to. The worker has compared them, so this costs as much as has changed.
+    void takeFacts(Listing& listing) {
+        if (!listing.facts) { leaveFacts(); return; } // the folder can't be listed
+        for (const auto& [key, was] : listing.changed) {
+            if (pictures.value(key).known) continue;
+            pictures.remove(key); // one that says nothing of its file could be the earlier one's
+            keepTick(key, was);
+        }
+        facts = std::move(listing.facts); tickedIn.reset();
+        newFacts = true;
+    }
+    // After a listing: a tick goes along with a file that was renamed. What isn't ticked any more, or is as it was, needs no memory.
+    // `renamed`: those that were ticked. A tick whose file is gone stays behind, whoever has the name now.
+    void settleTicks(const QHash<QString, QString>& renamed) {
+        QHash<QString, glancelot::SeenFile> moved;
+        for (auto it = renamed.cbegin(); it != renamed.cend(); ++it) if (ticked.contains(it.key())) moved.insert(keyFor(it.value()), ticked.take(it.key()));
+        for (const auto& path : renamed) ticked.remove(keyFor(path));
+        ticked.insert(moved);
+        if (!moved.isEmpty()) ++tickChanges;
+        ticked.removeIf([&](QHash<QString, glancelot::SeenFile>::iterator tick) {
+            return !selected.contains(tick.key()) || (facts && tick.value().identity.file == 0 && directory_scan::RowFacts::agree(tick.value(), facts->find(tick.key())));
+        });
+    }
     void publishRows(Listing listing) {
 #ifdef GLANCELOT_FS_WATCH_TESTING
         QElapsedTimer phase;phase.start();
@@ -560,6 +601,7 @@ struct DirectoryEntryModel::Private {
             publicationStats.applied=true;publicationStats.filtered=filtering();
 #endif
             rowsWithHidden = includeHidden;
+            takeFacts(listing);
             if (!filtering()) {
                 merge(std::move(listing));
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -589,16 +631,19 @@ struct DirectoryEntryModel::Private {
         const QString cursorBefore = cursorKey;
         // Identity matching was bounded and performed on the listing worker. Keep
         // selection/cursor/anchor on a proven renamed object, including noncurrent rows.
+        QHash<QString,QString> renamed; // of the selection
         if(listing.identities.complete) {
             if(listing.renamedDirectory) {
+                ticked=previousTicked;
                 selected=previousSelection;anchorKey=previousAnchor;cursorKey=previousCursor;
             }
             QSet<QString> renamedSelection;
+            for(auto it=listing.renamed.cbegin();it!=listing.renamed.cend();++it)if(selected.contains(it.key()))renamed.insert(it.key(),it.value());
             for(const auto& value:selected)renamedSelection.insert(listing.renamed.contains(value)?keyFor(listing.renamed[value]):value);
             selected=std::move(renamedSelection);
             if(listing.renamed.contains(anchorKey))anchorKey=keyFor(listing.renamed[anchorKey]);
             if(listing.renamed.contains(cursorKey))cursorKey=keyFor(listing.renamed[cursorKey]);
-            previousSelection.clear();previousAnchor.clear();previousCursor.clear();
+            previousSelection.clear();previousTicked.clear();previousAnchor.clear();previousCursor.clear();
         }
         // An incomplete identity scan cannot replace the last complete baseline
         // for this scope. Do not carry that baseline across unrelated navigation.
@@ -619,6 +664,7 @@ struct DirectoryEntryModel::Private {
             if (!rawListing.index.contains(anchorKey)) anchorKey.clear();
             if (!rawListing.index.contains(cursorKey)) cursorKey.clear();
         }
+        settleTicks(renamed);
 #ifdef GLANCELOT_FS_WATCH_TESTING
         publicationStats.selectionMs=phase.elapsed();
 #endif
@@ -633,7 +679,14 @@ struct DirectoryEntryModel::Private {
         setHiddenOnly(finishedHiddenOnly);
         setLoading(false);
         if (wasAccessible != accessible || wasTruncated != truncated) emit q->directoryChanged();
-        emit q->selectionChanged();
+        emit q->selectionChanged(); emit q->ticksBehindChanged();
+        // A tile whose picture is of another file than the listing found asks for a new one, also if nobody has reported a change.
+        const auto behind = [this] {
+            for (auto it = pictures.cbegin(); it != pictures.cend(); ++it)
+                if (const auto found = facts->find(it.key()); it->known && found.known && !found.folder && (it->folder || it->bytes != found.bytes || it->modified != found.modified)) return true;
+            return false;
+        };
+        if (std::exchange(newFacts, false) && facts && behind()) emit q->picturesBehind();
         if (!accessible) emit q->listingFailed(QCoreApplication::translate("Grid","This folder can't be opened. It may have been moved or deleted, or you may not have permission to read it."));
     }
     // Same folder relisted: remove vanished rows and insert new ones in place when the surviving order is
@@ -762,14 +815,14 @@ struct DirectoryEntryModel::Private {
 #endif
     }
     void release() {
-        if (rows.empty() && rawListing.rows.empty()) { endProvisional(); return; }
+        if (rows.empty() && rawListing.rows.empty()) { endProvisional(); leaveFacts(); return; }
         q->beginResetModel();
         endProvisional();
         // Freeing 100,000 rows takes several frames, so a worker does it.
         struct Rows { std::vector<Row> rows, raw; QHash<QString, int> index, rawIndex; };
         auto old = std::make_shared<Rows>();
         old->rows.swap(rows); old->raw.swap(rawListing.rows);
-        old->index.swap(index); old->rawIndex.swap(rawListing.index);
+        old->index.swap(index); old->rawIndex.swap(rawListing.index); leaveFacts();
         q->endResetModel();
         emit q->countChanged();
         if (old->raw.size() > 1000) QThreadPool::globalInstance()->start([old = std::move(old)]() mutable { old.reset(); });
@@ -854,6 +907,7 @@ void DirectoryEntryModel::setDirectory(const QString& directory) {
     const QString previous = d->directoryKey;
     // Only a worker-proven renamed directory may restore these values. Ordinary
     // navigation continues to start with a new selection.
+    d->previousTicked=d->ticked;
     d->previousSelection=d->selected;d->previousAnchor=d->anchorKey;d->previousCursor=d->cursorKey;
     if (!d->filter.isPersistent() && d->filter.isActive()) {
         d->filter.clear();
@@ -867,6 +921,7 @@ void DirectoryEntryModel::setDirectory(const QString& directory) {
     d->accessible = true; d->truncated = false;
     d->release();
     d->selected.clear(); d->anchorKey.clear(); d->cursorKey.clear();
+    d->tickedIn.reset(); d->ticked.clear();
     // Going up a level puts the cursor on the folder that was just left, as file managers do.
     if (!previous.isEmpty() && !key.isEmpty() && previous.startsWith(key)
         && (key.endsWith('/') || previous.at(key.size()) == '/') && !previous.mid(key.size() + (key.endsWith('/') ? 0 : 1)).contains('/')) {
@@ -920,15 +975,16 @@ void DirectoryEntryModel::select(int row, SelectMode mode) {
     QSet<QString> touched = d->selected;
     const QString oldCursor = d->cursorKey;
     switch (mode) {
-    case Replace: d->selected = {key}; d->anchorKey = key; break;
+    case Replace: d->selected = {key}; d->anchorKey = key; d->ticked.clear(); break;
     case Toggle:
+        d->ticked.remove(key);
         if (d->selected.contains(key)) d->selected.remove(key); else d->selected.insert(key);
         d->anchorKey = key; break;
     case Range: case ExtendRange: {
         // Range (Shift): the selection becomes anchor..row. ExtendRange (Ctrl+Shift): anchor..row is added.
         if (d->anchorKey.isEmpty() || d->rowOfKey(d->anchorKey) < 0) d->anchorKey = key;
         const int anchor = d->rowOfKey(d->anchorKey);
-        if (mode == Range) d->selected.clear();
+        if (mode == Range) { d->selected.clear(); d->ticked.clear(); }
         for (int i = std::min(anchor, row); i <= std::max(anchor, row); ++i) d->selected.insert(d->rows[std::size_t(i)].key);
         break;
     }
@@ -950,7 +1006,7 @@ void DirectoryEntryModel::selectAll() {
 void DirectoryEntryModel::clearSelection() {
     if (d->selected.isEmpty()) return;
     const auto previous = d->selected;
-    d->selected.clear();
+    d->selected.clear(); d->ticked.clear();
     d->changedRows(previous, {SelectedRole});
     emit selectionChanged();
 }
@@ -960,7 +1016,7 @@ void DirectoryEntryModel::invertSelection() {
     for (const auto& row : d->rows) {
         if (!d->selected.contains(row.key)) newSelected.insert(row.key);
     }
-    d->selected = std::move(newSelected);
+    d->selected = std::move(newSelected); d->ticked.clear();
     emit dataChanged(index(0), index(count() - 1), {SelectedRole});
     emit selectionChanged();
 }
@@ -1012,6 +1068,39 @@ QString DirectoryEntryModel::selectedSummary() const {
     return QCoreApplication::translate("Grid","Selected: %1").arg(countStr);
 }
 int DirectoryEntryModel::cursorRow() const { return d->rowOfKey(d->cursorKey); }
+QVariant DirectoryEntryModel::seenFiles() const {
+    if (!d->active) return QVariant::fromValue(glancelot::SeenFiles([pictures = d->pictures](const QString& path) { return pictures.value(keyFor(path)); }));
+    // A folder that is still arriving has rows, and nothing to share yet.
+    const auto facts = d->facts ? d->facts : std::make_shared<const directory_scan::RowFacts>(d->rawListing.rows);
+    const auto before = d->facts ? nullptr : d->tickedIn; // and its ticks may be older
+    return QVariant::fromValue(glancelot::SeenFiles([ticked = d->ticked, pictures = d->pictures, facts, before, selected = before ? d->selected : QSet<QString>{}](const QString& path) {
+        const QString key = keyFor(path);
+        if (const auto tick = ticked.constFind(key); tick != ticked.cend()) return *tick;
+        if (const auto picture = pictures.value(key); picture.known) return picture;
+        if (before && selected.contains(key)) if (const auto was = before->find(key); was.known) return was;
+        return facts->find(key);
+    }));
+}
+void DirectoryEntryModel::pictureRead(const QString& path, quint64 epoch, const glancelot::SeenFile& file) {
+    if (epoch != d->epoch) return;
+    const QString key = keyFor(path);
+    const auto first = d->pictures.find(key);
+    if (first == d->pictures.end() || !first->known) {
+        const int before = d->tickChanges;
+        const auto& facts = d->facts ? d->facts : d->tickedIn;
+        if (const auto listed = facts ? facts->find(key) : glancelot::SeenFile{}; file.known && !directory_scan::RowFacts::agree(listed, file)) d->keepTick(key, listed);
+        d->pictures.insert(key, file);
+        if (before != d->tickChanges) emit ticksBehindChanged();
+    } else if (file.known && !glancelot::detail::sameContents(*first, file) && (first->identity != file.identity || first->born != file.born)) {
+        first->folder = true; // two sizes of it show two files, and nobody knows which one is on the tile: it counts as neither until the next epoch
+    }
+}
+void DirectoryEntryModel::tileShown(const QString& path) {
+    const QString key = keyFor(path);
+    if (d->pictures.contains(key)) d->ticked.remove(key); // else the picture is of an earlier epoch
+}
+int DirectoryEntryModel::ticksBehind() const { return d->ticked.isEmpty() ? 0 : d->tickChanges; }
+bool DirectoryEntryModel::standsForEarlier(const QString& path) const { return d->ticked.contains(keyFor(path)); }
 QStringList DirectoryEntryModel::selectedPaths() const {
     QStringList paths;
     if (d->selected.isEmpty()) return paths;
@@ -1049,7 +1138,14 @@ void DirectoryEntryModel::setCurrentImage(const QString& path) {
     emit currentImageChanged();
 }
 quint64 DirectoryEntryModel::epoch() const { return d->epoch; }
-void DirectoryEntryModel::invalidate() { ++d->epoch; emit epochChanged(); }
+void DirectoryEntryModel::invalidate() {
+    ++d->epoch;
+    const int before = d->tickChanges;
+    for (auto it = d->pictures.cbegin(); it != d->pictures.cend(); ++it) d->keepTick(it.key(), *it);
+    d->pictures = {};
+    emit epochChanged();
+    if (before != d->tickChanges) emit ticksBehindChanged(); // after the tiles have let their pictures go
+}
 QString DirectoryEntryModel::thumbnailSource(int row, int edge) const {
     if (row < 0 || row >= count() || d->rows[std::size_t(row)].kind != glancelot::EntryKind::Image) return {};
     return "image://thumb/" + thumbnail_id::encode(d->epoch, edge, d->rows[std::size_t(row)].path);

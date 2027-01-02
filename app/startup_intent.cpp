@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
+#include <QUrl>
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #include <windows.h>
@@ -25,7 +26,7 @@ void configure(QCommandLineParser& parser) {
     parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
     parser.setApplicationDescription("A local-first native photo viewer.");
     parser.addHelpOption();parser.addVersionOption();
-    parser.addPositionalArgument("image","Image to open.","[image]");
+    parser.addPositionalArgument("image","Photo or folder to open. Of several, the first one is shown.","[image...]");
     parser.addOption({"quit-after","Exit after the given milliseconds (test automation).","milliseconds"});
     parser.addOption({"screenshot","Save a canvas/window screenshot before timed exit.","path"});
     parser.addOption({"perf-report","Write a bounded, redacted local performance report on quit.","path"});
@@ -116,11 +117,11 @@ Intent parse(const QStringList& arguments,QCommandLineParser& parser) {
     for(const auto& name:selectionOptions)if(parser.isSet(name))return fail("Orphan settings selection option: "+name);
     result.safeMode=parser.isSet("safe-mode");result.noResume=parser.isSet("no-resume");
     if(result.safeMode&&parser.isSet("reset-settings"))return fail("Safe mode cannot reset original settings.");
-    if(parser.positionalArguments().size()>1)return fail("Only one image may be opened.");
-    if(!parser.positionalArguments().isEmpty()) {
-        const auto image=parser.positionalArguments().first();
+    for(const auto& image:parser.positionalArguments()) {
         if(image.isEmpty()||image.contains(QChar(0))||image.size()>32768)return fail("Invalid image operand.");
+        const QUrl url(image);result.files.append(name_guard::absolutePath(url.isLocalFile()?url.toLocalFile():image));
     }
+    result.onlyFiles=!result.files.isEmpty()&&parser.optionNames().isEmpty();
     if(parser.isSet("quit-after")) {
         bool ok=false;const auto duration=parser.value("quit-after").toInt(&ok);
         if(!ok||duration<100||duration>3600000)return fail("Invalid quit-after duration.");

@@ -1,9 +1,11 @@
 #include "../core/perf_context.hpp"
 #include "../core/read_target.hpp"
+#include "../core/same_file.hpp"
 #include "name_guard.hpp"
 #include <QCoreApplication>
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
+#include "glancelot/seen_files.hpp"
 #include "asset_group_internal.hpp"
 #include "mutation_journal.hpp"
 #include "platform_trash.hpp"
@@ -15,7 +17,9 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
+#include <map>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <system_error>
 #ifdef Q_OS_WIN
@@ -227,10 +231,77 @@ QString reasonName(const RejectedTarget& rejected) {
     case PlanRejection::Special: return "special";
     case PlanRejection::UnsupportedPath: return glancelot::detail::ambiguousName(rejected.path) ? "unsupportedPath"
         : rejected.message == glancelot::detail::kPathTooLong ? "pathTooLong" : rejected.message == glancelot::detail::kNotChecked ? "notChecked" : "pathInsideTooLong";
+    case PlanRejection::AnotherFile: return rejected.message == glancelot::detail::kAnotherFolder ? "anotherFolder" : "anotherFile";
+    case PlanRejection::ChangedSinceSeen: return "changedSinceSeen";
     default: return "inaccessible";
     }
 }
-struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; };
+// What a file that was asked for itself has to be: the one that was seen, or for a sidecar the one that is there now.
+SeenFile expectedOf(const fs::path& path, const SeenFiles& seen) {
+    const SeenFile was = seen.find(displayPath(path));
+    std::error_code error;
+    if (!was.known || !assets::detail::namedAsSidecar(path)) return was;
+    const auto now = snapshotTarget(path, error);
+    return now && assets::detail::requestedByName(was, *now) ? glancelot::detail::seenOf(*now) : was;
+}
+struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; assets::detail::LeftInPlace left{}; };
+// Worker: what the confirmation shows. A requested file that isn't the one that was seen takes its companions with it: they belong to
+// the photo that was meant. The rest is then planned anew, because a companion may belong to another requested file as well. A sidecar
+// doesn't come back that way: it stays when any photo that it may belong to stays, also if it was asked for itself.
+ScopedPlan buildPlan(std::vector<fs::path> requested, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel) {
+    std::vector<RejectedTarget> refused;
+    assets::detail::LeftInPlace left;
+    for (;;) {
+        ScopedPlan result;
+        const auto expansion = assets::expand(requested, scope, assets::Operation::Trash, nullptr, cancel);
+        if (expansion.cancelled) { result.plan.cancelled = true; return result; }
+        assets::detail::addCompanionSummary(result.companions, expansion, scope);
+        std::vector<fs::path> included;
+        if (scope == assets::Scope::FileOnly) included = requested; // exactly the named items, whatever the lookups found
+        else for (const auto& item : expansion.included) included.push_back(item.member.path);
+        std::vector<SeenFile> expected;
+        expected.reserve(included.size());
+        for (std::size_t i = 0; i < included.size(); ++i) {
+            if (cancel.stop_requested()) { result.plan.cancelled = true; return result; }
+            const bool byName = scope != assets::Scope::FileOnly && assets::detail::goesByName(expansion.included[i]);
+            expected.push_back(byName ? SeenFile{} : expectedOf(included[i], seen));
+        }
+        result.plan = planDeletion(included, cancel, 100000, expected);
+        if (result.plan.cancelled) return result;
+        const auto before = refused.size();
+        if (std::any_of(expansion.included.begin(), expansion.included.end(), [](const auto& item) { return item.companion; })) {
+            std::map<QString, const RejectedTarget*> others; // by path, those that aren't the ones that were seen
+            for (const auto& rejected : result.plan.rejected)
+                if (rejected.reason == PlanRejection::AnotherFile || rejected.reason == PlanRejection::ChangedSinceSeen) others.emplace(displayPath(rejected.path), &rejected);
+            std::vector<fs::path> rest;
+            for (const auto& path : requested) {
+                if (cancel.stop_requested()) { result.plan.cancelled = true; return result; }
+                const auto other = others.empty() ? others.end() : others.find(displayPath(path.lexically_normal()));
+                if (other == others.end()) { rest.push_back(path); continue; }
+                if (other->second) refused.push_back(*other->second);
+                other->second = nullptr; // named once, however often it was asked for
+            }
+            requested = std::move(rest);
+        }
+        for (std::size_t i = before; i < refused.size(); ++i) left.photo(refused[i].path);
+        if (refused.size() == before) { // the last pass: also the companions that stay, and what can't be moved for another reason
+            for (const auto& rejected : result.plan.rejected)
+                if (rejected.reason != PlanRejection::Missing && rejected.reason != PlanRejection::Duplicate) left.photo(rejected.path);
+        }
+        std::erase_if(result.plan.targets, [&](const MutationTarget& target) {
+            return !cancel.stop_requested() && target.kind == TargetKind::File && assets::detail::namedAsSidecar(target.path) && left.sidecar(target.path);
+        });
+        if (cancel.stop_requested()) { result.plan = DeletionPlan{}; result.plan.cancelled = true; return result; }
+        if (refused.size() > before) continue;
+        // One that is a companion of what is left is in this plan's list already.
+        std::set<fs::path> named;
+        for (const auto& rejected : result.plan.rejected) named.insert(rejected.path);
+        std::erase_if(refused, [&](const RejectedTarget& r) { return named.contains(r.path); });
+        result.plan.rejected.insert(result.plan.rejected.begin(), refused.begin(), refused.end());
+        result.left = std::move(left);
+        return result;
+    }
+}
 struct Execution { std::vector<DeleteResult> results; QString notRecorded{}; }; // notRecorded: nothing ran, for this Journal::reason
 journal::Outcome journalOutcome(DeleteOutcome outcome) {
     switch (outcome) {
@@ -373,7 +444,7 @@ quint64 FileOperationService::plan(const QStringList& paths, const QString& orig
     return planScoped(paths, origin, QStringLiteral("file"));
 }
 
-quint64 FileOperationService::planScoped(const QStringList& paths, const QString& origin, const QString& scope) {
+quint64 FileOperationService::planScoped(const QStringList& paths, const QString& origin, const QString& scope, const QVariant& seen) {
     if (d->busy) return 0;
     // A newer request supersedes whatever was being planned or waiting for confirmation.
     d->planStop.request_stop(); d->planStop = std::stop_source{};
@@ -398,24 +469,14 @@ quint64 FileOperationService::planScoped(const QStringList& paths, const QString
         d->ready = std::move(scoped.plan); d->readyId = id;
         QVariantMap summary = d->summary(id, origin, *d->ready);
         summary.insert(scoped.companions);
+        scoped.left.describe(summary);
         mutation_journal::markUnrecorded(summary, scoped.unrecorded);
         d->readySummary = summary;
         emit planReady(id, summary);
     });
-    watcher->setFuture(QtConcurrent::run(d->pool, [requested = std::move(requested), assetScope, cancel = d->planStop.get_token(), id] {
+    watcher->setFuture(QtConcurrent::run(d->pool, [requested = std::move(requested), assetScope, expected = SeenFiles::from(seen), cancel = d->planStop.get_token(), id] {
         glancelot::perf::ScopedSpan timing(glancelot::perf::Stage::Mutation,id);
-        ScopedPlan result;
-        const auto expansion = assets::expand(requested, assetScope, assets::Operation::Trash, nullptr, cancel);
-        if (expansion.cancelled) { result.plan.cancelled = true; timing.setFlags(glancelot::perf::Cancelled); return result; }
-        assets::detail::addCompanionSummary(result.companions, expansion, assetScope);
-        if (assetScope == assets::Scope::FileOnly) {
-            result.plan = planDeletion(requested, cancel); // exactly the named items, whatever the lookups found
-        } else {
-            std::vector<fs::path> included;
-            included.reserve(expansion.included.size());
-            for (const auto& item : expansion.included) included.push_back(item.member.path);
-            result.plan = planDeletion(included, cancel);
-        }
+        ScopedPlan result = buildPlan(requested, assetScope, expected, cancel);
         timing.setBytes(result.plan.targets.size());
         if (result.plan.cancelled) timing.setFlags(glancelot::perf::Cancelled);
         else result.unrecorded = mutation_journal::cannotRecord();

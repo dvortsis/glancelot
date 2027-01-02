@@ -411,10 +411,50 @@ Rectangle {
         cursorMoved()
         focusGrid()
     }
+    // C2A (META-05): the rating keys in the grid. They act on the selected photos, else on the one under the cursor.
+    function photoTargets() { return deletionTargets().filter(path => fileGrid.kindAt(fileGrid.rowOf(path)) === "image") }
+    // Whether this press is a rating key rather than the beginning of a name. It is one while the cursor is on a photo and no name is
+    // being typed: a search starts with any other key, and from then on every character belongs to it.
+    function marksKey(event) {
+        if (searchQuery.length || chordPending || !host || !host.keyTable) return false
+        if (awaitsPhoto() || (fileGrid.selectedCount < 2 && fileGrid.kindAt(fileGrid.cursorRow) !== "image")) return false
+        const step = viewer.keyStep(event.key, event.modifiers), ids = step.length ? host.keyTable.firsts[step] : undefined
+        const id = ids ? host.resolveKey(ids) : ""
+        return id === "next-unreviewed" || viewer.culling.isMark(id)
+    }
+    function markPhotos(id) {
+        const photos = photoTargets()
+        if (!photos.length) { showNotice(qsTr("Select a photo first.")); return }
+        settleByUser()
+        if (viewer.culling.mark(id, photos) < 2 || photos.length > 1) return
+        for (let row = fileGrid.rowOf(photos[0]) + 1; row < fileGrid.count; ++row) // keyboard advance
+            if (fileGrid.kindAt(row) === "image") { select(row); return }
+    }
+    function cursorPhoto() { return !awaitsPhoto() && fileGrid.kindAt(fileGrid.cursorRow) === "image" ? targetPath() : "" }
+    function markText(marks) {
+        const words = []
+        if (marks && marks.conflicting) words.push(qsTr("Saved marks contradict each other"))
+        if (marks && marks.picked) words.push(qsTr("Picked"))
+        if (marks && marks.label.length) words.push(qsTr("%1 label").arg(marks.label))
+        return words.join(", ")
+    }
+    Connections {
+        target: viewer.culling
+        function onRatingsStale() { panel.wantMetadata() }
+        // One photo's tile shows it. Of several, some may be out of view.
+        function onMarked(text, path, count) { if (panel.host.gridScope && count > 1) panel.showNotice(panel.host.fillText(qsTr("%1: %2 photos"), [text, count.toLocaleString(Qt.locale(), "f", 0)])) }
+        function onUnreviewedFound(path, from) {
+            if (!panel.host.gridScope || panel.host.pathKey(from) !== panel.host.pathKey(panel.cursorPhoto())) return // the cursor has moved on
+            const row = fileGrid.rowOf(path)
+            if (row >= 0) panel.select(row)
+            else panel.showNotice(qsTr("The next unreviewed photo is hidden here: %1").arg(panel.host.leafName(path)))
+        }
+        function onNoneUnreviewed(text) { if (panel.host.gridScope) panel.showNotice(text) }
+    }
     // One table for both shortcut override and handling, so the grid claims exactly the keys it uses.
     function keyAction(event) {
         const mods = event.modifiers & ~Qt.KeypadModifier
-        if (yields && yields(event)) return ""
+        if ((yields && yields(event)) || marksKey(event)) return ""
         if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && mods === Qt.ShiftModifier)) return "menu"
         const navigation = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown]
         if (navigation.indexOf(event.key) >= 0) {
@@ -573,6 +613,7 @@ Rectangle {
                 }
                 Label {
                     textFormat: Text.PlainText
+                    id: itemCount
                     objectName: "gridItemCount"
                     visible: fileGrid.count > 0 && !sortNotice.visible && implicitWidth <= folderLine.statusRoom // a cut number would be a wrong one
                     text: {
@@ -582,6 +623,18 @@ Rectangle {
                         return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(n))
                                                   : (fileGrid.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(n))
                     }
+                    color: Theme.muted
+                    font.pixelSize: Theme.textSmall
+                    font.features: { "tnum": 1 }
+                }
+                Label { // C2A: once culling has begun in the folder
+                    textFormat: Text.PlainText
+                    objectName: "gridReviewed"
+                    readonly property var culling: viewer.culling
+                    visible: culling.progressKnown && fileGrid.count > 0 && !sortNotice.visible
+                             && implicitWidth + (itemCount.visible ? itemCount.implicitWidth + folderLine.spacing : 0) <= folderLine.statusRoom
+                    text: (culling.counting ? qsTr("%1 of %2 reviewed so far") : qsTr("%1 of %2 reviewed"))
+                              .arg(culling.reviewed.toLocaleString(Qt.locale(), "f", 0)).arg(culling.total.toLocaleString(Qt.locale(), "f", 0))
                     color: Theme.muted
                     font.pixelSize: Theme.textSmall
                     font.features: { "tnum": 1 }
@@ -837,7 +890,7 @@ Rectangle {
         cellWidth: width / panel.columns
         // Bound rows as well as columns, including cache/partially visible rows. A very tall
         // viewport grows the cells instead of submitting hundreds of simultaneous previews.
-        cellHeight: panel.detailsLayout ? Theme.rowHeight + Theme.gapSm : panel.compact
+        cellHeight: panel.detailsLayout ? Math.max(Theme.rowHeight, Math.ceil(Theme.textBody * 1.5)) + Theme.gapSm : panel.compact
                     ? (height >= 200 ? Math.floor(height / Math.max(2, Math.floor(height / Math.min(panel.currentBucketSize, cellWidth * 0.6 + 40))))
                                      : Math.max(100, height))
                     : Math.max(Math.floor(panel.currentBucketSize * 0.9), Math.min(Math.floor(panel.currentBucketSize * 1.4), cellWidth * 0.75 + 46),
@@ -885,7 +938,7 @@ Rectangle {
             if (event.key === Qt.Key_F3) { event.accepted = true; return }
             const mods = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
             // Registered pane commands must reach the window before printable type-to-search.
-            if (event.key >= 0x20 && event.key <= 0x7e && !mods && !(yields && yields(event))) {
+            if (event.key >= 0x20 && event.key <= 0x7e && !mods && !(yields && yields(event)) && !panel.marksKey(event)) {
                 event.accepted = true
                 return
             }
@@ -1059,10 +1112,22 @@ Rectangle {
             required property var rating // -1 to 5; undefined until it is known, and for a photo without one
             readonly property bool selected: isSelected
             readonly property bool image: kind === "image"
+            property bool pictureShown: false // set like the next one
+            // A selected row that stood for an earlier file means what its tile shows once that is on screen. This point lies in
+            // the picture also in the smallest tile with the largest text. At the tile's edge there can be nothing but the name.
+            readonly property real middle: y + height * 0.4
+            readonly property int ticksShown: fileGrid.ticksBehind && isSelected && pictureShown
+                && middle > grid.contentY && middle < grid.contentY + grid.height ? fileGrid.ticksBehind : 0
+            onTicksShownChanged: if (ticksShown) fileGrid.tileShown(path)
             property bool previewFailed: false // set by the tile's image (it lives in the tile component, absent in details mode)
             readonly property string extension: panel.fileExtension(name)
+            // C2A: what the user marked shows here before it is written, and before the row's rating is read again.
+            readonly property var marks: image ? (viewer.culling.revision, viewer.culling.marksOf(path)) : null
+            readonly property var knownRating: marks && marks.rating !== undefined && !(marks.onlyInside && rating !== undefined) ? marks.rating
+                                              : rating < 0 && marks && marks.rejectionEnds ? undefined : rating
+            readonly property string markText: panel.markText(marks)
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
-            readonly property int stars: image && rating >= -1 && rating <= 5 ? rating : 0
+            readonly property int stars: image && knownRating >= -1 && knownRating <= 5 ? knownRating : 0
             readonly property string ratingText: !stars ? "" : stars < 0 ? qsTr("Rejected") : qsTr("Rated %1 of 5").arg(stars)
             objectName: "photoGridCell"
             Component.onCompleted: ++panel.liveDelegateCount
@@ -1070,11 +1135,13 @@ Rectangle {
             width: grid.cellWidth - Theme.gapSm
             height: grid.cellHeight - Theme.gapSm
             padding: Theme.gapSm
+            topPadding: panel.details ? 0 : Theme.gapSm // the list centres its line in the whole row, so that badges fit
+            bottomPadding: topPadding
             focusPolicy: Qt.NoFocus
             Accessible.role: Accessible.ListItem
             Accessible.name: kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
                            : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
-                           : name + (ratingText.length ? ", " + ratingText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
+                           : name + (ratingText.length ? ", " + ratingText : "") + (markText.length ? ", " + markText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
             Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
                                   : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
@@ -1115,8 +1182,8 @@ Rectangle {
                         sourceSize.height: panel.thumbEdge
                         fillMode: Image.PreserveAspectFit
                         visible: status === Image.Ready
-                        onStatusChanged: cell.previewFailed = cell.image && status === Image.Error
-                        Component.onDestruction: cell.previewFailed = false
+                        onStatusChanged: { cell.previewFailed = cell.image && status === Image.Error; cell.pictureShown = cell.image && status === Image.Ready }
+                        Component.onDestruction: { cell.previewFailed = false; cell.pictureShown = false }
                     }
                     Label {
                         textFormat: Text.PlainText
@@ -1174,7 +1241,7 @@ Rectangle {
                         id: errorBadge
                         objectName: "gridErrorBadge"
                         readonly property real wordy: errorIcon.width + Theme.gapXxs + errorWord.implicitWidth + 2 * Theme.gapXs
-                        readonly property bool brief: cell.previewFailed && (preview.width < 96 || wordy > preview.width - 2 * Theme.gapXs || !ratingSlot.clears(wordy, height))
+                        readonly property bool brief: cell.previewFailed && (preview.width < 96 || wordy > preview.width - 2 * Theme.gapXs - marksSlot.taken || !ratingSlot.clears(wordy, height))
                         visible: cell.previewFailed && (!brief || ratingSlot.clears(errorIcon.width + 2 * Theme.gapXs, height))
                         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
                         width: errorRow.implicitWidth + 2 * Theme.gapXs
@@ -1231,7 +1298,7 @@ Rectangle {
                             readonly property real under: typeBadge.height + Theme.gapXs + Theme.gapXxs
                             readonly property bool high: Theme.gapXs + ratingBadge.height <= height
                             readonly property string spot: high && ratingBadge.width <= room - (typeBadge.wanted ? typeBadge.width + 2 * Theme.gapXs : 0) ? "beside"
-                                : under + ratingBadge.height <= height && Theme.gapXs + ratingBadge.width <= width ? "under"
+                                : under + ratingBadge.height + marksSlot.reserved <= height && Theme.gapXs + ratingBadge.width <= width ? "under"
                                 : high && ratingBadge.width <= room ? "alone" : "none"
                             width: preview.width; height: preview.height
                             RatingBadge {
@@ -1246,13 +1313,27 @@ Rectangle {
                             }
                         }
                     }
+                    // C2A: the pick and the colour label, bottom right. Where they would touch the rating, the tile's accessible name still
+                    // says them, and so does the culling bar.
+                    Loader {
+                        id: marksSlot
+                        active: cell.markText.length > 0
+                        anchors { right: parent.right; bottom: parent.bottom; margins: Theme.gapXs }
+                        readonly property real reserved: active && item ? item.height + Theme.gapXs + Theme.gapXxs : 0
+                        readonly property bool shown: item !== null && item.width <= preview.width - 2 * Theme.gapXs
+                            && (!ratingSlot.item || ratingSlot.item.spot === "none"
+                                || ratingSlot.item.badge.y + ratingSlot.item.badge.height + Theme.gapXxs <= preview.height - Theme.gapXs - item.height)
+                        readonly property real taken: shown ? item.width + Theme.gapXxs : 0 // of the bottom edge
+                        visible: shown
+                        sourceComponent: MarkChips { marks: cell.marks; drawn: !panel.softwareDrawn || panel.inView(cell.y + cell.padding + marksSlot.y, marksSlot.height) }
+                    }
                     // The tag of the photo being viewed: the word, or an eye where the word has no room of its own.
                     Loader {
                         active: cell.isCurrent
                         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
                         sourceComponent: Rectangle {
                             objectName: "gridViewingTag"
-                            readonly property bool brief: word.implicitWidth > preview.width - 2 * Theme.gapXs || word.implicitHeight > preview.height - Theme.gapXs
+                            readonly property bool brief: word.implicitWidth > preview.width - 2 * Theme.gapXs - marksSlot.taken || word.implicitHeight > preview.height - Theme.gapXs
                                 || !ratingSlot.clears(word.implicitWidth, word.implicitHeight)
                             width: brief ? eye.width + 2 * Theme.gapXxs : word.implicitWidth
                             height: brief ? eye.height + 2 * Theme.gapXxs : word.implicitHeight
@@ -1293,15 +1374,25 @@ Rectangle {
                     spacing: Theme.gapMd
                     UiIcon { name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"; color: cell.kind === "folder" ? Theme.text : Theme.muted }
                     Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: cell.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody }
+                    Loader { // C2A
+                        active: cell.markText.length > 0
+                        visible: active
+                        sourceComponent: MarkChips { marks: cell.marks; drawn: !panel.softwareDrawn || panel.inView(cell.y, cell.height) }
+                    }
+                    Loader {
+                        active: cell.ratingText.length > 0
+                        visible: active
+                        sourceComponent: RatingBadge { rating: cell.stars; description: cell.ratingText; drawn: !panel.softwareDrawn || panel.inView(cell.y, cell.height) }
+                    }
                     Label {
                         textFormat: Text.PlainText
-                        Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight
+                        Layout.preferredWidth: Math.round(84 * Theme.textScale); horizontalAlignment: Text.AlignRight
                         text: cell.kind === "folder" ? "" : panel.sizeText(cell.size)
                         color: Theme.muted; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }
                     }
                     Label {
                         textFormat: Text.PlainText
-                        Layout.preferredWidth: panel.width >= 520 ? 150 : 0; visible: panel.width >= 520
+                        Layout.preferredWidth: visible ? Math.round(150 * Theme.textScale) : 0; visible: panel.width >= 520 * Theme.textScale
                         text: cell.modified ? Qt.formatDateTime(cell.modified, "yyyy-MM-dd HH:mm") : ""
                         color: Theme.muted; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }
                     }
@@ -1513,6 +1604,9 @@ Rectangle {
             else if (id === "grid-zoom-in") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomIn() }
             else if (id === "grid-zoom-out") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomOut() }
             else if (id === "grid-zoom-reset") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.resetZoom() }
+            // C2A. On the canvas they belong to CullingBar.
+            else if (id === "next-unreviewed") { if (panel.host.gridScope) viewer.culling.findUnreviewed(panel.cursorPhoto()) }
+            else if (viewer.culling.isMark(id)) { if (panel.host.gridScope) panel.markPhotos(id) }
             else if (id === "reveal-in-file-manager") {
                 let target = ""
                 const hasGridFocusOrSelection = panel.host.focusWithin(panel) || panel.host.gridScope || panel.selectedCount > 0

@@ -26,6 +26,7 @@ Item {
     property string scope: "file"
     property bool keepBoth: true
     property var clipboardPaths: []
+    property var clipboardSeen          // the files that were shown under them when they were cut or copied (SeenFiles)
     property var request: null // {paths, destination, move}
     // The outcome of the batch this flow started, kept until the user closes its summary (F-008).
     property var failures: []          // [{name, path, destination, error}]: not copied or moved
@@ -85,8 +86,10 @@ Item {
     signal flowClosed()
     signal noticeRequested(string text)
 
-    function markCut(paths) { clipboardPaths = paths; service.markCut(paths) }
-    function markCopy(paths) { clipboardPaths = paths; service.markCopy(paths) }
+    function markCut(paths) { markCutSeen(paths, undefined) }
+    function markCopy(paths) { markCopySeen(paths, undefined) }
+    function markCutSeen(paths, seen) { clipboardPaths = paths; clipboardSeen = seen; service.markCut(paths) }
+    function markCopySeen(paths, seen) { clipboardPaths = paths; clipboardSeen = seen; service.markCopy(paths) }
     function paste(destination) {
         if (!service.hasClipboardTargets || clipboardPaths.length === 0) return
         if (service.active) { noticeRequested(qsTr("Wait for the current copy or move to finish.")); return }
@@ -96,7 +99,7 @@ Item {
         scope = "file" // never remembered: every operation starts file-only
         keepBoth = true
         replanning = false
-        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut" }
+        request = { paths: clipboardPaths, destination: destination, move: service.clipboardMode === "cut", seen: clipboardSeen }
         phase = "planning"
         plan()
         progressDelayTimer.interval = progressDelay
@@ -118,7 +121,7 @@ Item {
     function alreadyHere(plan) {
         return plan.targets.length === 0 && plan.rejected.length > 0 && !plan.error && plan.rejected.every(r => r.reason === "sameFolder")
     }
-    function plan() { planId = service.planTransfer(request.paths, request.destination, request.move ? 1 : 0, scope) }
+    function plan() { planId = service.planTransfer(request.paths, request.destination, request.move ? 1 : 0, scope, request.seen) }
     function setScope(next) {
         if (phase !== "confirm" || next === scope) return
         scope = next
@@ -160,7 +163,7 @@ Item {
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
         cutSpent = wasMove && sameList(clipboardPaths, pasted)
-        if (cutSpent) { service.clearClipboard(); clipboardPaths = [] }
+        if (cutSpent) { service.clearClipboard(); clipboardPaths = []; clipboardSeen = undefined }
         phase = ""
         confirmDialog.close()
         if (unseen.length > 0) trashFlow.showNotice(unseen, "warning")
@@ -169,7 +172,7 @@ Item {
     function offerAgain(id, plan) {
         confirmedId = 0
         awaitingBatch = false
-        if (cutSpent && !service.hasClipboardTargets) markCut(request.paths) // still there to paste
+        if (cutSpent && !service.hasClipboardTargets) markCutSeen(request.paths, request.seen) // still there to paste
         cutSpent = false
         held = true
         summary = plan
@@ -203,7 +206,10 @@ Item {
         replanning = false
         confirmWaits = false
     }
-    function rejectionText(reason) {
+    function rejectionText(reason, path) {
+        const notShown = reason === "anotherFile" || reason === "anotherFolder" || reason === "changedSinceSeen"
+        if (notShown && path && fileGrid.ticksBehind && fileGrid.standsForEarlier(path))
+            return qsTr("It was replaced or changed after you selected it. Check it, select it again, then copy or cut it again.")
         return ({ missing: qsTr("It no longer exists."),
                   inaccessible: qsTr("It can't be read."),
                   sameFolder: qsTr("It's already in this folder."),
@@ -211,6 +217,10 @@ Item {
                   unsupportedPath: qsTr("A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again."),
                   copyOnly: qsTr("A name in its path ends in a dot or a space, so it can't be moved. Copy it instead."),
                   pathTooLong: qsTr("Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again."),
+                  targetTooLong: qsTr("Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again."),
+                  anotherFile: qsTr("It's another file by now. Check it, then copy or cut it again."),
+                  anotherFolder: qsTr("It's another folder by now. Check it, then copy or cut it again."),
+                  changedSinceSeen: qsTr("It changed after you copied or cut it. Check it, then copy or cut it again."),
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }
     function failureText(error, destination) {
@@ -230,6 +240,10 @@ Item {
             return qsTr("The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything.").arg(folder)
         if (error.startsWith("CopyNotChecked"))
             return qsTr("The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything.").arg(folder)
+        if (error.startsWith("CopyNotSaved"))
+            return qsTr("The drive reported an error when the copy was saved, so the copy may be damaged. It couldn't be removed. Check “%1” for it. The original is still where it was. Keep that one.").arg(place)
+        if (error.startsWith("CopyStays"))
+            return qsTr("Glancelot stopped before the copy was finished and checked, and couldn't remove it. Check “%1” for it. The original is still where it was. Keep that one.").arg(place)
         if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("ChangedCopyLeft: it changed while it was being copied"))
             return qsTr("It changed while it was being copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
@@ -246,12 +260,15 @@ Item {
         if (error.startsWith("Changed: it changed while it was being copied")) return qsTr("It changed while it was being copied, so it wasn't copied. Try again.")
         if (error.startsWith("Changed")) return resultIsMove ? qsTr("It changed after you confirmed, so it was left in place.") : qsTr("It changed after you confirmed, so it wasn't copied.")
         if (error.startsWith("UnsupportedPath")) return rejectionText("unsupportedPath")
+        if (error.startsWith("TargetTooLong")) return rejectionText("targetTooLong")
+        if (error.startsWith("TargetInsideTooLong")) return qsTr("The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
         if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
         if (error.startsWith("LinkKept: a link inside a copied folder")) return qsTr("It's a link to a folder, so it wasn't copied.")
         if (error.startsWith("LinkKept")) return qsTr("It's a link to a folder, so it was left where it was.")
+        if (error.startsWith("LinkUnknown")) return qsTr("Glancelot couldn't check whether it's a link to another folder, so it was left where it was. You can copy it instead.")
         if (error.startsWith("Loop")) return qsTr("It leads back to a folder it's in, so it was skipped.")
         if (error.startsWith("TooDeep")) return qsTr("Its folders are nested too deeply.")
         if (error.startsWith("Cancelled")) return qsTr("Stopped before it finished. The original is unchanged.")
@@ -262,6 +279,7 @@ Item {
         if (error.startsWith("Incomplete: NotRecorded"))
             return resultIsMove ? qsTr("Not everything in this folder was moved, because Glancelot could no longer record the change.")
                                 : qsTr("Not everything in this folder was copied, because Glancelot could no longer record the change.")
+        if (stoppedAtFolder(error)) return qsTr("Not everything in this folder was moved, because the folder was replaced or couldn't be checked. Check both folders before you delete anything.")
         if (error.startsWith("Incomplete")) return resultIsMove ? qsTr("Not everything in this folder was moved.") : qsTr("Not everything in this folder was copied.")
         if (error.startsWith("SourceKept: the original folder"))
             return qsTr("The original folder couldn't be removed. Check it for anything left behind.")
@@ -280,8 +298,10 @@ Item {
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
         return error
     }
+    // Whether a move stopped partway because the folder isn't known to be the same one any more.
+    function stoppedAtFolder(error) { return /^Incomplete: (Missing|Unreadable|Changed|LinkKept|LinkUnknown)/.test(error) }
     // Whether a failure says nothing certain about where its original is now.
-    function originalUncertain(error) { return ["Missing", "Unreadable", "Interrupted", "PartialLeft", "CopyUnconfirmed"].some(code => error.startsWith(code)) }
+    function originalUncertain(error) { return stoppedAtFolder(error) || /^(Missing|Unreadable|Interrupted|PartialLeft|CopyUnconfirmed)/.test(error) }
     // ---- Closing the window while files are being copied, moved or taken to the Recycle Bin (F-114): it asks first, and stopping
     // happens with the window still there, so nothing freezes and what couldn't be cleaned up can still be shown.
     // A rename or a new folder is one step that can't be stopped. So when nothing else runs, the window closes by itself as soon as
@@ -411,8 +431,8 @@ Item {
             if (id === "cut-selection" || id === "copy-selection") {
                 const targets = flow.host.actionTarget().paths
                 if (targets.length === 0) { flow.host.nothingToTake(); return }
-                if (id === "cut-selection") flow.markCut(targets)
-                else flow.markCopy(targets)
+                if (id === "cut-selection") flow.markCutSeen(targets, flow.host.actionSeen())
+                else flow.markCopySeen(targets, flow.host.actionSeen())
             } else if (id === "paste") {
                 let dest = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
                 const treeFolder = flow.treePane.currentSelectedFolder()
@@ -466,7 +486,7 @@ Item {
             if (pasted) {
                 if (success) ++flow.transferredCount
                 if (incomplete) flow.someIncomplete = true
-            } else if (incomplete || error.startsWith("SourceKept: the original folder") || error.startsWith("SourceUnknown: the original folder")) return // the pasted folder around it says so
+            } else if ((incomplete && !flow.originalUncertain(error)) || error.startsWith("SourceKept: the original folder") || error.startsWith("SourceUnknown: the original folder")) return // the pasted folder around it says so
             const row = { name: flow.leaf(source), path: source, destination: destination, error: error, warning: success, incomplete: incomplete }
             if (!success) flow.failures = flow.failures.concat([row])
             else {
@@ -478,7 +498,7 @@ Item {
             flow.awaitingBatch = false
             flow.confirmedId = 0
             // Cancelled before it began: what was cut stays cut.
-            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCut(flow.request.paths)
+            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCutSeen(flow.request.paths, flow.request.seen)
             flow.cutSpent = false
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
@@ -671,7 +691,7 @@ Item {
                         spacing: 0
                         Layout.fillWidth: true
                         Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason) }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.path) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %L1 more").arg(flow.rejected.length - flow.shownNames) }

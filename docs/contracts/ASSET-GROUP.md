@@ -62,6 +62,7 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 - `companionsNotListed`: the count of companions past the listed ones;
 - `companionsIncomplete`: true when `kExpandBudgetMs` ran out or a parent folder couldn't be read. A cancel instead returns `Expansion::cancelled` (see "Failure and cancellation");
 - `name`: the file name shown on each `companions` row, and on the transfer summary's `collisions`, `targets` and `rejected` rows.
+- `sidecars`: on a `rejected` row of a delete or a move, the names of the sidecars that stay with that file, in one text. Missing when there are none.
 
 ## Rules
 
@@ -90,6 +91,16 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 | Rename (with B2) | All members, renamed by `renameAsset`; every target is checked for collisions (case folding included) before anything runs | Same as above. A Collision group falls back to FileOnly with an explanation |
 | SidecarWrite (C1) | Not an expansion: `expand` returns the request unchanged, and C1 resolves *which* sidecar a group writes (C1 owns the naming profile) | Writes never touch image members |
 | LosslessTransform (D7) | None: always FileOnly | Sidecar orientation fields are C1 and D7 scope |
+
+**Stars that nobody asked for (sidecar writes, C1 and C2).** `IMG.xmp` belongs to the RAW file and its JPEG, and a program sees only that file. An edit says what the person pressed, and nothing more. When a rejection comes or goes and the edit has no stars, `SidecarService` finds them at the moment of writing, for both photos that the sidecar belongs to, also if only one of them was passed:
+
+- What the sidecar says counts first, also a 0, and the stars that it keeps behind a rejection (`RatingBeforeReject`). A rejection of another program, or one of ours that says "not known", doesn't say which stars it hides, so the photos are looked at then.
+- Else a rejection keeps the stars that the photo shows from its own `IMG.CR2.xmp`, or the ones inside either photo, and 0 if there are none.
+- **What nobody can tell is never written as 0.** That is a file that can't be read now, one in a format that the header reader doesn't search for a rating (CR3, RAF, ORF, RW2, HEIC, AVIF, GIF, BMP), one whose metadata goes on behind the part that is read, a damaged one (`MetaKeys::ratingKnown` is false for each), and a sidecar that can't be read. If no stars are found then, the rejection is saved with `RatingBeforeReject="-1"`, "not known". It is refused only if none of the photos that were passed can be opened now, and the sidecar doesn't reject the photo already.
+- A pick, or no flag, writes the stars that are found. If everything is known and there are none, it writes 0 where it ends a rejection, in the sidecar or inside one of the files. Otherwise it ends a rejection of the sidecar by removing `xmp:Rating`, and what is inside the files counts again.
+- One case needs a number all the same: a file is rejected inside. Then a 0 is written, and if the other file's stars aren't known, `PhotoResult::starsUnread` says so, for a notice.
+- Stars that the other photo has in a sidecar of its own stay there and don't come into the shared one. That one gets no 0 either, because the two would contradict each other.
+- `WriteResult::halves` has the marks of the other photo after the write.
 
 Collision members are excluded and the operation continues with the rest, with each exclusion and its reason in the confirmation. The user can still select them explicitly in file-only scope.
 

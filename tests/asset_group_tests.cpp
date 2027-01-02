@@ -1134,6 +1134,7 @@ private slots:
         for (int i = 0; i < 400; ++i) {
             files << QString("IMG_%1.CR2").arg(i) << QString("IMG_%1.JPG").arg(i);
             requested << touch(media, QString("IMG_%1.CR2").arg(i));
+            touch(media, QString("IMG_%1.JPG").arg(i)); // a companion that isn't there would be listed as staying
         }
         volume.directories[dir] = files;
         FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
@@ -1543,7 +1544,54 @@ private slots:
         QCOMPARE(failuresOf(finished).size(), 1);
         QVERIFY(failuresOf(finished)[0].startsWith("a: DestinationChanged"));
     }
+    // A target that no command could change again is named before anything runs, and a sidecar doesn't go without its photo.
+    void aTargetPathThatWouldBeTooLongIsRefused() {
+        QTemporaryDir source, target;
+        const QString photo = touch(source, "photo.cr2"), other = touch(source, "b.jpg");
+        touch(source, "photo.cr2.xmp");
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
+        const qsizetype length = target.filePath("photo.cr2.xmp").size(); // only the sidecar gets that long
+        for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {
+            CopyMoveService service;
+            copy_safety::targetLimitForTesting = length + 1;
+            QCOMPARE(planOf(service, {photo, other}, target.path(), "asset", mode)["targets"].toList().size(), 3);
+            copy_safety::targetLimitForTesting = length;
+            const QVariantMap summary = planOf(service, {photo, other}, target.path(), "asset", mode);
+            QCOMPARE(namesIn(summary["targets"].toList()), QStringList{"b.jpg"});
+            QCOMPARE(namesIn(summary["rejected"].toList()), (QStringList{"photo.cr2", "photo.cr2.xmp"}));
+            QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), (QStringList{"targetTooLong", "targetTooLong"}));
+        }
+    }
+    // A sidecar that may belong to two photos stays with the one that can't go, and the other one then gets the name it has without it.
+    void aSidecarStaysWithAPhotoThatCantGo_data() {
+        QTest::addColumn<bool>("tooLong"); // otherwise no number is free for it
+        QTest::newRow("its path would be too long") << true;
+        QTest::newRow("no number is free") << false;
+    }
+    void aSidecarStaysWithAPhotoThatCantGo() {
+        QFETCH(bool, tooLong);
+        QTemporaryDir source, target;
+        const QString raw = touch(source, "IMG.CR2"), other = touch(source, "IMG.tiff");
+        touch(source, "IMG.xmp");
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
+        if (tooLong) copy_safety::targetLimitForTesting = target.filePath("IMG.tiff").size(); // one character more than the others have
+        else for (const char* name : {"IMG.tiff", "IMG (2).tiff", "IMG.xmp"}) touch(target, name, "there");
+        NumberLimitScope limit(3); // only (2) may be tried
+        CopyMoveService service;
+        for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {
+            const bool move = mode == CopyMoveService::TransferMode::Move;
+            const QVariantMap summary = planOf(service, {raw, other}, target.path(), "asset", mode);
+            QCOMPARE(namesIn(summary["targets"].toList()), move ? QStringList{"IMG.CR2"} : (QStringList{"IMG.CR2", "IMG.xmp"}));
+            QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), move ? QStringList{""} : tooLong ? (QStringList{"", ""}) : (QStringList{"IMG (2).CR2", "IMG (2).xmp"}));
+            QCOMPARE(namesIn(summary["rejected"].toList()), QStringList{"IMG.tiff"});
+            QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), QStringList{tooLong ? "targetTooLong" : "noFreeName"});
+            QCOMPARE(summary["rejected"].toList().value(0).toMap()["sidecars"].toString(), move ? QString("IMG.xmp") : QString());
+        }
+    }
+    // What the service does where it writes to such a path all the same.
     void longPathsMoveAndCountAsTaken() {
+        copy_safety::targetLimitForTesting = 100000;
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
         QTemporaryDir source, target;
         QString deep = target.path();
         while (deep.size() < 300) deep += "/" + QString(40, 'd');
@@ -1755,6 +1803,9 @@ private slots:
     void aDeepTreeIsCopiedAndABottomlessOneIsReported() {
         QFETCH(int, levels);
         QFETCH(bool, copied);
+        // This is about the depth alone. On Windows the path of such a tree may also be too long, depending on where the temporary folder is.
+        copy_safety::targetLimitForTesting = 100000;
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
         QTemporaryDir source, target;
         QString inner;
         for (int i = 0; i < levels; ++i) inner += "/d";
@@ -1764,9 +1815,9 @@ private slots:
         QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
         service.enqueueTransfer({source.filePath("d")}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        const QStringList failures = failuresOf(finished);
+        QVERIFY2(copied ? failures.isEmpty() : failures.value(0).startsWith("d: TooDeep"), qPrintable(failures.join('\n')));
         QCOMPARE(QFileInfo::exists(target.path() + inner + "/p.txt"), copied);
-        QCOMPARE(failuresOf(finished).isEmpty(), copied);
-        if (!copied) QVERIFY(failuresOf(finished)[0].startsWith("d: TooDeep"));
         QCOMPARE(contents(source.path() + inner + "/p.txt"), QByteArray("ours"));
     }
 
@@ -2317,10 +2368,10 @@ private slots:
         QTest::addColumn<bool>("changed"); // the source was edited, so the copy is outdated; otherwise the sync failed
         QTest::addColumn<bool>("heldOpen");
         QTest::newRow("outdated, unreadable") << true << false;
-        QTest::newRow("unfinished, unreadable") << false << false;
+        QTest::newRow("not saved, unreadable") << false << false;
 #ifdef Q_OS_WIN
         QTest::newRow("outdated, open in another program") << true << true;
-        QTest::newRow("unfinished, nobody can hold it") << false << true;
+        QTest::newRow("not saved, nobody can hold it") << false << true;
 #endif
     }
     void aCopyThatStaysBehindIsSaid() {
@@ -2350,9 +2401,9 @@ private slots:
         });
         QVERIFY(armed);
         QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
-                                                    : "a.xmp: CopyLeft: an unfinished copy could not be removed. Source not removed." + whereIs(partialIn(target))});
+                                                    : "a.xmp: CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed." + whereIs(partialIn(target))});
         QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
-        QCOMPARE(QFile::exists(copy), changed); // an unfinished one never has the final name
+        QCOMPARE(QFile::exists(copy), changed); // one that isn't saved never has the final name
         if (heldOpen && !changed) QVERIFY(partialIn(target).isEmpty());
         else QCOMPARE(contents(changed ? copy : partialIn(target)), QByteArray("rating=1"));
     }

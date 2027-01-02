@@ -7,17 +7,21 @@
 // kMaxBodyBytes. Every message carries "protocol" and "id"; an answer has the id of its request. Both sides check every length and
 // number before they use it. A worker that can't read a request ends; a viewer that gets anything unexpected ends the worker.
 //
-//   resolve  {folder, photos:[name], again}   -> {photos:[{missing} | {existing:[name], create:name, ambiguous}], caseSensitive}
+//   resolve  {folder, photos:[name], again, halves} -> {photos:[{missing} | {existing:[name], create:name, ambiguous, half}], caseSensitive}
 //            `again`: the folder's last listing still counts, if this process has it: made for the same operation, or a moment ago for
 //            another read, whose answer the viewer then checks. A write always starts with a new listing
-//   read     {bytes} + document               -> {refusal, marks, hasStars, hasFlag, hasLabel, ratingInDoubt, labelInDoubt}
+//            `half`: {name, existing:[name]}, the other photo that the shared IMG.xmp belongs to, or will once it is there, and the
+//            sidecars that it has now. Only with `halves`, which a write asks for, and if there is one
+//   read     {bytes} + document               -> {refusal, marks, hasStars, starsUnknown, hasFlag, hasLabel, ratingInDoubt, labelInDoubt}
 //            has...: the sidecar says something about it. ...InDoubt: it says two things about it that can't both be true. Stars and
-//            flag go together there, because a rejection is a rating
-//   rewrite  {bytes, stars, flag, label, photoStars} + document
-//                                             -> {refusal, changed, hadStars, bytes, and the rest as for `read`} + the new document
-//                                                if it changed
-//            `photoStars`: the stars inside the photo, kept with a rejection when the sidecar has none of its own. `hadStars`: it had
-//            some before the edit. marks, has... and ...InDoubt say what holds after it
+//            flag go together there, because a rejection is a rating. `starsUnknown`: as in xmp::ReadResult
+//   rewrite  {bytes, stars, flag, label, photoStars, starsUnknown} + document
+//                                             -> {refusal, changed, hadStars, hadUnknown, bytes, and the rest as for `read`} + the new
+//                                                document if it changed
+//            `photoStars`: stars that nobody asked for. They go along with a flag if the edit has no stars and the sidecar doesn't say
+//            any. `starsUnknown`: nobody could tell them, as in xmp::Edit, under the same condition. `hadStars`: it did before the
+//            edit, also 0 behind a rejection. `hadUnknown`: it was rejected, with `starsUnknown`; for a
+//            rejection, whether it was rejected at all. marks, has... and ...InDoubt say what holds after it
 //   any      -> {error} when the request can't be answered: "protocol", "request", "folder" or "folder-too-large"
 #include "../app/xmp_engine.hpp" // types only: the viewer doesn't link the engine
 #include <QByteArray>
@@ -28,14 +32,14 @@
 #include <optional>
 
 namespace glancelot::detail::sidecar_protocol {
-inline constexpr int kVersion = 3;                              // raise it with every change to a message
+inline constexpr int kVersion = 4;                              // raise it with every change to a message
 inline constexpr char kArgument[] = "--sidecar-server";
 inline constexpr int kMaxPhotos = 128;                          // in one resolve
 inline constexpr int kMaxSidecars = 8;                          // of one photo; more only by odd spellings of one name
 inline constexpr qsizetype kMaxNameLength = 512;
 inline constexpr qsizetype kMaxFolderLength = 32767;
-inline constexpr qsizetype kMaxLineBytes = 4 * 1024 * 1024;
-static_assert(kMaxPhotos * (kMaxSidecars + 1) * kMaxNameLength * 6 + 6 * kMaxFolderLength < kMaxLineBytes); // 6: a character escaped as \uXXXX
+inline constexpr qsizetype kMaxLineBytes = 8 * 1024 * 1024;
+static_assert(kMaxPhotos * 2 * (kMaxSidecars + 1) * kMaxNameLength * 6 + 6 * kMaxFolderLength < kMaxLineBytes); // 6: a character escaped as \uXXXX
 inline constexpr qsizetype kMaxBodyBytes = xmp::kMaxBytes;
 
 inline QByteArray toLine(QJsonObject message, qint64 id) {
@@ -82,8 +86,8 @@ inline std::optional<xmp::Marks> toMarks(const QJsonValue& value) {
 
 // What a sidecar says, without its refusal.
 inline QJsonObject fromRead(const xmp::ReadResult& read, bool ratingInDoubt, bool labelInDoubt) {
-    return {{"marks", fromMarks(read.marks)}, {"hasStars", read.hasStars}, {"hasFlag", read.hasFlag}, {"hasLabel", read.hasLabel},
-            {"ratingInDoubt", ratingInDoubt}, {"labelInDoubt", labelInDoubt}};
+    return {{"marks", fromMarks(read.marks)}, {"hasStars", read.hasStars}, {"starsUnknown", read.starsUnknown}, {"hasFlag", read.hasFlag},
+            {"hasLabel", read.hasLabel}, {"ratingInDoubt", ratingInDoubt}, {"labelInDoubt", labelInDoubt}};
 }
 
 inline void putEdit(QJsonObject& request, const xmp::Edit& edit) {

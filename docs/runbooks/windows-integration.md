@@ -1,6 +1,6 @@
 # Explorer, clipboard and Recycle Bin
 
-**You need:** any Windows PC. **Time:** 20 minutes; the first four checks take 10.
+**You need:** any Windows PC. **Time:** 30 minutes; the first four checks take 10.
 
 **What this checks:** deleting, dropping and copying with the real Windows. The automated tests use a stand-in for the Recycle Bin.
 
@@ -114,6 +114,39 @@ On `main` today, **Ctrl+Shift+C** copies the file and **Ctrl+C** copies its path
 
 **You should see:** neither name in that list. The photos must be on a drive in this PC for this check.
 
+## 9. Sign out while marks are being saved
+
+This check signs you out of Windows. First save your work in all other programs and close them.
+
+1. Inside `explorer-test`, make a folder named `many` and copy `photo-01.jpg` to `photo-06.jpg` from `photos` into it.
+2. In `many`, press **Ctrl+A**, **Ctrl+C** and **Ctrl+V**. Repeat all three keys until the folder has about 1,500 photos (eight times).
+3. Open a photo in `many` with Glancelot, press **G** for the grid, then **Ctrl+A**, then **3**.
+4. At once, open the Start menu, select your name and then **Sign out**. On current Windows 11 it is behind the **…** button beside your name.
+
+**You should see:** a full screen of Windows that names Glancelot with "Saving your marks…". You aren't signed out.
+
+If you are signed out at once, Glancelot was done already. That is no fail: sign in, copy more photos into `many` as in step 2, and begin again at step 3 with another number. The same goes for step 6.
+
+5. Select **Cancel**. In Glancelot, press an arrow key, then close the window with its X.
+
+**You should see:** the arrow key works. After a second Glancelot asks whether to stay open.
+
+6. Select **Keep Glancelot open**, and sign out once more at once.
+
+**You should see:** the same screen of Windows again.
+
+7. Don't select anything. Wait until the line about Glancelot goes or something else happens, and write down what it was: Windows signs you out by itself, or it waits for you. Both are fine. If it waits, sign out again.
+
+If the line changes to "Some ratings couldn't be saved", select **Cancel**. Glancelot shows a notice with the photos and the reason; write it down, close the notice and sign out again.
+
+8. Sign in, open `many` in Glancelot's grid and press **End**.
+
+**You should see:** three stars on the last photos.
+
+9. Press **Ctrl+A**, then **5**, sign out at once, and this time select **Sign out anyway**. Sign in and open `many` again.
+
+**You should see:** five stars on the first photos and three on the last ones. Every photo opens. If all have five stars, the computer was faster than you: that is fine too.
+
 ## Not built yet
 
 Don't record these as a fail:
@@ -137,3 +170,4 @@ Delete the folder `C:\GlancelotTest\explorer-test` in Explorer. Check the name f
 | 6. Copy the path and the picture | | | | | |
 | 7. Show in Explorer | | | | | |
 | 8. No traffic to the internet | | | | | |
+| 9. Sign out while marks are being saved | | | | | |

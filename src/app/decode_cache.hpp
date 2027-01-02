@@ -1,5 +1,6 @@
 #pragma once
 #include "glancelot/contracts.hpp"
+#include "glancelot/file_operations.hpp" // SeenFile
 #include "picture_facts.hpp"
 #include <QCache>
 #include <QImage>
@@ -25,6 +26,7 @@ struct DecodeFacts {
     PictureFacts file;              // for the information panel
     int pictures{};                 // in the file: 1, or 2 for two or more; 0: not known
     qint64 held{};                  // what its codec keeps while it decodes (DecodeClient::Probe)
+    SeenFile seen{};                // which file it was read from; unknown if the worker couldn't say
 };
 // EN-05: the controller's decoded-image cache. Entries are verified immutable
 // RGBA pixels keyed by fs_watch::key and tier, and bound to the worker's source token;

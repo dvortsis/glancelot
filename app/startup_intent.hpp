@@ -13,6 +13,8 @@ struct Intent {
     int slot{};
     recovery::SourceMember source{recovery::SourceMember::Primary};
     bool safeMode{},noResume{};
+    QStringList files;      // absolute local paths, in the order of the command line; the first one is shown
+    bool onlyFiles{};       // B8A: nothing else was asked for, so a window that is open already may take them
     bool maintenance() const {return mode==Mode::Backup||mode==Mode::Diff||mode==Mode::Restore;}
 };
 // The same definitions and parser instance serve early validation and the viewer.

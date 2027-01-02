@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QUrl>
+#include <QVariant>
 #include <QVariantMap>
 #include <cstddef>
 #include <functional>
@@ -18,14 +19,14 @@
 // on the worker and becomes the "error" status (review O1 of EXPORT-CSV-01). The destructor stops the worker and
 // waits for it, so a window closed mid-export leaves no temporary file.
 //
-// summary (QVariantMap): status "ready"|"tooMany"|"cancelled"|"error", total, files, folders, unavailable, detail,
-//   maxItems.
+// summary (QVariantMap): status "ready"|"tooMany"|"cancelled"|"error", total, files, folders, unavailable, notSeen, detail,
+//   maxItems. notSeen: how many are left out because the name belongs to another file than the one that was shown.
 // options (QVariantMap): destination, format "csv"|"paths", relative (bool), root, neutralizeFormulas (bool),
 //   overwrite (bool).
 // result (QVariantMap): status "written"|"cancelled"|"destinationEmpty"|"destinationRelative"|"destinationIsFolder"|
 //   "folderMissing"|"destinationProtected"|"destinationExists"|"destinationIsItem"|"invalid"|"tooMany"|"failed"|
 //   "error", written, destination, detail, skippedCount, skipped [{path, name, reason "missing"|"changed"|"duplicate"|
-//   "outsideRoot"|"unrepresentable"}] (at most kMaxReportedSkips).
+//   "outsideRoot"|"unrepresentable"|"anotherFile"|"changedSinceSeen"}] (at most kMaxReportedSkips).
 class SelectionExportService : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
@@ -41,7 +42,8 @@ public:
     void setEngine(Engine engine);
     void setMaxItems(std::size_t maxItems);
 
-    Q_INVOKABLE quint64 prepare(const QStringList& paths); // returns the id, never 0
+    // Returns the id, never 0. seen: a SeenFiles (glancelot/seen_files.hpp) of the files the person saw under these paths, or nothing.
+    Q_INVOKABLE quint64 prepare(const QStringList& paths, const QVariant& seen = {});
     Q_INVOKABLE quint64 start(const QVariantMap& options); // returns the id; 0 when busy or nothing is prepared
     Q_INVOKABLE void cancel();                             // honoured between items; the result still arrives
     Q_INVOKABLE QString defaultFolder() const;

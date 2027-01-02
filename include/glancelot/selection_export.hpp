@@ -57,7 +57,8 @@ struct ExportRequest {
     bool keepDestinationWhenEmpty{false};  // no row to write -> commit nothing, destination untouched; Written, written == 0
     std::size_t maxItems{1000000};   // more items -> ExportStatus::TooMany, nothing written
 };
-enum class ExportSkip { Missing, Changed, Duplicate, OutsideRoot, Unrepresentable };
+enum class ExportSkip { Missing, Changed, Duplicate, OutsideRoot, Unrepresentable,
+                        AnotherFile, ChangedSinceSeen }; // set by the caller, as in PlanRejection; never by the engine
 struct SkippedItem { std::filesystem::path path; ExportSkip reason; };
 enum class ExportStatus {
     Written,

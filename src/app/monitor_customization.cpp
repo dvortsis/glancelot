@@ -4,6 +4,7 @@
 #include "glancelot/settings_file.hpp"
 #include "monitor_customization_state.hpp"
 #include "monitor_customization_topology.hpp"
+#include "settings_keys.hpp"
 #include "settings_retry.hpp"
 #include "startup_window_geometry.hpp"
 #include "presentation_window.hpp"
@@ -240,6 +241,7 @@ void MonitorCustomization::setControllerWindow(QQuickWindow* window){
     d->applyOutput();d->notify();
 }
 void MonitorCustomization::reloadPreferences() {
+    if(settings_detail::importAnnounced){emit d->panes->presetsChanged();return;} // nothing here was imported, and the panes stay as they are
     const auto slot=d->slot;if(slot<1)return;
     settings_detail::cancelPendingSettings(this,"monitor-customization/"+QString::number(slot));
     settings_detail::cancelPendingSettings(d->panes,"layout/"+QString::number(slot)+"/");

@@ -155,6 +155,7 @@ private slots:
         // The size and the rating beside the date are the small picture's. They stay unknown, as before.
         QCOMPARE(QSize(int(keys.pixelWidth), int(keys.pixelHeight)), QSize(0, 0));
         QVERIFY(!keys.rating);
+        QVERIFY(!keys.ratingKnown); // only the date was looked for, so a mark first asks for the rating inside the photo
 
         const MetadataRecord record = MetadataParser::parse(path, 1), ofJpeg = MetadataParser::parse(photo, 1);
         QCOMPARE(record.dateTimeOriginal, QString::fromLatin1(kDate));

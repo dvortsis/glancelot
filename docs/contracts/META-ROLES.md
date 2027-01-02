@@ -109,6 +109,9 @@ struct MetaKeys {
     // -1 = rejected, 0 = explicitly unrated, 1..5 stars; nullopt = no rating found. Embedded EXIF 0x4746 or the
     // embedded XMP packet's xmp:Rating, overridden by the sidecar overlay when one is installed.
     std::optional<std::int8_t> rating;
+    // Whether the file's own rating is known, also that it has none (C2A). False for a format that isn't searched, past the read limit,
+    // and where something looks like a rating that can't be read. `state` doesn't tell. Writing a rating beside the photo needs it.
+    bool ratingKnown{};
     MetaState state{MetaState::Unrequested};
 };
 // Thread-safe (internal mutex), bounded LRU keyed by (path key, size, modified). A stale revision is a miss.

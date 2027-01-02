@@ -38,6 +38,8 @@ Other symbols written by hand with Shift, such as `Shift+/` or `Ctrl+Shift+=`, d
 
 "Actual size while held" ends when the same physical key goes up. The release can report another character than the shortcut, as on a Russian keyboard or when Shift goes up first. Where the system gives no scan code, the key code decides, as before. Until then that key runs nothing else: when Shift goes up first, Windows repeats a held `!` as a new press of `1`. Losing the window's focus, a dialog or another photo ends the hold too. It is the only command of this kind.
 
+A key that is still down runs no command at all until it has been up, also after the hold ended in one of those ways, and also when it held nothing: after Ctrl+1, the 1 that Windows repeats once Ctrl is up gives no star. `isLeftover()` of the culling controller knows which physical keys are down, and `pressKey()` and `beginChord()` in `ui/Main.qml` ask it for every shortcut. When the keyboard goes to another window, all of this is forgotten, because the release goes there, so a key that is held until the window is back counts as a new press. `?` and Escape belong to the window and aren't asked about.
+
 ## Text that is still being composed
 
 While an input method composes text in a field, no shortcut runs. Enter keeps the composed text and Escape drops it, and neither reaches the field or its dialog. Most input methods take these keys themselves; the app does it for those that pass them on. A few (Korean on Windows) end the composition and then send Enter again on purpose. That Enter counts as a normal one.

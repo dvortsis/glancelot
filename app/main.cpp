@@ -30,6 +30,10 @@
 #include "sidecar_service.hpp"
 #include "build_info.hpp"
 #include "diagnostics.hpp"
+#include "instance_router.hpp"
+#include "open_requests.hpp"
+#include "file_opening.hpp"
+#include "file_associations.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -193,7 +197,14 @@ int main(int argc,char** argv) {
         if(safeEnvironment.status.code!=glancelot::recovery::Code::Ok)
             return startupError(glancelot::startup::codeName(safeEnvironment.status.code),safeEnvironment.status.detail,glancelot::startup::exitCode(safeEnvironment.status.code));
     }
-    applicationMetadata();const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
+    applicationMetadata();
+    // B8A: files from the file manager go to the window that was used last. Before everything that takes time or leaves a trace.
+    const QString configDirectory=glancelot::startup::resolveOriginalConfig(originalConfig);
+    glancelot::InstanceRouter router(glancelot::InstanceRouter::Options{.settingsDirectory=intent.safeMode||intent.noResume?QString():configDirectory});
+    const bool newWindow=!intent.safeMode&&glancelot::FileOpening::newWindowWanted();
+    if(!intent.onlyFiles)router.listen(!intent.files.isEmpty(),newWindow);
+    else if(router.handOver(intent.files,newWindow))return 0;
+    const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
     QGuiApplication app(argc,argv);
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
     // Input methods and themes from QT_PLUGIN_PATH are loaded by now; from here on, only the plugins that ship with the app.
@@ -260,6 +271,7 @@ int main(int argc,char** argv) {
 #endif
     ThumbnailService thumbnails(decoderProgram);
     thumbnails.setWorkerCount(2);
+    glancelot::OpenRequests openRequests(viewer);glancelot::FileOpening fileOpening(viewer);glancelot::FileAssociations fileAssociations; // B8A
     FilmstripModel filmstrip;
     QObject::connect(&viewer,&ViewerController::stateChanged,&filmstrip,[&]{filmstrip.sync(viewer.snapshot());});
     QObject::connect(&viewer,&ViewerController::filesInvalidated,&filmstrip,[&]{filmstrip.invalidate();});
@@ -275,8 +287,7 @@ int main(int argc,char** argv) {
     file_grid_wiring::followViewer(viewer,fileGrid);
     // One thumbnail epoch: the service accepts a single epoch, so the grid's URLs advance in lockstep with the
     // filmstrip's (directory changes and on-disk invalidation both pass through FilmstripModel::invalidate).
-    file_grid_wiring::lockThumbnailEpoch(filmstrip,fileGrid);
-    QObject::connect(&filmstrip,&FilmstripModel::epochChanged,&thumbnails,[&]{thumbnails.setEpoch(filmstrip.epoch());});
+    file_grid_wiring::followThumbnails(thumbnails,filmstrip,fileGrid);
     // DELETE-01: the one user-initiated mutation path (Trash/Recycle Bin only). Viewing never reaches it.
     FileOperationService fileOperations;
     file_operation_wiring::follow(fileOperations,viewer,folderTree);
@@ -300,6 +311,7 @@ int main(int argc,char** argv) {
         else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
     });
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
     // The same helper wires every shipped-QML test harness (src/app/viewer_context.hpp).
     installViewerContext(*engine.rootContext(),{.viewer=viewer,.paneLayout=paneLayout,.monitorCustomization=monitorCustomization,
@@ -391,8 +403,7 @@ int main(int argc,char** argv) {
     const auto beginViewing=[&]() -> int {
         startupPlacement=recoverStartupPlacement(window);
         // An explicit file wins over resume and is remembered only once it decodes successfully.
-        if(!parser.positionalArguments().isEmpty())QTimer::singleShot(0,&viewer,[&]{viewer.open(parser.positionalArguments().first());});
-        else QTimer::singleShot(0,&viewer,[&]{viewer.restoreWindow();});
+        QTimer::singleShot(0,&viewer,[&]{if(!openRequests.follow(router,window,intent.files))viewer.restoreWindow();});
         if(parser.isSet("quit-after")) {
             bool valid=false;const int duration=parser.value("quit-after").toInt(&valid);
             if(!valid || duration<100 || duration>3600000)return 2;

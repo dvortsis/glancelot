@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QImage>
 #include <QStringList>
+#include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
@@ -79,6 +80,7 @@ class ViewerController : public QObject {
     Q_PROPERTY(glancelot::MutationService* mutationService READ mutationService CONSTANT)
     Q_PROPERTY(glancelot::CopyMoveService* copyMoveService READ copyMoveService CONSTANT)
     Q_PROPERTY(glancelot::DisplayManager* displayManager READ displayManager CONSTANT)
+    Q_PROPERTY(QObject* culling READ culling CONSTANT) // C2A: src/app/culling_controller.hpp
     // B2-SLIM-B: what an interruption left (src/app/restart_report.hpp). Null where the program doesn't set one, as in most tests.
     Q_PROPERTY(QObject* restartReport READ restartReport NOTIFY restartReportChanged)
     Q_PROPERTY(bool presentationActive READ isPresentationActive NOTIFY presentationChanged)
@@ -146,6 +148,10 @@ public:
     // F002: asynchronous, cancellable folder-name completion for the typed path. Emits pathCompletions(text, names) for the
     // newest request only; names are child folders of the typed scope whose names start with the last segment (at most 20).
     Q_INVOKABLE void completePath(const QString& text);
+    // For a command that acts on the photo on screen: which file its picture was read from, as a SeenFiles (glancelot/seen_files.hpp).
+    // For other files, and while that photo has no picture here or its new version can't be shown: what `others` says, which is the
+    // grid's answer, else the last look at the folder. Ask when the command begins.
+    Q_INVOKABLE QVariant seenFiles(const QVariant& others = {}) const;
     Q_INVOKABLE bool copyFilePath(const QStringList& paths = QStringList());
     Q_INVOKABLE bool copyFileUrls(const QStringList& paths = QStringList());
     Q_INVOKABLE bool copyImageBitmap();
@@ -224,6 +230,7 @@ public:
     // Copy / Move Service (COPY-MOVE-01 / F020 / META-07 / SYS-06)
     glancelot::CopyMoveService* copyMoveService() const;
     glancelot::SidecarService* sidecarService() const; // C1B: src/app/sidecar_service.hpp
+    QObject* culling() const; // C2A
 
     QObject* restartReport() const;
     void setRestartReport(QObject* report); // not owned

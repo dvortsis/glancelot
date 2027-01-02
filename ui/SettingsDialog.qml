@@ -160,9 +160,11 @@ UiDialog {
                 || rowMatches("File order", "Order of photos inside a folder")
                 || rowMatches("Reverse file order", "")
                 || rowMatches("At the end of a folder", "What Next and Previous do")
+                || rowMatches("Next photo after a mark", "Stars pick reject label rating")
                 || rowMatches("Show filmstrip", "Thumbnails of the current folder")
                 || rowMatches("Pin folder tree open", "Keeps the folder panel visible")
                 || rowMatches("Show hidden files and folders", "Includes items whose name begins with a dot marked as hidden")
+                || fileOpeningRows.anyMatch
         }
         if (secId === "controls") {
             for (const c of viewer.commands) {
@@ -768,6 +770,16 @@ UiDialog {
                         Accessible.name: qsTr("At the end of a folder")
                     }
                 }
+                UiSwitch { // C2A
+                    objectName: "cullingAdvance"
+                    Layout.fillWidth: true
+                    text: qsTr("Next photo after a mark")
+                    description: qsTr("Goes on by itself after stars, a pick, a rejection or a label. Leave it off to give one photo several marks.")
+                    visible: dialog.rowMatches(text, description)
+                    modified: viewer.culling.advance
+                    checked: viewer.culling.advance
+                    onToggled: viewer.culling.advance = checked
+                }
                 UiSwitch {
                     Layout.fillWidth: true
                     text: qsTr("Show filmstrip")
@@ -796,6 +808,8 @@ UiDialog {
                     checked: viewer.hiddenItemsShown
                     onToggled: viewer.hiddenItemsShown = checked
                 }
+                SectionLabel { text: qsTr("Opening photos"); visible: fileOpeningRows.anyMatch }
+                FileOpeningSettings { id: fileOpeningRows; objectName: "fileOpeningSettings"; settings: dialog; opening: typeof fileOpening !== "undefined" ? fileOpening : null; associations: typeof fileAssociations !== "undefined" ? fileAssociations : null } // B8A
                 SectionLabel { text: qsTr("This window"); visible: dialog.rowMatches("This window", "Window position memory") }
                 Note {
                     text: viewer.windowSlot > 0 ? qsTr("Window %1 remembers its own last folder and photo, and reopens them the next time you start Glancelot without choosing a file.").arg(viewer.windowSlot)
@@ -1051,13 +1065,14 @@ UiDialog {
 
     FileDialog {
         id: importDialog
+        objectName: "importSettings"
         title: qsTr("Import Settings")
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("JSON settings files (*.json)"), qsTr("All files (*)")]
         onAccepted: {
             const path = dialog.cleanPath(selectedFile)
             if (viewer.importSettings(path)) {
-                dialog.settingsFeedback = qsTr("Settings imported successfully from %1").arg(path)
+                dialog.settingsFeedback = viewer.status // also says what was left out
             } else {
                 dialog.settingsFeedback = viewer.status || qsTr("Could not import settings.")
             }
@@ -1072,7 +1087,7 @@ UiDialog {
         readonly property var question: ({
             appearance: { title: qsTr("Reset appearance?"), message: qsTr("Mode, palette, contrast, text size, target size and motion go back to their defaults."), action: qsTr("Reset appearance") },
             viewing: { title: qsTr("Reset viewing?"), message: qsTr("The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults."), action: qsTr("Reset viewing") },
-            browsing: { title: qsTr("Reset browsing?"), message: qsTr("File order, the filmstrip and the folder tree go back to their defaults."), action: qsTr("Reset browsing") },
+            browsing: { title: qsTr("Reset browsing?"), message: qsTr("File order, the filmstrip, the folder tree, hidden items, what happens after a mark and whether photos open in a new window go back to their defaults."), action: qsTr("Reset browsing") },
             layout: { title: qsTr("Reset the workspace layout?"), message: qsTr("The panes go back to their default places, sizes and view. The lock and every freeze are turned off."), action: qsTr("Reset layout") },
             shortcuts: { title: qsTr("Restore the default shortcuts?"), message: qsTr("Shortcuts that you changed or added are replaced by the defaults."), action: qsTr("Restore defaults") },
             all: { title: qsTr("Reset all settings?"), message: qsTr("Your theme, keyboard shortcuts, workspace layout and preferences go back to their defaults."), action: qsTr("Reset everything") }

@@ -3,11 +3,15 @@
 // tests count, slow down and fake the filesystem reads behind assets::expand (whose signature is frozen).
 #include "glancelot/asset_group.hpp"
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 #include <chrono>
 #include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace glancelot::assets::detail {
@@ -56,10 +60,35 @@ std::filesystem::path nativePath(const QString& path);
 struct AssetName { QString stem, suffix; };
 AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar);
 
+// A sidecar belongs to its photo by name: if that is the photo that was seen, the sidecar goes along, also when another program has
+// written it since. Every other companion has something to show, so it has to be the file that was seen itself.
+inline bool goesByName(const Planned& planned) { return planned.companion && planned.member.role == Role::Sidecar; }
+// The same for a sidecar that was asked for itself: a mark writes it, and the grid doesn't list the folder again for that, so what it
+// says of the file may be older. `seen` is what was seen under the name of `now`. Only a file that holds its contents itself goes by
+// its name, not a link or a folder. Worker only: it may look at the file.
+bool requestedByName(const SeenFile& seen, const MutationTarget& now);
+bool namedAsSidecar(const std::filesystem::path& path); // by the name alone; no look at the file
+
 // The summary keys every scoped plan shares: companions [{path, name, role, requestedBy, included, exclusion}] (included
 // ones first, at most kMaxExcludedListed), companionsNotListed, companionsIncomplete. `exclusion` is empty on an included
 // companion. An empty scope name leaves the scope key out.
 void addCompanionSummary(QVariantMap& summary, const Expansion& expansion, Scope scope);
+
+// The sidecars that a delete or a move leaves in place: one stays when any photo that it may belong to stays. IMG.xmp may belong to
+// every photo called IMG, and IMG.CR2.xmp to IMG.CR2. Case never tells them apart, so in doubt a sidecar stays. That is so for one that
+// was asked for itself too: who selects everything means the photo with all that belongs to it. Only a photo that the same command
+// refuses holds a sidecar back, so one that is asked for alone goes, and so does one whose photo is gone.
+class LeftInPlace {
+public:
+    void photo(const std::filesystem::path& path);   // it stays; anything but a photo or a motion video is ignored
+    bool sidecar(const std::filesystem::path& path); // whether it stays; if so, it is named with the photo from then on
+    // Each row of `rejected` gets `sidecars`, the names of those that stay with it in one text. No companion that stays is `included`.
+    void describe(QVariantMap& summary) const;
+private:
+    std::unordered_map<std::string, QString> photos_; // the photo's path, by folder and what its sidecars are called
+    std::map<QString, QStringList> names_;            // of the sidecars, by the photo's path
+    std::set<QString> sidecars_;                      // their paths
+};
 
 enum class SnapshotState { Same, Changed, Missing, Unknown }; // Changed was read and differs; Unknown couldn't be read
 // Revalidation for transfers and renames: identity where the volume has one, plus size and modified time for files.

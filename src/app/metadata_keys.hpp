@@ -23,6 +23,10 @@ struct MetaKeys {
     // -1 = rejected, 0 = explicitly unrated, 1..5 stars; nullopt = no rating found. The embedded XMP packet's xmp:Rating,
     // else embedded EXIF 0x4746.
     std::optional<std::int8_t> rating;
+    // What the file itself says about its rating is known: the XMP packet has one, or every place that can hold one was read to its end.
+    // False for a format that isn't searched for one, past the read limit, and where something looks like a rating that can't be read.
+    // `state` doesn't tell: a photo can be Ready without this. Whoever writes a rating needs it, because "none found" may hide one.
+    bool ratingKnown{};
     MetaState state{MetaState::Unrequested};
     std::uint32_t overlay{};                            // the rating overlay that has been asked; 0 for none
     bool operator==(const MetaKeys&) const = default;
