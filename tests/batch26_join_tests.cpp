@@ -67,6 +67,26 @@ class Batch26JoinTests final : public QObject, private CullingWindow {
         playLosses();
         return lose() && watch()->blind() && !GraphicsCard::card().stopped();
     }
+    // After too many losses and "Try again" nothing shows this photo until the card has held for a while, which it does in showAgain().
+    void holdBack(int photo) {
+        h->viewer.open(files.path(photo)); VERIFY_SHOWS(files.path(photo));
+        QTRY_COMPARE_WITH_TIMEOUT(shownPath(), files.path(photo), kWait);
+        GraphicsCard::testNow = std::max(GraphicsCard::testNow.load(), qint64(0)) + GraphicsCard::kMinute + 1;
+        playLosses();
+        for (int loss = 0; loss < 4; ++loss) { if (loss > 0) QVERIFY(comeBack()); QVERIFY(lose()); }
+        QVERIFY(GraphicsCard::card().stopped());
+        QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message() && GraphicsCard::message()->isExposed(), kWait);
+        GraphicsCard::testNow += GraphicsCard::kMinute + 1;
+        QTest::keyClick(GraphicsCard::message(), Qt::Key_Return); QVERIFY(!GraphicsCard::card().stopped()); // Try again
+        QVERIFY(comeBack()); QVERIFY(h->canvas()->photoHeldBack());
+        GraphicsCard::testLost = false;             // a window that closes now loses nothing
+        QVERIFY(photoView());
+    }
+    bool showAgain() const {
+        GraphicsCard::testLost = false; GraphicsCard::testHolds = 20; emit h->window->sceneGraphInitialized();
+        return QTest::qWaitFor([&] { return !h->canvas()->photoHeldBack() && !GraphicsCard::card().incident(); }, kWait);
+    }
+    static QString heldBackText() { return QStringLiteral("Wait until the photo is shown again."); }
     static constexpr int kReadable = 950; // the second in which closing again closes nothing, less what two clocks may differ by
     // The last line of the message of the card: what closing would stop or wait for.
     static QString closingSays() { const auto* message = GraphicsCard::message(); return message && message->isVisible() ? message->words().text.section('\n', -1) : QString(); }
@@ -244,24 +264,16 @@ private slots:
     }
     // After too many losses nothing is drawn until the card has held for a while. No mark goes to a photo that nobody sees meanwhile.
     void nobodyMarksAPhotoThatIsHeldBack() {
-        h->viewer.open(files.path(4)); VERIFY_SHOWS(files.path(4));
-        QTRY_COMPARE_WITH_TIMEOUT(shownPath(), files.path(4), kWait);
-        playLosses();
-        const auto over = qScopeGuard([&] { GraphicsCard::testLost = false; GraphicsCard::testHolds = 20; emit h->window->sceneGraphInitialized(); });
-        for (int loss = 0; loss < 4; ++loss) { if (loss > 0) QVERIFY(comeBack()); QVERIFY(lose()); }
-        QVERIFY(GraphicsCard::card().stopped());
-        QTRY_VERIFY_WITH_TIMEOUT(GraphicsCard::message() && GraphicsCard::message()->isExposed(), kWait);
-        GraphicsCard::testNow += GraphicsCard::kMinute + 1;
-        QTest::keyClick(GraphicsCard::message(), Qt::Key_Return); QVERIFY(!GraphicsCard::card().stopped()); // Try again
-        QVERIFY(comeBack()); QVERIFY(h->canvas()->photoHeldBack());
-        QVERIFY(photoView()); QMetaObject::invokeMethod(h->window, "wakeHud");
+        const auto over = qScopeGuard([&] { (void)showAgain(); });
+        holdBack(4); if (QTest::currentTestFailed()) return;
+        QMetaObject::invokeMethod(h->window, "wakeHud");
         QTRY_VERIFY_WITH_TIMEOUT(part("cullingStar2")->isVisible(), kWait);
         using Input = QWindowSystemInterface;
         const auto down = [&](bool again) { Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, "2", again); };
         for (const char* way : {"the key", "the button", "a key that copies"}) { // all of them say it, in the same place
             clearNotices(); QMetaObject::invokeMethod(h->window, "wakeHud");
             if (qstrcmp(way, "the key") == 0) down(false); else if (qstrcmp(way, "the button") == 0) click("cullingStar2"); else press(Qt::Key_C, Qt::ControlModifier);
-            QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice() == "Wait until the photo is shown again.", way, kWait);
+            QTRY_VERIFY2_WITH_TIMEOUT(canvasNotice() == heldBackText(), way, kWait);
             QVERIFY2(!culling->saving() && shownStars() <= 0, way);
             if (qstrcmp(way, "the key") != 0) continue;
             clearNotices(); for (int i = 0; i < 3; ++i) down(true); // it stays down, and says it once
@@ -269,10 +281,33 @@ private slots:
             Input::handleKeyEvent<Input::SynchronousDelivery>(h->window, QEvent::KeyRelease, Qt::Key_2, Qt::NoModifier, "2");
         }
         for (const char* row : {"rate-2", "copy-path"}) QVERIFY2(!allowed(*h, row), row); // in a menu they stay grey
-        GraphicsCard::testHolds = 20; emit h->window->sceneGraphInitialized();
-        QTRY_VERIFY_WITH_TIMEOUT(!h->canvas()->photoHeldBack() && !GraphicsCard::card().incident(), kWait);
+        QVERIFY(showAgain());
         press(Qt::Key_2); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 2, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait); QCOMPARE(inFile(files.path(4)), 2);
+    }
+    // A key that is pressed in the window of a panel gets its answer there, and not in the main window.
+    void aPanelsOwnWindowSaysThatAPhotoIsHeldBack() {
+        const auto over = qScopeGuard([&] { (void)showAgain(); });
+        holdBack(4); if (QTest::currentTestFailed()) return;
+        const auto own = []() -> QQuickWindow* {
+            for (auto* window : QGuiApplication::topLevelWindows()) if (window->objectName() == "detached-metadata" && window->isVisible()) return qobject_cast<QQuickWindow*>(window);
+            return nullptr;
+        };
+        const auto back = qScopeGuard([&] { h->monitor.redockPane("metadata"); (void)QTest::qWaitFor([&] { return !own(); }, kWait); h->layout.setVisible("metadata", false); h->viewer.setMetadataVisible(false); });
+        QVERIFY(h->monitor.detachPane("metadata", h->viewer.displayManager()->displays().first().id));
+        QTRY_VERIFY_WITH_TIMEOUT(own() && own()->isExposed(), kWait);
+        auto* panel = own(); panel->requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == panel && h->window->property("keysHost").toString() == "metadata", kWait);
+        QVERIFY(h->canvas()->photoHeldBack());
+        clearNotices();
+        QTest::keyClick(panel, Qt::Key_2);
+        const auto said = [&] { // what is drawn there
+            QList<QQuickItem*> pending{panel->contentItem()};
+            while (!pending.isEmpty()) { auto* item = pending.takeFirst(); if (item->isVisible() && item->property("text").toString() == heldBackText()) return true; pending << item->childItems(); }
+            return false;
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(said(), qPrintable("in the main window: " + canvasNotice()), kWait);
+        QCOMPARE(canvasNotice(), QString()); QVERIFY(!culling->saving());
     }
     // The window is asked to close while nothing can be drawn in it and a mark is still being written. The message of the card says so.
     // It closes when the mark is there, or when it is closed again after a moment, and a mark that failed keeps it open once. On a drive

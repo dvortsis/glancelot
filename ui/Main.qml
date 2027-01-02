@@ -650,7 +650,7 @@ ApplicationWindow {
     function invokeTarget(id,value) { commandTarget={id:id,value:value}; try { invoke(id) } finally { commandTarget=null } }
     function invoke(id) {
         if (comparing && compareFlow.takes(id)) return
-        if (holdsBack(id)) { deleteFlow.showNotice(heldBackText, "info"); return } // in the photo view too, where there is no status bar
+        if (holdsBack(id)) { sayHeldBack(); return }
         if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); return }
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
@@ -687,6 +687,7 @@ ApplicationWindow {
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
     readonly property bool heldBack: leftOutPhoto.waiting // D3: no command acts on the file of a photo that nobody sees
     readonly property string heldBackText: qsTr("Wait until the photo is shown again.")
+    function sayHeldBack() { compareFlow.say(heldBackText) } // where the person is. In the photo view too, where there is no status bar
     function holdsBack(id) {
         return heldBack && (["delete-current-file", "copy-image", "copy-path", "copy-file"].indexOf(id) >= 0
             || (!gridScope && focusRegion !== "tree" && (["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0 || viewer.culling.isMark(id))))

@@ -41,7 +41,7 @@ Item {
     function reasonForNone() { return viewer.loading ? qsTr("The photo is still loading. Press the key again when it shows.") : qsTr("Open a photo first.") }
     function mark(id) {
         if (!hasPhoto) { noticeRequested(reasonForNone(), "info", false, undefined); return }
-        if (host.heldBack) { noticeRequested(host.heldBackText, "info", false, undefined); return } // D3
+        if (host.heldBack) { host.sayHeldBack(); return } // D3
         host.wakeHud() // the bar stays while it is used, by touch too
         if (culling.advance && !host.comparing) host.stopSlideshow()
         culling.markShown(id, !host.comparing) // says so itself when it can't. The next photo would end a comparison
