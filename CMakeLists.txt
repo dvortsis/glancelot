@@ -426,6 +426,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/RenderReuseTests.cmake) # D3
   include(cmake/CloudFilesTests.cmake) # CLOUD-FILES
   include(cmake/Batch26JoinTests.cmake) # batch 26
+  include(cmake/Batch27JoinTests.cmake) # batch 27
   include(cmake/KeysTests.cmake) # BUTTON-SPACE, BACK-STOPS-FOLDER-STEP, KEY-REPEAT-PAN
   include(cmake/ClipboardUiTests.cmake) # CLIPBOARD-FIX; uses a function of the line above
   include(cmake/AdobeRgbTests.cmake) # ADOBE-RGB-EXIF

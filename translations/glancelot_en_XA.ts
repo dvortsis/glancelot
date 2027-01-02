@@ -2868,6 +2868,10 @@
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
     </message>
     <message>
+        <source>The ratings in “%1” also belong to another file, so this one needs a copy of them, and “%1” is only online. Download it, then try again.</source>
+        <translation>[Thé ràtîñgs îñ “%1” àlsõ bélõñg tõ àñõthér fîlé, sõ thîs õñé ñééds à çõpý õf thém, àñd “%1” îs õñlý õñlîñé. Dõwñlõàd ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>The .xmp file with the ratings would be called “%1”, and that name is taken. Choose another name.</source>
         <translation>[Thé .xmp fîlé wîth thé ràtîñgs wõûld bé çàlléd “%1”, àñd thàt ñàmé îs tàkéñ. Çhõõsé àñõthér ñàmé.]</translation>
     </message>
