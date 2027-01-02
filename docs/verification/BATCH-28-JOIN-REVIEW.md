@@ -7,7 +7,7 @@
 | Pull request | 214, `lead/integrate-28` at `670cbc7372f420a572ea82ee74d11e51016eaeee` |
 | Base | `lead/integrate-27` at `64738daf` |
 | Looked at | The seven merges (`git show --remerge-diff`), the commits `133cb3c6`, `15b1abe1`, `d63b12fb`, `e19bc42a`, `a5ffed09`, `47ded311`, `51944f81`, and the places where two packets meet |
-| Not looked at | The packets themselves. PR 204, 206, 205 and 203 have their own reviews; `JAN2-LATE-REVIEW.md` covers the two later heads `ea7c0551` and `e487d677`. I found no review of the runbooks (PR 208, `08bd1226`) |
+| Not looked at | The packets themselves. PR 204, 206, 205 and 203 have their own reviews; `JAN2-LATE-REVIEW.md` covers the two later heads `ea7c0551` and `e487d677`. I found no review of the runbooks (PR 208, `08bd1226`). That doesn't block the join, but PR 208 needs its one review round before `fresh-review` can name the reviews of this batch |
 
 ## The resolutions
 
@@ -65,7 +65,7 @@ No error found by reading. The join itself adds only the include in `canvas_stag
 
 ## Runs
 
-The verdict needs these, of `670cbc73` or a later head with the same code.
+The verdict needs these, of `670cbc73` or a later head with the same code. They come on top of the rows that the packets' own reviews still leave open, and don't replace them.
 
 **Green on both systems**
 
