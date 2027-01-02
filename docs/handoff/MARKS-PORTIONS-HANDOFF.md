@@ -68,7 +68,7 @@ Fault run: one build, and each `marks_portions_fault_<n>` switches one fault on.
 | 7 | a write goes by the listing | `onlyAPassGoesByTheListing` |
 | 8 | a pass looks at each photo | `onlyAPassGoesByTheListing` |
 | 9 | `changed()` does nothing | `whatChangesBetweenTwoPortionsIsSeen` (the pass hears of it); on Linux also `theWatcherIsHeardDuringThePass` (spelled in another way) |
-| 10 | the folder of a listing isn't compared | `whatChangesBetweenTwoPortionsIsSeen` (another folder), `aPassIsAboutItsOwnFolder` |
+| 10 | the folder of a listing isn't compared | `whatChangesBetweenTwoPortionsIsSeen` (another folder) |
 | 11 | the pass serves single reads in every folder | `aPassIsAboutItsOwnFolder` |
 
 `culling_question_ui` is green there too. `culling_question_ui_before` only measures: it can be green or red. The call in `folderChanged()` has no fault of its own, because a new pass follows within 300 ms.
