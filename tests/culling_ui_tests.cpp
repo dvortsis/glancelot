@@ -110,7 +110,7 @@ private slots:
             QCOMPARE(pressed.at(photo), stars); QCOMPARE(pressed.size(), std::size_t(i + 1));
         }
         QVERIFY(!pressed.empty()); QVERIFY(!wrong);
-        for (const auto& [photo, stars] : pressed) QTRY_VERIFY2_WITH_TIMEOUT(isWritten(photo), qPrintable(photo), kWait);
+        QVERIFY(allWritten(media)); // the service takes a few at a time, so the last ones may not have reached it yet
         for (int i = 0; i < 20; ++i) {
             const auto mine = pressed.find(media.path(i));
             const int wanted = mine == pressed.end() ? -100 : mine->second;
