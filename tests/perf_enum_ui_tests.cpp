@@ -58,9 +58,10 @@ struct TableWindow {
     }
     // Every plain property of the grid, its view, its model, the viewer and the window, and whether the grid's object properties are
     // set. `folder` is written as "<folder>". Left out are counters, which only go up,
-    // the viewer's cache and file reads, and a flag that is up for a moment.
+    // the viewer's cache and file reads, a flag that is up for a moment, and where the pointer last was over the photo.
     QVariantMap state(const QString& folder) const {
         static const QStringList leftOut{"fileGrid.epoch", "photoGrid.pressCount", "window.monitorGeneration", "window.viewportSyncQueued",
+            "window.pointerX", "window.pointerY",
             "viewer.activeIoJobs", "viewer.admittedIoBytes", "viewer.decodedCacheBytes", "viewer.decodedCacheCount"};
         QVariantMap all;
         for (const auto& [name, object] : {std::pair<QString, QObject*>{"photoGrid", grid()}, {"view", view()}, {"window", h->window}, {"fileGrid", &h->fileGrid}, {"viewer", &h->viewer}}) {
