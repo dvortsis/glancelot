@@ -206,9 +206,9 @@ private slots:
             if (view.contains("selection")) { h->fileGrid.selectAll(); QTRY_VERIFY_WITH_TIMEOUT(item("gridSelectionCount")->isVisible(), kWait); }
         } else showBars();
         settle();
-        QStringList wrong;
-        QTRY_VERIFY2_WITH_TIMEOUT((wrong = problems(root, window())).isEmpty(), qPrintable('\n' + wrong.join('\n')), kWait);
+        const QStringList wrong = problems(root, window()); // once: with a wait in each of the 26 rows, a bad layout would take the program past its time
         capture(QString(view).replace(": ", "-").replace(' ', '-') + (large ? "-large" : ""));
+        QVERIFY2(wrong.isEmpty(), qPrintable('\n' + wrong.join('\n')));
     }
 
     // One photo and two are counted in their own words.
