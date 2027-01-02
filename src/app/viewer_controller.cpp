@@ -1,6 +1,7 @@
 #include "glancelot/perf_trace.hpp"
 #include "../core/perf_context.hpp"
 #include "../core/photo_extensions.hpp"
+#include "file_clipboard.hpp"
 #include "fs_monitor.hpp"
 #include <QPointer>
 #include "fs_source_token.hpp"
@@ -2880,27 +2881,12 @@ bool ViewerController::copyFileUrls(const QStringList& paths) {
         emit stateChanged();
         return false;
     }
-    QStringList nativePaths;
-    QList<QUrl> urls;
-    nativePaths.reserve(resolved.size());
-    urls.reserve(resolved.size());
-    for (const QString& p : resolved) {
-        nativePaths.append(QDir::toNativeSeparators(p));
-        urls.append(QUrl::fromLocalFile(p));
+    if (!glancelot::FileClipboard::copyFiles(resolved)) {
+        d->status = QCoreApplication::translate("Status", "Nothing was copied, because another program is using the clipboard. Try again.");
+        emit stateChanged();
+        return false;
     }
-#ifdef Q_OS_WIN
-    const QString newline = QStringLiteral("\r\n");
-#else
-    const QString newline = QStringLiteral("\n");
-#endif
-    const QString joinedText = nativePaths.join(newline);
-    if (auto* clipboard = QGuiApplication::clipboard()) {
-        auto* mime = new QMimeData;
-        mime->setUrls(urls);
-        mime->setText(joinedText);
-        clipboard->setMimeData(mime);
-    }
-    const int count = nativePaths.size();
+    const int count = int(resolved.size());
     d->status = count == 1 ? QCoreApplication::translate("Status","Copied file to clipboard.") : QCoreApplication::translate("Status","Copied %1 files to clipboard.").arg(count);
     emit stateChanged();
     return true;

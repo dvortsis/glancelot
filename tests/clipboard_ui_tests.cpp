@@ -1,0 +1,118 @@
+// CLIPBOARD-FIX: cut, copy and paste in the shipped Main.qml agree with the system's clipboard, and nothing moves that the person doesn't
+// expect to. On generated photos in folders made here, with the real journal and decoder. One window for all cases.
+#include "culling_ui_support.hpp"
+#include "glancelot/copy_move_service.hpp"
+#include <QMimeData>
+
+class ClipboardUiTests : public QObject, private CullingWindow {
+    Q_OBJECT
+    std::unique_ptr<Photos> photos;      // the folder in which things are cut
+    std::unique_ptr<QTemporaryDir> there; // and the other one
+    QString other(const QString& name = {}) const { return there->filePath(name.isEmpty() ? "other" : "other/" + name); }
+    static const QMimeData* clipboard() { return QGuiApplication::clipboard()->mimeData(); }
+    QObject* flow() const { return h->object("transferFlow"); }
+    CopyMoveService* service() const { return h->viewer.copyMoveService(); }
+    bool asks() const { return h->object("transferConfirmation")->property("opened").toBool(); }
+    void choose(const QList<int>& which) { for (int i = 0; i < which.size(); ++i) h->fileGrid.select(h->fileGrid.rowOf(photos->path(which[i])), i ? DirectoryEntryModel::Toggle : DirectoryEntryModel::Replace); }
+    bool visit(const QString& folder) {
+        h->viewer.navigateDirectory(folder);
+        return QTest::qWaitFor([&] { return QDir::cleanPath(QDir::fromNativeSeparators(h->viewer.directory())) == QDir::cleanPath(folder) && !h->viewer.navigating() && !h->viewer.directoryPending() && !h->fileGrid.loading(); }, kWait);
+    }
+    void pasteInto(const QString& folder) { QMetaObject::invokeMethod(flow(), "paste", Q_ARG(QVariant, folder)); } // as with the folder tree in use
+    bool marked(int photo) const { return showsOnTile(photos->path(photo), "gridCutMark"); }
+private slots:
+    void initTestCase() {
+        openWindow(); if (QTest::currentTestFailed()) return;
+        for (const char* key : {"Ctrl+C", "Ctrl+X", "Ctrl+V", "Ctrl+Shift+C"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
+    }
+    void init() {
+        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(PhotoGrid|TransferFlow)\\.qml:.*[Bb]inding loop"));
+        if (flag(*h, "gridMode")) h->viewer.trigger("view-preview");
+        photos = std::make_unique<Photos>(4); there = std::make_unique<QTemporaryDir>(); QVERIFY(there->isValid() && QDir(there->path()).mkdir("other"));
+        QVERIFY(openGrid(*photos, 4)); clearNotices();
+    }
+    void cleanup() {
+        QMetaObject::invokeMethod(h->object("transferConfirmation"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen") && !service()->active(), kWait);
+        QGuiApplication::clipboard()->clear();
+    }
+    void cleanupTestCase() { closeWindow(); }
+
+    void theKeysAreTheDecidedOnes() {
+        for (const auto& [id, key] : {std::pair{"copy-file", "Ctrl+C"}, std::pair{"copy-path", "Ctrl+Shift+C"}}) { QCOMPARE(h->viewer.bindingFor(id), QString(key)); QCOMPARE(h->viewer.bindingConflict(id, key), QString()); }
+        choose({1});
+        press(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(clipboard()->urls().size(), 1); QCOMPARE(QFileInfo(clipboard()->urls().first().toLocalFile()), QFileInfo(photos->path(1)));
+        press(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(!clipboard()->hasUrls()); QCOMPARE(clipboard()->text(), QDir::toNativeSeparators(photos->path(1)));
+    }
+    void cutTilesAreMarkedUntilSomethingElseIsCopied_data() { QTest::addColumn<bool>("details"); QTest::newRow("tiles") << false; QTest::newRow("details") << true; }
+    void cutTilesAreMarkedUntilSomethingElseIsCopied() {
+        QFETCH(bool, details);
+        const auto back = qScopeGuard([&] { if (details) h->viewer.trigger("view-details"); });
+        if (details) h->viewer.trigger("view-details");
+        QTRY_VERIFY_WITH_TIMEOUT(tile(photos->path(2)), kWait);
+        choose({0, 1}); press(Qt::Key_X, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(marked(0) && marked(1), kWait); QVERIFY(!marked(2));
+        QVERIFY2(spoken(tile(photos->path(0))).endsWith(", cut"), qPrintable(spoken(tile(photos->path(0))))); QVERIFY(!spoken(tile(photos->path(2))).contains("cut"));
+        QVERIFY(!clipboard()->hasUrls() && !clipboard()->hasText()); // another program can't move them, nor paste what was copied before
+        QGuiApplication::clipboard()->setText("from another program");
+        QTRY_VERIFY_WITH_TIMEOUT(!marked(0) && !marked(1), kWait); QVERIFY(!service()->hasClipboardTargets());
+        pasteInto(other()); QCOMPARE(flow()->property("phase").toString(), QString());
+        QCOMPARE(clipboard()->text(), QString("from another program")); QVERIFY(photos->untouched());
+    }
+    // Ctrl+X, then Ctrl+C on another photo: Ctrl+V copies that one, and what was cut stays.
+    void aCopyTakesThePlaceOfTheCut() {
+        choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
+        choose({1}); press(Qt::Key_C, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(!marked(0), kWait);
+        QVERIFY(visit(other())); press(Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(other("p2.png")) && !service()->active(), kWait);
+        QVERIFY(!QFile::exists(other("p1.png"))); QVERIFY(photos->untouched());
+    }
+    void aFreshCutMovesAtOnce() {
+        choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
+        pasteInto(other());
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(other("p1.png")) && !QFile::exists(photos->path(0)) && !service()->active(), kWait);
+        QVERIFY(!asks()); QVERIFY(!service()->hasClipboardTargets()); QVERIFY(clipboard()->formats().isEmpty());
+    }
+    void anOldCutAsksFirst_data() {
+        QTest::addColumn<bool>("back"); QTest::addColumn<bool>("agrees");
+        QTest::newRow("in the next folder") << false << true;
+        QTest::newRow("away and back") << true << true;
+        QTest::newRow("and the answer is no") << false << false;
+    }
+    void anOldCutAsksFirst() {
+        QFETCH(bool, back); QFETCH(bool, agrees);
+        choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
+        QVERIFY(visit(other()));
+        if (back) { QVERIFY(visit(photos->dir.path())); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait); pasteInto(other()); }
+        else press(Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(asks(), kWait);
+        QVERIFY(photos->untouched()); QVERIFY(!QFile::exists(other("p1.png")));
+        const auto names = [&](const char* line) { auto* label = part(line); return label && label->isVisible() ? QDir::fromNativeSeparators(label->property("text").toString()) : QString(); };
+        QVERIFY2(names("transferOrigin").contains(QFileInfo(photos->dir.path()).fileName()), qPrintable(names("transferOrigin")));
+        QVERIFY2(names("transferDestination").endsWith("/other"), qPrintable(names("transferDestination")));
+        QVERIFY(part("transferTargets")->isVisible());
+        QMetaObject::invokeMethod(part(agrees ? "transferConfirm" : "transferCancel"), "clicked");
+        QTRY_VERIFY_WITH_TIMEOUT(!asks(), kWait);
+        if (agrees) { QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(other("p1.png")) && !QFile::exists(photos->path(0)) && !service()->active(), kWait); return; }
+        QVERIFY(photos->untouched()); QCOMPARE(service()->clipboardMode(), QString("cut")); // it can still be pasted
+    }
+    void aCutFileThatWasReplacedStays() {
+        choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
+        const QByteArray another = contentOf(photos->path(3)) + "another";
+        QVERIFY(QFile::remove(photos->path(0)) && writeAll(photos->path(0), another));
+        pasteInto(other()); QTRY_VERIFY_WITH_TIMEOUT(asks(), kWait);
+        QVERIFY(part("transferRejected")->isVisible()); QCOMPARE(contentOf(photos->path(0)), another); QVERIFY(QDir(other()).isEmpty());
+    }
+    void filesOfAnotherProgramAreNotPasted() {
+        choose({0}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0), kWait);
+        auto* theirs = new QMimeData; theirs->setUrls({QUrl::fromLocalFile(photos->path(1))}); QGuiApplication::clipboard()->setMimeData(theirs);
+        QVERIFY(visit(other())); press(Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().contains("only what was cut or copied in Glancelot"), kWait);
+        QCOMPARE(flow()->property("phase").toString(), QString()); QVERIFY(QDir(other()).isEmpty()); QVERIFY(photos->untouched()); QVERIFY(clipboard()->hasUrls());
+    }
+};
+
+QTEST_MAIN(ClipboardUiTests)
+#include "clipboard_ui_tests.moc"

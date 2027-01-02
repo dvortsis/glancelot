@@ -418,7 +418,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/OpenFasterTests.cmake) # NO-NEEDLESS-RESTART, OPEN-BEFORE-THUMBNAILS, GRID-KEEPS-LIST, DECODER-AHEAD
   include(cmake/B9Tests.cmake) # B9 (F057)
   include(cmake/PersistedFormatTests.cmake) # F6
-  include(cmake/KeysTests.cmake) # BUTTON-SPACE, BACK-STOPS-FOLDER-STEP, KEY-REPEAT-PAN, CLIPBOARD-FIX
+  include(cmake/KeysTests.cmake) # BUTTON-SPACE, BACK-STOPS-FOLDER-STEP, KEY-REPEAT-PAN
+  include(cmake/ClipboardUiTests.cmake) # CLIPBOARD-FIX; uses a function of the line above
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

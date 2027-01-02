@@ -1236,6 +1236,7 @@ Rectangle {
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
             readonly property int stars: image && knownRating >= -1 && knownRating <= 5 ? knownRating : 0
             readonly property string ratingText: panel.starsText(stars)
+            readonly property bool cut: fileClipboard.cuts > 0 && fileClipboard.isCut(path) // CLIPBOARD-FIX: it leaves with the next paste
             objectName: "photoGridCell"
             Component.onCompleted: ++panel.liveDelegateCount
             Component.onDestruction: --panel.liveDelegateCount
@@ -1246,9 +1247,9 @@ Rectangle {
             bottomPadding: topPadding
             focusPolicy: Qt.NoFocus
             Accessible.role: Accessible.ListItem
-            Accessible.name: kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
+            Accessible.name: (kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
                            : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
-                           : name + (ratingText.length ? ", " + ratingText : "") + (markText.length ? ", " + markText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
+                           : name + (ratingText.length ? ", " + ratingText : "") + (markText.length ? ", " + markText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")) + (cut ? ", " + qsTr("cut") : "")
             Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
                                   : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
@@ -1289,6 +1290,7 @@ Rectangle {
                         sourceSize.height: panel.thumbEdge
                         fillMode: Image.PreserveAspectFit
                         visible: status === Image.Ready
+                        opacity: cell.cut ? Theme.disabledOpacity : 1
                         onStatusChanged: { cell.previewFailed = cell.image && status === Image.Error; cell.pictureShown = cell.image && status === Image.Ready }
                         Component.onDestruction: { cell.previewFailed = false; cell.pictureShown = false }
                     }
@@ -1305,6 +1307,7 @@ Rectangle {
                     }
                     Column { // folder and generic-file glyphs: one outline family, a lighter stroke at tile size
                         visible: !cell.image
+                        opacity: cell.cut ? Theme.disabledOpacity : 1
                         anchors.centerIn: parent
                         spacing: Theme.gapXs
                         readonly property int glyph: Math.max(24, Math.min(48, Math.round(preview.height * 0.42)))
@@ -1463,16 +1466,27 @@ Rectangle {
                         }
                     }
                 }
-                Label {
-                    textFormat: Text.PlainText
-                    id: filename
+                Item {
                     width: parent.width
-                    text: cell.name
-                    elide: Text.ElideMiddle
-                    color: Theme.text
-                    font.pixelSize: Theme.textSmall
+                    height: filename.height
+                    Label {
+                        textFormat: Text.PlainText
+                        id: filename
+                        anchors.left: parent.left
+                        anchors.right: cutMark.left
+                        anchors.rightMargin: cell.cut ? Theme.gapXs : 0
+                        text: cell.name
+                        elide: Text.ElideMiddle
+                        color: Theme.text
+                        font.pixelSize: Theme.textSmall
+                    }
+                    Loader { id: cutMark; width: active ? implicitWidth : 0; anchors.right: parent.right; anchors.verticalCenter: filename.verticalCenter; active: cell.cut; sourceComponent: cutWord }
                 }
             }
+            }
+            Component { // a word, not only a paler picture
+                id: cutWord
+                Label { objectName: "gridCutMark"; textFormat: Text.PlainText; text: qsTr("Cut"); color: Theme.text; font.pixelSize: Theme.textCaption; font.weight: Font.Medium }
             }
             Component {
                 id: detailsComp
@@ -1481,6 +1495,7 @@ Rectangle {
                     spacing: Theme.gapMd
                     UiIcon { name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"; color: cell.kind === "folder" ? Theme.text : Theme.muted }
                     Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: cell.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody }
+                    Loader { active: cell.cut; visible: active; sourceComponent: cutWord }
                     Loader { // C2A
                         active: cell.markText.length > 0
                         visible: active
@@ -1749,7 +1764,7 @@ Rectangle {
                     viewer.revealInFileManager(!none ? target.current || target.paths[0] : panel.host.gridScope ? fileGrid.directory : "")
                 else if (none) panel.host.nothingToTake()
                 else if (id === "copy-path") viewer.copyFilePath(target.paths)
-                else viewer.copyFileUrls(target.paths)
+                else panel.host.copyFiles(target.paths, panel.host.namedSeen())
             }
         }
     }

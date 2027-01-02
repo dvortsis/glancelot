@@ -39,7 +39,7 @@ The window stays usable all the time. An error never shows the previous picture 
 
 **You should see:** the same number in the picture and in the count, every time. The pictures stop changing soon after the last key press.
 
-Good to know: holding the key down moves only one photo in this version. That isn't a fail of this check.
+Good to know: you can also hold the key down. It goes on through the photos and stops as soon as you let go.
 
 ## 3. A photo that changes while it's open
 

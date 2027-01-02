@@ -15,6 +15,7 @@
 #include "glancelot/theme_manager.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "canvas_backdrop.hpp"
+#include "file_clipboard.hpp"
 #include "key_input.hpp"
 #include "offline_engine.hpp"
 #include <QQmlContext>
@@ -46,6 +47,7 @@ inline void installViewerContext(QQmlContext& context, const ViewerContext& serv
     context.setContextProperty(QStringLiteral("theme"), &services.theme);
     context.setContextProperty(QStringLiteral("fileOperations"), &services.fileOperations);
     context.setContextProperty(QStringLiteral("canvasBackdrop"), new glancelot::CanvasBackdrop(services.viewer)); // the viewer deletes it
+    context.setContextProperty(QStringLiteral("fileClipboard"), new glancelot::FileClipboard(&context)); // CLIPBOARD-FIX
     context.setContextProperty(QStringLiteral("keyInput"), new glancelot::keys::KeyInput(&services.viewer, &context)); // IN-01
     context.setContextProperty(QStringLiteral("capabilities"), static_cast<QObject*>(services.capabilities));
 }
