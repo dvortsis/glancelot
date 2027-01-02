@@ -126,6 +126,7 @@ struct One {
     int reason{-1};                                  // in Told::reasons, if it is there
     quint64 mark{};                                  // which command it was,
     int lost{};                                      // and what of it is lost, as in Kinds. A later mark that is saved makes up for it
+    QStringList before{};                            // the keys that the photo had until it was renamed or moved
 };
 struct Told {
     About about{};
@@ -1214,7 +1215,9 @@ struct CullingController::Private {
         // A mark that the person gave last and that was lost: what is in the files isn't what they want now.
         QSet<QString> lost;
         const int counts = Kinds::Stars | Kinds::Flag | (one.filter == QLatin1String("rejected") ? 0 : Kinds::Reject); // a lost rejection changes nothing there
-        const auto collect = [&lost, counts](const Told& part) { for (const One& mark : part.photos) if (mark.lost & counts) lost.insert(stemKeyOf(mark.key)); }; // both halves of a pair
+        const auto collect = [&lost, counts](const Told& part) { // both halves of a pair, also one that stayed behind when the other got a new name
+            for (const One& mark : part.photos) if (mark.lost & counts) for (const QString& name : mark.before + QStringList(mark.key)) lost.insert(stemKeyOf(name));
+        };
         collect(failure);
         for (const Told& part : told) if (part.about == About::Lost) collect(part);
         QStringList left, notSearched;
@@ -1521,7 +1524,7 @@ void CullingController::filesMoved(const QStringList& from, const QStringList& t
         if (move == moves.constEnd()) return std::nullopt;
         return move->isEmpty() ? QString() : *move + key.mid(move.key().size());
     };
-    const auto carry = [&moved](Told& part) { for (One& one : part.photos) if (const auto now = moved(one.key); now && !now->isEmpty()) one.key = *now; }; // a lost mark is this photo's still
+    const auto carry = [&moved](Told& part) { for (One& one : part.photos) if (const auto now = moved(one.key); now && !now->isEmpty() && *now != one.key) one.before << std::exchange(one.key, *now); }; // a lost mark is this photo's still
     carry(d->failure);
     for (Told& part : d->told) carry(part);
     QSet<QString> now;

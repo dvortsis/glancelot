@@ -17,7 +17,8 @@ struct Bin {
     std::mutex mutex;
     QString allowed;
     QStringList names;
-    void allow(const QString& folder) { const std::lock_guard lock(mutex); allowed = QDir(folder).canonicalPath(); names.clear(); }
+    QString refused;                // a file that another program has open
+    void allow(const QString& folder, const QString& except = {}) { const std::lock_guard lock(mutex); allowed = QDir(folder).canonicalPath(); refused = except; names.clear(); }
     QStringList taken() { const std::lock_guard lock(mutex); QStringList sorted = names; sorted.sort(); return sorted; }
 };
 struct TestBin final : TrashBackend {
@@ -27,6 +28,7 @@ struct TestBin final : TrashBackend {
         const std::lock_guard lock(bin->mutex);
         const QFileInfo file(assets::detail::displayPath(target.path));
         if (bin->allowed.isEmpty() || file.canonicalPath() != bin->allowed) return {target.path, DeleteOutcome::Denied, "not a file of this test"};
+        if (file.fileName() == bin->refused) return {target.path, DeleteOutcome::InUse, {}};
         bin->names << file.fileName();
         const bool moved = QFile::rename(file.filePath(), bin->dir.filePath(QString("%1-%2").arg(bin->names.size()).arg(file.fileName())));
         return {target.path, moved ? DeleteOutcome::Trashed : DeleteOutcome::Failed, {}};
@@ -249,6 +251,27 @@ private slots:
         QVERIFY(QFile::exists(media.dir.filePath("p4.xmp")) && QFile::exists(media.dir.filePath("p5.xmp")));
         mark(media.path(0), "rate-2");                                 // nothing holds marks back afterwards
         QVERIFY(allWritten(media));
+    }
+    // A photo that can't be moved keeps its marks, and the list of what stayed says why its sidecar did.
+    void aPhotoThatStaysKeepsItsSidecar() {
+        Photos media(3); QVERIFY(openGrid(media, 3));
+        bin->allow(media.dir.path(), "p2.png");
+        for (const int i : {1, 2}) mark(media.path(i), "flag-reject");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(allWritten(media));
+        QVERIFY(choose("rejected"));
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->filling() && showing() == QStringList({"p2", "p3"}), kWait);
+        h->viewer.trigger("delete-rejected");
+        QVERIFY(asks());
+        clickSeen("deleteConfirm"); if (QTest::currentTestFailed()) return;
+        const auto closed = qScopeGuard([this] { QMetaObject::invokeMethod(h->object("deleteResults"), "close"); });
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("deleteResults")->property("opened").toBool(), kWait);
+        QCOMPARE(bin->taken(), QStringList({"p3.png", "p3.xmp"}));
+        QVERIFY(QFile::exists(media.path(1)) && QFile::exists(media.dir.filePath("p2.xmp")));
+        QStringList reasons;
+        for (auto* reason : namedAll(h->window, "deleteFailureReason")) reasons << reason->property("text").toString();
+        QCOMPARE(reasons.size(), 2);
+        QVERIFY2(reasons.contains("It stays in place, because its photo does."), qPrintable(reasons.join(" | ")));
     }
     // The switch is pressed with the keyboard, which stays there while the list is made again, and the next press goes back.
     void theSwitchKeepsTheKeyboard() {

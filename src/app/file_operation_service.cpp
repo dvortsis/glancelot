@@ -304,16 +304,20 @@ public:
     DeleteResult moveToTrash(const MutationTarget& target) override {
         if (assets::detail::namedAsSidecar(target.path)) {
             const auto photos = there_.find(assets::detail::sidecarKeyOf(target.path));
-            if (photos != there_.end() && photos->second > 0)
+            if (photos != there_.end() && photos->second > 0) {
+                ++heldBack_;
                 return {target.path, DeleteOutcome::Cancelled, QCoreApplication::translate("Delete", "It stays in place, because its photo does.").toStdString()};
+            }
             return real_.moveToTrash(target);
         }
         DeleteResult result = real_.moveToTrash(target);
         if (result.outcome == DeleteOutcome::Trashed && isPhoto(target.path)) for (const std::string& key : assets::detail::sidecarKeysOf(target.path)) --there_[key];
         return result;
     }
+    std::ptrdiff_t heldBack() const { return heldBack_; }
 private:
     TrashBackend& real_;
+    std::ptrdiff_t heldBack_{};
     std::unordered_map<std::string, int> there_;             // how many photos of the plan are still there, by what their sidecars are called
 };
 struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; assets::detail::LeftInPlace left{}; };
@@ -431,7 +435,8 @@ Execution execute(const DeletionPlan& plan, TrashBackend& trash, std::stop_token
             out.results.push_back(std::move(result));
         }
     }
-    const bool cancelled = std::any_of(out.results.begin(), out.results.end(), [](const DeleteResult& r) { return r.outcome == DeleteOutcome::Cancelled; });
+    // A sidecar that stayed with its photo doesn't mean that somebody stopped the operation.
+    const bool cancelled = std::count_if(out.results.begin(), out.results.end(), [](const DeleteResult& r) { return r.outcome == DeleteOutcome::Cancelled; }) > (ordered ? ordered->heldBack() : 0);
     recording.finish(cancelled ? journal::State::Cancelled : journal::State::Completed);
     return out;
 }

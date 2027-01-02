@@ -502,6 +502,9 @@ private slots:
             now = rig.settled({named, other}, "rejected", false);
             QCOMPARE(now["paths"].toStringList(), QStringList(other));
             QCOMPARE(now["unsaved"].toInt(), 1);
+            now = rig.settled({raw, other}, "rejected", false);        // the RAW file kept the name, and the sidecar that still rejects it
+            QCOMPARE(now["paths"].toStringList(), QStringList(other));
+            QCOMPARE(now["unsaved"].toInt(), 1);
             return;
         }
         now = rig.settled(all, "rejected", false);
