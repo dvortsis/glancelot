@@ -17,7 +17,7 @@ Only copies of the test pictures are used. Work only in the folder `GlancelotTes
 | 3 | Double-click `photo-03.jpg`. | "Downloading this photo", then the picture. In Explorer, only this one has lost its cloud. |
 | 4 | Turn on airplane mode. With the arrow keys, step to a photo that still has the cloud and wait. | A message that names the cause and what helps. Write down its words, also if they don't fit the cause. |
 | 5 | Turn airplane mode off, wait until OneDrive is connected, and press **F5**. | The picture. |
-| 6 | Press **G**. Click `photo-03.jpg`, which you opened in step 3. Check that only this photo is selected, and that the path in the folder panel (**Ctrl+B**) ends in `GlancelotTest`. Press **Delete**. Check that the question names `photo-03.jpg` and nothing else. If anything is different, press **Escape** and stop. Otherwise select **Move to Recycle Bin**. | It is in the Recycle Bin of this PC. |
+| 6 | Press **G**. If the folder panel isn't visible, press **Ctrl+B**; the path field at its top shows the open folder. Click `photo-03.jpg`, which you opened in step 3. Check that only this photo is selected, and that the path ends in `GlancelotTest`. Press **Delete**. Check that the question names `photo-03.jpg` and nothing else. If anything is different, press **Escape** and stop. Otherwise select **Move to Recycle Bin**. | It is in the Recycle Bin of this PC. |
 
 **If you stop a download** with **Esc** or the button, Glancelot stops waiting at once and opens nothing. OneDrive may still finish that download by itself, because Windows doesn't promise to tell it. So a stopped photo that loses its cloud a little later isn't a failure.
 

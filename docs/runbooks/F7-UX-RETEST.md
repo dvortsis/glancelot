@@ -21,7 +21,7 @@
 
 1. Open Glancelot, press **Ctrl+,**, choose **Appearance** and set **Text size** to **200%**. If 150% is the largest choice, the build is too old: stop and tell the lead.
 2. Close Settings. Press **Ctrl+O** and open `day1\photo-01.jpg`.
-3. Only for list A, because the tasks that do this aren't yours: press **G**, then **Ctrl+Shift+N**, and make a folder `keepers`. You need it in O2.
+3. Only for list A, because the tasks that do this aren't yours: press **G**, then **Ctrl+Shift+N**, and make a folder `keepers`. You need it in O2. Press **G** again, so that the photo shows.
 4. Put the mouse aside.
 
 ## Find
