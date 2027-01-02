@@ -96,6 +96,16 @@ Publishing is outward, so only the lead prepares a release, and only after the u
 
 Before step 5, finish the [dependency security review](#dependency-security-review) for the commit to be tagged. A row that is unknown or needs a fix stops the release.
 
+## Files that a later version reads
+
+Glancelot keeps four kinds of files in its settings folder: `settings.json`, `sessions.json` (the window slots), the recovery checkpoints inside `settings.json`, and the `journal` folder of file operations. Every 1.x version reads what an earlier 1.x version wrote.
+
+- **Only add.** A new key is fine, and a file without it must still work. Never rename or remove a key, give it another meaning or another kind of value, or change the order of an enumeration whose number is stored. Something that can't be done this way is a breaking change.
+- **Keep what you don't know.** A version leaves keys that it doesn't know as they are, because a newer version may have written them.
+- `tests/persisted_format_tests.cpp` reads the files in `tests/fixtures/persisted/1.0` and writes the journal's lines again, byte for byte. It fails when a key is renamed.
+- **A new key in `settings.json`** also goes into `src/app/settings_keys.hpp` and, with a value that isn't the default, into the newest fixture. Until 1.0.0 is out that is the folder `1.0`. After that, a released folder never changes: copy it to one for the version you work on, add the key there, and let the test read both.
+- The names and paths in the fixtures are made up. Never commit files from a real settings folder. `.gitattributes` keeps their line ends, because each journal line has a checksum.
+
 ## Dependency security review
 
 Before each release, check every security issue published for the libraries we ship. The first review is [`docs/verification/QT-PATCH-REVIEW/README.md`](verification/QT-PATCH-REVIEW/README.md).
