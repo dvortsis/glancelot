@@ -19,6 +19,7 @@
 #include <optional>
 #include <QDateTime>
 #include "../app/fs_source_token.hpp"
+#include "../core/link_policy.hpp"
 #include "../app/hdr_color_range.hpp"
 #include "../app/shared_file_read.hpp"
 #include "../app/transfer_segment.hpp"
@@ -50,6 +51,59 @@ int failDecode(const QString& path, const fs_watch::Revision& initial, const QSt
     return fail(initial.known && initial != fs_watch::probe(fs_watch::native(path)) ? "Source revision changed while decoding; retry when the writer finishes." : message);
 }
 using glancelot::detail::openSharedRead;
+QString openedVersion; // of the file that is asked for: a person has opened it, and it has kept its mark
+QString versionOf(const QString& path) { return fs_watch::contentVersion(fs_watch::native(path)); }
+bool onlineOnly(const QString& path) { return glancelot::detail::isOnlineOnly(fs_watch::native(path)) && (openedVersion.isEmpty() || openedVersion != versionOf(path)); }
+
+// Reading a file whose content is only online downloads it. The system says when a part is here, or why it can't be had. Nobody
+// can tell it to give up, so the viewer ends this process for that.
+int fetchFile(const QString& path) {
+    constexpr int kPart = 256 * 1024, kSayEveryMs = 250;
+    const auto failed = [](const char* reason) { reply({{"phase", "error"}, {"error", "The content of this file can't be fetched."}, {"reason", reason}}); return 1; };
+    QByteArray part(kPart, Qt::Uninitialized);
+    QElapsedTimer said;
+    qint64 done = 0, total = 0;
+    const auto say = [&] {
+        if (said.isValid() && said.elapsed() < kSayEveryMs) return;
+        said.start();
+        reply({{"phase", "fetching"}, {"bytes", double(done)}, {"total", double(total)}});
+    };
+#ifdef Q_OS_WIN
+    const auto why = [&failed](DWORD error) {
+        switch (error) {
+        case ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING: case ERROR_CLOUD_FILE_PROVIDER_TERMINATED: return failed("program");
+        case ERROR_CLOUD_FILE_AUTHENTICATION_FAILED: return failed("account");
+        case ERROR_CLOUD_FILE_NETWORK_UNAVAILABLE: case ERROR_NETWORK_UNREACHABLE: case ERROR_HOST_UNREACHABLE: case ERROR_BAD_NETPATH: return failed("connection");
+        case ERROR_CLOUD_FILE_REQUEST_TIMEOUT: case ERROR_SEM_TIMEOUT: return failed("time");
+        case ERROR_CLOUD_FILE_ACCESS_DENIED: case ERROR_CLOUD_FILE_REQUEST_CANCELED: case ERROR_CLOUD_FILE_REQUEST_ABORTED: case ERROR_ACCESS_DENIED: return failed("refused");
+        case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: return failed("space");
+        default: return failed("other");
+        }
+    };
+    const HANDLE file = CreateFileW(glancelot::detail::systemPath(fs_watch::native(path)).c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return why(GetLastError());
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size)) return why(GetLastError()); // the process ends, and the handle with it
+    total = size.QuadPart;
+    for (DWORD read = 1; read > 0; done += read) {
+        say();
+        if (!ReadFile(file, part.data(), DWORD(part.size()), &read, nullptr)) return why(GetLastError());
+    }
+    CloseHandle(file);
+#else
+    QFile file;
+    if (!openSharedRead(file, path)) return failed("other");
+    total = file.size();
+    for (qint64 read = 1; read > 0; done += read) {
+        say();
+        read = file.read(part.data(), part.size());
+        if (read < 0) return failed("other");
+    }
+#endif
+    reply({{"phase", "fetched"}, {"kept", onlineOnly(path) ? versionOf(path) : QString()}});
+    return 0;
+}
 
 // Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin. With "alone":true it is
 // the only large one now. Without that, a photo that takes more than others may meanwhile isn't decoded yet, and the
@@ -165,6 +219,7 @@ void sendThumbnailTakes(qint64 id, qint64 bytes) {
 
 // Without a picture and an error, `held` says why it isn't decoded yet.
 QImage makeThumbnail(qint64 id, const QString& path, int edge, bool alone, qint64& held, QString& error) {
+    if (onlineOnly(path)) { error = glancelot::detail::kOnlineOnly; return {}; }
     if (glancelot::RawPreviewExtractor::isRawExtension(path)) {
         const auto rawResult = glancelot::RawPreviewExtractor::extractPreview(path);
         if (!rawResult.success) {
@@ -239,6 +294,7 @@ int thumbnailServer() {
         const qint64 id = request.value("id").toInteger(-1);
         if (parse.error != QJsonParseError::NoError || id < 0) return 2;
         const QString path = request.value("path").toString();
+        openedVersion = request.value("opened").toString(); // of this file only
         const int edge = request.value("edge").toInt();
         if (path.isEmpty() || edge < kMinEdge || edge > kMaxEdge) { sendThumbnailError(id, "Invalid thumbnail request."); continue; }
         QString error;
@@ -329,6 +385,7 @@ QImage withoutExcess(const QImage& image, QSizeF excess, QImageIOHandler::Transf
 int decodePhoto(const PhotoRequest& requested) {
     using glancelot::DecodeTier;
     const QString& path = requested.path;
+    if (onlineOnly(path)) return fail(glancelot::detail::kOnlineOnly);
     const auto initialRevision=fs_watch::probe(fs_watch::native(path));
     const auto initialToken=fs_watch::sourceToken(initialRevision);
     const bool raw = glancelot::detail::isRawFile(path);
@@ -444,6 +501,7 @@ int decodePhoto(const PhotoRequest& requested) {
 // The pictures of one animation, or the pages of one document, for as long as the viewer has it open (animation_reader.hpp).
 // Each request is a line, and each answer one with the id of its request. The end of stdin ends the process.
 int animationServer(const QString& path) {
+    if (onlineOnly(path)) return fail(glancelot::detail::kOnlineOnly);
     QImageReader::setAllocationLimit(256);
     glancelot::detail::AnimationReader reader(path);
     char line[4096]{};
@@ -470,13 +528,23 @@ int decodeAhead() {
         if (!value.isString()) return fail("Invalid request.");
         arguments << value.toString();
     }
+    if (arguments.value(0) == "--opened") { openedVersion = arguments.value(1); arguments = arguments.mid(2); } // as in readOpened()
     const auto request = photoRequest(arguments);
     if (!request || request->edge <= 0 || !QDir::isAbsolutePath(request->path)) return fail("Invalid request.");
     return decodePhoto(*request);
 }
+// [--opened version] before a path, as above, or before --animation and one: a file that a person has opened and that has kept its mark.
+int readOpened(const QStringList& arguments) {
+    openedVersion = arguments.value(0);
+    const QStringList asked = arguments.mid(1);
+    if (asked.value(0) == "--animation") return asked.size() == 2 && QDir::isAbsolutePath(asked.at(1)) ? animationServer(asked.at(1)) : fail("Expected an absolute source path.");
+    const auto request = photoRequest(asked);
+    return request ? decodePhoto(*request) : fail("Expected one image path.");
+}
 }
 
 int main(int argc, char** argv) {
+    glancelot::detail::showOnlineOnlyFiles();
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
     QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
@@ -493,6 +561,11 @@ int main(int argc, char** argv) {
         return animationServer(app.arguments().at(2));
     }
     if (app.arguments().size() == 2 && app.arguments().at(1) == QLatin1String(glancelot::detail::kAheadArgument)) return decodeAhead();
+    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--fetch") {
+        if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
+        return fetchFile(app.arguments().at(2));
+    }
+    if (app.arguments().value(1) == "--opened") return readOpened(app.arguments().mid(2));
     const auto request = photoRequest(app.arguments().mid(1));
     if (!request) return fail("Expected one image path.");
     return decodePhoto(*request);

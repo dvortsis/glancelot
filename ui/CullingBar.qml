@@ -71,7 +71,7 @@ Item {
             feedback.text = text
             feedbackTimer.restart()
         }
-        function onUnreviewedFound(path) { if (!bar.host.gridScope && !bar.host.comparing) viewer.open(path) }
+        function onUnreviewedFound(path) { if (!bar.host.gridScope && !bar.host.comparing) viewer.preview(path, true) } // CLOUD-FILES: fetched like the photo of a step
         function onNoneUnreviewed(text) { if (!bar.host.gridScope && !bar.host.comparing) bar.noticeRequested(text, "info", false, undefined) }
         function onNotice(text, alert, keep) { bar.noticeRequested(text, keep ? "warning" : alert ? "alert" : "info", keep, undefined) }
         function onTold(id, text, about) {

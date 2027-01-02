@@ -90,6 +90,7 @@ Every site that writes the mode writes `baseMode_` while compare is active:
 | Ledger refusal | That pane is `Refused`. Other panes and the current image are untouched |
 | Decode fails | That pane is `Failed`, with the worker's message. The other panes stay |
 | `setCandidate`, `removeCandidate`, `swap` or `end` during a decode | Cancels the stale request. A late `deliver` for an old counter value is dropped and its reservation released |
+| Only the name of a photo is on this computer (CLOUD-FILES) | If the person has put it into its pane, it is downloaded, one photo at a time, and the pane stays `Loading`. What a pane reads again by itself is never downloaded: that pane is `Failed`, and `retry` downloads the photo |
 | Worker dies mid-pane | That pane is `Failed`. Reservations return through the normal path |
 | Navigation in the main window, a tab switch or a folder change | Ends compare; every request is cancelled and everything returns to baseline |
 | A candidate file disappears | Its pane is `Failed` ("no longer available") and the session continues |

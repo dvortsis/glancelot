@@ -262,14 +262,7 @@ bool mayHaveSidecar(const QString& path) {
     return isThere(info.path(), xmpName(info.fileName())) || isThere(info.path(), stemName(info.fileName()));
 }
 // The content is somewhere else, and reading it would fetch it.
-bool isRemote([[maybe_unused]] const QString& path) {
-#ifdef Q_OS_WIN
-    const auto attributes = GetFileAttributesW(detail::systemPath(assets::detail::nativePath(path)).c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && detail::contentIsRemote(attributes);
-#else
-    return false;
-#endif
-}
+bool isOnlineOnly(const QString& path) { return detail::isOnlineOnly(assets::detail::nativePath(path)); }
 std::optional<QByteArray> contentOf(const QString& path) {
     QFile file;
     if (!detail::openSharedRead(file, path)) return std::nullopt;
@@ -298,7 +291,7 @@ bool synced(QFile& file) {
 // fetched for this.
 struct Inside { std::optional<int> rating{}; bool away{}; };
 Inside insideOf(const QString& path, const std::stop_token& stop) {
-    if (isRemote(path)) return {{}, true};
+    if (isOnlineOnly(path)) return {{}, true};
     for (int attempt = 0; attempt < 2; ++attempt) {
         const MetaKeys keys = readMetaKeys(path, stop);
         if (keys.ratingKnown) return {int(keys.rating.value_or(0))};
@@ -457,7 +450,7 @@ std::optional<Said> marksIn(const QJsonObject& answer) {
 }
 // Empty when it can't be read now. An empty file may be in the middle of a save, so it doesn't count as "no marks".
 std::optional<Said> saidBy(Session& session, const QString& sidecar) {
-    const auto content = isRemote(sidecar) || !QFileInfo(sidecar).isFile() ? std::nullopt : contentOf(sidecar);
+    const auto content = isOnlineOnly(sidecar) || !QFileInfo(sidecar).isFile() ? std::nullopt : contentOf(sidecar);
     if (!content || content->isEmpty()) return std::nullopt;
     const auto answer = session.ask({{"op", "read"}, {"bytes", content->size()}}, *content, nullptr, session.options().deadlineMs);
     return answer ? marksIn(*answer) : std::nullopt;

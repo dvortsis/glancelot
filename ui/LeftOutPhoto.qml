@@ -10,13 +10,14 @@ Rectangle {
     required property var view // the ImageCanvas; null while there is none
     required property string photoName
     property Item place: view  // a parent or sibling: what the notice stands over
+    property bool covered: false // the next photo is being downloaded, and that stands over this one
     property bool tabStop: true // a pane of a comparison has Enter for it instead
     property var leave: forward => false // Tab past the button, or back before it. False: the window's own order goes on
-    readonly property bool waiting: !!view && view.visible && view.photoHeldBack // no command may act on a photo that nobody sees
+    readonly property bool waiting: !covered && !!view && view.visible && view.photoHeldBack // no command may act on a photo that nobody sees
     readonly property bool leftOut: !!view && view.photoLeftOut
     function focusButton(reason) { if (!button.visible) return false; button.forceActiveFocus(reason); return true }
     objectName: "leftOutPhoto"
-    visible: !!view && view.visible && (view.photoLeftOut || view.photoWaiting)
+    visible: !covered && !!view && view.visible && (view.photoLeftOut || view.photoWaiting)
     anchors.centerIn: place
     width: place ? Math.max(0, Math.min(place.width - 2 * Theme.gapMd, content.implicitWidth + 2 * Theme.gapLg)) : 0
     height: content.implicitHeight + 2 * Theme.gapLg

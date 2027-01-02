@@ -93,6 +93,16 @@ ApplicationWindow {
     property string changedPath: ""
     property string changedStatus: ""
     readonly property bool changedUnread: changedPath.length > 0 && changedPath === viewer.filePath && !viewer.imageReady && viewer.imageWidth > 0
+    // CLOUD-FILES: the photo whose content is being downloaded. Escape stops that before anything else.
+    property string fetchPath: ""
+    readonly property bool fetching: viewer.loading && fetchPath.length > 0 && fetchPath === viewer.filePath
+    // Where this window shows the download. Messages with a place at the bottom stay above it. Null: nowhere here.
+    readonly property var downloadRect: progressBox.downloading && !isDetached("preview") ? Qt.rect(progressBox.boxX, progressBox.boxY, progressBox.width, progressBox.height) : null
+    function stopDownload() {
+        if (!fetching || comparing || gridMode && !isDetached("preview")) return false // where it doesn't show, Escape does what it always does
+        stopSlideshow(); viewer.trigger("stop-download")
+        return true
+    }
     property real keptZoom: 0 // zoom lock: the magnification from before a failed open, for the next photo that opens
     readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"]
     // Only after a failed open: while a photo loads, or with none open, keys and chords work as always.
@@ -105,9 +115,14 @@ ApplicationWindow {
             if (id === "open-failed") {
                 if (canvas.zoomLock && viewer.imageWidth > 0 && canvas.fitMode === "") app.keptZoom = canvas.zoom
                 app.noteFailure()
-            } else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
+            } else if (id === "fetch-begins") { app.failurePath = ""; app.fetchPath = viewer.filePath }
+            else if (id === "fetch-ends") app.fetchPath = ""
+            else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
         }
-        function onStateChanged() { if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = "" }
+        function onStateChanged() {
+            if (!viewer.loading) app.fetchPath = "" // a download that was stopped or failed is over too
+            if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = ""
+        }
     }
     // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
     // ("loading") keeps the message, so it does not blink.
@@ -191,11 +206,12 @@ ApplicationWindow {
     }
     // Debounced so a held arrow key issues one decode for the item it stops on; the controller's generation drops
     // any result that a newer open has replaced.
-    function cursorImage() {
+    function cursorPhoto() {
         const row = fileGrid.cursorRow
-        return combinedMode && previewFollowsCursor && paneAvailable("grid") && !viewer.directoryPending && row >= 0
+        return combinedMode && previewFollowsCursor && paneAvailable("grid") && row >= 0
             && row < fileGrid.count && fileGrid.kindAt(row) === "image" ? fileGrid.pathAt(row) : ""
     }
+    function cursorImage() { return viewer.directoryPending ? "" : cursorPhoto() }
     // E4: while a move of the person is open, the cursor opens nothing. Until that has ended the preview shows the photo that is open and
     // says so; commands act on that one.
     function cursorWaits() {
@@ -209,10 +225,19 @@ ApplicationWindow {
     }
     // Also a photo whose changed file can't be read: its picture is still there, and opening it again would drop it.
     function previewHolds(path) { return pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady || viewer.imageWidth > 0) }
+    // The photo a person has put the cursor on. Only that is downloaded for the preview, if its content is only online: not the
+    // one that the app puts the cursor on in a folder that opens, or after a delete. A pick while a folder is waited for is
+    // remembered, and counts if the view stays here after all (onStayed).
+    property string pickedPath: ""
+    function pickPreview() { pickedPath = cursorPhoto(); schedulePreview() }
     function schedulePreview() {
         const path = cursorImage()
-        if (path.length && !previewHolds(path)) previewDebounce.restart()
-        else previewDebounce.stop()
+        if (path.length && !previewHolds(path)) { previewDebounce.restart(); return }
+        previewDebounce.stop()
+        if (viewer.directoryPending) return
+        const picked = path.length > 0 && path === pickedPath
+        pickedPath = ""
+        if (picked) viewer.trigger("download-photo") // it is open already
     }
     Connections {
         target: fileGrid
@@ -237,8 +262,10 @@ ApplicationWindow {
         objectName: "previewDebounce"
         interval: 120
         onTriggered: {
-            const path = app.cursorImage()
-            if (path.length && !app.previewHolds(path)) viewer.open(path)
+            const path = app.cursorImage(), picked = path === app.pickedPath
+            if (!path.length || app.previewHolds(path)) return
+            app.pickedPath = ""
+            viewer.preview(path, picked)
         }
     }
     Timer { id: splitMessageTimer; interval: 5000; onTriggered: app.splitMessage = "" }
@@ -531,6 +558,7 @@ ApplicationWindow {
     }
     function escapeContent() {
         if(chordPending) { chordCancel(); return } // the first Escape only abandons the pending chord
+        if(stopDownload()) return
         if(stopWaiting())return
         if(filmstripPanel.visible && filmstripPanel.marked.length) { filmstripPanel.marked=[]; return } // C3: they keep the bars open
         if(slideshowOn) { stopSlideshow(); return }
@@ -867,9 +895,11 @@ ApplicationWindow {
     }
     function stopSlideshow() { slideshowOn = false; slideshowTimer.stop(); slideshowSkipTimer.stop() }
     function setSlideshowSeconds(seconds) { slideshowSeconds = Math.max(1, Math.min(60, seconds)); if (slideshowOn) slideshowTimer.restart() }
-    function slideshowStep() {
+    function slideshowStep() { slideshowGo(false) }
+    // `late`: the photo is still being downloaded, and the slideshow has waited for it long enough. The step ends the download.
+    function slideshowGo(late) {
         // A step of its own that is still running (listing a big folder, walking many folders) is not a dead end: wait for it.
-        if (!slideshowOn || viewer.loading || viewer.navigating || app.modalOpen) return
+        if (!slideshowOn || (viewer.loading && !late) || viewer.navigating || app.modalOpen) return
         // No folder-size check here: under "continue" the slideshow legitimately passes through folders with one photo.
         // The failure bound is flat under "continue" and "stop" (it must not depend on the folder the step landed in) and
         // is one full pass of a short folder only when the slideshow loops that folder.
@@ -923,6 +953,13 @@ ApplicationWindow {
         interval: app.slideshowSeconds * 1000
         repeat: true
         onTriggered: if (!slideshowSkipTimer.running) app.slideshowStep()
+    }
+    Timer { // the time of the slide and a little more
+        objectName: "slideshowDownloadTimer"
+        interval: app.slideshowSeconds * 1000 + 3000
+        repeat: true
+        running: app.slideshowOn && app.fetching
+        onTriggered: app.slideshowGo(true)
     }
     Timer {
         id: slideshowSkipTimer
@@ -1244,11 +1281,11 @@ ApplicationWindow {
             anchors.bottom: canvas.bottom
             anchors.bottomMargin: Theme.gapLg
             z: 20
-            visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode
+            visible: viewer.animationController && viewer.animationController.active && app.paneAvailable("preview") && !app.gridMode && !previewLoadingPanel.downloading
         }
         LeftOutPhoto {
             id: leftOutPhoto
-            view: canvas; photoName: app.leafName(app.previewItem); z: 21
+            view: canvas; covered: previewLoadingPanel.downloading; photoName: app.leafName(app.previewItem); z: 21
             leave: forward => { if (forward) return app.focusAfterLeftOut(); canvas.forceActiveFocus(Qt.BacktabFocusReason); return true }
         }
         MouseArea {
@@ -1408,31 +1445,73 @@ ApplicationWindow {
             objectName: "previewLoading"
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
-            visible: app.combinedMode && app.paneAvailable("preview") && app.previewState === "loading" && app.previewLoadingShown
-            color: Qt.alpha(Theme.background, viewer.imageWidth > 0 ? 0.55 : 1)
+            visible: app.combinedMode && app.paneAvailable("preview") && app.previewState === "loading" && app.previewLoadingShown || downloading
+            // A download can take long. The photo before it would pass for this one, so it goes.
+            readonly property bool downloading: app.fetching && !app.comparing && app.paneAvailable("preview") && app.pathKey(app.previewSubject) === app.pathKey(viewer.filePath)
+            color: Qt.alpha(Theme.background, viewer.imageWidth > 0 && !downloading ? 0.55 : 1)
             z: 1
             Rectangle {
-                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Theme.gapLg }
-                width: Math.min(parent.width - 2 * Theme.gapMd, loadingRow.implicitWidth + 2 * Theme.gapMd)
-                height: Theme.controlHeight
-                radius: Theme.radiusControl
+                id: progressBox
+                objectName: "previewProgress"
+                readonly property bool downloading: previewLoadingPanel.downloading
+                readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
+                visible: app.combinedMode || downloading
+                // Beside the button a narrow preview or large text leaves the sentence only a few letters. Then the button goes below it.
+                readonly property real beside: area.width - 3 * Theme.gapMd - Theme.gapXs - Theme.iconSize - 2 * Theme.gapSm - stopDownloadButton.implicitWidth
+                readonly property bool stacked: downloading && beside < Math.min(loadingText.implicitWidth, 14 * Theme.textSmall)
+                readonly property int lines: Math.max(1, Math.floor((area.height - 2 * Theme.gapXs - 2 * Theme.gapMd - (stacked ? stopDownloadButton.implicitHeight + Theme.gapSm : 0)) / (1.5 * Theme.textSmall)))
+                // In the window: above the progress of a copy, if that is in the same place, and above the marks and what a key did there.
+                // In a low window there is no room above a high marks bar. That one goes meanwhile.
+                readonly property real boxX: area.x + (area.width - width) / 2
+                readonly property bool needsBarsPlace: downloading && cullingBar.y - Theme.gapSm - height < area.y + Theme.gapXs
+                readonly property real lowest: Math.min(area.y + area.height - Theme.gapLg, downloading ? Math.max(area.y + Theme.gapXs + height, cullingBar.noticeFloor - Theme.gapSm) : Infinity) - height
+                readonly property bool overCopy: downloading && transferHud.visible && !app.isDetached("preview")
+                    && boxX < transferHud.x + transferHud.width && boxX + width > transferHud.x && lowest < transferHud.y + transferHud.height && lowest + height > transferHud.y - Theme.gapSm
+                readonly property real boxY: overCopy ? Math.max(area.y + Theme.gapXs, transferHud.y - Theme.gapSm - height) : lowest
+                x: boxX - parent.x
+                y: boxY - parent.y
+                readonly property int end: downloading && !stacked ? Theme.gapXs : Theme.gapMd // beside the text, the button's own edge is the margin
+                width: Math.min(area.width - 2 * Theme.gapMd, Math.ceil(loadingRow.implicitWidth) + 1 + Theme.gapMd + end) // the spare pixel keeps a whole line from wrapping
+                height: !downloading ? Theme.controlHeight : stacked ? loadingRow.implicitHeight + 2 * Theme.gapMd
+                    : Math.max(stopDownloadButton.implicitHeight + 2 * Theme.gapXs, loadingText.implicitHeight + 2 * Theme.gapSm)
+                radius: downloading ? Theme.radiusCard : Theme.radiusControl // the button's corners are inside these
                 color: Theme.surface
                 border.width: Theme.borderWidth
                 border.color: Theme.border
-                RowLayout {
+                GridLayout {
                     id: loadingRow
-                    anchors.centerIn: parent
-                    width: Math.min(implicitWidth, parent.width - 2 * Theme.gapMd)
-                    spacing: Theme.gapSm
+                    columns: progressBox.stacked ? 2 : 3
+                    columnSpacing: Theme.gapSm
+                    rowSpacing: Theme.gapSm
+                    x: stopDownloadButton.mirrored ? parent.end : Theme.gapMd // x itself isn't mirrored
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - Theme.gapMd - parent.end
                     UiIcon { name: "spinner"; color: Theme.muted }
                     Label {
+                        id: loadingText
+                        objectName: "previewProgressText"
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
-                        elide: Text.ElideMiddle
+                        text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
+                        wrapMode: progressBox.downloading ? Text.Wrap : Text.NoWrap
+                        maximumLineCount: progressBox.downloading ? progressBox.lines : 1
+                        elide: progressBox.downloading ? Text.ElideNone : Text.ElideMiddle
                         color: Theme.text
                         font.pixelSize: Theme.textSmall
                         Accessible.role: Accessible.AlertMessage
+                    }
+                    UiButton { // for mouse and touch. The keyboard has Escape, so the focus stays where it is.
+                        id: stopDownloadButton
+                        objectName: "stopDownload"
+                        variant: "outline"
+                        visible: previewLoadingPanel.downloading
+                        Layout.columnSpan: progressBox.stacked ? 2 : 1
+                        Layout.fillWidth: progressBox.stacked
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: Math.max(44, Theme.controlHeight)
+                        text: qsTr("Stop")
+                        Accessible.name: qsTr("Stop the download")
+                        onClicked: app.stopDownload()
                     }
                 }
             }
@@ -1446,7 +1525,7 @@ ApplicationWindow {
             readonly property real clearBottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)
             host: app
             area: Qt.rect(clear.x, clear.y, Math.max(0, clearRight - clear.x), Math.max(0, clearBottom - clear.y))
-            allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && !app.comparing && app.paneAvailable("preview") && !statusToast.needsBarsPlace
+            allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && !app.comparing && app.paneAvailable("preview") && !statusToast.needsBarsPlace && !progressBox.needsBarsPlace
                      && recoveryState.end + Theme.gapXs <= y
             pointed: interaction.containsMouse
             z: 20
@@ -1683,7 +1762,7 @@ ApplicationWindow {
         parent: app.isDetached("preview") && app.detachedHosts.preview ? app.detachedHosts.preview.paneContent : app.contentItem
         readonly property real scaleFactor: viewer.imageWidth > 0 ? Math.min(160 / viewer.imageWidth, 120 / viewer.imageHeight) : 1
         readonly property bool zoomedIn: viewer.imageWidth > 0 && (app.navRect.width < viewer.imageWidth - 1 || app.navRect.height < viewer.imageHeight - 1)
-        visible: app.navigatorOn && !app.comparing && app.paneAvailable("preview") && zoomedIn && !app.layoutEditing
+        visible: app.navigatorOn && !app.comparing && app.paneAvailable("preview") && zoomedIn && !app.layoutEditing && !previewLoadingPanel.downloading
         width: Math.round(viewer.imageWidth * scaleFactor) + 2 * Theme.borderWidth
         height: Math.round(viewer.imageHeight * scaleFactor) + 2 * Theme.borderWidth
         x: canvas.x + canvas.width - width - Theme.gapMd
@@ -1719,14 +1798,14 @@ ApplicationWindow {
         objectName: "photoGrid"
         host: app
         goTo: app.combinedMode && app.previewSource === "opened" ? viewer.filePath : ""
-        onCursorMoved: { app.previewSource = "cursor"; app.schedulePreview() }
+        onCursorMoved: { app.previewSource = "cursor"; app.pickPreview() }
         x: app.paneRect("grid").x; y: app.paneRect("grid").y
         width: app.paneRect("grid").width; height: app.paneRect("grid").height
         visible: app.paneAvailable("grid")
         inputEnabled: !app.modalOpen
         // Combined view: Enter on a photo moves keys to the preview and stays combined; Escape does the same.
         onItemActivated: { previewDebounce.stop(); if (app.combinedMode) app.focusPane("preview"); else app.showCanvas() }
-        onDismissed: { if(app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
+        onDismissed: { if(app.stopDownload()||app.stopWaiting())return;if(app.layoutEditing)app.layoutEditing=false;else if(app.combinedMode)app.focusPane("preview");else app.showCanvas() }
         onFoldersRequested: { if (!viewer.treeVisible) viewer.treeVisible = true; else treePanel.focusList() }
         onContextRequested: (x, y, row) => app.openGridMenu(x, y, row)
         yields: app.remapped
@@ -2029,7 +2108,7 @@ ApplicationWindow {
             : ""
         visible: text.length > 0 && !app.layoutEditing && !app.modalOpen
         x: area.x + (area.width - width) / 2
-        y: area.y + area.height - height - Theme.gapLg
+        y: (app.downloadRect ? app.downloadRect.y - Theme.gapSm : area.y + area.height - Theme.gapLg) - height
         width: Math.max(0, Math.min(implicitWidth, area.width - 2 * Theme.gapMd))
         wrapMode: Text.Wrap
         color: Theme.text
@@ -2571,6 +2650,7 @@ ApplicationWindow {
         objectName: "deleteFlow"
         host: app
         noticeFloor: transferHud
+        noticeClear: app.downloadRect
         ownTabOrder: app.combinedMode
         onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
@@ -2787,7 +2867,7 @@ ApplicationWindow {
         readonly property bool inBar: paned && gridSummary.visible && !gridSummary.truncated
         readonly property var area: app.combinedMode && rendererFault.length > 0 ? app.paneRect("preview") : app.workspace._clear
         x: area.x+(area.width-width)/2
-        y: (cullingBar.shown && !cullingBar.detached ? cullingBar.y-Theme.gapSm : area.y+area.height-Theme.gapLg)-height
+        y: (app.downloadRect ? app.downloadRect.y-Theme.gapSm : cullingBar.shown && !cullingBar.detached ? cullingBar.y-Theme.gapSm : area.y+area.height-Theme.gapLg)-height
         width: Math.max(0,Math.min(area.width-2*Theme.gapMd,statusText.implicitWidth+2*Theme.gapLg))
         height: statusText.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard
@@ -2800,6 +2880,7 @@ ApplicationWindow {
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
             || (recoveryState.lost && (viewer.status === viewer.directoryError || viewer.status === viewer.recovery.lostFolderText))
+            || app.downloadRect !== null // CLOUD-FILES: the box of the download says it
             || (emptyState.visible && emptyState.mode === "empty" && [qsTranslate("Status", "No supported images in this folder. Hidden photos were left out; you can show them in Settings, under Browsing."), "No supported images in this folder."].indexOf(viewer.status) >= 0) // E4
         readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 && !emptyState.visible && !inBar // E4: also when the bars are hidden
         // Above a high marks bar in a low window there is no room for it. That bar goes meanwhile, because this says how to stop waiting.
@@ -2807,7 +2888,7 @@ ApplicationWindow {
         // C2A: what a key did, or a notice above the bar, has this place meanwhile. Above a high bar in a low window there is none.
         // The message about a folder that is waited for only makes way for the moment that a key needs: a notice goes above it.
         readonly property bool stepsAside: rendererFault.length === 0 && !cullingBar.detached && (cullingBar.saying || (!waiting && cullingBar.shown && (deleteFlow.shownNotice.length > 0 || y < area.y)))
-        visible: rendererFault.length > 0 || !stepsAside && (waiting || !paned && !app.comparing && (viewer.loading
+        visible: rendererFault.length > 0 || !stepsAside && (waiting || !paned && !app.comparing && (viewer.loading && app.downloadRect === null
                  || ((viewer.status.length > 0 || app.rawPreviewShown) && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint))))
         Label {
             textFormat: Text.PlainText

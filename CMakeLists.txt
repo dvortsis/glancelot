@@ -420,6 +420,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/PersistedFormatTests.cmake) # F6
   include(cmake/ViewQualityTests.cmake) # VIEW-05-07
   include(cmake/RenderReuseTests.cmake) # D3
+  include(cmake/CloudFilesTests.cmake) # CLOUD-FILES
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

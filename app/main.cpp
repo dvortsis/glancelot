@@ -37,6 +37,7 @@
 #include "file_opening.hpp"
 #include "file_associations.hpp"
 #include "shell_associations.hpp"
+#include "../core/link_policy.hpp"
 #include "perf_replay.hpp" // last: it brings windows.h
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -181,6 +182,7 @@ void useOwnPluginsFirst(char* program) {
 }
 int main(int argc,char** argv) {
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
+    glancelot::detail::showOnlineOnlyFiles();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
     useOwnPluginsFirst(argv[0]);

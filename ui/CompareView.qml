@@ -135,6 +135,7 @@ Rectangle {
                 readonly property bool raw: condition === "ready" && row.tier === "preview" // only RAW files have that tier
                 readonly property string detail: raw ? qsTr("RAW preview: shows the preview inside the file") : condition === "ready" && row.scaled === true ? qsTr("Scaled: shown with fewer pixels than the photo has") : ""
                 readonly property string marksText: [view.flow.grid.starsText(stars), view.flow.grid.markText(marks)].filter(text => text.length > 0).join(", ")
+                readonly property string progress: row.fetching === true ? qsTr("Downloading…") : qsTr("Loading…") // CLOUD-FILES
                 readonly property string trouble: condition === "ready" ? (photo ? photo.rendererError : "") : condition === "loading" ? "" : row.message || ""
                 x: at.x; y: at.y; width: at.width; height: at.height
                 visible: place >= 0
@@ -146,7 +147,7 @@ Rectangle {
                 Accessible.selectable: true
                 Accessible.selected: current
                 Accessible.name: view.host.fillText(qsTr("Photo %1 of %2: %3"), [place + 1, view.taken.length, row.name]) + (marksText.length ? ", " + marksText : "")
-                Accessible.description: trouble.length ? trouble : condition === "loading" ? qsTr("Loading…") : detail
+                Accessible.description: trouble.length ? trouble : condition === "loading" ? progress : detail
                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }
                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) view.flow.enter(index) }
                 Keys.onPressed: event => {
@@ -301,7 +302,7 @@ Rectangle {
                             anchors.centerIn: parent
                             spacing: Theme.gapSm
                             UiIcon { anchors.verticalCenter: parent.verticalCenter; name: "spinner"; color: Theme.muted }
-                            Label { textFormat: Text.PlainText; text: qsTr("Loading…"); color: Theme.text; font.pixelSize: Theme.textSmall }
+                            Label { textFormat: Text.PlainText; text: pane.progress; color: Theme.text; font.pixelSize: Theme.textSmall }
                         }
                     }
                     Rectangle { // why there is no photo, and what helps
@@ -347,12 +348,13 @@ Rectangle {
                                 UiButton {
                                     objectName: "compareHelp"
                                     readonly property bool alone: pane.condition === "tooLarge"
+                                    readonly property bool offered: pane.row.offered === true // CLOUD-FILES: nobody has asked for it yet
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     visible: pane.condition === "failed" || pane.condition === "refused" || (alone && pane.row.opens !== false)
                                     focusPolicy: Qt.NoFocus
                                     variant: "outline"
-                                    text: alone ? qsTr("Open on its own") : qsTr("Try again")
-                                    tip: alone ? qsTr("Open this photo on its own (Enter)") : qsTr("Try again (Enter)")
+                                    text: alone ? qsTr("Open on its own") : offered ? qsTr("Download") : qsTr("Try again")
+                                    tip: alone ? qsTr("Open this photo on its own (Enter)") : offered ? qsTr("Download this photo (Enter)") : qsTr("Try again (Enter)")
                                     onClicked: view.flow.enter(pane.index)
                                 }
                             }

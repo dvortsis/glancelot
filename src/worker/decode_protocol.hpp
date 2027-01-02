@@ -8,10 +8,17 @@ namespace glancelot::detail {
 // The version of the photo protocol (probe, reply, decoded, revision, error). Every message of the worker carries it as
 // "protocol", errors too, so a viewer paired with a worker of another version can say so. Workers up to December 2026 sent
 // none. Raise it with every change to the arguments, to a message or to the reply. The thumbnail server is separate.
-inline constexpr int kDecodeProtocolVersion = 6;
+inline constexpr int kDecodeProtocolVersion = 7;
+
+// What the worker answers, for a photo and for a thumbnail, about a file whose content is only online: reading it would download
+// it. `--fetch path` reads such a file to its end and keeps nothing of it: "fetching" with "bytes" of "total" now and then, and
+// "fetched", or "error" with a "reason" (fetchReasonText in the viewer). If the file still has its mark then, "fetched" has its
+// version as "kept" (fs_watch::contentVersion). With `--opened version` before the other arguments, or as "opened" in a request for a
+// thumbnail, that version of the file is read like any other.
+inline constexpr char kOnlineOnly[] = "The content of this file is only online.";
 
 // A decoder that is started ahead of time gets this argument alone. It takes one line, {"arguments": [...]}, with the arguments of a
-// scaled decode, and goes on as if it had been started with them.
+// scaled decode (`--opened version` can come before them here too), and goes on as if it had been started with them.
 inline constexpr char kAheadArgument[] = "--ahead";
 
 // The limits that both sides check for themselves: a picture, as RGBA pixels, and the text that one side has to keep.

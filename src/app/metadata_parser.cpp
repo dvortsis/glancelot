@@ -6,6 +6,8 @@
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
 #include <QCryptographicHash>
+#include "fs_revision.hpp"
+#include "opened_online.hpp"
 #include <QFileInfo>
 #include <QFile>
 #include <QLocale>
@@ -1398,10 +1400,14 @@ MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts&
     setRecordOrientation(record, raw ? 1 : facts.orientation); // turns the display size
 
     // A short-lived shared-delete handle, so that this never blocks deleting or renaming the image away (EN-11). An
-    // unreadable file keeps its name and size; the tags stay empty.
+    // unreadable file keeps its name and size; the tags stay empty. So does one whose content is only online: this read would
+    // download it.
     QFile source;
+    const auto native = QFileInfo(filePath).filesystemFilePath();
+    const bool online = isOnlineOnly(native);
+    if (!online) OpenedOnline::forget(filePath); // its mark has gone
     // Without Qt's buffer, which would read most of the picture on the way over the headers of a PNG file.
-    (void)openSharedRead(source, filePath, QIODevice::ReadOnly | QIODevice::Unbuffered);
+    if (!online || OpenedOnline::has(filePath, fs_watch::contentVersion(native))) (void)openSharedRead(source, filePath, QIODevice::ReadOnly | QIODevice::Unbuffered);
     detail::FileRest rest;
     const QByteArray headerBytes = source.isOpen() ? detail::readMetadataBytes(source, maxReadBytes, rest, record.leftOut, stop) : QByteArray();
     record.unopened = headerBytes.isEmpty() && (!source.isOpen() || stamp.size > 0);
