@@ -266,14 +266,13 @@ private slots:
         QObject* flow = h->object("renameFlow");
         QObject* dialog = h->object("renameDialog");
         QSignalSpy shown(dialog, SIGNAL(visibleChanged())), named(h->viewer.mutationService(), &MutationService::pathRenamed);
-        const auto planned = [&](const QString& scope) { // the list on screen is the one for what is in the field
-            const QVariantMap plan = flow->property("renamePlan").toMap();
-            return flow->property("renamePlanCurrent").toBool() && plan["newName"].toString() == typed && plan["scope"].toString() == scope;
-        };
+        const auto plan = [&] { return flow->property("renamePlan").toMap(); };
+        const auto planned = [&] { return flow->property("renamePlanCurrent").toBool() && plan()["newName"].toString() == typed; }; // for what is in the field
         QVERIFY(QMetaObject::invokeMethod(flow, "openRename", Q_ARG(QVariant, work + '/' + files[0])));
         QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool() && seen("renameField"), kWait);
         seen("renameField")->setProperty("text", typed);
-        QTRY_VERIFY_WITH_TIMEOUT(planned("sidecars"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(planned(), kWait);
+        QCOMPARE(plan()["scope"].toString(), QString("sidecars"));
         QCOMPARE(seen("assetScopeFile") != nullptr, !labels.isEmpty());
         if (!labels.isEmpty()) {
             QCOMPARE(seen("assetScopeFile")->property("text").toString(), labels[0]);
@@ -303,7 +302,8 @@ private slots:
         }
         if (without) {
             press(second ? "assetScopeFile" : "assetScopeAsset"); if (QTest::currentTestFailed()) return;
-            QTRY_VERIFY_WITH_TIMEOUT(planned("file"), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(planned(), kWait);
+            QCOMPARE(plan()["scope"].toString(), QString("file"));
             QTRY_VERIFY_WITH_TIMEOUT(seen("renameConfirm")->isEnabled() && !seen("renameError"), kWait);
         }
         const bool renames = says.isEmpty() || without;
