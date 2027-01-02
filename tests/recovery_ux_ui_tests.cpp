@@ -925,7 +925,7 @@ private slots:
         const auto once = [&] { return shown(h, "statusToast") ? message() && !bar() : bar(); };
         QVERIFY(!shown(h, "statusToast"));
         Hold hold(a.root); h.viewer.navigateDirectory(a.root);
-        QTRY_VERIFY2_WITH_TIMEOUT(once(), qPrintable(where()), kWait); if (view == "grid") QVERIFY2(bar(), qPrintable(where()));
+        QTRY_VERIFY2_WITH_TIMEOUT(once(), qPrintable(where()), kWait); if (view == "grid") QTRY_VERIFY2_WITH_TIMEOUT(bar(), qPrintable(where()), 10000); // the bar has room, once it has laid its text out
         h.window->setProperty("focusMode", true); QTRY_VERIFY2_WITH_TIMEOUT(message() && !shown(h, "gridSummary"), qPrintable(where()), 10000); shot(h, "waiting-" + view + "-no-bars");
         h.window->setProperty("focusMode", false); QTRY_VERIFY2_WITH_TIMEOUT(once(), qPrintable(where()), 10000);
         for (const QSize size : {QSize(680, 600), QSize(540, 360)}) for (const qreal scale : {1.0, 2.0}) {

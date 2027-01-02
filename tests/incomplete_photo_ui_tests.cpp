@@ -31,6 +31,17 @@ class IncompletePhotoUiTests final : public QObject {
     bool ready(const QString& name) const { return QTest::qWaitFor([&] { return h->viewer.isCurrentImage(path(name)) && !h->viewer.loading() && !h->viewer.navigating(); }, kWait); }
     bool open(const QString& name) const { h->viewer.open(path(name)); return ready(name); }
     QObject* compare() const { return h->viewer.property("compare").value<QObject*>(); }
+    QVariantMap row(int pane) const { return compare()->property("candidates").toList().value(pane).toMap(); }
+    // As the command does it: the window changes to the comparison and then starts it. True when both panes show their photo.
+    bool comparesWith(const QStringList& names) const {
+        QStringList paths; for (const QString& name : names) paths << path(name);
+        return QMetaObject::invokeMethod(h->object("compareFlow"), "begin", Q_ARG(QVariant, paths))
+            && QTest::qWaitFor([&] { return flag(*h, "comparing") && row(0)["state"] == "ready" && row(1)["state"] == "ready"; }, kWait);
+    }
+    QString compared() const {
+        QStringList rows; for (int pane : {0, 1}) rows << row(pane)["name"].toString() + " " + row(pane)["state"].toString() + " " + row(pane)["message"].toString();
+        return QString("comparing %1, %2").arg(flag(*h, "comparing")).arg(rows.join(", "));
+    }
 
 private slots:
     void initTestCase() {
@@ -91,9 +102,7 @@ private slots:
     }
     void aComparisonNamesIt() {
         QVERIFY(open("b.jpg")); QTRY_VERIFY_WITH_TIMEOUT(calm(), kWait); // one pane takes its photo from the viewer
-        QVERIFY(QMetaObject::invokeMethod(compare(), "start", Q_ARG(QStringList, (QStringList{path("b.jpg"), path("c.jpg")}))));
-        const auto row = [&](int pane) { return compare()->property("candidates").toList().value(pane).toMap(); };
-        QTRY_VERIFY_WITH_TIMEOUT(row(0)["state"] == "ready" && row(1)["state"] == "ready" && flag(*h, "comparing"), kWait);
+        QVERIFY2(comparesWith({"b.jpg", "c.jpg"}), qPrintable(compared()));
         QCOMPARE(row(0)["incomplete"].toBool(), true); QCOMPARE(row(1)["incomplete"].toBool(), false);
         QVERIFY(!shown()); // the pane says it
         QTRY_VERIFY_WITH_TIMEOUT(named(h->window, "comparePane-0") && named(h->window, "comparePane-1"), kWait);
@@ -104,9 +113,7 @@ private slots:
     // And one that the panes decode themselves.
     void aComparisonReadsItItself() {
         QVERIFY(open("c.jpg"));
-        QVERIFY(QMetaObject::invokeMethod(compare(), "start", Q_ARG(QStringList, (QStringList{path("c.jpg"), path("b.jpg")}))));
-        const auto row = [&](int pane) { return compare()->property("candidates").toList().value(pane).toMap(); };
-        QTRY_VERIFY_WITH_TIMEOUT(row(0)["state"] == "ready" && row(1)["state"] == "ready", kWait);
+        QVERIFY2(comparesWith({"c.jpg", "b.jpg"}), qPrintable(compared()));
         QCOMPARE(row(0)["incomplete"].toBool(), false); QCOMPARE(row(1)["incomplete"].toBool(), true);
     }
     // A photo that is still being copied: the rest arrives, and the line goes.

@@ -218,12 +218,17 @@ private slots:
         QCOMPARE(operations[0].header.kind, trash ? journal::Kind::Trash : move ? journal::Kind::Move : journal::Kind::Copy);
         QCOMPARE(operations[0].header.scope, QString(one.choose.isEmpty() ? "sidecars" : one.second ? "file" : "asset"));
         QStringList recorded;
-        for (const auto& item : journal->items(operations[0].id, 0, journal::kMaxIntentBatch, nullptr)) {
-            QVERIFY(item.outcome);
-            if (item.outcome->outcome != journal::Outcome::Done) continue;
-            const QString name = QFileInfo(item.intent.source.path).fileName();
-            recorded << name;
-            if (move) QCOMPARE(item.intent.kind, one.left.contains(name) ? journal::Kind::Copy : journal::Kind::Move);
+        for (quint32 first = 0;;) {                    // a page has at most kMaxIntentBatch items
+            const auto page = journal->items(operations[0].id, first, journal::kMaxIntentBatch, nullptr);
+            if (page.empty()) break;
+            for (const auto& item : page) {
+                QVERIFY(item.outcome);
+                if (item.outcome->outcome != journal::Outcome::Done) continue;
+                const QString name = QFileInfo(item.intent.source.path).fileName();
+                recorded << name;
+                if (move) QCOMPARE(item.intent.kind, one.left.contains(name) ? journal::Kind::Copy : journal::Kind::Move);
+            }
+            first = page.back().intent.index + 1;
         }
         recorded.sort();
         QCOMPARE(recorded, one.how == "double" ? one.files : one.there);

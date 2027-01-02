@@ -6,6 +6,7 @@
 #include "../src/core/link_policy.hpp"
 #include "../src/core/read_target.hpp"
 #include <QAccessible>
+#include <QSignalSpy>
 #include <algorithm>
 #include <atomic>
 
@@ -93,6 +94,18 @@ class CloudFilesUiTests final : public QObject {
         return {};
     }
     static QRectF sceneRect(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
+    static QString whereIs(QQuickItem* item) { const QRectF at = sceneRect(item); return QString(", the button is at %1,%2, %3 by %4").arg(at.x()).arg(at.y()).arg(at.width()).arg(at.height()); }
+    // Laid out, and in the same place for three frames, so that a click meets what was there when its place was taken.
+    static bool atRest(QQuickItem* item) {
+        QRectF last; int still = 0;
+        return QTest::qWaitFor([&] {
+            item->window()->grabWindow();
+            const QRectF now = sceneRect(item);
+            still = item->isVisible() && now == last ? still + 1 : 0;
+            last = now;
+            return still >= 2;
+        }, kWait);
+    }
     static constexpr int kImageReady = 1, kImageError = 3; // Image.status in QML
     static QQuickItem* pictureOf(QQuickItem* tile) { // the tile's own preview
         QList<QQuickItem*> pending{tile};
@@ -212,11 +225,15 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(button->width() >= 44 && button->height() >= 44, kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(coverOf(button).isEmpty(), qPrintable(coverOf(button)), kWait);
         QVERIFY(!toast->isVisible()); // the box has the sentence
-        // In the Both view the box is there before the button, which gets its place in it with the next layout.
-        QTRY_VERIFY_WITH_TIMEOUT(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))), kWait);
+        // The box becomes wider with the button, and once more with the first numbers, and the button moves with it each time.
+        QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.status().contains("3 of 8 MB"), qPrintable(now(h)), kWait);
+        QVERIFY(atRest(button));
+        QVERIFY(box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1))));
         const bool grid = flag(h, "gridScope");
-        QTest::mouseClick(button->window(), Qt::LeftButton, Qt::NoModifier, sceneCenter(button));
-        QTRY_VERIFY2_WITH_TIMEOUT(!h.viewer.loading() && h.viewer.status().contains("stopped the download"), qPrintable(now(h)), kWait);
+        const QPoint center = sceneCenter(button); const QString clicked = QString("%1,%2").arg(center.x()).arg(center.y());
+        QSignalSpy clicks(button, SIGNAL(clicked()));
+        QTest::mouseClick(button->window(), Qt::LeftButton, Qt::NoModifier, center);
+        QTRY_VERIFY2_WITH_TIMEOUT(!h.viewer.loading() && h.viewer.status().contains("stopped the download"), qPrintable(now(h) + whereIs(button) + QString(", clicked at %1, %2 clicks arrived, downloads: %3").arg(clicked).arg(clicks.size()).arg(place.fetches().join(", "))), kWait);
         QVERIFY(!button->isVisible()); QCOMPARE(flag(h, "combinedMode"), both); QCOMPARE(flag(h, "gridScope"), grid);
         QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
     }
