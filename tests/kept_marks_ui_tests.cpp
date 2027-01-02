@@ -22,16 +22,17 @@ class KeptMarksUiTests final : public QObject, private CullingWindow {
         return reason.toString();
     }
     // What a run before this one has left: these stars for all photos.
-    void leave(int stars, int daysAgo = 0) {
+    void leave(int stars, int daysAgo = 0, int count = 3) {
         kept_marks::Store store(folder);
         std::vector<kept_marks::Mark> marks;
-        for (int i = 0; i < media->count; ++i) {
+        for (int i = 0; i < count; ++i) {
             std::error_code error;
             const auto target = glancelot::detail::readTarget(directory_scan::nativePath(media->path(i)), error); QVERIFY(target);
-            kept_marks::Mark mark{media->path(i), {}, QDateTime::currentDateTime().addDays(-daysAgo).toMSecsSinceEpoch(), glancelot::detail::seenOf(*target), xmp::Marks{}};
+            kept_marks::Mark mark{media->path(i), {}, QDateTime::currentDateTime().addDays(-daysAgo).toMSecsSinceEpoch(), glancelot::detail::seenOf(*target), {}};
             mark.edit.stars = stars;
             const auto now = askFile(media->path(i)); QVERIFY(now.size() == 1 && now.front().known);
-            mark.before = now.front().marks;
+            const xmp::Marks& marked = now.front().marks;
+            mark.before = {std::max(marked.stars, marked.starsBeforeReject), marked.flag, marked.labelText};
             marks.push_back(mark);
         }
         QVERIFY(store.save(nullptr, marks));
@@ -89,6 +90,21 @@ private slots:
         QCOMPARE(blocked(), QString("There are no marks that wait to be saved."));
         for (int i = 0; i < 3; ++i) QVERIFY(inFile(media->path(i)) != 2);
     }
+    void oneMarkHasItsOwnWords() {
+        leave(1, 0, 1); if (QTest::currentTestFailed()) return;
+        begin(); if (QTest::currentTestFailed()) return;
+        const QFileInfo photo(media->path(0));
+        const QString offer = QString::fromUtf8("The mark for %1 in “%2” wasn't saved when Glancelot closed.").arg(photo.fileName(), QFileInfo(photo.path()).fileName());
+        QTRY_COMPARE_WITH_TIMEOUT(text(), offer, kWait);
+        QCOMPARE(part("deleteNoticeOffer")->property("text").toString(), QString("Save it now"));
+        click("deleteNoticeClose");
+        QTRY_COMPARE_WITH_TIMEOUT(text(), QString("Glancelot keeps this mark and asks again at the next start."), kWait);
+        h->viewer.trigger("kept-marks"); QVERIFY(dialogIs(true));
+        QCOMPARE(part("keptMarksText")->property("text").toString(), offer + " If you discard it, you can't get it back.");
+        QCOMPARE(part("keptMarksSave")->property("text").toString(), QString("Save it now")); QCOMPARE(part("keptMarksDiscard")->property("text").toString(), QString("Discard it"));
+        click("keptMarksDiscard");
+        QVERIFY(dialogIs(false)); QTRY_VERIFY_WITH_TIMEOUT(files().isEmpty(), kWait);
+    }
     void aDamagedFileIsNamed() {
         QVERIFY(writeAll(folder + "/marks-to-save-1.json", "nonsense"));
         begin(); if (QTest::currentTestFailed()) return;
@@ -96,7 +112,11 @@ private slots:
         QVERIFY(!shown("deleteNoticeOffer")); QCOMPARE(contentOf(folder + "/marks-to-save-1-damaged-1"), QByteArray("nonsense"));
     }
     // The window that waits for marks promises the offer only once the file is there, and the file goes when they are saved after all.
+    // Where the file can't be written, as here because its folder is a file, the window goes on saying that they may be lost.
+    void theWaitingWindowSaysThatTheyAreKept_data() { QTest::addColumn<bool>("works"); QTest::newRow("the file is there") << true; QTest::newRow("the file can't be written") << false; }
     void theWaitingWindowSaysThatTheyAreKept() {
+        QFETCH(bool, works);
+        if (!works) { folder += "-file"; QVERIFY(writeAll(folder, "no folder")); }
         begin(); if (QTest::currentTestFailed()) return;
         QSemaphore gate{0};
         const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
@@ -105,8 +125,8 @@ private slots:
         press(Qt::Key_5); QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait);
         h->window->close(); QVERIFY(h->window->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarks")->property("opened").toBool(), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(part("savingMarksText")->property("text").toString().endsWith("If you close it now, it offers to save them at the next start."), kWait);
-        QCOMPARE(files().size(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(part("savingMarksText")->property("text").toString().endsWith(works ? "If you close it now, it offers to save them at the next start." : "If you close it now, they may be lost."), kWait);
+        QCOMPARE(files().size(), works ? 1 : 0);
         gate.release(1000);
         QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible() && files().isEmpty(), kWait);
         QCOMPARE(inFile(media->path(0)), 5);
