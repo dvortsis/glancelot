@@ -1,6 +1,6 @@
 # KEYS handoff: BUTTON-SPACE, BACK-STOPS-FOLDER-STEP, KEY-REPEAT-PAN, CLIPBOARD-FIX, OWN-PLUGINS-FIRST
 
-- Branch `claude/keys`, PR 191. Code tip: `24d1ae1a1bcfdaa54ead218887d94e360ee2a9b3`; the commit after it adds only this file.
+- Branch `claude/keys`, PR 191. Code tip: `097d1a70e845c7b0296d4b2de62a24418fe64029`; what comes after it changes only this file.
 - Exact base: `61e072264f492ac4809a5ac9353ba8cdc65ab9ce` (`lead/integrate-25` when the branch was cut).
 - **Nothing has been compiled or run when this was written.** Both runs below wait in the line of the Linux machine. Don't review or batch the head before the first one is green.
 
@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | `e107127d` | OWN-PLUGINS-FIRST | Yes |
 | `e6e0d81a` | BACK-STOPS-FOLDER-STEP | Yes, with the test `backGoesBackWithoutTheNextFolder` |
-| `6239a48f` | KEY-REPEAT-PAN | Yes, with its tests in `tests/keys_ui_tests.cpp` |
-| `bb471103`, `24d1ae1a` | BUTTON-SPACE: the tests of the first three packets | No: `cmake/ClipboardUiTests.cmake` uses the function from `cmake/KeysTests.cmake` |
-| `7506ebf0` | CLIPBOARD-FIX | Yes |
+| `6239a48f` | KEY-REPEAT-PAN | Not with a plain revert. `cmake/KeysTests.cmake` and its include line must stay for the tests of the others; only its line for `ui/HeldStep.qml` goes, and the tests of this packet in `tests/keys_ui_tests.cpp` |
+| `bb471103`, `24d1ae1a` | BUTTON-SPACE: the tests of the first three packets | No: `cmake/ClipboardUiTests.cmake` uses the function that `bb471103` adds to `cmake/KeysTests.cmake` |
+| `7506ebf0`, `097d1a70` | CLIPBOARD-FIX | Yes |
 
 ## What a person notices
 
@@ -58,13 +58,13 @@ All faults are in one patch, so a test can be red for a neighbour's fault. These
 
 | Run | Commit | Must be |
 | --- | --- | --- |
-| Linux, `keys-24d1ae1a-plain` | The tip, plus `lead/integrate-25` up to `fe72fbd2` as a patch; all targets, and the tests that load the changed files | Green, except what is red on the base for its own reasons |
-| Linux, `keys-24d1ae1a-faults` | The same, plus the faults; three programs | Red as in the table |
+| Linux, `keys-097d1a70-plain` | The code tip, plus `lead/integrate-25` up to `e9f1f54e` as a patch; all targets, and the tests that load the changed files | Green, except what is red on the base for its own reasons |
+| Linux, `keys-097d1a70-faults` | The same, plus the faults; three programs | Red as in the table |
 | Windows | Planned only: `keys_ui`, `clipboard_ui` and the tests around them | Not run |
 
-In the last full list for `lead/integrate-25` (`118d903d`), these were red without this bundle: `shortcuts_help`, `perf_enum_ui`, `docker_build_args`, `dialog_frame_ui`, `culling_ui`, `compare_panes`, `compare_follow`, `grid_header_ui`, `grid_keeps_list_ui`, `persisted_format` and one more. Fixes for some of them are in `fe72fbd2`.
+In the last full list for `lead/integrate-25` (`118d903d`), these were red without this bundle: `shortcuts_help`, `perf_enum_ui`, `docker_build_args`, `dialog_frame_ui`, `culling_ui`, `compare_panes`, `compare_follow`, `grid_header_ui`, `grid_keeps_list_ui`, `persisted_format` and one more. Fixes for some of them have come to that branch since. Two runs of `24d1ae1a` were taken out of the line before they started.
 
-`scripts/ci/pr_guard.py --base origin/lead/integrate-25 --head-ref claude/keys`, before the last test commit: `pr_guard: code=True, 0 error(s)`.
+`scripts/ci/pr_guard.py --base origin/lead/integrate-25 --head-ref claude/keys`: `pr_guard: code=True, 0 error(s)`.
 
 Against the newest `lead/integrate-25` (`e9f1f54e`), the branch merges without a conflict. PR 186 merges without a conflict too. PR 166 and PR 185 conflict in the same files with and without this bundle; for 185 that is only `app/main.cpp`.
 
@@ -88,7 +88,7 @@ Covered by tests: release during a slow decode, loss of focus while the key is d
 
 - The keyboard's own repeat rate sets the pace. Only Next and Previous go on, also in a comparison. A timer of our own would go on after a lost release.
 - A held Return or Space no longer presses a button again and again.
-- The question for an old cut also comes in the usual order: cut, open the other folder, paste. The row's words ("navigate away and back … before anything moves") leave no room for an exception. Choosing another folder in the tree without opening it doesn't ask.
+- A cut is old as soon as another folder was opened. So the question also comes in the usual order: cut, open the other folder, paste. This is the careful choice, not the only one: the row's own example, "navigate away and back", is two changes of folder. Choosing another folder in the tree without opening it doesn't ask.
 - "Move here" has the focus in that question, as in the app's other questions that name what happens.
 - Files copied in another program aren't pasted. A notice says so; before, nothing happened.
 - A cut isn't offered to other programs. So cut here and paste in Explorer does nothing.
@@ -97,7 +97,7 @@ Covered by tests: release during a slow decode, loss of focus while the key is d
 
 ## Open questions for the lead
 
-1. Should an ordinary cut, open folder, paste really ask each time? It is what the row says, and it costs one press of Return. The other way would be to ask only after a second folder change.
+1. Should an ordinary cut, open folder, paste ask each time? As built it does, and that costs one press of Return. Asking only after a second change of folder would fit the row too. It is one condition in `paste()` of `ui/TransferFlow.qml`, and one row of `anOldCutAsksFirst`.
 2. Should files copied in another program be pasted as a copy? That would be a packet of its own.
 
 ## Unverified
