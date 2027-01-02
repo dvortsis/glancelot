@@ -124,7 +124,9 @@ FocusScope {
             objectName: "metadataRow"
             width: ListView.view.width
             height: Math.max(Theme.rowHeight, content.implicitHeight + 2 * Theme.gapXs) + content.above
-            activeFocusOnTab: ListView.isCurrentItem
+            // Qt doesn't take the stop from the line that has the keyboard, so it is taken once the keyboard has moved on. Otherwise every
+            // line that was passed stays a stop.
+            activeFocusOnTab: ListView.isCurrentItem || activeFocus
             onActiveFocusChanged: if (activeFocus && height <= list.height) list.positionViewAtIndex(index, ListView.Contain)
             Keys.onShortcutOverride: event => event.accepted = list.takes(event) // comes to the line alone, not to the list
 

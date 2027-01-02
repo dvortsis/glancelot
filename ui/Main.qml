@@ -1492,7 +1492,8 @@ ApplicationWindow {
             y: app.paneRect("preview").y+(app.paneRect("preview").height-height)/2
             spacing: Theme.gapSm
             scale: Math.min(1, Math.max(0.5, (app.paneRect("preview").height - 2 * Theme.gapXs) / Math.max(1, implicitHeight))) // E4: large text in a small window
-            visible: !app.gridMode && !app.combinedMode && viewer.fileCount === 0 && !viewer.loading && !app.openFailed
+            // Not over a photo: a folder that is lost has no list any more, and its photo stays on screen (RecoveryState says what is wrong).
+            visible: !app.gridMode && !app.combinedMode && viewer.fileCount === 0 && !viewer.imageReady && !viewer.loading && !app.openFailed
             width: Math.max(0,Math.min(440,app.paneRect("preview").width-2*Theme.gapMd))
             UiIcon {
                 objectName: "tabUnavailableIcon"

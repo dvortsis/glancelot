@@ -334,13 +334,16 @@ private slots:
         const auto settled = [&] { return !h().fileGrid.loading() && h().fileGrid.count() == 3 && !named(h().window, "photoGrid")->property("placeCursor").toBool(); };
         QTRY_VERIFY_WITH_TIMEOUT(flag(h(), "combinedMode") && settled() && h().viewer.isCurrentImage(album.file("b.jpg")), kWait);
         QVERIFY(album.anotherTakesTheName());
-        QVERIFY(QFile::rename(album.file("c.jpg"), album.away + "/c.jpg") && QFile::copy(album.away + "/c.jpg", album.file("c.jpg")));
+        QVERIFY(QFile::rename(album.file("c.jpg"), album.away + "/c.jpg") && ::photo(album.file("c.jpg"), 200)); // with a time of its own: on Windows a copy keeps the old one
         h().fileGrid.refresh();
         QTRY_VERIFY_WITH_TIMEOUT(settled(), kWait);
         QVERIFY(QMetaObject::invokeMethod(h().window, "focusPane", Q_ARG(QVariant, QString("grid"))));
-        h().fileGrid.select(h().fileGrid.rowOf(album.file(photo)));
-        QTRY_VERIFY_WITH_TIMEOUT(flag(h(), "gridScope"), kWait);
         const bool refused = photo == "b.jpg";
+        const int row = h().fileGrid.rowOf(album.file(photo));
+        // Another tile is chosen as a click does it. What only the model selects is nobody's choice while the preview has an opened photo.
+        if (refused) h().fileGrid.select(row);
+        else QVERIFY(QMetaObject::invokeMethod(named(h().window, "photoGrid"), "select", Q_ARG(QVariant, row), Q_ARG(QVariant, QVariant())));
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h(), "gridScope"), kWait);
         h().viewer.trigger(command);
         if (command == "export-selection") {
             QObject* flow = h().object("exportFlow")->property("item").value<QObject*>();
