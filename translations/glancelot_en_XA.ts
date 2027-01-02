@@ -3181,8 +3181,8 @@
         <translation>[Shõw hîddéñ fîlés àñd fõldérs]</translation>
     </message>
     <message>
-        <source>Includes items whose name begins with a dot and, on Windows, items marked as hidden.</source>
-        <translation>[Îñçlûdés îtéms whõsé ñàmé bégîñs wîth à dõt àñd, õñ Wîñdõws, îtéms màrkéd às hîddéñ.]</translation>
+        <source>Includes items whose name begins with a dot, the .xmp files with ratings and edits and, on Windows, items marked as hidden.</source>
+        <translation>[Îñçlûdés îtéms whõsé ñàmé bégîñs wîth à dõt, thé .xmp fîlés wîth ràtîñgs àñd édîts àñd, õñ Wîñdõws, îtéms màrkéd às hîddéñ.]</translation>
     </message>
     <message>
         <source>Opening photos</source>
