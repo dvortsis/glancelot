@@ -283,7 +283,7 @@ struct Folder {
     std::vector<fs::path> files;
     std::atomic<int> from{-1};           // the row to go on with, or -1 to go on as before
     std::stop_source stop;
-    const std::shared_ptr<sidecar::FolderPass> pass = std::make_shared<sidecar::FolderPass>(); // its .xmp files are found with one listing
+    const std::shared_ptr<sidecar::SidecarPass> pass = std::make_shared<sidecar::SidecarPass>(); // its .xmp files are found with one listing
     // The worker's own; its jobs run one after the other.
     std::shared_ptr<const Listing> listing;
     std::vector<char> insideDone;       // also set where the sidecar decides

@@ -77,7 +77,7 @@ xmp::Edit combined(xmp::Edit first, const xmp::Edit& then) {
 namespace {
 namespace protocol = detail::sidecar_protocol;
 using sidecar::Code;
-using sidecar::FolderPass;
+using sidecar::SidecarPass;
 using sidecar::Options;
 using sidecar::PhotoMarks;
 using sidecar::PhotoResult;
@@ -179,8 +179,8 @@ public:
         return has(folder, replaced) && (Clock::now() - listedAt_ < std::chrono::milliseconds(listingMs_) || (pass && passFolder_ == folder && pass->covers(began_)));
     }
     // For a portion of this pass.
-    bool knows(const QString& folder, quint64 replaced, const FolderPass& pass) const { return has(folder, replaced) && pass.covers(began_); }
-    void follow(const std::shared_ptr<const FolderPass>& pass, const QString& folder) { pass_ = pass; passFolder_ = folder; }
+    bool knows(const QString& folder, quint64 replaced, const SidecarPass& pass) const { return has(folder, replaced) && pass.covers(began_); }
+    void follow(const std::shared_ptr<const SidecarPass>& pass, const QString& folder) { pass_ = pass; passFolder_ = folder; }
 
 private:
     bool has(const QString& folder, quint64 replaced) const { return process_ && folder_ == folder && replaced_ == replaced; }
@@ -210,7 +210,7 @@ private:
     QString folder_;
     quint64 replaced_{};
     Clock::time_point began_{}, listedAt_{};
-    std::weak_ptr<const FolderPass> pass_;          // the last one that was read for, and its folder
+    std::weak_ptr<const SidecarPass> pass_;          // the last one that was read for, and its folder
     QString passFolder_;
 };
 
@@ -361,7 +361,7 @@ enum class Reuse { Never, ForFew, ForPass };
 class Session {
 public:
     // `cancel`: whoever asked doesn't want to know any more. Nothing more is sent then, and the worker process stays. Only for a read.
-    Session(Worker& worker, const Options& options, Replaced& replaced, std::stop_token stop, std::stop_token cancel = {}, std::shared_ptr<const FolderPass> pass = {})
+    Session(Worker& worker, const Options& options, Replaced& replaced, std::stop_token stop, std::stop_token cancel = {}, std::shared_ptr<const SidecarPass> pass = {})
         : worker_(worker), options_(options), replaced_(replaced), stop_(std::move(stop)), cancel_(std::move(cancel)), pass_(std::move(pass)) {}
     std::optional<QJsonObject> ask(const QJsonObject& request, const QByteArray& document, QByteArray* body, int ms) {
         if (failures_ >= kMaxFailures || stop_.stop_requested() || cancelled()) return std::nullopt;
@@ -455,7 +455,7 @@ private:
     const Options& options_;
     Replaced& replaced_;
     std::stop_token stop_, cancel_;
-    std::shared_ptr<const FolderPass> pass_;
+    std::shared_ptr<const SidecarPass> pass_;
     int failures_{};
 };
 
@@ -559,7 +559,7 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
     session.resolve(paths, [&](int index, const Found& found) {
         if (few && found.reused && !stillTrue(paths[index], found)) { late[index] = paths[index]; return; }
         take(index, found);
-        // Of a portion only what couldn't be read is looked at once more. FolderPass says how it hears of the rest.
+        // Of a portion only what couldn't be read is looked at once more. SidecarPass says how it hears of the rest.
         if (few || !found.reused || session.cancelled() || all[std::size_t(index)].known || !isOver(paths[index], found)) return;
         for (const QString& path : found.existing) read.remove(path);
         all[std::size_t(index)] = {photos[index]};
@@ -1078,7 +1078,7 @@ struct Work {
     Clock::time_point due{};                        // a write waits until then for the next key press
     std::shared_ptr<std::promise<std::vector<PhotoMarks>>> answer{}; // who waits for it, instead of the signal
     std::stop_token cancel{};                       // and waits no more
-    std::shared_ptr<const FolderPass> pass{};
+    std::shared_ptr<const SidecarPass> pass{};
 };
 // A queue and the thread that works on it, one item after the other, with a worker process of its own. Writes and reads have one each,
 // so that a large selection doesn't hold up the rows on screen. The thread owns a share, so one that hangs in the system can be left.
@@ -1312,7 +1312,7 @@ quint64 SidecarService::read(const QStringList& photos) {
     const std::lock_guard lock(d->reads->mutex);
     return push(d->reads, {d->lastId + 1, false, photos}) ? ++d->lastId : 0;
 }
-SidecarService::Reader SidecarService::reader(std::shared_ptr<const FolderPass> pass) const {
+SidecarService::Reader SidecarService::reader(std::shared_ptr<const SidecarPass> pass) const {
     return [lane = d->reads, pass = std::move(pass)](const QStringList& photos, std::stop_token cancel) -> std::vector<PhotoMarks> {
         // Most photos have no sidecar. That is found out here, without waiting for the other thread.
         if (photos.isEmpty()) return {};

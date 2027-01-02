@@ -28,7 +28,7 @@
 using namespace glancelot;
 using cstest::writeBytes;
 using journal::OperationJournal;
-using glancelot::sidecar::FolderPass;
+using glancelot::sidecar::SidecarPass;
 using glancelot::sidecar::PhotoMarks;
 
 namespace {
@@ -160,7 +160,7 @@ private slots:
         QFETCH(QString, what); QFETCH(int, stars); QFETCH(int, listings);
         Rig rig(40);
         if (what == "gone" || what == "elsewhere") rig.put("p0030.xmp", fourStars());
-        const auto pass = std::make_shared<FolderPass>();
+        const auto pass = std::make_shared<SidecarPass>();
         const auto read = rig.service->reader(pass);
         QCOMPARE(read(rig.photos(0, 20), {}).size(), std::size_t(20));
         if (what == "write") {
@@ -193,7 +193,7 @@ private slots:
         QVERIFY(QDir().mkpath(rig.temp.filePath("other")));
         const QString other = rig.temp.filePath("other/a.jpg");
         QVERIFY(writeBytes(other, "x") && writeBytes(rig.temp.filePath("other/a.xmp"), fourStars()));
-        const auto read = rig.service->reader(std::make_shared<FolderPass>()), single = rig.service->reader();
+        const auto read = rig.service->reader(std::make_shared<SidecarPass>()), single = rig.service->reader();
         const auto stars = [&](const QString& photo) { const auto marks = single({photo}, {}); return marks.size() == 1 ? int(marks[0].rating().value_or(-1)) : -9; };
         QCOMPARE(read(rig.photos(0, 20), {}).size(), std::size_t(20));
         QCOMPARE(stars(rig.photo(3)), 4);
@@ -231,7 +231,7 @@ private slots:
         for (int i = 0; i < 40; ++i) rig.put(numbered(i) + ".xmp", fourStars());
         std::stop_source left;
         std::vector<PhotoMarks> marks(1);
-        const auto read = rig.service->reader(std::make_shared<FolderPass>());
+        const auto read = rig.service->reader(std::make_shared<SidecarPass>());
         const std::unique_ptr<QThread> thread(QThread::create([&] { marks = read(rig.photos(0, 40), left.get_token()); }));
         thread->start();
         const bool began = QTest::qWaitFor([&] { return rig.count("read") == 1; }, kWait);

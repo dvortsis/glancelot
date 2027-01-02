@@ -93,14 +93,14 @@ struct Options {
     int momentMs{2000};          // what the empty sidecars of one write get, all together, for the program that may be saving them
     int maxQueuedPhotos{100000}; // in all writes that wait or run, and as many in reads. A single request is always taken
     std::function<void()> beforeReadForTesting{}; // on the reading thread, before each read
-    int listingMs{2000};         // how long a listing serves reads of a few photos when no FolderPass has it
+    int listingMs{2000};         // how long a listing serves reads of a few photos when no SidecarPass has it
 };
 // All photos of a folder, read in portions with one reader(pass): the folder is listed for the first portion, and the others go by that
 // listing. Reads of a few photos there use it as well, for as long as the pass lives, and check what it says of their sidecars. A listing
 // that is too old is made again: after changed(), after a write of this app, when the helper process had to start again or listed another
 // folder, and when a sidecar that it names is gone. What else comes or goes meanwhile isn't noticed, so whoever hears of it calls changed()
 // and reads those photos again. A write never uses it. Any thread.
-class FolderPass {
+class SidecarPass {
 public:
     void changed() { from_ = std::chrono::steady_clock::now().time_since_epoch().count(); }
     bool covers(std::chrono::steady_clock::time_point listing) const { return listing.time_since_epoch().count() >= from_; } // that began then
@@ -155,7 +155,7 @@ public:
     // The same for a worker thread, which waits for the answer; for a RatingOverlay. It may outlive the service, and then finds
     // nothing. An empty answer when it was cancelled; what is still to be read for it is left then, so that it holds up nobody.
     using Reader = std::function<std::vector<sidecar::PhotoMarks>(const QStringList& photos, std::stop_token cancel)>;
-    Reader reader(std::shared_ptr<const sidecar::FolderPass> pass = {}) const;
+    Reader reader(std::shared_ptr<const sidecar::SidecarPass> pass = {}) const;
     // Asks for what is still to come with finishing(), writes what is queued, for at most Options::closeMs, and takes nothing more. It
     // runs by itself when the app quits.
     void finishQueue();
