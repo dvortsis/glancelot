@@ -240,8 +240,13 @@ private slots:
                     QVERIFY(std::count_if(expected.begin(), expected.end(), [](QQuickItem* row) { return row->activeFocusOnTab(); }) == 1); // Tab leaves the group
                     QVERIFY(!spoken(expected[i]).isEmpty());
                 }
-                step(Qt::Key_Down); QVERIFY(h.window->activeFocusItem() == expected.last()); // the end
-                step(Qt::Key_Up); QVERIFY(h.window->activeFocusItem() == expected[expected.size() - 2]);
+                const auto where = [&] {
+                    auto* at = h.window->activeFocusItem(); auto* flick = at ? scroller(at) : nullptr;
+                    return flick ? QString("%1 at %2 %: on %3, from %4, %5 high, in a page of %6 at %7 of %8").arg(group).arg(100 * scale).arg(at->objectName()).arg(at->mapToItem(flick, QPointF()).y())
+                        .arg(at->height()).arg(flick->height()).arg(flick->property("contentY").toReal()).arg(flick->property("contentHeight").toReal()) : QString(group) + ": no line";
+                };
+                step(Qt::Key_Down); QVERIFY2(h.window->activeFocusItem() == expected.last(), qPrintable(where())); // the end
+                step(Qt::Key_Up); QVERIFY2(h.window->activeFocusItem() == expected[expected.size() - 2], qPrintable(where()));
 
                 // Back to the first line: its heading and summary come along where all of it fits.
                 for (qsizetype i = 0; i < expected.size() && h.window->activeFocusItem() != expected[0]; ++i) step(Qt::Key_Up);
