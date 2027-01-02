@@ -2,8 +2,10 @@
 #include "compare_messages.hpp"
 #include "decode_ladder.hpp"
 #include "io_job_lease.hpp"
+#include "../worker/decode_protocol.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/raw_preview.hpp"
+#include "../worker/decode_protocol.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -48,6 +50,10 @@ QString reason(DecodeFailure failure, const QString& detail) {
             return QCoreApplication::translate("Compare", "This photo changed while it was opening. Try again when the other program has finished saving.");
         if (has("RAW preview"))
             return QCoreApplication::translate("Compare", "This RAW file has no preview that Glancelot can show, or it is damaged.");
+        if (has(detail::kEndsEarly))
+            return QCoreApplication::translate("Compare", "This photo can't be shown, because its file ends too early. Try another copy of it.");
+        if (has(detail::kNoValidSize))
+            return QCoreApplication::translate("Compare", "This photo can't be shown, because its size can't be read. The file is damaged.");
         if (has("alpha supports") || has("decode failed"))
             return QCoreApplication::translate("Compare", "This photo is damaged, or it isn't a photo that Glancelot can read.");
     }
@@ -71,7 +77,8 @@ CompareController::CompareController(Viewer viewer, QObject* parent)
           auto photo = photoOf(generation);
           return photo.cacheKey() == image.cacheKey() ? photo : PhotoImage(image);
       }),
-      m_client(this, [this] { return m_running; }, [this] { if (m_viewer.cacheChanged) m_viewer.cacheChanged(); }) {
+      m_client(this, [this] { return m_running; }, [this] { if (m_viewer.cacheChanged) m_viewer.cacheChanged(); }),
+      m_fetch(this) {
     if (m_viewer.deadlineMs > 0) m_client.setDeadline(m_viewer.deadlineMs);
     m_roomTimer.setSingleShot(true);
     m_roomTimer.setInterval(kRoomWaitMs);
@@ -81,6 +88,8 @@ CompareController::CompareController(Viewer viewer, QObject* parent)
         if (pending(blocked) && m_running != blocked) refuse(blocked, PaneState::Refused, compare_messages::memory(paneCount()));
         schedulePump();
     });
+    m_fetchRest.setSingleShot(true);
+    connect(&m_fetchRest, &QTimer::timeout, this, &CompareController::startFetch);
     m_detailTimer.setSingleShot(true);
     connect(&m_detailTimer, &QTimer::timeout, this, &CompareController::schedulePump);
     connect(&IoScheduler::instance(), &IoScheduler::admissionAvailable, this, [this] {
@@ -90,6 +99,7 @@ CompareController::CompareController(Viewer viewer, QObject* parent)
 }
 CompareController::~CompareController() {
     m_client.cancel();
+    m_fetch.cancel();
     if (!m_session) return;
     m_session->disconnect(this);
     m_session->setSurface(nullptr);
@@ -112,6 +122,7 @@ void CompareController::createSession() {
     });
     connect(m_session.get(), &CompareSession::cancelRequested, this, [this](int, quint64 generation) {
         m_jobs.remove(generation);
+        if (m_fetching == generation) { m_fetchRest.stop(); m_fetch.cancel(); m_fetching = 0; fetchNext(); }
         if (m_blocked == generation) { m_blocked = 0; m_waiting = false; m_roomTimer.stop(); }
         if (m_running == generation) stop();
         schedulePump();
@@ -137,12 +148,15 @@ bool CompareController::start(const QStringList& paths) {
     m_photo = open;
     m_folder = m_viewer.folder();
     m_photoGone = false;
+    m_asked.clear();
+    for (const auto& file : files) m_asked.insert(fs_watch::key(file));
     return m_session->begin(files.size() == 2 ? 2 : 4, files);
 }
 void CompareController::end() {
     if (!isOpen()) return;
     m_session->end();
     m_jobs.clear();
+    m_asked.clear();
     m_seen.reset();
     m_detailTimer.stop();
     m_waiting = m_yielded = false;
@@ -157,7 +171,9 @@ void CompareController::retry(int pane) {
     if (!isOpen()) return;
     const auto rows = candidates();
     const auto path = rows.value(pane).toMap().value("path").toString();
-    if (!path.isEmpty()) m_session->setCandidate(pane, path);
+    if (path.isEmpty()) return;
+    m_asked.insert(fs_watch::key(path));
+    m_session->setCandidate(pane, path);
 }
 void CompareController::swap(int a, int b) {
     if (isOpen()) m_session->swap(a, b);
@@ -172,7 +188,9 @@ bool CompareController::step(int direction) {
             return !shown.isEmpty() && sameFile(shown, path);
         });
     });
-    return !next.isEmpty() && m_session->replaceActive(next);
+    if (next.isEmpty()) return false;
+    m_asked.insert(fs_watch::key(next));
+    return m_session->replaceActive(next);
 }
 bool CompareController::place(const QString& file) {
     const QUrl url(file);
@@ -185,6 +203,7 @@ bool CompareController::place(const QString& file) {
         setActivePane(pane);
         return true;
     }
+    m_asked.insert(fs_watch::key(open));
     return m_session->replaceActive(open);
 }
 
@@ -203,7 +222,10 @@ QVariantList CompareController::candidates() const {
         row["path"] = job->path;   // as it is called now
         row["name"] = QFileInfo(job->path).fileName();
         row["scaled"] = job->shown && job->photo.isScaled();
+        row["incomplete"] = job->shown && job->incomplete;
         row["opens"] = !job->hopeless;
+        row["fetching"] = job->online;
+        row["offered"] = job->offered;
         rows[pane] = row;
     }
     return rows;
@@ -251,7 +273,7 @@ void CompareController::renamed(const QString& from, const QString& to) {
         // One that is gone stays so when the photo of another pane has its name and is the one that gets a new one.
         if (job.lost && std::any_of(m_jobs.cbegin(), m_jobs.cend(), [&](const Job& other) { return other.shown && (sameFile(other.path, job.path) || sameFile(other.path, now)); })) continue;
         if (job.shown) { rename(generation, now); m_jobs[generation].older = 0; any = true; }
-        else unread.emplace_back(generation, now);
+        else { if (m_asked.remove(fs_watch::key(job.path))) m_asked.insert(fs_watch::key(now)); unread.emplace_back(generation, now); }
     }
     // Without a picture it begins again: a worker may have looked for the old name, or the watcher has called the photo gone.
     for (const auto& [generation, now] : unread) if (isOpen() && m_jobs.contains(generation)) ask(paneOf(generation), now);
@@ -299,6 +321,8 @@ void CompareController::folderChanged(const std::shared_ptr<const fs_watch::Snap
     for (std::size_t i = 0; i < answers.size(); ++i) {
         const auto& answer = answers[i];
         if (!isOpen() || !m_jobs.contains(requests[i])) continue;
+        // What has changed is that its content comes in. The photo is read when all of it is there.
+        if (auto& job = m_jobs[requests[i]]; answer.what == compare_follow::Answer::Read && job.online && sameFile(answer.path, job.path)) { job.file = answer.file; continue; }
         if (answer.what == compare_follow::Answer::Read) ask(paneOf(requests[i]), answer.path, answer.file, answer.readAgain);
         else if (answer.what == compare_follow::Answer::Lose) lose(paneOf(requests[i]), answer.file);
     }
@@ -380,7 +404,7 @@ void CompareController::pump() {
     };
     std::sort(order.begin(), order.end(), [&](quint64 a, quint64 b) { return rank(a) < rank(b); });
     for (const auto generation : order) {
-        if (!pending(generation)) continue;
+        if (!pending(generation) || m_jobs[generation].online) continue;
         if (const auto pause = m_jobs[generation].detailPause.remainingTime(); pause > 0) {
             wakeIn(pause);
             continue;
@@ -406,10 +430,10 @@ bool CompareController::takeFromViewer(quint64 generation) {
     if (photo.isNull() || photo.sizeInBytes() > m_surface.share()) return false;
     if (job.shown && (photo.sourceToken.isEmpty() || photo.sourceToken != job.photo.sourceToken || photo.pixels.width() <= job.photo.pixels.width())) return false;
     job.path = job.readAs = m_viewer.path();   // one spelling, or the same contents would have two names
-    give(generation, photo.pixels, photo.size(), photo.tier, photo.sourceToken, m_viewer.seen ? m_viewer.seen() : SeenFile{});
+    give(generation, photo.pixels, photo.size(), photo.tier, photo.sourceToken, m_viewer.seen ? m_viewer.seen() : SeenFile{}, m_viewer.incomplete && m_viewer.incomplete());
     return true;
 }
-void CompareController::give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents, const SeenFile& seen) {
+void CompareController::give(quint64 generation, const QImage& pixels, const QSize& source, DecodeTier tier, const QString& contents, const SeenFile& seen, bool incomplete) {
     auto job = m_jobs.find(generation);
     if (job == m_jobs.end()) return;
     const auto before = job->photo;
@@ -418,7 +442,11 @@ void CompareController::give(quint64 generation, const QImage& pixels, const QSi
     if (!before.isNull() && (contents.isEmpty() || contents != before.sourceToken)) ++job->revision;
     job->photo = PhotoImage(pixels, source, generation, job->revision, tier);
     job->photo.sourceToken = contents;
+    m_asked.remove(fs_watch::key(job->path));
+    job->online = false;
+    if (m_fetching == generation) { m_fetchRest.stop(); m_fetch.cancel(); m_fetching = 0; fetchNext(); }
     job->seen = seen;
+    const bool incompleteBefore = std::exchange(job->incomplete, incomplete);
     const bool had = std::exchange(job->shown, true);
     job->file = compare_follow::fileRead(contents, job->file);
     job->wantsDetail = false;
@@ -431,6 +459,7 @@ void CompareController::give(quint64 generation, const QImage& pixels, const QSi
     // The ledger had no room. What was there before may still be.
     job->photo = before;
     job->seen = seenBefore;
+    job->incomplete = incompleteBefore;
     if (had && !m_surface.photo(pane).isNull()) {
         const int now = tierRank(before.tier), next = tierRank(tier);
         if (next > now || (next == now && pixels.width() > before.pixels.width())) laterDetail(*job); else job->noDetail = true;
@@ -444,6 +473,45 @@ void CompareController::refuse(quint64 generation, PaneState state, const QStrin
     if (job == m_jobs.end()) return;
     job->over = true;
     m_session->fail(paneOf(generation), generation, state, message);
+}
+void CompareController::onlyOnline(quint64 generation) {
+    auto& job = m_jobs[generation];
+    if (job.fetched || !m_asked.contains(fs_watch::key(job.path))) {
+        job.offered = true;
+        refuse(generation, PaneState::Failed, QCoreApplication::translate("Compare", "This photo is only online."));
+        return;
+    }
+    job.online = true;
+    fetchNext();
+    emit changed();
+}
+void CompareController::fetchNext() {
+    if (m_fetching) return;
+    for (auto job = m_jobs.cbegin(); job != m_jobs.cend(); ++job)
+        if (job->online && (!m_fetching || paneOf(job.key()) == activePane())) m_fetching = job.key();
+    if (m_fetching) m_fetchRest.start(detail::OnlineFetch::restMs);
+}
+void CompareController::startFetch() {
+    const auto generation = m_fetching;
+    const auto job = m_jobs.constFind(generation);
+    if (job == m_jobs.cend()) { m_fetching = 0; fetchNext(); return; }
+    const QString path = job->path;
+    m_fetch.start(path, m_viewer.program, m_viewer.arguments, {[](qint64, qint64) {}, [this, generation] { fetchEnded(generation, {}); },
+                                                               [this, generation](const QString& why) { fetchEnded(generation, why); }});
+    if (m_fetch.active() && m_viewer.started) m_viewer.started(m_fetch.runningProcess(), QStringLiteral("compare-fetch"), path);
+}
+void CompareController::fetchEnded(quint64 generation, const QString& why) {
+    m_fetching = 0;
+    if (const auto job = m_jobs.find(generation); job != m_jobs.end()) {
+        job->online = false;
+        job->fetched = true;
+        job->probed = false;
+        m_asked.remove(fs_watch::key(job->path));   // whatever came of it, only a new press downloads it again
+        if (!why.isEmpty()) refuse(generation, PaneState::Failed, detail::fetchReasonText(why));
+    }
+    fetchNext();
+    schedulePump();
+    emit changed();
 }
 void CompareController::laterDetail(Job& job) {
     job.wantsDetail = true;
@@ -481,6 +549,7 @@ void CompareController::stop() {
 void CompareController::failed(quint64 generation, DecodeFailure failure, const QString& detail) {
     const auto job = m_jobs.find(generation);
     if (m_delivered || job == m_jobs.end() || !pending(generation)) { stop(); return; }   // it has done its work
+    if (!job->shown && failure == DecodeFailure::WorkerError && detail == QLatin1String(glancelot::detail::kOnlineOnly)) { onlyOnline(generation); stop(); return; }
     const bool memory = failure == DecodeFailure::Headroom || failure == DecodeFailure::Admission || failure == DecodeFailure::TransferBuffer;
     if (job->shown) {   // the picture stays; only its detail has to wait, or can't be had
         if (memory && !m_tooLarge) {
@@ -572,7 +641,7 @@ void CompareController::decode(quint64 generation) {
         // A cached photo can be larger than a pane may hold. Then it is decoded for the pane.
         const auto contents = m_viewer.cachedContents(file, sourceToken);
         if (cached.sizeInBytes() > m_surface.share() || (job->shown && contents != job->photo.sourceToken)) return;
-        give(generation, cached, about.sourceSize, hit.tier, contents, about.seen);
+        give(generation, cached, about.sourceSize, hit.tier, contents, about.seen, about.file.incomplete);
     };
     handlers.decoded = [this, generation, source = key.source](DecodeClient::Result result) {
         if (result.pixels.isNull()) { failed(generation, DecodeFailure::TransferBuffer, {}); return; }
@@ -591,7 +660,7 @@ void CompareController::decode(quint64 generation) {
         }
         m_client.acknowledge();
         m_delivered = true;   // whoever asks for more detail from here on waits until this worker has gone
-        give(generation, result.pixels, result.sourceSize, result.tier, contents, about.seen);
+        give(generation, result.pixels, result.sourceSize, result.tier, contents, about.seen, about.file.incomplete);
     };
     m_client.start(std::move(request), std::move(handlers));
 }

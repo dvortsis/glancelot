@@ -19,6 +19,7 @@
 #include <optional>
 #include <QDateTime>
 #include "../app/fs_source_token.hpp"
+#include "../core/link_policy.hpp"
 #include "../app/hdr_color_range.hpp"
 #include "../app/shared_file_read.hpp"
 #include "../app/transfer_segment.hpp"
@@ -26,6 +27,7 @@
 #include "capabilities.hpp"
 #include "decode_protocol.hpp"
 #include "picture_count.hpp"
+#include "picture_end.hpp"
 #include "picture_reader.hpp"
 #include "sidecar_server.hpp"
 #include "srgb_pixels.hpp"
@@ -50,6 +52,59 @@ int failDecode(const QString& path, const fs_watch::Revision& initial, const QSt
     return fail(initial.known && initial != fs_watch::probe(fs_watch::native(path)) ? "Source revision changed while decoding; retry when the writer finishes." : message);
 }
 using glancelot::detail::openSharedRead;
+QString openedVersion; // of the file that is asked for: a person has opened it, and it has kept its mark
+QString versionOf(const QString& path) { return fs_watch::contentVersion(fs_watch::native(path)); }
+bool onlineOnly(const QString& path) { return glancelot::detail::isOnlineOnly(fs_watch::native(path)) && (openedVersion.isEmpty() || openedVersion != versionOf(path)); }
+
+// Reading a file whose content is only online downloads it. The system says when a part is here, or why it can't be had. Nobody
+// can tell it to give up, so the viewer ends this process for that.
+int fetchFile(const QString& path) {
+    constexpr int kPart = 256 * 1024, kSayEveryMs = 250;
+    const auto failed = [](const char* reason) { reply({{"phase", "error"}, {"error", "The content of this file can't be fetched."}, {"reason", reason}}); return 1; };
+    QByteArray part(kPart, Qt::Uninitialized);
+    QElapsedTimer said;
+    qint64 done = 0, total = 0;
+    const auto say = [&] {
+        if (said.isValid() && said.elapsed() < kSayEveryMs) return;
+        said.start();
+        reply({{"phase", "fetching"}, {"bytes", double(done)}, {"total", double(total)}});
+    };
+#ifdef Q_OS_WIN
+    const auto why = [&failed](DWORD error) {
+        switch (error) {
+        case ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING: case ERROR_CLOUD_FILE_PROVIDER_TERMINATED: return failed("program");
+        case ERROR_CLOUD_FILE_AUTHENTICATION_FAILED: return failed("account");
+        case ERROR_CLOUD_FILE_NETWORK_UNAVAILABLE: case ERROR_NETWORK_UNREACHABLE: case ERROR_HOST_UNREACHABLE: case ERROR_BAD_NETPATH: return failed("connection");
+        case ERROR_CLOUD_FILE_REQUEST_TIMEOUT: case ERROR_SEM_TIMEOUT: return failed("time");
+        case ERROR_CLOUD_FILE_ACCESS_DENIED: case ERROR_CLOUD_FILE_REQUEST_CANCELED: case ERROR_CLOUD_FILE_REQUEST_ABORTED: case ERROR_ACCESS_DENIED: return failed("refused");
+        case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: return failed("space");
+        default: return failed("other");
+        }
+    };
+    const HANDLE file = CreateFileW(glancelot::detail::systemPath(fs_watch::native(path)).c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return why(GetLastError());
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size)) return why(GetLastError()); // the process ends, and the handle with it
+    total = size.QuadPart;
+    for (DWORD read = 1; read > 0; done += read) {
+        say();
+        if (!ReadFile(file, part.data(), DWORD(part.size()), &read, nullptr)) return why(GetLastError());
+    }
+    CloseHandle(file);
+#else
+    QFile file;
+    if (!openSharedRead(file, path)) return failed("other");
+    total = file.size();
+    for (qint64 read = 1; read > 0; done += read) {
+        say();
+        read = file.read(part.data(), part.size());
+        if (read < 0) return failed("other");
+    }
+#endif
+    reply({{"phase", "fetched"}, {"kept", onlineOnly(path) ? versionOf(path) : QString()}});
+    return 0;
+}
 
 // Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin. With "alone":true it is
 // the only large one now. Without that, a photo that takes more than others may meanwhile isn't decoded yet, and the
@@ -165,6 +220,7 @@ void sendThumbnailTakes(qint64 id, qint64 bytes) {
 
 // Without a picture and an error, `held` says why it isn't decoded yet.
 QImage makeThumbnail(qint64 id, const QString& path, int edge, bool alone, qint64& held, QString& error) {
+    if (onlineOnly(path)) { error = glancelot::detail::kOnlineOnly; return {}; }
     if (glancelot::RawPreviewExtractor::isRawExtension(path)) {
         const auto rawResult = glancelot::RawPreviewExtractor::extractPreview(path);
         if (!rawResult.success) {
@@ -185,7 +241,7 @@ QImage makeThumbnail(qint64 id, const QString& path, int edge, bool alone, qint6
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
         if (factor < 1.0)
             reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
-        QImage image = reader.read();
+        QImage image = glancelot::detail::readPage(reader);
         if (image.isNull()) { error = "Preview decode failed: " + reader.errorString(); return {}; }
         if ((std::max)(image.width(), image.height()) > edge)
             image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -239,6 +295,7 @@ int thumbnailServer() {
         const qint64 id = request.value("id").toInteger(-1);
         if (parse.error != QJsonParseError::NoError || id < 0) return 2;
         const QString path = request.value("path").toString();
+        openedVersion = request.value("opened").toString(); // of this file only
         const int edge = request.value("edge").toInt();
         if (path.isEmpty() || edge < kMinEdge || edge > kMaxEdge) { sendThumbnailError(id, "Invalid thumbnail request."); continue; }
         QString error;
@@ -329,6 +386,7 @@ QImage withoutExcess(const QImage& image, QSizeF excess, QImageIOHandler::Transf
 int decodePhoto(const PhotoRequest& requested) {
     using glancelot::DecodeTier;
     const QString& path = requested.path;
+    if (onlineOnly(path)) return fail(glancelot::detail::kOnlineOnly);
     const auto initialRevision=fs_watch::probe(fs_watch::native(path));
     const auto initialToken=fs_watch::sourceToken(initialRevision);
     const bool raw = glancelot::detail::isRawFile(path);
@@ -354,14 +412,18 @@ int decodePhoto(const PhotoRequest& requested) {
     QImageReader::setAllocationLimit(256);
     QImageReader reader;
     reader.setAutoTransform(true);
-    const bool signature = glancelot::detail::hasSignature(source.peek(32));
+    const QByteArray first = source.peek(32);
+    const bool signature = glancelot::detail::hasSignature(first);
+    const auto cutShort = [&] { return !raw && glancelot::detail::fileEndsEarly(glancelot::detail::formatsByFirstBytes(first).value(0), source); };
+    const auto refuse = [&](const QString& why) { return failDecode(path, initialRevision, "Image decode failed: " + (cutShort() ? QString(glancelot::detail::kEndsEarly) : why)); };
     if (!glancelot::detail::selectFormat(reader, source)) {
         if (raw) return fail("Unsupported RAW preview format.");
-        if (signature) return failDecode(path, initialRevision, "Image decode failed: its header is damaged.");
-        return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
+        if (signature) return refuse("its header is damaged.");
+        // The pictures of an icon are looked at before this, and the file can be replaced meanwhile.
+        return failDecode(path, initialRevision, "This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
     }
     const QSize stored = reader.size();
-    if (stored.isEmpty()) return failDecode(path, initialRevision, raw ? "RAW preview has no valid size." : "Image decode failed: it has no valid size.");
+    if (stored.isEmpty()) return raw ? failDecode(path, initialRevision, "RAW preview has no valid size.") : refuse(glancelot::detail::kNoValidSize);
     if (stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide)
         return fail(raw ? "RAW preview exceeds 32768 pixels on one side." : "Image exceeds 32768 pixels on one side.");
     const bool scales = reader.format() == "jpeg";
@@ -410,12 +472,23 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
-    bool plainInk = false;
-    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &plainInk));
+    using glancelot::detail::ColourNote;
+    auto note = ColourNote::None;
+    QImage image;
+    bool incomplete = false; // part of the picture isn't in the file
+    {
+        const glancelot::detail::CodecMessages messages;
+        image = raw ? glancelot::detail::readPage(reader, &note) : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &note));
+        incomplete = !raw && messages.sayItEndsEarly(); // of a RAW file this is only the preview, and the photo itself can be whole
+    }
+    if (image.isNull()) {
+        if (raw) return failDecode(path, initialRevision, "RAW preview decode failed: " + reader.errorString());
+        return refuse(incomplete ? QString(glancelot::detail::kEndsEarly) : reader.errorString());
+    }
+    if (facts.format == "GIF" || facts.format == "BMP") incomplete = incomplete || cutShort(); // their readers say nothing
     source.close();
-    if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw && (!initial.file || glancelot::detail::fileStamp(path) != initial)) return fail("File changed while decoding; retry when the writer finishes.");
-    const bool tagged = glancelot::detail::toSrgb(image);
+    const bool tagged = glancelot::detail::toSrgb(image) && note != ColourNote::AdobeRgb;
     if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
     if (scales && target != stored) {
         const QSizeF excess = scaledExcess(stored, target);
@@ -430,8 +503,9 @@ int decodePhoto(const PhotoRequest& requested) {
     if(initialRevision.known&&initialRevision!=finalRevision)
         return fail("Source revision changed while decoding; retry when the writer finishes.");
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
-    reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
-        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : plainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
+    reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged}, {"incomplete", incomplete},
+        {"color", tagged ? "Embedded profile converted to sRGB" : note == ColourNote::AdobeRgb ? glancelot::detail::kAdobeRgbByExif
+            : raw ? "RAW embedded preview sRGB" : note == ColourNote::PlainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
         {"sourceToken",verifiedToken},
         {"seen",initialRevision==finalRevision?fs_watch::seenMessage(finalRevision):QJsonObject{}},
         {"fileStamp", QStringLiteral("%1:%2").arg(initial.size).arg(initial.modified.toMSecsSinceEpoch())}}, image.size()));
@@ -443,6 +517,7 @@ int decodePhoto(const PhotoRequest& requested) {
 // The pictures of one animation, or the pages of one document, for as long as the viewer has it open (animation_reader.hpp).
 // Each request is a line, and each answer one with the id of its request. The end of stdin ends the process.
 int animationServer(const QString& path) {
+    if (onlineOnly(path)) return fail(glancelot::detail::kOnlineOnly);
     QImageReader::setAllocationLimit(256);
     glancelot::detail::AnimationReader reader(path);
     char line[4096]{};
@@ -469,13 +544,26 @@ int decodeAhead() {
         if (!value.isString()) return fail("Invalid request.");
         arguments << value.toString();
     }
+    if (arguments.value(0) == "--opened") { openedVersion = arguments.value(1); arguments = arguments.mid(2); } // as in readOpened()
     const auto request = photoRequest(arguments);
     if (!request || request->edge <= 0 || !QDir::isAbsolutePath(request->path)) return fail("Invalid request.");
     return decodePhoto(*request);
 }
+// [--opened version] before a path, as above, or before --animation and one: a file that a person has opened and that has kept its mark.
+int readOpened(const QStringList& arguments) {
+    openedVersion = arguments.value(0);
+    const QStringList asked = arguments.mid(1);
+    if (asked.value(0) == "--animation") return asked.size() == 2 && QDir::isAbsolutePath(asked.at(1)) ? animationServer(asked.at(1)) : fail("Expected an absolute source path.");
+    const auto request = photoRequest(asked);
+    return request ? decodePhoto(*request) : fail("Expected one image path.");
+}
 }
 
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    SetDllDirectoryW(L""); // libraries come from the app and from Windows, as in app/main.cpp
+#endif
+    glancelot::detail::showOnlineOnlyFiles();
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
     QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
@@ -492,6 +580,11 @@ int main(int argc, char** argv) {
         return animationServer(app.arguments().at(2));
     }
     if (app.arguments().size() == 2 && app.arguments().at(1) == QLatin1String(glancelot::detail::kAheadArgument)) return decodeAhead();
+    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--fetch") {
+        if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
+        return fetchFile(app.arguments().at(2));
+    }
+    if (app.arguments().value(1) == "--opened") return readOpened(app.arguments().mid(2));
     const auto request = photoRequest(app.arguments().mid(1));
     if (!request) return fail("Expected one image path.");
     return decodePhoto(*request);

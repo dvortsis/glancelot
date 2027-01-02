@@ -1,3 +1,4 @@
+#include "main_thread_warnings.hpp"
 #include "glancelot/monitor_customization.hpp"
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/filmstrip_model.hpp"
@@ -266,7 +267,7 @@ private slots:
     }
     // REVIEWER (topbar-review): compact cells snap to whole rows for every pane size; delegates stay bounded.
     void reviewCompactCellsSnapToWholeRows() {
-        QTest::failOnWarning(QRegularExpression("[Bb]inding loop"));
+        failOnMainThreadWarning(QRegularExpression("[Bb]inding loop"));
         Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
         h.fill(500); h.showGrid();
         QTRY_VERIFY(!h.fileGrid.loading() && h.fileGrid.count() == 500);
@@ -1044,7 +1045,7 @@ private slots:
     }
     void gridKeysBeatRemappedShortcutsAndCommandsAreScoped() {
         Harness h; QVERIFY(h.window); h.fill(100, 0); h.showGrid(); QTRY_VERIFY(h.view()->hasActiveFocus()); QTRY_COMPARE(h.selected(), 0);
-        QVERIFY(h.viewer.setBinding("next", ""));
+        for (const char* owner : {"next", "compare-pane-right"}) QVERIFY(h.viewer.setBinding(owner, "")); // as the settings do for who takes the key
         QVERIFY(h.viewer.setBinding("tree", "Down"));
         QVERIFY(h.viewer.setBinding("palette", "Right"));
         QTest::keyClick(h.window, Qt::Key_Right); QTRY_COMPARE(h.selected(), 1);
@@ -2260,7 +2261,7 @@ private slots:
         QCOMPARE(more->property("text").toString(), QString("and 2 more"));
         QQuickItem* scope = overlayItem(h, "deleteScope"); QVERIFY(scope);
         QCOMPARE(scope->property("text").toString(), QString("6 files and 1 folder (containing 3 files and 1 folder)"));
-        QVERIFY(overlayItem(h, "deleteNote")->property("text").toString().contains("sidecars"));
+        QVERIFY(overlayItem(h, "deleteNote")->property("text").toString().contains("share their names"));
         // Initial focus is on Cancel; Delete and a held (auto-repeating) Enter cannot confirm.
         QQuickItem* cancel = overlayItem(h, "deleteCancel"); QQuickItem* confirm = overlayItem(h, "deleteConfirm");
         QVERIFY(cancel && confirm);
@@ -2590,11 +2591,11 @@ private slots:
 
         // 1. Verify commands and default shortcuts in viewer.commands
         QVERIFY(map.contains("copy-path"));
-        QCOMPARE(map["copy-path"]["binding"].toString(), QStringLiteral("Ctrl+C"));
+        QCOMPARE(map["copy-path"]["binding"].toString(), QStringLiteral("Ctrl+Shift+C"));
         QCOMPARE(map["copy-path"]["label"].toString(), QStringLiteral("Copy file path"));
 
         QVERIFY(map.contains("copy-file"));
-        QCOMPARE(map["copy-file"]["binding"].toString(), QStringLiteral("Ctrl+Shift+C"));
+        QCOMPARE(map["copy-file"]["binding"].toString(), QStringLiteral("Ctrl+C"));
         QCOMPARE(map["copy-file"]["label"].toString(), QStringLiteral("Copy file"));
 
         QVERIFY(map.contains("copy-image"));

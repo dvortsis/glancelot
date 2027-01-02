@@ -23,6 +23,7 @@
 #include "thumbnail_provider.hpp"
 #include "native_title_bar.hpp"
 #include "startup_intent.hpp"
+#include "own_parts.hpp"
 #include "startup_window_geometry.hpp"
 #include "startup_environment.hpp"
 #include "settings_maintenance.hpp"
@@ -37,6 +38,7 @@
 #include "file_opening.hpp"
 #include "file_associations.hpp"
 #include "shell_associations.hpp"
+#include "../core/link_policy.hpp"
 #include "perf_replay.hpp" // last: it brings windows.h
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -57,6 +59,7 @@
 #include <array>
 #include <algorithm>
 #include <limits>
+#include <vector>
 #include <QTimer>
 #include <QLocale>
 #include <QTranslator>
@@ -68,6 +71,7 @@
 #include <atomic>
 #include <mutex>
 #include <memory>
+#include <optional>
 #ifdef Q_OS_WIN
 #include <fcntl.h>
 #include <io.h>
@@ -178,11 +182,21 @@ void useOwnPluginsFirst(char* program) {
     }
     QCoreApplication::setLibraryPaths(paths);
 }
+// The modules that ship with the app, in Qt's own order (the last one added is searched first), and each module's plugin from its own folder.
+void useOwnModules(QQmlEngine& engine) {
+    engine.setImportPathList({});
+    for(const auto& path:{QLibraryInfo::path(QLibraryInfo::QmlImportsPath),QStringLiteral("qrc:/qt/qml"),QStringLiteral("qrc:/qt-project.org/imports"),QCoreApplication::applicationDirPath()})
+        engine.addImportPath(path);
+    engine.setPluginPathList({QStringLiteral(".")});
+}
 }
 int main(int argc,char** argv) {
+    glancelot::own_parts::ownLibrariesOnly();
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
+    glancelot::detail::showOnlineOnlyFiles();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
+    std::optional<glancelot::startup::QmlEngineSettings> qmlSettings(std::in_place); // before any thread starts
     useOwnPluginsFirst(argv[0]);
     QCommandLineParser parser;glancelot::startup::configure(parser);
     const auto intent=glancelot::startup::parse(arguments,parser);
@@ -213,7 +227,13 @@ int main(int argc,char** argv) {
     else if(router.handOver(intent.files,newWindow))return 0;
     glancelot::startup::showRunning();
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
-    QGuiApplication app(argc,argv);
+    glancelot::own_parts::forTheRun().emplace({"QT_OPENGL_DLL","QT_VULKAN_LIB","QML_DISK_CACHE"}); // with the last one, Qt could compile our QML again
+    const glancelot::own_parts::LeftOut atTheStart{"QT_QPA_PLATFORM_PLUGIN_PATH","QT_LOAD_TESTABILITY"}; // Qt reads them once, in the next lines
+    auto qtTexts=glancelot::startup::argumentsForQt(parser);qtTexts.prepend(argv[0]);
+    std::vector<char*> qtArguments;for(auto& text:qtTexts)qtArguments.push_back(text.data());
+    int qtArgumentCount=int(qtArguments.size());qtArguments.push_back(nullptr);
+    QGuiApplication app(qtArgumentCount,qtArguments.data());
+    atTheStart.putBack();
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
     // Input methods and themes from QT_PLUGIN_PATH are loaded by now; from here on, only the plugins that ship with the app.
     if(!qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)});
@@ -257,6 +277,7 @@ int main(int argc,char** argv) {
     if(!intent.safeMode)viewer.keepDecoderReady(QDir(settingsNamespace).filePath("decoder-ahead.lock")); // DECODER-AHEAD
     if(!settingsMoved.isEmpty())qobject_cast<glancelot::RestoreOffer*>(viewer.workspaceRestore())->settingsReset(settingsMoved); // B9
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
+    if(auto* culling=qobject_cast<glancelot::CullingController*>(viewer.culling()))culling->keepIn(glancelot::startup::resolveOriginalConfig(originalConfig)); // safe mode's own folder goes when it ends
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});
     // If coordination was busy at startup, keep trying for a while instead of silently running without memory.
     QTimer slotRetry;slotRetry.setInterval(4000);int slotAttempts=0;
@@ -314,7 +335,11 @@ int main(int argc,char** argv) {
     FolderHistory folderHistory;
     folder_history_wiring::follow(viewer, folderHistory); // E4
     glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
+    const auto qmlVariables=[]{return QString(qEnvironmentVariable("QV4_GC_TIMELIMIT","-")+' '+qEnvironmentVariable("QV4_FORCE_INTERPRETER","-"));};
     QQmlApplicationEngine engine;
+    useOwnModules(engine);
+    const auto qmlMadeWith=qmlVariables(); // here, so that an end that comes too early shows in the report
+    qmlSettings.reset(); // the engine has read them
     engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
     // The same helper wires every shipped-QML test harness (src/app/viewer_context.hpp).
@@ -431,7 +456,7 @@ int main(int argc,char** argv) {
                         {"safe_mode",intent.safeMode},{"settings_directory",settingsNamespace},
                         {"requested_backend",safeEnvironment.requestedBackend},{"rhi",actualRhi},{"canvas",canvasEvidence},
                         {"window",windowEvidence},{"pre_grab",preGrab},{"startup_placement",startupPlacement},
-                        {"wheel_mode",viewer.wheelMode()},
+                        {"wheel_mode",viewer.wheelMode()},{"qml_made_with",qmlMadeWith},{"qml_variables",qmlVariables()},
                         {"decoded_ms",firstImage},{"first_image_frame_ms",firstFrame},{"frames",frames},
                         {"quit_timer_started_ms",quitTimerStartedMs},{"quit_after_ms",duration},{"quit_callback_ms",quitCallbackMs},{"report_ms",elapsed.elapsed()},
                         {"width",viewer.imageWidth()},{"height",viewer.imageHeight()},

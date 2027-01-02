@@ -1,5 +1,6 @@
 #include "about_links.hpp"
 #include "build_info.hpp"
+#include "own_parts.hpp"
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -49,6 +50,7 @@ bool AboutLinks::open(const QString& id) {
     const QString target = address(id);
     if (target.isEmpty()) return false;
     const QUrl url(target);
+    const glancelot::own_parts::OpeningAProgram opening;
     return urlOpener() ? urlOpener()(url) : QDesktopServices::openUrl(url);
 }
 

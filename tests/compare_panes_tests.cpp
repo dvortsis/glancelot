@@ -988,6 +988,8 @@ private slots:
         QTest::newRow("gone") << error("Cannot read this file") << "failed" << "no longer available";
         QTest::newRow("changed") << error("File changed while decoding") << "failed" << "changed while it was opening";
         QTest::newRow("damaged") << error("Image decode failed") << "failed" << "damaged";
+        QTest::newRow("cut short") << error("Image decode failed: the file ends before the picture does.") << "failed" << "ends too early";
+        QTest::newRow("no size") << error("Image decode failed: it has no valid size.") << "failed" << "size can't be read";
         QTest::newRow("no preview") << error("RAW preview extraction failed: none") << "failed" << "RAW file";
         QTest::newRow("beyond the decoder") << error("Image is larger than 256 MiB") << "tooLarge" << "67 megapixels";
         QTest::newRow("something else") << error("?") << "failed" << "went wrong";
@@ -1159,6 +1161,27 @@ private slots:
         QCOMPARE(QFileInfo(desk.compare->activePath()).fileName(), QString("y.jpg"));
         QCOMPARE(desk.canvases[1]->image().cacheKey(), shown);
     }
+    // The watcher looks only at the open folder, and its reports say nothing about a photo from somewhere else.
+    void aPhotoOfAnotherFolderStays() {
+        QStringList seen;                        // how it was each time it wasn't ready
+        Desk desk;
+        QVERIFY(QDir(desk.root).mkdir("other") && write(desk.path("other/far.jpg"), "generated far"));
+        QVERIFY(desk.start({"a.jpg", "b.jpg"}));
+        QVERIFY(desk.open("a.jpg", 2));
+        QVERIFY(desk.compare->start(desk.paths({"a.jpg", "other/far.jpg"})));
+        QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.settled(), qPrintable(desk.all()), kDeadline);
+        desk.compare->setActivePane(1);
+        // It may not go even for a moment.
+        connect(desk.compare, &CompareController::changed, desk.compare, [&] { if (desk.state(1) != "ready") seen << desk.state(1); });
+        for (const char* note : {"1.txt", "2.txt", "3.txt"}) {   // each one has the folder looked at again
+            QVERIFY(write(desk.path(note), "a note"));
+            QTRY_VERIFY_WITH_TIMEOUT(desk.sees(note), kDeadline);
+            QTRY_VERIFY2_WITH_TIMEOUT(desk.settled(), qPrintable(desk.all()), kDeadline);
+            QVERIFY2(seen.isEmpty() && desk.ready(2), qPrintable(seen.join(' ') + " | " + desk.all()));
+            QCOMPARE(QFileInfo(desk.compare->activePath()).fileName(), QString("far.jpg"));   // what a command would take
+        }
+        QCOMPARE(desk.decoded.count("far.jpg"), qsizetype(1));
+    }
     // A drive that gives its files other numbers at each look. The viewer is told of a look so that nothing seems to change, and only
     // the numbers as they were tell that two photos, alike in all else, have changed places.
     void theNumbersAsTheyWereTellOfAnExchange() {
@@ -1167,7 +1190,7 @@ private slots:
         enum { Not, Now, Done };
         const auto exchange = std::make_shared<std::atomic_int>(Not);
         Desk desk;
-        desk.config["omitSourceToken"] = desk.config["omitRevisionToken"] = true;
+        desk.config["sourceToken"] = "";   // the worker can't prove what it read. An answer without the key would be a broken one
         desk.hooks.options.read = [exchange, folder = desk.root, looks = std::make_shared<std::atomic<quint64>>(0)](const QString& path, std::stop_token stop) {
             auto found = fs_watch::snapshot(path, stop);
             if (path != folder) return found;
@@ -1181,7 +1204,7 @@ private slots:
             return found;
         };
         QVERIFY(desk.start({"a.jpg", "b.jpg", "open.jpg"}));
-        QVERIFY(desk.open("open.jpg", 3));
+        QVERIFY2(desk.open("open.jpg", 3), qPrintable(desk.viewer->status()));
         QVERIFY(desk.compare->start(desk.paths({"a.jpg", "b.jpg"})));
         QTRY_VERIFY2_WITH_TIMEOUT(desk.ready(2) && desk.settled(), qPrintable(desk.all()), kDeadline);
         for (const char* note : {"1.txt", "2.txt", "3.txt"}) {   // each one has the folder looked at again

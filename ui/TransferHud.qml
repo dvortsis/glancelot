@@ -37,7 +37,7 @@ Rectangle {
 
             Label {
                 textFormat: Text.PlainText
-                text: root.service ? root.service.statusMessage : ""
+                text: root.service ? displayNames.of(root.service.statusMessage) : ""
                 color: Theme.text
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textSmall

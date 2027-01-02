@@ -680,6 +680,43 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(QCoreApplication::instance(), "aboutToQuit", Qt::DirectConnection));
         QVERIFY(!rig.culling->holdSessionEnd());
     }
+    // What still waits here when the app closes is written in the order of the marks, for as long as there is time, and a photo that was
+    // marked several times is written once. Where a RAW file was marked between two marks of its JPEG, the last key wins for both.
+    void whatWaitsIsWrittenWhenTheAppCloses() {
+        QSemaphore gate{0};                                              // outlives the writes
+        Rig rig;
+        QStringList photos;
+        for (int i = 0; i < 12; ++i) photos << rig.photo(QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
+        const QString raw = rig.photo("IMG.CR2", kPlainRaw), jpg = rig.photo("IMG.jpg");
+        rig.install(); rig.start(); rig.open(photos[0]);
+        rig.culling->setPaceForTesting({2, 2, 2});
+        const auto release = qScopeGuard([&] { gate.release(1000); });
+        holdWrites(gate);
+        QStringList order;
+        QObject::connect(rig.service.get(), &SidecarService::finished, rig.culling.get(), [&](const sidecar::WriteResult& result) {
+            for (const auto& one : result.photos) order << QFileInfo(one.photo).fileName() + (sidecar::landed(one.code) ? "" : " failed");
+        });
+        QCOMPARE(rig.culling->mark("rate-3", photos), 1);                // the service has the first six
+        QCOMPARE(rig.culling->mark("label-red", {photos[7], photos[11]}), 1);
+        QCOMPARE(rig.culling->mark("rate-5", {photos[7]}), 1);
+        QCOMPARE(rig.culling->mark("rate-2", {jpg}), 1);
+        QCOMPARE(rig.culling->mark("rate-4", {raw}), 1);
+        QCOMPARE(rig.culling->mark("label-green", {jpg}), 1);
+        QCOMPARE(rig.culling->unsaved(), 14); QVERIFY(order.isEmpty());
+        gate.release(1000);
+        QVERIFY(QMetaObject::invokeMethod(QCoreApplication::instance(), "aboutToQuit", Qt::DirectConnection));
+        QCoreApplication::sendPostedEvents(rig.service.get(), QEvent::MetaCall); // what the service has to say about it
+        const QStringList names{"p00.jpg", "p01.jpg", "p02.jpg", "p03.jpg", "p04.jpg", "p05.jpg", "p06.jpg", "p08.jpg", "p09.jpg", "p10.jpg", "p11.jpg", "p07.jpg", "IMG.jpg", "IMG.CR2", "IMG.jpg"};
+        QCOMPARE(order, names);
+        QCOMPARE(rig.culling->unsaved(), 0);
+        rig.culling.reset(); rig.service.reset(); rig.start();           // as after the next start
+        for (int i = 0; i < 12; ++i) QCOMPARE(rig.written(photos[i]), std::optional<std::int8_t>(i == 7 ? 5 : 3));
+        const auto said = rig.service->reader()({photos[7], photos[11], photos[10], raw, jpg}, {});
+        QCOMPARE(said.size(), std::size_t(5));
+        QCOMPARE(said[0].marks.label, xmp::Label::Red); QCOMPARE(said[1].marks.label, xmp::Label::Red); QCOMPARE(said[2].marks.label, xmp::Label::None);
+        for (const std::size_t i : {3u, 4u}) { QCOMPARE(said[i].marks.stars, 4); QCOMPARE(said[i].marks.label, xmp::Label::Green); }
+        QCOMPARE(rig.notices.size(), 0); QVERIFY(rig.photosAreUntouched());
+    }
     // A later mark that is saved takes an older one off the notice if nothing is left to do about it, and only then.
     void whatMakesUpForALostMark_data() {
         QTest::addColumn<QString>("photo"); QTest::addColumn<QString>("lost"); QTest::addColumn<QString>("later"); QTest::addColumn<bool>("gone");
@@ -1041,16 +1078,22 @@ private slots:
         QCOMPARE(rig.rating(photo), 2);
     }
     // A rejection has ended, and nobody could tell the stars. The sidecar has no rating any more, so the one inside shows.
+    void whatIsInsideShowsAgain_data() { QTest::addColumn<bool>("first"); QTest::newRow("seen before the rejection") << false; QTest::newRow("rejected from the start") << true; }
     void whatIsInsideShowsAgain() {
+        QFETCH(bool, first);
         Rig rig;
         const QString photo = rig.photo("IMG.jpg", photoBytes(4)), other = rig.photo("other.jpg", photoBytes(3)), third = rig.photo("third.jpg");
         const QString sidecar = rig.file("IMG.xmp"), beside = rig.file("other.xmp");
+        const auto reject = [&] { return writeBytes(sidecar, kRejected) && writeBytes(beside, kRejected); };
+        if (first) QVERIFY(reject());
         rig.install(); rig.start(); rig.open(photo);
         QCOMPARE(rig.culling->mark("flag-pick", {third}), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving() && rig.culling->progressKnown() && !rig.culling->counting(), kWait); // all has been read
-        QVERIFY(rig.rating(photo) == 4 && rig.rating(other) == 3);
-        for (const QString& file : {sidecar, beside}) QVERIFY(writeBytes(file, kRejected));
-        rig.culling->sidecarsChanged({sidecar, beside});
+        if (!first) {
+            QVERIFY(rig.rating(photo) == 4 && rig.rating(other) == 3);
+            QVERIFY(reject());
+            rig.culling->sidecarsChanged({sidecar, beside});
+        }
         QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rejected").toBool() && rig.culling->marksOf(other).value("rejected").toBool(), kWait);
         sidecar::WriteResult result;                                     // as the service says it
         result.id = 1000000;
@@ -1062,10 +1105,12 @@ private slots:
             result.photos.push_back(ended);
         }
         emit rig.service->finished(result);
-        QVERIFY(!rig.culling->marksOf(other).contains("rating"));        // the grid's own reading counts until then
-        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);          // the open photo is looked at once more
+        // Nobody looks into a photo whose sidecar rejects it, so there the grid's own reading counts until somebody has.
+        if (first) QVERIFY(!rig.culling->marksOf(other).contains("rating"));
+        else QVERIFY(rig.rating(photo) == 4 && rig.rating(other) == 3);  // it is still known, so there is no moment without stars
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);
         QVERIFY(!rig.culling->marksOf(photo).value("rejected").toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(other), 3, kWait);          // and the others, for the progress
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(other), 3, kWait);
         QVERIFY(rig.notices.isEmpty());
     }
     // The RAW file has 5 stars in a sidecar of its own. X and U on the JPEG leave them alone, and the two sidecars don't contradict each other.

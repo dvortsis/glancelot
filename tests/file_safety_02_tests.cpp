@@ -29,7 +29,7 @@ constexpr int kWait = 10000;
 const QString kCopyChanged = QStringLiteral("p.bin: Changed: it changed while it was being copied, so it was not copied.");
 const QString kMoveChanged = QStringLiteral("p.bin: Changed: it changed while it was being moved, so it was left in place.");
 const QString kMoveChangedCopyLeft = QStringLiteral("p.bin: ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.");
-const QString kNotComparable = QStringLiteral("p.bin: Unreadable: it couldn't be compared with its copy.");
+const QString kNotComparable = QStringLiteral("p.bin: CopyNotCompared: source and copy could not be compared. The copy stays.");
 const QString kLinkInACopy = QStringLiteral("link: LinkKept: a link inside a copied folder is not followed.");
 const QString kIncomplete = QStringLiteral("Album: Incomplete: not everything in this folder was transferred.");
 
@@ -545,8 +545,9 @@ private slots:
         Place place;
         QVERIFY(place.make());
         const Ran ran = transfer(place.from + "/p.bin", place.to, Mode::Copy, [](FaultPoint point, CopyMoveService&) { return point == FaultPoint::LastLook; });
-        QCOMPARE(ran.failures, QStringList{kNotComparable}); // not "changed": nobody knows
-        QCOMPARE(entriesIn(place.to), QStringList{});
+        QCOMPARE(ran.failures, QStringList{kNotComparable}); // not "changed": nobody knows, so the copy stays
+        QCOMPARE(entriesIn(place.to), QStringList{"p.bin"});
+        QCOMPARE(contents(place.to + "/p.bin"), kBytes);
         QCOMPARE(contents(place.from + "/p.bin"), kBytes);
     }
 
@@ -705,12 +706,148 @@ private slots:
         QVERIFY(ran.copied > 1);
         QCOMPARE(ran.again, 1);
         const bool kept = move && !cancel && !overwrite; // the copy is whole, and the original stays beside it
+        const QStringList names = entriesIn(place.to);
         const QString cancelled = overwrite ? "p.bin: Cancelled: stopped before it finished. Source and destination preserved." : "p.bin: Cancelled: stopped before it finished. Source preserved.";
+        if (overwrite && !cancel) { // it may not replace anything, and transfer() lets no other name work
+            QCOMPARE(ran.failures.size(), 1);
+            QVERIFY2(ran.failures[0].startsWith(kNotComparable + " It is "), qPrintable(ran.failures[0]));
+            QCOMPARE(names.size(), 2);
+            const QString ours = names[0] == "p.bin" ? names[1] : names[0];
+            QVERIFY(ran.failures[0].contains(ours));
+            QCOMPARE(contents(place.to + '/' + ours), kBytes);
+            QCOMPARE(contents(place.to + "/p.bin"), QByteArray("older"));
+            QCOMPARE(contents(photo), kBytes);
+            return;
+        }
         QCOMPARE(ran.failures, kept ? QStringList{} : QStringList{cancel ? cancelled : kNotComparable});
         QCOMPARE(ran.warnings, kept ? QStringList{"p.bin: SourceUnknown: copied successfully, but the original source could not be checked."} : QStringList{});
-        QCOMPARE(entriesIn(place.to), kept || overwrite ? QStringList{"p.bin"} : QStringList{});
-        if (overwrite) QCOMPARE(contents(place.to + "/p.bin"), QByteArray("older"));
+        QCOMPARE(names, cancel && !overwrite ? QStringList{} : QStringList{"p.bin"});
+        if (!names.isEmpty()) QCOMPARE(contents(place.to + "/p.bin"), overwrite ? QByteArray("older") : kBytes);
         QCOMPARE(contents(photo), kBytes);
+    }
+    // Another file takes the source's name, by a rename or written anew: what was copied is nowhere else any more. So the copy stays, and a
+    // file that it was to replace stays too, unless it is replaced already.
+    void aSourceWhoseNameIsTaken_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<bool>("anew");
+        for (const bool move : {false, true}) for (const bool anew : {false, true}) for (const char* what : {"skip", "cancelled", "cancelled early", "not saved", "not replaced", "late", "replaced"}) {
+            if (!move && QByteArray(what) == "replaced") continue; // a copy is done then
+            QTest::addRow("%s, %s, %s", move ? "move" : "copy", what, anew ? "written anew" : "renamed to it") << move << what << anew;
+        }
+    }
+    void aSourceWhoseNameIsTaken() {
+        QFETCH(bool, move);
+        QFETCH(QString, what);
+        QFETCH(bool, anew);
+        Place place;
+        QVERIFY(place.make());
+        const QString photo = place.from + "/p.bin", fresh = place.from + "/fresh.bin", taken = place.to + "/p.bin";
+        const bool skip = what == "skip", replaced = what == "replaced";
+        if (!skip) QVERIFY(cstest::writeBytes(taken, "older"));
+        CopyMoveService service;
+        bool copied = false, ended = false, swapped = false; // used by the copying thread, read after it is done
+        const auto swap = [&] {
+            if (std::exchange(swapped, true)) return;
+            std::error_code error;
+            if (anew) swapped = cstest::writeAnew(photo, "theirs");
+            else {
+                swapped = cstest::writeBytes(fresh, "theirs");
+                std::filesystem::rename(fresh.toStdU16String(), photo.toStdU16String(), error);
+                swapped = swapped && !error;
+            }
+        };
+        const auto clear = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64 at) {
+            switch (point) {
+            case FaultPoint::BeforeRename: return !copied; // the move in one step fails; the kept copy gets its name by a rename, which works
+            case FaultPoint::AfterChunk:
+                copied = true;
+                if (what == "cancelled early" && at == kBytes.size()) { ended = true; service.cancel(); }
+                return false;
+            case FaultPoint::Sync:
+                ended = true;
+                if (what == "cancelled" || what == "late") service.cancel();
+                return what == "not saved";
+            case FaultPoint::Place:
+                if (skip && !swapped) { cstest::writeBytes(path, "older"); swap(); }
+                return false;
+            case FaultPoint::Replace:
+                if (!copied) return true;
+                if (what == "not replaced") swap();
+                return what == "not replaced";
+            case FaultPoint::RemovePartial:
+                if (what == "late") swap();
+                return false;
+            case FaultPoint::RemoveSource:
+                if (replaced) swap();
+                return false;
+            case FaultPoint::ReadState:
+                // The look before the copy would go. On Windows an earlier one still has the source open, so nobody can take its name.
+                if (ended && path == photo && (what.startsWith("cancelled") || what == "not saved")) swap();
+                return false;
+            default: return false;
+            }
+        });
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({photo}, place.to, move ? Mode::Move : Mode::Copy, skip ? Policy::Skip : Policy::Overwrite);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, 3 * kWait);
+        QVERIFY(copied && swapped);
+        QCOMPARE(contents(photo), QByteArray("theirs"));
+        QCOMPARE(items.count(), 1);
+        const QString ours = replaced ? taken : place.to + "/p (2).bin", said = items[0][3].toString();
+        QCOMPARE(items[0][2].toBool(), false);
+        QVERIFY2(said.startsWith(what == "not saved" ? "CopyDiffers: NotSaved: " : "CopyDiffers: what "), qPrintable(said));
+        QCOMPARE(QDir::cleanPath(items[0][1].toString()), QDir::cleanPath(ours)); // the message is about this one
+        QCOMPARE(contents(ours), kBytes);
+        QCOMPARE(entriesIn(place.to), replaced ? QStringList{"p.bin"} : (QStringList{"p (2).bin", "p.bin"}));
+        if (!replaced) QCOMPARE(contents(taken), QByteArray("older"));
+    }
+    // On a drive without a change time the new file can look like the old one in everything but its creation time.
+    void aSourceWrittenAnewWithTheSameSizeAndTime() {
+        Place place;
+        QVERIFY(place.make());
+        const NoChangeTime drive(place.from);
+        const QString photo = place.from + "/p.bin";
+        bool ended = false, written = false;
+        const Ran ran = transfer(photo, place.to, Mode::Copy, [&](FaultPoint point, CopyMoveService& service) {
+            if (point == FaultPoint::Sync) { ended = true; service.cancel(); }
+            if (point == FaultPoint::ReadState && ended && !written && faultPath == photo) written = cstest::writeAnew(photo, edited()) && age(photo);
+            return false;
+        });
+        QVERIFY(written);
+        QCOMPARE(ran.failures, QStringList{"p.bin: CopyDiffers: what has the source's name now isn't what was copied. The copy stays."});
+        QCOMPARE(entriesIn(place.to), QStringList{"p.bin"});
+        QCOMPARE(contents(place.to + "/p.bin"), kBytes);
+        QCOMPARE(contents(photo), edited());
+    }
+    // An edit keeps the file what it is, so our copy of the older version goes.
+    void anEditedSourceIsStillThere_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<bool>("cancel");
+        for (const bool move : {false, true}) for (const bool cancel : {false, true})
+            QTest::addRow("%s, %s", move ? "move" : "copy", cancel ? "cancelled" : "not saved") << move << cancel;
+    }
+    void anEditedSourceIsStillThere() {
+        QFETCH(bool, move);
+        QFETCH(bool, cancel);
+        Place place;
+        QVERIFY(place.make());
+        const QString photo = place.from + "/p.bin";
+        bool done = false, written = false;
+        const Ran ran = transfer(photo, place.to, move ? Mode::Move : Mode::Copy, [&](FaultPoint point, CopyMoveService& service) {
+            if (point == FaultPoint::Sync) {
+                done = true;
+                if (cancel) service.cancel();
+                return !cancel;
+            }
+            if (point == FaultPoint::ReadState && done && !written && faultPath == photo) written = edit(photo, false);
+            return false;
+        });
+        QVERIFY(written);
+        QCOMPARE(ran.failures, QStringList{cancel ? "p.bin: Cancelled: stopped before it finished. Source preserved." : "p.bin: Could not save the copy to disk. Source preserved."});
+        QCOMPARE(entriesIn(place.to), QStringList{});
+        QCOMPARE(contents(photo), edited());
     }
     // With Overwrite, and the source can't be reached any more when it has to be compared: both files stay, each under its own name.
     void anOverwriteWhoseSourceGoesAway_data() {

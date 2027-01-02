@@ -41,7 +41,7 @@ bool occupiedOnDisk(const QString& path) {
 
 NameSet::NameSet(bool caseSensitive) : caseSensitive_(caseSensitive) {}
 
-NameSet NameSet::read(const fs::path& directory, std::stop_token cancel) {
+NameSet NameSet::read(const fs::path& directory, std::stop_token cancel, const std::function<void(const ListingInput&)>& also) {
     LookupBackend& lookup = activeLookupBackend();
     std::vector<QString> names;
     fs::path sample;
@@ -50,6 +50,7 @@ NameSet NameSet::read(const fs::path& directory, std::stop_token cancel) {
         if (cancel.stop_requested()) { stopped = true; return false; }
         if (sample.empty()) sample = entry.path.filename();
         names.push_back(displayPath(entry.path.filename()));
+        if (also) also(entry);
         return true;
     });
     NameSet set;

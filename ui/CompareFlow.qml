@@ -32,7 +32,7 @@ Item {
         "layout-preset-next", "view-preview", "view-grid", "view-combined", "combined-orientation", "open-terminal", "refresh", "add-to-favorites", "navigate-back",
         "navigate-forward", "next-folder", "previous-folder", "shortcuts-help", "storage-profile-auto", "storage-profile-ssd", "storage-profile-hdd", "storage-profile-network",
         "clear-filter", "toggle-filter-persistence", "new-folder", "paste", "clear-tags", "delete-current-folder", "focus-mode", "tab-new", "tab-close", "tab-next", "tab-previous",
-        "tree-open-folder", "focus-path", "copy-folder-path", "paste-path", "open-diagnostics-folder", "kept-files", "workspace-restore", "about", "quit", "reference-close",
+        "tree-open-folder", "focus-path", "copy-folder-path", "paste-path", "open-diagnostics-folder", "kept-files", "workspace-restore", "kept-marks", "about", "quit", "reference-close",
         "monitor-settings", "monitor-identify", "monitor-move-output", "monitor-swap", "monitor-disable", "monitor-recover", "workspace-save", "workspace-apply", "workspace-reset",
         "pane-detach-tree", "pane-redock-tree", "pane-freeze-tree", "presentation-close", "presentation-fit", "presentation-view-rotate", "presentation-view-actual",
         "presentation-view-zoom-in", "presentation-view-zoom-out", "presentation-view-pan-left", "presentation-view-pan-right", "presentation-view-pan-up", "presentation-view-pan-down",
@@ -57,6 +57,8 @@ Item {
                                                                                 : qsTr("This doesn't work while you compare photos. Close the comparison first (Esc).")
         if (host.focusRegion === "tree" && ["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0) return "" // the folder there
         if (session.activePath.length === 0) return qsTr("The selected photo isn't shown. Wait for it, or select another one.")
+        const canvas = canvasAt(session.activePane)
+        if (canvas && canvas.photoHeldBack && id !== "reveal-in-file-manager" && id !== "export-selection") return host.heldBackText // D3
         if (id === "copy-image" && host.pathKey(session.activePath) !== host.pathKey(viewer.filePath)) return qsTr("Open this photo on its own first (Enter), then copy it.")
         return ""
     }
@@ -76,7 +78,7 @@ Item {
     function canvasAt(pane) { const item = view ? view.paneAt(pane) : null; return item ? item.photo : null }
     function copy(id) {
         if (view) view.heard = "" // a second copy gives the same answer, and is told again
-        if (id === "copy-path") viewer.copyFilePath([session.activePath]); else viewer.copyFileUrls([session.activePath])
+        if (id === "copy-path") viewer.copyFilePath([session.activePath]); else host.copyFiles([session.activePath], host.previewSeen())
     }
     // The selected photo's. While all move together and it isn't shown, another one's: the rest follow that as well.
     function shownCanvas() {
@@ -91,7 +93,7 @@ Item {
     // ---- choosing photos ----
     // What is selected where the person is. One photo more than can be compared is enough to know that there are too many.
     function chosen() {
-        if (strip.menuPath.length) return strip.marked.indexOf(strip.menuPath) >= 0 ? strip.marked : [strip.menuPath]
+        if (strip.menuPath.length) return strip.isMarked(strip.menuPath) ? strip.marked : [strip.menuPath]
         if (strip.visible && strip.marked.length) return strip.marked
         const found = []
         if (host.paneAvailable("grid")) for (const path of grid.deletionTargets()) {
@@ -157,8 +159,9 @@ Item {
         host.showCanvas()
     }
     function enter(pane) { // Enter, and the button under a message
-        const row = session.candidates[pane]
+        const row = session.candidates[pane], canvas = canvasAt(pane)
         if (!row) return
+        if (canvas && canvas.photoLeftOut) { canvas.tryPhotoAgain(); return } // D3: what its own button does
         if (row.state === "failed" || row.state === "refused") session.retry(pane)
         else if (row.state === "ready" || (row.state === "tooLarge" && row.opens !== false)) openAlone(pane)
     }

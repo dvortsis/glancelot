@@ -23,8 +23,8 @@ static const std::vector<Command> registry {
     {"view-combined","Show grid and preview together","Ctrl+Shift+G"}, {"combined-orientation","Switch grid and preview side by side or stacked",""},
     {"reveal-in-file-manager", "Reveal in File Manager", "Ctrl+Alt+R"},
     {"open-terminal", "Open Terminal", "Ctrl+Alt+T"},
-    {"copy-path", "Copy file path", "Ctrl+C"},
-    {"copy-file", "Copy file", "Ctrl+Shift+C"},
+    {"copy-path", "Copy file path", "Ctrl+Shift+C"},
+    {"copy-file", "Copy file", "Ctrl+C"},
     {"copy-image", "Copy image", "Ctrl+Alt+C"},
     {"select-all", "Select all items in grid", "", false, "workspace"},
     {"clear-selection", "Clear grid selection", "Ctrl+D", false, "workspace"},
@@ -134,6 +134,8 @@ static const std::vector<Command> registry {
     {"slideshow","Start or stop the slideshow","",false,"canvas"}, {"slideshow-slower","Slideshow: longer per photo","",false,"canvas"},
     {"slideshow-faster","Slideshow: shorter per photo","",false,"canvas"},
     {"zoom-lock","Keep zoom when changing photos","",false,"canvas"}, {"navigator","Show or hide the zoom navigator","",false,"canvas"},
+    // VIEW-05-07 (VIEW-07)
+    {"exact-pixels","Enlarged photos: smooth or exact pixels","E",false,"canvas"},
     {"grid-open","Open the selected item","",false,"grid"}, {"grid-up","Up one folder","",false,"grid"},
     {"grid-select-all","Select all items","",false,"grid"},
     {"tree-open-folder","Open the focused folder","",false,"tree"},
@@ -184,6 +186,8 @@ static const std::vector<Command> registry {
     {"about","About Glancelot","",false,"global"},
     // B9 (F057)
     {"workspace-restore","Restore tabs after an interruption","",false,"global"},
+    // MARKS-AT-FORCED-EXIT
+    {"kept-marks","Marks that weren't saved","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
 };
     return {registry.data(),registry.size()};

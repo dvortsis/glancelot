@@ -359,11 +359,18 @@ Rectangle {
         if (!menuChoice && awaitsPhoto()) { host.nothingToTake(); return }
         const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
         if (kind === "folder") { enterFolder(path); return }
-        if (kind === "image") { if (!viewer.isCurrentImage(path)) viewer.open(path); itemActivated(path); return }
+        if (kind === "image") {
+            // CLOUD-FILES: a photo that shows, or that is being downloaded, goes on. One that is only offered is downloaded at once, and one that failed is read again.
+            const isOpen = viewer.isOpenPhoto(path)
+            if (!isOpen || (viewer.loading && !host.fetching)) viewer.open(path)
+            else if (!viewer.loading && !viewer.imageReady) viewer.preview(path, true)
+            itemActivated(path)
+            return
+        }
         // Unsupported files are never decoded, previewed or launched.
         const name = path.slice(path.lastIndexOf("/") + 1)
         // The name goes in last, because it can hold a "%1" of its own.
-        showNotice(qsTr("“%2” isn't a photo Glancelot can open. It opens %1 files.").arg(viewer.photoFormats.names).arg(name))
+        showNotice(qsTr("“%2” isn't a photo Glancelot can open. It opens %1 files.").arg(viewer.photoFormats.names).arg(displayNames.of(name)))
     }
     // The menu key opens the menu on the cursor item, or the pane's corner when there is none.
     function contextAtCursor() {
@@ -471,7 +478,7 @@ Rectangle {
             if (!panel.host.gridScope || panel.host.pathKey(from) !== panel.host.pathKey(panel.cursorPhoto())) return // the cursor has moved on
             const row = fileGrid.rowOf(path)
             if (row >= 0) panel.select(row)
-            else panel.showNotice(qsTr("The next unreviewed photo is hidden here: %1").arg(panel.host.leafName(path)))
+            else panel.showNotice(qsTr("The next unreviewed photo is hidden here: %1").arg(panel.host.shownName(path)))
         }
         function onNoneUnreviewed(text) { if (panel.host.gridScope) panel.showNotice(text) }
     }
@@ -509,14 +516,16 @@ Rectangle {
         searchQuery = ""
         preSearchPath = ""
         searchTimer.stop()
-        if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
+        if (visible) { wake(); Qt.callLater(enter) }
         else { noticeText = ""; Qt.callLater(rest) }
     }
     // Hidden: no listing, no rows, no thumbnail requests. A moment later, because between two views that both have the grid it can
     // be hidden and shown again in one go, and then it keeps its rows.
-    function rest() { if (!visible) fileGrid.setActive(false) }
+    property bool awake: false // the tiles go and come with the rows, not with `visible`
+    function wake() { fileGrid.setActive(true); awake = true }
+    function rest() { if (!visible) { awake = false; fileGrid.setActive(false) } }
     // A grid restored as visible at start-up (a saved grid or combined mode) never sees a visibility change.
-    Component.onCompleted: if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
+    Component.onCompleted: if (visible) { wake(); Qt.callLater(enter) }
     onSelectedPathChanged: if (visible) viewer.culling.wentOn(selectedPath) // C2B
     onDirectoryErrorChanged: if (visible && directoryError.length) showNotice(directoryError)
     onInputEnabledChanged: forgetPresses() // a press on a dialog is not the first of two on the grid
@@ -644,13 +653,13 @@ Rectangle {
                     text: {
                         const p = panel.folderPath.replace(/\\/g, "/").replace(/\/+$/, "")
                         const leaf = p.slice(p.lastIndexOf("/") + 1)
-                        return leaf.length ? leaf : panel.folderPath
+                        return displayNames.of(leaf.length ? leaf : panel.folderPath)
                     }
                     elide: Text.ElideMiddle
                     color: Theme.text
                     font.pixelSize: Theme.textTitle
                     font.weight: Font.Medium
-                    Accessible.name: qsTr("Folder %1").replace("%1", () => panel.folderPath)
+                    Accessible.name: qsTr("Folder %1").replace("%1", () => displayNames.of(panel.folderPath))
                 }
                 // META-ROLES: an order that needs every photo's header. Shown and spoken once, and only when it takes a while.
                 Label {
@@ -902,7 +911,7 @@ Rectangle {
                     Accessible.name: qsTr("Filter by name")
                     onTextEdited: fileGrid.setFilter(text, fileGrid.filterPersistent)
                     Keys.onEscapePressed: {
-                        if (panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
+                        if (panel.host.stopDownload() || panel.host.stopWaiting()) return // E4: a folder that is waited for goes first
                         panel.clearFilter()
                     }
                     Keys.onReturnPressed: panel.focusGrid()
@@ -1000,7 +1009,7 @@ Rectangle {
         anchors.leftMargin: Theme.gapMd; anchors.rightMargin: Theme.gapMd; anchors.bottomMargin: Theme.gapMd
         anchors.topMargin: truncatedBanner.visible ? Theme.gapSm : 0
         clip: true
-        model: panel.visible ? fileGrid : null
+        model: panel.awake ? fileGrid : null
         cellWidth: width / panel.columns
         // Bound rows as well as columns, including cache/partially visible rows. A very tall
         // viewport grows the cells instead of submitting hundreds of simultaneous previews.
@@ -1017,7 +1026,7 @@ Rectangle {
         activeFocusOnTab: true
         enabled: panel.inputEnabled
         Accessible.role: Accessible.List
-        Accessible.name: qsTr("Items in %1").replace("%1", () => panel.folderPath)
+        Accessible.name: qsTr("Items in %1").replace("%1", () => displayNames.of(panel.folderPath))
         Accessible.description: qsTr("Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.")
         ScrollBar.vertical: UiScrollBar {
             id: gridScrollBar
@@ -1067,7 +1076,7 @@ Rectangle {
                 event.accepted = true
                 return
             }
-            if (event.key === Qt.Key_Escape && !panel.chordPending && panel.host.stopWaiting()) { event.accepted = true; return }
+            if (event.key === Qt.Key_Escape && !panel.chordPending && (panel.host.stopDownload() || panel.host.stopWaiting())) { event.accepted = true; return }
             if (event.key === Qt.Key_Escape && fileGrid.hasFilter) {
                 fileGrid.clearFilter()
                 viewer.culling.filter = "" // C2B
@@ -1218,9 +1227,11 @@ Rectangle {
             id: cell
             required property int index
             required property string name
+            readonly property string shownName: displayNames.of(name)
             required property string path
             required property string kind
             required property bool isLink
+            required property bool onlineOnly // the content of this photo isn't on this computer, and only a person's wish downloads it
             required property bool isSelected
             required property bool isCursor
             required property var size
@@ -1249,6 +1260,7 @@ Rectangle {
             // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
             readonly property int stars: image && knownRating >= -1 && knownRating <= 5 ? knownRating : 0
             readonly property string ratingText: panel.starsText(stars)
+            readonly property bool cut: fileClipboard.cuts > 0 && fileClipboard.isCut(path) // CLIPBOARD-FIX: it leaves with the next paste
             objectName: "photoGridCell"
             Component.onCompleted: ++panel.liveDelegateCount
             Component.onDestruction: --panel.liveDelegateCount
@@ -1259,11 +1271,12 @@ Rectangle {
             bottomPadding: topPadding
             focusPolicy: Qt.NoFocus
             Accessible.role: Accessible.ListItem
-            Accessible.name: (kind === "folder" ? [name, qsTr("folder")]
-                            : kind === "file" ? [name, extension.length ? qsTr("%1 file").arg(extension) : qsTr("file"), qsTr("not a supported photo")]
-                            : [name, ratingText, markText, isCurrent ? qsTr("current photo") : ""]).concat(isLink ? qsTr("link") : "").filter(part => part.length > 0).join(", ")
+            Accessible.name: (kind === "folder" ? [shownName, qsTr("folder")]
+                            : kind === "file" ? [shownName, extension.length ? qsTr("%1 file").arg(extension) : qsTr("file"), qsTr("not a supported photo")]
+                            : [shownName, ratingText, markText, onlineOnly ? qsTr("online only") : "", isCurrent ? qsTr("current photo") : ""]).concat(isLink ? qsTr("link") : "", cut ? qsTr("cut") : "").filter(part => part.length > 0).join(", ")
             Accessible.description: kind === "folder" ? qsTr("Press Enter or double-click to open the folder.")
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
+                                  : onlineOnly ? qsTr("Press Enter or double-click to download and open it.")
                                   : previewFailed ? qsTr("Preview unavailable. Press Enter or double-click to open.") : qsTr("Press Enter or double-click to open.")
             Accessible.selected: isSelected
             Accessible.focusable: true
@@ -1271,7 +1284,7 @@ Rectangle {
             Accessible.onPressAction: { panel.settleByUser(); panel.select(index); panel.activate() }
             ToolTip.visible: hovered
             ToolTip.delay: 600
-            ToolTip.text: name + (kind === "folder" && isLink ? " " + qsTr("(link)") : "") + (kind === "file" ? " " + qsTr("(not a supported photo)") : "") + (previewFailed ? " " + qsTr("(preview unavailable)") : "") + (ratingText.length ? ", " + ratingText : "")
+            ToolTip.text: shownName + (kind === "folder" && isLink ? " " + qsTr("(link)") : "") + (kind === "file" ? " " + qsTr("(not a supported photo)") : "") + (previewFailed ? " " + qsTr("(preview unavailable)") : "") + (onlineOnly ? " " + qsTr("(online only)") : "") + (ratingText.length ? ", " + ratingText : "")
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
                 radius: Theme.radiusCard
@@ -1299,33 +1312,41 @@ Rectangle {
                         asynchronous: true
                         // Only image rows have a source; the epoch term re-requests after an on-disk change,
                         // and the path term after a new order puts another row under this delegate.
-                        source: cell.image ? (fileGrid.epoch, cell.path, fileGrid.thumbnailSource(cell.index, panel.thumbEdge)) : ""
+                        source: cell.image && !askAgain ? (fileGrid.epoch, cell.path, fileGrid.thumbnailSource(cell.index, panel.thumbEdge)) : ""
                         sourceSize.width: panel.thumbEdge
                         sourceSize.height: panel.thumbEdge
                         fillMode: Image.PreserveAspectFit
                         visible: status === Image.Ready
-                        onStatusChanged: { cell.previewFailed = cell.image && status === Image.Error; cell.pictureShown = cell.image && status === Image.Ready }
+                        opacity: cell.cut ? Theme.disabledOpacity : 1
+                        // A photo that is only online may still have a preview from before. Without one it isn't a failure, and it
+                        // is asked for once more when the content has come.
+                        readonly property bool online: cell.onlineOnly
+                        property bool askAgain: false
+                        onOnlineChanged: if (status === Image.Error) { askAgain = true; askAgain = false }
+                        onStatusChanged: { cell.previewFailed = cell.image && status === Image.Error && !online; cell.pictureShown = cell.image && status === Image.Ready }
                         Component.onDestruction: { cell.previewFailed = false; cell.pictureShown = false }
                     }
                     Label {
                         textFormat: Text.PlainText
                         anchors.centerIn: parent
                         width: parent.width - 12
-                        visible: cell.image && thumb.status !== Image.Ready && implicitHeight <= preview.height
+                        visible: cell.image && !cell.onlineOnly && thumb.status !== Image.Ready && implicitHeight <= preview.height
                         text: cell.previewFailed ? qsTr("Preview unavailable") : qsTr("Loading preview…")
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
                         font.pixelSize: Theme.textSmall
                     }
-                    Column { // folder and generic-file glyphs: one outline family, a lighter stroke at tile size
-                        visible: !cell.image
+                    Column { // folder, generic-file and online-only glyphs: one outline family, a lighter stroke at tile size
+                        objectName: "gridGlyph"
+                        visible: !cell.image || (cell.onlineOnly && thumb.status !== Image.Ready)
+                        opacity: cell.cut ? Theme.disabledOpacity : 1
                         anchors.centerIn: parent
                         spacing: Theme.gapXs
                         readonly property int glyph: Math.max(24, Math.min(48, Math.round(preview.height * 0.42)))
                         UiIcon {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            name: cell.kind === "folder" ? "folder" : "file"
+                            name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"
                             size: parent.glyph
                             lineWidth: 1.5 * 22 / parent.glyph
                             color: cell.kind === "folder" ? Theme.text : Theme.muted
@@ -1340,6 +1361,17 @@ Rectangle {
                             font.pixelSize: Theme.textCaption
                             font.weight: Font.Medium
                             font.letterSpacing: 0.4
+                        }
+                        Label {
+                            textFormat: Text.PlainText
+                            objectName: "gridOnlineOnly"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Math.min(implicitWidth, preview.width - 2 * Theme.gapXs)
+                            visible: cell.onlineOnly
+                            text: qsTr("Online only")
+                            elide: Text.ElideRight
+                            color: Theme.muted
+                            font.pixelSize: Theme.textSmall
                         }
                     }
                     // F014 badges from data the grid already has: the photo type, and a failed preview. Words, not colour
@@ -1491,16 +1523,27 @@ Rectangle {
                         }
                     }
                 }
-                Label {
-                    textFormat: Text.PlainText
-                    id: filename
+                Item {
                     width: parent.width
-                    text: cell.name
-                    elide: Text.ElideMiddle
-                    color: Theme.text
-                    font.pixelSize: Theme.textSmall
+                    height: filename.height
+                    Label {
+                        textFormat: Text.PlainText
+                        id: filename
+                        anchors.left: parent.left
+                        anchors.right: cutMark.left
+                        anchors.rightMargin: cell.cut ? Theme.gapXs : 0
+                        text: cell.shownName
+                        elide: Text.ElideMiddle
+                        color: Theme.text
+                        font.pixelSize: Theme.textSmall
+                    }
+                    Loader { id: cutMark; width: active ? implicitWidth : 0; anchors.right: parent.right; anchors.verticalCenter: filename.verticalCenter; active: cell.cut; sourceComponent: cutWord }
                 }
             }
+            }
+            Component { // a word, not only a paler picture
+                id: cutWord
+                Label { objectName: "gridCutMark"; textFormat: Text.PlainText; text: qsTr("Cut"); color: Theme.text; font.pixelSize: Theme.textCaption; font.weight: Font.Medium }
             }
             Component {
                 id: detailsComp
@@ -1508,7 +1551,8 @@ Rectangle {
                 RowLayout {
                     spacing: Theme.gapMd
                     UiIcon { name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"; color: cell.kind === "folder" ? Theme.text : Theme.muted }
-                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: cell.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: cell.shownName; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody }
+                    Loader { active: cell.cut; visible: active; sourceComponent: cutWord }
                     Loader { // C2A
                         active: cell.markText.length > 0
                         visible: active
@@ -1777,7 +1821,7 @@ Rectangle {
                     viewer.revealInFileManager(!none ? target.current || target.paths[0] : panel.host.gridScope ? fileGrid.directory : "")
                 else if (none) panel.host.nothingToTake()
                 else if (id === "copy-path") viewer.copyFilePath(target.paths)
-                else viewer.copyFileUrls(target.paths)
+                else panel.host.copyFiles(target.paths, panel.host.namedSeen())
             }
         }
     }

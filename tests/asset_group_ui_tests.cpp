@@ -235,25 +235,74 @@ private slots:
         // There and back and there again, so both choices have been clicked before the next operation resets them.
         for (const char* choice : {"assetScopeAsset", "assetScopeFile", "assetScopeAsset"}) {
             click(h, item(h, choice));
-            const QString expected = QString(choice) == "assetScopeAsset" ? "asset" : "file";
+            const QString expected = QString(choice) == "assetScopeAsset" ? "asset" : "sidecars";
             QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == expected, kWait);
         }
         QVERIFY(!flow->property("replanning").toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(rowsOf(item(h, "assetCompanionList")).count("Included"), 2, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rowsOf(item(h, "assetCompanionList")).count("Included"), 1, kWait);
         QVERIFY(textIn(item(h, "assetCompanions")).contains("edited copy"));
-        QCOMPARE(item(h, "deleteScope")->property("text").toString(), QString("3 files"));
+        QVERIFY2(textIn(item(h, "assetCompanions")).contains(QStringLiteral("It stays, because “IMG.tif” may need it.")), qPrintable(textIn(item(h, "assetCompanions"))));
+        QCOMPARE(item(h, "deleteScope")->property("text").toString(), QString("2 files"));
         capture(h, "delete-asset");
         click(h, item(h, "deleteConfirm"));
-        QTRY_COMPARE_WITH_TIMEOUT(asked->names().size(), 3, kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && !QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
-        // The next delete starts file-only again.
+        QTRY_COMPARE_WITH_TIMEOUT(asked->names().size(), 2, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
+        // The next delete starts as the first one did. Only an .xmp file belongs to this photo, so the second choice is the one that takes it.
         const QString other = scene.touch("next.jpg");
         scene.touch("next.xmp");
         QTRY_VERIFY_WITH_TIMEOUT(!h.fileOperations.busy(), kWait);
         QVERIFY(requestDelete(h, {other}, scene.media.path()));
-        QTRY_COMPARE_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString(), QString("file"), kWait);
-        QVERIFY(item(h, "assetScopeFile")->property("checked").toBool());
-        QVERIFY(!item(h, "assetScopeAsset")->property("checked").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString(), QString("sidecars"), kWait);
+        QVERIFY(!item(h, "assetScopeFile")->property("checked").toBool());
+        QVERIFY(item(h, "assetScopeAsset")->property("checked").toBool());
+    }
+    // Another file came while the question was open. That isn't a failure, so the notice says it, and no list opens.
+    void aSidecarThatStaysIsSaidInTheNotice() {
+        Announcements accessible;
+        Scene scene;
+        const QString jpg = scene.touch("IMG.jpg"), xmp = scene.touch("IMG.xmp");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QVERIFY(requestDelete(h, {jpg}, scene.media.path()));
+        waitForPhase(h, "deleteFlow");
+        QObject* flow = h.object("deleteFlow");
+        QCOMPARE(flow->property("summary").toMap()["targets"].toList().size(), 2);
+        scene.touch("IMG.txt");
+        click(h, item(h, "deleteConfirm"));
+        QTRY_VERIFY2_WITH_TIMEOUT(flow->property("shownNotice").toString().contains(QStringLiteral("“IMG.xmp” stays, because another file may need it.")), qPrintable(flow->property("shownNotice").toString()), kWait);
+        QVERIFY(flow->property("shownNotice").toString().startsWith("Moved 1 item to the "));
+        QCOMPARE(flow->property("shownKind").toString(), QString("warning"));
+        QVERIFY2(announced.contains(flow->property("shownNotice").toString()), qPrintable(announced.join(" | ")));
+        QVERIFY(!dialogOpen(h, "deleteResults"));
+        QVERIFY(!QFile::exists(jpg) && QFile::exists(xmp));
+    }
+    // With many photos the names of what stays are out of sight in the list, so the question says how many there are.
+    void theQuestionCountsTheSidecarsThatStay() {
+        Scene scene;
+        QStringList photos;
+        for (int i = 0; i < 8; ++i) {
+            photos << scene.touch(QString("p%1.jpg").arg(i));
+            scene.touch(QString("p%1.xmp").arg(i));
+        }
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QObject* flow = h.object("deleteFlow");
+        for (const int staying : {0, 1, 3}) {
+            for (int i = 0; i < staying; ++i) scene.touch(QString("p%1.txt").arg(i));
+            QVERIFY(requestDelete(h, photos, scene.media.path()));
+            waitForPhase(h, "deleteFlow");
+            click(h, item(h, "assetScopeFile"));
+            QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "file" && !flow->property("replanning").toBool(), kWait);
+            QCOMPARE(item(h, "deleteStaying")->property("text").toString(), QString()); // only these files, and the list says what stays
+            click(h, item(h, "assetScopeAsset"));
+            QTRY_VERIFY_WITH_TIMEOUT(flow->property("summary").toMap()["scope"].toString() == "sidecars" && !flow->property("replanning").toBool(), kWait);
+            QCOMPARE(item(h, "deleteStaying")->property("text").toString(), staying == 0 ? QString() : staying == 1 ? QString("1 .xmp file stays, because another file may need it.")
+                                                                                                                  : QString("3 .xmp files stay, because other files may need them."));
+            QCOMPARE(item(h, "deleteStaying")->isVisible(), staying > 0);
+            QCOMPARE(h.object("deleteConfirmation")->property("message").toString().contains("because "), staying > 0);
+            QVERIFY(QMetaObject::invokeMethod(h.object("deleteConfirmation"), "close"));
+            QTRY_VERIFY_WITH_TIMEOUT(!h.object("deleteConfirmation")->property("visible").toBool(), kWait);
+        }
     }
     void confirmWaitsForTheNewPlan() {
         Scene scene;
@@ -267,7 +316,7 @@ private slots:
         waitForPhase(h, "deleteFlow");
         GatedLookup gate;
         assets::detail::setLookupBackendForTests(&gate);
-        click(h, item(h, "assetScopeAsset"));
+        click(h, item(h, "assetScopeFile"));
         QTRY_VERIFY_WITH_TIMEOUT(gate.entered.load() == 1, kWait);
         QObject* flow = h.object("deleteFlow");
         QVERIFY(flow->property("replanning").toBool());
@@ -288,7 +337,7 @@ private slots:
         QVERIFY(requestDelete(h, {jpg}, scene.media.path()));
         waitForPhase(h, "deleteFlow");
         QVERIFY(!item(h, "assetCompanions")->isVisible());
-        QVERIFY(item(h, "deleteNote")->property("text").toString().contains("sidecars"));
+        QVERIFY(item(h, "deleteNote")->property("text").toString().contains("share their names"));
     }
     void aCollisionIsExplainedInTheConfirmation() {
         Scene scene;
@@ -325,7 +374,7 @@ private slots:
     void pasteAsksFirstAndRunsNothingUntilConfirmed() {
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
-        scene.touch("IMG.xmp");
+        scene.touch("IMG.jpg");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         auto* service = h.viewer.copyMoveService();
@@ -333,7 +382,7 @@ private slots:
         paste(h, {cr2}, scene.target.path());
         QVERIFY(QDir(scene.target.path()).isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "transferConfirm")->hasActiveFocus(), kWait);
-        QVERIFY(textIn(item(h, "assetCompanions")).contains("IMG.xmp"));
+        QVERIFY(textIn(item(h, "assetCompanions")).contains("IMG.jpg"));
         QVERIFY(item(h, "assetScopeFile")->property("checked").toBool());
         capture(h, "copy-file-only");
         click(h, item(h, "transferCancel"));
@@ -345,7 +394,7 @@ private slots:
     void pasteOfAWholeAsset() {
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
-        const QString xmp = scene.touch("IMG.xmp");
+        const QString jpg = scene.touch("IMG.jpg");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         auto* service = h.viewer.copyMoveService();
@@ -358,9 +407,28 @@ private slots:
         capture(h, "move-asset");
         click(h, item(h, "transferConfirm"));
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
-        QVERIFY(!QFile::exists(cr2) && !QFile::exists(xmp));
-        QVERIFY(QFile::exists(QDir(scene.target.path()).filePath("IMG.CR2")) && QFile::exists(QDir(scene.target.path()).filePath("IMG.xmp")));
+        QVERIFY(!QFile::exists(cr2) && !QFile::exists(jpg));
+        QVERIFY(QFile::exists(QDir(scene.target.path()).filePath("IMG.CR2")) && QFile::exists(QDir(scene.target.path()).filePath("IMG.jpg")));
         QVERIFY(!service->hasClipboardTargets()); // a finished cut is spent
+    }
+    // The .xmp file is another program's too, so both files have their marks afterwards, and the question says so.
+    void aMoveLeavesTheSidecarWhereItIsNeeded() {
+        Scene scene;
+        const QString cr2 = scene.touch("IMG.CR2"), xmp = scene.touch("IMG.xmp"), other = scene.touch("IMG.psd");
+        scene.touch("IMG.jpg"); // or nothing would be asked
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QSignalSpy batch(h.viewer.copyMoveService(), &CopyMoveService::batchFinished);
+        paste(h, {cr2}, scene.target.path(), "markCut");
+        click(h, item(h, "assetScopeAsset"));
+        QTRY_VERIFY_WITH_TIMEOUT(h.object("transferFlow")->property("summary").toMap()["scope"].toString() == "asset", kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("A copy of it goes along. It also stays, because “IMG.psd” may need it."), kWait);
+        QCOMPARE(rowsOf(item(h, "assetCompanionList")).count("Included"), 2);
+        click(h, item(h, "transferConfirm"));
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QVERIFY(!QFile::exists(cr2) && QFile::exists(xmp) && QFile::exists(other));
+        QVERIFY(QFile::exists(QDir(scene.target.path()).filePath("IMG.CR2")) && QFile::exists(QDir(scene.target.path()).filePath("IMG.xmp")));
+        QVERIFY(!dialogOpen(h, "transferResults")); // all of it was said before
     }
     void aCollisionTakesOneDecisionAndShowsTheNewNames() {
         Scene scene;
@@ -372,8 +440,7 @@ private slots:
         auto* service = h.viewer.copyMoveService();
         QSignalSpy batch(service, &CopyMoveService::batchFinished);
         paste(h, {cr2}, scene.target.path());
-        click(h, item(h, "assetScopeAsset"));
-        QTRY_VERIFY_WITH_TIMEOUT(h.object("transferFlow")->property("summary").toMap()["scope"].toString() == "asset", kWait);
+        QVERIFY(item(h, "assetScopeAsset")->property("checked").toBool());
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "transferCollisions")->isVisible(), kWait);
         QVERIFY(item(h, "transferKeepBoth")->property("checked").toBool()); // never overwrites by default
         QVERIFY(!item(h, "transferOverwrite"));
@@ -390,7 +457,7 @@ private slots:
     void aMemberChangedAfterConfirmationIsReported() {
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
-        scene.touch("IMG.xmp"); // something to show, so the confirmation waits
+        scene.touch("IMG.jpg"); // something to show, so the confirmation waits
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         auto* service = h.viewer.copyMoveService();
@@ -587,9 +654,9 @@ private slots:
         const QString shown = textIn(h.window->contentItem());
         QVERIFY2(shown.contains("Moved, with 2 things to check"), qPrintable(shown)); // p.jpg and Album; Sub isn't repeated
         QVERIFY(shown.contains("1 of 1 items were moved."));
-        const QString says = "The original couldn't be checked after copying. The copy is in “%1”. Check the original before you delete anything.";
-        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub")))), qPrintable(shown));
-        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.path()))), qPrintable(shown));
+        const QString says = "The original couldn't be checked after copying. The copy is “%1”. Check the original before you delete anything.";
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub/p.jpg")))), qPrintable(shown));
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album")))), qPrintable(shown));
         QVERIFY(!shown.contains("Not moved"));
         QVERIFY(QFile::exists(album + "/Sub/p.jpg") && QFile::exists(scene.target.filePath("Album/Sub/p.jpg")));
         capture(h, "move-results-unchecked");
@@ -664,12 +731,16 @@ private slots:
         QTest::addColumn<QString>("text");
         QTest::addColumn<bool>("whereTheyWere"); // whether the line below the list may say that originals are where they were
         QTest::newRow("unreadable") << "Unreadable: it couldn't be checked." << "It couldn't be read." << false;
-        QTest::newRow("copy unconfirmed") << "CopyUnconfirmed: the copy could not be confirmed." << "The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything." << false;
+        QTest::newRow("copy unconfirmed") << "CopyUnconfirmed: the copy could not be confirmed." << "The copy “%1/a (2).jpg” couldn't be confirmed, so nothing was removed. Check it before you delete anything." << false;
         QTest::newRow("interrupted") << "Interrupted: the source could not be checked." << "It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked." << false;
         QTest::newRow("interrupted, original gone") << "InterruptedSourceGone: the source was not found." << "It wasn't fully copied, so the unfinished copy was removed. The original wasn't found." << false;
-        QTest::newRow("unfinished copy left, original unchecked") << "PartialLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1” for it." << false;
-        QTest::newRow("unfinished copy left, original there") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it." << true;
+        QTest::newRow("unfinished copy left, original unchecked") << "PartialLeft: an unfinished copy could not be removed. It is x/.~gl0123abcd.tmp." << "It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1/.~gl0123abcd.tmp” for it." << false;
+        QTest::newRow("unfinished copy left, original there") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. It's “%1/a (2).jpg”." << true;
         QTest::newRow("last copy without a name") << "CopyUnconfirmed: the copy could not be confirmed. The copy is x/.~gl0123abcd.tmp." << "The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1/.~gl0123abcd.tmp”. Rename it to keep it." << false;
+        QTest::newRow("an .xmp file stays") << "SidecarKept: a.jpg" << "It stays, because “a.jpg” may need it." << true;
+        QTest::newRow("an .xmp file stays, its photo is gone") << "SidecarKept: " << "It stays, because none of its photos was moved." << true;
+        QTest::newRow("an .xmp file was copied") << "SidecarCopied: a.psd" << "It was copied and also stays, because “a.psd” may need it." << true;
+        QTest::newRow("an .xmp file was copied, nobody knows") << "SidecarCopied: " << "It was copied and also stays, because its folder couldn't be read again." << true;
         QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
         QTest::newRow("not tried after an error") << "FolderNotSaved: not moved, because the folder could not be saved to disk." << "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, free some space if the drive is full, then restart Glancelot." << true;
@@ -683,7 +754,16 @@ private slots:
             QTest::addRow("a folder in part, %s", code) << QString("Incomplete: %1: not everything in this folder was transferred.").arg(code) << "Not everything in this folder was moved, because the folder was replaced or couldn't be checked. Check both folders before you delete anything." << false;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
         QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be checked whether the copy is saved." << "It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead." << true;
-        QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything." << true;
+        QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's “%1/a (2).jpg”. The original is unchanged. Check the copy before you delete anything." << true;
+        QTest::newRow("copy left, the drive had an error") << "CopyNotSaved: the drive reported an error when the copy was saved. It is x/.~gl0123abcd.tmp." << "The drive reported an error when the copy was saved, so the copy may be damaged. It couldn't be removed. It's “%1/.~gl0123abcd.tmp”. The original is still where it was. Keep that one." << true;
+        QTest::newRow("copy left, stopped") << "CopyStays: the copy was not finished and checked, and it could not be removed. It is x/.~gl0123abcd.tmp." << "Glancelot stopped before the copy was finished and checked, and couldn't remove it. It's “%1/.~gl0123abcd.tmp”. The original is still where it was. Keep that one." << true;
+        QTest::newRow("copy left, to be checked") << "CopyDiffers: what has the source's name now isn't what was copied. The copy stays." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/a (2).jpg”. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, without a name") << "CopyDiffers: what has the source's name now isn't what was copied. The copy stays. It is x/.~gl0123abcd.tmp." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/.~gl0123abcd.tmp”. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, the drive had an error") << "CopyDiffers: NotSaved: what has the source's name now isn't what was copied. The copy stays." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/a (2).jpg”. The drive reported an error when the copy was saved, so the copy may be damaged. Check both before you delete anything." << false;
+        QTest::newRow("copy left, to be checked, the drive had an error, without a name") << "CopyDiffers: NotSaved: what has the source's name now isn't what was copied. The copy stays. It is x/.~gl0123abcd.tmp." << "What's at the original place now isn't what was copied. The copy was left there, because it may be all that is left of the file. It's “%1/.~gl0123abcd.tmp”. The drive reported an error when the copy was saved, so the copy may be damaged. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared") << "CopyNotCompared: source and copy could not be compared. The copy stays." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/a (2).jpg”. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared, without a name") << "CopyNotCompared: source and copy could not be compared. The copy stays. It is x/.~gl0123abcd.tmp." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/.~gl0123abcd.tmp”. It has a temporary name. Rename it to use it. Check both before you delete anything." << false;
+        QTest::newRow("copy left, not compared, the drive had an error") << "CopyNotCompared: NotSaved: source and copy could not be compared. The copy stays." << "The original and its copy couldn't be compared, so the copy was left there. It's “%1/a (2).jpg”. The drive reported an error when the copy was saved, so the copy may be damaged. Check both before you delete anything." << false;
         QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
     }
     void whatCouldNotBeCheckedIsSaid() {
@@ -700,13 +780,15 @@ private slots:
         flow->setProperty("batchItems", QVariantMap{{source, true}});
         flow->setProperty("batchTotal", 1);
         auto* service = h.viewer.copyMoveService();
-        QVERIFY(QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, source), Q_ARG(QString, scene.target.filePath("a.jpg")), Q_ARG(bool, false), Q_ARG(QString, error)));
+        // The copy has another name than the original, as with "Keep both".
+        QVERIFY(QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, source), Q_ARG(QString, scene.target.filePath("a (2).jpg")), Q_ARG(bool, false), Q_ARG(QString, error)));
         QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 0), Q_ARG(int, 1)));
         waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
         if (text.contains("%1/")) text.replace("%1/", QDir::toNativeSeparators(scene.target.path() + "/"));
         QVERIFY2(shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text), qPrintable(shown));
         QCOMPARE(shown.contains("still where they were"), whereTheyWere);
+        QCOMPARE(flow->property("unconfirmedAfterError").toBool(), error.contains("NotSaved: ")); // what is said about the other files then
     }
     // The folder around it says only that it is incomplete. So one inside it that was replaced, or went away, is named itself.
     void aFolderInsideThatStoppedIsNamed_data() {
@@ -756,23 +838,12 @@ private slots:
                                                 {true, later, "It changed after you confirmed, so it was left in place."},
                                                 {true, "LinkUnknown: it couldn't be checked whether this folder is a link.", "Glancelot couldn't check whether it's a link to another folder, so it was left where it was. You can copy it instead."},
                                                 {false, "TargetTooLong: its path would be too long there.", "Its path would be too long there. Shorten its name, or choose a folder with a shorter path, then try again."},
-                                                {true, "TargetInsideTooLong: the path of something in it would be too long there.", "The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again."},
-                                                {false, "Unreadable: it couldn't be compared with its copy.", "It couldn't be compared with its copy, so the copy was removed. Try again."}}) {
+                                                {true, "TargetInsideTooLong: the path of something in it would be too long there.", "The path of something in it would be too long there. Shorten a folder name in it, or choose a folder with a shorter path, then try again."}}) {
             h.object("transferFlow")->setProperty("resultIsMove", move);
             QVariant shown;
             QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, error), Q_ARG(QVariant, folder + "/a.jpg")));
             QCOMPARE(shown.toString(), text);
         }
-    }
-    void aCopySaysWhereItsUnfinishedCopyIs() {
-        Scene scene;
-        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
-        QVERIFY(h.window);
-        QVariant shown;
-        QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, shown),
-                                          Q_ARG(QVariant, QString("ChangedCopyLeft: it changed while it was being copied, and the unfinished copy could not be removed. It is x/.~gl0123abcd.tmp.")),
-                                          Q_ARG(QVariant, scene.target.filePath("a.jpg"))));
-        QCOMPARE(shown.toString(), QString("It changed while it was being copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(QDir::toNativeSeparators(scene.target.filePath(".~gl0123abcd.tmp"))));
     }
     // The copies are there and count as done. One small notice, and no list to close.
     void aCopyThatTheDriveCannotConfirmIsSaidOnce() {
@@ -1076,11 +1147,11 @@ private slots:
     }
     void thePasteCommandGoesThroughTheConfirmation() {
         Scene scene;
-        const QString file = scene.touch("p.png");
+        const QString file = scene.touch("p.jpg");
         QImage image(64, 64, QImage::Format_RGB32);
         image.fill(Qt::darkCyan);
         QVERIFY(image.save(file));
-        scene.touch("p.xmp");
+        scene.touch("p.mov");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         h.viewer.open(file);
@@ -1090,7 +1161,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferConfirmation"), kWait);
         QVERIFY(h.window->property("modalOpen").toBool());
         waitForPhase(h, "transferFlow");
-        QCOMPARE(h.object("transferFlow")->property("summary").toMap()["targets"].toList().at(0).toMap()["name"].toString(), QString("p.png"));
+        QCOMPARE(h.object("transferFlow")->property("summary").toMap()["targets"].toList().at(0).toMap()["name"].toString(), QString("p.jpg"));
     }
 
     void aPlainPasteRunsWithNoDialog_data() {
@@ -1145,6 +1216,10 @@ private slots:
         const QVariantList one{QVariantMap{{"path", "x"}}};
         QTest::newRow("plain") << QVariantMap{} << true;
         QTest::newRow("listed companion") << QVariantMap{{"companions", one}} << false;
+        const QVariantList both{QVariantMap{{"path", "a"}}, QVariantMap{{"path", "x"}, {"alongside", true}}};
+        QTest::newRow("an .xmp file that goes along") << QVariantMap{{"targets", both}, {"companions", one}} << true;
+        QTest::newRow("and a companion that doesn't") << QVariantMap{{"targets", both}, {"companions", one + QVariantList{QVariantMap{{"path", "y"}}}}} << false;
+        QTest::newRow("one that goes along past the list") << QVariantMap{{"targets", both}, {"companionsNotListed", 1}} << true;
         QTest::newRow("companion past the list") << QVariantMap{{"companionsNotListed", 3}} << false;
         QTest::newRow("collision") << QVariantMap{{"collisions", one}} << false;
         QTest::newRow("exclusion") << QVariantMap{{"rejected", one}} << false;
@@ -1175,7 +1250,7 @@ private slots:
         const QString jpg = scene.touch("IMG.jpg");
         QStringList paths{jpg};
         QString destination = scene.target.path();
-        if (condition == "companion") scene.touch("IMG.xmp");
+        if (condition == "companion") scene.touch("IMG.mov");
         if (condition == "collision") scene.touchTarget("IMG.jpg");
         if (condition == "missing source") paths << scene.media.filePath("gone.jpg");
         if (condition == "missing destination") destination = scene.target.filePath("gone");
@@ -1350,7 +1425,7 @@ private slots:
         QTemporaryDir elsewhere;
         QStringList paths{scene.touch("IMG.CR2")};
         if (kind == "companion") {
-            scene.touch("IMG.CR2.xmp"); // not selected: listed as a companion that stays out
+            scene.touch("IMG.jpg"); // not selected: listed as a companion that stays out
         } else {
             QFile other(QDir(elsewhere.path()).filePath("p.png"));
             QVERIFY(other.open(QIODevice::WriteOnly));
@@ -1388,7 +1463,7 @@ private slots:
         QFETCH(QString, kind);
         Scene scene;
         const QString cr2 = scene.touch("IMG.CR2");
-        scene.touch("IMG.xmp");
+        scene.touch("IMG.jpg");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         h.window->resize(1180, 780);
@@ -1409,6 +1484,7 @@ private slots:
             paste(h, {cr2}, scene.target.path(), kind == "move" ? "markCut" : "markCopy");
         }
         const auto scope = [&] { return flow->property(scopeProperty).toString(); };
+        const QString only = "sidecars";
         tabTo(h, "assetScopeFile");
         QVERIFY(item(h, "assetScopeFile")->property("visualFocus").toBool()); // the ring
         QVERIFY(!item(h, "assetScopeAsset")->activeFocusOnTab()); // one stop per group
@@ -1424,13 +1500,13 @@ private slots:
         // The other arrows, wrapping at both ends.
         QTest::keyClick(h.window, Qt::Key_Down);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "assetScopeFile")->hasActiveFocus(), kWait);
-        QCOMPARE(scope(), QString("file"));
+        QCOMPARE(scope(), only);
         QTest::keyClick(h.window, Qt::Key_Up);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "assetScopeAsset")->hasActiveFocus(), kWait);
         QCOMPARE(scope(), QString("asset"));
         QTest::keyClick(h.window, Qt::Key_Left);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "assetScopeFile")->hasActiveFocus(), kWait);
-        QCOMPARE(scope(), QString("file"));
+        QCOMPARE(scope(), only);
         QTest::keyClick(h.window, Qt::Key_Right);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "assetScopeAsset")->hasActiveFocus(), kWait);
         QCOMPARE(scope(), QString("asset"));
@@ -1445,7 +1521,7 @@ private slots:
         QCoreApplication::sendEvent(h.window, &repeat);
         QTest::keyRelease(h.window, Qt::Key_Down, Qt::NoModifier);
         QVERIFY(item(h, "assetScopeFile")->hasActiveFocus());
-        QCOMPARE(scope(), QString("file"));
+        QCOMPARE(scope(), only);
     }
     void theKeyboardMakesTheCollisionChoice() {
         Scene scene;
@@ -1514,7 +1590,7 @@ private slots:
         Scene scene;
         QStringList paths;
         for (int i = 0; i < 5; ++i) paths << scene.touch(QString("IMG_%1.CR2").arg(i));
-        scene.touch("IMG_0.xmp");
+        scene.touch("IMG_0.jpg");
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         h.window->resize(560, 320);
@@ -1563,6 +1639,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(flow->property("modal").toBool(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("Keeps its name"), kWait);
         QVERIFY(!item(h, "renameConfirm")->isEnabled()); // nothing typed yet
+        QVERIFY(textIn(item(h, "assetCompanions")).contains("Rename only this file, with its ratings"));
         capture(h, "rename-file-only");
         click(h, item(h, "assetScopeAsset"));
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "renameRefusal")->isVisible(), kWait);
@@ -1584,27 +1661,28 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(flow, "executeRename", Q_ARG(QVariant, true))); // as the button does
         QVERIFY(QFile::exists(cr2) && flow->property("modal").toBool());
         capture(h, "rename-asset-refused");
-        // Back to the file: the new name renames exactly that file, and nothing else.
+        // Back to the file: the new name is for that file and its .xmp file, and nothing else.
         click(h, item(h, "assetScopeFile"));
         QTRY_VERIFY_WITH_TIMEOUT(!item(h, "renameRefusal")->isVisible(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "renameConfirm")->isEnabled(), kWait);
         click(h, item(h, "renameConfirm"));
         QTRY_VERIFY_WITH_TIMEOUT(!flow->property("modal").toBool(), kWait);
         QVERIFY(QFile::exists(scene.media.filePath("Holiday.CR2")));
-        QVERIFY(QFile::exists(scene.media.filePath("IMG.CR2.xmp")) && QFile::exists(scene.media.filePath("IMG.jpg")));
+        QVERIFY(QFile::exists(scene.media.filePath("Holiday.CR2.xmp")) && !QFile::exists(scene.media.filePath("IMG.CR2.xmp")));
+        QVERIFY(QFile::exists(scene.media.filePath("IMG.jpg")) && !QFile::exists(scene.media.filePath("Holiday.jpg")));
         // Not remembered, and a second open of the same name, whose text doesn't change, still gets its preview.
-        const QString other = scene.touch("next.jpg");
-        scene.touch("next.xmp");
+        const QString other = scene.touch("next.CR2");
+        scene.touch("next.jpg");
         QSignalSpy ready(h.viewer.mutationService(), &MutationService::renamePlanReady);
         QVERIFY(QMetaObject::invokeMethod(flow, "openRename", Q_ARG(QVariant, other)));
-        QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("next.xmp"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("next.jpg"), kWait);
         click(h, item(h, "assetScopeAsset"));
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "renameRefusal")->isVisible(), kWait);
         click(h, item(h, "renameCancel"));
         QTRY_VERIFY_WITH_TIMEOUT(!flow->property("modal").toBool(), kWait);
         QVERIFY(QMetaObject::invokeMethod(flow, "openRename", Q_ARG(QVariant, other)));
         QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("Keeps its name"), kWait);
-        QCOMPARE(flow->property("renameScope").toString(), QString("file"));
+        QCOMPARE(flow->property("renameScope").toString(), QString("sidecars"));
         QVERIFY(item(h, "assetScopeFile")->property("checked").toBool());
         QVERIFY(!item(h, "renameRefusal")->isVisible());
     }

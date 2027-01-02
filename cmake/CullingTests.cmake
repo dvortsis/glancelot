@@ -1,6 +1,7 @@
 # C2A: rating and sorting. The controller is part of the app, so it is added outside BUILD_TESTING. It uses the settings, so a program
 # that creates one compiles src/app/settings_file.cpp, as every user of GLANCELOT_VIEWER_SOURCES does.
-target_sources(glancelot_platform PRIVATE src/app/culling_controller.cpp src/app/culling_controller.hpp)
+target_sources(glancelot_platform PRIVATE src/app/culling_controller.cpp src/app/culling_controller.hpp
+  src/app/kept_marks.cpp src/app/kept_marks.hpp) # MARKS-AT-FORCED-EXIT
 if(BUILD_TESTING)
   # On a real journal, with the real decoder and a stand-in for the viewer.
   qt_add_executable(culling_controller_tests tests/culling_controller_tests.cpp tests/meta_roles_test_support.hpp
@@ -51,9 +52,14 @@ if(BUILD_TESTING)
   # B8A: a photo that another process hands over while the window waits for its marks (cmake/SingleInstanceTests.cmake is included before).
   target_sources(culling_ui_tests PRIVATE ${glancelot_instance_sources} src/app/open_requests.cpp src/app/open_requests.hpp)
   target_link_libraries(culling_ui_tests PRIVATE Threads::Threads)
-  # The same program, apart: 1,000 pairs are rejected and picked. Each of the two entries stays under about 200 s.
+  # The same program, apart: 1,000 pairs are rejected and picked. Each of the entries stays under about 200 s.
   add_test(NAME culling_pairs_ui COMMAND culling_large_ui_tests rejectedPairsGetTheirStarsBack
     -o "${CMAKE_CURRENT_BINARY_DIR}/culling_pairs_ui-results.txt,txt" -o -,txt)
   set_tests_properties(culling_pairs_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
   glancelot_test_labels(culling_pairs_ui LABELS ui process)
+  # And apart again: the question of "Delete rejected photos" in a folder of nearly 100,000 files (C2B).
+  add_test(NAME culling_question_ui COMMAND culling_large_ui_tests theQuestionInALargeFolder
+    -o "${CMAKE_CURRENT_BINARY_DIR}/culling_question_ui-results.txt,txt" -o -,txt)
+  set_tests_properties(culling_question_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
+  glancelot_test_labels(culling_question_ui LABELS ui process)
 endif()

@@ -1,0 +1,11 @@
+# ADOBE-RGB-EXIF: JPEG files that name Adobe RGB in their EXIF data only.
+if(BUILD_TESTING)
+  qt_add_executable(adobe_rgb_tests tests/adobe_rgb_tests.cpp)
+  target_include_directories(adobe_rgb_tests PRIVATE include src/app tests)
+  target_compile_definitions(adobe_rgb_tests PRIVATE GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>")
+  target_link_libraries(adobe_rgb_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+  add_dependencies(adobe_rgb_tests glancelot-decoder)
+  add_test(NAME adobe_rgb COMMAND adobe_rgb_tests -o "${CMAKE_CURRENT_BINARY_DIR}/adobe_rgb-results.txt,txt" -o -,txt)
+  set_tests_properties(adobe_rgb PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
+  glancelot_test_labels(adobe_rgb LABELS process)
+endif()

@@ -21,8 +21,13 @@ Item {
     property int requestedCount: 0
     property string requestFolder: ""
     property var summary: null
-    // ASSET-GROUP: file-only every time, an explicit choice per operation, never remembered.
-    property string scope: "file"
+    // ASSET-GROUP: the same every time, with an explicit choice per operation that is never remembered. "sidecars": the selected files with
+    // their own .xmp files, which the grid doesn't show, so that no ratings are left behind out of sight (SIDECARS). "file": without them.
+    // "asset": with everything that belongs to them.
+    property string scope: "sidecars"
+    // As the first plan has it: whether nothing but .xmp files belongs to the selected ones, and whether any of these goes.
+    property bool onlyRatings: false
+    property bool takesRatings: false
     property bool replanning: false
     property var requestPaths: []
     property string requestOrigin: ""
@@ -33,6 +38,7 @@ Item {
     property bool withStars: false
     property var plannedPaths: []
     property var leftOut: ({})
+    property var starsLeft: ({}) // the last such answer without the photos that have stars: what the switch would add
     property int unclear: 0              // that no filter shows
     property int halves: 0               // that stay because of the other file of their pair
     property int settleId: 0
@@ -54,10 +60,10 @@ Item {
     // The rejected photos: their .xmp files go with them, each only after its photo went.
     readonly property bool rejects: markFilter === "rejected"
     function isPhoto(name) { return !/\.(xmp|mov|mp4)$/i.test(name) } // of what goes: only photos are asked for there, and the rest belongs to them
-    readonly property int photosGoing: rejects ? targets.filter(t => isPhoto(t.name)).length : 0
-    readonly property int sidecarsGoing: rejects ? targets.filter(t => /\.xmp$/i.test(t.name)).length : 0
+    readonly property int photosGoing: going.photos
+    readonly property int sidecarsGoing: going.sidecars
     readonly property string folderName: {
-        const name = host && requestFolder.length > 0 ? host.leafName(requestFolder) || requestFolder : ""
+        const name = host && requestFolder.length > 0 ? displayNames.of(host.leafName(requestFolder) || requestFolder) : ""
         return name.length > 40 ? name.slice(0, 20) + "…" + name.slice(-19) : name
     }
     // And of those that go: photos of a format in which Glancelot doesn't look for the stars given in the camera.
@@ -101,6 +107,7 @@ Item {
     readonly property string spokenNotice: noticeText.length > 0 || keptNotices.length === 0 ? noticeText : keptNotices[0].spoken || keptNotice
     readonly property string shownKind: noticeText.length > 0 ? noticeKind : keptKind
     property Item noticeFloor: null // while this is on screen, the notice is above it
+    property var noticeClear: null // a place in the window, or null: where the notice would be in it, it is above it
     property bool ownTabOrder: false // the Both view has its own Tab order; elsewhere Tab and Shift+Tab follow the window's
     signal noticeLeft(bool forward) // the keyboard leaves the close button there
     // Folders where every requested item was on a read-only volume; the grid disables its action there.
@@ -139,15 +146,19 @@ Item {
         return ({ missing: qsTr("It no longer exists."),
                   root: qsTr("Drives and other top-level locations can't be moved to the %1.").arg(trashName),
                   duplicate: qsTr("It's inside another item that's already included."),
+                  listedTwice: qsTr("It's already in this list."),
+                  anotherName: qsTr("It's another name of a file in this list, so it stays in place."),
                   inaccessible: qsTr("It can't be read, or it's reached through a link."),
                   readOnlyVolume: qsTr("It's on a read-only drive."),
                   unsupportedPath: qsTr("A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again."),
                   pathTooLong: qsTr("Its path is too long for the %1. Shorten the name of a folder above it, then try again.").arg(trashName),
-                  pathInsideTooLong: host.fillText(qsTr("The path of “%1” in it is too long for the %2. Shorten a folder name in that path, then try again."), [inside, trashName]),
+                  pathInsideTooLong: host.fillText(qsTr("The path of “%1” in it is too long for the %2. Shorten a folder name in that path, then try again."), [displayNames.of(inside), trashName]),
                   notChecked: qsTr("Not everything in it could be checked, so it can't be moved. Make sure you can open every folder in it, then try again."),
                   anotherFile: qsTr("It's another file by now, so it stays in place. Check it, then try again."),
                   anotherFolder: qsTr("It's another folder by now, so it stays in place. Check it, then try again."),
                   changedSinceSeen: qsTr("It changed after it was shown here, so it stays in place. Check it, then try again."),
+                  needed: qsTr("It stays in place, because “%1” may need it.").replace("%1", () => displayNames.of(message)),
+                  folderUnread: qsTr("It stays in place, because its folder couldn't be read."),
                   special: qsTr("It's a device or system file.") })[reason] || qsTr("It can't be moved.")
     }
     function outcomeText(outcome, message) {
@@ -162,18 +173,38 @@ Item {
     }
     readonly property var targets: summary ? summary.targets : []
     readonly property var rejected: summary ? summary.rejected : []
-    // Companions are named in their own list below, each with its state, so they aren't named twice.
-    readonly property var namedTargets: {
-        const listed = {}
+    // CLOUD-FILES: Windows gets a folder only after a look at everything in it, which takes a while in a large one.
+    readonly property bool looksInside: Qt.platform.os === "windows" && targets.some(t => t.kind === "folder")
+    // What goes, in one pass, because it can be 100,000 photos with their sidecars. `names` are the first ones to name, `named` is how
+    // many there are. Companions are named in their own list below, each with its state, so they aren't named twice.
+    readonly property var going: {
+        const listed = {}, found = { photos: 0, sidecars: 0, alongside: 0, named: 0, names: [] }
         for (const row of (summary && summary.companions ? summary.companions : [])) if (row.included) listed[row.path] = true
-        return targets.filter(t => !listed[t.path] && (!rejects || isPhoto(t.name)))
+        for (const target of targets) {
+            if (target.alongside && !rejects) { ++found.alongside; continue } // nobody selected it, so it isn't an item of its own
+            const photo = rejects && isPhoto(target.name)
+            if (photo) ++found.photos
+            else if (rejects && /\.xmp$/i.test(target.name)) ++found.sidecars
+            if (listed[target.path] || (rejects && !photo)) continue
+            if (++found.named <= 5) found.names.push(target)
+        }
+        return found
     }
+    readonly property int items: targets.length - going.alongside
     readonly property string movedText: { // what goes, in numbers
+        if (going.alongside > 0) return both([scopeText(Object.assign({}, summary, { fileCount: summary.fileCount - going.alongside })),
+                                              count(going.alongside, qsTr("1 .xmp file"), qsTr("%1 .xmp files"))])
         if (!rejects || photosGoing + sidecarsGoing !== targets.length) return scopeText(summary)
         const photos = count(photosGoing, qsTr("1 photo"), qsTr("%1 photos"))
         return sidecarsGoing === 0 ? photos : both([photos, count(sidecarsGoing, qsTr("1 .xmp file"), qsTr("%1 .xmp files"))])
     }
     readonly property int shownNames: compactHeight ? 3 : 5
+    // The lists below name each of them, but with many photos they are out of sight there.
+    readonly property string stayingText: {
+        const staying = phase === "confirm" && summary && summary.sidecarsStaying ? summary.sidecarsStaying : 0
+        if (staying === 0 || ((summary.companions || []).length <= shownNames && rejected.length <= shownNames)) return ""
+        return staying === 1 ? qsTr("1 .xmp file stays, because another file may need it.") : qsTr("%1 .xmp files stay, because other files may need them.").arg(staying.toLocaleString(Qt.locale(), "f", 0))
+    }
     // Why the operation journal can't record this move, and what helps.
     readonly property string unrecordedText: phase === "confirm" && targets.length > 0 && summary.unrecorded ? summary.unrecordedText : ""
     readonly property string title: {
@@ -184,8 +215,8 @@ Item {
                                  [photosGoing.toLocaleString(Qt.locale(), "f", 0), folderName, trashName])
         if (phase === "planning") return requestedCount === 1 ? qsTr("Move this item to the %1?").arg(trashName) : qsTr("Move %1 items to the %2?").arg(number(requestedCount)).arg(trashName)
         if (targets.length === 0) return qsTr("Nothing can be moved")
-        if (targets.length === 1) return (targets[0].kind === "folder" ? qsTr("Move this folder to the %1?") : qsTr("Move this file to the %1?")).arg(trashName)
-        return qsTr("Move %1 items to the %2?").arg(number(targets.length)).arg(trashName)
+        if (items === 1) return (targets[0].kind === "folder" ? qsTr("Move this folder to the %1?") : qsTr("Move this file to the %1?")).arg(trashName)
+        return qsTr("Move %1 items to the %2?").arg(number(items)).arg(trashName)
     }
 
     // Entry point for every origin (grid header, tree row menu, command). Nothing is touched until confirm.
@@ -198,13 +229,13 @@ Item {
         if (!paths || paths.length === 0) return
         if (fileOperations.busy) { showNotice(qsTr("Wait for the current move to the %1 to finish.").arg(trashName)); return }
         summary = null; stopping = false; held = false; offerWaits = false; done = 0; total = 0
-        scope = "file"; replanning = false
+        scope = "sidecars"; onlyRatings = false; takesRatings = false; replanning = false
         requestPaths = paths; requestOrigin = origin; requestSeenFiles = seen
         requestedCount = paths.length
         requestFolder = folder || ""
         phase = "planning"
         markFilter = filter; withStars = false; confirming = false; changedText = ""
-        leftOut = ({}); halves = 0
+        leftOut = ({}); starsLeft = ({}); halves = 0
         plan()
         confirmDialog.open()
     }
@@ -218,8 +249,7 @@ Item {
     }
     function planFor(paths) {
         plannedPaths = paths
-        const which = !rejects ? scope : scope === "asset" ? "assetInOrder" : "sidecars"
-        if (paths.length > 0) { planId = fileOperations.planScoped(paths, requestOrigin, which, requestSeenFiles); return }
+        if (paths.length > 0) { planId = fileOperations.planScoped(paths, requestOrigin, scope, requestSeenFiles); return }
         summary = { id: 0, targets: [], rejected: [], fileCount: 0, folderCount: 0, // the dialog says why
                     companions: halves > 0 && summary ? summary.companions : [] } // and offers the other choice still
         phase = "confirm"
@@ -252,6 +282,7 @@ Item {
             const switching = deleteWithStars.activeFocus
             flow.halves = 0
             if (flow.markFilter.length) flow.leftOut = now
+            if (flow.markFilter.length && !flow.withStars) flow.starsLeft = now
             if (switching && !deleteWithStars.visible) confirmDialog.focusWithRing(secondary)
             flow.planFor(now.paths)
         }
@@ -279,7 +310,7 @@ Item {
         if (!fileOperations.confirm(id)) { viewer.culling.reserve("delete", []); closeConfirm(); showNotice(qsTr("That list is out of date. Select the items again."), "alert"); return }
         executionId = id; planId = 0
         total = targets.length; done = 0
-        if (total > 1) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
+        if (items > 1 || looksInside) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
         else { phase = ""; confirmDialog.close() }
     }
     function cancelOrStop() {
@@ -430,6 +461,10 @@ Item {
                 }
             }
             flow.summary = plan
+            if (plan.scope === "sidecars" && !flow.rejects) {
+                flow.onlyRatings = !plan.otherCompanions
+                flow.takesRatings = flow.going.alongside > 0
+            }
             flow.phase = "confirm"
             flow.replanning = false
             const rejected = plan.rejected
@@ -451,13 +486,18 @@ Item {
             const unread = flow.resultsWait || resultsDialog.visible // a list that nobody has closed yet: this one joins it
             let moved = unread ? flow.movedCount : 0
             const failed = unread ? flow.failures.slice() : []
-            for (const r of results) { if (r.outcome === "trashed") ++moved; else failed.push(r) }
+            for (const r of results) { if (r.outcome !== "trashed") failed.push(r); else if (!r.alongside || flow.rejects) ++moved }
             flow.movedCount = moved
             flow.failures = failed
             flow.phase = ""
             if (confirmDialog.visible) confirmDialog.close()
-            if (failed.length === 0)
-                flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName), "success")
+            // A sidecar that stays because a file needs it is no failure. If there is nothing else to say, the notice says it.
+            const kept = failed.filter(r => r.kept === "needed").length
+            if (moved > 0 && kept > 0 && kept === failed.length && !unread)
+                flow.showNotice((moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(flow.number(moved)).arg(flow.trashName))
+                                + " " + (kept === 1 ? qsTr("“%1” stays, because another file may need it.").arg(displayNames.of(failed[0].name)) : qsTr("%1 .xmp files stay, because other files may need them.").arg(kept.toLocaleString(Qt.locale(), "f", 0))), "warning") // a screen reader says it too
+            else if (failed.length === 0)
+                flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(flow.number(moved)).arg(flow.trashName), "success")
             else if (flow.questionOpen || flow.otherResults) flow.resultsWait = true
             else {
                 if (resultsDialog.visible) failureList.Accessible.announce(resultsDialog.title + ". " + resultsDialog.message) // the title alone can be the same as before
@@ -479,7 +519,7 @@ Item {
         id: confirmDialog
         objectName: "deleteConfirmation"
         title: flow.title
-        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.movedText + ".", flow.notSearchedText, flow.leftOutText, deleteNote.text] : [flow.leftOutText]).filter(text => text.length > 0).join(" ")
+        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.movedText + ".", flow.stayingText, flow.notSearchedText, flow.leftOutText, deleteNote.text] : [flow.stayingText, flow.leftOutText]).filter(text => text.length > 0).join(" ")
         initialFocus: secondary
         closePolicy: flow.phase === "executing" ? Popup.NoAutoClose : Popup.CloseOnEscape
         closable: flow.phase !== "executing" // a running batch is stopped with Stop, never dismissed
@@ -490,8 +530,8 @@ Item {
           RenameFlow.NoticeSubject {
             id: deleteSubject
             objectName: "deleteSubject"
-            readonly property var first: flow.namedTargets.length > 0 ? flow.namedTargets[0] : null
-            readonly property int others: (flow.rejects ? flow.photosGoing : flow.targets.length) - 1
+            readonly property var first: flow.going.named > 0 ? flow.going.names[0] : null
+            readonly property int others: (flow.rejects ? flow.photosGoing : flow.items) - 1
             visible: flow.compactHeight && deleteUnrecorded.text.length > 0
             name: first ? first.name : ""
             iconName: first && first.kind === "folder" ? "folder" : "file"
@@ -518,7 +558,7 @@ Item {
             }
             Rectangle { // the named items: up to five (three in short windows), then "and N more"
                 objectName: "deleteTargets"
-                visible: flow.phase === "confirm" && flow.namedTargets.length > 0 && !(deleteSubject.visible && !deleteSubject.cut && deleteSubject.others === 0)
+                visible: flow.phase === "confirm" && flow.going.named > 0 && !(deleteSubject.visible && !deleteSubject.cut && deleteSubject.others === 0)
                 Layout.fillWidth: true
                 implicitHeight: names.implicitHeight + 2 * Theme.gapXs
                 radius: Theme.radiusControl
@@ -530,7 +570,7 @@ Item {
                     x: Theme.gapMd; y: Theme.gapXs
                     width: parent.width - 2 * Theme.gapMd
                     Repeater {
-                        model: flow.namedTargets.slice(0, flow.shownNames)
+                        model: flow.going.names.slice(0, flow.shownNames)
                         delegate: RowLayout {
                             required property var modelData
                             width: names.width
@@ -539,12 +579,12 @@ Item {
                             UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
                             Label {
                                 textFormat: Text.PlainText
-                                text: modelData.name
+                                text: displayNames.of(modelData.name)
                                 elide: Text.ElideMiddle
                                 color: Theme.text
                                 font.pixelSize: Theme.textBody
                                 Layout.fillWidth: true
-                                Accessible.name: modelData.name + (modelData.kind === "folder" ? ", folder" : ", file") + (modelData.link ? ", link" : "")
+                                Accessible.name: [text, modelData.kind === "folder" ? qsTr("folder") : qsTr("file")].concat(modelData.link ? qsTr("link") : []).join(", ")
                             }
                             Label { textFormat: Text.PlainText; visible: modelData.link; text: qsTr("link only"); color: Theme.muted; font.pixelSize: Theme.textCaption }
                         }
@@ -552,11 +592,11 @@ Item {
                     Label {
                         textFormat: Text.PlainText
                         objectName: "deleteMore"
-                        visible: flow.namedTargets.length > flow.shownNames
+                        visible: flow.going.named > flow.shownNames
                         height: Theme.rowHeight
                         verticalAlignment: Text.AlignVCenter
                         leftPadding: Theme.iconSize + Theme.gapSm
-                        text: qsTr("and %1 more").arg(flow.number(flow.namedTargets.length - flow.shownNames))
+                        text: qsTr("and %1 more").arg(flow.number(flow.going.named - flow.shownNames))
                         color: Theme.muted
                         font.pixelSize: Theme.textBody
                     }
@@ -573,6 +613,7 @@ Item {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
+            Caption { objectName: "deleteStaying"; visible: text.length > 0; text: flow.stayingText }
             ColumnLayout { // C2B: what of the filtered photos stays, and why
                 objectName: "deleteMarks"
                 visible: flow.phase === "confirm" && flow.markFilter.length > 0
@@ -582,8 +623,8 @@ Item {
                 UiSwitch {
                     id: deleteWithStars
                     objectName: "deleteWithStars"
-                    readonly property int unread: flow.leftOut.starsUnread || 0
-                    readonly property int photos: (flow.leftOut.stars || 0) + unread
+                    readonly property int unread: flow.starsLeft.starsUnread || 0
+                    readonly property int photos: (flow.starsLeft.stars || 0) + unread
                     visible: photos > 0 || flow.withStars
                     checked: flow.withStars
                     opacity: flow.replanning ? Theme.disabledOpacity : 1 // not disabled: that would take the keyboard away from it
@@ -600,11 +641,13 @@ Item {
                 id: assetCompanions
                 summary: flow.summary
                 scope: flow.scope
+                fileScope: flow.onlyRatings ? "file" : "sidecars"
+                assetScope: flow.onlyRatings ? "sidecars" : "asset"
                 replanning: flow.replanning
                 visibleRows: flow.compactHeight ? 3 : 5
-                fileLabel: flow.rejects ? qsTr("The photos and their .xmp files") : qsTr("Only the selected files")
+                fileLabel: flow.rejects ? qsTr("The photos, with their ratings")
+                         : flow.takesRatings && !flow.onlyRatings ? qsTr("Only the selected files, with their ratings") : qsTr("Only the selected files")
                 assetLabel: flow.rejects ? qsTr("The photos and all files that belong with them") : qsTr("The selected files and the files that belong with them")
-                keptSidecarText: flow.rejects ? qsTr("It stays with a photo that stays.") : ""
                 offersScope: !flow.rejects || flow.scope === "asset" || notListed > 0 || companions.some(row => row.role !== "sidecar")
                 // Hidden during a batch: the list is about what the choice would do, and that has been decided.
                 visible: flow.phase === "confirm" && (hasCompanions || incomplete)
@@ -630,8 +673,8 @@ Item {
                         required property var modelData
                         spacing: 0
                         Layout.fillWidth: true
-                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                        Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (modelData.sidecars ? " " + qsTr("Its edits stay with it: %1.").arg(modelData.sidecars) : "") }
+                        Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Caption { text: flow.rejectionText(modelData.reason, modelData.message, modelData.path) + (!modelData.sidecars ? "" : " " + (modelData.reason === "missing" ? qsTr("Its ratings stay in the folder: %1.") : qsTr("Its ratings stay with it: %1.")).arg(displayNames.of(modelData.sidecars))) }
                     }
                 }
                 Caption { visible: flow.rejected.length > flow.shownNames; text: qsTr("and %1 more").arg(flow.number(flow.rejected.length - flow.shownNames)) }
@@ -642,13 +685,13 @@ Item {
                 visible: flow.phase === "confirm" && flow.targets.length > 0
                 // Short windows keep the essentials so the note never ends under the fold.
                 text: flow.rejects ? (assetCompanions.incomplete ? qsTr("Some .xmp files may stay, because not everything could be checked.")
-                                      : flow.sidecarsGoing > 0 ? qsTr("Each .xmp file goes with its photo, unless another photo needs it too.") : qsTr("Only these photos are moved."))
+                                      : flow.sidecarsGoing > 0 ? qsTr("Each .xmp file goes with its photo, unless another file needs it too.") : qsTr("Only these photos are moved."))
                                      + " " + qsTr("You can restore moved items from the %1.").arg(flow.trashName)
                       : assetCompanions.hasCompanions
-                      ? (flow.scope === "asset" ? qsTr("You can restore moved items from the %1.").arg(flow.trashName)
+                      ? (flow.scope === "asset" || flow.going.alongside > 0 ? qsTr("You can restore moved items from the %1.").arg(flow.trashName)
                                                 : qsTr("Only the selected items are moved. You can restore them from the %1.").arg(flow.trashName))
-                      : flow.compactHeight ? qsTr("Only these items are moved; sidecars and pairs stay. You can restore them from the %1.").arg(flow.trashName)
-                      : qsTr("Only these items are moved. Files that share their names, such as .xmp sidecars or RAW+JPEG pairs, stay where they are. You can restore moved items from the %1.").arg(flow.trashName)
+                      : flow.compactHeight ? qsTr("Only these items are moved; other files with the same names stay. You can restore them from the %1.").arg(flow.trashName)
+                      : qsTr("Only these items are moved. Other files that share their names stay where they are. You can restore moved items from the %1.").arg(flow.trashName)
             }
             ColumnLayout { // batch progress
                 objectName: "deleteProgress"
@@ -657,6 +700,7 @@ Item {
                 Layout.fillWidth: true
                 ProgressBar {
                     id: bar
+                    visible: flow.total > 1
                     Layout.fillWidth: true
                     from: 0; to: Math.max(1, flow.total); value: flow.done
                     Accessible.name: qsTr("Processed %1 of %2").arg(flow.number(flow.done)).arg(flow.number(flow.total))
@@ -667,13 +711,19 @@ Item {
                     }
                 }
                 Label {
+                    visible: flow.total > 1
                     textFormat: Text.PlainText
                     text: flow.stopping ? qsTr("Stopping after the current item…") : qsTr("Processed %1 of %2").arg(flow.number(flow.done)).arg(flow.number(flow.total))
                     color: Theme.text
                     font.pixelSize: Theme.textBody
                     font.features: { "tnum": 1 }
                 }
-                Caption { text: qsTr("Items already moved stay in the %1.").arg(flow.trashName) }
+                Caption {
+                    objectName: "deleteChecking"
+                    visible: flow.looksInside
+                    text: qsTr("Glancelot first checks that everything in a folder is on this computer. This can take a while for a large folder.")
+                }
+                Caption { visible: flow.total > 1; text: qsTr("Items already moved stay in the %1.").arg(flow.trashName) }
             }
           }
         }
@@ -744,8 +794,8 @@ Item {
                 RowLayout {
                     spacing: Theme.gapSm
                     Layout.fillWidth: true
-                    UiIcon { name: "alert"; color: Theme.danger }
-                    Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
+                    UiIcon { name: modelData.kept ? "info" : "alert"; color: modelData.kept ? Theme.muted : Theme.danger }
+                    Label { textFormat: Text.PlainText; text: displayNames.of(modelData.name); elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
                 }
                 Caption {
                     objectName: "deleteFailureReason"
@@ -755,7 +805,7 @@ Item {
                 }
                 Label {
                     textFormat: Text.PlainText
-                    text: modelData.path
+                    text: displayNames.of(modelData.path)
                     elide: Text.ElideMiddle
                     color: Theme.muted
                     font.family: Theme.monoFamily
@@ -777,7 +827,10 @@ Item {
         readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
         readonly property bool raised: flow.noticeFloor !== null && flow.noticeFloor.visible
         readonly property real lowest: Math.min(area.y + area.height - Theme.gapXxl, flow.noticeBottom - Theme.gapSm)
-        readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
+        readonly property real floorY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
+        readonly property bool inTheWay: flow.noticeClear !== null && x < flow.noticeClear.x + flow.noticeClear.width && x + width > flow.noticeClear.x
+            && floorY < flow.noticeClear.y + flow.noticeClear.height + Theme.gapSm && floorY + height > flow.noticeClear.y - Theme.gapSm
+        readonly property real wantedY: inTheWay ? flow.noticeClear.y - Theme.gapSm - height : floorY
         readonly property bool hasOffer: flow.keptOffer !== null && (flow.noticeText.length === 0 || noticeOffer.activeFocus)
         readonly property bool waits: flow.noticeText.length === 0 && flow.keptNotices.length > 0 && flow.keptNotices[0].canWait === true
         readonly property bool hasClose: flow.keptNotice.length > 0 // also under a short text, so that it doesn't go while it has the keyboard
@@ -795,8 +848,8 @@ Item {
         readonly property real tallest: Math.max(2 * Theme.textSmall, lowest - area.y - 2 * Theme.gapSm - Theme.gapXxs - (stacked ? (twoLines ? 2 : 1) * (noticeRow.line + Theme.gapSm) : 0))
         readonly property bool overflows: noticeLabel.implicitHeight > tallest
         readonly property bool mirrored: noticeClose.mirrored
-        // One that stays never covers what is above or below it during a transfer. Where they don't all fit, it waits.
-        visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0) && !(waits && flow.noticeTop > 0 && wantedY < flow.noticeTop)
+        // One that stays never covers what is above or below it during a transfer or a download. Where they don't all fit, it waits.
+        visible: text.length > 0 && !((raised || inTheWay) && wantedY < area.y && flow.noticeText.length === 0) && !(waits && flow.noticeTop > 0 && wantedY < flow.noticeTop)
         onVisibleChanged: if (!visible && (noticeClose.activeFocus || noticeOffer.activeFocus)) flow.flowClosed() // the keyboard goes back to the photos
         x: area.x + (area.width - width) / 2
         y: Math.max(area.y, wantedY)

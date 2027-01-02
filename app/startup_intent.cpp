@@ -18,7 +18,7 @@ const QStringList maintenanceOptions{"settings-backup","settings-diff","settings
 const QStringList selectionOptions{"settings-scope","settings-slot","settings-source","settings-preview"};
 // QGuiApplication used to consume these before the viewer parser. Preserve
 // their separate-operand spelling while validating before GUI construction.
-const QStringList qtValues{"platform","platformpluginpath","platformtheme","plugin","qwindowgeometry","qwindowtitle","qwindowicon","session","display","geometry","title","icon","name","visual","ncols","qmljsdebugger"};
+const QStringList qtValues{"platform","platformtheme","plugin","qwindowgeometry","qwindowtitle","qwindowicon","session","display","geometry","title","icon","name","visual","ncols","qmljsdebugger"};
 const QStringList qtFlags{"reverse","nograb","dograb","sync"};
 bool path(const QString& text) {return !text.isEmpty()&&!text.startsWith('-')&&!text.contains(QChar(0))&&text.size()<=32768;}
 }
@@ -152,6 +152,19 @@ QStringList originalArguments(int argc,char** argv) {
 #else
     for(int index=0;index<argc;++index)result.append(QString::fromLocal8Bit(argv[index]));
 #endif
+    return result;
+}
+QByteArrayList argumentsForQt(const QCommandLineParser& parser) {
+    static const QRegularExpression option("\\A-+[a-z]"); // Qt doesn't know all of these everywhere, and would then read the value as an option
+    QByteArrayList result;
+    for(const auto& name:parser.optionNames()) {
+        if(qtFlags.contains(name)){result<<"-"+name.toLocal8Bit();continue;}
+        if(!qtValues.contains(name))continue; // first: Qt warns when an option without a value is asked for it
+        const auto value=parser.value(name);
+        if(option.match(value).hasMatch())continue;
+        if(name=="qmljsdebugger")result<<"-qmljsdebugger="+value.toLocal8Bit();
+        else result<<"-"+name.toLocal8Bit()<<value.toLocal8Bit();
+    }
     return result;
 }
 void showRunning() {

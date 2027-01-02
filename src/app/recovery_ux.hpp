@@ -1,7 +1,7 @@
 #pragma once
 // E4 (F061, NAV-08): what the view needs to offer the right next step when a photo, a folder or a drive can't be opened, and the record
 // of the person's newest move. The controller owns it and fills it (`viewer.recovery`).
-// The words are the view's. A photo that is only online will be one more fact here (CLOUD-FILES).
+// The words are the view's.
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
@@ -24,6 +24,10 @@ class RecoveryUx final : public QObject {
     Q_PROPERTY(bool folderDenied READ folderDenied NOTIFY changed)
     // The folder that is shown has photos, but only hidden ones, and those are left out.
     Q_PROPERTY(bool onlyHidden READ onlyHidden NOTIFY changed)
+    // INCOMPLETE-PHOTO: the photo that is shown lacks a part of its picture data.
+    Q_PROPERTY(bool incomplete READ incomplete NOTIFY changed)
+    // CLOUD-FILES: the photo that is opening is only online. It is downloaded once the person has stayed on it, or is so already.
+    Q_PROPERTY(bool downloads READ downloads NOTIFY changed)
     // `moving`: the newest move hasn't ended. `waitingFolder`: the folder that it asks for, once that takes long enough to say so.
     // `asking`: nothing is shown meanwhile.
     Q_PROPERTY(bool moving READ moving NOTIFY changed)
@@ -32,6 +36,7 @@ class RecoveryUx final : public QObject {
 public:
     struct Facts {
         bool retryHelps{}, folderLost{}, folderDenied{}, onlyHidden{}, blank{}; // `blank`: nothing is on screen that the open move leaves there
+        bool incomplete{}, downloads{};
         QString skip, formatItem;
         bool operator==(const Facts&) const = default;
     };
@@ -46,6 +51,8 @@ public:
     static QString lostFolderText();
     bool folderDenied() const { return m_facts.folderDenied; }
     bool onlyHidden() const { return m_facts.onlyHidden; }
+    bool incomplete() const { return m_facts.incomplete; }
+    bool downloads() const { return m_facts.downloads; }
     bool asking() const { return m_facts.blank && moving(); }
     void set(const Facts& facts);
     static QString formatItemOf(const QString& file);

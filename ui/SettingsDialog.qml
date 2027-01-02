@@ -122,12 +122,15 @@ UiDialog {
         else if (top < flick.contentY) flick.contentY = Math.max(0, top - Theme.gapSm)
     }
     // For the arrow keys on an item that is higher than the page (large text in a small window): scrolls on in it, up (-1) or down (1).
-    // False when there is nothing more of it that way.
+    // False when there is nothing more of it that way. When the page was scrolled away from it, as the wheel does, and the arrows at the
+    // end of a list, one key brings its nearest part back.
     function scrollThrough(item, step) {
         const flick = scrollerOf(item)
         if (!flick || item.height <= flick.height) return false
-        const top = item.mapToItem(flick.contentItem, 0, 0).y
-        const hidden = step > 0 ? top + item.height - flick.contentY - flick.height : flick.contentY - top
+        const top = item.mapToItem(flick.contentItem, 0, 0).y, bottom = top + item.height
+        if (step < 0 && bottom <= flick.contentY) { flick.contentY = bottom - flick.height; return true }
+        if (step > 0 && top >= flick.contentY + flick.height) { flick.contentY = top; return true }
+        const hidden = step > 0 ? bottom - flick.contentY - flick.height : flick.contentY - top
         if (hidden < 1) return false
         flick.contentY += step * Math.min(hidden, 0.7 * flick.height)
         return true
@@ -168,7 +171,7 @@ UiDialog {
             return rowMatches("Fit current photo", "Each newly opened photo starts at Shrink only")
                 || rowMatches("Mouse wheel", "Ctrl + wheel always zooms at the pointer")
                 || rowMatches("Canvas backdrop", "Steps through the backdrop colours")
-                || rowMatches("Nearest-neighbour sampling", "Shows individual pixels sharply")
+                || rowMatches("Exact pixels when enlarged", "Nearest-neighbour sampling shows each pixel as a sharp square smooth")
                 || rowMatches("Frameless window", "Hides the system title bar")
         }
         if (secId === "browsing") {
@@ -180,7 +183,7 @@ UiDialog {
                 || rowMatches("Next photo after a mark", "Stars pick reject label rating")
                 || rowMatches("Show filmstrip", "Thumbnails of the current folder")
                 || rowMatches("Pin folder tree open", "Keeps the folder panel visible")
-                || rowMatches("Show hidden files and folders", "Includes items whose name begins with a dot marked as hidden")
+                || rowMatches("Show hidden files and folders", "Includes items whose name begins with a dot marked as hidden .xmp files with ratings and edits")
                 || fileOpeningRows.anyMatch
         }
         if (secId === "controls") {
@@ -519,11 +522,13 @@ UiDialog {
                 }
                 UiSwitch {
                     Layout.fillWidth: true
-                    text: qsTr("Nearest-neighbour sampling")
-                    description: qsTr("Shows individual pixels sharply when zoomed in.")
-                    visible: dialog.rowMatches(text, description)
-                    checked: dialog.photoCanvas.nearest
-                    onToggled: dialog.photoCanvas.nearest = checked
+                    objectName: "exactPixels"
+                    text: qsTr("Exact pixels when enlarged")
+                    description: qsTr("Shows each pixel as a sharp square. Otherwise enlarged photos are smooth.")
+                    visible: dialog.rowMatches(text, description) || dialog.rowMatches("Nearest-neighbour sampling", "")
+                    modified: viewer.exactPixels
+                    checked: viewer.exactPixels
+                    onToggled: viewer.exactPixels = checked
                 }
                 UiSwitch {
                     Layout.fillWidth: true
@@ -824,7 +829,7 @@ UiDialog {
                     objectName: "hiddenItems"
                     Layout.fillWidth: true
                     text: qsTr("Show hidden files and folders")
-                    description: qsTr("Includes items whose name begins with a dot and, on Windows, items marked as hidden.")
+                    description: qsTr("Includes items whose name begins with a dot, the .xmp files with ratings and edits and, on Windows, items marked as hidden.")
                     visible: dialog.rowMatches(text, description)
                     modified: viewer.hiddenItemsShown
                     checked: viewer.hiddenItemsShown
@@ -1101,7 +1106,7 @@ UiDialog {
         onAccepted: {
             const path = dialog.cleanPath(selectedFile)
             if (viewer.exportSettings(path)) {
-                dialog.settingsFeedback = qsTr("Settings exported successfully to %1").arg(path)
+                dialog.settingsFeedback = qsTr("Settings exported successfully to %1").arg(displayNames.of(path))
             } else {
                 dialog.settingsFeedback = viewer.status || qsTr("Could not export settings.")
             }

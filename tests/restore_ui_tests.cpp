@@ -249,6 +249,12 @@ private slots:
         offer->settingsReset(other.filePath("settings.json.old")); begin();
         QVERIFY2(text().contains("“settings.json.old”"), qPrintable(text())); QVERIFY(!shown("deleteNoticeOffer")); QVERIFY(h->canvas()->hasActiveFocus());
     }
+    // PRESETS-UNREADABLE
+    void presetsThatCouldntBeReadAreSaidOnce() {
+        offer->presetsAside("They are kept in “here”.");
+        QTRY_COMPARE_WITH_TIMEOUT(text(), QString("They are kept in “here”."), kWait); QVERIFY(!shown("deleteNoticeOffer")); QVERIFY(h->canvas()->hasActiveFocus());
+        clearNotices(); QMetaObject::invokeMethod(h->object("workspaceRestore"), "begin"); QCOMPARE(text(), QString());
+    }
 };
 
 QTEST_MAIN(RestoreUiTests)

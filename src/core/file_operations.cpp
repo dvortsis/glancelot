@@ -110,13 +110,14 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     const DWORD last = GetLastError();
     FILE_BASIC_INFO basic{};
     if (ok && !GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic))) basic = {};
+    const bool link = ok && detail::leadsElsewhere(handle, info.dwFileAttributes);
     CloseHandle(handle);
     if (!disk) { result.special = true; result.target.path = path; return result; }
     if (!ok) { error = std::error_code(int(last), std::system_category()); return std::nullopt; }
     auto& t = result.target;
     t.path = path;
     t.kind = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? TargetKind::Folder : TargetKind::File;
-    t.link = (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    t.link = link;
     t.identity = {info.dwVolumeSerialNumber, (std::uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow};
     if (const auto none = detail::noFileIndexForTesting.load(); none && none(path)) t.identity.file = 0;
     // FILETIME ticks are file_clock ticks on MSVC (the same unit directory_listing publishes).
@@ -202,7 +203,7 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
 #endif
 
 // What a look at a target and at everything in it found, before it may go to the trash.
-enum class Look { Fine, Cancelled, TooLong, TooLongInside, NotChecked };
+enum class Look { Fine, Cancelled, TooLong, TooLongInside, OnlineInside, NotChecked };
 
 #ifdef _WIN32
 // `path` with every short 8.3 name in it replaced by the real one. Empty if that can't be told.
@@ -216,7 +217,7 @@ fs::path realName(const fs::path& path) {
 // No-follow look at everything under a folder: counts up to `limit` entries, and looks at the length of all of them. Links count as
 // one file and are never entered. What can't be read is no reason to go on. It keeps one open listing per level, and a path that is
 // too long ends it, so its memory stays small however much the folder holds.
-Look lookInside(MutationTarget& target, const fs::path& real, std::uint64_t limit, std::stop_token cancel, fs::path& tooLong) {
+Look lookInside(MutationTarget& target, const fs::path& real, std::uint64_t limit, std::stop_token cancel, fs::path& item, bool going) {
     struct Level {
         HANDLE find{INVALID_HANDLE_VALUE};
         fs::path directory;
@@ -229,6 +230,7 @@ Look lookInside(MutationTarget& target, const fs::path& real, std::uint64_t limi
     WIN32_FIND_DATAW data{};
     bool have = false; // `data` holds the next entry of the innermost folder
     const auto enter = [&](fs::path directory) {
+        if (const auto hook = detail::folderHookForTesting.load(); hook && hook(directory)) return false;
         const HANDLE find = FindFirstFileExW(detail::systemPath(directory / L"*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
         if (find == INVALID_HANDLE_VALUE) { have = false; return GetLastError() == ERROR_FILE_NOT_FOUND; } // nothing in it at all
         levels.emplace_back(find, std::move(directory));
@@ -245,25 +247,28 @@ Look lookInside(MutationTarget& target, const fs::path& real, std::uint64_t limi
         have = false;
         const std::wstring_view name(data.cFileName);
         if (name == L"." || name == L"..") continue;
-        fs::path item = levels.back().directory / data.cFileName;
-        if (detail::tooLongForCommands(item)) { tooLong = std::move(item); return Look::TooLongInside; }
+        item = levels.back().directory / data.cFileName;
+        if (detail::tooLongForCommands(item)) return Look::TooLongInside;
+        // The Recycle Bin takes no file whose content is elsewhere, and the shell would be asked for the whole folder at once.
+        if (going && !(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && detail::contentIsRemote(data.dwFileAttributes)) return Look::OnlineInside;
         const bool folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !detail::leadsElsewhere(data);
         if (target.contentFiles + target.contentFolders >= limit) target.contentCountComplete = false;
         else ++(folder ? target.contentFolders : target.contentFiles);
-        if (folder && !enter(std::move(item))) return Look::NotChecked;
+        if (folder && !enter(item)) return Look::NotChecked;
     }
     return Look::Fine;
 }
-// Runs when the user asks and again right before the item goes. Only a file with a "~" in its path is asked for its real name.
-Look lookAt(MutationTarget& target, std::uint64_t limit, std::stop_token cancel, fs::path& tooLong) {
+// Runs when the user asks and again right before the item goes (`going`), which is when everything in a folder has to be on this
+// computer. `item` is what was found in the folder. Only a file with a "~" in its path is asked for its real name.
+Look lookAt(MutationTarget& target, std::uint64_t limit, std::stop_token cancel, fs::path& item, bool going = false) {
     // A folder that can't be read counts as none that leads elsewhere, and the look into it says what is wrong.
     const bool folder = target.kind == TargetKind::Folder && !(target.link && detail::leadsElsewhere(target.path));
     const fs::path real = folder || target.path.native().find(L'~') != std::wstring::npos ? realName(target.path) : target.path;
     if (real.empty()) return Look::NotChecked;
     if (detail::tooLongForCommands(real)) return Look::TooLong;
     if (!folder) return Look::Fine;
-    const Look found = lookInside(target, real, limit, cancel, tooLong);
-    if (found == Look::TooLongInside) tooLong = tooLong.lexically_relative(real);
+    const Look found = lookInside(target, real, limit, cancel, item, going);
+    if (found == Look::TooLongInside || found == Look::OnlineInside) item = item.lexically_relative(real);
     return found;
 }
 #else
@@ -294,11 +299,10 @@ Look lookAt(MutationTarget& target, std::uint64_t budget, std::stop_token cancel
 }
 #endif
 // Right before the item goes: a longer path may have been made in it since the plan.
-Look lookAgain([[maybe_unused]] const MutationTarget& planned, [[maybe_unused]] std::stop_token cancel) {
+Look lookAgain([[maybe_unused]] const MutationTarget& planned, [[maybe_unused]] std::stop_token cancel, [[maybe_unused]] fs::path& item) {
 #ifdef _WIN32
     MutationTarget again = planned;
-    fs::path tooLong;
-    return lookAt(again, 0, cancel, tooLong);
+    return lookAt(again, 0, cancel, item, true);
 #else
     return Look::Fine;
 #endif
@@ -391,8 +395,11 @@ DeletionPlan detail::planDeletion(const std::vector<fs::path>& requested, std::s
         if (cancel.stop_requested()) return cancelled();
         step();
         const auto& [target, key] = accepted[i];
-        drop[i] = names.contains(key) || (target.identity.file != 0 && identities.contains(target.identity)) || inAFolder(key);
-        if (drop[i]) { reject(target.path, PlanRejection::Duplicate, "it is already included"); continue; }
+        const char* why = names.contains(key) ? detail::kListedTwice : inAFolder(key) ? "it is already included"
+            : target.identity.file == 0 || !identities.contains(target.identity) ? nullptr
+            : target.kind == TargetKind::Folder ? detail::kListedTwice : detail::kAnotherName; // a folder has one name, which can be written in several ways
+        drop[i] = why != nullptr;
+        if (why) { reject(target.path, PlanRejection::Duplicate, why); continue; }
         names.insert(key); // only of what stays: another name of a file in a folder that goes is asked for on its own
         identities.insert(target.identity);
     }
@@ -423,6 +430,7 @@ std::vector<DeleteResult> executeDeletion(const DeletionPlan& plan, TrashBackend
         // Revalidate immediately before the mutation: the folder chain, then the item's own identity and metadata.
         std::error_code error;
         std::optional<MutationTarget> now;
+        fs::path inside;
         if (detail::ambiguousName(planned.path)) {
             results.push_back(result(planned.path, DeleteOutcome::Failed, "a name in its path ends in a dot or a space"));
         } else if (detail::tooLongForCommands(planned.path)) {
@@ -438,8 +446,10 @@ std::vector<DeleteResult> executeDeletion(const DeletionPlan& plan, TrashBackend
         } else if (!detail::stillTheSame(planned, *now)) {
             const bool modified = detail::provenSame(now->identity, planned.identity) && now->kind == planned.kind && now->link == planned.link;
             results.push_back(result(planned.path, DeleteOutcome::Changed, modified ? "it was modified" : "it was replaced by a different item"));
-        } else if (const Look found = lookAgain(planned, cancel); found != Look::Fine) {
+        } else if (const Look found = lookAgain(planned, cancel, inside); found != Look::Fine) {
+            const auto name = inside.u8string();
             results.push_back(found == Look::Cancelled ? result(planned.path, DeleteOutcome::Cancelled)
+                : found == Look::OnlineInside ? result(planned.path, DeleteOutcome::Failed, detail::kOnlineInside + std::string(name.begin(), name.end()))
                 : result(planned.path, DeleteOutcome::Failed, found == Look::TooLong ? detail::kPathTooLong
                     : found == Look::TooLongInside ? "the path of something in it is too long" : detail::kNotChecked));
         } else {

@@ -1,4 +1,5 @@
 #include "open_requests.hpp"
+#include "display_text.hpp"
 #include "../core/system_path.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/viewer_controller.hpp"
@@ -121,7 +122,7 @@ void OpenRequests::count(const QStringList& files) {
 
 void OpenRequests::lost() {
     const QString name = QFileInfo(m_path).fileName(); // none for the root of a drive
-    say(QCoreApplication::translate("OpenRequests", "“%1” wasn't opened, because you went somewhere else meanwhile.").arg(name.isEmpty() ? QDir::toNativeSeparators(m_path) : name));
+    say(QCoreApplication::translate("OpenRequests", "“%1” wasn't opened, because you went somewhere else meanwhile.").arg(glancelot::detail::displayName(name.isEmpty() ? QDir::toNativeSeparators(m_path) : name)));
 }
 
 bool OpenRequests::slideshowSteps() const { // the step that begins now is the slideshow's, not the person's (ui/Main.qml)

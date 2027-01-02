@@ -46,6 +46,8 @@ class ViewerController : public QObject {
     Q_PROPERTY(QString boundaryMode READ boundaryMode WRITE setBoundaryMode NOTIFY stateChanged)
     Q_PROPERTY(QString wheelMode READ wheelMode WRITE setWheelMode NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap wheelModifiers READ wheelModifiers NOTIFY stateChanged)
+    // VIEW-07: enlarged photos show each pixel as a sharp square instead of a smooth picture. Persists as "nearest".
+    Q_PROPERTY(bool exactPixels READ exactPixels WRITE setExactPixels NOTIFY stateChanged)
     Q_PROPERTY(bool filmstripVisible READ filmstripVisible WRITE setFilmstripVisible NOTIFY stateChanged)
     Q_PROPERTY(bool canRaiseRoot READ canRaiseRoot NOTIFY stateChanged)
     Q_PROPERTY(bool treeVisible READ treeVisible WRITE setTreeVisible NOTIFY stateChanged)
@@ -105,13 +107,19 @@ public:
     bool imageReady() const; bool navigating() const;
     // Pure path comparison, including Windows separators/case; never stats the filesystem.
     Q_INVOKABLE bool isCurrentImage(const QString& path) const;
+    // The photo that is open, whether or not it shows: also while it loads, when it failed, and when it is only offered (CLOUD-FILES).
+    Q_INVOKABLE bool isOpenPhoto(const QString& path) const;
     bool loading() const; int currentIndex() const; int fileCount() const;
     int imageWidth() const; int imageHeight() const;
     glancelot::PhotoImage photo() const;
     QString imageTier() const; bool imageFinal() const; QVariantMap imageColour() const;
     QVariantList commands() const;
     QString boundaryMode() const; QString wheelMode() const;
+    bool exactPixels() const; void setExactPixels(bool on);
     Q_INVOKABLE void open(const QString& file);
+    // CLOUD-FILES: open() for a cursor that came to rest on a photo. They differ only for one whose content is only online: that is
+    // downloaded only when it is `wanted`, because a person put the cursor there. open() is always a person's wish.
+    Q_INVOKABLE void preview(const QString& file, bool wanted);
     Q_INVOKABLE void next(); Q_INVOKABLE void previous();
     Q_INVOKABLE void nextFolder(); Q_INVOKABLE void previousFolder();
     Q_INVOKABLE void trigger(const QString& id);

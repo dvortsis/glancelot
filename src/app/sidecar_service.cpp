@@ -1,4 +1,5 @@
 #include "sidecar_service.hpp"
+#include "display_text.hpp"
 #include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
 #include "../worker/sidecar_protocol.hpp"
@@ -262,14 +263,7 @@ bool mayHaveSidecar(const QString& path) {
     return isThere(info.path(), xmpName(info.fileName())) || isThere(info.path(), stemName(info.fileName()));
 }
 // The content is somewhere else, and reading it would fetch it.
-bool isRemote([[maybe_unused]] const QString& path) {
-#ifdef Q_OS_WIN
-    const auto attributes = GetFileAttributesW(detail::systemPath(assets::detail::nativePath(path)).c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && detail::contentIsRemote(attributes);
-#else
-    return false;
-#endif
-}
+bool isOnlineOnly(const QString& path) { return detail::isOnlineOnly(assets::detail::nativePath(path)); }
 std::optional<QByteArray> contentOf(const QString& path) {
     QFile file;
     if (!detail::openSharedRead(file, path)) return std::nullopt;
@@ -298,7 +292,7 @@ bool synced(QFile& file) {
 // fetched for this.
 struct Inside { std::optional<int> rating{}; bool away{}; };
 Inside insideOf(const QString& path, const std::stop_token& stop) {
-    if (isRemote(path)) return {{}, true};
+    if (isOnlineOnly(path)) return {{}, true};
     for (int attempt = 0; attempt < 2; ++attempt) {
         const MetaKeys keys = readMetaKeys(path, stop);
         if (keys.ratingKnown) return {int(keys.rating.value_or(0))};
@@ -457,7 +451,7 @@ std::optional<Said> marksIn(const QJsonObject& answer) {
 }
 // Empty when it can't be read now. An empty file may be in the middle of a save, so it doesn't count as "no marks".
 std::optional<Said> saidBy(Session& session, const QString& sidecar) {
-    const auto content = isRemote(sidecar) || !QFileInfo(sidecar).isFile() ? std::nullopt : contentOf(sidecar);
+    const auto content = isOnlineOnly(sidecar) || !QFileInfo(sidecar).isFile() ? std::nullopt : contentOf(sidecar);
     if (!content || content->isEmpty()) return std::nullopt;
     const auto answer = session.ask({{"op", "read"}, {"bytes", content->size()}}, *content, nullptr, session.options().deadlineMs);
     return answer ? marksIn(*answer) : std::nullopt;
@@ -998,7 +992,7 @@ private:
         }
         if (failing && result_.note.isEmpty() && !kept_.told.contains(folder)) {
             kept_.told.insert(folder);
-            result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(QDir::toNativeSeparators(folder));
+            result_.note = QCoreApplication::translate("Sidecar", "Your change is saved, but the drive reported an error for the folder “%1”. Check the drive, or make a backup of your photos.").arg(glancelot::detail::displayName(QDir::toNativeSeparators(folder)));
         }
         targets_[item.target].said = item.said;
         settle(item.target, code, code == Code::Unconfirmed ? why : held ? intent.backupPath : QString());
@@ -1198,6 +1192,7 @@ struct SidecarService::Private {
     const std::shared_ptr<Lane> writes, reads;
     quint64 lastId{};
     QHash<QString, std::vector<std::pair<quint64, xmp::Edit>>> pending; // by photo, oldest first
+    bool finishing{};
     bool saidPending{};                             // what the last writesPendingChanged() was about
 
     void forget(const WriteResult& result) {
@@ -1231,8 +1226,12 @@ SidecarService::~SidecarService() {
     finishQueue();
 }
 void SidecarService::finishQueue() {
+    const auto began = Clock::now();
+    if (!std::exchange(d->finishing, true)) emit finishing();
+    const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began).count();
+    const int ms = d->writes->options.closeMs;
     close(*d->reads, 0);
-    close(*d->writes, d->writes->options.closeMs);
+    close(*d->writes, ms > 0 ? int(std::max<qint64>(ms - spent, 1)) : ms); // who hangs there doesn't add to the wait for the photos' drive
 }
 
 quint64 SidecarService::write(const QStringList& photos, const xmp::Edit& edit) {

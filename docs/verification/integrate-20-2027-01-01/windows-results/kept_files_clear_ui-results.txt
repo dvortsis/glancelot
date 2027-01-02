@@ -1,0 +1,38 @@
+********* Start testing of KeptFilesClearUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+QWARN  : KeptFilesClearUiTests::initTestCase() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+PASS   : KeptFilesClearUiTests::initTestCase()
+QWARN  : KeptFilesClearUiTests::theStandInHasWhatTheRealServiceHas() No QRhi found for window 0x27cd5451360, QQuickRhiItem will not be functional
+QWARN  : KeptFilesClearUiTests::theStandInHasWhatTheRealServiceHas() No QRhi found for window 0x27cd5451360, QQuickRhiItem will not be functional
+PASS   : KeptFilesClearUiTests::theStandInHasWhatTheRealServiceHas()
+PASS   : KeptFilesClearUiTests::eachFolderHasItsButton()
+PASS   : KeptFilesClearUiTests::theButtonIsReachedWithTheKeyboard()
+PASS   : KeptFilesClearUiTests::oneClickIsEnough()
+PASS   : KeptFilesClearUiTests::aPressOutlivesTheSameList(key)
+PASS   : KeptFilesClearUiTests::aPressOutlivesTheSameList(mouse)
+PASS   : KeptFilesClearUiTests::aPressOutlivesTheSameList(key, and the rows count as seen now)
+PASS   : KeptFilesClearUiTests::aPressOutlivesTheSameList(mouse, and the rows count as seen now)
+PASS   : KeptFilesClearUiTests::aSeenRecordChangesItsActions()
+QINFO  : KeptFilesClearUiTests::aVeryLongListIsReadAgain() 10000 rows: 332 ms for the same list, 566 ms when the last row is another
+PASS   : KeptFilesClearUiTests::aVeryLongListIsReadAgain()
+PASS   : KeptFilesClearUiTests::theQuestionNamesWhatItIsAbout()
+PASS   : KeptFilesClearUiTests::progressAndCancel()
+PASS   : KeptFilesClearUiTests::theKeyboardStaysInTheWindow()
+PASS   : KeptFilesClearUiTests::whatStayedSaysWhy()
+PASS   : KeptFilesClearUiTests::whatIsGoneIsCountedByItself(only-gone)
+PASS   : KeptFilesClearUiTests::whatIsGoneIsCountedByItself(one-listed)
+PASS   : KeptFilesClearUiTests::whatIsGoneIsCountedByItself(stopped)
+PASS   : KeptFilesClearUiTests::whatIsGoneIsCountedByItself(not-known-now)
+PASS   : KeptFilesClearUiTests::aFolderWithAnErrorOfItsDriveIsOff()
+PASS   : KeptFilesClearUiTests::itGoesOnWithoutTheWindow()
+PASS   : KeptFilesClearUiTests::itCannotStart()
+QWARN  : KeptFilesClearUiTests::itFitsASmallWindowWithLargeText(normal) No QRhi found for window 0x27cd5451360, QQuickRhiItem will not be functional
+PASS   : KeptFilesClearUiTests::itFitsASmallWindowWithLargeText(normal)
+PASS   : KeptFilesClearUiTests::itFitsASmallWindowWithLargeText(double)
+PASS   : KeptFilesClearUiTests::itFitsASmallWindowWithLargeText(double-large-longer)
+QWARN  : KeptFilesClearUiTests::filesAreMovedThroughTheWindow() No QRhi found for window 0x27cd5451360, QQuickRhiItem will not be functional
+PASS   : KeptFilesClearUiTests::filesAreMovedThroughTheWindow()
+PASS   : KeptFilesClearUiTests::cleanupTestCase()
+Totals: 27 passed, 0 failed, 0 skipped, 0 blacklisted, 10584ms
+********* Finished testing of KeptFilesClearUiTests *********

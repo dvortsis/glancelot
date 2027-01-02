@@ -24,6 +24,9 @@ class GifPictureCount {
 public:
     int count() const { return m_count; }
     bool done() const { return m_done; }
+    // The file ends in the data of its first picture, or before it. Parts of it hold 255 bytes, the last one fewer: behind that nothing
+    // is missing.
+    bool endsInFirst() const { return m_cut; }
     // Goes on for up to 256 KB, or until it has found enough pictures. The place of the source stays as it is.
     void step(QIODevice& source, int enough = (std::numeric_limits<int>::max)()) {
         const qint64 position = source.pos(), start = m_at;
@@ -40,10 +43,11 @@ public:
                 ++m_at;
                 m_place = Place::Data;
             } else if (m_place == Place::Data) { // parts, each with its length in front; the last has none
-                while (holds(1) && byte(0) != 0) m_at += 1 + byte(0);
+                while (holds(1) && byte(0) != 0) { m_last = byte(0); m_at += 1 + m_last; }
                 if (!holds(1)) break;
                 ++m_at;
                 m_place = Place::Block;
+                m_inPicture = false;
             } else if (m_at == 0) {
                 if (!holds(13)) break;
                 m_at = 13 + table(byte(10));
@@ -56,6 +60,8 @@ public:
             } else if (byte(0) == ',') {
                 if (!holds(10)) break;
                 ++m_count;
+                m_inPicture = true;
+                m_last = 255;
                 m_at += 10 + table(byte(9));
                 m_place = Place::CodeSize;
             } else { // the end, or something unknown, where the reader stops too
@@ -63,14 +69,18 @@ public:
                 return;
             }
         }
-        if (m_count < enough && (part.isEmpty() || start + part.size() >= source.size())) m_done = true;
+        if (m_count < enough && (part.isEmpty() || start + part.size() >= source.size())) {
+            m_done = true;
+            m_cut = m_count == 0 || (m_count == 1 && m_inPicture && (m_last == 255 || m_at > source.size()));
+        }
     }
 
 private:
     enum class Place { Block, CodeSize, Data } m_place = Place::Block;
     qint64 m_at = 0;
     int m_count = 0;
-    bool m_done = false;
+    int m_last = 255; // bytes in the newest part
+    bool m_done = false, m_inPicture = false, m_cut = false;
 };
 
 // Finds the pages of a TIFF file, one with each step: two small reads. QImageReader::imageCount, and every jump to a page,

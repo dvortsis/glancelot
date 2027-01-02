@@ -7,6 +7,7 @@
 #include "glancelot/thumbnail_service.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include <QDir>
+#include <QPointer>
 
 namespace file_grid_wiring {
 inline QString directoryKey(const QString& path) {
@@ -37,11 +38,13 @@ inline void followViewer(ViewerController& viewer, DirectoryEntryModel& grid) {
             viewer.setFilter(grid.filterPattern(), grid.isFilterPersistent());
         }
     });
-    if (auto* culling = qobject_cast<glancelot::CullingController*>(viewer.culling())) // C2B
+    if (auto* culling = qobject_cast<glancelot::CullingController*>(viewer.culling())) { // C2B
+        culling->setSeen([&viewer, shown = QPointer<DirectoryEntryModel>(&grid)] { return glancelot::SeenFiles::from(viewer.seenFiles(shown ? shown->seenFiles() : QVariant())); });
         QObject::connect(culling, &glancelot::CullingController::passChanged, &grid, [culling, &grid] {
             const auto pass = culling->pass();
             grid.setPhotoPass(pass ? pass->keys : nullptr);
         });
+    }
 }
 // ThumbnailService accepts exactly one content epoch, which the filmstrip drives (folder changes and on-disk
 // invalidation). The grid's thumbnail URLs must carry the same epoch or every grid request is rejected.

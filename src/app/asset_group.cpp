@@ -1,5 +1,6 @@
 #include "../core/revalidation.hpp"
 #include "asset_group_internal.hpp"
+#include "../core/hidden_items.hpp"
 #include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
 #include "../core/system_path.hpp"
@@ -364,12 +365,103 @@ GroupingSnapshot groupListing(const fs::path& directory, const std::vector<Listi
 namespace {
 // path -> the key of the group it is a member of, filled as expand() meets each group a request belongs to.
 using GroupKeys = std::unordered_map<fs::path::string_type, std::string>;
+struct Request { fs::path path; Member member; bool duplicate{}; };
+
+// The sidecars of the requests that no group has: a video alone, a .psd, an export beside its photo. A group is what people see as one
+// photo, and these files are in none, but each holds a sidecar back (SidecarRule). So it finds one by the same names, and the sidecar
+// goes with the last file that needs it. `listing` is the one read of the folder, `alone` are these requests, and `elsewhere` says that a
+// requested group has the sidecar already and decides about it.
+class UngroupedSidecars {
+public:
+    UngroupedSidecars(std::vector<Request>& requests, const std::vector<std::size_t>& alone, const std::vector<ListingInput>& listing,
+                      const fs::path& directory, bool caseSensitive, const std::function<bool(const std::string&)>& elsewhere) : requests_(requests) {
+        if (std::none_of(listing.begin(), listing.end(), named)) return;
+        std::unordered_set<std::string> wanted;
+        std::unordered_map<std::string, std::size_t> fileOf, pickedOf; // by name: the place in files_, and the request of a sidecar
+        for (const std::size_t index : alone) {
+            const fs::path& path = requests[index].path;
+            if (detail::namedAsSidecar(path)) pickedOf.emplace(keyOf(leaf(path), caseSensitive), index);
+            if (detail::neverHasSidecar(path)) continue;
+            File file{index, detail::sidecarKeysOf(path)};
+            for (const std::string& key : file.keys) wanted.insert(key);
+            fileOf.emplace(keyOf(leaf(path), caseSensitive), files_.size());
+            files_.push_back(std::move(file));
+        }
+        if (files_.empty()) return;
+        std::unordered_map<std::string, std::vector<Found>> found;
+        for (const ListingInput& entry : listing) {
+            if (!named(entry) || !entry.regularFile) continue;
+            const fs::path path = directory / entry.path.filename();
+            std::string key = detail::sidecarKeyOf(path);
+            if (!wanted.contains(key)) continue;
+            const QString name = leaf(path);
+            const std::string nameKey = keyOf(name, caseSensitive);
+            if (elsewhere(nameKey)) continue;
+            const auto one = pickedOf.find(nameKey);
+            found[std::move(key)].push_back({path, keyOf(detail::splitAssetName(name, SidecarStyle::None).stem, caseSensitive), one == pickedOf.end() ? kNotPicked : one->second});
+        }
+        if (found.empty()) return;
+        for (const ListingInput& entry : listing) {
+            if (named(entry)) continue;
+            const auto one = fileOf.find(keyOf(leaf(entry.path), caseSensitive));
+            if (one == fileOf.end()) continue;
+            // A folder has no sidecar. A link to a file does, as it holds one back.
+            File& file = files_[one->second];
+            if (!entry.regularFile) {
+                const auto now = detail::activeLookupBackend().snapshot(requests[file.request].path);
+                if (!now || now->kind == TargetKind::Folder) continue;
+            }
+            file.there = true;
+        }
+        // IMG.psd.xmp is that of IMG.psd, also if there is an IMG.psd.txt.
+        for (const SidecarStyle style : {SidecarStyle::FullName, SidecarStyle::Stem}) for (std::size_t i = 0; i < files_.size(); ++i) {
+            if (!files_[i].there) continue;
+            const auto called = found.find(files_[i].keys[style == SidecarStyle::Stem]);
+            if (called == found.end()) continue;
+            const QString name = leaf(requests[files_[i].request].path);
+            const std::string exact = keyOf(style == SidecarStyle::Stem ? detail::splitAssetName(name, SidecarStyle::None).stem : name, caseSensitive);
+            // Case never tells them apart, but where the drive does, the one in the same case is meant first.
+            const bool any = std::none_of(called->second.begin(), called->second.end(), [&](const Found& one) { return one.stem == exact; });
+            for (Found& one : called->second) {
+                if ((!any && one.stem != exact) || (one.style != SidecarStyle::None && one.style != style)) continue;
+                if (one.style == SidecarStyle::None) { one.style = style; one.file = i; taken_.push_back(&one); }
+                files_[i].shared = files_[i].shared || style == SidecarStyle::Stem;
+                files_[i].has = true;
+            }
+        }
+        found_ = std::move(found); // its lists stay where they are
+    }
+    // What `take` makes of each that nobody asked for. All of a file share a key with it, for keep both and skip.
+    void each(const std::function<void(Member&&, const fs::path&)>& take, GroupKeys* groupKeys) {
+        for (const Found* one : taken_) {
+            const File& file = files_[one->file];
+            Member member;
+            member.path = one->path;
+            member.role = Role::Sidecar;
+            member.sidecar = one->style;
+            if (groupKeys) (*groupKeys)[normalised(member.path).native()] = keyFor(file, one->style == SidecarStyle::Stem);
+            if (one->picked == kNotPicked) take(std::move(member), requests_[file.request].path);
+            else requests_[one->picked].member.sidecar = one->style;
+        }
+        if (groupKeys) for (const File& file : files_) if (file.has) (*groupKeys)[requests_[file.request].path.native()] = keyFor(file, file.shared);
+    }
+private:
+    static constexpr std::size_t kNotPicked = std::size_t(-1);
+    struct File { std::size_t request{}; std::array<std::string, 2> keys; bool there{}, has{}, shared{}; };
+    struct Found { fs::path path; std::string stem; std::size_t picked{kNotPicked}; SidecarStyle style{SidecarStyle::None}; std::size_t file{}; };
+    static bool named(const ListingInput& entry) { return glancelot::detail::isSidecarName(glancelot::detail::nameOf(entry.path)); }
+    // Files that share a sidecar are numbered alike, so a file with both has one key for all.
+    static std::string keyFor(const File& file, bool shared) { return shared || file.shared ? "stem:" + file.keys[1] : "name:" + file.keys[0]; }
+    std::vector<Request>& requests_;
+    std::vector<File> files_;
+    std::unordered_map<std::string, std::vector<Found>> found_;
+    std::vector<const Found*> taken_;
+};
 
 Expansion expandInto(const std::vector<fs::path>& requested, Scope scope, Operation operation, const GroupingSnapshot* hint,
                      std::stop_token cancel, GroupKeys* groupKeys) {
     Expansion out;
     if (operation == Operation::LosslessTransform) scope = Scope::FileOnly;
-    struct Request { fs::path path; Member member; bool duplicate{}; };
     std::vector<Request> requests;
     requests.reserve(requested.size());
     {
@@ -440,6 +532,7 @@ Expansion expandInto(const std::vector<fs::path>& requested, Scope scope, Operat
         Analysis analysis;
         bool caseSensitive{};
         std::vector<fs::path> missing;
+        std::vector<ListingInput> listing; // empty with a hint
         if (hintUsable) {
             caseSensitive = hint->caseSensitive;
             for (const Group& group : hint->groups) {
@@ -450,7 +543,6 @@ Expansion expandInto(const std::vector<fs::path>& requested, Scope scope, Operat
             }
         } else {
             caseSensitive = lookup.caseSensitive(directory, sample);
-            std::vector<ListingInput> listing;
             bool stopped = false;
             const bool readable = lookup.readDirectory(directory, [&](const ListingInput& entry) {
                 if (cancel.stop_requested() || outOfBudget()) { stopped = true; return false; }
@@ -465,13 +557,14 @@ Expansion expandInto(const std::vector<fs::path>& requested, Scope scope, Operat
         // One group at a time, in first-request order.
         std::unordered_map<std::size_t, std::vector<std::size_t>> requestsOfGroup;
         std::vector<std::size_t> groupOrder;
+        std::vector<std::size_t> alone;
         std::unordered_set<std::string> namesSeen;
         for (const std::size_t index : indices) {
             Request& request = requests[index];
             const std::string key = keyOf(leaf(request.path), caseSensitive);
             if (!namesSeen.insert(key).second) { request.duplicate = true; continue; } // one file named two ways
             const auto group = analysis.groupOfName.find(key);
-            if (group == analysis.groupOfName.end()) continue;
+            if (group == analysis.groupOfName.end()) { alone.push_back(index); continue; }
             auto& list = requestsOfGroup[group->second];
             if (list.empty()) groupOrder.push_back(group->second);
             list.push_back(index);
@@ -515,6 +608,15 @@ Expansion expandInto(const std::vector<fs::path>& requested, Scope scope, Operat
             expander.applyGroup(group, analysis.overflow[groupIndex], analysis.leftOut[groupIndex], members, namesSeen, caseSensitive, missing, room);
             missing.clear();
         }
+        if (cancelled()) return out;
+        UngroupedSidecars(requests, alone, listing, directory, caseSensitive, [&](const std::string& name) {
+            const auto group = analysis.groupOfName.find(name);
+            return group != analysis.groupOfName.end() && requestsOfGroup.contains(group->second);
+        }).each([&](Member&& member, const fs::path& requestedBy) {
+            if (scope == Scope::FileOnly) expander.exclude(member.path, requestedBy, Exclusion::NotApplicable);
+            else if (expander.companions.size() < room) expander.companions.push_back({std::move(member), requestedBy, true});
+            else expander.exclude(member.path, requestedBy, Exclusion::LimitReached);
+        }, groupKeys);
     }
     if (cancelled()) return out;
     return finish(std::move(expander.companions));
@@ -580,6 +682,15 @@ QString exclusionName(Exclusion reason) {
 }
 bool namedAsSidecar(const fs::path& path) { return classify(leaf(path)).role == Role::Sidecar; }
 bool namedAsPhoto(const fs::path& path) { const Role role = classify(leaf(path)).role; return role == Role::Raw || role == Role::Rendered || role == Role::Derived; }
+bool namedAsVideo(const fs::path& path) { return classify(leaf(path)).role == Role::MotionVideo; }
+bool neverHasSidecar(const fs::path& path) {
+    // Apple's edits of a photo, the small picture that a camera writes beside a video or a RAW file, RawTherapee's processing profile
+    // (RawPedia, "Sidecar Files - Processing Profiles") and DxO PhotoLab's settings (its user guide, ".dop sidecar"). Any other ending is
+    // unknown, and a file with one holds a sidecar back.
+    const QString ext = lastSuffix(leaf(path));
+    for (const char* one : {"xmp", "aae", "thm", "pp3", "dop"}) if (ext == QLatin1String(one)) return true;
+    return false;
+}
 bool requestedByName(const SeenFile& seen, const MutationTarget& now) {
     if (seen.folder || now.kind != TargetKind::File || !namedAsSidecar(now.path)) return false;
 #ifdef Q_OS_WIN
@@ -598,10 +709,38 @@ std::array<std::string, 2> sidecarKeysOf(const fs::path& photo) {
     return {sidecarKey(photo, name), sidecarKey(photo, splitAssetName(name, SidecarStyle::None).stem)};
 }
 std::string sidecarKeyOf(const fs::path& sidecar) { return sidecarKey(sidecar, splitAssetName(leaf(sidecar), SidecarStyle::None).stem); }
-void LeftInPlace::photo(const fs::path& path, bool anyFormat) {
-    if (const Role role = classify(leaf(path)).role; role == Role::Sidecar || (role == Role::Other && !anyFormat)) return;
+void onlyOwnSidecars(Expansion& expansion, std::vector<std::string>* assetKeys) {
+    std::vector<Planned>& all = expansion.included;
+    if (std::none_of(all.begin(), all.end(), [](const Planned& one) { return one.companion; })) return;
+    std::unordered_set<std::string> own;
+    for (const Planned& one : all) if (!one.companion && one.member.role != Role::Sidecar) for (std::string& key : sidecarKeysOf(one.member.path)) own.insert(std::move(key));
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        Planned& one = all[i];
+        if (one.companion && !(goesByName(one) && own.contains(sidecarKeyOf(one.member.path)))) {
+            if (expansion.excluded.size() < kMaxExcludedListed) expansion.excluded.push_back({one.member.path, one.requestedBy, Exclusion::NotApplicable});
+            else ++expansion.excludedNotListed;
+            continue;
+        }
+        if (kept != i) {
+            all[kept] = std::move(one);
+            if (assetKeys) (*assetKeys)[kept] = std::move((*assetKeys)[i]);
+        }
+        ++kept;
+    }
+    all.erase(all.begin() + std::ptrdiff_t(kept), all.end());
+    if (assetKeys) assetKeys->erase(assetKeys->begin() + std::ptrdiff_t(kept), assetKeys->end());
+}
+void LeftInPlace::photo(const fs::path& path, bool anyFormat, bool ownNameOnly) {
+    if (neverHasSidecar(path) || (!anyFormat && classify(leaf(path)).role == Role::Other)) return;
     const QString shown = displayPath(path);
-    for (std::string& key : sidecarKeysOf(path)) photos_.try_emplace(std::move(key), shown);
+    auto keys = sidecarKeysOf(path);
+    photos_.try_emplace(std::move(keys[0]), shown);
+    if (!ownNameOnly) photos_.try_emplace(std::move(keys[1]), shown);
+}
+QString LeftInPlace::neededBy(const fs::path& sidecar) const {
+    const auto photo = photos_.find(sidecarKeyOf(sidecar));
+    return photo == photos_.end() ? QString() : photo->second;
 }
 bool LeftInPlace::sidecar(const fs::path& path) {
     const QString name = leaf(path);

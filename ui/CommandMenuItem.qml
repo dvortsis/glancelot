@@ -17,6 +17,7 @@ MenuItem {
     // `text` keeps the whole name for assistive technology. Put a CommandMenuItem.Rule before such a row.
     property string pattern: ""
     property string targetName: ""
+    readonly property string shownTarget: displayNames.of(targetName)
     property string destination: ""
     function filled(name) { return pattern.replace(/%([12])/g, (marker, n) => n === "1" ? name : destination) } // one pass: a name may hold a marker
     property string iconName: ""
@@ -25,7 +26,7 @@ MenuItem {
     readonly property string keys: host ? host.keyHint(commandId) : ""
     readonly property bool allowed: host ? host.scopeAllows(commandId) : true
     objectName: "menuItem-" + commandId
-    text: label.length ? label : pattern.length ? filled(targetName) : (host ? host.commandLabel(commandId) : commandId)
+    text: label.length ? label : pattern.length ? filled(shownTarget) : (host ? host.commandLabel(commandId) : commandId)
     visible: available
     enabled: allowed
     height: available ? implicitHeight : 0
@@ -68,11 +69,11 @@ MenuItem {
     readonly property real fullWidth: leftPadding + rightPadding + (shortensName ? leastLabel : label.length ? Math.min(rowLabel.implicitWidth, 280 * Theme.textScale) : rowLabel.implicitWidth)
         + (rowIcon.visible ? rowIcon.implicitWidth + Theme.gapSm : 0) + (rowKeys.visible ? rowKeys.implicitWidth + Theme.gapSm : 0)
     TextMetrics { id: around; font: rowLabel.font; text: item.filled("") }
-    TextMetrics { id: wholeName; font: rowLabel.font; text: item.targetName }
+    TextMetrics { id: wholeName; font: rowLabel.font; text: item.shownTarget }
     TextMetrics {
         id: shownName
         font: rowLabel.font
-        text: item.targetName
+        text: item.shownTarget
         elide: Text.ElideMiddle
         elideWidth: Math.max(item.leastName, rowLabel.width - Math.ceil(around.advanceWidth) - 2) // at its least, the row wraps
     }

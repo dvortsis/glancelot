@@ -303,9 +303,9 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::s
     }
     keys.rating = keys.ownRating = found.xmpRating ? found.xmpRating : found.exifRating;
     keys.ratingKnown = found.xmpRating || (found.searched && !found.hidden);
-    // XMP that rejects the photo says nothing about its stars, and EXIF may still have them.
+    // XMP that rejects the photo says nothing about its stars. EXIF may still have them, or a rating that can't be read.
     const bool stars = keys.rating.value_or(0) > 0 || (found.xmpRating.value_or(0) < 0 && found.exifRating.value_or(0) > 0);
-    keys.ownStars = stars ? OwnStars::Some : found.hidden && !found.xmpRating ? OwnStars::Unreadable
+    keys.ownStars = stars ? OwnStars::Some : found.hidden && found.xmpRating.value_or(-1) < 0 ? OwnStars::Unreadable
         : found.unsearched ? OwnStars::NotSearched : OwnStars::None;
     if (!keys.captureTime) keys.captureOffsetMinutes.reset();
     keys.state = keys.captureTime || keys.pixelWidth || keys.rating ? MetaState::Ready : MetaState::Unavailable;
@@ -455,13 +455,8 @@ bool unchanged(const fs::path& path, const FileMeta& listed) {
 }
 
 // Asked just before a file is opened: a sync program may have taken its content away since it was listed.
-bool remoteNow([[maybe_unused]] const QString& path) {
-#ifdef Q_OS_WIN
-    const auto attributes = GetFileAttributesW(detail::systemPath(fs_watch::native(path)).c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && detail::contentIsRemote(attributes);
-#else
-    return false;
-#endif
+bool remoteNow(const QString& path) {
+    return detail::isOnlineOnly(fs_watch::native(path));
 }
 
 // ---- One reader per folder

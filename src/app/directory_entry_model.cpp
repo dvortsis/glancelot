@@ -36,6 +36,7 @@ constexpr qint64 kDrainBudgetMs = 6;
 // every file's row, and this keeps that insert from rewriting the index. See Private::rowOfKey.
 constexpr int kMetaTickMs = 16, kMetaTickBudgetMs = 4, kMetaRowsPerSignal = 64;
 constexpr int kFolderSegment = 1 << 30;
+constexpr int kOnlineOnlyRole = Qt::UserRole + 100; // "onlineOnly", CLOUD-FILES: a photo whose content isn't on this computer
 
 glancelot::SortSpec sortSpec(const QString& key, bool descending) {
     glancelot::SortSpec spec;
@@ -290,7 +291,7 @@ struct DirectoryEntryModel::Private {
             std::size_t to = from + 1;
             while (to < changed.size() && to - from < std::size_t(kMetaRowsPerSignal) && changed[to] == changed[to - 1] + 1) ++to;
             emit q->dataChanged(q->index(changed[from]), q->index(changed[to - 1]),
-                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole, OwnRatingRole});
+                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole, OwnRatingRole, kOnlineOnlyRole});
             from = to;
         }
     }
@@ -451,13 +452,29 @@ struct DirectoryEntryModel::Private {
             } else { finished = std::move(listing); finishedHiddenOnly = look->onlyHidden; drain(); }
             pump();
         });
-        // Every listing leaves out the file that an export is writing.
+        // Every listing leaves out the file that an export is writing, and the files with ratings and edits are hidden items. What is left out
+        // here doesn't count towards the limit, so that isn't the source's to keep.
         directory_scan::Enumerator source = [from = enumerator, look](const std::filesystem::path& folder, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
-            const directory_scan::Sink others = [&sink](glancelot::DirectoryEntry&& entry) {
-                return (entry.kind != glancelot::EntryKind::Folder && glancelot::detail::isExportInProgress(glancelot::detail::nameOf(entry.path))) || sink(std::move(entry));
+            std::size_t taken = 0;
+            bool more = false;
+            const directory_scan::Sink others = [&](glancelot::DirectoryEntry&& entry) {
+                if (entry.kind != glancelot::EntryKind::Folder) {
+                    const auto name = glancelot::detail::nameOf(entry.path);
+                    if (glancelot::detail::isExportInProgress(name)) return true;
+                    if (glancelot::detail::isSidecarName(name)) {
+                        if (!hidden) return true;
+                        entry.hidden = true;
+                    }
+                }
+                if (taken >= limit) { more = true; return false; }
+                ++taken;
+                return sink(std::move(entry));
             };
             look->folder = folder; // the real one, where the way to it has a link
-            return from ? from(folder, hidden, cancel, limit, others) : directory_scan::enumerate(folder, hidden, cancel, limit, others);
+            constexpr auto kAll = std::size_t(-1);
+            auto outcome = from ? from(folder, hidden, cancel, kAll, others) : directory_scan::enumerate(folder, hidden, cancel, kAll, others);
+            if (more) { outcome.truncated = true; outcome.cancelled = cancel.stop_requested(); }
+            return outcome;
         };
         directory_scan::Request scan{directory, sort, includeHidden, kMaxEntries, identities, tuning, std::move(source), beforeProbes, facts ? facts : tickedIn};
         watcher->setFuture(QtConcurrent::run(pool, [scan = std::move(scan), queue = arrivals, cancel = stop.get_token(), token, look] {
@@ -887,6 +904,7 @@ QVariant DirectoryEntryModel::data(const QModelIndex& index, int role) const {
     case KindRole: return kindAt(index.row());
     case LinkRole: return row.link;
     case HiddenRole: return row.hidden;
+    case kOnlineOnlyRole: return row.remote && row.kind == glancelot::EntryKind::Image;
     case SizeRole: return row.size;
     case ModifiedRole: return row.modified < 0 ? QVariant{} : QVariant(QDateTime::fromMSecsSinceEpoch(row.modified));
     case SelectedRole: return d->selected.contains(row.key);
@@ -907,7 +925,7 @@ QVariant DirectoryEntryModel::data(const QModelIndex& index, int role) const {
     }
 }
 QHash<int, QByteArray> DirectoryEntryModel::roleNames() const {
-    return {{NameRole, "name"}, {PathRole, "path"}, {KindRole, "kind"}, {LinkRole, "isLink"}, {HiddenRole, "isHidden"},
+    return {{NameRole, "name"}, {PathRole, "path"}, {KindRole, "kind"}, {LinkRole, "isLink"}, {HiddenRole, "isHidden"}, {kOnlineOnlyRole, "onlineOnly"},
             {SizeRole, "size"}, {ModifiedRole, "modified"}, {SelectedRole, "isSelected"}, {CursorRole, "isCursor"},
             {CurrentRole, "isCurrent"}, {CaptureTimeRole, "captureTime"}, {PixelWidthRole, "pixelWidth"},
             {PixelHeightRole, "pixelHeight"}, {RatingRole, "rating"}, {MetaStateRole, "metaState"}, {OwnRatingRole, "ownRating"}};

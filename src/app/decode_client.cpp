@@ -2,6 +2,7 @@
 #include "decode_ladder.hpp"
 #include "decoder_ahead.hpp"
 #include "fs_source_token.hpp"
+#include "opened_online.hpp"
 #include "../worker/decode_protocol.hpp"
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -43,9 +44,11 @@ QString DecodeClient::defaultProgram() {
 
 QStringList DecodeClient::workerArguments(const Request& request) {
     if(request.revisionOnly)return request.leadingArguments+QStringList{"--source-revision",request.file};
-    if(request.edge>0)return request.leadingArguments+QStringList{"--tier",QLatin1String(decodeTierName(request.tier).data()),"--edge",QString::number(request.edge),request.file};
-    if(request.tier==DecodeTier::Preview)return request.leadingArguments+QStringList{"--tier","preview",request.file};
-    return request.leadingArguments+QStringList{request.file};
+    QStringList first=request.leadingArguments;
+    if(const auto opened=OpenedOnline::version(request.file);!opened.isEmpty())first<<"--opened"<<opened;
+    if(request.edge>0)return first+QStringList{"--tier",QLatin1String(decodeTierName(request.tier).data()),"--edge",QString::number(request.edge),request.file};
+    if(request.tier==DecodeTier::Preview)return first+QStringList{"--tier","preview",request.file};
+    return first+QStringList{request.file};
 }
 
 std::optional<QString> DecodeClient::responseSourceToken(const QJsonObject& message) {

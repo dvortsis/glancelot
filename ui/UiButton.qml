@@ -25,9 +25,8 @@ Button {
     readonly property bool filled: variant === "primary" || variant === "danger"
     readonly property bool fillApart: visualFocus && (filled || dangerFilled)
     readonly property int fillInset: fillApart ? Theme.focusWidth + Theme.gapXxs : 0
-    // In a dialog's footer (UiDialog sets it) a key answers only by a press of its own: not by the repeats of a held key, nor by
-    // letting go of one that was pressed elsewhere.
-    property bool ignoreKeyRepeat: false
+    // A key presses a button only by a press of its own: not by the repeats of a held key, nor by letting go of one that was pressed elsewhere.
+    property bool ignoreKeyRepeat: true
     // While the button takes every key as input (ShortcutRecorder), Enter goes on to Keys.onPressed like the others.
     property bool takesEveryKey: false
     property color foreground: variant === "primary" ? Theme.textOnPrimary : (dangerFilled ? Theme.background : Theme.text)

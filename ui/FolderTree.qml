@@ -356,13 +356,14 @@ Rectangle {
                     required property string name
                     required property string path
                     required property string alias
+                    readonly property string shownName: displayNames.of(name)
                     required property bool isCurrent
                     required property bool available // false: a folder of the other system, from its settings file (IN-06)
                     readonly property bool cursor: ListView.isCurrentItem && favoritesList.activeFocus
                     width: ListView.view.width - favoritesList.leftMargin - favoritesList.rightMargin
                     height: Theme.rowHeight
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: name + (isCurrent ? ", " + qsTr("current folder") : "")
+                    Accessible.name: shownName + (isCurrent ? ", " + qsTr("current folder") : "")
                     Accessible.description: favNote.text
                     Accessible.selected: isCurrent
 
@@ -412,7 +413,7 @@ Rectangle {
                         textFormat: Text.PlainText
                         id: favLabel
                         anchors { left: favGlyph.right; leftMargin: Theme.gapXs; right: favNote.left; rightMargin: favRow.available ? 0 : Theme.gapXs; verticalCenter: parent.verticalCenter }
-                        text: favRow.name
+                        text: favRow.shownName
                         elide: Text.ElideRight
                         color: favRow.available ? Theme.text : Theme.muted
                         font.pixelSize: Theme.textBody
@@ -431,7 +432,7 @@ Rectangle {
                     }
                     ToolTip.visible: favHover.hovered && (favLabel.truncated || favRow.alias.length > 0 || !favRow.available)
                     ToolTip.delay: 400
-                    ToolTip.text: favRow.alias.length > 0 ? (favRow.alias + " (" + favRow.path + ")") : favRow.path
+                    ToolTip.text: favRow.alias.length > 0 ? (favRow.shownName + " (" + displayNames.of(favRow.path) + ")") : displayNames.of(favRow.path)
                 }
             }
 
@@ -505,10 +506,10 @@ Rectangle {
                         UiButton {
                             objectName: "crumb-" + index
                             anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.label
+                            text: displayNames.of(modelData.label)
                             variant: index === panel.crumbList.length - 1 ? "outline" : "quiet"
-                            tip: modelData.path
-                            Accessible.name: qsTr("Go to %1").replace("%1", () => modelData.label) + (index === panel.crumbList.length - 1 ? ", " + qsTr("current folder") : "")
+                            tip: displayNames.of(modelData.path)
+                            Accessible.name: qsTr("Go to %1").replace("%1", () => text) + (index === panel.crumbList.length - 1 ? ", " + qsTr("current folder") : "")
                             onClicked: viewer.navigateDirectory(modelData.path)
                         }
                     }
@@ -528,7 +529,7 @@ Rectangle {
                 iconOnly: true
                 text: qsTr("Back")
                 tip: typeof folderHistory !== "undefined" && folderHistory.backDirectory.length > 0
-                     ? qsTr("Back to %1 (Alt+Left)").replace("%1", () => folderHistory.backDirectory)
+                     ? qsTr("Back to %1 (Alt+Left)").replace("%1", () => displayNames.of(folderHistory.backDirectory))
                      : qsTr("Back (Alt+Left)")
                 enabled: typeof folderHistory !== "undefined" && folderHistory.canGoBack
                 visible: typeof folderHistory !== "undefined"
@@ -542,7 +543,7 @@ Rectangle {
                 iconOnly: true
                 text: qsTr("Forward")
                 tip: typeof folderHistory !== "undefined" && folderHistory.forwardDirectory.length > 0
-                     ? qsTr("Forward to %1 (Alt+Right)").replace("%1", () => folderHistory.forwardDirectory)
+                     ? qsTr("Forward to %1 (Alt+Right)").replace("%1", () => displayNames.of(folderHistory.forwardDirectory))
                      : qsTr("Forward (Alt+Right)")
                 enabled: typeof folderHistory !== "undefined" && folderHistory.canGoForward
                 visible: typeof folderHistory !== "undefined"
@@ -586,7 +587,7 @@ Rectangle {
                     viewer.cancelDirectoryNavigation(); text = viewer.directory; modified = false; if(panel.arrangementMode)panel.dismissed();else panel.focusList(); event.accepted = true
                 }
                 ToolTip.visible: hovered && !activeFocus
-                ToolTip.text: viewer.directory
+                ToolTip.text: displayNames.of(viewer.directory)
                 Connections {
                     target: viewer
                     function onStateChanged() {
@@ -620,7 +621,7 @@ Rectangle {
                     width: parent.width
                     alignment: Qt.AlignLeft
                     iconName: "folder"
-                    text: panel.suggestions[index]
+                    text: displayNames.of(panel.suggestions[index])
                     focusPolicy: Qt.NoFocus
                     onClicked: { panel.acceptSuggestion(panel.suggestions[index]); address.forceActiveFocus() }
                 }
@@ -701,6 +702,7 @@ Rectangle {
                 objectName: "folderRow"
                 required property int index
                 required property string name
+                readonly property string shownName: displayNames.of(name)
                 required property string path
                 required property int depth
                 required property bool expanded
@@ -713,7 +715,7 @@ Rectangle {
                 width: ListView.view.width - list.leftMargin - list.rightMargin
                 height: Theme.rowHeight
                 Accessible.role: Accessible.TreeItem
-                Accessible.name: name + (isCurrent ? ", " + qsTr("current folder") : "") + (nodeState === 3 ? ", " + qsTr("no access") : "")
+                Accessible.name: shownName + (isCurrent ? ", " + qsTr("current folder") : "") + (nodeState === 3 ? ", " + qsTr("no access") : "")
                 Accessible.description: expandable ? (expanded ? qsTr("Expanded") : qsTr("Collapsed")) : "" // state in words: Qt 6.8 QML has no expandable/expanded accessibility properties
                 Accessible.selected: isCurrent
 
@@ -812,14 +814,14 @@ Rectangle {
                     textFormat: Text.PlainText
                     id: nameLabel
                     anchors { left: glyph.right; leftMargin: Theme.gapSm - Theme.gapXxs; right: stateNote.text.length > 0 ? stateNote.left : parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
-                    text: row.name
+                    text: row.shownName
                     elide: Text.ElideRight
                     color: row.nodeState === 3 ? Theme.muted : Theme.text
                     font.pixelSize: Theme.textBody
                     font.weight: row.isCurrent ? Font.DemiBold : Font.Normal
                 }
                 // Full name when it is cut off, and the reason behind a state note.
-                readonly property string tip: (nameLabel.truncated ? row.name : "")
+                readonly property string tip: (nameLabel.truncated ? row.shownName : "")
                     + (row.nodeState === 3 ? (nameLabel.truncated ? " — " : "") + qsTr("This folder cannot be listed")
                        : row.nodeState === 4 ? (nameLabel.truncated ? " — " : "") + qsTr("Some folders are not shown because the list limit was reached") : "")
                 ToolTip.visible: rowHover.hovered && tip.length > 0

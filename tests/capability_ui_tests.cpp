@@ -1,6 +1,7 @@
 // D2 (docs/contracts/CAPABILITY.md): Settings > Capabilities, the lines of the metadata inspector and the check of the reference window,
 // through the shipped Main.qml with the real service and the real decoder. Monitors, the drive and the display system are made up.
 // With GLANCELOT_CAPABILITY_SHOTS set, pictures go to the log as text.
+#include "main_thread_warnings.hpp"
 #include "ui_test_support.hpp"
 #include "capability_service.hpp"
 #include <QAccessible>
@@ -8,7 +9,9 @@
 #include <QColorSpace>
 #include <QDataStream>
 #include <QDirIterator>
+#include <QFont>
 #include <QSignalSpy>
+#include <QtMath>
 #include <algorithm>
 #include <cstdio>
 
@@ -159,7 +162,7 @@ private slots:
     }
     void init() {
         config = std::make_unique<QTemporaryDir>(); QVERIFY(config->isValid()); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8());
-        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(CapabilityPage|MetadataHud)\\.qml:.*[Bb]inding loop"));
+        failOnMainThreadWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(CapabilityPage|MetadataHud)\\.qml:.*[Bb]inding loop"));
     }
 
     void settingsListAllFourSections() {
@@ -203,6 +206,14 @@ private slots:
             int headings = 0, tall = 0; QQuickItem* before = nullptr; // the first line of the group before
             h.window->resize(540, 360); h.viewer.setTextScale(scale); QVERIFY(activate(h)); QVERIFY(openPage(h));
             QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && h.window->activeFocusItem()->property("text").toString() == "Capabilities", kWait);
+            if (scale > 1) { // the name of a monitor takes more lines than the page has, whatever font the system gives
+                const QString id = "capabilityRow-display.ID-XB271HU.refresh"; QTRY_VERIFY_WITH_TIMEOUT(item(h, id), kWait);
+                const auto texts = visibleItems(item(h, id));
+                const auto label = std::find_if(texts.begin(), texts.end(), [](QQuickItem* at) { return at->property("text").toString().startsWith("Refresh rate"); }); QVERIFY(label != texts.end());
+                const int letters = (*label)->property("font").value<QFont>().pixelSize(); QVERIFY(letters > 0); // no line is lower than that
+                h.facts.displays[1].model = QStringList(qCeil(scroller(*label)->height() / letters) + 1, "XB271HU").join('\n'); emit h.viewer.displayManager()->displaysChanged();
+                QTRY_VERIFY_WITH_TIMEOUT(item(h, id)->height() > scroller(item(h, id))->height(), kWait);
+            }
             for (const char* group : kGroups) {
                 const auto expected = rows(h, group); QVERIFY(expected.size() > 1);
                 const auto here = [&] { return expected.contains(h.window->activeFocusItem()); };
@@ -229,8 +240,13 @@ private slots:
                     QVERIFY(std::count_if(expected.begin(), expected.end(), [](QQuickItem* row) { return row->activeFocusOnTab(); }) == 1); // Tab leaves the group
                     QVERIFY(!spoken(expected[i]).isEmpty());
                 }
-                step(Qt::Key_Down); QVERIFY(h.window->activeFocusItem() == expected.last()); // the end
-                step(Qt::Key_Up); QVERIFY(h.window->activeFocusItem() == expected[expected.size() - 2]);
+                const auto where = [&] {
+                    auto* at = h.window->activeFocusItem(); auto* flick = at ? scroller(at) : nullptr;
+                    return flick ? QString("%1 at %2 %: on %3, from %4, %5 high, in a page of %6 at %7 of %8").arg(group).arg(100 * scale).arg(at->objectName()).arg(at->mapToItem(flick, QPointF()).y())
+                        .arg(at->height()).arg(flick->height()).arg(flick->property("contentY").toReal()).arg(flick->property("contentHeight").toReal()) : QString(group) + ": no line";
+                };
+                step(Qt::Key_Down); QVERIFY2(h.window->activeFocusItem() == expected.last(), qPrintable(where())); // the end
+                step(Qt::Key_Up); QVERIFY2(h.window->activeFocusItem() == expected[expected.size() - 2], qPrintable(where()));
 
                 // Back to the first line: its heading and summary come along where all of it fits.
                 for (qsizetype i = 0; i < expected.size() && h.window->activeFocusItem() != expected[0]; ++i) step(Qt::Key_Up);
