@@ -1,9 +1,9 @@
 # MARKS-AT-FORCED-EXIT handoff: marks that couldn't be saved are offered at the next start
 
 - **Branch:** `claude/marks-exit`, PR [#192](https://github.com/dvortsis/glancelot/pull/192), a draft. The tip is the head of the PR.
-- **Base:** `2bdb234c704e4905715cd68b8cc782abfac5a185`, a commit of `lead/integrate-25`. Round 1 began at `c94445fc`.
-- **Second round.** The review (`docs/verification/MARKS-AT-FORCED-EXIT-REVIEW.md` on `claude/review-marks-exit`) saw `bf86f28c`. The fixes are the commits from `bb59f480` on; `git diff 90e1208a..HEAD` shows only them. Before them, `lead/integrate-25` was merged twice, at `070c72c8` and at `2bdb234c`. **Neither merge had a conflict.** Git joined changes of both sides in `src/app/culling_controller.cpp`, `cmake/CullingTests.cmake` and `translations/glancelot_en_XA.ts` by itself.
-- **Runs:** nothing of this packet had been compiled when this was written. The runs of round 1 were taken out of the line before they started. A plain run and one with faults are queued on the Linux machine for the head of the PR, and the plan for Windows is in the line for that machine. Which rows must be green and red is below.
+- **Base:** `0c2497aa70814c3b3dc5e2c19168516408ef0f40`, the tip of `lead/integrate-25` when it was merged. Round 1 began at `c94445fc`.
+- **Third round.** The second review (`docs/verification/MARKS-AT-FORCED-EXIT-REVIEW-R2.md` on `claude/review-marks-exit-r2`) saw `826fb457`. Then `lead/integrate-25` was merged at `d76b614c`, and the fixes follow it: `git diff d76b614c..HEAD` shows only them. The merge had one conflict, two new lines at the same place of a list in `tests/path_writes_tests.cpp`. Both stay.
+- **Runs:** nothing of this packet had been compiled when this was written. The runs of rounds 1 and 2 were taken out of the line before they started. A plain run and one with faults are queued on the Linux machine for the head of the PR. What must be green and red is below.
 - **Two parts.** (a) `fde72eb8`, `fix(culling)`: the whole wait is used. (b) the commits after it: the marks are kept and offered. (a) works without (b).
 
 ## What a person sees
@@ -61,20 +61,49 @@ The last mark that a person gave a photo wins, wherever it came from. In doubt n
 | 22 | the same | no sidecar, or one that is older | written | same |
 | 23 | any mark | unreadable sidecar, missing photo, missing folder | not written, stays kept, named | same |
 | 24 | any mark | renamed in Glancelot, or its folder | follows | `aRenamedPhotoKeepsItsMark` |
+| 25 | 5 stars, or a rejection. The photo has no sidecar | another program changes the rating inside the photo | doubt. Also where nobody knows the rating from before or from now and the photo's size or time is another one | `whatIsInsideThePhotoCounts`, `anotherProgramRatesInsideThePhoto` |
+| 26 | the same | the photo was changed, and the rating inside is the same | written | same |
+| 27 | a pick, "no flag" or a label | the size or time of the photo is another one | doubt, because nobody reads these inside a photo | `whatIsInsideThePhotoCounts` |
+| 28 | 5 stars | the photo was changed, and the person gives 2 in a row that is known only from the listing; they are saved, or fail too | the 5 end at the key | `aKeyCountsForAChangedRow` |
+| 29 | 5 stars | the person gives 2, and the grid takes the photo for another file at that moment | doubt while the 2 aren't saved | `anOpenMarkOfTheSamePhotoCounts` |
+| 30 | 5 stars | the person gives 2 in another window, which can't save them | doubt. When both have closed, the next start writes the 2 | `anotherWindowHasANewerMark` |
+| 31 | 2 stars, in a window that couldn't save them | another window saves an older kept mark, so the sidecar looks newer | doubt | `whatMayStillBeWritten`, `aLateMarkIsNoted` |
+| 32 | any mark | the sidecar was changed within 5 s after it | doubt, because that can have been an older mark of another window | `whatMayStillBeWritten` |
+| 33 | two windows marked the same photo, and the clock was set back or forward between the two marks | nothing | doubt, unless more time than that lies between them | `aClockThatWasSetBackIsADoubt` |
 
 Known gaps of the rule:
 
 - If another program, or another window, sets exactly the value that the photo had before the kept mark, no trace of it is there, and the kept mark is written (row 4, but from outside).
-- A pick was kept, the photo is rejected, and then it gets stars, which end the rejection. The kept pick doesn't come back; the notice says that the sidecar was changed since.
+- Two marks of one photo were kept, 3 and then 4 stars. If another program gives it 3 later, that looks like the first of the two, and 4 is written (R2-5).
+- A pick was kept, the photo is rejected, and then it gets stars, which end the rejection. The kept pick doesn't come back; the notice says that the sidecar was changed since. The same goes for a pick on a photo that was rejected (R2-8).
 - A kept mark that ended at a key leaves the file when the saving ends, or when the app closes. If the app is killed in between, the next start still offers it. Mostly the sidecar shows that it is older; in row 4 it doesn't.
 - A move to another drive makes a new file, so the kept mark stays as "may be another photo". For 1.1.
+
+### From the other side: who writes a kept mark, and what it can't see
+
+Only `checked()` in `src/app/culling_controller.cpp` sends kept marks on. They then go the way of every other mark: `holdTogether()`, `handOver()`, `SidecarService`. The file with kept marks is written by `Store::save()` alone, which joins and never drops a newer mark.
+
+| Newer mark | Seen by | Not seen |
+| --- | --- | --- |
+| in a sidecar | `check()`, by value, time and the note about late marks | the value from before, set again; the value of a kept mark that isn't the last one (R2-5) |
+| inside the photo | `check()`, by the rating and by size and time | a pick or a label, if the program leaves size and time as they were. A rating in the same case, if nobody knew the rating from before, or it can't be read now. A rating inside the other half of a RAW and JPEG pair |
+| a key in this window, saved | it ends the kept mark at once (`endOlder()`) | nothing known |
+| a key in this window, waiting or failed | the same, and `isOpen` in `checked()` | nothing known |
+| a key during the check | the answer isn't used | nothing known |
+| a key after the check, while the kept mark is on its way | the order of the line: the later key is written later | nothing known |
+| a failed mark in another window | its file, which `checked()` has read last | one that fails after that reading, or whose file couldn't be written |
+| a mark in another window that is still waiting | not seen, unless that window is closing | **Yes.** It is written soon, and then mostly after the kept one. If it fails, its file has it, and the next start is in doubt (row 31) |
+| another window or program writes the photo's sidecar between the check and the write of the kept mark | the service sees a change only during its own write | **Yes**, for the time that the kept marks wait in the line. Many photos on a slow drive make it longer. Open question 2 |
+| a late mark of another window, just saved | the note, which is written right after the sidecar | the moment between the two |
+| a mark on another computer, for a photo on a share | its sidecar | a mark that isn't saved there. Each computer has its own settings folder |
 
 ## Limits
 
 - 100,000 marks. The newest stay, and the offer says how many had no room.
 - The file holds paths. It isn't part of an export of the settings or of a report, because neither reads other files of the folder.
 - A damaged file is renamed to `marks-to-save-<n>-damaged-<k>` and named in a notice. Nothing in it is used. Paths get the checks of journal records. A file of a later version is left alone.
-- The file is for closing, log-off and shutdown. While the app runs as usual, it isn't written.
+- While every mark is saved, the file isn't written. Marks that failed are in it as soon as the saving ends, so that other windows see them. So they also outlive a crash.
+- `marks-saved-late` beside it has one time: when a mark was last saved more than 5 s after its key. An empty or damaged one counts as "just now", which means doubt.
 
 ## Decisions taken
 
@@ -93,11 +122,17 @@ Known gaps of the rule:
 | If the kept marks change during the check, its answer isn't used | Sorting out which part is still true | The second look costs little, and nobody hears "saved already" too early |
 | A time in the future isn't damage | Setting the file aside | The clock can have been wrong. Such a time is no proof that a sidecar is older |
 | What the file says before a mark is now an object with names | The list of four | Single parts can be unknown. No version with the old form was released |
-| The wait at closing is shared: what the file with the marks takes comes off the wait for the writes, and a drive that didn't answer isn't asked twice | A wait for each | Two drives that hang take no longer than one, at most 11 s by adding up the limits |
+| A photo that was changed since is doubt, unless the rating inside is known from before and the same now. For a pick or a label it is always doubt | Always doubt; or the rating alone | Programs that write a caption or turn the photo don't cost the stars, and nobody here can read a pick or a label inside |
+| If only the change time of the file differs, the rating inside is compared where it is known, and else the mark is written | Doubt | A backup, a new name or an attribute moves that time too, and then every kept mark would be in doubt |
+| The rating from before is taken at the key, and only if it is known then | Reading it later | Later, it could be the newer one |
+| Another window's failed marks are found in its file, which is written at once | A connection between the windows | The files and their locks are there already |
+| Each mark has the distance between the clock and the time since the start of the system | The clock alone | That shows a clock that was set, without asking anybody |
+| Marks are in doubt if the sidecar was written within 5 s after them, or a late mark was saved since | Taking every newer sidecar for a newer mark | It can be an older mark that took its time (R2-4) |
+| The wait at closing is shared: what the file with the marks takes comes off the wait for the writes, both times that it is written share 3 s, and a drive that didn't answer isn't asked twice | A wait for each | Two drives that hang take no longer than one, at most 11 s by adding up the limits |
 
 ## Files
 
-`git diff --name-only 2bdb234c..HEAD`: `CMakeLists.txt` (one line, granted), `app/main.cpp` (one line), `cmake/CullingTests.cmake` (the two new sources), `cmake/KeptMarksTests.cmake`, `src/app/kept_marks.*`, `src/app/culling_controller.*`, `src/app/sidecar_service.*` (the signal, and the shared wait), `src/app/file_grid_wiring.hpp` (which files the person sees), `src/app/command_registry.cpp` (own block), `ui/KeptMarks.qml`, `ui/SavingMarks.qml` (two sentences), `ui/Main.qml` (three lines), `ui/CompareFlow.qml` (one word), `tests/kept_marks_tests.cpp`, `tests/kept_marks_ui_tests.cpp`, `tests/culling_controller_tests.cpp` (one test), `tests/path_writes_tests.cpp` (two lines), `translations/glancelot_en_XA.ts` (40 messages, added by a script because `lupdate` isn't here), `docs/SUPPORTED-CAPABILITIES.md` (one row), `docs/RELEASING.md` (the list of files that later versions read).
+`git diff --name-only 0c2497aa..HEAD`: `CMakeLists.txt` (one line, granted), `app/main.cpp` (one line), `cmake/CullingTests.cmake` (the two new sources), `cmake/KeptMarksTests.cmake`, `src/app/kept_marks.*`, `src/app/culling_controller.*`, `src/app/sidecar_service.*` (the signal, and the shared wait), `src/app/file_grid_wiring.hpp` (which files the person sees), `src/app/command_registry.cpp` (own block), `ui/KeptMarks.qml`, `ui/SavingMarks.qml` (two sentences), `ui/Main.qml` (three lines), `ui/CompareFlow.qml` (one word), `tests/kept_marks_tests.cpp`, `tests/kept_marks_ui_tests.cpp`, `tests/culling_controller_tests.cpp` (one test), `tests/path_writes_tests.cpp` (two lines), `translations/glancelot_en_XA.ts` (40 messages, added by a script because `lupdate` isn't here), `docs/SUPPORTED-CAPABILITIES.md` (one row), `docs/RELEASING.md` (the list of files that later versions read).
 
 `ui/Main.qml`, `app/main.cpp` and `docs/RELEASING.md` weren't named in the brief. The notice, the window and the settings folder can't be reached without the first two. The third has the rule for such files.
 
@@ -131,9 +166,21 @@ One patch has all faults. Each `km_fault_<n>` runs one test with one fault, and 
 | `_26` | a kept mark doesn't follow a new name | `aRenamedPhotoKeepsItsMark` |
 | `_28` | an unclear answer isn't told apart from a newer mark | `whatMayStillBeWritten` |
 | `_30` | no limits for the time and the count | `whatIsDamagedIsNotUsed` |
+| `_32`, `_33`, `_34` | another rating inside doesn't count; an unknown one counts as the same; a pick or a label doesn't mind a changed photo | `whatIsInsideThePhotoCounts` (`_32` also `anotherProgramRatesInsideThePhoto`) |
+| `_35` | a row from the listing doesn't end the mark of a changed photo | `aKeyCountsForAChangedRow` |
+| `_36` | an unsaved mark of the same photo doesn't count | `anOpenMarkOfTheSamePhotoCounts` |
+| `_37`, `_38` | other windows' files aren't read; failed marks go to the file only at closing | `anotherWindowHasANewerMark` |
+| `_39` | a late mark isn't noted | `aLateMarkIsNoted` |
+| `_40`, `_41` | the note doesn't count; a sidecar that was written right after the mark counts as newer | `whatMayStillBeWritten` |
+| `_42` | a clock that was set doesn't count | `aClockThatWasSetBackIsADoubt` |
+| `_43` | each wait for the file has 3 s of its own | `twoSlowSavesShareOneLimit` |
+| `_44` | the rating inside comes from the app's memory, not from the drive | `anotherProgramRatesInsideThePhoto` |
+| `_45`, `_46` | the clock, or the rating inside, isn't kept | `whatIsKeptComesBack`, `theFormatStays` |
 | `kept_marks_ui` | the button saves nothing; closing discards; the damaged file isn't named; one mark has no words of its own; `unsavedKept` is always true | all five tests |
 
-In the run with faults, every `km_fault_<n>` from 01 to 31 and `kept_marks_ui` must be red, and `kept_marks`, which has no fault then, green. In the plain run everything must be green.
+In the run with faults, every `km_fault_<n>` from 01 to 46 and `kept_marks_ui` must be red, each by a failed comparison and not by its time limit. `kept_marks`, which has no fault then, and the three `km_control_…` must be green. The controls only list the tests of the three programs, so they are red if a program wasn't built or doesn't start. In the plain run everything must be green.
+
+**A build error isn't a red test.** The log then has `ninja: build stopped` and `TT EXIT 95`, and no line `Test #`. A program that is missing shows as "Not Run", and its control is red. In both cases the run says nothing about the faults. Fault 19 didn't compile in round 2; it does by reading now, and each of the 46 was read as code in its place.
 
 One assertion of round 1 changed on purpose: in `theFileComesBeforeTheWrites` the key for p01 now ends its kept mark, so the notice is "These marks are saved already." and no longer names p01.
 
@@ -144,8 +191,8 @@ Covered: a drive that is slow at the end, one that refuses every write, an end b
 ## Unverified
 
 - Compiling, and every test, until the two runs are read. Windows entirely.
-- The shared wait at closing with two drives that hang. It follows from the limits in the code, and no test measures it.
-- The time that 100,000 kept marks take on the GUI thread, at a key and at the offer (N-9 of the review).
+- The shared wait at closing with two drives that hang. A test measures the two saves of the file. That it comes off the wait for the writes follows from the limits in the code.
+- The time that 100,000 kept marks take on the GUI thread, at a key and at the offer, and now also each time the saving ends with failed marks (N-9 of the review).
 - A real log-off and shutdown, on both systems. The user can do that from a RUNBOOK packet.
 - The look of the notice and the window at 200 % text. They use the notice and the dialog frame that all others use.
 
@@ -158,5 +205,6 @@ Covered: a drive that is slow at the end, one that refuses every write, an end b
 ## Open questions for the lead
 
 1. The command "Marks that weren't saved" is new to the person. Without it, a closed notice couldn't be reopened and nothing could be discarded. Is that right for 1.0?
+2. Between the check and the write of a kept mark, another program can change the sidecar, and the kept mark is then written over it. The service would have to take the state that the check has seen along as a condition. That changes `SidecarService` for all marks, so it isn't in this packet. Is the gap acceptable for 1.0?
 
 `ui-design-skills`: application-interface-design was read for the notice.
