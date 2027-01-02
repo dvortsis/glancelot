@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/b9-restore-ui`, PR [#27](https://github.com/dvortsis/glancelot/pull/27), a draft. The tip is the head of the PR.
 - **Base:** `caf9d0af`, the head of `lead/integrate-24`. The November version of this packet was cut from `15a8fe83`. It is replaced, not extended.
-- **Runs:** none has finished. This code has not been compiled yet. `5777b0925fc4a77c8d68f359a5f2b929fd565532` is queued on the Linux machine as `b9-5777b092-compile` and, with faults, as `b9-5777b092-faults`. Nothing after that commit changes code.
+- **Runs:** none has finished. This code has not been compiled yet. `03f682e0ecfa34707de350bd95f8ece6edbaa4bb` is queued on the Linux machine as `b9-03f682e0-compile` and, with faults, as `b9-03f682e0-faults`. Nothing after that commit changes code.
 
 ## What a person sees
 
@@ -47,7 +47,7 @@ No. The whole restore needed one function of 25 lines beside `activateTab()`, an
 
 ## Tests
 
-Fail-before is one patch with a fault for each test. It is applied in the run `b9-5777b092-faults`.
+Fail-before is one patch with a fault for each test. It is applied in the run `b9-03f682e0-faults`.
 
 | Test | Must be red with the faults, because |
 | --- | --- |
@@ -62,6 +62,7 @@ Fail-before is one patch with a fault for each test. It is applied in the run `b
 | `aResetNamesTheFile` | the whole path is passed on |
 | `restore_ui` `itAsksAndTheKeyboardAnswers`, `whatMattersMoreGoesFirst` | the notice takes the keyboard |
 | `afterClosingTheCommandStillRestores` | closing restores |
+| `itSaysWhatHasNoRoom` | the notice doesn't come back for what has no room |
 | `itEndsAComparisonAsAnyTabDoes` | a switch of tabs leaves the comparison open |
 | `aMarkThatWaitsIsStillSaved` | the restore takes the stars off |
 | `itLiesOverNothing`, the small rows; `itWaitsUntilThereIsRoom` | the notice doesn't look what it covers |
