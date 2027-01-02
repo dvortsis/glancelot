@@ -1,6 +1,6 @@
 # F3 review, round 3: the information panel in a low window
 
-**Verdict: CHANGES REQUIRED.** The head compiles on Linux, but its first run is red in five places: two in `map_link_ui` (B1) and three in `metadata_inspector_ui`, two of them green before this push (B2). By reading, B1 lies in the tests. Whether B2 does too has to be shown by a run. Apart from that open question, the app's change is right.
+**Verdict: CHANGES REQUIRED.** The head compiles on Linux, but its first run is red in five places: two in `map_link_ui` (B1) and three in `metadata_inspector_ui`, two of them green before this push (B2). By reading, the causes of both lie in the tests, and a person meets neither. For B2 a run has to confirm that. Apart from that, the app's change is right.
 
 The run `two` of `d35269e5` ended while this was being written. The logs `plain`, `faults`, `faults2`, `faults3` and `shots` were still empty, and there is no Windows log of this head.
 
@@ -24,18 +24,26 @@ The run `two` of `d35269e5` ended while this was being written. The logs `plain`
 
 *The new wait.* When the question closes, the keys go back to the button in the panel's own window, so that window is the active one. The photo is in the other window, and a window without the keys has no item with the active focus (`ui/Main.qml:464`). So the photo most likely never gets it, and the wait ends after 15 seconds. The log doesn't say which half of the condition failed.
 
+*Does a person meet this?* By reading, no. Who starts a comparison from the panel's own window gets the main window in front (`focusContent()` while comparing). Who ends it from the panel's window, with Esc for example, keeps the keys there: `focusContent()` brings only a preview with a window of its own to the front, not the main window. That window knows the viewer's shortcuts too (`ui/DetachedPaneHost.qml`), so the next photo is one key away. And what took the focus from "Show on map" was the command that `init()` runs, not the comparison. In the app that command is a person's own wish to see the photo, and the focus follows before the next key.
+
 What to do: take the wait out of the comparison test, or wait only for the end of `comparing`. Wait in `init()`, after `view-preview`, until the queued call has run. For example, take the focus from the photo first, run the command, and wait until the photo has the focus. The cause and the lesson in the handoff change with it: a test that runs a command waits for the focus that the command gives.
 
 `theTwoViewsInALowPanel` is green, but it doesn't wait for its window size. One line as in `nothingIsCutOff`, waiting until the window has 540x360, makes sure that it looks at the low panel.
 
 **B2. Three tests of `metadata_inspector_ui` are red, and two of them were green on `2a32bede`.** `aLongListIsSortedAndSaysWhereItEnds` (line 181, the focus is on "All details" instead of the line) and `thePointer` (line 225, the line "XMP" isn't there) passed before on Linux and on Windows. `theScrollPositionOutlastsAPhotoWithoutTheLine` failed at `begin()` then and gets further now, but fails at line 312.
 
-The likely cause is the test. `press()` now waits until the panel has come to rest and then clicks, so the list is made after those frames. `begin()` then asks only whether a line exists. A list makes its first line even while it has no height yet, so the test goes on before the list is laid out, and places lines in a list without room. Before, the click came together with the panel's first frame, which laid out the list as well.
+The cause, by reading: `begin()` goes on before the list is laid out.
 
-But this push also moved the list into the page, so the app could be the cause, and reading doesn't settle it. What to do:
+- "All details" makes the list at once, and a list makes its first line even while it has no height. The list gets its height with the next frame. `begin()` only asks whether the details are there and a line exists, and both are true before that frame.
+- In a list without height no line can be placed or found. That is what the tests report: no line "XMP" after going to it, and no line at the top (-1000). In the first test three keys are pressed before the layout, and the line loses the focus when it comes.
+- The old `press()` clicked while the panel's first frames were still to come, and one of those laid out the list. The new one waits until they are over. So the new `press()` brought it out, and `begin()` was never safe.
 
-- Let `begin()` wait until the list has its height and stays in its place for two frames, as `press()` does for the button.
-- Add `metadata_inspector_ui` to the run `faults3`, which has the old panel with the new `press()`, before `begin()` is changed. If the three are red there too, the cause is the test. If they are green, the new panel loses the line or its place, and that is a fault of the app.
+Against a fault of the new panel speaks the same run. Once the list has its height, `nothingIsCutOff` goes to every line and finds it, in all eleven rows. `theKeyboardReachesAndCopiesATag` walks the whole list with the keys, and `theSameLineInTheNextPhoto` keeps the line and its place. A person can't press anything before that one frame.
+
+It isn't proven, because this push also moved the list into the page, which could make its height come later than before. What to do:
+
+- Let `begin()` wait until the list has its height and has stayed in its place for two frames, as `press()` does for the button.
+- To be sure, run `metadata_inspector_ui` once with the old panel (`faults3.patch`) and the new `press()`, without the new wait. Red there too: the cause is the test. Green: the height comes later in the new panel, and that needs a look at `ui/MetadataHud.qml`.
 
 ## The questions
 
@@ -46,7 +54,7 @@ But this push also moved the list into the page, so the app could be the cause, 
 - No jumping between two states: there is one arrangement and one limit. At the limit the list is exactly as high as its least height, so nothing moves when the page begins to scroll. When all fits again, the page goes back to its top.
 - The same holds for a change of the text size and for the filmstrip, which only change the panel's height or the content's.
 
-**Keyboard.** The order is page (only in an overview that scrolls), "Overview", "All details", then the overview's buttons or the list. Each one is brought into sight, in the lowest panel too: there the page is 81 px, a button 42. The focus ring of a button is drawn inside it, so the page doesn't cut it off. In "All details" the list is shown as a whole when it gets the focus, and it keeps its line and its place, because it is the same list as before and only its height differs. That last point holds by reading and waits for B2.
+**Keyboard.** The order is page (only in an overview that scrolls), "Overview", "All details", then the overview's buttons or the list. Each one is brought into sight, in the lowest panel too: there the page is 81 px, a button 42. The focus ring of a button is drawn inside it, so the page doesn't cut it off. In "All details" the list is shown as a whole when it gets the focus, and it keeps its line and its place, because it is the same list as before and only its height differs. The run agrees (`theSameLineInTheNextPhoto`).
 
 **Right to left.** Nothing in the change depends on a side.
 
@@ -105,4 +113,4 @@ The pictures that exist are of `2a32bede`. From the new `shots` run:
 
 ## Unverified
 
-Every run but `two`, Windows, every new picture, the cause of B2, "All details" in a low panel from right to left (neither a test nor a picture has it), a screen reader, a touch screen, and the exact pixels.
+Every run but `two`, Windows, every new picture, the cause of B2 (by reading only), "All details" in a low panel from right to left (neither a test nor a picture has it), a screen reader, a touch screen, and the exact pixels.
