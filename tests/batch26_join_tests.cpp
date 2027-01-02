@@ -275,8 +275,9 @@ private slots:
     // It closes when the mark is there, or when it is closed again after a moment, and a mark that failed keeps it open once. On a drive
     // that doesn't answer the moment is the same, and closing again also works when the card is back by then.
     void closingUnseenWaitsForTheMarks_data() {
-        QTest::addColumn<QString>("end"); QTest::newRow("they are saved") << "saved"; QTest::newRow("closed again") << "again"; QTest::newRow("they fail") << "fails";
+        QTest::addColumn<QString>("end"); QTest::newRow("they are saved") << "saved"; QTest::newRow("closed again") << "again";
         QTest::newRow("no answer, closed again") << "stuck"; QTest::newRow("no answer, closed again when the card is back") << "stuck, back";
+        QTest::newRow("they fail") << "fails"; // the last one, because its mark is lost
     }
     void closingUnseenWaitsForTheMarks() {
         QFETCH(QString, end);
