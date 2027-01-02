@@ -184,9 +184,19 @@ private slots:
         QElapsedTimer all;
         all.start();
         culling->setFilter("rejected");
-        const qint64 whileFiltering = until([&] { return !culling->filling() && !culling->counting() && !h->fileGrid.loading() && !h->fileGrid.property("arriving").toBool() && h->fileGrid.count() == kRejected; }, 2 * kLong);
+        // How the rows came, for a run that is too slow: after how long each further tenth was there, and how often there were fewer than before.
+        QStringList pace; int rows = h->fileGrid.count(), fewer = 0;
+        const auto note = [&] {
+            const int now = h->fileGrid.count();
+            if (now < rows) ++fewer;
+            if (now / (kRejected / 10) > rows / (kRejected / 10)) pace << QString("%1 after %2 ms").arg(now).arg(all.elapsed());
+            rows = now;
+        };
+        const qint64 whileFiltering = until([&] { note(); return !culling->filling() && !culling->counting() && !h->fileGrid.loading() && !h->fileGrid.property("arriving").toBool() && rows == kRejected; }, 2 * kLong);
         const qint64 filtered = all.elapsed();
-        QCOMPARE(h->fileGrid.count(), kRejected);
+        qInfo("the filter's rows: %s. Fewer than before: %d times", qPrintable(pace.join(", ")), fewer);
+        QVERIFY2(rows == kRejected && !culling->filling() && !culling->counting(), qPrintable(QString("%1 of %2 rows after %3 ms, marks still being read: %4, counted: %5 (%6 of %7), files being listed: %8, the longest wait of the interface thread %9 ms")
+            .arg(rows).arg(kRejected).arg(filtered).arg(culling->filling()).arg(!culling->counting()).arg(culling->reviewed()).arg(culling->total()).arg(h->fileGrid.loading()).arg(whileFiltering)));
 
         qint64 settled = -1, planned = -1;
         QObject scope;
