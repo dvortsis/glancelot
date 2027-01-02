@@ -2045,18 +2045,6 @@
         <translation>[Çlõsé métàdàtà îñspéçtõr]</translation>
     </message>
     <message>
-        <source>Copy GPS</source>
-        <translation>[Çõpý GPS]</translation>
-    </message>
-    <message>
-        <source>Copy latitude and longitude coordinates</source>
-        <translation>[Çõpý làtîtûdé àñd lõñgîtûdé çõõrdîñàtés]</translation>
-    </message>
-    <message>
-        <source>GPS Copied!</source>
-        <translation>[GPS Çõpîéd!]</translation>
-    </message>
-    <message>
         <source>All</source>
         <translation>[Àll]</translation>
     </message>
@@ -2167,6 +2155,18 @@
     <message>
         <source>Details of %1, which was open before you compared photos.</source>
         <translation>[Détàîls õf %1, whîçh wàs õpéñ béfõré ýõû çõmpàréd phõtõs.]</translation>
+    </message>
+    <message>
+        <source>Show on map</source>
+        <translation>[Shõw õñ màp]</translation>
+    </message>
+    <message>
+        <source>Opens a map website in your browser</source>
+        <translation>[Õpéñs à màp wébsîté îñ ýõûr brõwsér]</translation>
+    </message>
+    <message>
+        <source>Copy coordinates</source>
+        <translation>[Çõpý çõõrdîñàtés]</translation>
     </message>
 </context>
 <context>
@@ -3757,10 +3757,6 @@
         <translation>[Rését vîéwîñg?]</translation>
     </message>
     <message>
-        <source>The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults.</source>
-        <translation>[Thé mõûsé whéél, thé çàñvàs bàçkdrõp, pîxél sàmplîñg àñd whàt hàppéñs àt thé éñd õf à fõldér gõ bàçk tõ théîr défàûlts.]</translation>
-    </message>
-    <message>
         <source>Reset viewing</source>
         <translation>[Rését vîéwîñg]</translation>
     </message>
@@ -3823,6 +3819,22 @@
     <message>
         <source>Shows each pixel as a sharp square. Otherwise enlarged photos are smooth.</source>
         <translation>[Shõws éàçh pîxél às à shàrp sqûàré. Õthérwîsé éñlàrgéd phõtõs àré smõõth.]</translation>
+    </message>
+    <message>
+        <source>Ask before a map opens</source>
+        <translation>[Àsk béfõré à màp õpéñs]</translation>
+    </message>
+    <message>
+        <source>“Show on map” opens %1 in your browser, and that website gets the location of the photo.</source>
+        <translation>[“Shõw õñ màp” õpéñs %1 îñ ýõûr brõwsér, àñd thàt wébsîté géts thé lõçàtîõñ õf thé phõtõ.]</translation>
+    </message>
+    <message>
+        <source>This couldn&apos;t be saved, so nothing has changed. Check that the settings folder can be written to, then try again.</source>
+        <translation>[Thîs çõûldñ&apos;t bé sàvéd, sõ ñõthîñg hàs çhàñgéd. Çhéçk thàt thé séttîñgs fõldér çàñ bé wrîttéñ tõ, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults. Glancelot asks again before a map opens.</source>
+        <translation>[Thé mõûsé whéél, thé çàñvàs bàçkdrõp, pîxél sàmplîñg àñd whàt hàppéñs àt thé éñd õf à fõldér gõ bàçk tõ théîr défàûlts. Glàñçélõt àsks àgàîñ béfõré à màp õpéñs.]</translation>
     </message>
 </context>
 <context>
@@ -7911,6 +7923,69 @@
     <message>
         <source>Something didn&apos;t work. What happened is here when this window can be shown again. Close again to leave without it.</source>
         <translation>[Sõméthîñg dîdñ&apos;t wõrk. Whàt hàppéñéd îs héré whéñ thîs wîñdõw çàñ bé shõwñ àgàîñ. Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
+    </message>
+</context>
+<context>
+    <name>MapFlow</name>
+    <message>
+        <source>Open a photo first.</source>
+        <translation>[Õpéñ à phõtõ fîrst.]</translation>
+    </message>
+    <message>
+        <source>The location of this photo is still being read.</source>
+        <translation>[Thé lõçàtîõñ õf thîs phõtõ îs stîll béîñg réàd.]</translation>
+    </message>
+    <message>
+        <source>The location isn&apos;t known, because this photo hasn&apos;t been read.</source>
+        <translation>[Thé lõçàtîõñ îsñ&apos;t kñõwñ, béçàûsé thîs phõtõ hàsñ&apos;t bééñ réàd.]</translation>
+    </message>
+    <message>
+        <source>The location in this photo is incomplete.</source>
+        <translation>[Thé lõçàtîõñ îñ thîs phõtõ îs îñçõmplété.]</translation>
+    </message>
+    <message>
+        <source>The location in this photo is 0, 0. Cameras write that when they don&apos;t know where they are.</source>
+        <translation>[Thé lõçàtîõñ îñ thîs phõtõ îs 0, 0. Çàméràs wrîté thàt whéñ théý dõñ&apos;t kñõw whéré théý àré.]</translation>
+    </message>
+    <message>
+        <source>No location was found in this photo.</source>
+        <translation>[Ñõ lõçàtîõñ wàs fõûñd îñ thîs phõtõ.]</translation>
+    </message>
+    <message>
+        <source>The map opens in your browser.</source>
+        <translation>[Thé màp õpéñs îñ ýõûr brõwsér.]</translation>
+    </message>
+    <message>
+        <source>Your browser couldn&apos;t be opened. You can copy the coordinates instead.</source>
+        <translation>[Ýõûr brõwsér çõûldñ&apos;t bé õpéñéd. Ýõû çàñ çõpý thé çõõrdîñàtés îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>The photo has changed, so no map was opened.</source>
+        <translation>[Thé phõtõ hàs çhàñgéd, sõ ñõ màp wàs õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>Coordinates copied: %1</source>
+        <translation>[Çõõrdîñàtés çõpîéd: %1]</translation>
+    </message>
+    <message>
+        <source>Show this location on a map?</source>
+        <translation>[Shõw thîs lõçàtîõñ õñ à màp?]</translation>
+    </message>
+    <message>
+        <source>Your browser opens %1, and that website gets the location of “%2”: %3. Nothing else about the photo is sent.</source>
+        <translation>[Ýõûr brõwsér õpéñs %1, àñd thàt wébsîté géts thé lõçàtîõñ õf “%2”: %3. Ñõthîñg élsé àbõût thé phõtõ îs séñt.]</translation>
+    </message>
+    <message>
+        <source>Glancelot asks this only once. You can turn the question on again in the settings, under Viewing.</source>
+        <translation>[Glàñçélõt àsks thîs õñlý õñçé. Ýõû çàñ tûrñ thé qûéstîõñ õñ àgàîñ îñ thé séttîñgs, ûñdér Vîéwîñg.]</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>[Çàñçél]</translation>
+    </message>
+    <message>
+        <source>Open in browser</source>
+        <translation>[Õpéñ îñ brõwsér]</translation>
     </message>
 </context>
 </TS>

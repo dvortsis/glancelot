@@ -44,7 +44,7 @@ Item {
         "animation-previous-frame", "animation-speed-up", "animation-speed-down", "animation-toggle-loop", "reference-pin", "slideshow", "slideshow-slower", "slideshow-faster",
         "zoom-lock", "navigator", "monitor-enable", "pane-detach-grid", "pane-redock-grid", "pane-freeze-grid", "pane-detach-preview", "pane-redock-preview", "pane-freeze-preview",
         "pane-detach-metadata", "pane-redock-metadata", "pane-freeze-metadata", "presentation-toggle", "presentation-mirror", "presentation-pin", "presentation-compare", "next-unreviewed",
-        "filter-marks", "delete-rejected", "delete-shown", "copy-shown", "cut-shown", "copy-shown-paths"]
+        "filter-marks", "delete-rejected", "delete-shown", "copy-shown", "cut-shown", "copy-shown-paths", "show-on-map", "copy-coordinates"]
     function useOf(id) {
         return onPanes[id] !== undefined || zooms[id] !== undefined || steps[id] !== undefined ? "panes" : onFile.indexOf(id) >= 0 ? "file"
             : asAlways.indexOf(id) >= 0 ? "always" : notNow.indexOf(id) >= 0 ? "not" : ""

@@ -155,6 +155,9 @@ static const std::vector<Command> registry {
     // B3 (F070)
     {"export-selection", "Export selection as CSV or path list", "Ctrl+Shift+E"},
     {"paste-path","Go to the folder path on the clipboard","",false,"global"},
+    // F3 (F072): of the photo on the canvas
+    {"show-on-map","Show location on map","",false,"canvas"},
+    {"copy-coordinates","Copy location coordinates","",false,"canvas"},
     // DIAG-OPEN-FOLDER (SYS-05)
     {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
     // B2-SLIM-B

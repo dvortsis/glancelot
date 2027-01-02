@@ -23,6 +23,7 @@
     "hiddenItems": true,
     "cullingAdvance": true,
     "openInNewWindow": true,
+    "mapWithoutAsking": true,
     "sort": {
         "key": "size",
         "descending": true,

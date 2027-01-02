@@ -602,7 +602,7 @@ ApplicationWindow {
     function paneState(id) { return workspace._state[id] }
 
     readonly property bool editingText: inputFocusItem !== null && typeof inputFocusItem.selectAll === "function" && typeof inputFocusItem.text === "string"
-    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || savingMarks.modal || keptMarks.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
+    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || savingMarks.modal || keptMarks.modal || mapFlow.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
     readonly property bool closesAfterSaving: savingMarks.waiting // C2A: from the click on close on, so a second before its dialog opens. The keys go on working. OpenRequests reads it.
     property real pointerX: width / 2
     property real pointerY: height / 2
@@ -697,6 +697,10 @@ ApplicationWindow {
         if (id === "workspace-restore") return viewer.workspaceRestore().available ? "" : qsTr("There are no tabs to restore.")
         if (holdsBack(id)) return heldBackText // D3
         if (id === "kept-marks") return viewer.culling.keptOffered ? "" : qsTr("There are no marks that wait to be saved.")
+        if (id === "show-on-map" || id === "copy-coordinates") { // F3
+            if (comparing || (gridMode && !isDetached("preview"))) return "" // the scope says why not
+            return heldBack ? heldBackText : pathKey(previewItem) !== pathKey(viewer.filePath) ? qsTr("No photo is shown") : mapFlow.reason
+        }
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -1931,6 +1935,7 @@ ApplicationWindow {
         CommandMenuItem { host: app; commandId: "zoom-out" }
         CommandMenuItem { host: app; commandId: "rotate" }
         CommandMenuItem { host: app; commandId: "background" }
+        CommandMenuItem { host: app; commandId: "show-on-map"; available: mapFlow.problem === "" } // F3
         MenuRule {}
         CommandMenuItem { host: app; commandId: "grid" }
         CommandMenuItem { host: app; commandId: "fullscreen" }
@@ -2696,6 +2701,7 @@ ApplicationWindow {
         model: viewer.metadataModel
         capabilities: app.capabilityModel
         about: app.comparing ? displayNames.of(viewer.fileName) : ""
+        place: mapFlow
         onCloseRequested: app.closeInspector()
     }
     DeleteFlow { // DELETE-01 confirmation, progress, notice and results
@@ -2746,6 +2752,7 @@ ApplicationWindow {
     }
     WorkspaceRestore { host: app; notices: deleteFlow } // B9 (F057)
     KeptMarks { id: keptMarks; host: app; notices: deleteFlow; anchors.fill: parent; onClosed: if (!app.modalOpen) Qt.callLater(app.focusContent) } // MARKS-AT-FORCED-EXIT
+    MapFlow { id: mapFlow; host: app; notices: deleteFlow; anchors.fill: parent; onClosed: if (!app.modalOpen) Qt.callLater(app.focusContent) } // F3 (F072)
     SavingMarks { // C2A: the window waits for marks that are being written
         id: savingMarks
         host: app

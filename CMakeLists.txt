@@ -364,6 +364,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/AssetGroupTests.cmake) # B1; also adds src/app/asset_group.cpp to glancelot_platform
   include(cmake/B1FollowupTests.cmake)
   include(cmake/ExportUiTests.cmake) # B3 (F070)
+  include(cmake/F3Tests.cmake) # F3 (F072)
   include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
   include(cmake/SingleInstanceTests.cmake) # B8A

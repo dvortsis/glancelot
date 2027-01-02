@@ -531,9 +531,6 @@ void MetadataTests::testClipboardHelpers() {
     QVERIFY(summary.contains("1/500 s"));
     QVERIFY(summary.contains("37° 46' 29.6\" N"));
 
-    const QString gps = model.copyGps();
-    QVERIFY(gps.contains("37° 46' 29.6\" N"));
-
     const QString tag = model.copyTag(QStringLiteral("Exif.Photo.FNumber"));
     QCOMPARE(tag, QStringLiteral("f/2.8"));
 }

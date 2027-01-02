@@ -1,9 +1,7 @@
 #include "about_links.hpp"
 #include "build_info.hpp"
-#include "own_parts.hpp"
 #include <QClipboard>
 #include <QCoreApplication>
-#include <QDesktopServices>
 #include <QFile>
 #include <QFuture>
 #include <QGuiApplication>
@@ -18,11 +16,6 @@ void registerAboutLinks() {
                                          [](QQmlEngine*, QJSEngine*) -> QObject* { return new AboutLinks; });
 }
 Q_COREAPP_STARTUP_FUNCTION(registerAboutLinks)
-
-AboutLinks::UrlOpener& urlOpener() {
-    static AboutLinks::UrlOpener opener;
-    return opener;
-}
 
 QString textFile(const QString& id) {
     if (id == QLatin1String("license")) return QStringLiteral(":/about/LICENSE");
@@ -48,10 +41,7 @@ QString AboutLinks::address(const QString& id) const {
 
 bool AboutLinks::open(const QString& id) {
     const QString target = address(id);
-    if (target.isEmpty()) return false;
-    const QUrl url(target);
-    const glancelot::own_parts::OpeningAProgram opening;
-    return urlOpener() ? urlOpener()(url) : QDesktopServices::openUrl(url);
+    return !target.isEmpty() && glancelot::openAddress(QUrl(target));
 }
 
 void AboutLinks::copyAddress(const QString& id) {
@@ -75,4 +65,4 @@ void AboutLinks::loadText(const QString& id) {
     }).then(this, [this, id](const QString& text) { emit textLoaded(id, text); });
 }
 
-void AboutLinks::setUrlOpener(UrlOpener opener) { urlOpener() = std::move(opener); }
+void AboutLinks::setUrlOpener(UrlOpener opener) { glancelot::urlOpener() = std::move(opener); }

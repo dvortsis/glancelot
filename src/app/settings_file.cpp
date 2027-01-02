@@ -572,6 +572,7 @@ bool resetSection(const QString& sectionName, QString* error) {
             root.remove(QStringLiteral("wheel"));
             root.remove(QStringLiteral("nearest"));
             root.remove(QStringLiteral("backdrop"));
+            root.remove(QStringLiteral("mapWithoutAsking"));
         } else if (sec == QStringLiteral("browsing")) {
             root.remove(QStringLiteral("filmstrip"));
             root.remove(QStringLiteral("tree"));
@@ -596,6 +597,7 @@ bool resetSection(const QString& sectionName, QString* error) {
             root.remove(QStringLiteral("wheel"));
             root.remove(QStringLiteral("nearest"));
             root.remove(QStringLiteral("backdrop"));
+            root.remove(QStringLiteral("mapWithoutAsking"));
             root.remove(QStringLiteral("filmstrip"));
             root.remove(QStringLiteral("tree"));
             root.remove(QStringLiteral("treePinned"));

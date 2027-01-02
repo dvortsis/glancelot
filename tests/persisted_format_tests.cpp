@@ -3,6 +3,7 @@
 // The rule for a new key is in docs/RELEASING.md, "Files that a later version reads".
 #include "canvas_backdrop.hpp"
 #include "file_opening.hpp"
+#include "map_link.hpp"
 #include "glancelot/favorites_model.hpp"
 #include "glancelot/monitor_customization.hpp"
 #include "glancelot/pane_layout.hpp"
@@ -96,6 +97,7 @@ private slots:
         QCOMPARE(viewer.storageProfile(), "hdd");
         QVERIFY(viewer.culling()->property("advance").toBool());
         QVERIFY(FileOpening::newWindowWanted());
+        QVERIFY(!MapLink::asksNow());
         QCOMPARE(CanvasBackdrop(viewer).value("choice").toString(), "#123456");
         QString binding;
         for (const auto& row : viewer.commands()) if (row.toMap().value("id") == "fullscreen") binding = row.toMap().value("binding").toString();
@@ -110,8 +112,10 @@ private slots:
     void aResetTakesNearestAway() {
         const Config config; QVERIFY(config.ready);
         QVERIFY(read(config.file).contains("nearest"));
+        QVERIFY(read(config.file).contains("mapWithoutAsking"));
         QVERIFY(resetSection("viewing"));
         QVERIFY(!read(config.file).contains("nearest"));
+        QVERIFY(!read(config.file).contains("mapWithoutAsking"));
     }
     void theLayoutsAreRead() {
         const Config config; QVERIFY(config.ready);
