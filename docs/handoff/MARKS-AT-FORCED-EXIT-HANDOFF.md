@@ -29,7 +29,7 @@
 - 100,000 marks. The newest stay, and the offer says how many had no room.
 - The file holds paths. It isn't part of an export of the settings or of a report, because neither reads other files of the folder.
 - A damaged file is renamed to `marks-to-save-<n>-damaged-<k>` and named in a notice. Nothing in it is used. Paths get the checks of journal records. A file of a later version is left alone.
-- While the app runs as usual, nothing is written ahead. So marks that are still on their way when the app itself crashes are not covered. They are at log-off, at shutdown and at closing.
+- The file is for closing, log-off and shutdown. While the app runs as usual, it isn't written.
 
 ## Decisions taken
 
@@ -84,6 +84,5 @@ Covered: a drive that is slow at the end, one that refuses every write, an end b
 ## Open questions for the lead
 
 1. The command "Marks that weren't saved" is new to the person. Without it, a closed notice couldn't be reopened and nothing could be discarded. Is that right for 1.0?
-2. Should marks also be kept while the app runs, for a crash of the app itself? It costs a write to the settings folder whenever marks wait for longer than a moment. It isn't in this packet.
 
 `ui-design-skills`: application-interface-design was read for the notice.
