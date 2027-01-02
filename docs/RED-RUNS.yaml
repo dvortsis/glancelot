@@ -85,8 +85,8 @@ causes:
     match: "^machine runner: The runner has received a shutdown signal"
     example: "machine runner: The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled."
     cause: "The runner was stopped, here because its window was closed. No test failed."
-    lesson: "Check that the machine is up, then run the gate again; don't look for a fault in the code. The test machine runs its runner as a service, so no window can close it."
-    fix: "Gates move to test machines that run it as a service."
+    lesson: "Check that the machine is up, then run the gate again; don't look for a fault in the code. If the runner isn't back by itself, start it as docs/CI-GATE-RUNNER.md says for Windows and docs/CI-GATE-LINUX-VM.md for Linux."
+    fix: "Gates move to test machines where nobody works. The one with Linux runs it as a service. The one with Windows starts it when its desktop session signs in, and never as a service, because the window tests need the desktop."
 
   - id: modal-question-has-no-window
     match: "GridUiTests::paneCommandsLockIndicatorAndDragCancellation:( .*modalOpen|$)"
@@ -1053,9 +1053,9 @@ causes:
     match: "CullingUiTests::theNextUnreviewed: .*count\\(\\) == 4|MarkFilterUiTests::aSidecarThatGoesTakesItsRejectionAlong: 'openGrid"
     example: "test CullingUiTests::theNextUnreviewed: 'flag(*h, \"gridScope\") && !h->fileGrid.loading() && h->fileGrid.count() == 4 && h->fileGrid.cursorRow() >= 0' returned FALSE. (grid in front 1, grid mode 1, loading 0, 5 photos, cursor at 3, notice \"\")"
     cause: "The tests waited for as many rows as there are photos. The grid lists a sidecar as well once its folder is listed again, and when that happens depends on the machine."
-    lesson: "A test that counts rows first says what may be a row. Better, wait for the photo that the test needs."
-    fix: "The tests wait for the photo, or count the sidecar."
-    fixed_in: "e95f81ec"
+    lesson: "A test that counts rows first says what may be a row. Better, wait for the photo that the test needs. A packet that changes what the grid has as rows searches every test that counts rows."
+    fix: "The tests wait for the photo. A sidecar is no row any more."
+    fixed_in: "3d44b86c"
 
   - id: two-namespaces-called-detail
     match: "^compile asset_group_tests\\.cpp: (reference to 'detail' is ambiguous|C2872: 'detail'|.*(LookupBackend|ListingInput|displayPath|nativePath|NumberLimitForTests|FakeVolume|GatedVolume|CountingRealVolume|'(directories|readDirectory|snapshot|caseSensitive|now|backend|real)')|C2143: .*before '&'|C4430: |C2238: )"
@@ -1166,7 +1166,7 @@ causes:
     match: "PathWritesTests::everyPlaceAsksOrHasAReason: 'problems"
     example: "test PathWritesTests::everyPlaceAsksOrHasAReason: 'problems.isEmpty()' returned FALSE. ()"
     cause: "The test counts each place in the code that writes, moves or deletes, and wants a check or a reason for it. Two joined packets had changed such places."
-    lesson: "A packet that adds or moves a place that writes a file runs path_writes, and gives the place its check or its reason. Don't only raise the number."
+    lesson: "A packet that adds or moves a place that writes a file runs path_writes, and gives the place its check or its reason. Don't only raise the number. It looks for words: don't name a method rename, remove or copy unless it changes a file."
     fix: "Both places have their reason in the list."
     fixed_in: "9b1f393c"
 
@@ -1217,3 +1217,114 @@ causes:
     lesson: "Code that calls itself for each level has a limit for the levels and a stack that fits it. Say the stack's size where the thread is made, and test the deepest case on Windows after each change."
     fix: "The threads that copy and plan get 8 MB, as on Linux."
     fixed_in: "1ea9efbf"
+
+  - id: a-further-record-in-the-journal
+    match: "SidecarMoveTests::theJournalTellsACopyFromAMove: Compared values"
+    example: "test SidecarMoveTests::theJournalTellsACopyFromAMove: Compared values are not the same"
+    cause: "A move that turns into a copy on the way needs one item more than was announced, and the journal opens a further record for it. The test expected one record."
+    lesson: "One action can have several records in the journal. Collect the items of all of them."
+    fix: "The test reads both records."
+    fixed_in: "3d44b86c"
+
+  - id: only-the-first-page
+    match: "SidecarDefaultUiTests::whatGoesAlong: .*Compared"
+    example: "test SidecarDefaultUiTests::whatGoesAlong: (move, 300 photos, another file needs the last one) Compared lists have different sizes."
+    cause: "The journal gives its items in pages of at most 64. The test read one page of 600 items."
+    lesson: "What comes in pages is read until a page is empty."
+    fix: "The test reads all pages."
+    fixed_in: "3d44b86c"
+
+  - id: comparison-without-its-window
+    match: "IncompletePhotoUiTests::aComparison(NamesIt|ReadsItItself): "
+    example: "test IncompletePhotoUiTests::aComparisonNamesIt: 'row(0)[\"state\"] == \"ready\" && row(1)[\"state\"] == \"ready\" && flag(*h, \"comparing\")' returned FALSE. ()"
+    cause: "The test called the controller's start(). The window changes to the comparison only in CompareFlow.begin(), as the command does it."
+    lesson: "A test of the window starts a thing where the command starts it, not in the class behind it."
+    fix: "The test begins the comparison through compareFlow."
+    fixed_in: "3d44b86c"
+
+  - id: panel-in-the-layout-but-closed
+    match: "DisplayNamesUiTests::everyPlaceShowsItTheSameWay: 'says\\(\"folderTree\""
+    example: "test DisplayNamesUiTests::everyPlaceShowsItTheSameWay: 'says(\"folderTree\", kFolderShown)' returned FALSE. ()"
+    cause: "The folder panel shows when the layout has it and the person has opened it. The test did only the first."
+    lesson: "Before a test reads a panel, it opens it and checks that it is visible."
+    fix: "The test opens the panel and pins it."
+    fixed_in: "3d44b86c"
+
+  - id: button-that-moves-when-the-pointer-comes
+    match: "CloudFilesUiTests::aButtonStopsTheDownload: \\(both\\) '(!h\\.viewer\\.loading|box->contains)"
+    example: "test CloudFilesUiTests::aButtonStopsTheDownload: (both) '!h.viewer.loading() && h.viewer.status().contains(\"stopped the download\")' returned FALSE. (p2.png: Downloading this photo: 3 of 8 MB. Press Esc to stop., cursor on p2.png)"
+    cause: "A fault of the app. The bar with the marks comes with the pointer, and the box of the download moved up above it, away from under the click."
+    lesson: "What appears under the pointer must not move what the pointer is going to press. Keep its place free from the start, and let a test click without moving the pointer there first. When a click is lost, print where the button was before and after it."
+    fix: "The box keeps clear of the bar's place, also while the bar is hidden."
+    fixed_in: "f5ef0163"
+
+  - id: button-not-yet-in-its-box
+    match: "CloudFilesUiTests::aButtonStopsTheDownload: \\((own window[^)]*|photo view)\\) 'box->contains"
+    example: "test CloudFilesUiTests::aButtonStopsTheDownload: (own window beside the grid) 'box->contains(box->mapFromItem(button, QPointF(1, 1))) && box->contains(box->mapFromItem(button, QPointF(button->width() - 1, button->height() - 1)))' returned FALSE. ()"
+    cause: "The button was visible and had its size, but the layout hadn't yet put it into the box. The test looked once."
+    lesson: "Visible and sized doesn't mean placed. Wait until an item has been in the same place for some frames before you compare its place."
+    fix: "The test waits until the button rests."
+    fixed_in: "4cfcb2cd"
+
+  - id: pointer-that-starts-on-the-top-bar
+    match: "CloudFilesUiTests::aButtonStopsTheDownload: \\(own window, main window in the photo view\\) '\\(QMetaObject::invokeMethod\\(hide"
+    example: "test CloudFilesUiTests::aButtonStopsTheDownload: (own window, main window in the photo view) '(QMetaObject::invokeMethod(hide, \"triggered\"), !flag(h, \"hudVisible\"))' returned FALSE. ()"
+    cause: "The pointer of Qt's offscreen platform starts at 10,10. There is the top bar of the main window, and under the pointer it keeps the controls. The test moved the pointer only in the other window."
+    lesson: "The pointer of the offscreen platform starts at 10,10, so whatever lies there is hovered until a test moves it in that window. Move it away first, and check that, before a test of what hides or stays. Otherwise a check that something stays can't fail."
+    fix: "The test moves the pointer off the bars of the main window before the download."
+    fixed_in: "ce1c9524"
+
+  - id: a-pane-names-its-photo-as-the-list-does
+    match: "Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: \\(compared photos\\) .*\\([A-Z]:|KeysUiTests::itGoesOnInAComparison: 'stands"
+    example: "test Batch27JoinTests::aHeldKeyPassesPhotosThatAreOnlyOnline: (compared photos) '(down(key, true), place() == files.path(5))' returned FALSE. (C:\\Temp\\p6.png | C:/Temp/p2.png: | downloads: | notice: )"
+    cause: "After a step a pane names its photo with the separators of the system. On Windows the tests compared that with slashes, as text."
+    lesson: "Compare paths by fs_watch::key() in every test, also where the text is the same on Linux. This is the third time."
+    fix: "Both tests compare by key."
+    fixed_in: "77d66e89"
+
+  - id: looking-ahead-in-the-same-folder
+    match: "CloudFilesTests::theViewerLooksAheadOnlyAtPhotosThatAreHere: 'place\\.of"
+    example: "test CloudFilesTests::theViewerLooksAheadOnlyAtPhotosThatAreHere: 'place.of(\"prefetch\").contains(\"p3.png\")' returned FALSE. ()"
+    cause: "The viewer reads ahead only the first photo of the next folder. The test expected the next one of the same folder. It was for Windows only and had never run."
+    lesson: "A test for one system only is unproven until it has run there. Where a hook can play the system's part, let it run on both."
+    fix: "The test has a next folder, and runs on both systems."
+    fixed_in: "e5f8bfdb"
+
+  - id: waited-for-a-callback-that-nobody-promises
+    match: "CloudFilesTests::aSyncedDownloadCanBeStopped: .*cancel stop"
+    example: "test CloudFilesTests::aSyncedDownloadCanBeStopped: 'synced->until([&] { return synced->said.contains(\"cancel stop.png\"); })' returned FALSE. ()"
+    cause: "The test wanted Windows to tell the sync program that the reading process had been ended. Microsoft's pages don't promise that."
+    lesson: "Test what the app promises. Before a test waits for a message of the system, look up whether the system promises it in this case, and only report it if not."
+    fix: "The test checks that the process is gone, that nothing was opened and that the next photo opens. It reports whether the callback came."
+    fixed_in: "036c9822"
+
+  - id: online-files-without-a-desktop
+    match: "CloudFilesTests::\\w+: .*(download wasn't allowed|Cannot open source file|fetch stop)"
+    example: "test CloudFilesTests::openingASyncedPhotoDownloadsIt: 'viewer->imageReady() && !viewer->loading()' returned FALSE. (open.png: This photo is only online, and the download wasn't allowed.)"
+    cause: "Over SSH Windows lets a test register a sync folder and then refuses every download from it. Each test waited for its whole time."
+    lesson: "A test that needs something of the system tries it once, in a small way, and skips with a word to look for when the system refuses. Any other error stays red."
+    fix: "The test program reads one small file first. Without a desktop a refusal is a skip that begins with SYNC-ROOT-REFUSED. On a desktop it is red."
+    fixed_in: "036c9822"
+
+  - id: two-expected-pictures-within-the-tolerance
+    match: "OutputColourAppTests::everyWindowWithAPhoto: Compared values"
+    example: "test OutputColourAppTests::everyWindowWithAPhoto: Compared values are not the same"
+    cause: "For the colour of the test's photo, two made-up monitors differed by at most 2 of 255, which the comparison allows. The wait for the second one ended with the first still shown, and the next check failed."
+    lesson: "Before a test waits for one of two expected results, check that they are further apart than the comparison allows."
+    fix: "The first monitor is another one, and the test checks the distances."
+    fixed_in: "6acf690b"
+
+  - id: item-without-a-parent-is-never-visible-again
+    match: "WindowStartUiTests::anIconTurnsWhileItIsASpinner: Compared values"
+    example: "test WindowStartUiTests::anIconTurnsWhileItIsASpinner: Compared values are not the same"
+    cause: "The test made an item without a parent, hid it and showed it again. Qt Quick counts an item that was hidden as visible again only below a visible parent."
+    lesson: "Give an item that a test makes a parent item before the test reads what follows from its visibility."
+    fix: "The test gives the icon a parent."
+    fixed_in: "d66bd5b6"
+
+  - id: large-folder-reported-as-changed-at-every-look
+    match: "CullingLargeUiTests::theQuestionInALargeFolder: 'rows == kRejected"
+    example: "test CullingLargeUiTests::theQuestionInALargeFolder: 'rows == kRejected && !culling->filling() && !culling->counting()' returned FALSE. (11200 of 19900 rows after 120000 ms)"
+    cause: "A fault of the app. A folder above 20,000 files couldn't be compared, and \"couldn't compare\" was treated as \"changed\", so the marks were read from the beginning again and again. The test's folder is in the shared temporary folder, where other programs' files set off each look."
+    lesson: "\"Unknown\" isn't \"changed\", and a report that can come again must not throw away what was already done. A large test that passes alone and fails beside others can have its reason in the app."
+    fix: "open: PR 204"
