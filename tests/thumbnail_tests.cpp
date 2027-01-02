@@ -1,3 +1,4 @@
+#include "main_thread_warnings.hpp"
 #include "glancelot/filmstrip_model.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/thumbnail_service.hpp"
@@ -146,7 +147,7 @@ class ThumbnailTests final : public QObject {
     Q_OBJECT
     static QString decoder() { return QString::fromUtf8(GLANCELOT_DECODER_PATH); }
 private slots:
-    void init() { QTest::failOnWarning(QRegularExpression("QProcess: Destroyed while process.*still running.*")); }
+    void init() { failOnMainThreadWarning(QRegularExpression("QProcess: Destroyed while process.*still running.*")); }
     void oversizedWorkerRequestIsRejectedBeforeParsing();
     void validJpegAndPngAreBoundedAndKeepAspect();
     void smallImagesAreNotUpscaled();

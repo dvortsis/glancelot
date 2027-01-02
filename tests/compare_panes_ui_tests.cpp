@@ -3,6 +3,7 @@
 #include "ui_test_support.hpp"
 #include "fs_revision.hpp"
 #include "glancelot/seen_files.hpp"
+#include <functional>
 #include <QAccessible>
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -84,6 +85,28 @@ class ComparePanesUiTests final : public QObject {
     void click(QQuickItem* item, Qt::MouseButton button = Qt::LeftButton, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
         QTest::mouseMove(h->window, sceneCenter(item)); QTest::mouseClick(h->window, button, modifiers, sceneCenter(item));
     }
+    // What a menu or a list shows gets its place when that is laid out. An item that moves between press and release isn't clicked, so it has
+    // to stay where it is for two frames first. `find` is asked each time: a list can make its items anew.
+    bool inItsPlace(const std::function<QQuickItem*()>& find) {
+        QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
+        QPoint at; int still = 0;
+        return QTest::qWaitFor([&] {
+            if (frames.isEmpty()) { h->window->update(); return false; }
+            frames.clear();
+            auto* item = find();
+            const QPoint now = item ? sceneCenter(item) : QPoint();
+            still = item && item->isVisible() && item->isEnabled() && now == at ? still + 1 : 0;
+            at = now;
+            return still >= 2;
+        }, kWait);
+    }
+    bool choose(QObject* menu, const QString& id) { // clicks a row of an open menu
+        auto* entry = menu->findChild<QQuickItem*>("menuItem-" + id);
+        if (!entry || !inItsPlace([&] { return menu->property("opened").toBool() ? entry : nullptr; })) return false;
+        click(entry);
+        return QTest::qWaitFor([&] { return !menuOpen(menu); }, kWait);
+    }
+    QString whatShows() { return QString("%1, %2 photos: %3; the window says \"%4\"").arg(mode()).arg(photos()).arg(names().join(' '), notice()); }
     // As the system reports a key that stays down: one press, then its repeats, through the window's shortcuts.
     void holdKey(Qt::Key key, int repeats, bool pressed = true) {
         using Input = QWindowSystemInterface;
@@ -135,7 +158,8 @@ class ComparePanesUiTests final : public QObject {
     }
     bool showStrip() {
         h->viewer.trigger("view-preview"); h->viewer.setFilmstripVisible(true); QMetaObject::invokeMethod(h->window, "wakeHud");
-        return QTest::qWaitFor([&] { return part("filmstripList")->isVisible() && stripCell(0) && stripCell(2) && stripCell(2)->width() > 0; }, kWait);
+        return QTest::qWaitFor([&] { return part("filmstripList")->isVisible() && stripCell(0) && stripCell(2) && stripCell(2)->width() > 0; }, kWait)
+            && inItsPlace([this] { return stripCell(0); }) && inItsPlace([this] { return stripCell(2); });
     }
 
 private slots:
@@ -215,8 +239,8 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(h->window, "openGridMenu", Q_ARG(QVariant, 200), Q_ARG(QVariant, 200), Q_ARG(QVariant, h->fileGrid.rowOf(media->path(1)))));
         WAIT_FOR(menuOpen(menu));
         auto* entry = menu->findChild<QQuickItem*>("menuItem-compare"); QVERIFY(entry); WAIT_FOR(entry->isVisible()); QVERIFY(entry->isEnabled());
-        click(entry);
-        WAIT_FOR(comparing() && allReady()); QCOMPARE(photos(), 2);
+        QVERIFY(choose(menu, "compare"));
+        QTRY_VERIFY2_WITH_TIMEOUT(comparing() && allReady(), qPrintable(whatShows()), kWait); QCOMPARE(photos(), 2);
         press(Qt::Key_Escape); WAIT_FOR(closed());
         QVERIFY(openGrid({1}));
         QVERIFY(QMetaObject::invokeMethod(h->window, "openGridMenu", Q_ARG(QVariant, 200), Q_ARG(QVariant, 200), Q_ARG(QVariant, h->fileGrid.rowOf(media->path(1)))));
@@ -228,19 +252,20 @@ private slots:
         QVERIFY(openPhotos(6)); QVERIFY(showStrip());
         click(stripCell(2), Qt::LeftButton, Qt::ControlModifier);
         QCOMPARE(QFileInfo(h->viewer.filePath()).fileName(), QString("p1.png")); // it doesn't open
-        QVERIFY(stripCell(0)->property("chosen").toBool() && stripCell(2)->property("chosen").toBool()); // the open photo came along
+        QVERIFY2(stripCell(0)->property("chosen").toBool() && stripCell(2)->property("chosen").toBool(), // the open photo came along
+            qPrintable(QString("marked: %1").arg(part("filmstrip")->property("marked").toStringList().join(' '))));
         click(stripCell(1), Qt::LeftButton, Qt::ControlModifier); click(stripCell(1), Qt::LeftButton, Qt::ControlModifier);
         QVERIFY(!stripCell(1)->property("chosen").toBool());
         QObject* menu = h->object("filmstripContextMenu"); QVERIFY(menu);
         click(stripCell(2), Qt::RightButton); WAIT_FOR(menuOpen(menu));
         auto* entry = menu->findChild<QQuickItem*>("menuItem-compare"); QVERIFY(entry && entry->isVisible());
-        click(entry);
+        QVERIFY(choose(menu, "compare"));
         WAIT_FOR(comparing() && allReady()); QCOMPARE(names(), QStringList({"p1.png", "p3.png"}));
         press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(showStrip());
         QVERIFY(!stripCell(2)->property("chosen").toBool());
         // One photo from its own menu, with the open one.
         WAIT_FOR(!menuOpen(menu)); click(stripCell(1), Qt::RightButton); WAIT_FOR(menuOpen(menu));
-        click(menu->findChild<QQuickItem*>("menuItem-compare-with-current"));
+        QVERIFY(choose(menu, "compare-with-current"));
         WAIT_FOR(comparing() && allReady()); QCOMPARE(names(), QStringList({"p1.png", "p2.png"}));
         // A plain click still opens, and the marks are gone.
         press(Qt::Key_Escape); WAIT_FOR(closed()); QVERIFY(showStrip());
@@ -503,7 +528,8 @@ private slots:
         WAIT_FOR(h->object("renameFlow")->property("renameFailure").toString().startsWith("It's another file by now")); QVERIFY(QMetaObject::invokeMethod(h->object("renameDialog"), "close"));
         WAIT_FOR(!flag(*h, "modalOpen")); auto* transfer = h->object("transferFlow"); QVERIFY(QMetaObject::invokeMethod(transfer, "paste", Q_ARG(QVariant, away.path())));
         WAIT_FOR(refused(transfer)); QVERIFY(QMetaObject::invokeMethod(h->object("transferConfirmation"), "close")); WAIT_FOR(!flag(*h, "modalOpen"));
-        run("export-selection"); auto* exporting = h->object("exportFlow")->property("item").value<QObject*>(); QVERIFY(exporting);
+        run("export-selection"); auto* exporting = h->object("exportFlow")->property("item").value<QObject*>();
+        QVERIFY2(exporting, qPrintable(QString("the window says \"%1\", the pane is %2: %3").arg(notice(), row(active())["state"].toString(), row(active())["message"].toString())));
         WAIT_FOR(exporting->property("phase").toString() != "checking" && !exporting->property("summary").toMap().isEmpty());
         QCOMPARE(exporting->property("summary").toMap()["files"].toInt(), 0); QCOMPARE(exporting->property("summary").toMap()["notSeen"].toInt(), 1);
         QVERIFY(QMetaObject::invokeMethod(exporting->findChild<QObject*>("exportDialog"), "close")); WAIT_FOR(!flag(*h, "modalOpen"));
@@ -652,7 +678,7 @@ private slots:
             QVERIFY2(entry->isVisible() && entry->isEnabled() && !entry->property("text").toString().isEmpty() && ask(flow(), "useOf", id).toString().size() > 0, qPrintable(id));
         }
         auto* file = menu->findChild<QQuickItem*>("menuItem-delete-current-file"); QVERIFY(file && file->property("text").toString().contains("p4.png"));
-        click(menu->findChild<QQuickItem*>("menuItem-compare-remove-pane"));
+        QVERIFY(choose(menu, "compare-remove-pane"));
         WAIT_FOR(photos() == 2); QCOMPARE(names(), QStringList({"p2.png", "p3.png"})); QVERIFY(QFileInfo::exists(media->path(3)));
     }
 

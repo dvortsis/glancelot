@@ -196,6 +196,7 @@ const QString kChangedCopyLeft = "a.xmp: ChangedCopyLeft: it changed while it wa
 const QString kUnconfirmed = "CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed.";
 const QString kSourceUnknown = "SourceUnknown: copied successfully, but the original source could not be checked.";
 const QString kUnreadable = "Unreadable: it couldn't be checked.";
+const QString kDiffers = "CopyDiffers: what has the source's name now isn't what was copied. The copy stays.";
 const QString kCannotWrite = "Cannot open destination file for writing.";
 struct Ran { QStringList failures, warnings; int succeeded{-1}; };
 // One transfer that copies file by file, with `hook` called at every point.
@@ -1885,6 +1886,9 @@ private slots:
     void aDeepTreeIsCopiedAndABottomlessOneIsReported() {
         QFETCH(int, levels);
         QFETCH(bool, copied);
+        // This is about the depth alone. On Windows the path of such a tree may also be too long, depending on where the temporary folder is.
+        copy_safety::targetLimitForTesting = 100000;
+        const auto back = qScopeGuard([] { copy_safety::targetLimitForTesting = 0; });
         QTemporaryDir source, target;
         QString inner;
         for (int i = 0; i < levels; ++i) inner += "/d";
@@ -1894,9 +1898,9 @@ private slots:
         QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
         service.enqueueTransfer({source.filePath("d")}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        const QStringList failures = failuresOf(finished);
+        QVERIFY2(copied ? failures.isEmpty() : failures.value(0).startsWith("d: TooDeep"), qPrintable(failures.join('\n')));
         QCOMPARE(QFileInfo::exists(target.path() + inner + "/p.txt"), copied);
-        QCOMPARE(failuresOf(finished).isEmpty(), copied);
-        if (!copied) QVERIFY(failuresOf(finished)[0].startsWith("d: TooDeep"));
         QCOMPARE(contents(source.path() + inner + "/p.txt"), QByteArray("ours"));
     }
 
@@ -2123,8 +2127,9 @@ private slots:
         service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(contents(a), QByteArray("rating=5"));
-        QCOMPARE(failuresOf(finished).size(), 1);
-        QVERIFY(QDir(target.path()).isEmpty());
+        QCOMPARE(failuresOf(finished), QStringList{"a.xmp: " + kDiffers}); // what was copied is nowhere else any more
+        QCOMPARE(cstest::entriesIn(target.path()), QStringList{"a.xmp"});
+        QCOMPARE(contents(target.filePath("a.xmp")), QByteArray("rating=1"));
     }
     void aSourceGoneBeforeTheDeleteLeavesItsCopy() { // the copy may be the only one left
         using copy_safety::FaultPoint;
@@ -2447,10 +2452,10 @@ private slots:
         QTest::addColumn<bool>("changed"); // the source was edited, so the copy is outdated; otherwise the sync failed
         QTest::addColumn<bool>("heldOpen");
         QTest::newRow("outdated, unreadable") << true << false;
-        QTest::newRow("unfinished, unreadable") << false << false;
+        QTest::newRow("not saved, unreadable") << false << false;
 #ifdef Q_OS_WIN
         QTest::newRow("outdated, open in another program") << true << true;
-        QTest::newRow("unfinished, nobody can hold it") << false << true;
+        QTest::newRow("not saved, nobody can hold it") << false << true;
 #endif
     }
     void aCopyThatStaysBehindIsSaid() {
@@ -2479,10 +2484,10 @@ private slots:
             return armed && !heldOpen && point == FaultPoint::ReadState && path == copy && ++reads > 1; // after the check before the delete
         });
         QVERIFY(armed);
-        QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
-                                                    : "a.xmp: CopyLeft: an unfinished copy could not be removed. Source not removed." + whereIs(partialIn(target))});
+        QCOMPARE(ran.failures, QStringList{changed ? "a.xmp: " + kDiffers : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
+                                                    : "a.xmp: CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed." + whereIs(partialIn(target))});
         QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
-        QCOMPARE(QFile::exists(copy), changed); // an unfinished one never has the final name
+        QCOMPARE(QFile::exists(copy), changed); // one that isn't saved never has the final name
         if (heldOpen && !changed) QVERIFY(partialIn(target).isEmpty());
         else QCOMPARE(contents(changed ? copy : partialIn(target)), QByteArray("rating=1"));
     }

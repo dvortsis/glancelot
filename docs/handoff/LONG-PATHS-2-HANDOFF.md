@@ -48,6 +48,7 @@ The other new code of PR 106 was read for paths that reach Windows without the `
 - **No fallback** when the identity can't be proven: refused, nothing written.
 - **RAW previews in dot and space folders search only the first 128 MB.** Qt can't map a file that was opened through a handle.
 - **No `longPathAware` manifest,** as in part 1.
+- **The journal's test of a new folder follows the limit for paths.** A folder whose whole path has 259 characters is made and recorded with its identity. Below a path of 300 characters it is refused with the reason, and the journal has nothing about it (`aNewFolderAtTheLongestPath`, `aNewFolderAtALongPath`, both on Windows only). The older mutations of the journal's look at a folder behind 260 characters can't turn these red any more.
 
 ## Files changed (grant check)
 

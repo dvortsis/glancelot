@@ -1,3 +1,4 @@
+#include "main_thread_warnings.hpp"
 #include "glancelot/settings_file.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "glancelot/window_slot.hpp"
@@ -126,7 +127,7 @@ void waitOpen(ViewerController& viewer, const QString& expected = {}) {
 class WindowSlotTests final : public QObject {
     Q_OBJECT
 private slots:
-    void init() { QTest::failOnWarning(QRegularExpression("QProcess: Destroyed while process.*still running.*")); }
+    void init() { failOnMainThreadWarning(QRegularExpression("QProcess: Destroyed while process.*still running.*")); }
     void cleanup() { qunsetenv("GLANCELOT_CONFIG_DIR"); }
     void staleWindowsMergeIndependentSortFields();
     void contendedSortReportsSessionOnly();

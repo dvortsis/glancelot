@@ -277,12 +277,14 @@ Item {
         property string text: ""
         property string path: ""
         readonly property bool elsewhere: bar.host.pathKey(bar.marks.path || "") !== bar.host.pathKey(path)
-        readonly property bool wanted: feedbackTimer.running && !bar.host.gridScope && !bar.host.comparing && (!bar.shown || elsewhere)
+        readonly property bool comparing: bar.host.comparing
+        readonly property bool wanted: feedbackTimer.running && !bar.host.gridScope && !comparing && (!bar.shown || elsewhere)
+        onComparingChanged: feedbackTimer.stop() // what it says is about a photo from before, also when the comparison ends
         width: Math.min(feedbackText.implicitWidth + 2 * Theme.gapMd, bar.area.width - 2 * Theme.gapMd)
         height: feedbackText.implicitHeight + 2 * Theme.gapXs
         anchors.horizontalCenter: parent.horizontalCenter
         y: bar.shown ? -height - Theme.gapSm : bar.height - height
-        visible: opacity > 0
+        visible: opacity > 0 && !comparing // it doesn't fade out over the compared photos
         opacity: wanted ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.durationFast } }
         radius: Theme.radiusControl
