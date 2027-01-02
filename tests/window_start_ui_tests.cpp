@@ -160,7 +160,9 @@ private slots:
             icon->setProperty("name", "spinner"); QCOMPARE(running(), 1);
             icon->setProperty("visible", false); QCOMPARE(running(), 0);
             icon->setProperty("visible", true); QCOMPARE(running(), 1);
+            icon->setProperty("rotation", 40.0);
             icon->setProperty("name", "check"); QCOMPARE(running(), 0);
+            QCOMPARE(icon->property("rotation").toDouble(), 0.0); // what takes the place of a spinner stands upright
             icon->setProperty("name", "spinner"); QCOMPARE(running(), 1);
             QCOMPARE(int(animationsOf(icon.get()).size()), 2); // they aren't made again each time
         }

@@ -93,3 +93,7 @@ None.
 UI skills read: application-interface-design, motion-ui.
 
 Conflicts: none in trial merges with `claude/f3-gps-handoff` (`0add5973`) and `claude/marks-waiting` (`128ef2e6`). The second one doesn't touch `ui/KeptMarks.qml` or `ui/DeleteFlow.qml`.
+
+## After the review
+
+An icon that stops turning stands upright again (`ui/SpinnerMotion.qml`): a check mark that took the place of a spinner could stay tilted. `anIconTurnsWhileItIsASpinner` checks it; the run `tilt` takes the line away and must be red at the rotation. `lead/integrate-27` is merged in at `02ea8a22`.
