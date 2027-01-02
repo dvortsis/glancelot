@@ -96,6 +96,12 @@ ApplicationWindow {
     // CLOUD-FILES: the photo whose content is being downloaded. Escape stops that before anything else.
     property string fetchPath: ""
     readonly property bool fetching: viewer.loading && fetchPath.length > 0 && fetchPath === viewer.filePath
+    // CLOUD-FILES: a person picks a photo in the grid or in the filmstrip. One that shows, or that is being downloaded, goes on. One that
+    // is only offered is downloaded at once, and one that failed is read again.
+    function openPicked(path) {
+        if (!viewer.isOpenPhoto(path) || (viewer.loading && !fetching)) viewer.open(path)
+        else if (!viewer.loading && !viewer.imageReady) viewer.preview(path, true)
+    }
     // Where this window shows the download. Messages with a place at the bottom stay above it. Null: nowhere here.
     readonly property var downloadRect: progressBox.downloading && !isDetached("preview") ? Qt.rect(progressBox.boxX, progressBox.boxY, progressBox.width, progressBox.height) : null
     function stopDownload() {
@@ -2630,6 +2636,7 @@ ApplicationWindow {
         id: filmstripPanel
         objectName: "filmstrip"
         pathKey: app.pathKey
+        openPicked: app.openPicked
         compact: app.height < 480
         x: app.paneRect("filmstrip").x; y: app.paneRect("filmstrip").y
         width: app.paneRect("filmstrip").width; height: app.paneRect("filmstrip").height

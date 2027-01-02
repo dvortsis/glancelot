@@ -350,10 +350,7 @@ Rectangle {
         const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
         if (kind === "folder") { enterFolder(path); return }
         if (kind === "image") {
-            // CLOUD-FILES: a photo that shows, or that is being downloaded, goes on. One that is only offered is downloaded at once, and one that failed is read again.
-            const isOpen = viewer.isOpenPhoto(path)
-            if (!isOpen || (viewer.loading && !host.fetching)) viewer.open(path)
-            else if (!viewer.loading && !viewer.imageReady) viewer.preview(path, true)
+            host.openPicked(path)
             itemActivated(path)
             return
         }
