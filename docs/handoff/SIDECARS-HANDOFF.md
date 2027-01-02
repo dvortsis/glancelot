@@ -50,6 +50,7 @@ The titles and the results count what was selected. The question of a delete say
 - **Of two files from different folders the later one gets the number, or is skipped.** The first has its name by then, and the order is that of the selection.
 - **With "Same photo", a third file that nobody was asked about gets a number.** The answer is about the files that the question is about.
 - **A move says "Cut it and paste again to choose."** for what stayed, because the cut is used up once something has moved.
+- **When a photo of the same name and a left `.xmp` file are both there, the question names the photo.** The left file isn't named as well. The answer is for both.
 - **The question names one pair.** With more than one, the text says "such as". If both kinds are in one command, it speaks of the kind that comes first.
 - **A destination that can't be listed raises no question** (accepted by the lead). The names are still checked one by one right before each file goes.
 - **`enqueueTransfer`, `pasteTo` and `MutationService::renamePath` are called only by tests** (`enqueueTransfer` also by `pasteTo`). Nothing that a person can reach uses them, in QML or in C++, so they stay as they are and ask nothing.
@@ -183,8 +184,8 @@ The question as a whole, the line of a rename and the names in the notice are ta
 
 | Taken back | Red |
 | --- | --- |
-| The question | `sidecar_move`, `aPhotoOfTheSameNameIsThere`: the seven rows from "the same photo" to "one name is taken as well"; `aPhotoOfTheSameNameComesLater`, every row; `sidecar_default_ui`: `aPhotoOfTheSameNameIsThere`, every row |
-| The line of a rename | `sidecar_move`, `aRenameSaysWhoSharesTheRatings`: every row that expects a text; `sidecar_default_ui`: "another photo", "another photo's ratings" |
+| The question | `sidecar_move`, `aPhotoOfTheSameNameIsThere`: the eight rows from "the same photo" to "one name is taken as well"; `aPhotoOfTheSameNameComesLater`, every row; `sidecar_default_ui`: `aPhotoOfTheSameNameIsThere`, every row |
+| The line of a rename | `sidecar_move`, `aRenameSaysWhoSharesTheRatings`: every row that expects a text; `sidecar_default_ui`: "another photo", "another photo's ratings", "another photo's ratings, beside its own" |
 | The names in the notice | `restart_report`: the five rows that expect one; `operation_journal_service`, `theReportNamesRatingsThatStayedBehind`: every row (only "a move" by this fault alone, the others also because that run has no such rename); `restart_report_ui`: `ratingsThatStayedBehind`, every row |
 
 And in the second run:
@@ -192,7 +193,7 @@ And in the second run:
 | Taken back | Red |
 | --- | --- |
 | The button waits for an answer | `sidecar_default_ui`: `aPhotoOfTheSameNameIsThere`, every row |
-| The label of the line | `sidecar_default_ui`, `aRenameSaysWhoSharesTheRatings`: "another photo", "another photo's ratings" |
+| The label of the line | `sidecar_default_ui`, `aRenameSaysWhoSharesTheRatings`: "another photo", "another photo's ratings", "another photo's ratings, beside its own" |
 | A photo that went alone by choice | `restart_report`: "recorded as far as the photo, which went alone" |
 | Asked again before the rename (above) | `sidecar_move`: `aCopyThatStaysIsNamed`; `aRenameTakesOneThatCameLater`: "another file needs it", "it is a photo's, not the video's" |
 
@@ -202,7 +203,7 @@ Of the tests that came with the review, only the rows named here count in the fi
 
 | Run | Taken back | Red |
 | --- | --- | --- |
-| 1 | The question | `sidecar_move`: the twelve rows of `ratingsOfTheSameNameAreThere` that ask, the seven of `filesOfTwoFolders`, `theAnswerIsForWhatWasAsked`, the two rows of `anXmpFileComesByItself` that ask, `ratingsOfTheSameNameComeLater`, every row; `sidecar_default_ui`, `theQuestionSaysWhatIsThere`: every row but "all of a card"; `asset_group`, `aSidecarStaysWithAPhotoThatCantGo`: "no number is free" |
+| 1 | The question | `sidecar_move`: the thirteen rows of `ratingsOfTheSameNameAreThere` that ask, the seven of `filesOfTwoFolders`, `theAnswerIsForWhatWasAsked`, the two rows of `anXmpFileComesByItself` that ask, `ratingsOfTheSameNameComeLater`, every row; `sidecar_default_ui`, `theQuestionSaysWhatIsThere`: every row but "all of a card"; `asset_group`, `aSidecarStaysWithAPhotoThatCantGo`: "no number is free" |
 | 2 | Two folders in one command | `sidecar_move`: the same seven rows of `filesOfTwoFolders`, `theAnswerIsForWhatWasAsked`; `sidecar_default_ui`: "two folders", "two folders, two photos" |
 | 2 | The text for ratings that are there, and the button (above) | `sidecar_default_ui`, `theQuestionSaysWhatIsThere`: every row but "all of a card" |
 | 3 | What one folder shared already is no question | `sidecar_move`, `filesOfTwoFolders`: "one folder, files of no set"; `aCardToAnEmptyFolderAsksNothing` |
@@ -225,7 +226,7 @@ The other rows of these tests stay green in runs 2 and 3.
 | `a.jpg` comes without any, its whole name is here | "its whole name" | "its whole name" | "it has none, and there is one with its whole name" | "ratings with its whole name" |
 | `a.jpg` comes with its whole name, `a.xmp` is here | the two rows "it brings its own of the other kind" (UI) | "a.xmp, and it brings its own of the other kind" | "its own is of the other kind" | "ratings, and its own is of the other kind" |
 | `a.jpg` comes with `a.xmp`, its whole name is here | "it brings a.xmp, and its whole name is there" | "its whole name, and it brings a.xmp" | "a.xmp goes along, and there is one with its whole name", "only another ending, ..." (UI) | "ratings with its whole name, and a.xmp goes along" |
-| Two of these at once | one question for the set | the set stays | "both ways at once", "there are two" | the first one that wasn't said |
+| Two of these at once | one question for the set, which names the other photo: `aPhotoOfTheSameNameIsThere`: "ratings with its whole name are there too", `ratingsOfTheSameNameAreThere`: "both kinds are there" | the set stays | "both ways at once", "there are two" | the first one that wasn't said |
 | The same name of an `.xmp` file on both sides | the name is taken: a number or skip, `aPhotoOfTheSameNameIsThere`: "its name is taken" | nothing is replaced: `asset_group`, a name that appears after the plan | `aRenameSaysThatANameIsTaken` | `aRenameThatFailsPutsAllBack`: "the name is taken by then" |
 | An `.xmp` file that was picked itself, `a.xmp` or a whole name | `anXmpFileComesByItself`, every row | as in the first row | "an .xmp file by itself", "an .xmp file by itself, with a whole name" | "a photo, and an .xmp file gets its name by itself" |
 | Files of two folders in one command, both kinds | `filesOfTwoFolders`: the five rows that ask, and "the second has the other kind", "the first has the other kind" (UI) | they are known | one file at a time | |
@@ -244,6 +245,7 @@ Also new: `aPhotoAtTheEndOfALongRecordIsNamed` (`restart_report`), a record of 4
 | 1 | The names in the notice | `restart_report`: `aPhotoAtTheEndOfALongRecordIsNamed` |
 | 3 | The whole record | `restart_report`: `aPhotoAtTheEndOfALongRecordIsNamed` |
 | 3 | The other kind, for what comes | `sidecar_move`, `ratingsOfTheSameNameAreThere`: the two rows "it brings its own of the other kind"; `ratingsOfTheSameNameComeLater`: "a.xmp, and it brings its own of the other kind"; `filesOfTwoFolders`: "the second has the other kind" |
+| 3 | The question names the other photo | `aPhotoOfTheSameNameIsThere`: "ratings with its whole name are there too"; `ratingsOfTheSameNameAreThere`: "both kinds are there" |
 | 3 | The other kind, for a rename | `sidecar_move`, `aRenameSaysWhoSharesTheRatings`: "its own is of the other kind", "a.xmp goes along, and there is one with its whole name", "only another ending, and there is one with its whole name", "both ways at once"; `sidecar_default_ui`: "another photo's ratings, beside its own" |
 | 3 | An `.xmp` file that is renamed by itself | `aRenameSaysWhoSharesTheRatings`: the two rows "an .xmp file by itself" |
 | 3 | A whole name that was picked itself | `anXmpFileComesByItself`: "the photo of that whole name" |
@@ -251,6 +253,7 @@ Also new: `aPhotoAtTheEndOfALongRecordIsNamed` (`restart_report`), a record of 4
 
 ## Notes of the review that stay as they are
 
+- For 1.1: a video that gets the name of a photo with an `.xmp` file is told that it will show those ratings, which it won't.
 - Notes 3 to 6 of the second review, for 1.1: a file in no set is numbered by itself, how old the look again can be on a slow drive, and two details of texts.
 - Note 2: two choices that do the same, where the whole set would take nothing more than the first choice.
 - Note 3: the two halves of a pair moved one after the other. The second one's `.xmp` file finds the name taken, so the question is the ordinary one about a name, with a number or skip and without "Same photo". When the second one brings no `.xmp` file, the new question comes.

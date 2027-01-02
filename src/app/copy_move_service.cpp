@@ -2060,8 +2060,13 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             if (!arriving) member.besides = names(found);
             if (isSidecar(member.snapshot)) { member.users = names(found); continue; }
             const Namesakes& where = arriving ? given : namesakes;
-            member.ratings = displayPath(found.front().filename());
-            member.users = names(where.of(found.front(), sidecarKeyOf(found.front()) == sidecarKeysOf(destinationPath / nativePath(member.name))[1], where.hasPhoto(found.front())));
+            for (const fs::path& sidecar : found) { // the question names one. Rather one that another file uses
+                const QStringList users = names(where.of(sidecar, sidecarKeyOf(sidecar) == sidecarKeysOf(destinationPath / nativePath(member.name))[1], where.hasPhoto(sidecar)));
+                if (!member.ratings.isEmpty() && users.isEmpty()) continue;
+                member.ratings = displayPath(sidecar.filename());
+                member.users = users;
+                if (!users.isEmpty()) break;
+            }
         }
     };
     const auto partsOf = [](const std::vector<Candidate>& asset, const Candidate& member) {
@@ -2164,7 +2169,8 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         if (stopped()) return plan;
         const bool collides = std::any_of(asset.begin(), asset.end(), [](const Candidate& member) { return member.taken || member.shares(); });
         const int assetIndex = nextAsset++;
-        bool said = false; // an asset shares marks as a whole, so it is one row
+        const Candidate* said = nullptr; // an asset shares marks as a whole, so it is one row, and rather one that names another file
+        for (const auto& member : asset) if (member.shares() && (!said || (said->users.isEmpty() && !member.users.isEmpty()))) said = &member;
         for (const auto& member : asset) {
             const QString& chosen = member.chosen;
             const QString source = displayPath(member.planned.member.path);
@@ -2174,7 +2180,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
                                               {"requestedBy", displayPath(member.planned.requestedBy)}, {"name", member.name},
                                               {"self", member.sameFolder}});
             }
-            if (member.shares() && !std::exchange(said, true)) { // no name is taken, but the two would share their marks
+            if (&member == said) { // no name is taken, but the two would share their marks
                 QVariantMap row{{"path", source}, {"target", clean(target.filePath(member.arriving ? member.name : member.besides.front()))}, {"requestedBy", displayPath(member.planned.requestedBy)},
                                 {"name", member.name}, {"self", false}, {"sharedWith", member.users}};
                 if (!member.ratings.isEmpty()) row.insert(QStringLiteral("ratings"), member.ratings);

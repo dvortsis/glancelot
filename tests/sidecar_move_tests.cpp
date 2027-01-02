@@ -267,6 +267,7 @@ private slots:
         QTest::newRow("another photo has the number") << rated << QStringList{"a (2).CR2", "a.CR2"} << raw << number << QStringList{"a (3).jpg", "a (3).xmp"} << none;
         QTest::newRow("a file of another program") << rated << QStringList{"a.psd"} << QStringList{"a.psd"} << number << numbered << none;
         QTest::newRow("both styles") << QStringList{"a.jpg", "a.jpg.xmp", "a.xmp"} << raw << raw << number << QStringList{"a (2).jpg", "a (2).jpg.xmp", "a (2).xmp"} << none;
+        QTest::newRow("ratings with its whole name are there too") << rated << QStringList{"a.CR2", "a.jpg.xmp"} << raw << number << numbered << none;
         QTest::newRow("one name is taken as well") << QStringList{"a.jpg", "a.xmp", "b.jpg"} << QStringList{"a.CR2", "b.jpg"} << raw << share << QStringList{"a.jpg", "a.xmp", "b (2).jpg"} << none;
         QTest::newRow("its name is taken") << rated << QStringList{"a.CR2", "a.jpg"} << none << number << numbered << none;
         QTest::newRow("only its whole name") << QStringList{"a.jpg", "a.jpg.xmp"} << raw << none << number << QStringList{"a.jpg", "a.jpg.xmp"} << none;
@@ -313,6 +314,7 @@ private slots:
         QTest::newRow("skip") << photo << rated << "a.xmp" << raw << skip << none;
         QTest::newRow("no photo uses them") << photo << QStringList{"a.xmp"} << "a.xmp" << none << number << numbered;
         QTest::newRow("its whole name") << photo << QStringList{"a.jpg.xmp"} << "a.jpg.xmp" << none << number << numbered;
+        QTest::newRow("both kinds are there") << photo << QStringList{"a.CR2", "a.jpg.xmp", "a.xmp"} << "a.xmp" << raw << number << numbered;
         QTest::newRow("the number has ratings too") << photo << QStringList{"a (2).xmp", "a.CR2", "a.xmp"} << "a.xmp" << raw << number << QStringList{"a (3).jpg"};
         QTest::newRow("a RAW file and its JPEG") << QStringList{"a.CR2", "a.jpg"} << QStringList{"a.xmp"} << "a.xmp" << none << number << QStringList{"a (2).CR2", "a (2).jpg"};
         QTest::newRow("a video, and no photo") << QStringList{"a.mov"} << QStringList{"a.xmp"} << "a.xmp" << none << number << QStringList{"a (2).mov"};
