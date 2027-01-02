@@ -285,6 +285,7 @@ struct Folder {
     std::stop_source stop;
     // A folder can change while it is read, again and again. Another reading follows then, which goes on with what this one has.
     std::atomic<bool> leave{};           // this one ends with its portion
+    std::atomic<bool> engaged{};         // the headers of the photos are wanted as well
     quint64 first{};                     // the id of the first one since the folder was opened
     std::shared_ptr<Folder> before;
     std::shared_ptr<sidecar::SidecarPass> pass = std::make_shared<sidecar::SidecarPass>(); // all of them have the same one. Its .xmp files are found with one listing
@@ -292,7 +293,8 @@ struct Folder {
     std::shared_ptr<const Listing> listing;
     std::vector<char> read;             // whose sidecars it has read, or one before it
     int portion{kReadFirst};
-    std::vector<char> insideDone;       // also set where the sidecar decides
+    std::vector<char> looked;           // whose header it has read, or one before it. Also set where the sidecar decides, as in the next one
+    std::vector<char> insideDone;       // the same, and it was this one
 };
 struct InsideRow { QString key; std::optional<std::int8_t> rating; OwnStars own{OwnStars::Unreadable}; bool sure{}; }; // whatever a sidecar says. `sure`: no rating means that there is none
 
@@ -782,9 +784,7 @@ struct CullingController::Private {
         if (!viewer.settled()) { folderTimer.start(); return; } // the list is about to be replaced
         const auto& files = viewer.files();
         const std::shared_ptr<Folder> before = folder;
-        const bool goesOn = before && !sidecarsDone;
-        if (goesOn) before->leave = true;
-        else if (before) before->stop.request_stop();
+        if (before) before->leave = true;
         fileCount = files.size();
         firstFile = files.empty() ? fs::path() : files.front();
         middleFile = files.empty() ? fs::path() : files[files.size() / 2];
@@ -801,11 +801,12 @@ struct CullingController::Private {
         folder = std::make_shared<Folder>();
         folder->id = folder->first = ++lastFolder;
         folder->files = files;
+        folder->engaged = engaged;
         if (before) {
             folder->first = before->first;
             folder->pass = before->pass;
             folder->before = before;
-            if (goesOn) folder->stop = before->stop;    // whoever leaves the folder ends both
+            folder->stop = before->stop;        // whoever leaves the folder ends both
         }
         const QString current = viewer.current();
         if (!filter.isEmpty() && !listing) tellPass(0);
@@ -851,12 +852,12 @@ struct CullingController::Private {
         if (stop.stop_requested()) return;
         work.listing = listing;
         work.insideDone.assign(listing->keys.size(), 0);
-        work.read.assign(listing->keys.size(), 0);
+        work.looked = work.read = work.insideDone;
         std::shared_ptr<Folder> earlier = std::move(work.before); // its job has ended, because there is one thread
         while (earlier && !earlier->listing) earlier = std::shared_ptr<Folder>(earlier->before); // that one never began
         if (earlier) {
             for (std::size_t row = 0; row < listing->keys.size(); ++row)
-                if (const int old = earlier->listing->rows.value(listing->keys[row], -1); old >= 0) work.read[row] = earlier->read[std::size_t(old)];
+                if (const int old = earlier->listing->rows.value(listing->keys[row], -1); old >= 0) { work.read[row] = earlier->read[std::size_t(old)]; work.looked[row] = earlier->looked[std::size_t(old)]; }
             work.portion = earlier->portion;
             earlier.reset();
         }
@@ -864,12 +865,18 @@ struct CullingController::Private {
         int at = first;
         post(link, [d, id = work.id, listing = std::shared_ptr<const Listing>(listing)] { d->listed(id, listing); });
 
-        // First the photos that nobody has read yet. What was read before the change shows meanwhile, and is looked at again after that: of
-        // what hasn't changed on the disk only the size and the times.
+        // First the photos that nobody has read yet, and then their headers. What was read before the change shows meanwhile, and is looked at
+        // again after that: of what hasn't changed on the disk only the size and the times.
         std::vector<char> done = work.read, known = work.read;
+        if (std::find(known.begin(), known.end(), 1) == known.end()) known.clear();
         for (;; work.portion = std::min(work.portion * 2, kReadMost)) {
             std::vector<int> rows = takeRows(work, done, work.portion, at);
             if (rows.empty() && !known.empty()) {
+                if (work.engaged) {
+                    post(link, [d, id = work.id] { if (d->isCurrent(id)) { d->sidecarsDone = true; d->judgeAll(); emit d->q->progressChanged(); } });
+                    std::vector<char> seen = work.looked;
+                    if (!readHeaders(d, link, work, seen, first)) return;
+                }
                 for (std::size_t row = 0; row < done.size(); ++row) done[row] = !known[row];
                 known.clear();
                 at = first;
@@ -887,7 +894,7 @@ struct CullingController::Private {
             }
             for (std::size_t i = 0; i < rows.size(); ++i) {
                 work.read[std::size_t(rows[i])] = 1;
-                if (marks[i].rating()) work.insideDone[std::size_t(rows[i])] = 1;
+                if (marks[i].rating()) work.looked[std::size_t(rows[i])] = work.insideDone[std::size_t(rows[i])] = 1;
             }
             post(link, [d, id = work.id, before, marks = std::move(marks)] { d->folderRead(id, before, marks); });
             if (work.leave) return;
@@ -895,17 +902,23 @@ struct CullingController::Private {
         work.portion = kReadFirst;
         post(link, [d, folder] { d->folderDone(folder); });
     }
-    static void readFolderInside(Private* d, const std::shared_ptr<Link>& link, Folder& work) {
+    // Of the photos that aren't `done`. False if somebody ended it.
+    static bool readHeaders(Private* d, const std::shared_ptr<Link>& link, Folder& work, std::vector<char>& done, int at) {
         const std::stop_token stop = work.stop.get_token();
-        for (int at = 0;;) {
-            const std::vector<int> rows = takeRows(work, work.insideDone, kInsideBatch, at);
-            if (rows.empty()) break;
+        for (;;) {
+            const std::vector<int> rows = takeRows(work, done, kInsideBatch, at);
+            if (rows.empty()) return true;
             std::vector<std::pair<QString, QString>> wanted;
             for (const int row : rows) wanted.emplace_back(work.listing->keys[std::size_t(row)], work.listing->paths[std::size_t(row)]);
             auto found = readInside(wanted, MetaPass::Folder, stop);
-            if (stop.stop_requested()) return;
-            post(link, [d, id = work.id, found = std::move(found)] { if (d->isCurrent(id)) d->insideRead(found); });
+            if (stop.stop_requested()) return false;
+            for (const int row : rows) work.looked[std::size_t(row)] = work.insideDone[std::size_t(row)] = 1;
+            post(link, [d, id = work.id, found = std::move(found)] { if (d->folder && id >= d->folder->first) d->insideRead(found); });
+            if (work.leave) return false;
         }
+    }
+    static void readFolderInside(Private* d, const std::shared_ptr<Link>& link, Folder& work) {
+        if (!readHeaders(d, link, work, work.insideDone, 0)) return;
         post(link, [d, id = work.id] {
             if (!d->isCurrent(id)) return;
             d->insideDone = true;
@@ -946,6 +959,7 @@ struct CullingController::Private {
     void engage() {
         if (engaged) return;
         engaged = true;
+        if (folder) folder->engaged = true;
         if (sidecarsDone) startInside();
         emit q->progressChanged();
     }

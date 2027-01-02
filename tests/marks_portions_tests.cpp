@@ -286,8 +286,8 @@ private slots:
     }
     void aReadingGoesOnAfterAChange() {
         QFETCH(bool, more);
-        Rig rig(3000, "3,4");
-        for (const int i : {10, 20, 1500, 2900}) rig.put(numbered(i) + ".xmp", fourStars());
+        Rig rig(3000, "3,5");
+        for (const int i : {10, 20, 1500, 2000, 2900}) rig.put(numbered(i) + ".xmp", fourStars());
         rig.startCulling("stars-3");
         QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 3, kWait);
         QTRY_COMPARE_WITH_TIMEOUT(rig.shows(), QStringList({"p0010", "p0020"}), kWait);
@@ -304,17 +304,40 @@ private slots:
         rig.culling->folderChanged();
         QTRY_VERIFY_WITH_TIMEOUT(rig.asked > asked, kWait);
         rig.go("3");
-        QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 4, kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->pass()->isOpen(rig.photo(2000)), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 5, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.shows(), QStringList({"p0010", "p0020", "p1500", "p2000"}), kWait);
         QVERIFY(rig.culling->pass()->isOpen(rig.photo(2900)));  // so this is the one that it reads now
-        QCOMPARE(rig.shows(), QStringList({"p0010", "p0020", "p1500"}));
-        rig.go("4");
-        QStringList names{"p0010", "p0700", "p1500", "p2900", "p2950"};
+        rig.go("5");
+        QStringList names{"p0010", "p0700", "p1500", "p2000", "p2900", "p2950"};
         if (more) names << "p3000";
         QTRY_COMPARE_WITH_TIMEOUT(rig.shows(), names, kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->progressKnown(), kWait);
-        QCOMPARE(rig.count("read"), more ? 8 : 7);              // p0010 and p1500 are as they were
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->progressKnown() && !rig.culling->counting(), kWait);
+        QCOMPARE(rig.count("read"), more ? 9 : 8);              // p0010 and p1500 are as they were
         QCOMPARE(rig.count("list"), 2);
+    }
+    // Every photo is known once before any is looked at again, its header as well. Or a folder in which something changes all the time, as
+    // while photos are copied into it, would never be filtered to its end.
+    void aChangeDoesntHoldUpTheFilter_data() {
+        QTest::addColumn<bool>("headers");
+        QTest::newRow("while the sidecars are read") << false;
+        QTest::newRow("while the headers are read") << true;
+    }
+    void aChangeDoesntHoldUpTheFilter() {
+        QFETCH(bool, headers);
+        Rig rig(3000, headers ? "3" : "2,3");
+        for (const int i : {10, 1500}) rig.put(numbered(i) + ".xmp", fourStars());
+        rig.startCulling("stars-3");
+        if (headers) QTRY_VERIFY_WITH_TIMEOUT(rig.culling->progressKnown(), kWait);
+        else QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 2, kWait);
+        rig.put("p0010.xmp", rejection());
+        rig.culling->folderChanged();
+        rig.culling->setFilter("stars-4");                      // doesn't wait for more changes
+        rig.go("2");
+        QTRY_COMPARE_WITH_TIMEOUT(rig.count("read"), 3, kWait); // it looks at the first one again, and waits
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->filling(), kWait);
+        QCOMPARE(rig.shows(), QStringList({"p0010", "p1500"}));
+        rig.go("3");
+        QTRY_COMPARE_WITH_TIMEOUT(rig.shows(), QStringList("p1500"), kWait);
     }
     // "Delete rejected photos" doesn't wait until the reading has come round to them again. It reads the marks itself.
     void aMarkThatChangedJustBeforeTheReportDecides() {

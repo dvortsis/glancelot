@@ -1679,9 +1679,9 @@ struct ViewerController::Private {
         }
         setMonitorError(value.coverage?QString{}:QStringLiteral("Folder monitoring is degraded; periodic refresh and F5 remain available."));
         if(!value.before&&!seenToChange&&!value.forced&&!value.fileEvent)return;
-        const bool changed=value.before?value.before->entries!=current.entries:seenToChange; // without `before` it was too large until now
+        const bool changed=seenToChange||(value.before&&value.before->entries!=current.entries); // `before` can be from before it was too large
         if(!changed&&!value.fileEvent&&!value.forced)return;
-        if(changed&&value.before&&!value.fileEvent&&!value.forced)
+        if(changed&&!seenToChange&&!value.fileEvent&&!value.forced)
             if(const auto sidecars=onlySidecars(*value.before,current)) {
                 culling.sidecarsChanged(*sidecars);
                 // The photo itself can have changed between its opening and the first look at the folder, which both lists have then.
