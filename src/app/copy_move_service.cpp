@@ -1122,7 +1122,7 @@ Original originalAt(const QString& path, const Recorded& before, const std::opti
         if (before.item.changed != 0 || !seen) return Original::Unchanged;
         std::error_code error;
         const auto now = glancelot::detail::readTarget(assets::detail::nativePath(path), error);
-        return now && glancelot::detail::matchSeen(glancelot::detail::seenOf(*seen), *now) == glancelot::detail::SeenMatch::Other ? Original::Another : Original::Unchanged;
+        return !now || glancelot::detail::matchSeen(glancelot::detail::seenOf(*seen), *now) == glancelot::detail::SeenMatch::Other ? Original::Another : Original::Unchanged;
     }
     if (!seen || before.item.file == 0 || seen->identity != glancelot::FileIdentity{before.item.volume, before.item.file}) return Original::Another;
     std::error_code error;
@@ -2429,7 +2429,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return;
             }
         }
-        struct Entry { Recording::Item item; QString target, partial; };
+        struct Entry { Recording::Item item; QString target, partial; journal::TargetSnapshot source; };
         QHash<QString, Entry> ahead;  // recorded and not started yet, by source
         QString stopWhy;              // once set, nothing more runs, and this is the reason: an item couldn't be recorded, or a move wasn't confirmed
         const QString notRecorded = QStringLiteral("NotRecorded: ") + mutation_journal::stoppedText();
@@ -2503,7 +2503,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         const auto recordItems = [&](const QStringList& sources, std::vector<journal::ItemIntent> intents) {
             std::vector<Recording::Item> recorded;
             if (!recording.plan(intents, recorded)) { stopWhy = notRecorded; return false; }
-            for (qsizetype i = 0; i < sources.size(); ++i) ahead.insert(sources[i], {recorded[std::size_t(i)], intents[std::size_t(i)].target, intents[std::size_t(i)].partialPath});
+            for (qsizetype i = 0; i < sources.size(); ++i) ahead.insert(sources[i], {recorded[std::size_t(i)], intents[std::size_t(i)].target, intents[std::size_t(i)].partialPath, intents[std::size_t(i)].source});
             return true;
         };
         // Records the files from `from` on together, up to the next folder, whose contents are recorded when its turn comes. Returns
@@ -2575,12 +2575,18 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 recording.outcome(entry->item, {0, outcome, result, {}, {}, std::uint32_t(undo), message});
                 entry.reset();
             };
-            // Records that it is about to go to destPath, unless that is recorded already. False: it must not run.
-            const auto claim = [&](journal::Kind kind, const QString& partial = {}) {
-                if (!recording.on() || (entry && entry->target == destPath)) return true;
+            // Records that it is about to go to destPath, unless that is recorded already. False: it must not run. `copied` is the source as it
+            // was first looked at. The record of a copy names that file, whatever has its name by now.
+            const auto claim = [&](journal::Kind kind, const QString& partial = {}, const journal::TargetSnapshot* copied = nullptr) {
+                const auto names = [](const journal::TargetSnapshot& a, const journal::TargetSnapshot& b) {
+                    return a.kind == b.kind && a.link == b.link && a.identity == b.identity && a.bytes == b.bytes && a.modified == b.modified;
+                };
+                if (!recording.on() || (entry && entry->target == destPath && (!copied || names(entry->source, *copied)))) return true;
                 // The new intent is on the disk before the old one is closed: a finished copy under its temporary name always has an
                 // open record, since it may be the only one left.
-                if (!recordItems({src}, {intentFor(src, destPath, kind, kind == journal::Kind::CreateFolder || !partial.isEmpty() ? partial : copy_safety::temporaryPathFor(destPath))})) return false;
+                journal::ItemIntent intent = intentFor(src, destPath, kind, kind == journal::Kind::CreateFolder || !partial.isEmpty() ? partial : copy_safety::temporaryPathFor(destPath));
+                if (copied) intent.source = *copied;
+                if (!recordItems({src}, {std::move(intent)})) return false;
                 const Entry next = ahead.take(src);
                 settle(journal::Outcome::Collision, QStringLiteral("it goes on under another name"));
                 entry = next;
@@ -2934,6 +2940,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
             const copy_safety::FileState opened = copy_safety::stateOf(srcFile, src); // a copy compares it after the last read
             const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);
+            // For the record. When it isn't sure that `seen` is what is being read, as for a link, only the path: recovery then keeps the copy.
+            journal::TargetSnapshot copied;
+            if (seen && seen->identity == glancelot::FileIdentity{sourceState.volume, sourceState.file} && opened.sameItem(sourceState)) copied = mutation_journal::snapshotOf(*seen);
+            copied.path = src;
 
             // Copied into a temporary beside the target, so that nothing unfinished ever has the target's name, not even after a
             // crash. A name taken since the check above (a file, a folder, a link whether or not it resolves) is never written
@@ -2962,7 +2972,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             }
             const QString targetDir = QFileInfo(destPath).absolutePath();
             targetFolders.insert(targetDir);
-            if (!claim(transferKind)) return fail(notRecorded);
+            if (!claim(transferKind, {}, &copied)) return fail(notRecorded);
             const auto temporary = std::make_unique<copy_safety::TemporaryCopy>(destPath, entry ? entry->partial : QString());
             if (!temporary->isOpen()) return fail(kCannotWrite);
             QFile* const destFile = &temporary->file();
@@ -3071,7 +3081,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         const QString free = resolveCollision(destPath, CollisionPolicy::RenameBoth, failure);
                         if (!free.isEmpty()) {
                             const QString first = std::exchange(destPath, free);
-                            claim(transferKind, temporary->path()); // it gets the name in any case: it may be the only copy left
+                            claim(transferKind, temporary->path(), &copied); // it gets the name in any case: it may be the only copy left
                             placed = temporary->place(free);
                             if (!placed) destPath = first;
                         }
@@ -3194,7 +3204,6 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         : !verified
                         ? (state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source and destination preserved.")
                            : changed                 ? sourceChanged
-                           : notCompared             ? notComparable
                            : stopWhy == cannotConfirm ? cannotConfirm
                            : gaveUp || (complete && !synced) ? QStringLiteral("Could not save the copy to disk. Source and destination preserved.")
                                                      : QStringLiteral("Copy verification failed. Source and destination preserved."))
@@ -3225,7 +3234,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     placed = temporary->place(destPath, &state->cancelled);
                     if (placed || copy_safety::presenceOf(destPath) != copy_safety::Presence::Present) break;
                     const NextName next = nextName();
-                    const bool recorded = next != NextName::Found || claim(transferKind, temporary->path());
+                    const bool recorded = next != NextName::Found || claim(transferKind, temporary->path(), &copied);
                     if (next == NextName::Found && recorded) continue;
                     if (next == NextName::Skip && copy_safety::isThere(original())) {
                         settle(journal::Outcome::Skipped);
