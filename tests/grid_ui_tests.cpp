@@ -1045,7 +1045,7 @@ private slots:
     }
     void gridKeysBeatRemappedShortcutsAndCommandsAreScoped() {
         Harness h; QVERIFY(h.window); h.fill(100, 0); h.showGrid(); QTRY_VERIFY(h.view()->hasActiveFocus()); QTRY_COMPARE(h.selected(), 0);
-        QVERIFY(h.viewer.setBinding("next", ""));
+        for (const char* owner : {"next", "compare-pane-right"}) QVERIFY(h.viewer.setBinding(owner, "")); // as the settings do for who takes the key
         QVERIFY(h.viewer.setBinding("tree", "Down"));
         QVERIFY(h.viewer.setBinding("palette", "Right"));
         QTest::keyClick(h.window, Qt::Key_Right); QTRY_COMPARE(h.selected(), 1);
