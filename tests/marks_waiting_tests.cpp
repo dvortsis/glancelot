@@ -95,8 +95,8 @@ struct Rig {
         kept_marks::beforeNameForTesting = [this] { if (atName) atName(); };
         journal::detail::setHookForTesting([this](Point point, const QString&) {
             if (point != Point::IntentsDurable) return false;
-            ++began;
             if (atWrite) atWrite();
+            ++began;                            // after that, so that whoever waits for it finds what atWrite has noted
             if (held) turns.tryAcquire(1, turnMs);
             return false;
         });
@@ -299,6 +299,28 @@ private slots:
         QCOMPARE(rig.culling->unsaved(), 4);
         rig.letAllGo();
         QTRY_VERIFY_WITH_TIMEOUT(rig.isQuiet() && rig.files().isEmpty(), kWait);
+    }
+    // The file is there, and what is saved has some seconds to leave it. A new mark doesn't wait for that.
+    void aNewMarkIsWrittenDownInTime() {
+        Rig rig(temp->path());
+        QVERIFY(rig.make(9) && rig.start());
+        rig.held = true;
+        QSignalSpy finished(rig.service.get(), &SidecarService::finished);
+        QCOMPARE(rig.culling->mark("rate-4", rig.photos.mid(0, 6)), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.kept().size(), std::size_t(6), kWait);
+        qint64 best = kWait;
+        for (int round = 0; round < 3 && best >= 2200; ++round) { // a slow machine gets another chance
+            rig.turns.release(1);
+            QTRY_COMPARE_WITH_TIMEOUT(finished.size(), round + 1, kWait);
+            QTest::qWait(1500); // sleep-ok: by then the next save is set for what is saved, and that has seconds left
+            const QString photo = rig.photos[6 + round], words = QFileInfo(photo).fileName() + " stars 3";
+            QElapsedTimer time;
+            time.start();
+            QCOMPARE(rig.culling->mark("rate-3", {photo}), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(wordsOf(rig.kept()).contains(words), kWait);
+            best = std::min(best, time.elapsed());
+        }
+        QVERIFY2(best < 2200, qPrintable(QString("%1 ms").arg(best)));
     }
 
     // ---- the last mark of a photo

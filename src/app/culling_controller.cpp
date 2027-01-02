@@ -993,7 +993,7 @@ struct CullingController::Private {
             }
             next = end;
         }
-        if (store && !keepTimer.isActive()) keepTimer.start(kKeepAfterMs);
+        if (store && (!keepTimer.isActive() || keepTimer.remainingTime() > kKeepAfterMs)) keepTimer.start(kKeepAfterMs); // it may be set for something that has more time
     }
     // Photos that can share a sidecar stand together, so that one write has them: a rejection keeps the stars that only one of them has
     // inside. They don't in a selection that is sorted by type.
