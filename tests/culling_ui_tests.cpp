@@ -462,6 +462,7 @@ private slots:
             for (const QString& name : others) if (const QRectF shared = box.intersected(place(part(name.toLatin1().constData()))); shared.width() > 1 && shared.height() > 1) wrong << when + "over " + name;
             if (!bar->isVisible()) continue;
             for (const char* name : {"cullingStar1", "cullingStar5", "cullingTag", "cullingLabel-red", "cullingLabel-blue", "cullingNextUnreviewed", "cullingAdvanceButton"}) {
+                if (!part(name)->isVisible()) continue;
                 const QRectF button = place(part(name)), shared = box.intersected(button).adjusted(2, 2, -2, -2); // the text is a little higher than a row, and may reach into the gap
                 if (shared.width() > 0 && shared.height() > 0) wrong << when + "over " + name;
                 if (!place(bar).contains(button)) wrong << when + name + " isn't inside the bar";

@@ -3,7 +3,7 @@
 One bundle on `claude/text`, PR 193: E6-PART2, MENU-ROW-CONTRAST, CONTRAST-AFTER-E6 (what was left), ACCENT-TEXT-CONTRAST (`ui/AnimationBar.qml`), LOCALE, LOST-FOLDER-STATUS and MKPATH-RACE. PRESETS-UNREADABLE was left out, and batch 27 has brought it since.
 
 - **Base:** `64738daf`, the tip of `lead/integrate-27`, merged in with `b0f8f9f1`. The branch was cut from `e9f1f54e` (`lead/integrate-25`).
-- **Tip:** the head of the PR. The last commit with code is `1b2a8f29eb`; what follows it changes this document only, unless it says otherwise.
+- **Tip:** the head of the PR. The last change to the program is `1b2a8f29a0`; the commit with this line also changes one test.
 - **ui-design-skills:** read before the work: application-interface-design, layout-spacing, typography-ui, component-geometry, responsive-layout. Read again for the second part. design-review was used after the first part only, over the code alone, because there were no pictures yet.
 - **Nothing of this packet has been compiled or run yet**, neither the first part nor the merge. The plain run is its first compile, see "Runs".
 
@@ -96,7 +96,7 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 | `recovery_ux` `aPhotoStaysWhenItsFolderIsLost` | No counter beside the photo, both views of the details | The counter shows |
 | `make_folder` | 16 threads make the same 300 folders | On Windows only: `QDir::mkpath()` again |
 
-| `a11y_layout_ui` `openPanelsLeaveRoomForTheRest` | 540x360 at 200 % with three sets of panels: Info is whole, and no notice is a column of words | `faults`: the bar leaves nothing out (row "details" at least); `faults2`: "Layout adapted" always shows (row "folders and details"); `faults3`: other notices stay between the panels (the same row) |
+| `a11y_layout_ui` `openPanelsLeaveRoomForTheRest` | 540x360 at 200 % with three sets of panels: Info is whole, and no notice is a column of words | `faults`: other notices stay between the panels (row "folders and details"); `faults2`: "Layout adapted" always shows (the same row); `faults3`: the status bar leaves nothing out |
 | `aPaneInItsOwnWindowHasTheAppsFont` | The words on every button of the folder panel's own window | The window's font is taken out |
 | `theWordsForALeftOutPhotoStayLarge` | A pane of 270x240 at 200 % | The edges don't get smaller |
 | `command_list_ui` `aDriveSaysWhyItStays` | The reason, with the folders pinned and over the photo | The list forgets the drive while it has the keyboard |
@@ -108,14 +108,14 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 
 ## Runs
 
-On the Linux gate machine, for the head that holds this document. None has been seen. An earlier plain run, for the merge alone (`b0f8f9f1`), was taken out of the line if it hadn't started.
+On the Linux gate machine, for the head that holds this document. None has been seen. A plain run for the merge alone (`b0f8f9f1`) ended before it compiled anything: my list named `long_paths_ui_tests`, which only Windows has. It is in the Windows plan now. Lesson: compare a list of targets with the cmake files of that system before queueing it.
 - The plain run: every test named above, every `*_ui` program whose QML changed, `window_start_ui`, and the joins of batches 26 and 27. All must be green. It is the first compile of the whole packet.
-- `faults`: all tests in the table must be red, each in the function named there, except `make_folder`, `cloud_files_ui` and those marked `faults2` or `faults3`. Because its bar leaves nothing out, `nothingIsCutOrCovered` has two reasons to be red there.
+- `faults`: all tests in the table must be red, each in the function named there, except `make_folder`, `cloud_files_ui` and those marked `faults2` or `faults3`.
 - `faults2`: `arrowsGoAlongTheFilmstrip` and `openPanelsLeaveRoomForTheRest` in `a11y_layout_ui`, `theSameFileInTwoFormats` in `locale_format`, and `theAnswerToAMarkHasItsPlace` in `culling_ui` must be red. These faults have a run of their own, because in `faults` other ones turn the same functions red before they are reached. `nothingIsCutOrCovered` may be red too, in its rows with open folders.
-- `faults3`: only `openPanelsLeaveRoomForTheRest` must be red.
+- `faults3`: `openPanelsLeaveRoomForTheRest` and `nothingIsCutOrCovered` must be red, and nothing else.
 - `shots`: pictures at 200 % and 540x360, light and dark, for the reviewer. They aren't part of the branch. New ones: `folders-filmstrip`, `folders-details`, `folders-details-notice`, `mark-answer`, `both-filter`.
 
-Windows, in the plan for the lead: the build, the same tests with `cloud_files_ui`, and the fault `mkpath`, which must turn `make_folder` red. A race may need more than one run to show.
+Windows, in the plan for the lead: the build, the same tests with `cloud_files_ui` and `long_paths_ui`, and the fault `mkpath`, which must turn `make_folder` red. A race may need more than one run to show.
 
 ## Decisions taken
 
@@ -129,6 +129,7 @@ Windows, in the plan for the lead: the build, the same tests with `cloud_files_u
 - **The ring of a menu** shows only for a choice by key. In a list of choices it is always on the row that Enter takes.
 
 - **The answer to a mark is in the bar, not over the photo's panels**, where there is no room above. Over the count it hides a number for 1.2 seconds; over a button it would take the sign that the next key needs.
+- **The sign for a label from another program is left out** where large text beside an open panel leaves no room for it next to the four labels. The photo's tile in the grid still shows it.
 - **"Layout adapted" can stay unseen** while panels leave too little room. It isn't sent as an ordinary notice as well, because it would then come back each time a panel opens. Settings says how to reset the layout either way.
 - **The window of a pane is an `ApplicationWindow`**, so that what Qt draws by itself gets the font and colours too. The message about the graphics card takes its look from the first such window, so the window sets the colours as `Main.qml` does.
 - **Left as they are:** the messages for an empty or failed preview are still drawn smaller as a last resort (`recovery_ux` checks it), and the controls inside the details of a photo belong to `claude/f3-gps-handoff`.
