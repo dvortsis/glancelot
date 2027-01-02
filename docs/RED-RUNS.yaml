@@ -1209,3 +1209,11 @@ causes:
     lesson: "Before a test sends keys to a window, wait for QGuiApplication::focusWindow(). QWindow::isActive() isn't enough."
     fix: "The test does so."
     fixed_in: "6b25c501"
+
+  - id: stack-too-small-for-the-depth
+    match: "^test asset_group: Exception"
+    example: "test asset_group: Exception"
+    cause: "A fault of the app. Copying calls itself once for each folder in a folder, and Windows gives a thread 1 MB. Changes of a packet that hadn't landed made each step need more, so 100 folders in each other, the most that is allowed, no longer fitted."
+    lesson: "Code that calls itself for each level has a limit for the levels and a stack that fits it. Say the stack's size where the thread is made, and test the deepest case on Windows after each change."
+    fix: "The threads that copy and plan get 8 MB, as on Linux."
+    fixed_in: "1ea9efbf"
