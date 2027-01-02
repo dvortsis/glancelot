@@ -2,7 +2,7 @@
 
 Nothing here has been tried on real hardware yet.
 
-**You need:** a Windows PC and a monitor with a colour profile of its own. Most useful is a wide-gamut monitor beside a normal one. **Time:** 15 minutes, and 5 more for check 7.
+**You need:** a Windows PC and a monitor with a colour profile of its own. Most useful is a wide-gamut monitor beside a normal one. **Time:** 18 minutes for list A (checks 1, 2, 3, 5 and 6). An agent does checks 4 and 7 on the test machine.
 
 **No such monitor?** Write `not runnable without a monitor with a colour profile`. With one monitor, leave out check 3.
 
@@ -12,9 +12,9 @@ First do "Prepare once" in the [README](README.md).
 
 ## Set up
 
-1. Choose a photo with skin, grass and strong red, and copy it into `C:\GlancelotTest\photos`. Use the copy.
+1. Among the copies of your photos in `C:\GlancelotTest\own`, choose one with skin, grass and strong red. If there is none, copy one more into that folder as in [Opening photos](decoding.md), check 1.
 2. In Windows, open **Settings > System > Display > Advanced display** and note, for each monitor, whether HDR or automatic colour management is on.
-3. Turn both off for the first three checks, if they are on. Note what they were.
+3. Turn both off for checks 1 to 3, if they are on. Note what they were.
 4. In Windows **Color Management**, choose each monitor under **Device** and note the profile marked as default. Change nothing else.
 
 ## 1. What Glancelot says
@@ -31,7 +31,7 @@ First do "Prepare once" in the [README](README.md).
 
 **List A** (you).
 
-1. Show the photo beside the same file in a program that is known to use monitor profiles, on the same monitor.
+1. Open the same file in a program that uses the profile of the monitor, and put it beside Glancelot on the same monitor. Adobe Photoshop or Lightroom Classic do, if you have one. Otherwise take Microsoft Edge, which is part of Windows: close it, open it again and drag the file into its window. With Edge, compare on your main monitor only, because it may be wrong on another one.
 2. Compare the red, the skin and the darkest parts.
 
 **You should see:** the same colours. If Glancelot's are stronger or paler, note which.
@@ -47,7 +47,7 @@ First do "Prepare once" in the [README](README.md).
 
 ## 4. Another profile while the photo is shown
 
-**List A** (you).
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md), B13).
 
 1. In **Color Management**, set another profile as default for the monitor. `sRGB IEC61966-2.1` is always there.
 2. Go back to Glancelot and wait up to ten seconds.
@@ -78,9 +78,9 @@ First do "Prepare once" in the [README](README.md).
 
 ## 7. A remote desktop session
 
-**List A** (you).
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md), B13), on the test machine. "This PC" below is that machine.
 
-**You need:** a second computer, and Windows Pro on this one. Otherwise write `not runnable without a remote desktop session`.
+**You need:** a second computer, and a Windows that accepts remote sessions.
 
 1. Leave a photo open on a monitor whose profile Glancelot names.
 2. Connect to this PC from the other computer with **Remote Desktop Connection**. Wait ten seconds.

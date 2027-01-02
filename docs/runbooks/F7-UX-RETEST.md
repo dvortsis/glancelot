@@ -1,8 +1,8 @@
 # Final try-out: five jobs, by keyboard, with large text
 
-**You need:** any Windows PC with the release candidate. **Time:** 20 minutes for your part. The browser part at the end needs a Docker server.
+**You need:** any Windows PC with the release candidate. **Time:** 10 minutes for your part. The browser part at the end needs a Docker server.
 
-**List A** (you): Set up, then Find 1, Find 2, I2, I3, C1, C2, C4, O1, O2 and R4, in this order. **List B** (an agent: [BY-AGENT.md](BY-AGENT.md)): every task. **List C**: the browser part.
+**List A** (you): "Set up", then Find 2, C2, C4, O2 and R4, in this order. **List B** (an agent: [BY-AGENT.md](BY-AGENT.md)): every task. **List C**: the browser part.
 
 **What this checks:** that the five things people do with Glancelot work from the keyboard with text at 200%: find, inspect, compare and cull, organise, recover.
 
@@ -15,23 +15,14 @@
 - Each fail gets a **severity**: **P1** can lose or change a photo, or stops the job. **P2** the job is possible only with trouble. **P3** it only annoys. The release needs no open P1 or P2.
 - **F1** lists the keys. **Ctrl+Shift+P** finds any command by name.
 
-## Set up (5 minutes, the mouse is allowed)
+## Set up (2 minutes, the mouse is allowed)
 
-1. In PowerShell, paste this. It makes a folder of copies and refuses to touch an existing one.
+"Prepare once" has made the folder `C:\GlancelotTest\f7` with copies of test pictures. `day1`, `day2` and `export` below are in it.
 
-```powershell
-$f7 = 'C:\GlancelotTest\f7'
-if (Test-Path $f7) { Write-Host "$f7 already exists. Rename it first." } else {
-    New-Item -ItemType Directory -Path "$f7\day1", "$f7\day2", "$f7\export" | Out-Null
-    Copy-Item C:\GlancelotTest\photos\photo-0*.jpg "$f7\day1"
-    Copy-Item C:\GlancelotTest\photos\photo-1*.jpg "$f7\day2"
-    Copy-Item C:\GlancelotTest\broken\3-text.jpg "$f7\day2"
-    Write-Host 'Done.'
-}
-```
-
-2. Open Glancelot, press **Ctrl+,**, choose **Appearance** and set **Text size** to **200%**. If 150% is the largest choice, the build is too old: stop and tell the lead.
-3. Close Settings. Put the mouse aside.
+1. Open Glancelot, press **Ctrl+,**, choose **Appearance** and set **Text size** to **200%**. If 150% is the largest choice, the build is too old: stop and tell the lead.
+2. Close Settings. Press **Ctrl+O** and open `day1\photo-01.jpg`.
+3. Only for list A, because the tasks that do this aren't yours: press **G**, then **Ctrl+Shift+N**, and make a folder `keepers`. You need it in O2.
+4. Put the mouse aside.
 
 ## Find
 

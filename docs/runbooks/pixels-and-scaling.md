@@ -1,6 +1,6 @@
 # Exact pixels and display scaling
 
-**You need:** any Windows PC. **Time:** 15 minutes for five scale settings; the first two take 6.
+**You need:** any Windows PC. **Time:** 3 minutes for check 1, 12 for the others.
 
 **What this checks:** at "actual size", one pixel of the photo is exactly one pixel of your screen, whatever scale Windows uses. Photographers judge sharpness this way, so a small error here matters.
 
@@ -14,7 +14,7 @@
 
 ## 1. Actual size at your normal scale
 
-**List A** (you). Do it in one sitting with photos and speed.
+**List A** (you). With a second monitor you do this once, in [Second monitor](second-monitor.md), check 3. Without one, do it in one sitting with photos and speed.
 
 1. Drag `C:\GlancelotTest\pixels\grid-800x600.png` onto the Glancelot window.
 2. Click the picture once.

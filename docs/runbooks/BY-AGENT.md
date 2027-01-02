@@ -44,10 +44,18 @@ Keep the screenshots out of the repository. Commit a short summary under `docs/v
 - **Proof:** for each scale, the pixel columns of the left and right red edge, read from the screenshot (difference 799).
 - **Put back:** the Scale.
 
-## B3. No helper stays behind, and a replaced photo
+## B3. No helper stays behind, a replaced photo and a still one
 
 - **Do:** check 2 of [decoding.md](decoding.md), after opening a few photos.
 - **Proof:** `Get-Process glancelot*` lists nothing ten seconds after the last window closed.
+- **A still photo costs nothing:** open `photo-01.jpg`, press **F**, leave the mouse still and wait ten seconds, until the bars are hidden. Then run the block below. The processor time may grow by 0.2 seconds at most in those ten seconds. That limit is a guess: write the number down, also when it passes.
+
+```powershell
+$before = (Get-Process glancelot | Measure-Object CPU -Sum).Sum
+Start-Sleep -Seconds 10
+'{0:n2} seconds of processor time in 10 seconds' -f ((Get-Process glancelot | Measure-Object CPU -Sum).Sum - $before)
+```
+
 - **Replaced photo:** make `C:\GlancelotTest\swap` with a copy of `photo-01.jpg` named `current.jpg`. Open it, then copy `photo-05.jpg` over it in Explorer (**Replace the file in the destination**). The number 5 must show within a few seconds, without a key. Then copy a text file named `current.jpg` over it: the number 5 stays, with a message that starts "This photo changed on disk, and the new version can't be shown." Delete `swap`.
 
 ## B4. Explorer, clipboard and Recycle Bin
@@ -62,7 +70,12 @@ Keep the screenshots out of the repository. Commit a short summary under `docs/v
 
 - **Do:** [opening-from-explorer.md](opening-from-explorer.md), all checks. Check 4 needs an administrator window.
 - **Look at:** how many Glancelot windows exist, which photo each shows, the "Open with" list, the Windows default apps page.
-- **Proof:** screenshots; `Get-Process glancelot` for the number of windows; for check 7, no key under `HKCU:\Software\Classes` names Glancelot (`reg query HKCU\Software\Classes /s /f glancelot` finds nothing).
+- **Proof:** screenshots; `Get-Process glancelot` for the number of windows; for check 7, the block below prints no key. It leaves out everything under `Local Settings`: Windows keeps its own list of started programs there, which names Glancelot on a healthy PC too.
+
+```powershell
+reg query HKCU\Software\Classes /s /f glancelot | Where-Object { $_ -like 'HKEY_*' -and $_ -notlike '*\Software\Classes\Local Settings\*' }
+```
+
 - **Put back:** the default for `.jpg`, both switches, and delete `opening`, `50%Done` and `moved`.
 
 ## B6. Keyboards and input methods
@@ -88,7 +101,8 @@ Keep the screenshots out of the repository. Commit a short summary under `docs/v
 
 ## B9. Names for a screen reader
 
-- **Do:** checks 3 to 6 of [screen-reader.md](screen-reader.md), without NVDA: walk with **Tab** and read the focused element with UI Automation.
+- **Do:** checks 2 to 7 of [screen-reader.md](screen-reader.md), without NVDA: walk with **Tab** and read the focused element with UI Automation. Use the folder `reader-test`.
+- **Check 2:** you don't delete anything. Read the question and its buttons, then press **Escape**. `photo-03.jpg` is still there afterwards.
 - **Look at:** no element named only by its type, the words the runbook lists, and that a message raises an announcement.
 - **Proof:** the list of names in order.
 
@@ -136,11 +150,60 @@ Signing out ends your desktop session. Arrange first how you get back in and how
 
 ## B12. Final try-out
 
-- **Do:** every task of [F7-UX-RETEST.md](F7-UX-RETEST.md), by keyboard, at 200% text. The browser part is list C.
+- **Do:** every task of [F7-UX-RETEST.md](F7-UX-RETEST.md), by keyboard, at 200% text. The user does five of them too, on a real PC. The browser part is list C.
 - **Look at:** can the task be done, and can you see where the focus is?
 - **Proof:** a screenshot after each task, and snapshots before and after C4, O2, O3, R3.
 - **Put back:** the text size, delete `f7`.
 - Fill in the runbook's table. Your severity is a proposal; the lead decides.
+
+## B13. Another colour profile, and a remote desktop session
+
+Nobody knows yet whether this machine's display takes a colour profile, and whether its Windows accepts remote sessions. If something below isn't possible, the result is `not done: <reason>`. Say so openly in the summary. It never goes to the user's list without the lead.
+
+- **First write down:** the default profile of the display (**Color Management**), and the state of Remote Desktop. These two only read; `1` in the first means that it's off:
+
+```powershell
+(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server').fDenyTSConnections
+Get-NetFirewallRule -Name 'RemoteDesktop*' | Select-Object Name, Enabled
+```
+
+- **Another profile:** check 4 of [monitor-colours.md](monitor-colours.md#4-another-profile-while-the-photo-is-shown), with `photo-02.jpg`. The proof is the sentence in Capabilities before and after. The colours themselves may look the same.
+- **Remote session:** check 7 of [monitor-colours.md](monitor-colours.md#7-a-remote-desktop-session), and in the same session check 7 of [graphics-driver.md](graphics-driver.md#7-remote-desktop).
+- **You need** a second computer that already has a program for remote desktop sessions, and never the user's own PC. Install nothing for it. If Remote Desktop is off on the test machine, ask the lead for the user's yes before you switch it on. If the sign-in needs a password that you weren't given, the check is `not done`.
+- A remote session takes the desktop over. Arrange first how you get back in and how you look from outside.
+- **Proof:** screenshots of the photo and of Capabilities before, during and after the session. No machine name, user name or address in them.
+- **Put back:** the default profile of the display, and Remote Desktop with its firewall rules exactly as you wrote them down. Read both again and compare.
+
+## Proven by tests
+
+The user doesn't do these checks any more, because an automated test does. That counts only if the test really ran. Some tests are left out by themselves when the session has no desktop.
+
+**Before list A goes to the user,** check in the release candidate's Windows log that each of them passed and wasn't skipped. Look for the program first and for the test inside it, because other programs have tests with the same name. A test that is missing, failed or was skipped proves nothing: tell the lead, who decides who does the check.
+
+| What it proves | Program in the log | Test |
+| --- | --- | --- |
+| The first picture after a step is already the clean one | `view_quality` | `photoShownSmallerIsClean` |
+| A photo that doesn't move draws nothing (B3 adds the processor time) | `render_reuse_app` | `theShippedWindow` |
+| Two photos side by side come back after the graphics card was lost | `render_reuse` | `twoPhotosSideBySideComeBack` |
+| Closing says how many photos have unsaved marks | `culling_ui` | `closeAnywaySaysHowManyPhotos` |
+| A drive that doesn't answer still lets the window close | `culling_ui` | `aDriveThatDoesntAnswerLetsTheWindowClose` |
+| The next start saves the marks that were left | `kept_marks` | `theNextStartSavesThem` |
+| The second monitor follows each step | `monitor_output` | `testMirrorRoutingAndStaleRejection` |
+| **Escape** closes the photo on the second monitor | `monitor_output` | `testEscapeDismissal` |
+| A window from a monitor that is gone opens on the one that is left | `startup_window_geometry` | `placement` |
+| Another profile is noticed by itself (B13 does it with the real Windows) | `output_colour_displays` | `aNewProfileIsNoticed` |
+| A remote session shows plain colours, and the way back (B13 as well) | `output_colour` | `aRemoteSessionShowsSrgb` |
+| Glancelot looks ahead only at photos that are on this PC | `cloud_files` | `theViewerLooksAheadOnlyAtPhotosThatAreHere` |
+| Passing photos quickly downloads none of them | `cloud_files` | `passingPhotosDownloadsNothing` |
+| A photo that is only online isn't deleted | `cloud_files` | `aSyncedPhotoIsNotDeletedOutright` (skipped without a desktop) |
+| A folder with such a photo in it isn't deleted | `cloud_files` | `aFolderIsLookedThroughBeforeItGoes` |
+| Moving a photo that is only online brings it here whole | `cloud_files` | `copyingAndMovingASyncedPhotoReadsIt` (skipped without a desktop) |
+| Broken files show a message and never the photo before | `failed_open_ui` | `stepOntoABadFile`, `aJpegCutInItsPixelsNeverShowsThePreviousPhoto`, `aLateFailureNeverReplacesANewerPhoto` |
+| Going fast makes no queue and leaves no photo out | `keys_ui` | `repeatsMakeNoQueue`, `noPhotoIsPassedUnseen` |
+| Tags and the filter for marks | `mark_filter_ui` | `aTagWritesNoFile`, `theGridShowsWhatTheFilterSays`, `nextGoesOnFromThePhotoThatWasMarked`, `rejectedPhotosGoThroughTheConfirmation` |
+| The mouse wheel | `input_ui` | `wheelMatrixAndHighResolutionDeltas` |
+
+Most of these play the lost card, the slow drive, the monitors and OneDrive. That is why list A keeps one real driver restart, one pulled stick, one unplugged monitor and the real OneDrive.
 
 ## At the end
 

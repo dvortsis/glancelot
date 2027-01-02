@@ -6,6 +6,28 @@
 | Base | `4a725da367c93af14c92f0afdc03f6c8c6a788e9`, on `lead/integrate-27` |
 | Code | `27391b20` |
 | Kind | Documents only. No program code, no script, no strings |
+| Since then | Changed on `lead/integrate-28` after the review, see [the next section](#after-the-review). Where the rest of this file says something else, that section counts |
+
+## After the review
+
+| List | Before | Now |
+| --- | --- | --- |
+| A, with all the hardware | 178 minutes | 137 |
+| A, without a second monitor, a colour profile, a screen reader and OneDrive | 123 | 91 |
+| B | 208 | 234 |
+| C | 120 | 115 |
+
+The review reckons 116 and 83 from the old estimates. A5, A6, A7 and A10 were too short in them, so they got more: 25, 15, 18 and 12 minutes. Nobody has timed any of it.
+
+- **What left the user's list** is in `BY-AGENT.md` under "Proven by tests", each with its program and test, or in list B (B3, B9, B10, B11, B12 and the new B13). The user's part of the final try-out is five tasks.
+- **Photos and speed** is one sitting: two runs at the highest rate and one at 60 Hz. The rings are looked at in the first of them.
+- **The remote desktop session** (`monitor-colours.md` 7, `graphics-driver.md` 7) and another profile (`monitor-colours.md` 4) are in list B. If the test machine can't do them, they are "not done".
+- **One block** makes all test files. Only the command `Test-Speed` has its own, because it lives in one PowerShell window.
+- **Preparing:** the copy of the settings comes before the install, and the user's own install steps are in the README. The clean-up keeps both settings folders.
+- **Numbers of checks stay,** so some are missing, because other documents name them. `frame-pacing.md` is the exception (the highest rate comes first now), and `ONEDRIVE.md` counts anew.
+- **List A goes to the user** only with pull requests 193 (200% text) and 210 (keyboard pan) in the release candidate.
+- **The screen reader** stays with the user for check 1: NVDA on the test machine would be a download.
+- **Unverified:** everything that needs a run. The PowerShell blocks were checked for syntax and not run. That Edge shows the colours of the main monitor right is from general knowledge.
 
 ## What is there
 

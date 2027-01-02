@@ -1,6 +1,6 @@
 # Graphics driver restart, sleep, dock and remote desktop
 
-**You need:** any Windows PC with its normal graphics card. **Time:** 20 minutes for checks 1 to 3 (list A). Checks 4 to 8 are good to have (list C), 30 minutes.
+**You need:** any Windows PC with its normal graphics card. **Time:** 15 minutes for checks 1 and 3 (list A). Checks 4, 5, 6 and 8 are good to have (list C), 25 minutes. Check 7 is done by an agent (list B).
 
 **What this checks:** when Windows takes the graphics card away and gives it back, Glancelot shows the same photo again, at the same zoom and place, and says what is wrong if it can't.
 
@@ -9,7 +9,7 @@
 ## Before you start
 
 - **Save your work in every other program.** A driver restart can upset other programs, and several in a short time can make Windows stop the PC.
-- **Wait two full minutes between checks.** Glancelot counts the losses of the last minute, also after a restart of the app.
+- **Wait two full minutes before you restart the driver again,** unless a step says otherwise. Glancelot counts the losses of the last minute, also after a restart of the app.
 - Restart the driver with **Ctrl+Windows+Shift+B**. The screen goes black for a moment, sometimes with a beep. Never press it more than four times in a row.
 - Some PCs don't tell programs about the restart. If Glancelot simply keeps showing the photo, that is a pass; write "nothing happened in Glancelot".
 
@@ -33,23 +33,16 @@
 
 7. Close the reference window, and press **F8** again to close the second screen.
 
-## 2. A comparison
-
-**List A** (you).
-
-1. Press **G**, then **Home**, then **Shift+Right** to select two photos, then **Alt+C**.
-2. Restart the driver once and wait ten seconds.
-
-**You should see:** both photos again, side by side. Press **Escape** to close.
+There is no check 2: an automated test loses the graphics card with two photos side by side.
 
 ## 3. Sleep, and lock
 
 **List A** (you).
 
 1. With a zoomed photo shown, choose **Start > Power > Sleep**. Wait a minute and wake the PC.
-2. Then press **Windows+L**, wait ten seconds and sign in.
+2. Then press **Windows+L**, wait ten seconds and sign in. Do you have a monitor with a colour profile? Then leave this step out: you do it in [Colours of each monitor](monitor-colours.md), check 6.
 
-**You should see:** both times the same photo, zoom and place, no message, and the arrow keys work.
+**You should see:** each time the same photo, zoom and place, no message, and the arrow keys work.
 
 ## 4. The message, with large text and a screen reader
 
@@ -100,11 +93,11 @@ Do this only if you can work on a screen with low resolution for a minute.
 
 ## 7. Remote desktop
 
-**List C** (good to have).
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md), B13), in the same session as check 7 of [Colours of each monitor](monitor-colours.md).
 
-Needs a second PC and Windows Pro on this one.
+Needs a second computer and Windows Pro on the one with Glancelot.
 
-1. With a photo shown, connect from the other PC with **Remote Desktop**. Move the photo, then disconnect and sign in here again.
+1. With a photo shown, connect from the other computer with **Remote Desktop**. Move the photo, then disconnect and sign in at the first computer again.
 
 **You should see:** the photo both times, maybe slower while connected.
 
@@ -121,7 +114,6 @@ Needs a second PC and Windows Pro on this one.
 | Check | Date | Build | Pass | Fail | I don't have that | What you saw | Finding ID |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1. One restart, all windows | | | ☐ | ☐ | ☐ | | |
-| 2. A comparison | | | ☐ | ☐ | ☐ | | |
 | 3. Sleep and lock | | | ☐ | ☐ | ☐ | | |
 | 4. The message | | | ☐ | ☐ | ☐ | | |
 | 5. Driver off and on | | | ☐ | ☐ | ☐ | | |

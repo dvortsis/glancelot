@@ -1,6 +1,6 @@
 # Screen reader
 
-**You need:** a Windows PC with NVDA. NVDA is free; if it isn't on your PC, get it yourself from its maker, NV Access. For the Linux part, a Linux desktop with Orca and the Glancelot package. **Time:** 15 minutes.
+**You need:** a Windows PC with NVDA. NVDA is free; if it isn't on your PC, get it yourself from its maker, NV Access. For the Linux part, a Linux desktop with Orca and the Glancelot package. **Time:** 4 minutes for check 1. An agent does checks 2 to 7.
 
 **Something missing?** Write `not runnable without NVDA` or `not runnable without a Linux desktop`. Narrator is part of Windows (**Ctrl+Windows+Enter** turns it on and off). You can use it instead, but write "Narrator" in the results. It doesn't count as a pass for NVDA.
 
@@ -10,11 +10,9 @@
 
 ## Set up
 
-1. Make the folder `C:\GlancelotTest\reader-test`.
-2. Copy `photo-01.jpg` to `photo-03.jpg` from `photos` into it.
-3. Start NVDA. In its menu, under **Tools**, open the **Speech Viewer**. It shows as text what NVDA says.
-4. Start Glancelot and drag `photo-01.jpg` from `reader-test` onto the window.
-5. Press **Alt+Tab** until NVDA says "Glancelot". Until then, Explorer still gets the keys, and **Delete** would act there.
+1. Start NVDA. In its menu, under **Tools**, open the **Speech Viewer**. It shows as text what NVDA says.
+2. Start Glancelot and drag `photo-01.jpg` from `C:\GlancelotTest\reader-test` onto the window.
+3. Press **Alt+Tab** until NVDA says "Glancelot". Until then, Explorer still gets the keys, and **Delete** would act there.
 
 The spoken words don't have to match exactly. They must contain the words below. **Tab** goes to the next button, **Shift+Tab** back.
 
@@ -32,7 +30,7 @@ If you hear nothing in step 2, that's a fail and the most important one here.
 
 ## 2. Delete, and change your mind
 
-**List A** (you).
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Press **G** and go to `photo-03.jpg` with the arrow keys.
 2. Check that NVDA says "photo-03.jpg", and that the Glancelot window shows only this file as selected. If not, stop here and note a fail.
@@ -86,7 +84,7 @@ The row of small pictures is one **Tab** stop; **Left** and **Right** move insid
 
 ## 7. A photo that is cut short
 
-**List A** (you).
+**List B** (an agent: [BY-AGENT.md](BY-AGENT.md)).
 
 1. Drag `C:\GlancelotTest\broken\4-cut-short.jpg` onto the window.
 
