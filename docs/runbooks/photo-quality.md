@@ -39,12 +39,11 @@ public static class Rings { public static void Save(string file, int number) {
 }
 ```
 
-4. Copy this second block, paste it into the same window and press **Enter**. Replace the first line with your Glancelot folder. It only makes the command `Test-Speed` for this window.
+4. Copy this second block, paste it into the same window and press **Enter**. The first line is where the installer puts Glancelot. If you use a test build from **Test Glancelot.cmd**, write its `dist\Glancelot\bin\glancelot.exe` there. The block only makes the command `Test-Speed` for this window.
 
 ```powershell
-$glancelot = 'C:\path\to\Glancelot'
+$exe = "$env:LOCALAPPDATA\Programs\Glancelot\bin\glancelot.exe"
 function Test-Speed([string]$Name) {
-    $exe = "$glancelot\dist\Glancelot\bin\glancelot.exe"
     $report = "C:\GlancelotTest\speed-$Name.json"
     $before = $env:GLANCELOT_CONFIG_DIR; $env:GLANCELOT_CONFIG_DIR = 'C:\GlancelotTest\speed-settings'
     try { Start-Process $exe -Wait -ArgumentList '--no-resume', "--perf-report=$report", 'C:\GlancelotTest\rings\rings-1.png' }
@@ -81,7 +80,7 @@ function Test-Speed([string]$Name) {
 2. Press **F**, then **-** once.
 3. Hold the left mouse button and move the picture in circles for ten seconds without stopping. Close Glancelot.
 4. Type `Test-Speed actual` and press **Enter**. Maximize the window and click the picture once.
-5. Press **1** (Actual size), move the picture in the same way for ten seconds, and close Glancelot.
+5. Press **Ctrl+1** (Actual size), move the picture in the same way for ten seconds, and close Glancelot.
 
 **You should see:** two lines with at least 200 gaps each. The "slow" gap of `small` is at most 5 ms above the one of `actual`, and at most 34 ms on a 60 Hz screen. By eye, both move equally smoothly.
 
@@ -96,7 +95,7 @@ function Test-Speed([string]$Name) {
 
 ## 4. Smooth or exact pixels
 
-1. Type `Test-Speed switch` and press **Enter**. Click the picture once and press **1**, then **+** until the button at the bottom shows 400% or more.
+1. Type `Test-Speed switch` and press **Enter**. Click the picture once and press **Ctrl+1**, then **+** until the button at the bottom shows 400% or more.
 2. Press **E**, and **E** again.
 
 **You should see:** sharp squares, then a smooth picture, both at once and with a short message. The position doesn't change.

@@ -145,7 +145,7 @@ Before you start, drag `photo-01.jpg` onto the main window and click the picture
 
 ## Later, not now
 
-Colours for each monitor, HDR, smoothness at high refresh rates, and sleep and wake come with packet F5B. On Linux with Wayland, the desktop decides where windows go, so choosing a monitor in Glancelot isn't available there.
+Colours for each monitor have a [runbook of their own](monitor-colours.md), smoothness has [Smoothness at 60 and 144 Hz](frame-pacing.md), and sleep, wake and HDR are in [Graphics driver restart](graphics-driver.md). On Linux with Wayland, the desktop decides where windows go, so choosing a monitor in Glancelot isn't available there.
 
 ## Clean up
 

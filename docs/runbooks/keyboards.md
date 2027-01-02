@@ -1,6 +1,6 @@
 # Keyboards and input methods
 
-**You need:** any Windows PC with any keyboard. You switch the layout in Windows, so the letters printed on your keys don't matter. **Time:** 20 minutes.
+**You need:** any Windows PC with any keyboard. You switch the layout in Windows, so the letters printed on your keys don't matter. **Time:** 22 minutes.
 
 **What this checks:** the tests imitate key presses. Only a real press shows what Windows itself sends for AltGr, for another layout and for an input method.
 
@@ -43,7 +43,7 @@
 
 When Glancelot asks because another command has the key, choose **Take it over**.
 
-**You should see:** step 1 shows `&`, which works. The second time Glancelot asks about `1`, which "Actual size" has. After **Take it over** the field shows `1`, and Shift with the key works. In step 2 the field shows `K`, and it works on both layouts. Step 3 asks about `T`, which the filmstrip has, and then shows `T`. Step 4 says that `?` opens the list of shortcuts, and saves nothing.
+**You should see:** step 1 shows `&`, which works. The second time Glancelot asks about `1`, which "Rate 1 star" has. After **Take it over** the field shows `1`, and Shift with the key works. In step 2 the field shows `K`, and it works on both layouts. Step 3 asks about `T`, which the filmstrip has, and then shows `T`. Step 4 says that `?` opens the list of shortcuts, and saves nothing.
 
 ## 3. Actual size while the key is held
 
@@ -88,6 +88,18 @@ Use a folder with a few photos you can spare. On a laptop, **Insert** may need t
 
 **If the keyboard has no Insert key:** use the tag button in the bar over the photo, or the menu of a photo in the grid. Any other key can be set in Settings, under Controls.
 
+## 7. A key that stays down after Ctrl or Shift
+
+Use a copy of a photo that has no stars. Switch to **US**.
+
+1. Open it, press **Ctrl+1** (Actual size), let **Ctrl** go first, keep **1** down for two seconds, then let go.
+
+**You should see:** actual size. The photo gets no star, and no `.xmp` file appears beside it.
+
+2. Hold the **Right** arrow key in a folder with many photos. While it runs, press **Shift**.
+
+**You should see:** the stepping stops at once. Let go of both keys: nothing else happens.
+
 ## Clean up
 
 1. Press **Ctrl+,**, select **Controls** and restore the default shortcuts.
@@ -103,3 +115,4 @@ Use a folder with a few photos you can spare. On a laptop, **Insert** may need t
 | 4. An input method | | | | | |
 | 5. What Windows keeps | | | | | |
 | 6. Tags and the marks filter | | | | | |
+| 7. A key that stays down after Ctrl or Shift | | | | | |
