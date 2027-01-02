@@ -107,6 +107,15 @@ public:
     QPlatformInputContext* create(const QString&, const QStringList&) override { note(OWN_PLUGINS_NAME); return new QPlatformInputContext; }
 };
 
+#elif defined(OWN_PLUGINS_PLATFORMS)
+#include <qpa/qplatformintegrationplugin.h>
+class OtherPlatformPlugin final : public QPlatformIntegrationPlugin { // notes that it was asked, and leaves the work to the next one
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QPlatformIntegrationFactoryInterface_iid FILE "keys.json")
+public:
+    QPlatformIntegration* create(const QString&, const QStringList&) override { note(OWN_PLUGINS_NAME); return nullptr; }
+};
+
 #else
 #include <QtTest>
 #include <QDir>
@@ -253,6 +262,27 @@ private slots:
         const auto report = QJsonDocument::fromJson(contents(reportPath)).object();
         QCOMPARE(QFileInfo(report.value("image_path").toString()).fileName(), picture);
         QVERIFY(report.value("decoded_ms").toDouble(-1) >= 0);
+    }
+
+    // The platform plugin is the app's own too, whether or not QT_PLUGIN_PATH is there as well.
+    void platformPlugin_data() {
+        QTest::addColumn<bool>("both");
+        QTest::newRow("alone") << false;
+        QTest::newRow("with QT_PLUGIN_PATH") << true;
+    }
+    void platformPlugin() {
+        QFETCH(bool, both);
+        auto values = environment();
+        values.insert("QT_QPA_PLATFORM_PLUGIN_PATH", QDir::toNativeSeparators(OWN_PLUGINS_PLATFORM_FOLDER));
+        if (!both) values.remove("QT_PLUGIN_PATH");
+        QProcess process;
+        process.setProcessEnvironment(values);
+        process.start(QStringLiteral(GLANCELOT_APP_PATH), {"--no-resume", "--quit-after", "1500", work.filePath("png/picture.png")});
+        const bool finished = process.waitForFinished(60000);
+        if (!finished) { process.kill(); process.waitForFinished(10000); }
+        QVERIFY(finished);
+        QVERIFY2(process.exitCode() == 0, process.readAllStandardError().constData());
+        QCOMPARE(log(), both ? QStringList({"generic in glancelot", "input in glancelot"}) : QStringList());
     }
 
     // What Qt looks up once the application object exists, with a file dialog open and a screen reader's interface on, it

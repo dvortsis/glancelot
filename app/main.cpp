@@ -168,6 +168,7 @@ struct GraphicsEvidence {
 // The plugins that ship with the app come first; QT_PLUGIN_PATH can still add kinds that don't, such as input methods.
 // Qt needs an application object to find the app's folder (qt.conf), and this must happen before the real one.
 void useOwnPluginsFirst(char* program) {
+    qunsetenv("QT_QPA_PLATFORM_PLUGIN_PATH"); // the platform plugins ship with the app; QT_QPA_PLATFORM still chooses among them
     if(qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))return;
     QStringList paths;
     {
