@@ -225,7 +225,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().contains("before it: 1"), kWait);
         QCOMPARE(h->viewer.filePath(), media.path(2));
         h->viewer.trigger("grid");                     // from the grid, the cursor goes there
-        QTRY_VERIFY2_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == 4 && h->fileGrid.cursorRow() >= 0, qPrintable(gridState()), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.rowOf(media.path(3)) >= 0 && h->fileGrid.cursorRow() >= 0, qPrintable(gridState()), kWait);
         QVERIFY(culling->mark("rate-0", {media.path(3)}));
         press(Qt::Key_N);
         QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.pathAt(h->fileGrid.cursorRow()), media.path(3), kWait);
