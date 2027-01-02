@@ -324,7 +324,8 @@ private slots:
             if (!QTest::qWaitFor([&] { return list->hasActiveFocus() && h.window->property("focusRegion").toString() == "tree"; }, kWait)) return QString("the tree has no focus");
             if (!openList(h)) return QString("the list didn't open");
             type(h, "move selected");
-            if (!QTest::qWaitFor([&] { return ids(h, 1) == QStringList{"delete-selection"}; }, kWait)) return "first is " + ids(h, 1).join("");
+            const auto first = [&] { return rows(h).isEmpty() ? QString() : rows(h).first().id; };
+            if (!QTest::qWaitFor([&] { return first() == "delete-selection"; }, kWait)) return "first is " + first();
             auto* button = QAccessible::queryAccessibleInterface(rows(h).first().button);
             return button ? button->text(QAccessible::Description) : QString("no button");
         };

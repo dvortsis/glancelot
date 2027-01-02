@@ -1,4 +1,5 @@
 #include "instance_router_line.hpp"
+#include "make_folder.hpp"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -115,12 +116,6 @@ DWORD otherEnd(HANDLE pipe) {
 std::wstring pipeName(const QString& folder, const QString& name) {
     return QStringLiteral("\\\\.\\pipe\\glancelot-%1-%2").arg(QFileInfo(folder).fileName(), name).toStdWString();
 }
-// QDir::mkpath() says no when another process makes one of these folders at the same moment, and a selection in Explorer starts many.
-bool make(const QString& place) {
-    if (QFileInfo(place).isDir() || QDir().mkdir(place)) return true;
-    const QString above = QFileInfo(place).path();
-    return (above != place && make(above) && QDir().mkdir(place)) || QFileInfo(place).isDir();
-}
 std::wstring native(const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); }
 // One read or write on an overlapped handle. What has begun is over when this returns, so its buffer may go.
 DWORD transfer(HANDLE pipe, char* to, const char* from, DWORD size, const QDeadlineTimer& until, const std::atomic_bool* stop = nullptr) {
@@ -178,7 +173,7 @@ void Line::close() {
 QString folder(const QString& settingsDirectory) {
     if (settingsDirectory.isEmpty() || ownIdentity().whole.isEmpty()) return {};
     const QString place = QDir::cleanPath(QFileInfo(settingsDirectory).absoluteFilePath()) + "/open-windows/" + scopeOf(ownIdentity().whole, settingsDirectory);
-    return make(place) ? place : QString();
+    return makeFolder(place) ? place : QString();
 }
 void forget(const QString& folder, const QString& name) {
     if (isName(name)) DeleteFileW(native(folder + '/' + name).c_str());
