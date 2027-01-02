@@ -34,7 +34,7 @@ F6 never ran the package build: its handoff lists `stage_linux.py` as unverified
 
 - `linux_package_stage`, `linux_package_audit`, `linux_package_smoke` (on Xvfb).
 - `linux_package_why`: with Qt's own marks the program starts without the variable, and doesn't start with another Qt in it. If only this one is red, the changed mark isn't needed and `prefer_own_libraries` can go.
-- `packaging_checks`, `build_hardening`, `shell_associations`, `file_opening_ui`, `single_instance`, `own_plugins`, `tiff_plugin`, `recovery_startup`, `recovery_process`, `acceptance`.
+- `packaging_checks`, `build_hardening`, `shell_associations`, `file_opening_ui`, `single_instance`, `own_plugins`, `tiff_plugin`, `recovery_startup`, `recovery_process`, `viewer_acceptance`.
 
 The log of `linux_package_stage` prints the run paths that Qt's libraries, ICU and plugins have before the change.
 
