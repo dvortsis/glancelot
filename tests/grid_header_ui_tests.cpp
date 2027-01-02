@@ -64,7 +64,9 @@ class GridHeaderUiTests final : public QObject {
     }
     bool showing(bool both) const {
         h->viewer.trigger(both ? "view-combined" : "view-grid");
-        return QTest::qWaitFor([&] { return flag(*h, both ? "combinedMode" : "gridMode") && part("photoGrid")->isVisible(); }, kWait);
+        if (!QTest::qWaitFor([&] { return flag(*h, both ? "combinedMode" : "gridMode") && part("photoGrid")->isVisible(); }, kWait)) return false;
+        QCoreApplication::processEvents(); // the command gives the keys to the pane a moment later, also when it shows already
+        return true;
     }
     bool listed(int count) const { return QTest::qWaitFor([&] { return !h->fileGrid.loading() && h->fileGrid.count() == count; }, kWait); }
     void pick(int count) const {
