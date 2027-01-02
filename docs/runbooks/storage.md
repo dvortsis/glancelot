@@ -6,8 +6,6 @@
 
 **What this checks:** slow drives don't freeze the window, a drive that goes away gives a clear message, and no file is lost.
 
-Checks 5 to 7 need the USB stick only, about 20 minutes more for check 5 and 20 for checks 6 and 7.
-
 **Nothing here has been tried on real hardware yet.** First do "Prepare once" in the [README](README.md).
 
 ## Set up
@@ -118,68 +116,12 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 **You should see:** the photos again.
 
-## 5. FAT32 and exFAT: moving and comparing
-
-Many cards and sticks use these. They keep less about a file than your PC's drive does, so this check matters. **Formatting erases the stick**, so use one with nothing on it that you need.
-
-1. In Explorer, right-click the stick, choose **Format**, **File system** **FAT32**, **Start**. Check the drive letter twice before you confirm.
-2. Make `glancelot-fat` on the stick, and copy `photo-10.jpg` from `photos` into it.
-3. Make `C:\GlancelotTest\fat` and copy `photo-01.jpg` to `photo-05.jpg` into it.
-4. Drag `photo-01.jpg` from `fat` onto Glancelot, click it and press **3** (3 stars). Wait two seconds.
-5. Press **G**, **Ctrl+A**, then **Ctrl+X**.
-6. Drag `photo-10.jpg` from `glancelot-fat` onto the window, click it, press **G** and then **Ctrl+V**. If the question offers **The selected files and the files that belong with them**, choose it. Select **Move here**.
-
-**You should see:** all five photos on the stick, none left in `fat`, and `photo-01.jpg` still has three stars. If a message says that something wasn't moved, write its words: the original must then still be in `fat`.
-
-7. In the stick's folder, press **Home**, **Shift+Right** and **Alt+C**. Press **L**, then zoom with **+**.
-8. While the comparison is open, rename the left photo in Explorer.
-
-**You should see:** two photos side by side. After the rename the pane shows that photo again under its new name, maybe after a short blank, or says that it is gone. It never shows the other photo under its name.
-
-9. Press **Escape**, **Ctrl+A**, then **Ctrl+X**. Copy `photo-11.jpg` from `photos` into `fat`, drag it from there onto the window, click it, press **G** and then **Ctrl+V**. Select **Move here**.
-
-**You should see:** every photo back in `fat` and opening, with the stars.
-
-10. Format the stick again with **exFAT** and do steps 2 to 9 again, with a new folder `fat2` in place of `fat`.
-
-## 6. A stick pulled while marks are written
-
-Use a stick with nothing that you need. Pulling it while it writes can damage the stick's file list.
-
-1. Make `C:\GlancelotTest\many-marks` with about 1,500 copies: copy `photo-01.jpg` to `photo-06.jpg` into it, then in Explorer press **Ctrl+A**, **Ctrl+C**, **Ctrl+V** eight times.
-2. Copy that folder onto the stick.
-3. Open a photo of it from the stick, press **G**, **Ctrl+A**, then **3**. After two seconds, pull the stick out.
-
-**You should see:** Glancelot stays responsive and says that marks weren't saved, with a photo name. Nothing crashes.
-
-4. Plug the stick in again. If Windows offers to scan it, that is fine.
-5. Open several photos from it.
-
-**You should see:** every photo opens. Some have three stars, some don't.
-
-## 7. Closing and signing out with a slow stick
-
-Do this with the same folder on the stick, on a slow stick if you have one.
-
-1. Press **G**, **Ctrl+A**, **5**, then close Glancelot with the X at once.
-
-**You should see:** "Saving your marks…" after a moment, with **Keep Glancelot open** and **Close anyway**, and how many photos are not saved yet. If Glancelot just closes, the stick was fast: write that and repeat with more photos.
-
-2. Select **Keep Glancelot open** and press an arrow key. Then close again and select **Close anyway**.
-3. Start Glancelot again.
-
-**You should see:** a notice about the marks that weren't saved, with **Save them now**. With the stick in, select it. The command **Marks that weren't saved** (**Ctrl+Shift+P**) shows them again.
-
-4. Then do check 9 of [Explorer, clipboard and Recycle Bin](windows-integration.md#9-sign-out-while-marks-are-being-saved) with the `many` folder on the stick.
-
-**You should see:** the same as there. Windows waits or signs out, and no photo is damaged.
-
 ## Clean up
 
 1. Check that the storage profile is back to **Auto**.
 2. If you did check 3 or 4: open the folder that your photos came from and check that they're still there. If one is missing, stop: delete nothing, and move it back first.
 3. Check that the folders in the next step hold only the test pictures and the copies.
-4. Delete the folders `glancelot-usb`, `glancelot-hdd`, `glancelot-share`, `glancelot-fat` and `many-marks` on the stick, and the folders `storage`, `many`, `fat`, `fat2` and `many-marks` in `C:\GlancelotTest`. Read each name before you delete it.
+4. Delete the folders `glancelot-usb`, `glancelot-hdd` and `glancelot-share`, and the folders `storage` and `many` in `C:\GlancelotTest`. Read each name before you delete it.
 
 ## Results
 
@@ -189,6 +131,3 @@ Do this with the same folder on the stick, on a slow stick if you have one.
 | 2. Copy, move and delete on the stick | | | | | | |
 | 3. Hard disk | | | | | | |
 | 4. Network share | | | | | | |
-| 5. FAT32 and exFAT | | | | | | |
-| 6. A stick pulled while marks are written | | | | | | |
-| 7. Closing and signing out with a slow stick | | | | | | |

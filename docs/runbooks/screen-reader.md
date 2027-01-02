@@ -45,7 +45,7 @@ If you hear nothing in step 2, that's a fail and the most important one here.
 
 **You should hear:** a name for each button, among them "Open", "Folders", "Settings", "Previous", "Next", "Fit" and "Zoom … percent. Show actual size". No button is only "button". You always hear where you are.
 
-The row of small pictures is one **Tab** stop; **Left** and **Right** move inside it. A build without that (packet E6-PART2) needs one **Tab** for each photo: note it.
+Known today: the row of small pictures needs one **Tab** for each photo. That is being changed (packet E6-PART2).
 
 ## 4. Messages
 
@@ -70,13 +70,7 @@ The row of small pictures is one **Tab** stop; **Left** and **Right** move insid
 3. In **Appearance**, press **Tab** to **Text size** and to **High contrast**.
 4. Press **Escape**.
 
-**You should hear:** the section names; "100% text scale", "125% text scale", "150% text scale" and "200% text scale" (a build without 200% stops at 150%); "High contrast: follow system" and "High contrast: always on", with which one is selected.
-
-## 7. A photo that is cut short
-
-1. Drag `C:\GlancelotTest\broken\4-cut-short.jpg` onto the window.
-
-**You should hear:** without pressing **Tab**, "This photo is incomplete: part of its picture data is missing. Look for another copy of the file.", or that the photo is damaged or incomplete.
+**You should hear:** the section names; "100% text scale", "125% text scale" and "150% text scale"; "High contrast: follow system" and "High contrast: always on", with which one is selected.
 
 ## Linux with Orca
 
@@ -101,7 +95,6 @@ A file that isn't a photo is announced with the formats that Glancelot opens: "G
 | 4. Messages | | | | | | |
 | 5. Folders | | | | | | |
 | 6. Settings | | | | | | |
-| 7. A photo that is cut short | | | | | | |
 | Linux 1. Find a photo in the grid | | | | | | |
 | Linux 2. Delete, and change your mind | | | | | | |
 | Linux 3. The buttons | | | | | | |

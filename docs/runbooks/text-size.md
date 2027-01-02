@@ -15,12 +15,10 @@
 
 In every check, look for text that is cut off, text on top of other text, and buttons you can't reach. A long name that ends in "…" is fine.
 
-Text sizes 200% needs a build with it (packet E6-PART2). If the largest choice is 150%, do these checks with 150% and write that down.
-
 ## 1. The largest text in the smallest window
 
 1. Press **Ctrl+,** and select **Appearance**.
-2. At **Text size**, select **200%**.
+2. At **Text size**, select **150%**.
 
 **You should see:** text and buttons grow at once.
 
@@ -36,7 +34,7 @@ Text sizes 200% needs a build with it (packet E6-PART2). If the largest choice i
 
 ## 2. Settings and questions
 
-Keep 200% and the smallest window.
+Keep 150% and the smallest window.
 
 1. Press **Ctrl+,** and go through **Appearance**, **Viewing**, **Browsing**, **Controls** and **About**. Scroll to the end of each.
 2. Close Settings with **Escape**.
@@ -55,9 +53,9 @@ Keep 200% and the smallest window.
 2. Maximize the window and look at each view again, as in check 1.
 3. Close Glancelot and start it again.
 
-**You should see:** a tidy layout at 200%, and still 200% after the restart.
+**You should see:** a tidy layout at 150%, and still 150% after the restart.
 
-4. Set **Text size** to **150%** and then **125%**, and look once more.
+4. Set **Text size** to **125%** and look once more.
 
 ## 4. Together with Windows
 
@@ -75,7 +73,7 @@ Keep 200% and the smallest window.
 
 ## Good to know
 
-A problem here is useful: write which view and which button.
+150% is the largest size that Settings offers today. Better layouts for small windows are planned (packet E6-PART2), so a problem here is useful for that work.
 
 ## Clean up
 

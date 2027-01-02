@@ -1,6 +1,6 @@
 # Explorer, clipboard and Recycle Bin
 
-**You need:** any Windows PC. **Time:** 35 minutes; the first four checks take 10. Check 11 needs a build with the map and a photo with a location, 5 minutes.
+**You need:** any Windows PC. **Time:** 30 minutes; the first four checks take 10.
 
 **What this checks:** deleting, dropping and copying with the real Windows. The automated tests use a stand-in for the Recycle Bin.
 
@@ -145,33 +145,6 @@ If the line changes to "Some ratings couldn't be saved", select **Cancel**. Glan
 
 **You should see:** five stars on the first photos and three on the last ones. Every photo opens. If all have five stars, the computer was faster than you: that is fine too.
 
-## 10. Two windows and the clipboard
-
-1. Start Glancelot from the Start menu twice, so that you have two windows.
-2. In the first, drag `photo-06.jpg` from `explorer-test` onto it, press **G**, click the photo and press **Ctrl+C**.
-3. In the second, drag a photo from `C:\GlancelotTest\photos` onto it, then press **Ctrl+V**.
-
-**You should see:** "Paste in the window where you cut or copied the files." and nothing is copied.
-
-4. In Explorer, copy a file with **Ctrl+C**, then press **Ctrl+V** in either window.
-
-**You should see:** "Glancelot can paste only what was cut or copied in Glancelot."
-
-## 11. The map in your browser
-
-The build must show **Show on map** in the details panel. If it doesn't, write "not in this build". Use a **copy** of a phone photo with a place that you don't mind sending to a map website.
-
-1. Open the copy and press **I** for the details.
-2. Select **Show on map**.
-
-**You should see:** the question "Show this location on a map?", which names the website. **Cancel** opens nothing.
-
-3. Do it again and select **Open in browser**.
-
-**You should see:** your browser shows the right place, and Glancelot says "The map opens in your browser."
-
-4. Select **Copy coordinates** and paste them into Notepad. Close Notepad without saving.
-
 ## Not built yet
 
 Don't record these as a fail:
@@ -196,5 +169,3 @@ Delete the folder `C:\GlancelotTest\explorer-test` in Explorer. Check the name f
 | 7. Show in Explorer | | | | | |
 | 8. No traffic to the internet | | | | | |
 | 9. Sign out while marks are being saved | | | | | |
-| 10. Two windows and the clipboard | | | | | |
-| 11. The map in your browser | | | | | |

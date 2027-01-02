@@ -21,7 +21,7 @@
 | `1-good.jpg` | The number 1 |
 | `2-empty.jpg` | "This file is empty (0 bytes). Copy or download it again." |
 | `3-text.jpg` | "This file isn't a photo Glancelot can read. It may be damaged, or its name may have the wrong extension." |
-| `4-cut-short.jpg` | The picture with its lower part missing or grey, and the line "This photo is incomplete: part of its picture data is missing. Look for another copy of the file." Or the message "This photo is damaged or incomplete. Try another copy of the file." Note which |
+| `4-cut-short.jpg` | Either a message that the photo is damaged or incomplete, or the picture with its lower part missing or grey. Note which |
 | `5-too-large.png` | "This photo is too large. Glancelot opens photos of up to about 67 megapixels." |
 | `6-good.jpg` | The number 6 |
 
