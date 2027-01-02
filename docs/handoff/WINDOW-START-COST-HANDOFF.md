@@ -36,6 +36,8 @@ Linux, `b0cfe456`, tag `measure2`: one build with switches that turn each fix of
 
 So a window opens 944 ms sooner than without the fixes, and a third sooner than before batch 22. The first window of a process took 1532 to 2673 ms without the fixes and 754 to 974 ms with them. All 19 programs of the run passed.
 
+Windows, the same commit and the same switches (offscreen, 20 windows each): 1868 ms before batch 22, 2599 ms in batch 25 without the fixes, **1501 ms with both**. The app with its compiled QML shows its first photo 1028 ms after its start, 2097 ms without the fixes and 1458 ms before batch 22 (Linux: 894, 1700 and 1256 ms). Twelve starts each.
+
 ## The check that stays
 
 `window_start_ui`, one window:
