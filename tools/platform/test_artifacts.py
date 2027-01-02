@@ -141,6 +141,25 @@ class ArtifactsTests(unittest.TestCase):
         side_path.write_bytes(subject.encoded(side))
         with self.assertRaises(ValueError): subject.verify_archive(original)
 
+    def test_checksum_list(self):
+        folder = self.parent / "release"
+        folder.mkdir()
+        for name, content in (("b.zip", b"abc"), ("a.tar.gz", b"")):
+            (folder / name).write_bytes(content)
+        files = [folder / "b.zip", folder / "a.tar.gz"]
+        subject.checksums(folder / "SHA256SUMS", files)
+        # The two digests are the published ones for an empty input and for "abc". Line ends and both spaces matter to sha256sum.
+        self.assertEqual((folder / "SHA256SUMS").read_bytes(),
+                         b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  a.tar.gz\n"
+                         b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  b.zip\n")
+        with self.assertRaises(FileExistsError):
+            subject.checksums(folder / "SHA256SUMS", files)
+        for output, wrong in ((folder / "new", []), (folder / "new", [folder / "b.zip"] * 2), (folder / "new", [folder / "absent"]),
+                              (self.parent / "elsewhere", files), (folder / "b.zip", files)):
+            with self.assertRaises(ValueError):
+                subject.checksums(output, wrong)
+        self.assertEqual({path.name for path in folder.iterdir()}, {"a.tar.gz", "b.zip", "SHA256SUMS"})
+
     def test_tar_extension_and_size_bounds(self):
         for name, kind, size in (("extension", tarfile.XHDTYPE, 0),
                                  ("link", tarfile.SYMTYPE, 0),

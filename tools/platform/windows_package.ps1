@@ -4,7 +4,9 @@ param(
     [string]$BuildDir = 'build-codex-platform-01',
     [string]$QtRoot = '',
     [Alias('UseExistingDeployment')][switch]$UseExistingBuild,
-    [string]$SourceIdentity = ''
+    [string]$SourceIdentity = '',
+    [ValidateSet('', 'release', 'rc', 'dev', 'local')][string]$Kind = '',
+    [string]$Suffix = ''
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -12,12 +14,14 @@ Set-Location -LiteralPath $repoRoot
 if (Test-Path -LiteralPath $Output) { throw 'Package output must be new.' }
 if ($Epoch -lt 315532800 -or $Epoch -gt 4354819198) { throw 'Source epoch outside supported range.' }
 if ($UseExistingBuild -and -not $SourceIdentity) { throw 'Existing builds require an explicit declared SourceIdentity JSON from their recorded build evidence.' }
+if ($UseExistingBuild -and ($Kind -or $Suffix)) { throw 'An existing build already has its kind and suffix.' }
 if (-not $UseExistingBuild -and $SourceIdentity) { throw 'SourceIdentity is only for explicit existing-build packaging.' }
 $commonDir = git rev-parse --path-format=absolute --git-common-dir
 if ($LASTEXITCODE -ne 0) { throw 'Cannot locate project tools.' }
 $mainRoot = Split-Path $commonDir -Parent
 if (-not $QtRoot) { $QtRoot = Join-Path $mainRoot '.tools/Qt/6.8.3/msvc2022_64' }
 $python = Join-Path $mainRoot '.tools/python/Scripts/python.exe'
+if (-not (Test-Path -LiteralPath $python)) { $python = (Get-Command python).Source } # a hosted machine has its own
 $oldSourceEpoch = $env:SOURCE_DATE_EPOCH
 try {
     $env:SOURCE_DATE_EPOCH = "$Epoch"
@@ -25,7 +29,7 @@ try {
         $sourceCommit = git rev-parse HEAD
         if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect source revision.' }
         $sourceStatus = @(git status --porcelain --untracked-files=normal)
-        & (Join-Path $repoRoot 'scripts/build.ps1') -BuildDir $BuildDir -QtRoot $QtRoot -Test -Package
+        & (Join-Path $repoRoot 'scripts/build.ps1') -BuildDir $BuildDir -QtRoot $QtRoot -Kind $Kind -Suffix $Suffix -Test -Package
         if ($LASTEXITCODE -ne 0) { throw 'Required build/test/deployment failed.' }
         if ((git rev-parse HEAD) -ne $sourceCommit -or (@(git status --porcelain --untracked-files=normal) -join "`n") -ne ($sourceStatus -join "`n")) {
             throw 'Source identity changed during build; refusing to label the package.'

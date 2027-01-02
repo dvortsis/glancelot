@@ -38,6 +38,8 @@ def stage(repo, build, qt, deployed, output, epoch, source_identity=None):
     subprocess.run([cmake, "--install", str(build), "--prefix", str(root)], env=env, check=True, timeout=300)
     for name in ("glancelot.exe", "glancelot-decoder.exe"):
         require(digest_file(build / name) == digest_file(root / "bin" / name), "fresh deployment executable differs from this build")
+    for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+        require((root / "bin" / name).is_file(), "C++ runtime absent: a clean Windows could not start the program")
     for name in ("LICENSE", "README.md", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(repo / name, root / name)
     shutil.copy2(repo / "assets/fonts/geist/OFL.txt", root / "Geist-OFL.txt")
