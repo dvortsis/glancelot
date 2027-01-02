@@ -1449,14 +1449,14 @@ tasks:
   - id: F3
     title: F072 GPS handoff
     owner: lead
-    state: review
+    state: implementing
     pr: 24
     depends: ["EN-07", "FUZZ-SMOKE"]
     branch: claude/f3-gps-handoff
     cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
     outcome: "User-invoked map handoff for an image with valid GPS coordinates only; no background fetch, no network from the viewer except the user's own browser on request."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/F3-HANDOFF.md with the pre-handoff checklist"
-    state_note: "PR 24 lands after FUZZ-SMOKE, because it edits the metadata parser (decided December 21)."
+    state_note: "PR 24 lands after FUZZ-SMOKE, because it edits the metadata parser (decided December 21). January 2, 2027: written anew in PR 24, review findings worked in, runs queued."
   - id: A1
     title: Incremental, cancellable folder listing (PERF-ENUM) and load-more
     owner: lead
@@ -2220,13 +2220,15 @@ tasks:
     title: Per-monitor ICC on the main canvas (F044, software)
     requirements: [COLOR-01]
     owner: lead
-    state: planned
+    state: review
+    branch: "claude/d4-monitor-colour"
+    pr: 203
     depends: [D2, COLOUR-SPACE-DECISION]
     wave: 4
     outcome: "The existing output LUT path, used today by the presentation window, applied to the main canvas; profile change and window-spanning ownership; invalid profiles fall back and say so. Physical validation is a runbook in F5B."
     acceptance: "tests/output_colour_tests.cpp: a generated Display P3 patch through a synthetic display profile matches a CPU reference within 2/255 per channel; a profile change while an image is shown updates the output without a re-decode (decode counter unchanged); an invalid profile gives the labelled fallback; moving the window between two injected displays switches the LUT once. Fresh review and a full gate; docs/handoff/D4-HANDOFF.md"
     granted_files: ["src/render/image_canvas.cpp (output LUT wiring; after D3 merges)", src/app/display_manager.*, src/app/output_color.*, tests/output_colour_tests.cpp, cmake/OutputColourTests.cmake, "CMakeLists.txt (one include line)"]
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; COLOR-02 full is 1.x."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; COLOR-02 full is 1.x. In review since January 2, 2027 in PR 203."
   # ---------------------------------------------------------------- Wave 4: view quality
   - id: VIEW-05-07
     title: Minification quality at fit, and the nearest or bicubic upscale switch
@@ -2646,8 +2648,10 @@ tasks:
     title: Soak and fuzz (PERF-SOAK)
     requirements: [SYS-02, SYS-05]
     owner: lead
-    state: planned
-    state_note: "The Linux sanitizer builds can start when D1A merges. The thresholds in the acceptance are proposals. F4's first measured runs confirm or change them, and the row and the release gate are updated to the measured values before review."
+    state: implementing
+    branch: "claude/f4-soak"
+    pr: 209
+    state_note: "January 2, 2027: in work in PR 209, runs queued. The thresholds in the acceptance are proposals until the first measured runs. The soak's verdict is now decided in docs/decisions/2027-01-02-tests-and-long-runs.md, which goes before the slope rule in the acceptance."
     depends: [D1A, FUZZ-SMOKE]
     wave: 5
     outcome: "Fuzz targets for the worker IPC and for settings beside the metadata target (the XMP target comes with C1A); ASan and UBSan Linux builds of the viewer suite; a 30-minute soak (navigation, compare, animation and worker churn) that records memory every 10 seconds and hashes every source file before and after."
@@ -2662,7 +2666,7 @@ tasks:
     depends: [D1B, E1B, A1]
     wave: 5
     outcome: "Measured by the local tester on the user's PC with CPU, RAM, GPU, storage and power mode recorded, and whether it counts as R1: start-up to first correct image, 50 fresh-process runs warm and 50 cold (PERF-02, a report in 1.0); first 24 MP JPEG; step latency p50 and p95, cached and uncached, at 1,000, 10,000 and 100,000 files; first content of a 10,000-file grid; RAW preview extract, read and decode separately. Summaries are committed, raw logs are not."
-    acceptance: "docs/verification/PERF-QUAL/README.md holds p50, p95 and p99 per metric with the dataset (tools/perf fixtures-v1.json and its index hash), sample counts and machine. Each metric is marked report-only or compared with its budget in docs/PERFORMANCE-STRATEGY.md section 3 (24 MP first image p95 at most 250 ms warm; cached step p95 within one refresh interval; 10,000-file grid p95 at most 500 ms). A missed budget is filed as a finding and dispositioned; the release gate's findings line then decides. PERF-02 is report-only by the scope decision"
+    acceptance: "docs/verification/PERF-QUAL/README.md holds p50, p95 and p99 per metric with the dataset (tools/perf fixtures-v1.json and its index hash), sample counts and machine. Each metric is marked report-only or compared with its budget in docs/PERFORMANCE-STRATEGY.md section 3 (24 MP first image p95 at most 250 ms warm; cached step p95 within one refresh interval; 10,000-file grid p95 at most 500 ms). A missed budget is filed as a finding and dispositioned; the release gate's findings line then decides. PERF-02 is report-only by the scope decision. The PERF-WINDOWS and PERF-LINUX matrix scripts (from F5B), with their harness in feature test files, run on the gate machines and write their summary under docs/verification/PERF-QUAL/"
     granted_files: [tools/perf/*, docs/verification/PERF-QUAL/*]
   - id: DIAG
     title: Log categories and a local crash dump (December 17 F-031)
@@ -2738,15 +2742,18 @@ tasks:
     branch: "claude/f5a-runbooks"
     pr: 82
   - id: F5B
-    title: Matrix scripts and the runbooks that need D3 and D4
+    title: Runbooks that need D3 and D4
     requirements: [PERF-01, COLOR-01, UX-10, SYS-05]
     owner: lead
-    state: planned
+    state: implementing
+    branch: "claude/f5b-runbooks"
+    pr: 208
     depends: [F5A, D3, D4]
     wave: 5
-    outcome: "PERF-WINDOWS and PERF-LINUX matrix scripts with their harness in feature test files; runbooks for 60 and 144 Hz frame pacing (D3), device loss and suspend, and per-monitor ICC against reference patches (D4)."
-    acceptance: "docs/runbooks/ gains the three files; the matrix script runs on this PC and writes a summary under docs/verification/F5B/; after the user's run every runbook result is pass, or a finding ID. A headless result is never recorded as physical"
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): steps for all hardware; what the user doesn't have is recorded as not runnable."
+    outcome: "Runbooks for 60 and 144 Hz frame pacing (D3), device loss and suspend, and per-monitor ICC against reference patches (D4)."
+    acceptance: "docs/runbooks/ gains the three files (the one for monitor colours comes with D4); after the runs of list A (the user) and list B (an agent on the Windows test machine's desktop, docs/runbooks/BY-AGENT.md) every runbook result is pass, or a finding ID. A headless result is never recorded as physical"
+    granted_files: ["docs/runbooks/*", "docs/E6-HIGH-CONTRAST-RUNBOOK.md (two lines)", "docs/handoff/F5B-HANDOFF.md"]
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): steps for all hardware; what the user doesn't have is recorded as not runnable. January 2, 2027: PR 208, head 08bd1226, the documents reviewed by a second session. The matrix script moved to PERF-QUAL (docs/decisions/2027-01-02-tests-and-long-runs.md)."
   - id: F6
     title: Release packaging
     requirements: [SYS-04, SYS-01, SYS-03]
@@ -2758,17 +2765,20 @@ tasks:
     depends: ["REL-01", "B8A", "TIFF-READER-UPDATE", "OWN-PLUGINS-FIRST"]
     wave: 5
     outcome: "Audit F-131: a per-user Windows installer and a portable zip, built on a clean hosted runner from the tag; SHA256SUMS beside the artifacts; tools/platform/artifacts.py fed by REL-01's values; GPL-3.0 and LGPL-3.0 texts and notices generated from the shipped binaries in every artifact; a named location for the exact Qt 6.8.3 sources; CONTRIBUTING and SECURITY files; persisted-format fixtures (settings, window slots, recovery checkpoint, journal folder) written by the release build, with the additive-keys rule in docs/RELEASING.md."
-    acceptance: "docs/runbooks/INSTALL.md run by the user on a clean Windows 11 VM: install, open a photo with the network disconnected, upgrade over a 0.x install keeping settings, uninstall leaving no association and no file outside the settings folder; sha256sum -c passes on the published files; a script fails when a shipped binary has no notice entry; tests/persisted_format_tests.cpp loads the committed fixtures and fails when a key is renamed; SECURITY.md exists and private vulnerability reporting is on"
+    acceptance: "docs/runbooks/INSTALL.md run by an agent on the Windows test machine: install, open a photo with the network disconnected, upgrade over a 0.x install keeping settings, uninstall leaving no association and no file outside the settings folder; the user installs the release candidate once on their own PC as the first step of list A (docs/runbooks/README.md); sha256sum -c passes on the published files; a script fails when a shipped binary has no notice entry; tests/persisted_format_tests.cpp loads the committed fixtures and fails when a key is renamed; SECURITY.md exists and private vulnerability reporting is on"
     granted_files: [scripts/build.ps1, tools/platform/*, THIRD_PARTY_NOTICES.md, docs/RELEASING.md, "CMakeLists.txt (install and packaging block)", ".github/workflows/* (a release job, lead-applied)", tests/persisted_format_tests.cpp]
   - id: F7
     title: Final UX retest
     requirements: [UX-06, UX-11]
     owner: lead
-    state: planned
+    state: implementing
+    branch: "claude/f5b-runbooks"
+    pr: 208
     depends: ["C2A", "C2B", "C3", "D4", "E4", "E6-PART2", "META-01-FULL", "CLIPBOARD-FIX", "A1-DRIFT-FIX", "F5B", "F6", "INFO-PANE-FIX", "GRID-HEADER-STATES", "COMMAND-LIST-ENTER", "FOLDER-PANEL-OVERLAY", "CONTRAST-AFTER-E6", "CHEATSHEET-LABELS"]
     wave: 5
     outcome: "docs/runbooks/F7-UX-RETEST.md: the five workflows of docs/FEATURE-OPPORTUNITIES.md (find, inspect, compare and cull, organise or hand off, recover), each as numbered tasks with a pass rule, run keyboard-only, at 200 percent text scale, and through the Docker browser."
-    acceptance: "The runbook's result table is complete for the release candidate's SHA; every task is pass or carries a finding ID with a severity; no P1 or P2 among them is open"
+    acceptance: "The runbook's result table is complete for the release candidate's SHA, counting the results of list A (the user) and list B (an agent on the Windows test machine's desktop, docs/runbooks/BY-AGENT.md); every task is pass or carries a finding ID with a severity; no P1 or P2 among them is open"
+    state_note: "January 2, 2027: PR 208, head 08bd1226, the documents reviewed by a second session. Written together with F5B."
   - id: MILESTONES
     title: Milestone records (December 17 F-021)
     requirements: []  # covers every row; F-021 names 'all'
@@ -3522,6 +3532,194 @@ tasks:
     requirements: ["UX-11"]
     outcome: "On the page in Settings that says what this computer supports, Page Up, Page Down and Home move through the lines, as the arrow keys do."
     acceptance: "A UI test at 100 and 200 percent text. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: WINDOW-START-COST
+    title: "A window opens faster than before batch 22"
+    state: "review"
+    branch: "claude/window-start"
+    pr: 202
+    wave: 4
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "A window opens at least as fast as before batch 22, and stays so as commands are added."
+    acceptance: "window_start_ui, which counts names and objects; the times before and after. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0. PR 202, January 2, 2027: merged into lead/integrate-25, not yet on main."
+  - id: LINUX-OPENED-PROGRAMS
+    title: "Programs opened from the Linux package don't get its library folder"
+    state: "implementing"
+    branch: "claude/linux-run-path"
+    pr: 200
+    wave: 4
+    owner: "track"
+    depends: []
+    requirements: ["SYS-04"]
+    outcome: "Both programs find the package's libraries by themselves, so what the viewer opens gets the person's own environment."
+    acceptance: "The package audit and smoke test, with a check of what an opened program gets. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0. PR 200, January 2, 2027: waits for its package run."
+  - id: MARKS-PORTIONS
+    title: "Marks of very large folders are read in portions"
+    state: "implementing"
+    branch: "claude/marks-portions"
+    pr: 204
+    wave: 4
+    owner: "track"
+    depends: ["C2B"]
+    requirements: ["META-05"]
+    outcome: "The marks of a very large folder are read in portions with one listing of the folder; a folder above 20,000 files is reported only when it changed."
+    acceptance: "marks_portions counts the listings; theQuestionInALargeFolder. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0. PR 204, January 2, 2027."
+  - id: MARKS-WAITING
+    title: "Marks that wait to be saved are offered again at the next start"
+    state: "review"
+    branch: "claude/marks-waiting"
+    pr: 206
+    wave: 4
+    owner: "track"
+    depends: ["MARKS-AT-FORCED-EXIT"]
+    requirements: ["META-05"]
+    outcome: "Marks that wait longer than a moment are written down, and the next start offers those that weren't saved."
+    acceptance: "marks_waiting, each case with its fault. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0. PR 206, January 2, 2027."
+  - id: SMALL-JAN2
+    title: "Eight small fixes from the reviews of batches 26 and 27"
+    state: "review"
+    branch: "claude/small-jan2"
+    pr: 205
+    wave: 4
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "Eight small points are fixed, each in a commit of its own."
+    acceptance: "A test for each behaviour that changed. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0. PR 205, January 2, 2027."
+  - id: KEYBOARD-PAN
+    title: "Move a zoomed photo with the keyboard"
+    state: "implementing"
+    branch: "claude/keyboard-pan"
+    pr: 210
+    wave: 4
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "Shift and an arrow move a zoomed photo, in the photo view, the preview and a comparison."
+    acceptance: "UI tests for the three views and for a photo that fits. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.0. PR 210, January 2, 2027. Decision: docs/decisions/2027-01-02-tests-and-long-runs.md."
+  - id: MARKS-EXIT-NOTES
+    title: "Notes left from the kept marks"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "See the handoff of the packet when it lands."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: SETTINGS-WHEN-NEEDED
+    title: "Make the settings dialog when it is first opened"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "The settings dialog is made when it is opened first."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: COPY-RECORD-REST
+    title: "Notes left from the copy record"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "See the handoff of the packet when it lands."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: SIDECAR-NO-GAP
+    title: "Notes left on sidecars"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "See the handoff of the packet when it lands."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: MONITOR-NAME-MATCH
+    title: "A monitor's code compares like names"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "A monitor's code no longer compares the model name with the device name."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: MOVE-NOTICE-COUNT
+    title: "The notice after an interrupted move counts exactly"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "The notice after an interrupted move counts exactly."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: DETACHED-SMALL-200
+    title: "A small pane window at 200 percent text"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "A pane's own window of 360x280 works at 200 percent text."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: NOTICES-IN-OWN-WINDOW
+    title: "Two notices also show in a pane's own window"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "\"Open a photo first\" and \"still loading\" also show in a pane's own window."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: UNANNOUNCED-SIDECAR
+    title: "A sidecar without an event shows at once"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "A sidecar that came without an event shows before the folder is read again."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
+    granted_files: ["agreed with the lead at the start"]
+    state_note: "1.1."
+  - id: PAN-KEEPS-PHOTO-IN-VIEW
+    title: "A dragged photo stays in the view"
+    state: "planned"
+    wave: "1.1"
+    owner: "track"
+    depends: []
+    requirements: []
+    outcome: "A photo dragged with the mouse can't leave the view."
+    acceptance: "A test that fails on the base. Fresh review and a full gate"
     granted_files: ["agreed with the lead at the start"]
     state_note: "1.1."
 next_milestone: "1.0; milestone records are row MILESTONES, order is in docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
