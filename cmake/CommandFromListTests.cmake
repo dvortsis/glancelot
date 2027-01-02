@@ -27,6 +27,6 @@ if(BUILD_TESTING)
   add_dependencies(command_from_list_ui_tests glancelot-decoder)
   add_test(NAME command_from_list_ui COMMAND command_from_list_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/command_from_list_ui-results.txt,txt" -o -,txt)
   set_tests_properties(command_from_list_ui PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 200)
   glancelot_test_labels(command_from_list_ui LABELS ui process clipboard)
 endif()

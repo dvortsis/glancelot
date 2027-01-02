@@ -1,6 +1,6 @@
-// SMALL-JAN4 through the shipped ui/Main.qml: a command chosen in the command list acts on what the pane shows that had the keys before
-// the list opened, for the folder tree, the grid and the preview, by key and by mouse, also with a pane in a window of its own. One window
-// and one folder of generated photos for all rows. Nothing is pasted, renamed or confirmed, and the trash is a fake that refuses.
+// SMALL-JAN4 through the shipped ui/Main.qml: the command list keeps the pane it was opened from, for the folder tree, the grid and the
+// preview, by key, with the button of Settings and through the sheet of shortcuts, also with a pane in a window of its own. One window and
+// one folder of generated photos for all rows. Nothing is pasted, renamed or confirmed, and the trash is a fake that refuses.
 #include "glancelot/platform_integration.hpp"
 #include "main_thread_warnings.hpp"
 #include "selection_export_service.hpp" // registers the QML type of the export dialog
@@ -91,6 +91,27 @@ class CommandFromListUiTests final : public QObject {
     bool listOpen() const {
         return QTest::qWaitFor([&] { return settings()->property("opened").toBool() && QGuiApplication::focusWindow() == h->window && part("commandSearch")->hasActiveFocus(); }, kWait);
     }
+    bool sheetOpen() const { // and it has the keys
+        const QObject* sheet = h->object("shortcutCheatSheet");
+        return QTest::qWaitFor([&] { return sheet->property("opened").toBool() && sheet->property("activeFocus").toBool() && QGuiApplication::focusWindow() == h->window; }, kWait);
+    }
+    bool customize() const { // from the sheet to the list
+        auto* button = part("customizeShortcuts");
+        if (!sheetOpen() || !button || !stays(button)) return false;
+        QTest::mouseClick(h->window, Qt::LeftButton, {}, sceneCenter(button));
+        return QTest::qWaitFor([&] { return !h->object("shortcutCheatSheet")->property("visible").toBool(); }, kWait) && listOpen();
+    }
+    bool openList(const QString& opening) const {
+        if (opening == "button") return openByButton();
+        if (opening == "button of the other window") { // pressing it makes its window the active one first, which a made-up click doesn't
+            if (!QTest::qWaitFor([&] { if (QGuiApplication::focusWindow() == h->window) return true; h->window->requestActivate(); return false; }, kWait)) return false;
+            return QTest::qWaitFor([&] { return text("keysHost").isEmpty(); }, kWait) && openByButton();
+        }
+        if (opening == "sheet") { h->viewer.trigger("shortcuts-help"); return customize(); }
+        if (opening == "list and sheet") { h->viewer.trigger("palette"); return listOpen() && choose("shortcuts-help", false) && customize(); }
+        if (opening == "key") QTest::keyClick(h->window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier); else h->viewer.trigger("palette");
+        return listOpen();
+    }
     bool stays(QQuickItem* item) const { // in one place, so that a click finds it
         QPoint before(-1, -1);
         return QTest::qWaitFor([&] {
@@ -137,36 +158,48 @@ class CommandFromListUiTests final : public QObject {
         QMetaObject::invokeMethod(settings(), "close");
         QMetaObject::invokeMethod(flow, "closeConfirm");
         if (auto* dialog = h->object("renameDialog")) QMetaObject::invokeMethod(dialog, "close");
+        QMetaObject::invokeMethod(h->object("shortcutCheatSheet"), "close");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen") && !h->fileOperations.property("busy").toBool(), kWait);
+        QCoreApplication::processEvents(); // a dialog gives the focus back a moment after it has closed
+        QCOMPARE(text("listPane"), QString()); // nothing is left of it for the next command
         QMetaObject::invokeMethod(h->object("transferFlow"), "letGo");
         flow->setProperty("requestPaths", QStringList()); flow->setProperty("noticeText", QString());
         rename->setProperty("renameTargetPath", QString());
         QCOMPARE(took("rename") + took("delete-selection") + took("copy-selection"), QStringList());
     }
-    // Each of the four commands, chosen with the keys in `pane` before. Every difference is printed.
-    void check(const QString& pane, const QString& opening, bool byMouse, const QStringList& takes, const QString& one) {
+    QString reasonFor(const QString& command) const {
+        QVariant reason;
+        return QMetaObject::invokeMethod(settings(), "unavailableReason", Q_RETURN_ARG(QVariant, reason), Q_ARG(QVariant, command)) ? reason.toString() : QString("no answer");
+    }
+    // Each of the four commands, chosen with the keys in `pane` before. Every difference is printed. `before`: another pane that had them
+    // last. `refused`: the system doesn't make the pane's own window active again.
+    void check(const QString& pane, const QString& opening, bool byMouse, const QStringList& takes, const QString& one, const QString& before = {}, bool refused = false) {
         QStringList problems;
         for (const QString command : {"copy-selection", "cut-selection", "rename", "delete-selection"}) {
             forget(); if (QTest::currentTestFailed()) return;
             QVERIFY2(keysTo(pane), qPrintable(QString("%1: region %2, host \"%3\", grid %4").arg(command, text("focusRegion"), text("keysHost")).arg(int(flag(*h, "gridScope")))));
-            if (opening == "button") QVERIFY(openByButton());
-            else {
-                if (opening == "key") QTest::keyClick(h->window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier); else h->viewer.trigger("palette");
-                QVERIFY(listOpen());
-            }
+            if (!before.isEmpty()) QVERIFY(keysTo(before));
+            QVERIFY(openList(opening));
             // The reasons in the list are for the pane that a command acts on.
-            QVariant reason;
-            QVERIFY(QMetaObject::invokeMethod(settings(), "unavailableReason", Q_RETURN_ARG(QVariant, reason), Q_ARG(QVariant, command)));
             if (text("actionPane") != pane) problems << QString("%1: the list speaks of the %2").arg(command, text("actionPane"));
-            if (!reason.toString().isEmpty()) problems << QString("%1: %2").arg(command, reason.toString());
+            if (const QString reason = reasonFor(command); !reason.isEmpty()) problems << QString("%1: %2").arg(command, reason);
+            QQuickWindow* own = part(pane == "grid" ? "photoGrid" : "canvas")->window();
+            if (refused) { QVERIFY(own != h->window); own->setFlag(Qt::WindowDoesNotAcceptFocus, true); } // Qt refuses to activate such a window
+            const auto accept = qScopeGuard([&] { if (refused) own->setFlag(Qt::WindowDoesNotAcceptFocus, false); });
             QVERIFY(choose(command, byMouse));
             if (!QTest::qWaitFor([&] { return !took(command).isEmpty() || !h->object("deleteFlow")->property("noticeText").toString().isEmpty(); }, kWait))
                 problems << command + ": nothing came of it";
             const QStringList expected = command == "rename" ? QStringList{one} : takes;
             if (const QStringList got = took(command); got != expected) problems << QString("%1 took [%2], not [%3]").arg(command, got.join(", "), expected.join(", "));
+            if (refused) { QCoreApplication::processEvents(); QCOMPARE(QGuiApplication::focusWindow(), h->window); }
         }
         forget(); if (QTest::currentTestFailed()) return;
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+    void detach(const QString& pane) { // into a window of its own
+        const QString display = h->viewer.displayManager()->displays().first().id;
+        QVERIFY(QTest::qWaitFor([&] { return h->monitor.detachPane(pane, display); }, kWait));
+        QTRY_VERIFY_WITH_TIMEOUT(detached(pane == "grid" ? "photoGrid" : "canvas"), kWait);
     }
 private slots:
     void initTestCase() {
@@ -204,6 +237,8 @@ private slots:
         QTest::addColumn<QString>("pane"); QTest::addColumn<QString>("opening"); QTest::addColumn<bool>("byMouse");
         for (const char* pane : {"tree", "grid", "preview"}) for (const char* opening : {"key", "button"}) for (const bool byMouse : {false, true})
             QTest::addRow("the %s, opened by %s, chosen by %s", pane, opening, byMouse ? "mouse" : "key") << pane << opening << byMouse;
+        for (const char* pane : {"tree", "grid", "preview"}) QTest::addRow("the %s, opened by sheet", pane) << pane << "sheet" << false;
+        QTest::addRow("the tree, opened by list and sheet") << "tree" << "list and sheet" << false;
     }
     void itActsOnThePaneThatHadTheKeys() {
         QFETCH(QString, pane); QFETCH(QString, opening); QFETCH(bool, byMouse);
@@ -215,32 +250,93 @@ private slots:
     // A pane in its own window, while the main window shows the other one and its folder tree had the keys last in there. In the Both view
     // the preview follows the grid's cursor, so there the preview has p3.
     void itActsOnAPaneInItsOwnWindow_data() {
-        QTest::addColumn<QString>("pane"); QTest::addColumn<bool>("both"); QTest::addColumn<bool>("byMouse");
-        for (const char* pane : {"preview", "grid"}) for (const bool both : {false, true}) for (const bool byMouse : {false, true})
-            QTest::addRow("the %s, %s, chosen by %s", pane, both ? "Both view" : "single view", byMouse ? "mouse" : "key") << pane << both << byMouse;
+        QTest::addColumn<QString>("pane"); QTest::addColumn<bool>("both"); QTest::addColumn<bool>("byMouse"); QTest::addColumn<QString>("opening"); QTest::addColumn<bool>("refused");
+        for (const char* pane : {"preview", "grid"}) for (const bool both : {false, true}) {
+            const char* place = both ? "Both view" : "single view";
+            for (const bool byMouse : {false, true}) QTest::addRow("the %s, %s, chosen by %s", pane, place, byMouse ? "mouse" : "key") << pane << both << byMouse << "command" << false;
+            QTest::addRow("the %s, %s, through the sheet", pane, place) << pane << both << false << "sheet" << false;
+            QTest::addRow("the %s, %s, its window stays behind", pane, place) << pane << both << false << "command" << true;
+        }
     }
     void itActsOnAPaneInItsOwnWindow() {
-        QFETCH(QString, pane); QFETCH(bool, both); QFETCH(bool, byMouse);
+        QFETCH(QString, pane); QFETCH(bool, both); QFETCH(bool, byMouse); QFETCH(QString, opening); QFETCH(bool, refused);
         const bool preview = pane == "preview";
         QVERIFY(view("view-preview", "")); QVERIFY(openP1());
-        const QString display = h->viewer.displayManager()->displays().first().id;
-        QVERIFY(QTest::qWaitFor([&] { return h->monitor.detachPane(pane, display); }, kWait));
-        QTRY_VERIFY_WITH_TIMEOUT(detached(preview ? "canvas" : "photoGrid"), kWait);
+        detach(pane); if (QTest::currentTestFailed()) return;
         if (both) QVERIFY(view("view-combined", "combinedMode")); else if (preview) QVERIFY(view("view-grid", "gridMode"));
         QVERIFY(listed()); QVERIFY(pickTwo());
         const QString shown = both ? "p3.jpg" : "p1.jpg";
         QTRY_COMPARE_WITH_TIMEOUT(leaves({text("previewItem")}), QStringList{shown}, kWait);
         QVERIFY(keysTo("tree"));
-        check(pane, "command", byMouse, preview ? QStringList{shown} : QStringList{"p2.jpg", "p3.jpg"}, preview ? shown : "p3.jpg");
+        check(pane, opening, byMouse, preview ? QStringList{shown} : QStringList{"p2.jpg", "p3.jpg"}, preview ? shown : "p3.jpg", {}, refused);
     }
-    // Closing Settings without a command gives the keys back too, and a click on its button didn't take them.
+    // The button of Settings is in the main window. Whoever presses it has left the other window, so the list is about the main window's
+    // pane that has the keys then.
+    void theSettingsButtonIsAboutItsOwnWindow_data() {
+        QTest::addColumn<QString>("pane");
+        for (const char* pane : {"tree", "grid"}) QTest::newRow(pane) << pane;
+    }
+    void theSettingsButtonIsAboutItsOwnWindow() {
+        QFETCH(QString, pane);
+        QVERIFY(view("view-preview", "")); QVERIFY(openP1());
+        detach("preview"); if (QTest::currentTestFailed()) return;
+        QVERIFY(view("view-grid", "gridMode")); QVERIFY(listed()); QVERIFY(pickTwo());
+        check(pane, "button of the other window", false, pane == "tree" ? QStringList{"sub"} : QStringList{"p2.jpg", "p3.jpg"}, pane == "tree" ? "sub" : "p3.jpg", "preview");
+    }
+    // A pane that is hidden while the list is open: its commands say why they can't run, and nothing else is taken. Other commands still run.
+    void aPaneThatIsGoneTakesItsCommandsAlong_data() {
+        QTest::addColumn<QString>("pane"); QTest::addColumn<QString>("reason");
+        QTest::newRow("tree") << "tree" << "Needs the folder tree";
+        QTest::newRow("preview") << "preview" << "No photo is shown";
+        QTest::newRow("grid") << "grid" << "Needs the folder grid";
+    }
+    void aPaneThatIsGoneTakesItsCommandsAlong() {
+        QFETCH(QString, pane); QFETCH(QString, reason);
+        QVERIFY(view("view-preview", "")); QVERIFY(openP1());
+        if (pane != "tree") { detach(pane); if (QTest::currentTestFailed()) return; }
+        if (pane != "grid") QVERIFY(view("view-grid", "gridMode"));
+        QVERIFY(listed()); QVERIFY(pickTwo());
+        forget(); if (QTest::currentTestFailed()) return;
+        QVERIFY(keysTo(pane)); QVERIFY(openList("command"));
+        QCOMPARE(reasonFor("copy-selection"), QString());
+        const auto back = qScopeGuard([&] { h->viewer.setTreeVisible(true); });
+        if (pane == "tree") { h->viewer.setTreeVisible(false); QTRY_VERIFY_WITH_TIMEOUT(!part("folderTree")->isVisible(), kWait); }
+        else { h->monitor.redockPane(pane); QTRY_VERIFY_WITH_TIMEOUT(!detached(pane == "grid" ? "photoGrid" : "canvas"), kWait); }
+        for (const char* command : {"copy-selection", "cut-selection", "rename", "delete-selection", "copy-path", "reveal-in-file-manager", "rate-1"}) QCOMPARE(reasonFor(command), reason);
+        for (const char* command : {"paste", "new-folder"}) QCOMPARE(reasonFor(command), pane == "tree" ? reason : QString()); // else it is the open folder
+        QCOMPARE(reasonFor("fullscreen"), QString());
+        // Return leaves the list open, with the reason in its row.
+        part("commandSearch")->setProperty("text", label("copy-selection"));
+        QTRY_VERIFY_WITH_TIMEOUT(entry("copy-selection") && entry("copy-selection")->property("selected").toBool(), kWait);
+        QTest::keyClick(h->window, Qt::Key_Return);
+        QVERIFY(settings()->property("opened").toBool()); QCOMPARE(took("copy-selection"), QStringList());
+        // Gone only after the command was chosen: it says so then.
+        QMetaObject::invokeMethod(settings(), "close");
+        QVERIFY(QMetaObject::invokeMethod(h->window, "invokeListed", Q_ARG(QVariant, pane), Q_ARG(QVariant, QString("copy-selection"))));
+        QCOMPARE(took("copy-selection"), QStringList()); QCOMPARE(h->object("deleteFlow")->property("noticeText").toString(), reason);
+        forget();
+    }
+    // Closing without a command gives the keys back too, and a click on the button of Settings didn't take them.
     void escapeGivesTheKeysBack() {
         QVERIFY(view("view-combined", "combinedMode")); QVERIFY(listed());
-        for (const bool byButton : {false, true}) {
+        for (const char* opening : {"command", "button", "sheet alone", "sheet"}) {
             QVERIFY(keysTo("tree"));
-            if (byButton) QVERIFY(openByButton()); else { h->viewer.trigger("palette"); QVERIFY(listOpen()); }
+            if (qstrcmp(opening, "sheet alone") == 0) { h->viewer.trigger("shortcuts-help"); QVERIFY(sheetOpen()); } else QVERIFY(openList(opening));
             QTest::keyClick(h->window, Qt::Key_Escape);
-            QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen") && part("folderList")->hasActiveFocus() && text("focusRegion") == "tree", kWait);
+            QVERIFY2(QTest::qWaitFor([&] { return !flag(*h, "modalOpen") && part("folderList")->hasActiveFocus() && text("focusRegion") == "tree"; }, kWait), opening);
+        }
+    }
+    // The same for a pane in its own window, while this window's folder tree had the keys last in here.
+    void escapeGivesTheKeysBackToAnotherWindow() {
+        QVERIFY(view("view-preview", "")); QVERIFY(openP1());
+        detach("preview"); if (QTest::currentTestFailed()) return;
+        QVERIFY(view("view-combined", "combinedMode")); QVERIFY(listed());
+        for (const char* opening : {"command", "sheet alone", "sheet"}) {
+            QVERIFY(keysTo("tree")); QVERIFY(keysTo("preview"));
+            if (qstrcmp(opening, "sheet alone") == 0) { h->viewer.trigger("shortcuts-help"); QVERIFY(sheetOpen()); } else QVERIFY(openList(opening));
+            QTest::keyClick(h->window, Qt::Key_Escape);
+            QVERIFY2(QTest::qWaitFor([&] { return !flag(*h, "modalOpen") && QGuiApplication::focusWindow() == h->canvas()->window() && text("actionPane") == "preview"; }, kWait),
+                     qPrintable(QString("%1: the keys are in the %2, host \"%3\"").arg(QString(opening), text("actionPane"), text("keysHost"))));
         }
     }
 };
