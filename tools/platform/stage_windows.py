@@ -8,14 +8,21 @@ import subprocess
 from pathlib import Path
 from artifacts import MARKER, MAX_MANIFEST, archive, digest_file, encoded, read_limited, require, seal, verify_tree
 from collect_build import cache_values, collect, tiff_sources
-from check_hardening import imported_libraries
+from check_hardening import Malformed, imported_libraries
 import notices
 import qt_sbom
 
 
+def libraries_of(root, path):
+    try:
+        return imported_libraries((root / path).read_bytes())
+    except Malformed as error:
+        raise ValueError(f"{path} is damaged: {error}") from None
+
+
 def check_runtime(root):
     """A build machine has the C++ runtime in System32 and hides a missing file. A clean Windows doesn't."""
-    needed = {name for path in notices.program_files(root) for name in imported_libraries((root / path).read_bytes())
+    needed = {name for path in notices.program_files(root) for name in libraries_of(root, path)
               if re.match(r"(concrt|msvcp|vccorlib|vcomp|vcruntime)\d", name)}
     missing = sorted(name for name in needed if not (root / "bin" / name).is_file())
     require(needed and not missing, "C++ runtime absent, so a clean Windows could not start the program: " + (", ".join(missing) or "no file uses it"))

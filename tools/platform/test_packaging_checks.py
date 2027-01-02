@@ -238,6 +238,13 @@ class RuntimeTests(Folder):
         with self.assertRaisesRegex(ValueError, "could not start the program: msvcp140_1.dll$"):
             self.check("vcruntime140.dll", "msvcp140.dll")
 
+    def test_a_damaged_file_is_named(self):
+        for content in (b"MZ", self.program("KERNEL32.dll")[:0x1E10]):  # no header, and cut off in the import table
+            self.write("plugins/made/broken.dll", "")
+            (self.work / "plugins/made/broken.dll").write_bytes(content)
+            with self.subTest(size=len(content)), self.assertRaisesRegex(ValueError, "^plugins/made/broken.dll is damaged: "):
+                self.check("vcruntime140.dll", "msvcp140_1.dll")
+
     def test_no_file_needs_it(self):
         self.write("bin/made-up.dll", "")
         with self.assertRaisesRegex(ValueError, "no file uses it$"):
