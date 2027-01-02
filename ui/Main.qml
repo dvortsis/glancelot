@@ -651,18 +651,32 @@ ApplicationWindow {
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
     }
-    readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
+    // The command list keeps the pane it was opened from, also when the sheet of shortcuts leads to it: from the moment either opens until the
+    // chosen command has run. So a command and its reason don't rest on who gets the keys back, or when.
+    property string listPane: "" // "" while neither is open
+    function invokeListed(pane, id) {
+        listPane = pane
+        try {
+            const reason = listPaneMissing(id)
+            if (reason.length) deleteFlow.showNotice(reason, "info"); else invoke(id)
+        } finally { endListPane() }
+    }
+    function endListPane() { if (!settingsDialog.visible && !shortcutsCheatSheet.visible) listPane = "" } // the command may have opened one of them
+    // Why a command that is about that pane can't run: the pane is gone or hidden by now. It is never about another pane instead.
+    function listPaneMissing(id) {
+        const folder = id === "paste" || id === "new-folder" // the folder in the tree, else the one that is open
+        if (!listPane.length || !(folder || id === "next-unreviewed" || viewer.culling.isMark(id)
+            || ["delete-selection", "rename", "cut-selection", "copy-selection", "copy-path", "copy-file", "reveal-in-file-manager", "export-selection"].indexOf(id) >= 0)) return ""
+        if (listPane === "tree") return treePanel.visible ? "" : qsTr("Needs the folder tree")
+        if (folder || paneAvailable(listPane)) return ""
+        return listPane === "grid" ? qsTr("Needs the folder grid") : qsTr("No photo is shown")
+    }
+    readonly property bool gridScope: listPane === "grid" ? true : listPane === "preview" ? false : detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
     function focusContent() { if (comparing) { requestActivate(); compareFlow.focusPane(); return } const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     // After a window that can open from anywhere: to the folder tree, if the keyboard was there before.
     function focusBack() {
-        const item = treeFocusItem, host = keysHost
-        if (!treeHadKeys || !treePanel.visible || !item) {
-            if (focusRegion === "tree") focusRegion = gridScope ? "grid" : "canvas"
-            focusContent()
-            // A pane in a window of its own has the keys a moment later. Until then this window's own pane doesn't count as the one with them.
-            if (detachedHosts[host]) keysHost = host
-            return
-        }
+        const item = treeFocusItem
+        if (!treeHadKeys || !treePanel.visible || !item) { focusContent(); return }
         focusRegion = "tree" // right already before the other window is active
         focusDetachedPane("tree") // brings its own window to the front, if it has one
         item.forceActiveFocus(Qt.PopupFocusReason)
@@ -699,13 +713,15 @@ ApplicationWindow {
             if(app.monitor.layoutLocked) return qsTr("Unlock the layout before changing panes.")
             if(id.indexOf("pane-freeze-") !== 0 && app.monitor.paneRoutes[pane] && app.monitor.paneRoutes[pane].frozen) return qsTr("Unfreeze the pane before moving it.")
         }
+        const missing = listPaneMissing(id)
+        if (missing.length) return missing
         if (id === "kept-files") { const kept = viewer.restartReport; return !kept || (kept.state === "ready" && kept.empty) ? qsTr("There are no kept files.") : "" }
         if (id === "workspace-restore") return viewer.workspaceRestore().available ? "" : qsTr("There are no tabs to restore.")
         if (holdsBack(id)) return heldBackText // D3
         if (id === "kept-marks") return viewer.culling.keptOffered ? "" : qsTr("There are no marks that wait to be saved.")
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
-        if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
+        if (actionPane === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
         return ""
     }
     // The one rule for what delete, rename, cut and copy act on: what the pane with the keys shows. That is the folder under the
@@ -713,7 +729,7 @@ ApplicationWindow {
     // another pane's item is never taken instead, because cut and copy don't ask first.
     // `paths` is empty when there is nothing to act on; `current` is the one item a command for a single item takes.
     // A command from the grid's menu acts on what the menu was opened for (gridMenu.run).
-    readonly property string actionPane: focusRegion === "tree" ? "tree" : gridScope ? "grid" : "preview"
+    readonly property string actionPane: listPane.length ? listPane : focusRegion === "tree" ? "tree" : gridScope ? "grid" : "preview"
     function actionTarget() { return photoGrid.menuChoice || targetIn(actionPane) }
     function targetIn(pane) {
         const none = { origin: "", folder: "", current: "", paths: [] }
@@ -1111,7 +1127,7 @@ ApplicationWindow {
     }
     onActiveChanged: if (!active) { canvas.endLoupe(); chordCancel(); stopSlideshow() }
     onModalOpenChanged: {
-        if (modalOpen) treeHadKeys = focusRegion === "tree"
+        if (modalOpen) treeHadKeys = actionPane === "tree"
         if(modalOpen){canvas.endLoupe();chordCancel();stopSlideshow();if(!treePanel.modal)app.requestActivate()} // the alias dialog is in the window of its tree
         else if(pendingPaneFocus.length){const pane=pendingPaneFocus;pendingPaneFocus="";Qt.callLater(() => app.focusDetachedPane(pane))}
     }
@@ -3136,14 +3152,15 @@ ApplicationWindow {
         anchors.centerIn: parent
         width: Math.min(800, app.width - 2 * Theme.gapLg)
         height: Math.min(640, app.height - 2 * Theme.gapLg)
-        // Command search closes before it runs a command, so the tree gets the keys back: the command acts on its folder.
-        onClosed: app.focusBack()
+        onAboutToShow: app.listPane = app.actionPane
+        onClosed: { app.focusBack(); app.endListPane() }
     }
     ShortcutCheatSheet {
         id: shortcutsCheatSheet
         host: app
         anchors.centerIn: parent
-        onClosed: app.focusContent()
+        onAboutToShow: app.listPane = app.actionPane
+        onClosed: { app.focusBack(); app.endListPane() }
     }
     // Native system resizing remains available even in the optional frameless mode.
     Repeater {

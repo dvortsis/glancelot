@@ -55,7 +55,7 @@ Item {
         if (use === "panes" || use === "always") return ""
         if (use !== "file") return id === "compare" || id === "compare-with-current" ? qsTr("These photos are being compared already. Close the comparison (Esc) to choose others.")
                                                                                 : qsTr("This doesn't work while you compare photos. Close the comparison first (Esc).")
-        if (host.focusRegion === "tree" && ["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0) return "" // the folder there
+        if (host.actionPane === "tree" && ["delete-selection", "rename", "cut-selection", "copy-selection"].indexOf(id) >= 0) return "" // the folder there
         if (session.activePath.length === 0) return qsTr("The selected photo isn't shown. Wait for it, or select another one.")
         const canvas = canvasAt(session.activePane)
         if (canvas && canvas.photoHeldBack && id !== "reveal-in-file-manager" && id !== "export-selection") return host.heldBackText // D3

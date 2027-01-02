@@ -544,7 +544,7 @@ Item {
             } else if (id === "paste") {
                 let dest = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
                 const treeFolder = flow.treePane.currentSelectedFolder()
-                if (flow.host.focusRegion === "tree" && treeFolder.length > 0) dest = treeFolder
+                if (flow.host.actionPane === "tree" && treeFolder.length > 0) dest = treeFolder
                 if (dest.length > 0) flow.paste(dest)
             }
         }
