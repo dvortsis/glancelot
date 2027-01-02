@@ -2765,7 +2765,7 @@ ApplicationWindow {
             }
             UiButton { id: statusBack; readonly property bool wanted: app.gridMode; visible: barGridstatusbar.keeps(statusBack); text: qsTr("Back to photo"); tip: qsTr("Back to photo (Esc)"); onClicked: app.showCanvas() }
             UiButton { id: statusOpen; objectName: "gridOpenSelected"; readonly property bool wanted: app.paneAvailable("grid"); visible: barGridstatusbar.keeps(statusOpen); variant: "primary"; text: fileGrid.kindAt(photoGrid.selectedIndex) === "folder" ? qsTr("Open folder") : qsTr("Open"); enabled: photoGrid.selectedIndex >= 0 && fileGrid.kindAt(photoGrid.selectedIndex) !== "file"; tip: qsTr("Open the item under the cursor (Enter)"); onClicked: photoGrid.activate() }
-            BarLabel { id: photoSize; readonly property bool wanted: !app.gridMode && app.width > 780 && viewer.imageWidth > 0; visible: barGridstatusbar.keeps(photoSize); text: qsTr("%1 × %2").arg(viewer.imageWidth).arg(viewer.imageHeight); Layout.rightMargin: Theme.gapSm }
+            BarLabel { id: photoSize; objectName: "photoSize"; readonly property bool wanted: !app.gridMode && app.width > 780 && viewer.imageWidth > 0; visible: barGridstatusbar.keeps(photoSize); text: qsTr("%1 × %2").arg(viewer.imageWidth).arg(viewer.imageHeight); Layout.rightMargin: Theme.gapSm }
             UiButton {
                 id: statusZoom
                 readonly property bool wanted: !app.gridMode
