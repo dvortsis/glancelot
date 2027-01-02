@@ -1,12 +1,12 @@
 # KEYS handoff: BUTTON-SPACE, BACK-STOPS-FOLDER-STEP, KEY-REPEAT-PAN, CLIPBOARD-FIX, OWN-PLUGINS-FIRST
 
-- Branch `claude/keys`, PR 191. Code tip: `142b003a`, after two fix rounds: on `docs/verification/KEYS-REVIEW.md` (`cc7d18ef` on `claude/review-keys`) and on `docs/verification/KEYS-REVIEW-R2.md` (`1b3e85c3` on `claude/review-keys-r2`). What comes after it changes only this file.
-- Exact base: `61e072264f492ac4809a5ac9353ba8cdc65ab9ce` (`lead/integrate-25` when the branch was cut). `413abfc1` merges that branch in at `8a2e2973`, without a conflict. The diff of the second round is `git diff 413abfc1 142b003a`.
+- Branch `claude/keys`, PR 191. Code tip: `eb038f95`, after two fix rounds: on `docs/verification/KEYS-REVIEW.md` (`cc7d18ef` on `claude/review-keys`) and on `docs/verification/KEYS-REVIEW-R2.md` (`1b3e85c3` on `claude/review-keys-r2`). What comes after it changes only this file.
+- Exact base: `61e072264f492ac4809a5ac9353ba8cdc65ab9ce` (`lead/integrate-25` when the branch was cut). `413abfc1` merges that branch in at `8a2e2973`, without a conflict. The diff of the second round is `git diff 413abfc1 eb038f95`.
 - **Nothing had been compiled or run when this was written.** The three runs below wait in the line of the Linux machine. Don't review or batch the head before the first one is green.
 
 | Commit | Packet | Can be taken out alone |
 | --- | --- | --- |
-| `e107127d`, `accde217`, `79fe368f`, `755a10ee` | OWN-PLUGINS-FIRST | Yes, all four together |
+| `e107127d`, `accde217`, `79fe368f`, `755a10ee`, `eb038f95` | OWN-PLUGINS-FIRST | Yes, all five together |
 | `e6e0d81a` | BACK-STOPS-FOLDER-STEP | Yes, with the test `backGoesBackWithoutTheNextFolder` |
 | `6239a48f`, `142b003a` | KEY-REPEAT-PAN | Not with a plain revert. `cmake/KeysTests.cmake` and its include line must stay for the tests of the others; only its line for `ui/HeldStep.qml` goes, and the tests of this packet in `tests/keys_ui_tests.cpp` |
 | `bb471103`, `24d1ae1a`, `758b6567`, `c19cb4f2` | BUTTON-SPACE: the tests of the first three packets | No: `cmake/ClipboardUiTests.cmake` uses the function that `bb471103` adds to `cmake/KeysTests.cmake` |
@@ -51,7 +51,7 @@
 - `src/app/file_clipboard.*` puts a random mark into the system's clipboard with each list. A paste counts only while that mark is there, so it can't use a list from before another program's copy.
 - A cut puts nothing there but the mark. Another program can't move the files without our checks.
 - The app starts with its own parts. What names other ones is left out, and `src/app/own_parts.hpp` gives it back to the programs that are opened from the app: after the application object exists, or, for what Qt reads later, only while such a program is opened. Variables that aren't set are never touched.
-- Qt gets the options that are its own and nothing else, so files and the values of other options never count as options of Qt. The option `-platformpluginpath` is refused like any unknown one. The window's QML engine gets its list of module folders from the app.
+- Qt gets the options that are its own and nothing else, so files and the values of other options never count as options of Qt. `QCoreApplication::arguments()` holds only those in the viewer now; nothing in `app/` or `src/app` reads it. The option `-platformpluginpath` is refused like any unknown one. The window's QML engine gets its list of module folders from the app.
 - `TransferFlow.qml` counts the folders that are opened. A cut from an earlier one is old. Files that were replaced since the cut are still refused by the checks that were there before.
 
 ## Tests and faults
@@ -96,10 +96,10 @@ The second run has the faults that the others would hide. Within a run a test ca
 
 | Run | Commit | Must be |
 | --- | --- | --- |
-| Linux, `keys-142b003a-plain` | The code tip, which holds `lead/integrate-25` at `8a2e2973`; all targets, the tests that load the changed files, and `diagnostics` | Green, except what is red on that base for its own reasons |
-| Linux, `keys-142b003a-faults` | The same, plus the faults; `own_plugins`, `platform_integration`, `keys_ui`, `clipboard_ui` | Red as in the table |
-| Linux, `keys-142b003a-faults2` | The same, plus the faults marked "second run" | Red only in the tests marked "second run" |
-| Windows | Planned only: `own_plugins`, `keys_ui`, `clipboard_ui` and the tests around them, and one fault for `own_plugins` | Not run |
+| Linux, `keys-eb038f95-plain` | The code tip, which holds `lead/integrate-25` at `8a2e2973`; all targets, the tests that load the changed files, and `diagnostics` | Green, except what is red on that base for its own reasons |
+| Linux, `keys-eb038f95-faults` | The same, plus the faults; `own_plugins`, `platform_integration`, `keys_ui`, `clipboard_ui` | Red as in the table |
+| Linux, `keys-eb038f95-faults2` | The same, plus the faults marked "second run" | Red only in the tests marked "second run" |
+| Windows | Planned only: `own_plugins`, `platform_integration`, `diagnostics`, `keys_ui`, `clipboard_ui` and the tests around them, and one fault for `own_plugins` | Not run |
 
 In the last full list for `lead/integrate-25` (`118d903d`), these were red without this bundle: `shortcuts_help`, `perf_enum_ui`, `docker_build_args`, `dialog_frame_ui`, `culling_ui`, `compare_panes`, `compare_follow`, `grid_header_ui`, `grid_keeps_list_ui`, `persisted_format` and one more. Fixes for some of them have come to that branch since. The runs of `24d1ae1a`, `097d1a70`, `769d0354` and `329a1ab2` were taken out of the line before they started. The review's `grid_ui` is the test `folder_grid`, and its `recovery_ux_ui` is `recovery_ux`.
 
@@ -136,6 +136,8 @@ Covered by tests: release during a slow decode, loss of focus while the key is d
 
 - A paste says something only about what another window or program has there. After a copy that failed here, it says nothing more.
 
+- On Windows, a terminal that the app opens gets the usual search for libraries. What the shell opens keeps the app's, because the shell loads libraries into this process meanwhile.
+
 ## Open questions for the lead
 
 1. Should files copied in another program be pasted as a copy? That would be a packet of its own.
@@ -151,6 +153,7 @@ Covered by tests: release during a slow decode, loss of focus while the key is d
 ## Unverified
 
 - Everything until the runs are in. All of it on Windows, above all the real clipboard: the tests use the one inside the offscreen platform.
+- On Windows, two lines have no test and no fault of their own: `SetDllDirectoryW` in `src/worker/main.cpp`, and `StartingDirectly`, which gives a terminal the usual setting back.
 - A real keyboard, trackpad and screen reader.
 - Holding a key through 100,000 photos wasn't measured. The claim about work per step comes from reading the code.
 - On Windows, Alt together with a wheel that is really sideways can't be told from Alt with an ordinary wheel; it moves the photo up or down.
