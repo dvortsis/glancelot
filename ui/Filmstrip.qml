@@ -16,7 +16,7 @@ Rectangle {
     property string markedIn: "" // the folder
     property string menuPath: "" // the photo whose menu is open
     signal menuRequested(string path, Item cell, real x, real y)
-    // On Windows the open photo may have been opened with other separators than the strip lists it with. Set by the host.
+    // On Windows the open photo's path can have other separators than the same photo's path in the strip. Set by the host.
     property var pathKey: path => String(path)
     function markOf(path, paths) { const key = pathKey(path); return paths.findIndex(one => pathKey(one) === key) }
     function isMarked(path) { return markOf(path, marked) >= 0 }
@@ -33,7 +33,7 @@ Rectangle {
     }
     Connections {
         target: viewer
-        function onStateChanged() { if (viewer.directory !== strip.markedIn) { strip.markedIn = viewer.directory; strip.marked = [] } }
+        function onStateChanged() { if (strip.pathKey(viewer.directory) !== strip.pathKey(strip.markedIn)) { strip.markedIn = viewer.directory; strip.marked = [] } }
     }
     readonly property int thumbEdge: 160
     // Short windows get a smaller strip so it leaves the photo visible (set by the host layout).

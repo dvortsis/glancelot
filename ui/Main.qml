@@ -942,7 +942,7 @@ ApplicationWindow {
             else { stopSlideshow(); return }
         }
         slideshowTabs = tabs
-        if (viewer.directory !== slideshowDirectory) {
+        if (pathKey(viewer.directory) !== pathKey(slideshowDirectory)) {
             if (!slideshowStepFrom.length) { stopSlideshow(); return } // not the slideshow's own step across a folder boundary
             slideshowDirectory = viewer.directory
         }
