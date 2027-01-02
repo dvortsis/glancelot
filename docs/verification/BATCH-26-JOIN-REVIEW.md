@@ -36,7 +36,7 @@ Possible fix: `m_asked.remove(fs_watch::key(job.path))` once the download has en
 
 `closingUnseenWaitsForTheMarks` doesn't see it, because its drive is slow but not `stalled`.
 
-Possible fix: line 26 doesn't count `stalled` while `askedUnseen > 0`.
+Possible fix: in line 26, `stalled` counts only when `askedUnseen` is 0 or at least 1,000 ms ago. Leaving it out altogether while `askedUnseen` is set would be wrong: that value stays when the card is back, and closing again would then do nothing on a stuck drive.
 
 ### 3. Minor: the same second is missing for the other questions
 
@@ -54,7 +54,7 @@ Possible fix: keep the cover, and `path` for the marks, until the decode has end
 
 ### 6. Minor: one stuck download holds up the other panes
 
-`src/app/compare_controller.cpp:481`. Panes download one photo at a time, and the viewer sets no limit to how long that may take. The system's own limit ends it on Windows. Until then the other panes wait. Ending the comparison or choosing another photo for that pane ends it.
+`src/app/compare_controller.cpp:481`. Panes download one photo at a time, and the viewer sets no limit to how long that may take. Windows may end it with a timeout of its own. Until then the other panes wait. Ending the comparison or choosing another photo for that pane ends it.
 
 ### 7. Minor: two rare cases in which a photo is offered instead of downloaded
 
@@ -71,7 +71,7 @@ It shows that a ready decoder accepts a request that starts with `--opened`. It 
 
 **Downloads.** Only a person's act starts one in the photo view: opening, a step, a pick, Back and Forward, "Try again", F5. What the app opens by itself, a new name, and a change on disk start none. Each one ends: when it is done, with a reason, with Escape or "Stop", and when another photo is opened. One that the system never answers waits for the person. In a comparison, findings 1 and 6 are the exceptions. Reading ahead, thumbnails, metadata, ratings and sidecars ask first whether the content is here, and the ready decoder gets the same word as the others. One exception is in the handoff: writing a mark into a sidecar that is only online downloads it.
 
-**File commands.** The check before the Recycle Bin is used with and without the journal, for a file and for what is in a folder.
+**File commands.** Every check of the cloud packet is still in the joined code, compared line by line. The one before the Recycle Bin is used with and without the journal, for a file and for what is in a folder. What looks at files again after a restart (the journal) reads nothing that is only online. Copying, moving to another drive and exporting read the source and so download it, as in the packet: the person asked for that. They have no check of their own.
 
 **Marks.** While a photo is downloaded, the photo before it is covered wherever `shown()` names the new one. When the cursor of the grid is on another photo, the keys belong to the grid and mark that one. The exception is at most the 120 ms before the preview follows. No mark goes to a photo that is held back, by key or by button.
 
