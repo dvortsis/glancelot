@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QWindow>
 #include <optional>
@@ -99,6 +100,39 @@ private slots:
         mine.setActive(false);QVERIFY(!mine.waiting());
         QTRY_VERIFY_WITH_TIMEOUT((other.prepare(),other.waiting()),kWait); // as soon as the other one has ended
         mine.setActive(true);QVERIFY(!mine.waiting());
+    }
+
+    // It has died, and the viewer hasn't noticed yet when the photo is opened: a fresh one makes the same scaled picture. After three
+    // such losses in a row none waits any more, and a photo that one did serve begins the count again.
+    void aDeadOneIsReplaced() {
+        DecoderAhead ahead;ahead.enable(config.filePath("replaced.lock"));ahead.setActive(true);
+        DecodeClient client(this,[]{return quint64(1);});
+        const auto opens=[&](bool dead)->QString {
+            if(!QTest::qWaitFor([&]{if(!ahead.waiting())ahead.prepare();return running(ahead.waiting());},kWait))return "none waits";
+            const auto end=qScopeGuard([&]{client.cancel();});
+            QStringList started;QColor colour;QString problem;bool over=false;
+            DecodeClient::Request request{red,1};
+            request.tier=glancelot::DecodeTier::Fit;request.edge=glancelot::kFitBucketMinEdge;request.admitBeforeStart=true;request.ahead=&ahead;
+            DecodeClient::Handlers handlers;
+            handlers.started=[&](QProcess* process){started<<process->arguments().value(0);};
+            handlers.failed=[&](DecodeFailure,const QString& detail){problem="failed "+detail;over=true;};
+            handlers.timedOut=[&]{problem="timed out";over=true;};
+            handlers.processError=[&](QProcess::ProcessError error){problem="process error "+QString::number(error);};
+            handlers.exited=[&](int,QProcess::ExitStatus){over=true;};
+            handlers.decoded=[&](DecodeClient::Result result){colour=result.pixels.pixelColor(0,0);client.acknowledge();};
+            if(dead)const_cast<QProcess*>(ahead.waiting())->kill(); // no event loop runs before it is taken, so nobody notices
+            client.start(request,handlers);
+            if(!QTest::qWaitFor([&]{return over;},kWait))return "no end";
+            if(!problem.isEmpty())return problem;
+            if(colour!=QColor(Qt::red))return "no picture";
+            return started.last(); // what made the picture
+        };
+        const QString waited="--ahead",fresh="--tier";
+        QCOMPARE(opens(true),fresh);QCOMPARE(opens(true),fresh);
+        QCOMPARE(opens(false),waited);
+        QCOMPARE(opens(true),fresh);QCOMPARE(opens(true),fresh);
+        QCOMPARE(opens(true),fresh); // the third in a row
+        ahead.prepare();QVERIFY(!ahead.waiting());
     }
 
     void noneWithoutMemory() {

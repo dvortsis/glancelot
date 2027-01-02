@@ -18,7 +18,7 @@ public:
     static constexpr int kIdleMs=5*60*1000;             // nobody has opened a photo for so long: end it until somebody does
     static constexpr qint64 kCountedBytes=32LL*1024*1024; // an estimate of what the waiting process takes
     static constexpr int kAfterMs=100;                  // the photo is drawn first: starting a process holds up the window
-    static constexpr int kMostLost=3;                   // so many that ended on their own: start no more
+    static constexpr int kMostLost=3;                   // so many in a row that ended without serving a photo: start no more
     DecoderAhead() {
         idle.setSingleShot(true);idle.setInterval(kIdleMs);
         QObject::connect(&idle,&QTimer::timeout,&context,[this]{wanted=false;drop();});
@@ -85,11 +85,13 @@ public:
     QProcess* take(const QString& file,QObject* newOwner) {
         // A name that JSON can't carry goes on the command line, as ever.
         if(!process||process->state()!=QProcess::Running||!QDir::isAbsolutePath(file)||QString::fromUtf8(file.toUtf8())!=file)return nullptr;
-        idle.stop();counted.release();lost=0;
+        idle.stop();counted.release();
         auto* taken=std::exchange(process,nullptr);
         taken->disconnect(&context);taken->setParent(newOwner);
         return taken;
     }
+    void served() { lost=0; }  // one that had waited has made its picture
+    void failed() { ++lost; }  // one ended before it answered, and a fresh one did answer
     static QByteArray requestLine(const QStringList& arguments) {
         return QJsonDocument(QJsonObject{{"arguments",QJsonArray::fromStringList(arguments)}}).toJson(QJsonDocument::Compact)+'\n';
     }
