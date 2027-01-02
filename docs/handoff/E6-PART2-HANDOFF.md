@@ -3,9 +3,9 @@
 One bundle on `claude/text`, PR 193: E6-PART2, MENU-ROW-CONTRAST, CONTRAST-AFTER-E6 (what was left), ACCENT-TEXT-CONTRAST (`ui/AnimationBar.qml`), LOCALE, LOST-FOLDER-STATUS and MKPATH-RACE. PRESETS-UNREADABLE was left out, and batch 27 has brought it since.
 
 - **Base:** `64738daf`, the tip of `lead/integrate-27`, merged in with `b0f8f9f1`. The branch was cut from `e9f1f54e` (`lead/integrate-25`).
-- **Tip:** the head of the PR. The last change to the program and the tests is `782d414f`.
+- **Tip:** the head of the PR. The last change to the program and the tests is `fa2f7fdf`.
 - **ui-design-skills:** read before the work: application-interface-design, layout-spacing, typography-ui, component-geometry, responsive-layout. Read again for the second part. design-review was used after the first part only, over the code alone, because there were no pictures yet.
-- **State:** `7d39c98d` compiles on Linux, and 82 of 94 programs and the three budget programs were green there. The twelve red ones are corrected in `782d414f`, which **nothing has compiled or run yet**: all testing was paused before it. See "The first run".
+- **State:** `7d39c98d` compiles on Linux, and 82 of 94 programs and the three budget programs were green there. The twelve red ones are corrected in `fa2f7fdf`, which **nothing has compiled or run yet**: all testing was paused before it. See "The first run".
 
 ## What a person sees
 
@@ -100,7 +100,7 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 | `aPaneInItsOwnWindowHasTheAppsFont` | The words on every button of the folder panel's own window | The window's font is taken out |
 | `theWordsForALeftOutPhotoStayLarge` | A pane of 270x240 at 200 % | The edges don't get smaller |
 | `command_list_ui` `aDriveSaysWhyItStays` | The reason, with the folders pinned and over the photo | The list forgets the drive while it has the keyboard |
-| `command_list_ui` `aLongNameAndItsReasonAreNotCutOff` | The marked row is in view, and after Tab its shortcut is | The shortcut doesn't come into view |
+| `command_list_ui` `aLongNameAndItsReasonAreNotCutOff` | The marked row is in view, after Tab its shortcut is, and after Shift+Tab the row again | `faults2`: the shortcut doesn't come into view |
 | `grid_header_ui` `theFilterKeepsItsField` | 100, 150 and 200 %, two kinds of filter | The words always show |
 | `culling_ui` `theAnswerToAMarkHasItsPlace` | Nine heights from 360 to 520, with and without the details: the answer lies over no bar, panel or button, and every button is inside the bar | `faults`: always above the bar; `faults2`: the labels take what they want |
 | `cloud_files_ui` `aTileSaysThatItsPhotoIsOnline` (Windows only) | The whole words in the tile, at 100 and 200 % | None: it needs Windows, and has no fault run |
@@ -117,7 +117,7 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 | `lasting_notice_ui` | App: Tab on a tile of the filmstrip started again at the front of the window. Qt passes Tab on only from an item that Tab can reach. | The tile that has the focus is such an item. | Taking an item out of the Tab order also takes away the way on from it. |
 | `a11y_layout_ui` | App, three causes: the same Tab; the empty screen at 100 and 150 %, see `open_filter_ui`; lists of choices in the settings cut their longest choice, because `ComboBox.WidestText` left them at their least width. | As named, and `UiComboBox` measures its choices itself. | Check what a Qt property does with our own `contentItem`. |
 | `open_filter_ui` | App: the empty screen counted the whole height between the bars, but is placed with a gap to each. It reached 3 px under a bar. | Sums and placement use the same height, and a low window has smaller gaps. | One number for how much room there is, used by both. |
-| `command_list_ui` | App: at 200 % in 540 px the wider box of the shortcut left the name so little room that its row was higher than the page. | The shortcut goes under the name there, and comes into view with Tab. | A wider neighbour makes a text that wraps higher. |
+| `command_list_ui` | App: at 200 % in 540 px the wider box of the shortcut left the name so little room that its row was higher than the page. | The shortcut goes under the name there, and comes into view with Tab. With large text in a low window, the gaps above the page are 16 px smaller in all, so a name of two lines with its reason fits too. | A wider neighbour makes a text that wraps higher. |
 | `about_page_ui` | App: the address of a link broke inside a word. The page had been wider than its view, which hid that; the settings' buttons that wrap now made it right, and the fault showed. | Under the icon the address starts at the edge, where it fits. The test also checks that the page isn't wider than its view. | A page that is too wide hides what is cut off in it. |
 | `contrast_ui` | Test: the row before had left the grid, so every row of the grid's menu was off; and the settings take the focus a moment after they open, which took it from the list. | The test shows the grid first, and waits for that focus. | Each row of a table makes its own start. |
 | `dialog_frame_ui` | Probably the test: a pane's window already counts as active when the main one is, so the key went out before it had the focus. Read from the code, **not proven**. | It waits until that window has the focus and the list in it too. | For keys, wait for `focusWindow()`, not for `isActive()`. |
@@ -135,7 +135,7 @@ Not reached by `rating_badge_ui` any more: a rating that only fits without the f
 When testing goes on:
 - The twelve programs first, then the plain run: every test named above, every `*_ui` program whose QML changed, `window_start_ui`, and the joins of batches 26 and 27. All must be green.
 - `faults`, never run so far: all tests in the table must be red, each in the function named there, except `make_folder`, `cloud_files_ui` and those marked `faults2` or `faults3`.
-- `faults2`: `arrowsGoAlongTheFilmstrip` and `openPanelsLeaveRoomForTheRest` in `a11y_layout_ui`, `theSameFileInTwoFormats` in `locale_format`, and `theAnswerToAMarkHasItsPlace` in `culling_ui` must be red. These faults have a run of their own, because in `faults` other ones turn the same functions red before they are reached. `nothingIsCutOrCovered` may be red too, in its rows with open folders.
+- `faults2`: `arrowsGoAlongTheFilmstrip` and `openPanelsLeaveRoomForTheRest` in `a11y_layout_ui`, `theSameFileInTwoFormats` in `locale_format`, `theAnswerToAMarkHasItsPlace` in `culling_ui`, and `aLongNameAndItsReasonAreNotCutOff` in `command_list_ui` must be red. The last may stay green where the box is in view by itself: then its fault shows nothing and needs another look. These faults have a run of their own, because in `faults` other ones turn the same functions red before they are reached. `nothingIsCutOrCovered` may be red too, in its rows with open folders.
 - `faults3`: `openPanelsLeaveRoomForTheRest` and `nothingIsCutOrCovered` must be red, and nothing else.
 - `shots`: pictures at 200 % and 540x360, light and dark, for the reviewer. They aren't part of the branch. New ones: `folders-filmstrip`, `folders-details`, `folders-details-notice`, `mark-answer`, `both-filter`.
 
