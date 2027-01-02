@@ -198,6 +198,40 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 - A move on one drive that replaces a file ignores the text in `replaceError` and reports success.
 - On Windows the old file is deleted even when the flush of the new name failed. It should stay, as in `replaceInPlace`. That changes the Windows rows "name, replace" of `aCopyThatTheDriveDidNotSaveIsNeverDone` and needs a message of its own, because two files are there then.
 
+## Round 12: the source in the record (January 1, 2027)
+
+Branch `claude/copy-claim`, cut from `lead/integrate-24` at `41504d5ee8bc1507925566c451b720ee9c62b307`. It answers point A1 of `BATCH-24-FIXES-REVIEW-R3.md` (on `claude/review-batch-24-r3`) and some of its notes.
+
+| Point | What was done |
+| --- | --- |
+| A1 | The record of a copy takes its source from the first look, never from a later one. One value, `copied` in `copy_move_service.cpp`, is used by all three places that record a copy: before its temporary file is made, when its name is taken, and when a whole copy is kept under another name. A record made ahead that names another file is replaced before the temporary file is made. For a link, and when it isn't sure that the first look and the open file are one, the record has only the path |
+| A2 | `originalAt`, without a change time: a source that can't be read again counts as another file, as in the other branch. No test of its own: it needs a file that disappears between two system calls |
+| A3 | Not done: it takes a second way to save a closed copy, with a test of its own |
+| A4 | Not done: one word in the code, but it also decides which copies stay, so it needs its own tests |
+| A5 | Not done: nothing to correct without a better way to know such drives |
+| A6 | The branch is gone |
+| C1 | The comment says which processes a test watches, and which not |
+| C2 | `theMainThreadsWarningFailsATest` in `window_slots`: a program of its own fails on a warning of the main thread, and passes on one of another thread |
+
+**Looked at for the same question** (which file does this record or this check describe): `recordAhead`; the rename on one drive, which makes no temporary file; new folders; Keep both, and Skip when the name is taken late; Overwrite, which isn't recorded; merging, which only Overwrite does; the trash, whose records take the confirmed snapshot; rename; sidecars, which recovery judges by content; undo, which doesn't exist yet; every use of `untouched`, `matches` and `isOriginal` in recovery and in Discard; the sweep after 24 hours. Only the places in the table had to change.
+
+**Tests,** all in `operation_journal_service` except the last:
+
+| Test | On `41504d5e` with only the tests | Here |
+| --- | --- | --- |
+| `aCopyThatIsToBeCheckedStays`, the four rows with "late" (they existed) | red at the last comparison | green |
+| `aCopyThatNeedsAnotherNameSurvivesAnyCrash(replaced)`: the name is taken, ended at every step after that | red | green |
+| the same, `(replaced, not saved)`: a copy that is kept | red | green |
+| the same, `(there)`: the control. The source is unchanged, and no temporary file is left | green | green |
+| `theRecordNamesTheFileThatWasCopied`: three rows, on Windows only "recorded ahead, replaced, and back again" | red | green |
+| `theMainThreadsWarningFailsATest` in `window_slots` | green. Red in its first row when the header passes nothing on | green |
+
+These are expectations from reading. The runs on the test machines are queued for the tip, and the lead reads their logs.
+
+**Decisions taken:** a copy of a link that is cut short by a crash now stays and is reported, where it was removed before. *Alternative:* record the link and what it leads to; the format has no place for that. A record made ahead is compared with the first look, which costs nothing while they agree, and one more line in the journal when they don't.
+
+**Files:** `src/app/copy_move_service.cpp`, `tests/operation_journal_service_tests.cpp`, `tests/window_slot_tests.cpp`, `tests/main_thread_warnings.hpp`, `docs/contracts/OPERATION-JOURNAL.md` and this page. No texts of the window changed.
+
 ## Pre-handoff checklist
 
 **1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 10 there are none yet,** except the failed rows of round 8, which failed on the code before it. The table after this one lists what to run.
