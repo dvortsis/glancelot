@@ -1,6 +1,8 @@
 # Final try-out: five jobs, by keyboard, with large text
 
-**You need:** any Windows PC with the release candidate. **Time:** 60 minutes. The browser part at the end needs a Docker server.
+**You need:** any Windows PC with the release candidate. **Time:** 20 minutes for your part. The browser part at the end needs a Docker server.
+
+**List A** (you): Set up, then Find 1, Find 2, I2, I3, C1, C2, C4, O1, O2 and R4, in this order. **List B** (an agent: [BY-AGENT.md](BY-AGENT.md)): every task. **List C**: the browser part.
 
 **What this checks:** that the five things people do with Glancelot work from the keyboard with text at 200%: find, inspect, compare and cull, organise, recover.
 
@@ -49,7 +51,7 @@ Open `day1\photo-02.jpg`.
 | --- | --- | --- |
 | I1 | **Ctrl+1**, then **+**, **-** and **F**. | Actual size, larger, smaller, whole photo. |
 | I2 | Hold **Z**, then let go. | Actual size while held, then the earlier view. |
-| I3 | Press **Ctrl+1**, and **+** until the photo is larger than the window. Then look at its bottom right corner. | You can get there. Today no key moves a zoomed photo, so write down what you tried. |
+| I3 | Press **Ctrl+1**, and **+** until the photo is larger than the window. Move to its bottom right corner with **Shift** and the arrow keys. Then press **F**. | You get there with keys only, the photo stops at its edge, and no other photo comes. A build without the command **Pan left** can't do this: write that down. |
 | I4 | Press **I**. Read the size of the photo. Press **I** again. | 3000 × 2000 (or 3,000 by 2,000), and the panel closes. |
 | I5 | Press **R** four times. Look at the file in Explorer. | The photo turns all round, and the file's date is unchanged. |
 
