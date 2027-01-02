@@ -4,7 +4,7 @@ if(BUILD_TESTING)
     ${GLANCELOT_VIEWER_SOURCES}
     ${GLANCELOT_JOURNAL_SOURCES}
     src/app/favorites_model.cpp include/glancelot/favorites_model.hpp
-    src/app/file_opening.cpp src/app/file_opening.hpp
+    src/app/file_opening.cpp src/app/file_opening.hpp src/app/map_link.cpp src/app/map_link.hpp
     src/app/theme_manager.cpp include/glancelot/theme_manager.hpp
     src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp
     src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp)

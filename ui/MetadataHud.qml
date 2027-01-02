@@ -11,6 +11,7 @@ Rectangle {
     property var capabilities: null // D2: null in a program without the model
     property bool showAll: false    // META-01-FULL: all details instead of the overview; stays from photo to photo
     property string about: ""        // C3: the photo that these details are of, while the window shows others side by side
+    property var place: null         // F3: the MapFlow, which knows the position of the open photo
     signal closeRequested()
 
     component Fact: Text {
@@ -32,6 +33,24 @@ Rectangle {
         implicitHeight: Math.max(Theme.controlHeight, Math.round(Theme.textBody * 1.6)) // a line of large text is higher than the control
         Layout.fillWidth: true
         Layout.minimumWidth: 0
+    }
+
+    component PlaceButton: UiButton { // F3: in a narrow panel its text takes a second line
+        id: placeButton
+        variant: "outline"
+        implicitHeight: Math.max(Theme.controlHeight, Math.ceil(implicitContentHeight) + 2 * Theme.gapXs)
+        Layout.fillWidth: true
+        Layout.fillHeight: true // as high as the other one
+        Layout.minimumWidth: 0
+        contentItem: Text {
+            textFormat: Text.PlainText
+            text: placeButton.text
+            font: placeButton.font
+            color: placeButton.foreground
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
     }
 
     Binding { // the list has rows only while it can be seen
@@ -194,39 +213,62 @@ Rectangle {
                     visible: text.length > 0
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: root.model && root.model.hasGps
+                ColumnLayout { // F3: the position, and what can be done with it
+                    objectName: "metadataPlace"
+                    visible: root.model !== null && root.model.hasGps
                     spacing: Theme.gapXs
-
-                    UiIcon {
-                        name: "map-pin"
-                        size: 14
-                        color: Theme.muted
-                    }
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: root.model ? root.model.locationSummary : ""
-                        font.family: Theme.monoFamily
-                        font.pixelSize: Theme.textCaption
-                        color: Theme.text
-                        elide: Text.ElideRight
+                    Layout.fillWidth: true
+                    Layout.fillHeight: false
+                    RowLayout {
+                        spacing: Theme.gapXs
                         Layout.fillWidth: true
+                        Layout.fillHeight: false
+                        UiIcon {
+                            name: "map-pin"
+                            size: 14
+                            color: Theme.muted
+                            Layout.alignment: Qt.AlignTop
+                        }
+                        Text {
+                            objectName: "metadataPosition"
+                            textFormat: Text.PlainText
+                            text: root.model ? root.model.locationSummary : ""
+                            font.family: Theme.monoFamily
+                            font.pixelSize: Theme.textCaption
+                            color: Theme.text
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
                     }
-
-                    UiButton {
-                        text: qsTr("Copy GPS")
-                        tip: qsTr("Copy latitude and longitude coordinates")
-                        onClicked: {
-                            if (root.model) {
-                                root.model.copyGps()
-                                root.showCopied(qsTr("GPS Copied!"))
-                            }
+                    Fact {
+                        objectName: "metadataNoPlace"
+                        text: root.place !== null && root.place.problem === "zero" ? root.place.reason : ""
+                    }
+                    GridLayout {
+                        visible: root.place !== null && root.place.problem !== "zero"
+                        columns: width >= mapButton.implicitWidth + coordinatesButton.implicitWidth + columnSpacing ? 2 : 1
+                        columnSpacing: Theme.gapXs
+                        rowSpacing: Theme.gapXs
+                        Layout.fillWidth: true
+                        Layout.fillHeight: false
+                        PlaceButton {
+                            id: mapButton
+                            objectName: "metadataShowOnMap"
+                            enabled: root.place !== null && root.place.problem === ""
+                            text: qsTr("Show on map")
+                            tip: qsTr("Opens a map website in your browser")
+                            onClicked: root.place.show(mapButton)
+                        }
+                        PlaceButton {
+                            id: coordinatesButton
+                            objectName: "metadataCopyCoordinates"
+                            enabled: mapButton.enabled
+                            text: qsTr("Copy coordinates")
+                            tip: root.place !== null ? root.place.coordinates : ""
+                            onClicked: if (root.place.copy()) root.showCopied(qsTr("Copied!"))
                         }
                     }
                 }
-                GpsMapActions { model: root.model; Layout.fillWidth: true } // F3 (F072): Show on map, Copy coordinates
             }
         }
 

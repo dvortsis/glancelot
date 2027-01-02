@@ -23,8 +23,7 @@ set(GLANCELOT_VIEWER_SOURCES
 # Headers are listed for AUTOMOC; favorites_model.cpp needs settings_file.cpp from the list above.
 set(GLANCELOT_VIEWER_CONTEXT_SOURCES
   src/app/favorites_model.cpp include/glancelot/favorites_model.hpp
-  src/app/folder_history.cpp include/glancelot/folder_history.hpp
-  src/app/gps_map_handoff.cpp src/app/gps_map_handoff.hpp)
+  src/app/folder_history.cpp include/glancelot/folder_history.hpp)
 # D2: the capability model and what fills it. Only the app and the capability tests compile it: it starts a decoder process and needs
 # Qt Quick, Qt6::GuiPrivate and src/render. The viewer controller's sources come from the first list.
 set(GLANCELOT_CAPABILITY_SOURCES

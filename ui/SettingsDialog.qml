@@ -173,6 +173,7 @@ UiDialog {
                 || rowMatches("Canvas backdrop", "Steps through the backdrop colours")
                 || rowMatches("Exact pixels when enlarged", "Nearest-neighbour sampling shows each pixel as a sharp square smooth")
                 || rowMatches("Frameless window", "Hides the system title bar")
+                || rowMatches("Ask before a map opens", "Show on map browser website location of the photo") || rowMatches("GPS coordinates privacy", "")
         }
         if (secId === "browsing") {
             return rowMatches("Workspace layout", "Arrange panes lock")
@@ -541,7 +542,33 @@ UiDialog {
                     text: qsTr("Drag to pan. Hold the right mouse button for a 100% loupe. Double-click toggles full screen.")
                     visible: dialog.rowMatches("Viewing controls", text)
                 }
-                GpsMapSettings { settings: dialog } // F3 (F072): map provider for Show on map
+                UiSwitch { // F3 (F072)
+                    id: mapAsks
+                    objectName: "mapAsks"
+                    readonly property var links: typeof MapLink !== "undefined" ? MapLink : null
+                    Layout.fillWidth: true
+                    text: qsTr("Ask before a map opens")
+                    description: qsTr("“Show on map” opens %1 in your browser, and that website gets the location of the photo.").arg(links ? links.host : "")
+                    visible: links !== null && (dialog.rowMatches(text, description) || dialog.rowMatches("GPS coordinates privacy", ""))
+                    modified: !checked
+                    checked: links !== null && links.asks
+                    onToggled: {
+                        links.asks = checked
+                        checked = Qt.binding(() => mapAsks.links !== null && mapAsks.links.asks) // a click ends the binding, and a change that can't be saved goes back
+                    }
+                    Connections { target: dialog; function onAboutToShow() { if (mapAsks.links) mapAsks.links.refresh() } } // another window may have changed it
+                }
+                Label {
+                    objectName: "mapAsksNotSaved"
+                    textFormat: Text.PlainText
+                    visible: mapAsks.visible && mapAsks.links !== null && mapAsks.links.notSaved
+                    text: qsTr("This couldn't be saved, so nothing has changed. Check that the settings folder can be written to, then try again.")
+                    color: Theme.danger
+                    font.pixelSize: Theme.textSmall
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    Accessible.role: Accessible.AlertMessage
+                }
                 UiButton {
                     objectName: "reset-viewing"
                     text: qsTr("Reset viewing to defaults…")
@@ -1129,7 +1156,7 @@ UiDialog {
         property string what: ""
         readonly property var question: ({
             appearance: { title: qsTr("Reset appearance?"), message: qsTr("Mode, palette, contrast, text size, target size and motion go back to their defaults."), action: qsTr("Reset appearance") },
-            viewing: { title: qsTr("Reset viewing?"), message: qsTr("The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults."), action: qsTr("Reset viewing") },
+            viewing: { title: qsTr("Reset viewing?"), message: qsTr("The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults. Glancelot asks again before a map opens."), action: qsTr("Reset viewing") },
             browsing: { title: qsTr("Reset browsing?"), message: qsTr("File order, the filmstrip, the folder tree, hidden items, what happens after a mark and whether photos open in a new window go back to their defaults."), action: qsTr("Reset browsing") },
             layout: { title: qsTr("Reset the workspace layout?"), message: qsTr("The panes go back to their default places, sizes and view. The lock and every freeze are turned off."), action: qsTr("Reset layout") },
             shortcuts: { title: qsTr("Restore the default shortcuts?"), message: qsTr("Shortcuts that you changed or added are replaced by the defaults."), action: qsTr("Restore defaults") },

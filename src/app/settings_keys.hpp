@@ -25,6 +25,7 @@ inline constexpr Key kKeys[] = {
     {"recovery", false},  // which window saved them last
     {"favorites", false}, // folders of this computer
     {"monitorCustomization", false}, // names the displays of this computer
+    {"mapWithoutAsking", false}, // F3: a person agreed here that a map website gets a position; nobody agrees by importing a file
 };
 static_assert(std::ranges::all_of(kKeys, [](const Key& key) { return !key.preference || key.type != QJsonValue::Undefined; }), "Say which type the preference has.");
 inline const Key* find(const QString& name) {

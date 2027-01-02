@@ -2,10 +2,9 @@
 // ABOUT-PAGE: what the About page needs from outside QML: the web addresses it can open, the details for a bug report, and
 // the license texts inside the program. The addresses are fixed here, so neither QML nor a settings file can add one. Nothing
 // is opened, copied or read before the user asks for it.
+#include "open_address.hpp"
 #include <QObject>
 #include <QString>
-#include <QUrl>
-#include <functional>
 
 class AboutLinks final : public QObject {
     Q_OBJECT
@@ -27,8 +26,8 @@ public:
     // Reads "license" or "notices" on another thread, then emits textLoaded; the text is empty if it could not be read.
     Q_INVOKABLE void loadText(const QString& id);
 
-    // Test seam. Every address leaves through this opener; an empty function restores QDesktopServices::openUrl.
-    using UrlOpener = std::function<bool(const QUrl&)>;
+    // Test seam, for every address of the app (open_address.hpp); an empty function restores QDesktopServices::openUrl.
+    using UrlOpener = glancelot::UrlOpener;
     static void setUrlOpener(UrlOpener opener);
 
 signals:
