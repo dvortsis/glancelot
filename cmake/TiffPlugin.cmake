@@ -111,6 +111,8 @@ set(GLANCELOT_PLUGIN_ROOT "${CMAKE_CURRENT_BINARY_DIR}/qt/plugins")
 file(COPY "${qt_prefix}/plugins/" DESTINATION "${GLANCELOT_PLUGIN_ROOT}" PATTERN "*qtiff*" EXCLUDE PATTERN "*.pdb" EXCLUDE)
 if(NOT WIN32) # Qt's plugins look for Qt's libraries in ../../lib
   file(CREATE_LINK "${qt_prefix}/lib" "${CMAKE_CURRENT_BINARY_DIR}/qt/lib" SYMBOLIC)
+  # So do the programs: that link here, and qt/lib beside the folder bin in the Linux package (tools/platform/stage_linux.py).
+  set_target_properties(glancelot glancelot-decoder PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/qt/lib;$ORIGIN/../qt/lib")
 endif()
 if(WIN32)
   set_target_properties(glancelot_qtiff PROPERTIES DEBUG_POSTFIX d)

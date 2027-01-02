@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -16,6 +17,28 @@ import qt_sbom
 def elf(path):
     with path.open("rb") as source:
         return source.read(4) == b"\x7fELF"
+
+
+def prefer_own_libraries(path):
+    """Look for libraries along the file's own run path before LD_LIBRARY_PATH, which may name a person's other Qt.
+
+    One number in the copy's dynamic section changes: DT_RUNPATH becomes DT_RPATH. The path itself stays. Returns whether there was one."""
+    data = path.read_bytes()
+    require(data[:6] == b"\x7fELF\x02\x01", "packaged ELF is not 64-bit little-endian")
+    headers, = struct.unpack_from("<Q", data, 32)
+    size, count = struct.unpack_from("<HH", data, 54)
+    for index in range(count):
+        kind, _, offset, _, _, length = struct.unpack_from("<IIQQQQ", data, headers + index * size)
+        if kind != 2: continue  # PT_DYNAMIC
+        for entry in range(offset, offset + length, 16):
+            tag, = struct.unpack_from("<Q", data, entry)
+            if tag == 0: break
+            if tag == 29:
+                with path.open("r+b") as target:
+                    target.seek(entry)
+                    target.write(struct.pack("<Q", 15))
+                return True
+    return False
 
 
 def copy_qml(repo, qt, destination):
@@ -86,7 +109,6 @@ def stage(repo, build, qt, output, epoch, source_commit, source_dirty, toolchain
     (root / "Glancelot.sh").write_bytes(b'''#!/bin/sh
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-export LD_LIBRARY_PATH="$here/qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$here/bin/glancelot" "$@"
 ''')
     (root / "Glancelot.sh").chmod(0o755)
@@ -125,6 +147,9 @@ exec "$here/bin/glancelot" "$@"
     require("libQt6Core.so.6" in libraries and "libQt6Quick.so.6" in libraries, "viewer Qt dependency closure missing")
     for name, path in sorted(libraries.items()):
         shutil.copyfile(path, root / "qt/lib" / name)
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and elf(path) and not prefer_own_libraries(path):
+            print("No run path of its own:", path.relative_to(root).as_posix(), flush=True)
     (root / "BUILD-ENVIRONMENT.json").write_bytes(encoded({"schema": 1, "toolchain_image": toolchain_image,
         "runtime_baseline": "ubuntu-24.04-x86_64-x11", "qt_deployment": "materialized_transitive_sonames",
         "native_wayland": "not_in_this_toolkit"}))

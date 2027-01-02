@@ -4,6 +4,7 @@ import ctypes
 import json
 import os
 import platform
+import shlex
 import shutil
 import struct
 import subprocess
@@ -12,6 +13,7 @@ import time
 import zlib
 from pathlib import Path
 from artifacts import MANIFEST, digest_file, encoded, read_limited, require, verify_tree
+from dependency_audit import other_libraries
 
 
 def chunk(kind, data):
@@ -137,7 +139,7 @@ def expose_test_window(process):
     return any(shown)
 
 
-def run(package, output, image, missing=False, dimensions=(1024, 768), color_oracle=True, safe=False):
+def run(package, output, image, missing=False, dimensions=(1024, 768), color_oracle=True, safe=False, library_path=None):
     output.mkdir()
     env = os.environ.copy()
     for name in ("QTDIR", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH",
@@ -152,6 +154,7 @@ def run(package, output, image, missing=False, dimensions=(1024, 768), color_ora
         env["PATH"] = "/usr/bin:/bin"
         env.update(QT_QPA_PLATFORM="xcb", LIBGL_ALWAYS_SOFTWARE="1", QSG_RHI_BACKEND="opengl")
         program = package / "Glancelot.sh"
+        if library_path: env["LD_LIBRARY_PATH"] = library_path
     env["GLANCELOT_CONFIG_DIR"] = str(output / "config")
     report, screenshot = output / "report.json", output / "screenshot.png"
     with (output / "viewer.log").open("wb") as log:
@@ -199,6 +202,22 @@ def run(package, output, image, missing=False, dimensions=(1024, 768), color_ora
     return summary
 
 
+def check_opened_program(package, output, library_path):
+    """A program that the app opens gets the person's own LD_LIBRARY_PATH, or none. Adding the entry under "Open with" starts
+    update-desktop-database, here a stand-in that writes down what it got."""
+    (output / "tools").mkdir(parents=True)
+    seen, tool = output / "seen", output / "tools/update-desktop-database"
+    tool.write_bytes(f"#!/bin/sh\nprintf %s \"${{LD_LIBRARY_PATH-not set}}\" > {shlex.quote(str(seen))}\n".encode())
+    tool.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tool.parent}:/usr/bin:/bin", "XDG_DATA_HOME": str(output / "data"), "GLANCELOT_CONFIG_DIR": str(output / "config")}
+    env.pop("LD_LIBRARY_PATH", None)
+    if library_path: env["LD_LIBRARY_PATH"] = library_path
+    subprocess.run([str(package / "Glancelot.sh"), "--file-associations", "add"], env=env, timeout=60, check=True)
+    require(seen.is_file(), "the packaged app didn't open the stand-in program")
+    value = seen.read_text(encoding="utf-8")
+    require(value == (library_path or "not set"), f"a program that the app opened got a changed LD_LIBRARY_PATH: {value}")
+
+
 def check_version(package, manifest):
     """What --version prints is what the provenance says."""
     program = package / ("bin/glancelot.exe" if os.name == "nt" else "Glancelot.sh")
@@ -215,6 +234,11 @@ def smoke(package, output):
     require(not output.exists() and not output.is_relative_to(package), "smoke output must be new and outside package")
     manifest = verify_tree(package)
     output.mkdir(parents=True)
+    others = None
+    if os.name != "nt":
+        others = other_libraries(package, output / "other-libraries")
+        check_opened_program(package, output / "opened-program", None)
+        check_opened_program(package, output / "opened-program-own-path", others)
     image = output / "generated-quadrants.png"
     fixture(image)
     original = digest_file(image)
@@ -227,7 +251,7 @@ def smoke(package, output):
     shutil.copyfile(Path(__file__).parent / "fixtures/smoke.jpg", jpeg)
     jpeg_original = digest_file(jpeg)
     require(jpeg_original == "801532c946d6e60c7490c96ec8adb258506e854e98c14bf48966322dd597cf3b", "generated JPEG fixture changed")
-    jpeg_result = run(package, output / "jpeg", jpeg, dimensions=(64, 48), color_oracle=False)
+    jpeg_result = run(package, output / "jpeg", jpeg, dimensions=(64, 48), color_oracle=False, library_path=others)
     broken = output / "missing-decoder-package"
     decoder_name = "glancelot-decoder.exe" if os.name == "nt" else "glancelot-decoder"
     shutil.copytree(package, broken, ignore=lambda folder, names: {decoder_name} if Path(folder).resolve() == package / "bin" else set())
@@ -241,6 +265,7 @@ def smoke(package, output):
               "executable_hashes": {row["path"]: row["sha256"] for row in manifest["files"] if row["executable"]},
               "source_media_sha256_unchanged": original, "package_inventory_unchanged": True,
               "generated_jpeg_sha256_unchanged": jpeg_original,
+              "opened_programs_keep_library_path": None if os.name == "nt" else True,
               "version": version, "positive": positive, "safe_mode": safe, "jpeg": jpeg_result, "negative": negative,
               "physical_color_dpi_refresh_qualification": "unverified"}
     result["environment"] = {"os": platform.system(), "release": platform.release(), "version": platform.version(),
