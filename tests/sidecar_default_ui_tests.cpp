@@ -226,6 +226,108 @@ private slots:
         recorded.sort();
         QCOMPARE(recorded, one.how == "double" ? one.files : one.there);
     }
+    // The .xmp file would also be read for a photo that is there. Nothing is chosen at first, so no key decides it.
+    void aPhotoOfTheSameNameIsThere_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<QString>("choose");
+        QTest::addColumn<QString>("late");         // comes right before the button is pressed
+        QTest::addColumn<QString>("becomes");      // the new name that is shown
+        QTest::addColumn<QStringList>("left");
+        QTest::addColumn<QStringList>("there");
+        const QStringList rated{"a.jpg", "a.xmp"}, together{"a.CR2", "a.jpg", "a.xmp"}, numbered{"a (2).jpg", "a (2).xmp", "a.CR2"}, none{};
+        QTest::newRow("the same photo, moved") << true << "transferShare" << "" << "" << none << together;
+        QTest::newRow("the same photo, copied") << false << "transferShare" << "" << "" << rated << together;
+        QTest::newRow("different photos, moved") << true << "transferKeepBoth" << "" << "as a (2).jpg" << none << numbered;
+        QTest::newRow("different photos, copied") << false << "transferKeepBoth" << "" << "as a (2).jpg" << rated << numbered;
+        QTest::newRow("skip") << true << "transferSkip" << "" << "" << rated << QStringList{"a.CR2"};
+        QTest::newRow("another one comes later") << true << "transferShare" << "a.psd" << "" << rated << QStringList{"a.CR2", "a.psd"};
+    }
+    void aPhotoOfTheSameNameIsThere() {
+        QFETCH(bool, move); QFETCH(QString, choose); QFETCH(QString, late); QFETCH(QString, becomes); QFETCH(QStringList, left); QFETCH(QStringList, there);
+        const QString work = root.filePath(QString("case%1").arg(++cases)), from = work + "/from", to = work + "/to";
+        QVERIFY(QDir().mkpath(from) && QDir().mkpath(to));
+        for (const char* name : {"/from/a.jpg", "/from/a.xmp", "/to/a.CR2"}) QVERIFY(writeBytes(work + name, name));
+        const std::shared_ptr<OperationJournal> journal = OperationJournal::open(work + "/journal", nullptr);
+        QVERIFY(journal);
+        mutation_journal::install(mutation_journal::adapt(journal, work + "/journal"));
+        QObject* flow = h->object("transferFlow");
+        QObject* dialog = h->object("transferConfirmation");
+        QSignalSpy pasted(h->viewer.copyMoveService(), &CopyMoveService::batchFinished);
+        QVERIFY(QMetaObject::invokeMethod(flow, move ? "markCut" : "markCopy", Q_ARG(QVariant, QStringList{from + "/a.jpg"})));
+        QVERIFY(QMetaObject::invokeMethod(flow, "paste", Q_ARG(QVariant, to)));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool() && flow->property("phase").toString() == "confirm", kWait);
+        QCOMPARE(seen("transferCollisionText")->property("text").toString(), QStringLiteral("“a.CR2” is already in this folder."));
+        const QMap<QString, QString> choices{{"transferShare", "Same photo: share the ratings"}, {"transferKeepBoth", "Different photos: give new names"}, {"transferSkip", "Skip"}};
+        for (auto one = choices.begin(); one != choices.end(); ++one) {
+            QQuickItem* choice = seen(qPrintable(one.key()));
+            QVERIFY(choice);
+            QCOMPARE(choice->property("text").toString(), one.value());
+            QVERIFY(!choice->property("checked").toBool());
+        }
+        QVERIFY(!seen("transferConfirm")->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(seen("transferCancel")->hasActiveFocus(), kWait);
+        for (int i = 0; i < 16 && !seen("transferShare")->hasActiveFocus(); ++i) QTest::keyClick(h->window, Qt::Key_Tab);
+        QVERIFY(seen("transferShare")->hasActiveFocus()); // the keyboard reaches the choices
+        QTest::keyClick(h->window, Qt::Key_Return);
+        QVERIFY(!seen("transferShare")->property("checked").toBool() && dialog->property("visible").toBool() && !seen("transferConfirm")->isEnabled());
+        press(qPrintable(choose)); if (QTest::currentTestFailed()) return;
+        QVERIFY(seen("transferConfirm")->isEnabled());
+        for (auto one = choices.begin(); one != choices.end(); ++one) QCOMPARE(seen(qPrintable(one.key()))->property("checked").toBool(), one.key() == choose);
+        QCOMPARE(seen("transferRenamedTo") ? seen("transferRenamedTo")->property("text").toString() : QString(), becomes);
+        if (!late.isEmpty()) QVERIFY(writeBytes(to + '/' + late, "late"));
+        press("transferConfirm"); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(pasted.size() == 1 && copy_safety::sweepsPendingForTesting == 0, 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
+        QCOMPARE(entriesIn(from), left);
+        QCOMPARE(entriesIn(to), there);
+        QCOMPARE(h->object("transferResults")->property("visible").toBool(), !late.isEmpty());
+        if (late.isEmpty()) return;
+        QVariant said;
+        QVERIFY(QMetaObject::invokeMethod(flow, "failureText", Q_RETURN_ARG(QVariant, said), Q_ARG(QVariant, QString("DestinationShares: " + late)), Q_ARG(QVariant, QString())));
+        bool isSaid = false;
+        QList<QQuickItem*> all = namedAll(h->window, "transferFailures");
+        while (!all.isEmpty() && !isSaid) {
+            QQuickItem* one = all.takeFirst();
+            isSaid = one->isVisible() && one->property("text").toString() == said.toString();
+            all << one->childItems();
+        }
+        QVERIFY2(isSaid && said.toString().startsWith(QStringLiteral("Skipped, because “a.psd” came into the folder after you confirmed")), qPrintable(said.toString()));
+    }
+    // One line says who shares ratings under the new name. One that came after that line isn't shared without a word, and the next press is the answer.
+    void aRenameSaysWhoSharesTheRatings_data() {
+        QTest::addColumn<QStringList>("files");
+        QTest::addColumn<QString>("late");
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<QString>("failure");
+        QTest::newRow("another photo") << QStringList{"a.jpg", "a.xmp", "b.CR2"} << "" << QStringLiteral("“b.CR2” will share these ratings.") << "";
+        QTest::newRow("another photo's ratings") << QStringList{"a.jpg", "b.CR2", "b.xmp"} << "" << QStringLiteral("“b.jpg” will show the ratings of “b.xmp”.") << "";
+        QTest::newRow("nobody") << QStringList{"a.jpg", "a.xmp", "c.CR2"} << "" << "" << "";
+        QTest::newRow("one that comes later") << QStringList{"a.jpg", "a.xmp"} << "b.CR2" << "" << QStringLiteral("It wasn't renamed, because “b.CR2” has come into this folder");
+    }
+    void aRenameSaysWhoSharesTheRatings() {
+        QFETCH(QStringList, files); QFETCH(QString, late); QFETCH(QString, line); QFETCH(QString, failure);
+        const QString work = root.filePath(QString("case%1").arg(++cases));
+        QVERIFY(QDir().mkpath(work));
+        for (const QString& name : files) QVERIFY(writeBytes(work + '/' + name, name.toUtf8()));
+        QObject* flow = h->object("renameFlow");
+        QObject* dialog = h->object("renameDialog");
+        QVERIFY(QMetaObject::invokeMethod(flow, "openRename", Q_ARG(QVariant, work + "/a.jpg")));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool() && seen("renameField"), kWait);
+        seen("renameField")->setProperty("text", "b.jpg");
+        QTRY_VERIFY_WITH_TIMEOUT(flow->property("renamePlanCurrent").toBool() && flow->property("renamePlan").toMap()["newName"].toString() == "b.jpg", kWait);
+        QCOMPARE(seen("renameSharing") ? seen("renameSharing")->property("text").toString() : QString(), line);
+        QVERIFY(seen("renameConfirm")->isEnabled());  // nothing is asked
+        if (!late.isEmpty()) {
+            QVERIFY(writeBytes(work + '/' + late, "late"));
+            press("renameConfirm"); if (QTest::currentTestFailed()) return;
+            QTRY_VERIFY_WITH_TIMEOUT(flow->property("renameFailure").toString().startsWith(failure), kWait);
+            QCOMPARE(entriesIn(work), files + QStringList{late});
+            QTRY_VERIFY_WITH_TIMEOUT(seen("renameConfirm")->isEnabled(), kWait);
+        }
+        press("renameConfirm"); if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
+        QVERIFY(QFile::exists(work + "/b.jpg") && !QFile::exists(work + "/a.jpg"));
+    }
     // One dialog, as without .xmp files. "a.jpg" and so on is also what is in the file of that name.
     void aRenameTakesThem_data() {
         QTest::addColumn<QStringList>("files");    // the first one is renamed

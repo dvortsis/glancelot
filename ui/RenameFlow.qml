@@ -52,6 +52,9 @@ Item {
     readonly property bool renamePlanCurrent: !!renamePlan && renamePlan.id === renamePlanId
     // The name for an .xmp file is taken or too long. Said before the rename, as it is for the file's own name.
     readonly property string renameBlocked: renamePlanCurrent && !previewDelay.running && renamePlan.sidecarProblem ? renamePlan.sidecarProblem : ""
+    // Whose ratings are shared under the new name. Nothing is asked: it may be what the person wants.
+    readonly property string renameSharing: renamePlanCurrent && !renameStranded && renameValidation.valid && renamePlan.newName === renameField.text && renamePlan.sharing ? renamePlan.sharing : ""
+    onRenameSharingChanged: if (renameSharing.length > 0 && !renameWaiting) renameSharingLabel.Accessible.announce(renameSharing)
     onRenameBlockedChanged: if (renameBlocked.length > 0 && !renameWaiting) renameErrorLabel.Accessible.announce(renameBlocked)
     readonly property bool renameAllowed: renameValidation.valid && renameField.text !== renameInitialName && !(renameScope === "asset") && !renameStranded
                                           && renameBlocked.length === 0
@@ -610,6 +613,19 @@ Item {
                 text: root.renameFailure.length > 0 ? root.renameFailure : root.renameValidation.valid ? root.renameBlocked : root.renameValidation.error
                 color: Theme.danger
                 font.pixelSize: Theme.textCaption
+                font.family: Theme.fontFamily
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Label {
+                id: renameSharingLabel
+                textFormat: Text.PlainText
+                objectName: "renameSharing"
+                visible: text.length > 0
+                text: root.renameSharing
+                color: Theme.text
+                font.pixelSize: Theme.textSmall
                 font.family: Theme.fontFamily
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true

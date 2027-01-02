@@ -74,6 +74,10 @@ struct Place {
     bool make(const QStringList& names) const {
         return std::all_of(names.begin(), names.end(), [this](const QString& name) { return writeBytes(file(name), name.toUtf8()); });
     }
+    // In the folder that they go to.
+    bool put(const QStringList& names) const {
+        return std::all_of(names.begin(), names.end(), [this](const QString& name) { return writeBytes(to + "/" + name, name.toUtf8()); });
+    }
     // These can't be moved: neither renamed nor read.
     void refuse(const QStringList& names) const {
         copy_safety::setFaultHookForTesting([names](FaultPoint point, const QString& path, qint64) {
@@ -89,9 +93,9 @@ struct Place {
         plan = ready.at(0).at(1).toMap();
         return true;
     }
-    bool go() {
+    bool go(CopyMoveService::CollisionPolicy collision = CopyMoveService::CollisionPolicy::RenameBoth) {
         QSignalSpy done(&service, &CopyMoveService::batchFinished);
-        return service.confirmTransfer(plan["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth)
+        return service.confirmTransfer(plan["id"].toULongLong(), collision)
             && QTest::qWaitFor([&] { return done.size() == 1 && copy_safety::sweepsPendingForTesting == 0; }, 60000);
     }
     QVariantMap companion(const QString& name) const {
@@ -247,6 +251,89 @@ private slots:
         QCOMPARE(done["copied"], (QStringList{"IMG.xmp", "b.xmp"}));
         QCOMPARE(done["moved"], (QStringList{"IMG.CR2", "b.jpg"}));
     }
+    // An IMG.xmp would be read for an IMG.CR2 that is there as well, although no name is taken. It asks, and each answer does what it says.
+    void aPhotoOfTheSameNameIsThere_data() {
+        QTest::addColumn<QStringList>("files");    // all but the .xmp files are picked
+        QTest::addColumn<QStringList>("there");
+        QTest::addColumn<QStringList>("with");     // the files there that would share the ratings, as the plan names them. Empty: it doesn't ask that
+        QTest::addColumn<int>("policy");
+        QTest::addColumn<QStringList>("come");     // what is new there
+        QTest::addColumn<QStringList>("left");
+        const int skip = int(CopyMoveService::CollisionPolicy::Skip), number = int(CopyMoveService::CollisionPolicy::RenameBoth), share = int(CopyMoveService::CollisionPolicy::KeepNames);
+        const QStringList rated{"a.jpg", "a.xmp"}, raw{"a.CR2"}, none{}, numbered{"a (2).jpg", "a (2).xmp"};
+        QTest::newRow("the same photo") << rated << raw << raw << share << rated << none;
+        QTest::newRow("different photos") << rated << raw << raw << number << numbered << none;
+        QTest::newRow("skip") << rated << raw << raw << skip << none << rated;
+        QTest::newRow("another photo has the number") << rated << QStringList{"a (2).CR2", "a.CR2"} << raw << number << QStringList{"a (3).jpg", "a (3).xmp"} << none;
+        QTest::newRow("a file of another program") << rated << QStringList{"a.psd"} << QStringList{"a.psd"} << number << numbered << none;
+        QTest::newRow("both styles") << QStringList{"a.jpg", "a.jpg.xmp", "a.xmp"} << raw << raw << number << QStringList{"a (2).jpg", "a (2).jpg.xmp", "a (2).xmp"} << none;
+        QTest::newRow("one name is taken as well") << QStringList{"a.jpg", "a.xmp", "b.jpg"} << QStringList{"a.CR2", "b.jpg"} << raw << share << QStringList{"a.jpg", "a.xmp", "b (2).jpg"} << none;
+        QTest::newRow("its name is taken") << rated << QStringList{"a.CR2", "a.jpg"} << none << number << numbered << none;
+        QTest::newRow("only its whole name") << QStringList{"a.jpg", "a.jpg.xmp"} << raw << none << number << QStringList{"a.jpg", "a.jpg.xmp"} << none;
+        QTest::newRow("no .xmp file") << QStringList{"a.jpg"} << raw << none << number << QStringList{"a.jpg"} << none;
+        QTest::newRow("a video has its own") << rated << QStringList{"a.mov"} << none << number << rated << none;
+        QTest::newRow("a file that never has one") << rated << QStringList{"a.pp3"} << none << number << rated << none;
+        QTest::newRow("another name") << rated << QStringList{"ab.CR2", "b.CR2"} << none << number << rated << none;
+    }
+    void aPhotoOfTheSameNameIsThere() {
+        QFETCH(QStringList, files);
+        QFETCH(QStringList, there);
+        QFETCH(QStringList, with);
+        QFETCH(int, policy);
+        QFETCH(QStringList, come);
+        QFETCH(QStringList, left);
+        Place place;
+        QVERIFY(place.make(files) && place.put(there));
+        QStringList picked;
+        for (const QString& name : files) if (!name.endsWith(".xmp")) picked << name;
+        QVERIFY(place.ask(picked, "sidecars"));
+        QStringList named;
+        for (const QVariant& row : place.plan["collisions"].toList()) named << row.toMap()["sharedWith"].toStringList();
+        QCOMPARE(named, with);
+        QVERIFY(place.go(CopyMoveService::CollisionPolicy(policy)));
+        QVERIFY2(place.errors.isEmpty(), qPrintable(place.errors.values().join(", ")));
+        QStringList now = there + come;
+        now.sort();
+        QCOMPARE(entriesIn(place.to), now);
+        QCOMPARE(entriesIn(place.from), left);
+        for (const QString& name : there) QCOMPARE(filesIn(place.to)[name], name);
+    }
+    // It is looked at again right before the photo goes. Nobody was asked about one that came after the question, so the photo stays.
+    void aPhotoOfTheSameNameComesLater_data() {
+        QTest::addColumn<QStringList>("there");
+        QTest::addColumn<bool>("share");           // the answer to the question about it
+        QTest::addColumn<QString>("late");
+        QTest::addColumn<QString>("says");
+        QTest::newRow("nothing was asked") << QStringList{} << false << "a.CR2" << "DestinationShares: a.CR2";
+        QTest::newRow("another one was asked about") << QStringList{"a.CR2"} << true << "a.psd" << "DestinationShares: a.psd";
+        QTest::newRow("it has the new name") << QStringList{"a.CR2"} << false << "a (2).CR2" << "DestinationShares: a (2).CR2";
+    }
+    void aPhotoOfTheSameNameComesLater() {
+        QFETCH(QStringList, there);
+        QFETCH(bool, share);
+        QFETCH(QString, late);
+        QFETCH(QString, says);
+        Place place;
+        QVERIFY(place.make({"a.jpg", "a.xmp", "b.jpg", "b.xmp"}) && place.put(there));
+        QVERIFY(place.ask({"a.jpg", "b.jpg"}, "sidecars"));
+        QVERIFY(place.put({late}));
+        QVERIFY(place.go(share ? CopyMoveService::CollisionPolicy::KeepNames : CopyMoveService::CollisionPolicy::RenameBoth));
+        QCOMPARE(place.errors, (QMap<QString, QString>{{"a.jpg", says}, {"a.xmp", says}}));
+        QCOMPARE(entriesIn(place.from), (QStringList{"a.jpg", "a.xmp"}));
+        QStringList now = there + QStringList{late, "b.jpg", "b.xmp"};
+        now.sort();
+        QCOMPARE(entriesIn(place.to), now);
+    }
+    // What the command itself put there is no other photo.
+    void twoFilesThatShareOneGoTogether() {
+        Place place;
+        QVERIFY(place.make({"a.jpg", "a.psd", "a.xmp"}));
+        QVERIFY(place.ask({"a.psd", "a.jpg"}, "sidecars"));
+        QVERIFY(place.plan["collisions"].toList().isEmpty());
+        QVERIFY(place.go());
+        QVERIFY(place.errors.isEmpty());
+        QCOMPARE(entriesIn(place.to), (QStringList{"a.jpg", "a.psd", "a.xmp"}));
+    }
     // The .xmp files get the photo's new name with it. One that another file needs stays, and the photo gets a copy.
     void aRenameTakesThem_data() {
         QTest::addColumn<QStringList>("files");    // the first one is renamed
@@ -292,7 +379,7 @@ private slots:
         QVERIFY(place.make(files));
         QVERIFY(rename.ask(files[0], newName));
         QCOMPARE(filesIn(place.from).size(), files.size()); // the plan only looks
-        QCOMPARE(place.volume.reads.load(), rename.plan["companions"].toList().isEmpty() ? 1 : 2);
+        QCOMPARE(place.volume.reads.load(), 2);       // what belongs to the file, and who else needs it or has the new name
         QVERIFY2(rename.plan["valid"].toBool(), qPrintable(rename.plan["error"].toString()));
         QCOMPARE(rename.plan["scope"].toString(), QString("sidecars"));
         QVERIFY(!rename.plan.contains("sidecarProblem"));
@@ -381,6 +468,112 @@ private slots:
         Names after{{newName, files[0]}};
         for (const QString& name : files.mid(1)) after.insert(name, name);
         QCOMPARE(filesIn(place.from), after);
+    }
+    // Who shares ratings under the new name is said before, and nothing is asked.
+    void aRenameSaysWhoSharesTheRatings_data() {
+        QTest::addColumn<QStringList>("files");    // the first one is renamed
+        QTest::addColumn<QString>("newName");
+        QTest::addColumn<QString>("scope");
+        QTest::addColumn<QString>("says");
+        const QString takes = QStringLiteral("“b.jpg” will show the ratings of “b.xmp”.");
+        QTest::newRow("a photo has the name") << QStringList{"a.jpg", "a.xmp", "b.CR2"} << "b.jpg" << "sidecars" << QStringLiteral("“b.CR2” will share these ratings.");
+        QTest::newRow("more than one") << QStringList{"a.jpg", "a.xmp", "b.CR2", "b.psd"} << "b.jpg" << "sidecars" << QStringLiteral("“b.CR2” and other files with this name will share these ratings.");
+        QTest::newRow("a copy goes along") << QStringList{"a.jpg", "a.psd", "a.xmp", "b.CR2"} << "b.jpg" << "sidecars" << QStringLiteral("“b.CR2” will share these ratings.");
+        QTest::newRow("it has none, and there is one") << QStringList{"a.jpg", "b.xmp"} << "b.jpg" << "sidecars" << takes;
+        QTest::newRow("its own stays, and there is one") << QStringList{"a.jpg", "a.xmp", "b.xmp"} << "b.jpg" << "file" << takes;
+        QTest::newRow("its own has the whole name") << QStringList{"a.jpg", "a.jpg.xmp", "b.CR2"} << "b.jpg" << "sidecars" << "";
+        QTest::newRow("they share it already") << QStringList{"a.jpg", "a.psd", "a.xmp"} << "a.jpeg" << "sidecars" << "";
+        QTest::newRow("a video has its own") << QStringList{"a.jpg", "a.xmp", "b.mov"} << "b.jpg" << "sidecars" << "";
+        QTest::newRow("nobody") << QStringList{"a.jpg", "a.xmp", "c.CR2"} << "b.jpg" << "sidecars" << "";
+    }
+    void aRenameSaysWhoSharesTheRatings() {
+        QFETCH(QStringList, files);
+        QFETCH(QString, newName);
+        QFETCH(QString, scope);
+        QFETCH(QString, says);
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make(files));
+        QVERIFY(rename.ask(files[0], newName, scope));
+        QCOMPARE(rename.plan["sharing"].toString(), says);
+        QVERIFY(rename.plan["valid"].toBool());
+        QVERIFY(rename.go());
+        QVERIFY2(rename.result["success"].toBool(), qPrintable(rename.result["error"].toString()));
+        QVERIFY(filesIn(place.from).value(newName) == files[0]);
+    }
+    // What came after that was said isn't shared without a word. The next try says it.
+    void aRenameStaysWhenTheyWouldShareUnsaid_data() {
+        QTest::addColumn<QStringList>("files");
+        QTest::addColumn<QString>("late");
+        QTest::addColumn<QString>("says");
+        QTest::addColumn<QString>("then");
+        QTest::newRow("a photo") << QStringList{"a.jpg", "a.xmp"} << "b.CR2"
+            << QStringLiteral("It wasn't renamed, because “b.CR2” has come into this folder and would share these ratings. Press Rename again if that is right.") << QStringLiteral("“b.CR2” will share these ratings.");
+        QTest::newRow("ratings") << QStringList{"a.jpg"} << "b.xmp"
+            << QStringLiteral("It wasn't renamed, because “b.xmp” has come into this folder and it would show those ratings. Press Rename again if that is right.") << QStringLiteral("“b.jpg” will show the ratings of “b.xmp”.");
+    }
+    void aRenameStaysWhenTheyWouldShareUnsaid() {
+        QFETCH(QStringList, files);
+        QFETCH(QString, late);
+        QFETCH(QString, says);
+        QFETCH(QString, then);
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make(files));
+        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        QVERIFY(!rename.plan.contains("sharing"));
+        QVERIFY(place.make({late}));
+        QVERIFY(rename.go());
+        QVERIFY(!rename.result["success"].toBool() && !rename.result["stranded"].toBool());
+        QCOMPARE(rename.result["error"].toString(), says);
+        QCOMPARE(entriesIn(place.from), files + QStringList{late});
+        QVERIFY(rename.told.isEmpty());
+        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        QCOMPARE(rename.plan["sharing"].toString(), then);
+        QVERIFY(rename.go() && rename.result["success"].toBool());
+    }
+    // An .xmp file that comes while the dialog is open belongs to the photo like one that was there.
+    void aRenameTakesOneThatCameLater_data() {
+        QTest::addColumn<QStringList>("files");    // the first one is renamed
+        QTest::addColumn<QStringList>("late");
+        QTest::addColumn<QString>("newName");
+        QTest::addColumn<Names>("after");
+        QTest::newRow("the first one") << QStringList{"a.jpg"} << QStringList{"a.xmp"} << "b.jpg" << Names{{"b.jpg", "a.jpg"}, {"b.xmp", "a.xmp"}};
+        QTest::newRow("the other style") << QStringList{"a.jpg", "a.xmp"} << QStringList{"a.jpg.xmp"} << "b.jpg" << Names{{"b.jpg", "a.jpg"}, {"b.jpg.xmp", "a.jpg.xmp"}, {"b.xmp", "a.xmp"}};
+        QTest::newRow("another file needs it") << QStringList{"a.jpg", "a.psd"} << QStringList{"a.xmp"} << "b.jpg" << Names{{"a.psd", "a.psd"}, {"a.xmp", "a.xmp"}, {"b.jpg", "a.jpg"}, {"b.xmp", "a.xmp"}};
+        QTest::newRow("it is a photo's, not the video's") << QStringList{"a.mov", "a.jpg"} << QStringList{"a.xmp"} << "b.mov" << Names{{"a.jpg", "a.jpg"}, {"a.xmp", "a.xmp"}, {"b.mov", "a.mov"}};
+    }
+    void aRenameTakesOneThatCameLater() {
+        QFETCH(QStringList, files);
+        QFETCH(QStringList, late);
+        QFETCH(QString, newName);
+        QFETCH(Names, after);
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make(files));
+        QVERIFY(rename.ask(files[0], newName));
+        QVERIFY(place.make(late));
+        QVERIFY(rename.go());
+        QVERIFY2(rename.result["success"].toBool(), qPrintable(rename.result["error"].toString()));
+        QCOMPARE(filesIn(place.from), after);
+    }
+    // A copy that got its name and can't be removed again has that name, so the text says so.
+    void aCopyThatStaysIsNamed() {
+        Place place;
+        Renaming rename(place);
+        QVERIFY(place.make({"a.jpg", "a.jpg.xmp", "a.xmp"}));
+        QVERIFY(rename.ask("a.jpg", "b.jpg"));
+        place.volume.failFrom = place.volume.reads.load(); // nobody knows who needs them, so both are copied
+        copy_safety::setFaultHookForTesting([](FaultPoint point, const QString& path, qint64) {
+            const QString name = QFileInfo(path).fileName();
+            return (point == FaultPoint::Replace && name == "b.xmp") || (point == FaultPoint::BeforeRename && copy_safety::isTemporaryName(name));
+        });
+        QVERIFY(rename.go());
+        QVERIFY(!rename.result["success"].toBool() && !rename.result["stranded"].toBool());
+        const QString error = rename.result["error"].toString();
+        QVERIFY2(error.startsWith(QStringLiteral("The file keeps its name, because its .xmp file “a.xmp” couldn't be renamed with it. "))
+                 && error.endsWith(QStringLiteral("The copy “b.jpg.xmp” couldn't be removed from this folder. Delete it if you don't need it.")), qPrintable(error));
+        QCOMPARE(filesIn(place.from), (Names{{"a.jpg", "a.jpg"}, {"a.jpg.xmp", "a.jpg.xmp"}, {"a.xmp", "a.xmp"}, {"b.jpg.xmp", "a.jpg.xmp"}}));
     }
     // All of them or none: a photo whose .xmp file has another name has lost its ratings.
     void aRenameThatFailsPutsAllBack_data() {
