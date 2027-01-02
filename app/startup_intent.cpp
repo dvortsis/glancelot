@@ -18,7 +18,7 @@ const QStringList maintenanceOptions{"settings-backup","settings-diff","settings
 const QStringList selectionOptions{"settings-scope","settings-slot","settings-source","settings-preview"};
 // QGuiApplication used to consume these before the viewer parser. Preserve
 // their separate-operand spelling while validating before GUI construction.
-const QStringList qtValues{"platform","platformpluginpath","platformtheme","plugin","qwindowgeometry","qwindowtitle","qwindowicon","session","display","geometry","title","icon","name","visual","ncols","qmljsdebugger"};
+const QStringList qtValues{"platform","platformtheme","plugin","qwindowgeometry","qwindowtitle","qwindowicon","session","display","geometry","title","icon","name","visual","ncols","qmljsdebugger"};
 const QStringList qtFlags{"reverse","nograb","dograb","sync"};
 bool path(const QString& text) {return !text.isEmpty()&&!text.startsWith('-')&&!text.contains(QChar(0))&&text.size()<=32768;}
 }

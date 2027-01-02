@@ -93,6 +93,16 @@ public:
         note(OWN_PLUGINS_NAME);
         QFile folder(qEnvironmentVariable("OWN_PLUGINS_LOG") + ".folder"); // the first one that Qt searches during startup
         if (folder.open(QIODevice::WriteOnly)) folder.write(QCoreApplication::libraryPaths().value(0).toUtf8());
+        if (qEnvironmentVariableIsSet("OWN_PLUGINS_KEPT")) { // what a program that is opened from the viewer gets
+            auto* look = new QTimer;
+            QObject::connect(look, &QTimer::timeout, look, [look] {
+                if (qEnvironmentVariable("QT_QPA_PLATFORM_PLUGIN_PATH") != qEnvironmentVariable("OWN_PLUGINS_KEPT")) return;
+                note("environment");
+                look->stop();
+            });
+            look->start(50);
+            return look;
+        }
         return qEnvironmentVariableIsSet("OWN_PLUGINS_DRIVE") ? new Driver : new QObject;
     }
 };
@@ -109,7 +119,7 @@ public:
 
 #elif defined(OWN_PLUGINS_PLATFORMS)
 #include <qpa/qplatformintegrationplugin.h>
-class OtherPlatformPlugin final : public QPlatformIntegrationPlugin { // notes that it was asked, and leaves the work to the next one
+class OtherPlatformPlugin final : public QPlatformIntegrationPlugin { // a key that isn't shipped. It notes that it was asked, and leaves the work to the next one
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QPlatformIntegrationFactoryInterface_iid FILE "keys.json")
 public:
@@ -169,6 +179,17 @@ class OwnPluginsTests final : public QObject {
         QTest::addColumn<QString>("picture");
         for (const char* name : {"picture.tif", "picture.png", "picture.bmp"}) QTest::newRow(name) << QString(name);
     }
+    struct Ended { int code; QByteArray errors; };
+    static Ended run(const QProcessEnvironment& values, const QStringList& arguments) {
+        QProcess process;
+        process.setProcessEnvironment(values);
+        process.start(QStringLiteral(GLANCELOT_APP_PATH), arguments);
+        const bool finished = process.waitForFinished(60000);
+        if (!finished) { process.kill(); process.waitForFinished(10000); }
+        return {finished && process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1, process.readAllStandardError()};
+    }
+    // The stand-in comes first, and the app's own plugin does the work if it isn't found.
+    static void askForOtherPlatform(QProcessEnvironment& values) { values.insert("QT_QPA_PLATFORM", "ownpluginstest;offscreen"); }
 
 private slots:
     void initTestCase() {
@@ -264,7 +285,7 @@ private slots:
         QVERIFY(report.value("decoded_ms").toDouble(-1) >= 0);
     }
 
-    // The platform plugin is the app's own too, whether or not QT_PLUGIN_PATH is there as well.
+    // The folder for platform plugins is left out, whether or not QT_PLUGIN_PATH is there as well, and stays in the environment.
     void platformPlugin_data() {
         QTest::addColumn<bool>("both");
         QTest::newRow("alone") << false;
@@ -273,16 +294,59 @@ private slots:
     void platformPlugin() {
         QFETCH(bool, both);
         auto values = environment();
+        askForOtherPlatform(values);
         values.insert("QT_QPA_PLATFORM_PLUGIN_PATH", QDir::toNativeSeparators(OWN_PLUGINS_PLATFORM_FOLDER));
+        values.insert("OWN_PLUGINS_KEPT", values.value("QT_QPA_PLATFORM_PLUGIN_PATH"));
         if (!both) values.remove("QT_PLUGIN_PATH");
-        QProcess process;
-        process.setProcessEnvironment(values);
-        process.start(QStringLiteral(GLANCELOT_APP_PATH), {"--no-resume", "--quit-after", "1500", work.filePath("png/picture.png")});
-        const bool finished = process.waitForFinished(60000);
-        if (!finished) { process.kill(); process.waitForFinished(10000); }
-        QVERIFY(finished);
-        QVERIFY2(process.exitCode() == 0, process.readAllStandardError().constData());
-        QCOMPARE(log(), both ? QStringList({"generic in glancelot", "input in glancelot"}) : QStringList());
+        const auto ended = run(values, {"--no-resume", "--quit-after", "2500", work.filePath("png/picture.png")});
+        QVERIFY2(ended.code == 0, ended.errors.constData());
+        QCOMPARE(log(), both ? QStringList({"environment in glancelot", "generic in glancelot", "input in glancelot"}) : QStringList());
+    }
+    // Nor does it come as an argument: it is no option, and among the files it is a file's name.
+    void platformPluginArgument_data() {
+        QTest::addColumn<QStringList>("arguments");
+        QTest::addColumn<int>("code");
+        const QString folder = QDir::toNativeSeparators(OWN_PLUGINS_PLATFORM_FOLDER), picture = work.filePath("png/picture.png");
+        QTest::newRow("as an option") << QStringList{"--no-resume", "--quit-after", "1500", "-platformpluginpath", folder, picture} << 2;
+        QTest::newRow("with two dashes") << QStringList{"--no-resume", "--quit-after", "1500", "--platformpluginpath", folder, picture} << 2;
+        QTest::newRow("among the files") << QStringList{"--no-resume", "--quit-after", "1500", "--", picture, "-platformpluginpath", folder} << 0;
+    }
+    void platformPluginArgument() {
+        QFETCH(QStringList, arguments);
+        QFETCH(int, code);
+        auto values = environment();
+        askForOtherPlatform(values);
+        values.remove("QT_PLUGIN_PATH");
+        const auto ended = run(values, arguments);
+        QVERIFY2(ended.code == code, ended.errors.constData());
+        QCOMPARE(log(), QStringList());
+    }
+    // The QML modules are the app's own as well. The stand-ins can't be loaded, so the window wouldn't open with them.
+    void qmlModules_data() {
+        QTest::addColumn<bool>("plugins");
+        QTest::newRow("QML_IMPORT_PATH") << false;
+        QTest::newRow("QML2_IMPORT_PATH") << false;
+        QTest::newRow("QML_PLUGIN_PATH") << true;
+    }
+    void qmlModules() {
+        QFETCH(bool, plugins);
+        const auto write = [](const QString& path, const QByteArray& text) {
+            QFile file(path);
+            return QDir().mkpath(QFileInfo(path).path()) && file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+        };
+        const auto folder = work.filePath(plugins ? "qml-plugins" : "qml-modules");
+        if (plugins) {
+            for (const char* name : {"libqtquickcontrols2plugin.so", "qtquickcontrols2plugin.dll", "qtquickcontrols2plugind.dll"})
+                QVERIFY(write(folder + "/" + name, "not a library"));
+        } else {
+            for (const char* name : {"Controls", "Layouts", "Dialogs"})
+                QVERIFY(write(folder + "/QtQuick/" + name + "/qmldir", QByteArray("module QtQuick.") + name + "\nplugin ownpluginstest_missing\n"));
+        }
+        auto values = environment();
+        for (const char* name : {"QML_IMPORT_PATH", "QML2_IMPORT_PATH", "QML_PLUGIN_PATH"}) values.remove(name);
+        values.insert(QTest::currentDataTag(), QDir::toNativeSeparators(folder));
+        const auto ended = run(values, {"--no-resume", "--quit-after", "1500", work.filePath("png/picture.png")});
+        QVERIFY2(ended.code == 0, ended.errors.constData());
     }
 
     // What Qt looks up once the application object exists, with a file dialog open and a screen reader's interface on, it

@@ -21,7 +21,7 @@ if(BUILD_TESTING)
   glancelot_own_plugin(third imageformats OtherImagePlugin third "\"ownpluginstest\"")
   glancelot_own_plugin(generic generic OtherKindPlugin ownpluginstest "\"ownpluginstest\"")
   glancelot_own_plugin(input platforminputcontexts OtherInputPlugin ownpluginstest_input "\"ownpluginstest\"")
-  glancelot_own_plugin(platform platforms OtherPlatformPlugin ownpluginstest_platform "\"offscreen\"")
+  glancelot_own_plugin(platform platforms OtherPlatformPlugin ownpluginstest_platform "\"ownpluginstest\"")
   set_target_properties(own_plugins_platform PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${own_plugins_folder}-platform$<0:>" # only QT_QPA_PLATFORM_PLUGIN_PATH names it
     RUNTIME_OUTPUT_DIRECTORY "${own_plugins_folder}-platform$<0:>")
 
