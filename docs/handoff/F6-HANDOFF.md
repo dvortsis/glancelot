@@ -1,6 +1,6 @@
 # F6: packages, installer and notices
 
-Branch `claude/f6-packaging`, draft pull request 187, based on `lead/integrate-24` at `bfbc80384285be11da441cc126ea12e97a600d55`. Reviewed at `699a1211a4e21a48cadc1ab53550e7d9d036d5a0`. The code of the fix round is `9ce2bde5dc074b6b68633ed420c02f9b1dc59f04`; the commit after it changes only this file.
+Branch `claude/f6-packaging`, draft pull request 187, based on `lead/integrate-24` at `bfbc80384285be11da441cc126ea12e97a600d55`. Reviewed at `699a1211a4e21a48cadc1ab53550e7d9d036d5a0`. The fix round is everything after that.
 
 **Nothing has been released, published, downloaded or built.** The installer script, the staging and the release job have never run. About 1,000 changed lines without documents, fixtures and licence texts, so there is no split.
 
@@ -29,7 +29,7 @@ Branch `claude/f6-packaging`, draft pull request 187, based on `lead/integrate-2
 
 ## Fix round after the review
 
-The review is `docs/verification/F6-REVIEW.md` on `claude/review-f6`. A re-review covers `git diff 699a1211 9ce2bde5`.
+The review is `docs/verification/F6-REVIEW.md` on `claude/review-f6`. A re-review covers `git diff 699a1211` to the tip.
 
 | Point | What changed |
 | --- | --- |
@@ -87,10 +87,15 @@ A release and a release candidate stop until the first two are settled. Nobody p
 
 ## Tests
 
-Two Linux runs on the tip are queued. I have no result of either yet, and `persisted_format_tests` has not been compiled by me.
+The first Linux run of the fix round, on `ecc59134`, compiled everything and passed 13 of 15 tests. Two were red, both through mistakes in my tests, not in the app:
+
+- `persisted_format`: `thePreferencesAreRead` left out the entry `none`, the plain wheel, which `wheelModifiers()` returns too. Lesson: read what the function returns before you write down the value.
+- `docker_build_args`: one new test needs Git, which the Linux test machine's container doesn't have. It is skipped there now, like the tests beside it. Lesson: a test that starts a program says what happens without it.
+
+Both runs are queued again on the tip. I have no result of these yet.
 
 - **Green** (`f6-packaging`, tag `final`): `persisted_format`, `shell_associations`, `recovery_startup`, `file_opening_ui`, `single_instance`, `about_page_ui`, `build_info`, `path_writes`, `handed_paths`, `open_filter_ui`, `provenance_configure`, `docker_build_args`, `packaging_checks`, `build_hardening`, `build_hardening_tool`.
-- **Red** (tag `faults`): `persisted_format` in every function, `shell_associations` in `theInstallersSteps`, `recovery_startup` in `earlyParserTakesTheInstallersSteps` and the rows `association-step`, `association-image`, `association-safe`, `association-help` and `association-maintenance`, `provenance_configure`, `docker_build_args`, `packaging_checks`. The patch renames at least one key in each format, for reading and writing alike: the settings, the layouts, the displays, the window slots, the checkpoint and the journal.
+- **Red** (tag `faults`): `persisted_format` in every function, `shell_associations` in `theInstallersSteps`, `recovery_startup` in `earlyParserTakesTheInstallersSteps` and the rows `association-step`, `association-image`, `association-safe`, `association-help` and `association-maintenance`, `packaging_checks`. On Windows also `provenance_configure` and `docker_build_args`: their new cases need Git, so on Linux both stay green. The patch renames at least one key in each format, for reading and writing alike: the settings, the layouts, the displays, the window slots, the checkpoint and the journal.
 
 **Not shown to fail:** the row `association-none` of `recovery_startup`. Qt itself refuses an option without its value.
 
@@ -120,7 +125,7 @@ FAIL: test_no_file_needs_it
 Ran 30 tests in 10.004s    FAILED (failures=11)
 ```
 
-From the first round, unchanged since: `docker_build_args_test.py`, 13 tests OK, and 1 of them fails with the fault.
+`docker_build_args_test.py`: 13 tests OK on the PC, where Git is, and 1 of them fails with the fault.
 
 The import reader, tried on Qt's real files: `Qt6Gui.dll` and `Qt6Quick.dll` need `msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`.
 
