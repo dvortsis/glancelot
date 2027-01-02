@@ -725,6 +725,11 @@ ApplicationWindow {
     function seenIn(pane) { return pane === "tree" ? undefined : pane === "grid" ? gridSeen() : previewSeen() }
     function previewSeen() { return viewer.seenFiles(fileGrid.seenFiles()) }
     function gridSeen() { return combinedMode ? previewSeen() : fileGrid.seenFiles() }
+    function namedSeen() { return photoGrid.menuChoice ? photoGrid.menuChoice.seen : seenIn(namingPane()) }
+    function copyFiles(paths, seen) { // for Paste here, and for other programs
+        if (viewer.copyFileUrls(paths)) transferFlow.copied(paths, seen)
+        else if (!fileClipboard.ours()) transferFlow.letGo() // the list before it is gone too, and with it the marks of a cut
+    }
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
@@ -836,8 +841,9 @@ ApplicationWindow {
         if (viewer.culling.isLeftover()) return // the rest of a key that was held with Ctrl or Shift, or that held the view
         chordCancel()
         const info = commandInfo[id]
-        if (info && info.hold) startHold(info); else invoke(id)
+        if (info && info.hold) startHold(info); else { heldStep.begin(id); invoke(id) }
     }
+    HeldStep { id: heldStep; objectName: "heldStep"; host: app }
     function startHold(info) {
         if (!routeAllows(info.id)) return
         if (info.id === "hold-actual") { if (comparing) compareFlow.hold(info.steps[0]); else canvas.beginHold(pointerX, pointerY, info.steps[0]); wakeHud() }
@@ -850,14 +856,20 @@ ApplicationWindow {
         if (modifiers & Qt.AltModifier) return "alt"
         return "none"
     }
+    // How far a wheel or a trackpad moves a photo, each way for itself. With Alt the system turns a wheel's movement sideways, and here back.
+    function wheelPan(wheel, sideways) {
+        const pixels = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
+        const across = pixels ? wheel.pixelDelta.x : wheel.angleDelta.x / 3, down = pixels ? wheel.pixelDelta.y : wheel.angleDelta.y / 3
+        const x = wheel.modifiers & Qt.AltModifier ? down : across, y = wheel.modifiers & Qt.AltModifier ? across : down
+        return sideways ? Qt.point(Math.abs(x) > Math.abs(y) ? x : y, 0) : Qt.point(x, y)
+    }
     function handleWheel(wheel) {
         const action = viewer.wheelModifiers[wheelModifierName(wheel.modifiers)] || "navigate"
         const delta = wheel.angleDelta.y || wheel.angleDelta.x
         const pixel = wheel.pixelDelta.y || wheel.pixelDelta.x
         if (action !== "navigate") wheelRemainder = 0
         if (action === "zoom") canvas.zoomAt(Math.pow(1.0015, pixel !== 0 ? pixel * 3 : delta), wheel.x, wheel.y)
-        else if (action === "pan-horizontal") canvas.panBy(pixel !== 0 ? pixel : delta / 3, 0)
-        else if (action === "pan") canvas.panBy(wheel.pixelDelta.x, pixel !== 0 ? pixel : delta / 3)
+        else if (action === "pan-horizontal" || action === "pan") { const by = wheelPan(wheel, action === "pan-horizontal"); canvas.panBy(by.x, by.y) }
         else {
             wheelIdle.restart()
             const step = pixel !== 0 ? pixel * 2 : delta
@@ -1237,7 +1249,7 @@ ApplicationWindow {
             Keys.onPressed: event => {
                 if (app.combinedMode && event.key === Qt.Key_F6) { app.focusPane("grid"); event.accepted = true; return }
                 else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) { app.openCanvasMenu(app.pointerX, app.pointerY); event.accepted = true; return }
-                if (viewer.animationController && viewer.animationController.active) {
+                if (!event.isAutoRepeat && viewer.animationController && viewer.animationController.active) {
                     if (event.key === Qt.Key_Space && viewer.animationController.isAnimated) {
                         viewer.animationController.togglePlayPause()
                         event.accepted = true

@@ -2,6 +2,7 @@
 #include "../core/perf_context.hpp"
 #include "../core/link_policy.hpp"
 #include "../core/photo_extensions.hpp"
+#include "file_clipboard.hpp"
 #include "fs_monitor.hpp"
 #include <QPointer>
 #include "fs_source_token.hpp"
@@ -529,7 +530,7 @@ struct ViewerController::Private {
     // Back or Forward has been pressed. Where it goes is known when the drive has answered, and the view stays until then.
     void press(const QString& folder) {
         explicitPositionIntent=true;restorePending=false;
-        if(recoveryUx.newest().kind==Move::Kind::Step&&counts(recoveryUx.newest().job))stopJobs(); // an older step must not arrive after it
+        if(counts(stepJob))stopJobs(); // an older step must not arrive after it, whatever was pressed since
         navigationIntents.clear();
         noteUserMove(Move::Kind::History,folder);
         listAgain();
@@ -2964,27 +2965,12 @@ bool ViewerController::copyFileUrls(const QStringList& paths) {
         emit stateChanged();
         return false;
     }
-    QStringList nativePaths;
-    QList<QUrl> urls;
-    nativePaths.reserve(resolved.size());
-    urls.reserve(resolved.size());
-    for (const QString& p : resolved) {
-        nativePaths.append(QDir::toNativeSeparators(p));
-        urls.append(QUrl::fromLocalFile(p));
+    if (!glancelot::FileClipboard::copyFiles(resolved)) {
+        d->status = QCoreApplication::translate("Status", "Nothing was copied, because another program is using the clipboard. Try again.");
+        emit stateChanged();
+        return false;
     }
-#ifdef Q_OS_WIN
-    const QString newline = QStringLiteral("\r\n");
-#else
-    const QString newline = QStringLiteral("\n");
-#endif
-    const QString joinedText = nativePaths.join(newline);
-    if (auto* clipboard = QGuiApplication::clipboard()) {
-        auto* mime = new QMimeData;
-        mime->setUrls(urls);
-        mime->setText(joinedText);
-        clipboard->setMimeData(mime);
-    }
-    const int count = nativePaths.size();
+    const int count = int(resolved.size());
     d->status = count == 1 ? QCoreApplication::translate("Status","Copied file to clipboard.") : QCoreApplication::translate("Status","Copied %1 files to clipboard.").arg(count);
     emit stateChanged();
     return true;

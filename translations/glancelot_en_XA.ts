@@ -2657,6 +2657,10 @@
         <translation>[Vîéwîñg]</translation>
     </message>
     <message>
+        <source>Cut</source>
+        <translation>[Çût]</translation>
+    </message>
+    <message>
         <source>No folders here</source>
         <translation>[Ñõ fõldérs héré]</translation>
     </message>
@@ -2715,6 +2719,10 @@
     <message>
         <source>Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.</source>
         <translation>[Àrrõw kéýs mõvé. Shîft éxtéñds, Çtrl+Spàçé tõgglés, Çtrl+À séléçts àll. Éñtér õpéñs à fõldér õr phõtõ. Bàçkspàçé gõés ûp. Ésçàpé çléàrs thé séléçtîõñ, théñ rétûrñs tõ thé phõtõ. Çtrl+Shîft+F mõvés tõ thé týpé fîltérs.]</translation>
+    </message>
+    <message>
+        <source>cut</source>
+        <translation>[çût]</translation>
     </message>
     <message>
         <source>Rejected</source>
@@ -3985,6 +3993,10 @@
         <translation>[Çõpîéd %1 pàths tõ çlîpbõàrd.]</translation>
     </message>
     <message>
+        <source>Nothing was copied, because another program is using the clipboard. Try again.</source>
+        <translation>[Ñõthîñg wàs çõpîéd, béçàûsé àñõthér prõgràm îs ûsîñg thé çlîpbõàrd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>Copied file to clipboard.</source>
         <translation>[Çõpîéd fîlé tõ çlîpbõàrd.]</translation>
     </message>
@@ -4414,6 +4426,10 @@
         <translation>[àñd %L1 mõré]</translation>
     </message>
     <message>
+        <source>From %1</source>
+        <translation>[Frõm %1]</translation>
+    </message>
+    <message>
         <source>This folder no longer exists: %1</source>
         <translation>[Thîs fõldér ñõ lõñgér éxîsts: %1]</translation>
     </message>
@@ -4678,6 +4694,22 @@
         <translation>[Çõpîéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt évérý fîlé îs sàvéd. Çhéçk thé çõpîés béfõré ýõû délété thé õrîgîñàls.]</translation>
     </message>
     <message>
+        <source>Nothing was cut, because another program is using the clipboard. Try again.</source>
+        <translation>[Ñõthîñg wàs çût, béçàûsé àñõthér prõgràm îs ûsîñg thé çlîpbõàrd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied, because another program is using the clipboard. Try again.</source>
+        <translation>[Ñõthîñg wàs çõpîéd, béçàûsé àñõthér prõgràm îs ûsîñg thé çlîpbõàrd. Trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Paste in the window where you cut or copied the files.</source>
+        <translation>[Pàsté îñ thé wîñdõw whéré ýõû çût õr çõpîéd thé fîlés.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can paste only what was cut or copied in Glancelot.</source>
+        <translation>[Glàñçélõt çàñ pàsté õñlý whàt wàs çût õr çõpîéd îñ Glàñçélõt.]</translation>
+    </message>
+    <message>
         <source>It leads back to a folder it&apos;s in, so it was skipped.</source>
         <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
     </message>
@@ -4820,6 +4852,10 @@
     <message>
         <source>Items are still being moved to the %1. If you stop, the ones already there stay there, and the rest stay where they are.</source>
         <translation>[Îtéms àré stîll béîñg mõvéd tõ thé %1. Îf ýõû stõp, thé õñés àlréàdý théré stàý théré, àñd thé rést stàý whéré théý àré.]</translation>
+    </message>
+    <message>
+        <source>Cut. Open another folder and paste to move it there.</source>
+        <translation>[Çût. Õpéñ àñõthér fõldér àñd pàsté tõ mõvé ît théré.]</translation>
     </message>
     <message>
         <source>Keep running</source>

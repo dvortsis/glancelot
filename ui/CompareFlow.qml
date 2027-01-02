@@ -78,7 +78,7 @@ Item {
     function canvasAt(pane) { const item = view ? view.paneAt(pane) : null; return item ? item.photo : null }
     function copy(id) {
         if (view) view.heard = "" // a second copy gives the same answer, and is told again
-        if (id === "copy-path") viewer.copyFilePath([session.activePath]); else viewer.copyFileUrls([session.activePath])
+        if (id === "copy-path") viewer.copyFilePath([session.activePath]); else host.copyFiles([session.activePath], host.previewSeen())
     }
     // The selected photo's. While all move together and it isn't shown, another one's: the rest follow that as well.
     function shownCanvas() {

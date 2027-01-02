@@ -2591,11 +2591,11 @@ private slots:
 
         // 1. Verify commands and default shortcuts in viewer.commands
         QVERIFY(map.contains("copy-path"));
-        QCOMPARE(map["copy-path"]["binding"].toString(), QStringLiteral("Ctrl+C"));
+        QCOMPARE(map["copy-path"]["binding"].toString(), QStringLiteral("Ctrl+Shift+C"));
         QCOMPARE(map["copy-path"]["label"].toString(), QStringLiteral("Copy file path"));
 
         QVERIFY(map.contains("copy-file"));
-        QCOMPARE(map["copy-file"]["binding"].toString(), QStringLiteral("Ctrl+Shift+C"));
+        QCOMPARE(map["copy-file"]["binding"].toString(), QStringLiteral("Ctrl+C"));
         QCOMPARE(map["copy-file"]["label"].toString(), QStringLiteral("Copy file"));
 
         QVERIFY(map.contains("copy-image"));

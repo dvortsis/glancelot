@@ -78,12 +78,10 @@ Good to know: if you drop several files, only the first one opens.
 
 ## 5. Copy a file to Explorer
 
-On `main` today, **Ctrl+Shift+C** copies the file and **Ctrl+C** copies its path. It is decided that the two will swap. If you test a later build, use the key that **F1** shows for "Copy file" and "Copy file path".
-
 1. Drag `photo-05.jpg` from `explorer-test` onto the Glancelot window.
 2. Click the picture once.
 3. Press **G** and click `photo-05.jpg` once.
-4. Press **Ctrl+Shift+C** (Copy file).
+4. Press **Ctrl+C** (Copy file).
 5. In Explorer, open the folder `pasted`.
 6. Press **Ctrl+V**.
 
@@ -91,7 +89,7 @@ On `main` today, **Ctrl+Shift+C** copies the file and **Ctrl+C** copies its path
 
 ## 6. Copy the path and the picture
 
-1. In Glancelot, still in the grid with `photo-05.jpg` selected, press **Ctrl+C** (Copy file path).
+1. In Glancelot, still in the grid with `photo-05.jpg` selected, press **Ctrl+Shift+C** (Copy file path).
 2. Open Notepad and press **Ctrl+V**.
 3. In Glancelot, press **Ctrl+Alt+C** (Copy image).
 4. Open Paint and press **Ctrl+V**.
@@ -152,7 +150,7 @@ If the line changes to "Some ratings couldn't be saved", select **Cancel**. Glan
 Don't record these as a fail:
 
 - Dragging a photo out of Glancelot into Explorer.
-- Pasting into Glancelot what you copied in Explorer. Glancelot pastes only what was cut or copied inside Glancelot.
+- Pasting into Glancelot what you copied in Explorer. Glancelot pastes only what was cut or copied inside Glancelot, and says so.
 
 ## Clean up
 

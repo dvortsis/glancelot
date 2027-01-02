@@ -422,6 +422,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/RenderReuseTests.cmake) # D3
   include(cmake/CloudFilesTests.cmake) # CLOUD-FILES
   include(cmake/Batch26JoinTests.cmake) # batch 26
+  include(cmake/KeysTests.cmake) # BUTTON-SPACE, BACK-STOPS-FOLDER-STEP, KEY-REPEAT-PAN
+  include(cmake/ClipboardUiTests.cmake) # CLIPBOARD-FIX; uses a function of the line above
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

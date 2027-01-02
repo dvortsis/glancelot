@@ -544,6 +544,9 @@ int readOpened(const QStringList& arguments) {
 }
 
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    SetDllDirectoryW(L""); // libraries come from the app and from Windows, as in app/main.cpp
+#endif
     glancelot::detail::showOnlineOnlyFiles();
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
