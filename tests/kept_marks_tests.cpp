@@ -656,7 +656,7 @@ private slots:
         copy_safety::setFaultHookForTesting({});
         const auto kept = rig.kept();
         QCOMPARE(wordsOf(kept), doubt ? QStringList({"p00.jpg: stars 4", "p00.jpg: label Green"}) : QStringList({"p00.jpg: stars 4"}));
-        QCOMPARE(kept[0].before.stars, std::optional<int>(3)); QCOMPARE(kept[0].before.label.has_value(), !doubt);
+        QCOMPARE(kept[0].before.stars, std::optional<int>(3)); QCOMPARE(kept[0].before.label.has_value(), !doubt); QVERIFY(kept[0].before.flag == xmp::Flag::None); // one doubt is none about the rest
         rig.start(); if (QTest::currentTestFailed()) return;
         rig.saveAndWait(); if (QTest::currentTestFailed()) return;
         QCOMPARE(rig.written(photo), 4);
