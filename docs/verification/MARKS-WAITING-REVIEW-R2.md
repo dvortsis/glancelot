@@ -3,7 +3,7 @@
 - **Pull request:** 206, `claude/marks-waiting`
 - **Reviewed:** only the fixes after `da0d1db6`: `git diff 6a95282a 46908744` (mechanical) and `git diff 46908744 57eb2c50cb0a07301d16e020ae927a5c32166b44`. Round 1 is `MARKS-WAITING-REVIEW.md` on `claude/review-marks-waiting` (`7c3537d7`).
 - **How:** by reading, with a fresh context. Nothing was built or run for this review.
-- **Verdict:** CHANGES REQUIRED
+- **Verdict:** CHANGES REQUIRED at `57eb2c50`. The fix is confirmed: APPROVED at `83e16388`, see the last section.
 
 ## Blocking
 
@@ -44,3 +44,18 @@ There was no run on Windows. These must be read on the fixed head, on both syste
 - **Green, or red only in `theQuestionInALargeFolder` by its time limit, as on the base:** `culling_question_ui`.
 - **Red, by a comparison and not by the limit of 300 s:** `marks_waiting_fault_1` to `marks_waiting_fault_23`, and one for the new test.
 - `aQuickDriveNeedsNoFile` with "this machine can't tell" proves nothing, in the plain run and as fault 1.
+
+## The fix, confirmed
+
+- **Reviewed:** `git diff d53a8a3f 7d48e103`, by the same reviewer, because the fix is mechanical. `83e163885bf0b0319a39bb536212c37fcc7c2454` adds only the handoff to it. The merge `d53a8a3f` was not part of this; it changes none of this packet's program code or tests.
+- **Verdict:** APPROVED at `83e163885bf0b0319a39bb536212c37fcc7c2454`, as soon as the rows below have been read. By reading; this head wasn't compiled yet.
+- The blocking point is done. The rest before a save that a sidecar waits for is now five seconds at most, which leaves time within the ten seconds that the sidecar waits.
+- The new row holds one save for 12.5 s, longer than any sidecar waits, and compares what the file had when the sidecar's write began. With fault 24 it is red for that reason.
+- Points 1 and 2 that didn't block are done: three tries, and the row with the same photo checks again that the file goes. Point 3 is done in the handoff.
+
+These rows count, on Linux (`marks-waiting-83e16388`, plain and with faults) and on Windows:
+
+- **Green:** the programs named under "Unverified", and `marks_waiting_control`, which now runs the whole program with the patch and without a fault.
+- **Green, or red only in `theQuestionInALargeFolder` by its time limit:** `culling_question_ui`.
+- **Red, by a comparison and not by the limit of 300 s:** `marks_waiting_fault_1` to `marks_waiting_fault_24`. Fault 24 must be red in the row "a file that took very long once" and only there; fault 21 in both rows with a file that takes long.
+- `marks_waiting` took 123 s on Linux before the new row, and its limit is 300 s. If it or the control ends by that limit on Windows, that says nothing about the program code, but it isn't green.
