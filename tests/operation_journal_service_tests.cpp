@@ -610,7 +610,7 @@ private slots:
         QCOMPARE(all.size(), 1u);
         QCOMPARE(all[0].summary.state, State::Completed);
         QCOMPARE(all[0].items.size(), 4u);
-        QCOMPARE(all[0].items.at(1).outcome->outcome, Outcome::Cancelled); // p000.xmp, right after its photo
+        QCOMPARE(all[0].items.at(2).outcome->outcome, Outcome::Cancelled); // p000.xmp, the first one after the photos
     }
     void trashCancelledBetweenBatches() {
         Rig rig;

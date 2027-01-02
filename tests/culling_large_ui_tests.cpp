@@ -1,9 +1,14 @@
 // C2A: how long the window stands still when many selected photos get a mark, in a large folder, with the grid and its tiles. What is
-// measured is printed. The limit is only there for what grows with the square of the number. Two entries of CTest: culling_large_ui for the
-// large folder, and culling_pairs_ui for the last test.
+// measured is printed. The limit is only there for what grows with the square of the number. Three entries of CTest: culling_large_ui for the
+// large folder, culling_pairs_ui for the pairs, and culling_question_ui for the question that "Delete rejected photos" asks (C2B).
 #include "culling_ui_support.hpp"
 #include "meta_roles_test_support.hpp"
+#include "glancelot/file_operations.hpp"
+#include <functional>
 #include <numeric>
+
+// Nothing is deleted here.
+struct NoTrash final : TrashBackend { DeleteResult moveToTrash(const MutationTarget& target) override { return {target.path, DeleteOutcome::Denied, "not in this test"}; } };
 
 class CullingLargeUiTests : public QObject, private CullingWindow {
     Q_OBJECT
@@ -27,13 +32,13 @@ class CullingLargeUiTests : public QObject, private CullingWindow {
         }
         return longest;
     }
-    void showInGrid(Photos& photos, int count) {
+    void showInGrid(Photos& photos, int count, int otherFiles = 0) {
         photos.count = count;
         h->viewer.open(photos.path(0));
         QTRY_VERIFY_WITH_TIMEOUT(h->viewer.imageReady() && h->viewer.fileCount() == count && shownPath() == photos.path(0), kLong);
         if (!flag(*h, "gridScope")) h->viewer.trigger("grid");
         auto* grid = h->window->findChild<QQuickItem*>("photoGridView"); QVERIFY(grid);
-        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == count && grid->hasActiveFocus(), kLong);
+        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == count + otherFiles && grid->hasActiveFocus(), kLong);
     }
     void openTheLargeFolder() {
         if (media) return;
@@ -44,6 +49,7 @@ class CullingLargeUiTests : public QObject, private CullingWindow {
     }
 private slots:
     void initTestCase() {
+        trash = std::make_unique<NoTrash>();
         openWindow(); if (QTest::currentTestFailed()) return;
         for (const char* key : {"3", "4", "P", "U", "X"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
@@ -144,6 +150,66 @@ private slots:
         QVERIFY(show("picked", true));
         for (const qint64 time : {reject, unmark, pick, whileRejecting, whilePicking}) QVERIFY(time < kLimitMs);
         QVERIFY(pairs.untouched());
+    }
+    // "Delete rejected photos" in a folder of nearly 100,000 files, which is all that the grid shows: of its photos every fourth is rejected,
+    // by a file beside it. From the command to the question, for which all marks and all files are read again.
+    void theQuestionInALargeFolder() {
+#ifdef Q_OS_WIN
+        constexpr int kPhotos = 16000;                         // files take much longer to make there
+#else
+        constexpr int kPhotos = 79600;
+#endif
+        constexpr int kEvery = 4, kRejected = kPhotos / kEvery;
+        Photos folder(1);
+        const QByteArray bytes = contentOf(folder.path(0)), rejection = contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/darktable-list-handwritten.xmp"));
+        QVERIFY(rejection.contains("Rating"));
+        for (int i = 1; i < kPhotos; ++i) if (!writeAll(folder.path(i), bytes)) QFAIL("can't create the photos");
+        for (int i = 0; i < kPhotos; i += kEvery) if (!writeAll(folder.dir.filePath(QFileInfo(folder.path(i)).completeBaseName() + ".xmp"), rejection)) QFAIL("can't create the sidecars");
+        showInGrid(folder, kPhotos, kRejected); if (QTest::currentTestFailed()) return;
+        QObject* flow = h->object("deleteFlow");
+        QObject* dialog = h->object("deleteConfirmation");
+        // Until `done`, at most `limit`. How long the interface thread was held at once.
+        const auto until = [](const std::function<bool()>& done, qint64 limit) {
+            qint64 longest = 0;
+            QElapsedTimer clock;
+            QDeadlineTimer deadline(limit);
+            while (!done() && !deadline.hasExpired()) {
+                clock.restart();
+                QCoreApplication::processEvents();
+                longest = std::max(longest, clock.elapsed());
+            }
+            return longest;
+        };
+        const auto number = [](qint64 value) { return static_cast<long long>(value); };
+        QElapsedTimer all;
+        all.start();
+        culling->setFilter("rejected");
+        const qint64 whileFiltering = until([&] { return !culling->filling() && !culling->counting() && !h->fileGrid.loading() && !h->fileGrid.property("arriving").toBool() && h->fileGrid.count() == kRejected; }, 2 * kLong);
+        const qint64 filtered = all.elapsed();
+        QCOMPARE(h->fileGrid.count(), kRejected);
+
+        qint64 settled = -1, planned = -1;
+        QObject scope;
+        connect(culling, &CullingController::marksSettled, &scope, [&] { settled = all.elapsed(); });
+        connect(&h->fileOperations, &FileOperationService::planReady, &scope, [&] { planned = all.elapsed(); });
+        all.restart();
+        h->viewer.trigger("delete-rejected");
+        const qint64 command = all.elapsed();
+        const qint64 whileAsking = until([&] { return dialog->property("opened").toBool() && flow->property("phase").toString() == "confirm"; }, 2 * kLong);
+        const qint64 asked = all.elapsed();
+        const QVariantMap summary = flow->property("summary").toMap();
+        const int files = int(summary["targets"].toList().size());
+        qInfo("a folder of %d photos and %d .xmp files: the filter \"rejected\" after %lld ms, the longest wait meanwhile %lld ms. Delete rejected photos: the command %lld ms, "
+              "the marks read again after %lld ms, the plan after %lld ms, the question after %lld ms, the longest wait meanwhile %lld ms. It is about %d files%s",
+              kPhotos, kRejected, number(filtered), number(whileFiltering), number(command), number(settled), number(planned), number(asked), number(whileAsking), files,
+              summary["companionsIncomplete"].toBool() ? ", and not every .xmp file could be checked" : "");
+        QCOMPARE(flow->property("phase").toString(), QString("confirm"));
+        QCOMPARE(flow->property("photosGoing").toInt(), kRejected);
+        QCOMPARE(files, kRejected + flow->property("sidecarsGoing").toInt());
+        QVERIFY(whileFiltering < kLimitMs && command < kLimitMs && whileAsking < kLimitMs);
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
+        culling->setFilter("");
     }
 };
 

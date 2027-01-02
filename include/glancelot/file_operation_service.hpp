@@ -34,9 +34,9 @@ public:
     // scope: "file" | "asset". The summary gains companions [{path, role, requestedBy, included,
     // exclusion}] and scope; confirm() executes exactly the snapshotted included list.
     // For photos that were chosen by their marks (C2B) there are two more. "sidecars": with the photos go their .xmp files, and no other
-    // companion. "assetInOrder": "asset" for them. In both, a sidecar stays when a photo that it may belong to isn't in the plan, and
-    // confirm() takes each one right after the last of its photos, and only if all of these went. Else its outcome is "cancelled", and the
-    // message says why.
+    // companion. "assetInOrder": "asset" for them. In each scope but "file", a sidecar stays when any file in its folder that it may belong
+    // to stays. confirm() looks again after the files of a folder went. The outcome of a sidecar that stays is "cancelled", with the
+    // reason in `message` and its kind in `kept`.
     // seen: a SeenFiles (glancelot/seen_files.hpp) of the files the person saw under these paths, or nothing. Another file by now is
     // left alone, with its companions, and is in rejected as "anotherFile" or "anotherFolder", or as "changedSinceSeen" where only size
     // and time can tell.
