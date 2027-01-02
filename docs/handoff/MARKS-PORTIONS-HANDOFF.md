@@ -1,6 +1,6 @@
 # Ratings of a large folder: one listing for all portions (C2B)
 
-- Branch `claude/marks-portions`. Base: `lead/integrate-27` at `5952c9a48b0dd92d66261bf9a43be44cd49d80ae`. Reviewed first at `1df1017170291a0709da857bdd554a9a39a674cf`. `8f54b3b63b7db00496abc429449822efb21795a0` merges `lead/integrate-27` at `02ea8a22`, without a conflict. The fix for the review is `18c1169cc42a3847ec61cfd697c8d8493cecedd2`, and `48e627e73f485815dc089282bc39fb83f7f47c32` was approved. The fix for a large folder that is read again and again follows it: `8d464e63` and `ed580473cfd9bb9ab22db1500d4b8a9e729995e0`; after them only this file.
+- Branch `claude/marks-portions`. Base: `lead/integrate-27` at `5952c9a48b0dd92d66261bf9a43be44cd49d80ae`. Reviewed first at `1df1017170291a0709da857bdd554a9a39a674cf`. `8f54b3b63b7db00496abc429449822efb21795a0` merges `lead/integrate-27` at `02ea8a22`, without a conflict. The fix for the review is `18c1169cc42a3847ec61cfd697c8d8493cecedd2`, and `48e627e73f485815dc089282bc39fb83f7f47c32` was approved. The fix for a large folder that is read again and again follows it: `8d464e63` and `ed580473cfd9bb9ab22db1500d4b8a9e729995e0`. After that only tests (`ddb4ffc0`, `b5c4b85143214783622bd6043578f410e9d4bf10`) and this file.
 - The first Linux run, on `76dae6c7`, didn't compile: `metadata_keys.hpp` declares a `FolderPass` in the outer namespace, so the same name in `sidecar` was ambiguous. It is `SidecarPass` now. Lesson: before naming a type, search the headers of the outer namespace for the name.
 - The review (`docs/verification/MARKS-PORTIONS-REVIEW.md` on `claude/review-two-jan2`) found one blocking point, and it was right: with 16 photos or fewer, "Delete rejected photos" went by the old listing of the pass. This file had said that it doesn't. Lesson: when a cache begins to live longer, look at every reader that could rely on its short life, and not only at those that the change is for.
 
@@ -29,9 +29,17 @@ What is different now:
 
 **The checksum** has what two complete looks compare: name, kind, size, times and, where the drive's file numbers last, the number. It is a sum, so the order of the listing doesn't matter. On Windows all of it comes with the names, and no file is opened; the count of hard links isn't in it there. If anything can't be read, the look says "unknown", and that is reported as a change is. If somebody needs the watcher in the middle of it, for example for the next photo, it ends and says nothing, and the next look compares with the same earlier one.
 
-**What one look costs:** `fs_watch_cost` in the fault patch measures it with 20,000, 50,000 and 200,000 files, three times each. **Not measured yet:** the run is queued on both machines. It fails on purpose, because only then are its numbers shown.
+**What one look costs** on the Linux machine, with the names still in the system's memory (`fs_watch_cost` in the fault patch, three times each, no more than 3% apart):
 
-In memory: the look keeps at most 20,000 files and 16 MB, as before. The checksum keeps one number. While it is made it holds 64 KB on Windows and one file at a time elsewhere. What the pass remembers of the sidecars is one entry for each, at most 100,000, for as long as the folder is open.
+| Files | The look, which ends at 20,000 | The checksum after it |
+| --- | --- | --- |
+| 20,000 | 0.12 s, complete | 0.10 s, not made for a complete look |
+| 50,000 | 0.12 s | 0.25 s |
+| 200,000 | 0.12 s | 1.03 s |
+
+Both run on the watcher's own thread. On Windows it isn't measured yet.
+
+In memory: the look keeps at most 20,000 files and 16 MB, as before; here it was about 7 MB. The checksum keeps one number. While it is made it holds 64 KB on Windows and one file at a time elsewhere. What the pass remembers of the sidecars is one entry for each, at most 100,000, for as long as the folder is open.
 
 ## What was found
 
@@ -110,7 +118,18 @@ Runs so far, all on Linux:
 | the same | faults 1-13 | Each red in exactly the rows of the table. Alone, `culling_question_ui` took 70 s, and as before the packet 105 s |
 | the same, with the diagnosis | 7 programs | `culling_question_ui` red, on purpose also if it had passed |
 
-**Nothing has run yet on the code for the large folder.** Queued on `ed580473cfd9bb9ab22db1500d4b8a9e729995e0` for Linux: these programs with `fs_watch_ui`, `late_baseline`, `recovery_controller`, `cloud_files`, `compare_follow` and `step_without_listing`, and the faults. So the table of faults says what is expected from 14 on, and until then no new assertion is known to be able to fail.
+| `ed580473cfd9bb9ab22db1500d4b8a9e729995e0` | 35 programs | 33 green. `culling_question_ui` took 58 s beside the others. Red: `marks_portions` and `mark_filter_ui`, see below |
+| the same | faults 1-23 | Each red as in the table. `marks_portions` was red without a fault too, so those of the marks run again |
+| `ddb4ffc02c43cea3d1b918c092ecc73bd141532e`, with the diagnosis | the two red tests | Named both causes, see below |
+
+The 35 programs are those below with `fs_watch_ui`, `late_baseline`, `recovery_controller`, `cloud_files`, `compare_follow` and `step_without_listing`.
+
+The two that were red, both repaired in the tests:
+
+- **`aReadingGoesOnAfterAChange` counted 9 reads instead of 8.** `p0700.xmp` is opened twice. It came after its photo had been read. Then the photo's header is read, which also gets the grid the rating that it shows, and for that the `.xmp` file is asked. Nobody knows of it before the second look, and the headers don't wait for that look, so that a filter gets to its end. It costs one small read for each such file. The test says so and still counts exactly. Lesson: reading a header asks the sidecar too, so a count of reads has to include it.
+- **`aPhotoThatStaysKeepsItsSidecar` found one reason instead of two.** No mark and no sidecar was read late: the diagnosis shows both sidecars read strictly twice, before the question and when it is confirmed. The list on screen makes its second row a moment later than the dialog opens: in 2 of 12 runs there was one row at first, while the result had both files. The test now compares the files in the question and the result itself at once, and waits only for the rows. Lesson: compare what was done in the model, and wait for the rows of a list.
+
+Queued on `b5c4b85143214783622bd6043578f410e9d4bf10` for Linux: these two programs, five times each, and the faults of the marks. The app's code is the same as at `ed580473`.
 
 `theQuestionInALargeFolder` was red at the base: 9,664 of 19,900 rows after 120 s, with the marks still being read. Here it is green. That is one run each, and the machine wasn't equally busy. A green run doesn't print its times, so the 164 s are those of the whole program.
 
@@ -128,7 +147,7 @@ Fault run: one build, and each `marks_portions_fault_<n>` or `fs_watch_fault_<n>
 | 6 | single reads don't use the pass's listing | `aFolderIsListedOnce` (all three, second count), `aPassIsAboutItsOwnFolder`, `aStrictReaderListsTheFolderItself` |
 | 7 | a write goes by the listing | `onlyAPassGoesByTheListing` |
 | 8 | a pass looks at each photo | `onlyAPassGoesByTheListing` |
-| 9 | `changed()` does nothing | `whatChangesBetweenTwoPortionsIsSeen` (the pass hears of it), `whatCameBeforeTheWatcherIsFound`; on Linux also `theWatcherIsHeardDuringThePass` (spelled in another way) |
+| 9 | `changed()` does nothing | `whatChangesBetweenTwoPortionsIsSeen` (the pass hears of it), `whatCameBeforeTheWatcherIsFound`, `aReadingGoesOnAfterAChange`; on Linux also `theWatcherIsHeardDuringThePass` (spelled in another way) |
 | 10 | the folder of a listing isn't compared | `whatChangesBetweenTwoPortionsIsSeen` (another folder) |
 | 11 | the pass serves single reads in every folder | `aPassIsAboutItsOwnFolder` |
 | 12 | a strict read goes by an earlier listing, as at `1df10171` | `aFolderIsListedOnce` (10 of them rejected), `aSecondRawFileKeepsThePhotoWhereItIs`, `aStrictReaderListsTheFolderItself` |
@@ -136,23 +155,23 @@ Fault run: one build, and each `marks_portions_fault_<n>` or `fs_watch_fault_<n>
 | 14 | each look at a large folder is reported | `aLargeFolderIsToldOfOnlyWhenItChanges` |
 | 15 | an event in the folder above leads to a whole look | `aBusyFolderAboveLeavesALargeOneAlone` |
 | 16 | the checksum has only the names | `theChecksumSeesWhatTwoLooksWouldSee` (size; time; another file), `aLargeFolderIsToldOfOnlyWhenItChanges`, `aLookSaysOnlyWhatItKnows` |
-| 17 | after an event above, nobody asks whether the folder is the same | `aLargeFolderThatMovesIsFoundAtOnce`, at least "back again"; the other rows depend on what the system says of the folder itself |
+| 17 | after an event above, nobody asks whether the folder is the same | `aLargeFolderThatMovesIsFoundAtOnce` (moved away, replaced, back again). The system tells of the other two itself |
 | 18 | a strict read takes what the pass remembers | `aMarkThatChangedJustBeforeTheReportDecides`, `aFolderIsListedOnce` |
 | 19 | a reading starts from the beginning after a report | `aReadingGoesOnAfterAChange`, `aChangeDoesntHoldUpTheFilter` |
-| 20 | nothing is remembered of the sidecars | `aReadingGoesOnAfterAChange` (the count) |
+| 20 | nothing is remembered of the sidecars | `aReadingGoesOnAfterAChange` (the count: 11 reads) |
 | 21 | a look that was cut short forgets what it compares with | `aLookSaysOnlyWhatItKnows` |
 | 22 | no second look | `aReadingGoesOnAfterAChange`, `aMarkThatChangedJustBeforeTheReportDecides`, `aChangeDoesntHoldUpTheFilter` |
-| 23 | the headers wait for the second look | `aChangeDoesntHoldUpTheFilter` |
+| 23 | the headers wait for the second look | `aChangeDoesntHoldUpTheFilter`, `aReadingGoesOnAfterAChange` (the count: 8 reads) |
 
-`culling_question_ui` is expected to be green there too. `culling_question_ui_before` only measures: it can be green or red. The call in `folderChanged()` has no fault of its own, because a new pass follows within 300 ms.
+Seen so far of 19 and 22: only `aReadingGoesOnAfterAChange`, because the program ran out of time after it. From 18 on, only the four tests run that are about it. `culling_question_ui` was green there too, in 50 s. `culling_question_ui_before` only measures: 59 s. The call in `folderChanged()` has no fault of its own, because a new pass follows within 300 ms.
 
-Windows: queued, plain and faults.
+Windows: a run on `d749caff` (the same app code) has begun, and the two changed programs follow.
 
 New for the large folder: `aReadingGoesOnAfterAChange`, `aChangeDoesntHoldUpTheFilter` and `aMarkThatChangedJustBeforeTheReportDecides` in `marks_portions`, and in `fs_watch` the six tests from `theChecksumSeesWhatTwoLooksWouldSee` to `aBusyFolderAboveLeavesALargeOneAlone`. The last one makes 20 files in the folder above while the marks are read, and counts the looks; it has no limit of time. In these tests a look takes three files instead of 20,000.
 
 ## Grant check
 
-`CMakeLists.txt` (one include line), `cmake/MarksPortionsTests.cmake`, `docs/handoff/MARKS-PORTIONS-HANDOFF.md`, `src/app/culling_controller.cpp`, `src/app/culling_controller.hpp`, `src/app/viewer_controller.cpp` (one line, for the third point of the review), `src/app/sidecar_service.cpp`, `src/app/sidecar_service.hpp`, `src/worker/sidecar_protocol.hpp`, `src/worker/sidecar_server.hpp`, `tests/marks_portions_tests.cpp`. Granted later, for the large folder: `src/app/fs_monitor.hpp`, `src/app/fs_revision.hpp`, `tests/fs_watch_tests.cpp`, and in `viewer_controller.cpp` the lines that take the watcher's reports. The grant says `src/app/*watch*`; the watcher is in those two headers. No shared header. `theQuestionInALargeFolder` isn't changed.
+`CMakeLists.txt` (one include line), `cmake/MarksPortionsTests.cmake`, `docs/handoff/MARKS-PORTIONS-HANDOFF.md`, `src/app/culling_controller.cpp`, `src/app/culling_controller.hpp`, `src/app/viewer_controller.cpp` (one line, for the third point of the review), `src/app/sidecar_service.cpp`, `src/app/sidecar_service.hpp`, `src/worker/sidecar_protocol.hpp`, `src/worker/sidecar_server.hpp`, `tests/marks_portions_tests.cpp`. Granted later, for the large folder: `src/app/fs_monitor.hpp`, `src/app/fs_revision.hpp`, `tests/fs_watch_tests.cpp`, the test that was red in `tests/mark_filter_ui_tests.cpp`, and in `viewer_controller.cpp` the lines that take the watcher's reports. The grant says `src/app/*watch*`; the watcher is in those two headers. No shared header. `theQuestionInALargeFolder` isn't changed.
 
 ## Decisions taken
 
@@ -176,8 +195,7 @@ None that holds this up. Two things that are left: many `.xmp` files in one requ
 
 ## Unverified
 
-- The code for the large folder hasn't been compiled on either system. The Windows part of the checksum is code that Linux doesn't see.
-- Faults 14-23, and what a look costs.
-- Everything on Windows.
+- Everything on Windows. The Windows part of the checksum is code that Linux doesn't compile, and what a look costs there is measured in that run.
+- The corrected tests, and the faults of the marks against them.
 - A real network drive, a drive whose file numbers don't last, and one that can't list the numbers with the names.
 - No test shows that the check of kept marks passes `strict`, that the viewer calls `watchBegan()`, that looks come more rarely on a slow drive, or what happens when a folder goes from above the limit to below it.
