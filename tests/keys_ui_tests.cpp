@@ -106,7 +106,9 @@ private slots:
     }
 
     // ---- BACK-STOPS-FOLDER-STEP
+    void backGoesBackWithoutTheNextFolder_data() { QTest::addColumn<bool>("back"); QTest::newRow("with Back") << true; QTest::newRow("without it the next folder comes") << false; }
     void backGoesBackWithoutTheNextFolder() {
+        QFETCH(bool, back);
         QTemporaryDir root; QVERIFY(root.isValid());
         const auto photo = [&](const char* folder, int i) { return root.filePath(QString("%1/p%2.png").arg(QLatin1String(folder)).arg(i)); };
         QImage image(kPhoto, QImage::Format_RGB32); image.fill(Qt::darkCyan);
@@ -114,6 +116,9 @@ private slots:
         h->viewer.setBoundaryMode("continue");
         for (const char* folder : {"a", "b"}) { h->viewer.open(photo(folder, 1)); QTRY_VERIFY_WITH_TIMEOUT(h->viewer.isCurrentImage(photo(folder, 1)) && h->viewer.imageReady() && h->viewer.fileCount() == 2, kWait); QVERIFY(settled()); }
         QTRY_COMPARE_WITH_TIMEOUT(leaf(h->history.backDirectory()), QString("a"), kWait);
+        h->viewer.raiseRoot(); // an opened photo's own folder is all that steps cover at first
+        QTRY_COMPARE_WITH_TIMEOUT(fs_watch::key(fs_watch::display(h->viewer.snapshot().root)), fs_watch::key(root.path()), kWait); QVERIFY(settled());
+        QVERIFY(h->viewer.isCurrentImage(photo("b", 1)));
         int next = 0;
         const auto watch = connect(&h->viewer, &ViewerController::stateChanged, this, [&] { if (leaf(QFileInfo(h->viewer.filePath()).path()) == "c" || leaf(h->viewer.directory()) == "c") ++next; });
         // The drive is asked about the folder to go back to. It answers after the folder step has had its time.
@@ -123,8 +128,9 @@ private slots:
         gate->closed = true;
         h->viewer.nextFolder(); QTRY_COMPARE_WITH_TIMEOUT(gate->waiting.load(), 1, kWait);
         h->viewer.next();
-        h->history.navigateBack();
+        if (back) h->history.navigateBack();
         gate->closed = false; QTRY_COMPARE_WITH_TIMEOUT(gate->waiting.load(), 0, kWait);
+        if (!back) { QTRY_VERIFY_WITH_TIMEOUT(next > 0 && leaf(h->viewer.directory()) == "c", kWait); *answer = true; QVERIFY(settled()); return; }
         nothingMore(); QCOMPARE(next, 0);
         *answer = true;
         QTRY_VERIFY_WITH_TIMEOUT(h->viewer.isCurrentImage(photo("a", 1)), kWait); QVERIFY(settled());
@@ -200,6 +206,16 @@ private slots:
         h->window->requestActivate(); QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h->window, kWait);
         for (int i = 0; i < 5; ++i) down(Qt::Key_Right, true);
         nothingMore(); QVERIFY(shows(media, 1));
+        up(Qt::Key_Right);
+    }
+    void aDialogEndsIt() {
+        Media media(6, kPhoto); QVERIFY(openPhotos(media));
+        down(Qt::Key_Right); QVERIFY(shows(media, 1));
+        const auto repeat = [&] { for (int i = 0; i < 5; ++i) { down(Qt::Key_Right, true); QCoreApplication::processEvents(); } nothingMore(); };
+        h->viewer.trigger("shortcuts-help"); QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "modalOpen"), kWait);
+        repeat(); QVERIFY(shows(media, 1));
+        press(Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+        repeat(); QVERIFY(shows(media, 1)); // it takes a new press
         up(Qt::Key_Right);
     }
     void nothingElseRepeats() {
