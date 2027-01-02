@@ -162,7 +162,7 @@ public:
     // The same for a worker thread, which waits for the answer; for a RatingOverlay. It may outlive the service, and then finds
     // nothing. An empty answer when it was cancelled; what is still to be read for it is left then, so that it holds up nobody.
     using Reader = std::function<std::vector<sidecar::PhotoMarks>(const QStringList& photos, std::stop_token cancel)>;
-    // `strict` as in read(), and not together with a pass. Only a few photos of which none has a sidecar now are answered without a listing.
+    // `strict` as in read(), and not together with a pass.
     Reader reader(std::shared_ptr<const sidecar::SidecarPass> pass = {}, bool strict = false) const;
     // Asks for what is still to come with finishing(), writes what is queued, for at most Options::closeMs, and takes nothing more. It
     // runs by itself when the app quits.

@@ -604,6 +604,16 @@ private slots:
         QCOMPARE(wordsOf(rig.kept()), QStringList({"IMG.CR2 stars 4"}));
         QCOMPARE(rig.culling->keptText(), QString::fromUtf8("The mark for IMG.CR2 in “photos” wasn't saved when Glancelot closed."));
     }
+    // The same mark is saved, in a sidecar that another program spelled in its own way.
+    void theLookKnowsEverySpelling() {
+        Rig rig(temp->path());
+        const QString photo = rig.file("IMG.jpg");
+        QVERIFY(writeBytes(photo, photoBytes()) && writeBytes(rig.file("IMG.Xmp"), sidecarOf(4)));
+        QVERIFY(kept_marks::Store(rig.config()).save(nullptr, {Mark{photo, {4, {}, {}}, QDateTime::currentMSecsSinceEpoch() - 7200000, seenNow(photo), {0, xmp::Flag::None, QString()}}}, true));
+        QVERIFY(rig.start());
+        QTRY_COMPARE_WITH_TIMEOUT(rig.files(), QStringList(), kWait);
+        QVERIFY(!rig.culling->keptOffered());
+    }
     // The drive with the photos sleeps when the app starts. The offer comes all the same, and is put right once the drive answers.
     void aSlowDriveHidesNoOffer() {
         QSemaphore gate{0};                                              // these outlive the service

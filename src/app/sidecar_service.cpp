@@ -1347,9 +1347,10 @@ quint64 SidecarService::read(const QStringList& photos, bool strict) {
 }
 SidecarService::Reader SidecarService::reader(std::shared_ptr<const SidecarPass> pass, bool strict) const {
     return [lane = d->reads, pass = std::move(pass), strict](const QStringList& photos, std::stop_token cancel) -> std::vector<PhotoMarks> {
-        // Most photos have no sidecar. That is found out here, without waiting for the other thread.
+        // Most photos have no sidecar. That is found out here, without waiting for the other thread. But where capital letters count, an
+        // IMG.Xmp is only found in a listing, so a strict reader always asks for one.
         if (photos.isEmpty()) return {};
-        if (photos.size() <= kFewPhotos && std::none_of(photos.begin(), photos.end(), [](const QString& photo) {
+        if (!strict && photos.size() <= kFewPhotos && std::none_of(photos.begin(), photos.end(), [](const QString& photo) {
                 const QString path = photoPath(photo);
                 return path.isEmpty() || mayHaveSidecar(path);
             })) {

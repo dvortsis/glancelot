@@ -184,6 +184,23 @@ private slots:
         QCOMPARE(stars(rig.service->reader({}, true)), -1);
         QCOMPARE(rig.count("list"), 2);
     }
+    // Also for a few photos of which none seems to have a sidecar: where capital letters count, only a listing knows of IMG.Xmp.
+    void aStrictReaderKnowsEverySpelling_data() {
+        QTest::addColumn<QString>("sidecar"); QTest::addColumn<int>("stars");
+        QTest::newRow("none") << "" << -1;
+        for (const char* name : {"IMG.Xmp", "IMG.jpg.Xmp"}) QTest::newRow(name) << name << 4;
+    }
+    void aStrictReaderKnowsEverySpelling() {
+        QFETCH(QString, sidecar); QFETCH(int, stars);
+        Rig rig(1);
+        rig.put("IMG.jpg", jpeg(QSize(9, 9)));
+        if (!sidecar.isEmpty()) rig.put(sidecar, fourStars());
+        const auto marks = rig.service->reader({}, true)({rig.file("IMG.jpg")}, {});
+        QCOMPARE(marks.size(), std::size_t(1));
+        QVERIFY(marks[0].known);
+        QCOMPARE(int(marks[0].rating().value_or(-1)), stars);
+        QCOMPARE(rig.count("list"), 1);
+    }
     // Between two portions. `listings`: of both helper processes, the one that writes and the one that reads.
     void whatChangesBetweenTwoPortionsIsSeen_data() {
         QTest::addColumn<QString>("what"); QTest::addColumn<int>("stars"); QTest::addColumn<int>("listings");
