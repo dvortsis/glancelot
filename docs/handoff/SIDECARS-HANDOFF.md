@@ -1,7 +1,7 @@
 # SIDECARS: .xmp files out of sight, and with each file that needs them
 
-- Branch `claude/sidecars`, PR 195. Base: `lead/integrate-25` at `070c72c807096fe3ffb755d35f324178ce032317`, then merged with `2bdb234c704e4905715cd68b8cc782abfac5a185`. The one conflict was in `tests/asset_group_tests.cpp`: the new tests now write `assets::detail::` in full as well.
-- Nothing was built or run when this was written. The results of the two Linux runs belong in the review.
+- Branch `claude/sidecars`, PR 195. Base: `lead/integrate-25` at `070c72c807096fe3ffb755d35f324178ce032317`, then merged with `2bdb234c704e4905715cd68b8cc782abfac5a185` and `b872b1673b189890bdb9622d48b5c4414a9a50ae` (no conflict). The one conflict of the first was in `tests/asset_group_tests.cpp`: the new tests now write `assets::detail::` in full as well.
+- Nothing was built or run when this was written. The results of the three Linux runs belong in the review.
 
 ## What a person notices
 
@@ -12,6 +12,8 @@
 | A photo with an `.aae`, `.thm`, `.pp3` or `.dop` file beside it | Its `.xmp` stayed for that file | It goes with the photo |
 | Delete, Cut or Copy of a rated photo | The `.xmp` file stayed behind, unless the person chose otherwise | It goes along, with no step more than for a photo without one. In the question of a delete it can be left behind |
 | The same with a RAW file that has its JPEG, or a photo that has a video | "Only the selected files" left the `.xmp` file behind | That choice takes it along and says so: "Only the selected files, with their ratings". The JPEG and the video stay, as before |
+| Rename of a rated photo | The `.xmp` file kept the old name, so the photo showed no ratings | It gets the new name too, with no step more. If another file needs it, the photo gets a copy. If its new name is taken, the dialog says so before the rename |
+| Any of these with a video alone, a `.psd` or another format that is in no set | Its `.xmp` file stayed behind without a word | It goes along by the same rule |
 | A delete of many photos that leaves `.xmp` files | Only the first rows named them | The question says how many stay. A screen reader says it after the delete too |
 
 A move gives an `.xmp` file to both sides when another file in the folder may need it: a copy goes along and the file stays. The question says so, or a notice afterwards when there was no question.
@@ -23,8 +25,10 @@ The titles and the results count what was selected. The question of a delete say
 1. **Grid** (`21bced48`). `isSidecarName` in `src/core/hidden_items.hpp`, asked in one place, where a listing comes into the grid's model. All counts, filters, Select all and the steps between photos follow from that. Decision: `docs/decisions/2027-01-01-sidecars-in-the-grid.md`.
 2. **Words and counts of a delete** (`d1321427`), from the review of C2B, round 3. `assetInOrder` was the same as `asset` and is gone. The summary of a plan is made on the worker, so its size doesn't matter to the window. Two sentences of the C2B handoff are corrected.
 3. **Move** (`072390ac` moves the rule as it is, `cf478c30` uses it). `SidecarRule` is in `src/app/sidecar_rule.hpp`. Contract: ASSET-GROUP, "Which sidecars a delete takes".
-4. **The default** (`41ca3d3e`, the lead's decision of January 1, 2027). Nobody can select the `.xmp` files any more, so leaving them behind would lose the ratings out of sight. Every delete, cut and copy starts with the plan scope `sidecars`, which "Delete rejected photos" had already. Contract: ASSET-GROUP, "The scope that every delete, copy and move starts with".
+4. **The default** (`41ca3d3e`, the lead's decision of January 1, 2027). Nobody can select the `.xmp` files any more, so leaving them behind would lose the ratings out of sight. Every delete, cut and copy starts with the plan scope `sidecars`, which "Delete rejected photos" had already. Contract: ASSET-GROUP, "The scope that every delete, copy, move and rename starts with".
 5. **Journal** (`69502f88`). A record that has only a path never says that a file is unchanged.
+6. **Files in no group** (`f849db96`, the lead's decision of January 2, 2027). `expand` finds the `.xmp` files of a requested file that no group has, in the listing that it has read anyway. `SidecarRule` still says which stay. Groups don't change. Contract: ASSET-GROUP, "Files in no group".
+7. **Rename** (`daf578cb` and the test commit after it, the lead's decision of January 2, 2027). `planRename` has the scope `sidecars`. One rename is now a list of steps that all happen or are all taken back. Contract: ASSET-GROUP, "A rename takes its `.xmp` files along".
 
 ## Decisions taken
 
@@ -39,11 +43,18 @@ The titles and the results count what was selected. The question of a delete say
 - **Stop between a photo and its `.xmp` file** of a move or a copy opens the results with that `.xmp` file, because nobody would see that the two are apart.
 - **Only the file's own `.xmp` files.** `IMG.jpg.xmp` never goes along with `IMG.CR2`.
 - **Files selected one by one** mean these files. An `.xmp` file that was selected itself (with "Show hidden files") stays only for a photo that was selected too and couldn't go, and it brings no photo along.
+- **Rename: all or nothing.** If an `.xmp` file can't get its new name, the photo gets its old one back and the dialog stays open with the reason. The other way, a photo with its new name and a message, would leave the two apart, which is what this is to end. If something can't go back, the text says what has which name.
+- **Rename: the photo first, then its `.xmp` files, and the copies last.** The copies are made before anything gets a new name, so a full drive changes nothing.
+- **Rename: a name that is taken stops it**, and the two ways on are another name or "Rename only this file". The second then shows the ratings of the `.xmp` file that is there, as a rename to such a name did before.
+- **Rename: after a crash in the middle nothing is finished by itself.** The next start says what was done, as for every operation. The photo can have its new name and the `.xmp` file the old one. Finishing a rename that nobody watches is no part of the journal's contract.
+- **Rename: RAW files with the same name in two formats** (`IMG.CR2` and `IMG.NEF`) and one `IMG.xmp`: nobody can tell whose it is, so it keeps its name and is listed, as for the other commands.
+- **Files in no group: no list of formats.** What could hold an `.xmp` file back takes it along, so also a text file `IMG.txt` beside an `IMG.xmp` that nothing else needs.
+- **A copy that is pasted into another program** (e-mail, chat) carries the photos without the `.xmp` files, and a cut hands other programs nothing (decided by the lead).
 - **The sentence of a delete without companions** no longer says that `.xmp` files stay: "Other files that share their names stay where they are."
 
 ## Checks
 
-Programs changed or new: `sidecar_tiles_ui`, `sidecar_move`, `sidecar_default_ui` (all three new), `asset_group`, `asset_group_ui`, `operation_journal`, `culling_question_ui`, `mark_filter_ui`, `shown_file_identity`, `shown_file_identity_ui`, `folder_grid`.
+Programs changed or new: `sidecar_tiles_ui`, `sidecar_move`, `sidecar_default_ui` (all three new), `asset_group`, `asset_group_ui`, `operation_journal`, `culling_question_ui`, `mark_filter_ui`, `shown_file_identity`, `shown_file_identity_ui`, `folder_grid`, `operation_journal_service`, `operation_journal_ui`.
 
 Two tests of others were adjusted to the new behaviour: `culling_question_ui` no longer expects the `.xmp` files in the count, and `aMarkBesideTheSelection` in `shown_file_identity` turns hidden items on, because it looks at an `.xmp` tile.
 
@@ -84,20 +95,48 @@ In that run `sidecar_move` keeps "nobody" and "nobody, and another set goes too"
 
 Failure and cancel: a folder that can't be read, or only partly, for the plan and for the run; photos that can't be moved; a file that comes after the question; the journal of each.
 
+**The two gaps (January 2).** New tests: `aFileInNoGroupFindsItsSidecars`, `sidecarsOfFilesInNoGroupStopAtTheCap`, `aFileInNoGroupIsNumberedWithItsSidecars` (`asset_group`), `filesOfNoSet`, `aRenameTakesThem`, `aRenameSaysThatANameIsTaken`, `aRenameThatFailsPutsAllBack`, `aRenameThatStopsHalfwaySaysWhatIsWhere` (`sidecar_move`), `aRefusedFileOfNoSetKeepsItsSidecar` (`shown_file_identity`), `aRenameWithItsRatingsKilledInTheMiddle` (`operation_journal_service`), `aRenameTakesThem` and seven rows of `whatGoesAlong` (`sidecar_default_ui`). Changed to the new behaviour: `folderAndLinkRequestsNeverGainCompanions`, `renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason`, `theKeyboardWalksTheChoices` ("rename") and `theSameNameCanBeTriedAgain`.
+
+The first fault run, which has the table above, also takes back both points as a whole. Red there:
+
+| Taken back | Red |
+| --- | --- |
+| Files in no group | `asset_group`: most rows of `aFileInNoGroupFindsItsSidecars`, and the two tests after it; `sidecar_move`: `filesOfNoSet`, both; `sidecar_default_ui`: the `.psd` and video rows of `whatGoesAlong` that have an `.xmp` file to take |
+| A refused file of any format keeps its `.xmp` file | `shown_file_identity`: `aRefusedFileOfNoSetKeepsItsSidecar`, "move" ("delete" was right before too) |
+| The rename as a whole | `sidecar_move`: the four rename tests, every row; `operation_journal_service`: `aRenameWithItsRatingsKilledInTheMiddle`, every row; `sidecar_default_ui`: `aRenameTakesThem`, every row; `asset_group_ui`: `renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason`, and "rename" of `theKeyboardWalksTheChoices`; `operation_journal_ui`: `theSameNameCanBeTriedAgain` |
+
+The second fault run takes back single parts:
+
+| Taken back | Red |
+| --- | --- |
+| A folder has none | `asset_group`: `folderAndLinkRequestsNeverGainCompanions` |
+| The shared key | `asset_group`: `aFileInNoGroupIsNumberedWithItsSidecars` and rows of `aFileInNoGroupFindsItsSidecars` |
+| The letters of the file first | `asset_group`: "the one in the same letters first" |
+| Asked again before the rename | `sidecar_move`, `aRenameTakesThem`: "one that came later needs it", "nobody knows" |
+| The name up to the last dot, and the ending | the same: "a name with more dots", "an ending in capitals stays so" |
+| The record says "copy" | the same: "its JPEG needs one", "a file of another program needs it" |
+| Said before the rename | `sidecar_move`: `aRenameSaysThatANameIsTaken`, every row; `sidecar_default_ui`: the two rows "the name is taken" |
+| All or nothing | `sidecar_move`: `aRenameThatFailsPutsAllBack`, every row; `aRenameThatStopsHalfwaySaysWhatIsWhere`, "an .xmp file" |
+| The program follows the photo | the same test, "the photo" |
+| A middle name for the `.xmp` file | `operation_journal_service`: `aRenameWithItsRatingsKilledInTheMiddle`, "only other letters" |
+| The choices | `sidecar_default_ui`, `aRenameTakesThem`: "a RAW file with its JPEG", "a .psd file"; `asset_group_ui`: `renameShowsWhatKeepsItsNameAndRefusesTheSetWithAReason` |
+| The reason below the new name | `sidecar_default_ui`, `aRenameTakesThem`: "another file needs it" |
+
+In the second run `aRenameTakesThem` stays green for "no .xmp file", "both styles", "another ending", "only other letters" and "a video alone" in `sidecar_move`, and for "no .xmp file", "its .xmp file", "both styles", "without it" and "only other letters" in `sidecar_default_ui`.
+
 ## Files and grant
 
-Inside the brief, except: `include/glancelot/file_operation_service.hpp` (a comment only, which listed `assetInOrder`), the two adjusted tests above, and `docs/handoff/C2B-HANDOFF.md` (the brief asks for the correction).
+Inside the brief, except: `include/glancelot/file_operation_service.hpp` (a comment only, which listed `assetInOrder`), the two adjusted tests above, and `docs/handoff/C2B-HANDOFF.md` (the brief asks for the correction). For the rename: the comment of `planRename` in `include/glancelot/mutation_service.hpp`, `copyToTemporary` in `src/app/copy_safety.hpp`, `docs/SUPPORTED-CAPABILITIES.md` (one sentence).
 
 ## Unverified
 
 - Windows, as a whole. The plan for that machine is with the lead.
 - The wait of the window while 20,000 `.xmp` files stay: `manyThatStay` logs it and sets no limit.
+- How a rename with an `.xmp` copy feels on a slow network drive: it reads the folder once more right before the rename, and saves the copy to the drive. Nothing of that runs for a photo without an `.xmp` file.
 - No test covers the timing flag in the performance log (an `.xmp` file that stays is no cancelled delete).
 - A real drive that can't confirm that files are saved, with an `.xmp` copied in a move on one drive.
 
 ## Open questions for the lead
 
-- **Rename** still starts with "only this file", so the `.xmp` file keeps the old name and the photo loses its ratings unless the person chooses otherwise. The question names it. I would give it the same default, but the decision names only delete, cut and copy.
-- **A video or a `.psd` file by itself** is no group by the contract, so its `.xmp` file isn't found and stays behind without a word, as before. It is out of sight now.
-- **Files that go to another program by the system's clipboard** (`claude/keys`) don't include the `.xmp` files.
+- **A photo without an `.xmp` file that gets a name for which there is one** (`a.jpg` becomes `b.jpg` beside a `b.xmp` of nobody) shows those ratings from then on, as it always did. The dialog could say so. I left it, because a person may do it on purpose to bring the two together again.
 - `.acr` and `.on1`: add them to the list once a page of the maker says what they are.
