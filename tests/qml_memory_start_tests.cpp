@@ -36,7 +36,7 @@ private slots:
         QCOMPARE(QJsonDocument::fromJson(report.readAll()).object().value("qml_gc_time_limit").toString(), used);
     }
     void everyTestProgramGetsIt() { // from cmake/TestLabels.cmake; started by hand, this fails
-        QCOMPARE(qEnvironmentVariable("QV4_GC_TIMELIMIT"), "0");
+        QCOMPARE(qEnvironmentVariable("QV4_GC_TIMELIMIT"), QStringLiteral("0"));
     }
 };
 
