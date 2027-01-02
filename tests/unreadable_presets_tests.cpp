@@ -114,6 +114,16 @@ private slots:
         QCOMPARE(config.keptValue(), damaged); QVERIFY2(config.named(layout.feedback()), qPrintable(layout.feedback()));
         QCOMPARE(layout.presetNames(), kBuiltIn + QStringList{"Trip"});
     }
+    // The settings can't be written after the old presets have their own file: a folder has the name of their backup. Then that file goes
+    // again, because the settings still have them.
+    void theyStayWhenTheSettingsCantBeWritten() {
+        const QJsonValue damaged = QJsonArray{1, 2};
+        const Config config(damaged); QVERIFY(config.written);
+        QFile::remove(config.file + ".bak"); QVERIFY(QDir(config.dir.path()).mkpath("settings.json.bak/inside"));
+        PaneLayout layout; layout.setSlot(1);
+        QVERIFY(!layout.savePreset("Trip")); QCOMPARE(layout.feedback(), QString("The preset could not be saved."));
+        QCOMPARE(config.kept(), QStringList()); QCOMPARE(config.root().value("layoutPresets"), damaged); QCOMPARE(layout.presetNames(), kBuiltIn);
+    }
     // No file can be written for them: nothing leaves the settings, and whoever saves or imports is told why it didn't work.
     void withoutAPlaceTheyStay_data() {
         QTest::addColumn<bool>("links");
