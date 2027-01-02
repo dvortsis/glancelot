@@ -319,7 +319,7 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
-    // People look for "delete" and for "recycle"; both find every command that moves something there, those for rejected and filtered photos too.
+    // People look for "delete" and for "recycle"; both find the four commands that do it. (C2B: the rejected photos are one of them.)
     void theSearchFindsTheNameTheIdAndTheKey() {
         QTemporaryDir tempDir; QVERIFY(tempDir.isValid());
         qputenv("GLANCELOT_CONFIG_DIR", tempDir.path().toUtf8());
@@ -331,9 +331,14 @@ private slots:
             return ids;
         };
         const auto sorted = [](QStringList ids) { ids.sort(); return ids; };
-        const QStringList all{"delete-current-file", "delete-current-folder", "delete-rejected", "delete-selection", "delete-shown"};
-        QCOMPARE(sorted(found("delete")), all);
-        QCOMPARE(sorted(found(bin)), all);
+        const QStringList four{"delete-current-file", "delete-current-folder", "delete-rejected", "delete-selection"};
+        QStringList others;
+        for (const QString& id : found("delete")) if (!four.contains(id)) others << id;
+        QCOMPARE(others, QStringList{"compare-remove-pane"}); // found by its key alone, which does something else there
+        QCOMPARE(sheet.caps("compare-remove-pane"), QStringList{"Delete"});
+        QVERIFY(registryLabels(sheet.viewer).value("compare-remove-pane").contains("the file stays"));
+        QCOMPARE(sorted(found("delete")), sorted(four + others));
+        QCOMPARE(sorted(found(bin)), four);
         QCOMPARE(found("ctrl+shift+delete"), QStringList{"delete-current-folder"});
         QCOMPARE(found("f11"), (QStringList{"fullscreen", "frameless"}));
     }
