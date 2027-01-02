@@ -198,6 +198,7 @@ private:
     int m_round{};                                          // how many of the last ones are of the last loss of the card
     int m_serial{}, m_tries{}, m_retried{};                 // losses of the card; tries to get a device; "Try again" without success
     bool m_incident{}, m_stopped{};
+    bool m_asking{};                                        // the card is believed after the frames that were asked for
 };
 
 class GraphicsWatch final : public QObject {
@@ -296,8 +297,9 @@ private:
         m_seen=std::max(m_seen,serial);
         if (m_seen==GraphicsCard::card().m_serial) m_expects=-1;
     }
-    // Or this window only says late what another one has said already. A device that was lost before fails at once.
-    bool failedItself(qint64 when) const { return m_seen==GraphicsCard::card().m_serial || (m_expects>=0 && when-m_expects>=1000); }
+    // Or this window only says late what another one has said already. A device that was lost before fails at once. Below 0: the news
+    // of its first device is on its way too.
+    bool failedItself(qint64 when) const { return m_seen<0 || m_seen==GraphicsCard::card().m_serial || (m_expects>=0 && when-m_expects>=1000); }
     bool works() const { return m_alive && !m_lost && m_window->isExposed(); }
     void attempt() {
         if (std::exchange(m_hopeless,false)) {              // a new window takes its place, with a watch of its own
@@ -391,7 +393,7 @@ inline void GraphicsCard::goOn() {
         if (m_tries==0) attempt(); else m_wait.start(firstWait()<<(m_tries-1));
         return;
     } else say();                                           // the other windows go on without the one that has no device
-    if (m_incident && !m_hold.isActive()) m_hold.start(holds());
+    if (m_incident && !m_hold.isActive()) { m_asking=false; m_hold.start(holds()); }
 }
 inline void GraphicsCard::attempt() {
     ++m_tries;
@@ -425,12 +427,13 @@ inline void GraphicsCard::back(GraphicsWatch& window) {
 inline void GraphicsCard::askForFrames() {
     bool asked=false;
     for (auto* window : m_windows) if (window->works()) { asked=true; window->m_asked=true; window->m_window->update(); }
+    m_asking=asked;
     if (asked) m_hold.start(holds());                       // asks again when none comes; without a window goOn() does
 }
 inline void GraphicsCard::frameShown(GraphicsWatch& window) {
-    if (!m_hold.isActive() || window.m_lost) return;
+    if (!m_asking || !m_hold.isActive() || window.m_lost) return; // the news of several windows may come together: they count once
     for (auto* other : m_windows) if (other->m_asked && other->works()) return;
-    m_hold.stop(); held();
+    m_asking=false; m_hold.stop(); held();
 }
 inline void GraphicsCard::held() {
     if (lostInView().empty()) m_tries=0;

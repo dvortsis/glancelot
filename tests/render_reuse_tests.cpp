@@ -202,7 +202,7 @@ struct Shown {
         emit window.sceneGraphInitialized();
         if (!QTest::qWaitFor([&] { return !watch()->lost(); }, kWait)) return false;
         if (!draws) return true;
-        const Since since; canvas->update();
+        const Since since; canvas->update(); window.update(); // the canvas may wait already for a frame that was kept back
         return QTest::qWaitFor([&] { return since.draws() > 0; }, kWait);
     }
     // From now on the card is believed as soon as it has shown a frame.
@@ -228,18 +228,21 @@ int messages() {
 }
 }
 
+static void setUp() {
+    Stage stage; QVERIFY2(stage.ready, "No graphics device for drawing off screen.");
+    qInfo("backend %s, device \"%s\"", stage.rhi->backendName(), stage.rhi->driverInfo().deviceName.constData());
+    QQuickStyle::setStyle("Basic");
+    for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+        QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+    qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+    qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+}
+
+// The canvas, and small windows that lose the card.
 class RenderReuseTests : public QObject {
     Q_OBJECT
 private slots:
-    void initTestCase() {
-        Stage stage; QVERIFY2(stage.ready, "No graphics device for drawing off screen.");
-        qInfo("backend %s, device \"%s\"", stage.rhi->backendName(), stage.rhi->driverInfo().deviceName.constData());
-        QQuickStyle::setStyle("Basic");
-        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
-            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
-        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
-        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
-    }
+    void initTestCase() { setUp(); }
     void cleanup() { GraphicsCard::testForget(); }
 
     void sameSizeStepsMakeNothing_data() {
@@ -338,7 +341,7 @@ private slots:
         QCOMPARE(since.textures(), 1); // one texel becomes the table
         stage.canvas->setOutputColorLut(table(Qt::blue)); const auto blue = stage.draw();
         QCOMPARE(since.textures(), 1); QCOMPARE(since.pipelines(), 0); QCOMPARE(since.uploads(), 0);
-        QVERIFY(farthest(green, blue) > 200); QVERIFY(farthest(green, plain) > 100);
+        QCOMPARE(green.pixelColor(150, 100), QColor(Qt::green)); QCOMPARE(blue.pixelColor(150, 100), QColor(Qt::blue)); QVERIFY(farthest(green, plain) > 100);
         stage.canvas->setOutputColorLut({}); QCOMPARE(farthest(stage.draw(), plain), 0);
     }
     // The pixels on their way to the card are the photo's own, and they are let go when the next photo is there.
@@ -736,6 +739,8 @@ private slots:
     void aDestroyedWindowHasFailedToo() {
         auto gone = std::make_unique<Shown>(1); QVERIFY(gone->drawn()); auto& card = GraphicsCard::card();
         gone->loseWithoutReturn(); QCOMPARE(card.testRounds(), 0); gone.reset(); QCOMPARE(card.testRounds(), 1);
+        { QQuickWindow young; GraphicsWatch::follow(&young); GraphicsCard::testLost = true; emit young.sceneGraphInvalidated(); } // nobody has heard of its device yet
+        QCOMPARE(card.testRounds(), 2);
     }
     // What could not be written down comes with the next loss.
     void theFileIsWrittenLater() {
@@ -883,6 +888,15 @@ private slots:
         QVERIFY(button->state().disabled && button->state().focusable); QCOMPARE(button->text(QAccessible::Name), QString("Try again in 60 s"));
         QVERIFY(message->available(1)); QVERIFY(!message->accessibleRoot()->child(2)->state().disabled);
     }
+};
+
+// The app's own windows. A program run of its own, so that each one ends well inside its limit.
+class RenderReuseAppTests : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() { setUp(); }
+    void cleanup() { GraphicsCard::testForget(); }
+
     // The question of the window can't be seen, so the message says what closing does, and closing asks nothing more. The files are
     // generated, and both folders are inside one that the test made. The trash of the test moves nothing.
     void closingWhileFilesAreMoved_data() {
@@ -1015,7 +1029,7 @@ private slots:
         if (QTest::currentTestFailed()) return;
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal(), kWait); // a new decode would have to end first
         QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QVariant("next"))));
-        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(h.viewer.filePath()).fileName() == QFileInfo(unseen).fileName() && h.viewer.imageFinal(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(h.viewer.filePath()).fileName() == QFileInfo(unseen).fileName() && h.viewer.imageReady() && h.viewer.imageFinal(), kWait);
         QCOMPARE(decodes.of(photo), decoded); QVERIFY(decodes.of(unseen) > 0); // it still counts
     }
     // A photo is pinned while no device can be made: the reference window gets another window for each try, and the one that
@@ -1168,6 +1182,7 @@ int main(int argc, char** argv) {
     qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
     QGuiApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
+    if (qgetenv("RENDER_REUSE_PART") == "app") { RenderReuseAppTests tests; return QTest::qExec(&tests, argc, argv); }
     RenderReuseTests tests;
     return QTest::qExec(&tests, argc, argv);
 }

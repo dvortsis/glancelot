@@ -159,11 +159,13 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
     bool bind(std::unique_ptr<QRhiShaderResourceBindings>& into,QRhiBuffer* values,QRhiTexture* smaller) {
         constexpr auto fragment=QRhiShaderResourceBinding::FragmentStage;
         if (!into) into.reset(rhi()->newShaderResourceBindings());
+        // OpenGL keeps one sampler for each texture. The smaller levels' one would make the colour table read as black.
+        auto* const levels=smaller==colorTexture.get() ? colorSampler.get() : reducedSampler.get();
         into->setBindings({
             QRhiShaderResourceBinding::uniformBuffer(0,QRhiShaderResourceBinding::VertexStage|fragment,values),
             QRhiShaderResourceBinding::sampledTexture(1,fragment,texture.get(),sampler.get()),
             QRhiShaderResourceBinding::sampledTexture(2,fragment,colorTexture.get(),colorSampler.get()),
-            QRhiShaderResourceBinding::sampledTexture(3,fragment,smaller,reducedSampler.get())});
+            QRhiShaderResourceBinding::sampledTexture(3,fragment,smaller,levels)});
         return into->create();
     }
     std::unique_ptr<QRhiGraphicsPipeline> newPipeline(QRhiShaderResourceBindings* resources,QRhiRenderPassDescriptor* pass,int samples) {
