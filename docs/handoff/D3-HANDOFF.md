@@ -4,19 +4,19 @@
 | --- | --- |
 | Branch | `claude/d3-render-reuse`, stacked on `claude/view-05-07`. Draft PR 163 |
 | Base | `d5a31a19f73f34222076fd6db85f47f957de255f`, the tip of `claude/view-05-07` (PR 141) |
-| Code | `7f68d6d175f7544bcbfee4baa42ffe55b80dd538` (the reviews read `62090665`, `423f28a4` and `7e71b7bf`) |
-| Status | In review. All three reviews asked for changes ([first](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r1/docs/verification/D3-REVIEW.md), [second](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r2/docs/verification/D3-REVIEW-R2.md), [third](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r3/docs/verification/D3-REVIEW-R3.md)); they are in, and the third reviewer confirms the last ones. The code compiles on Linux (GCC, run `d3-7f68d6d1-compile`). **No test has run yet:** the Linux runs are in the line, the Windows plan is ready |
+| Code | `7db4f67aa8a575abc97f2e4e915961d1f965a308` (the reviews read `62090665`, `423f28a4`, `7e71b7bf` and `7efa0e1c`) |
+| Status | In review. All four reviews asked for changes ([first](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r1/docs/verification/D3-REVIEW.md), [second](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r2/docs/verification/D3-REVIEW-R2.md), [third](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r3/docs/verification/D3-REVIEW-R3.md), [fourth](https://github.com/dvortsis/glancelot/blob/claude/review-d3-r4/docs/verification/D3-REVIEW-R4.md)); they are in, and the fourth reviewer confirms the last ones. The first Linux run (`d3-e9d546ad`) was red in two programs; see "The first run". **The fixes have not run yet:** the Linux runs are in the line, the Windows plan is ready |
 
 - Stepping through photos reuses what is on the graphics card.
 - A still photo draws no frame.
 - After a lost graphics card the same photo comes back, at the same zoom and place, without a new decode.
-- If the card stays away, or is lost four times within a minute, a message says so and offers "Try again". A card that keeps failing gets a pause first.
+- If the card stays away, or fails four times within a minute, a message says so and offers "Try again". A card that keeps failing gets a pause first.
 - A photo that stops the card each time is left out. A notice in its place names it and says so, with a "Try again" of its own.
 - If only one window gets no device, the message names it and the others go on working.
 
 ## Counts before and after
 
-Read from the code. The tests count the right-hand column; no run has confirmed it yet.
+The left-hand column is read from the code. The tests count the right-hand one. These counts held in the first Linux run.
 
 | What happens | Before | Now |
 | --- | --- | --- |
@@ -40,15 +40,16 @@ Reading found nothing that wakes a still window for ever. The bars hide once aft
 - **Photo too large for the card.** A smaller decode is on screen then. Its pixels are now held, and counted in `CpuPixels`, because nothing else could be drawn after a loss.
 - **One incident** (`src/render/graphics_watch.hpp`) lasts from a loss until the card is believed. That takes 3 seconds without a loss and then one more frame in every window that can be seen. A loss within a minute after an incident still belongs to it.
 - **Five tries to get a device:** at once, then after 0.25, 0.5, 1 and 2 seconds. Then the message comes, after about 8 seconds if the card never answers. A hidden window waits until it is shown.
-- **The limit above everything else:** after three losses within a minute, counted for the whole process, the app goes on by itself. At the fourth the message comes, and no window draws, not even when it is shown or gets another size. Nothing happens until the person presses "Try again". Then a card that keeps failing gets a pause first: the button counts the seconds until the oldest of the four losses is a minute old. The try then starts by itself, with every photo held back.
-- **The limit holds across a restart.** After each loss the times of the last four are written to `graphics-losses.txt` in the app's settings folder: times only, no names or paths. The next program reads it once at its start. If the pause isn't over, it starts with the message and draws nothing. Times in the future, times older than a minute, and a damaged file count as no loss. A file that can't be written changes nothing. Each time is kept in two clocks, so a restart of the computer isn't mistaken for a moment ago.
+- **The limit above everything else:** each window's failure counts, at most three of one round. A round is what the windows report after one loss of the card. After three within a minute, counted for the whole process, the app goes on by itself. So one window gets three tries, and with two windows the pause comes after the second round. At the fourth the message comes, and no window draws, not even when it is shown or gets another size. Nothing happens until the person presses "Try again". Then a card that keeps failing gets a pause first: the button counts the seconds until the oldest of the four is a minute old. The try then starts by itself, with every photo held back.
+- **The limit holds across a restart.** After each failure the times of the last four are written to `graphics-losses.txt` in the app's settings folder: times only, no names or paths. The next program reads it once at its start. If the pause isn't over, it starts with the message and draws nothing. Times in the future, times older than a minute, and a damaged file count as no loss. If the file can't be written, nothing else changes, and the next failure writes all four again. Quitting waits for the file two seconds at most. Each time is kept in two clocks, so a restart of the computer isn't mistaken for a moment ago.
 - **A frame before the news.** Qt can draw the next frame before the GUI thread has heard of the loss. That frame shows no photo, and what was drawn before the loss stays a suspect.
-- **Several windows** lose the same card. One that notices a loss late doesn't count it again, and takes part from the next try on. But a window that has shown a frame since the loss, and then fails as well, counts as a loss of its own.
+- **Several windows** lose the same card. One that notices it late adds its failure to the limit, but isn't taken for a second loss, so no photo is blamed for it. It takes part from the next try on. A window counts as a loss of its own if it has shown a frame since the last loss, also after it was hidden or after the pause, or if the frame that it was asked for hasn't come for a second. A window that is destroyed before its news arrives counts as well.
 - **A window that gets no device** is given up after its tries. The other windows go on, and the incident ends without it.
 - **Keys, mouse and wheel** do nothing in a window that can show nothing new. After Escape the next key or click there brings the message again.
 - **Closing always works.** The message isn't modal, so every window can be closed, and "Close Glancelot" is its second button all the time. If files are being moved or copied, nobody could see the usual question. So the message says "Files are still being moved. Closing stops that safely.", with words of its own for a copy and for the Recycle Bin, and closing asks nothing more (`ui/UnseenClosing.qml`).
   - After that it says "Finishing the current step first. Close again to stop waiting.", until the app closes by itself.
-  - Closing again warns: about an unfinished copy, or to check whether the last item reached the Recycle Bin. The next time closes. The warning is seen even if the message was closed with Escape.
+  - This also holds in the first seconds after a loss, while the app still tries by itself: closing then opens the message.
+  - Closing again warns: about an unfinished copy, or to check whether the last item reached the Recycle Bin. The next time closes. If the drive stays silent, the warning also comes by itself, even if the message was closed with Escape.
   - If something went wrong while stopping, the window stays, and the message says that there is a list.
 - **The message** (`src/render/graphics_message.hpp`) is painted by the processor in a small window of its own, since QML can't draw without a card. It has the colours and the text size of the app, up to 200 percent, and opens whole on the screen. When its window is minimised or hidden, it goes to another one that waits. A screen reader finds its text and its buttons. When "Try again" has failed twice in a row, the message advises to open Glancelot again, and if that doesn't help, to restart the computer.
 - **The two buttons.** "Try again" comes first and has the keyboard. During the pause it says "Try again in 30 s", is unavailable, also for a screen reader, and keeps the focus: Enter, Space and clicks do nothing. Tab goes to "Close Glancelot". The arrow keys don't, because people step through photos with them. Neither button moves when the seconds come. They change without an announcement; only the start of the pause is announced, and what becomes of the files. If both don't fit side by side, they stand one below the other.
@@ -91,7 +92,7 @@ Each pane has its own canvas, so each keeps its own pipeline and, inside its own
 
 ## Tests
 
-`tests/render_reuse_tests.cpp` draws off screen and in real windows, and reads the pixels back. It counts events and times nothing. A loss is played: the scene graph ends, the QRhi with its device is destroyed (a callback proves it), and a new one is made.
+`tests/render_reuse_tests.cpp` has two runs: `render_reuse` for the canvas and small windows, and `render_reuse_app` for the app's own windows. It draws off screen and in real windows, and reads the pixels back. It counts events and times nothing. A loss is played: the scene graph ends, the QRhi with its device is destroyed (a callback proves it), and a new one is made.
 
 | Case | Covered by |
 | --- | --- |
@@ -100,17 +101,17 @@ Each pane has its own canvas, so each keeps its own pipeline and, inside its own
 | Two canvases that share a limit | `twoPhotosSideBySideComeBack` |
 | The presentation window, and the shipped window while hidden | `thePresentationWindow`, `theShippedWindow` (also: no new decode) |
 | The card stays away, comes back late, or the window is hidden or closed | `aCardThatStaysAwayIsSaidOnce`, `theMessageGoesWhenTheCardIsBack`, `twoWindowsShareOneMessage`, `aHiddenWindowWaits`, `aClosedWindowIsNoLoss` |
-| Three losses a minute, the pause, and nothing drawn meanwhile (two windows, the tests' own clock) | `threeLossesAMinute` |
+| The limit, the pause, and nothing drawn meanwhile (the tests' own clock) | `threeLossesAMinute`: one window fails, and two fail together each time. `fourWindowsFailTogether`: at most three count of one round |
 | Which photo is left out, and the way back | `aPhotoThatStopsTheCardIsLeftAlone`, `anAnimationThatStopsTheCardLater`, `anInnocentPhotoComesBack`, `onlyOneOfTwoPhotosIsLeftOut` (also: the order), `theWayBackFromALeftOutPhoto` (also: file commands, the quiet line, the note about the other screen) |
 | One window is given up, or reports late while hidden | `oneWindowIsGivenUp`, `aHiddenWindowReportsLate` |
 | A photo is pinned while no device can be made | `aReferenceWindowWithoutADevice` (shipped window); other windows: `aWindowWithoutADevice` |
 | The buttons of the first-start message and "Close Glancelot" during the pause, with the exit code | `glancelotClosesFromTheMessage` |
 | Enter, Space and a double click during the pause don't close | `nothingClosesDuringThePause` |
-| Closing while a held file move, or a held move to a trash that refuses, is running and nothing can be drawn (shipped window, text at 200 percent) | `closingWhileFilesAreMoved`: the sentences, the warning after Escape, the problem at the end, the original whole, nothing left in the new folder |
+| Closing while a held file move, or a held move to a trash that refuses, is running and nothing can be drawn (shipped window, text at 200 percent) | `closingWhileFilesAreMoved`: during the pause and while the app still tries, the sentences, the warning after Escape, with the next close and by itself, the problem at the end, the original whole, nothing left in the new folder |
 | The spinner of the metadata panel turns on the render thread before the first loss and not after it. It draws nothing during the stop, in a window that still has its device, and goes on afterwards | `aSpinnerStandsStill` |
 | A frame between the loss and its news | `aFrameBeforeTheNewsHasNoPhoto`, for a first and a second loss |
-| The pause and the count after a restart of the app; what the file may say | `theNextProgramKeepsThePause`, `oddTimesAreNoLosses` |
-| A window that outlived a loss fails on its own | `aSecondWindowFailsOnItsOwn` |
+| The pause and the count after a restart of the app; what the file may say | `theNextProgramKeepsThePause`, `oddTimesAreNoLosses`, `theFileIsWrittenLater` |
+| A window fails on its own: in view, hidden during the loss, right after the pause, with a stuck frame. One is destroyed | `aSecondWindowFailsOnItsOwn`, `aDestroyedWindowHasFailedToo` |
 | The message opens whole, and leaves a hidden window | `theMessageStaysInView` |
 | A photo too large for the card arrives during the loss | `aTooLargePhotoArrivesDuringALoss` |
 | Screen reader, keys during the loss, flicker | `aScreenReaderFindsTheMessage`, `nothingHappensUnseen`, `aMessageBelongsToItsPhoto` |
@@ -119,14 +120,38 @@ Each pane has its own canvas, so each keeps its own pipeline and, inside its own
 
 The losses in real windows are only announced: the card goes on. So the tests don't show `isDeviceLost()` returning true, a failing Present, a device that really can't be made, or Qt's own clean-up.
 
-**Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 60 faults back, one at a time, in 65 runs that must fail. Among them are the base's own pipeline behaviour, the findings of the reviews, the old pause button, the old spinner and a new decode after a loss. A control run of the same build must pass. No run has confirmed this yet.
+**Fail-before evidence.** The tests need the new counters, so they don't compile on the base. Instead, one build puts 69 faults back, one at a time, in 76 runs that must fail. Among them are the base's own pipeline behaviour, the findings of the reviews, the old pause button, the old spinner and a new decode after a loss. Two control runs of the same build must pass. No run has confirmed this yet. Three of the faults have been seen red: the first run failed on them (colour table, photos one at a time, destroyed window).
 
 By reading, two tests are red on the head of the second review (`423f28a4`):
 
 - `aReferenceWindowWithoutADevice` waits a second time for the reference window, which never came back there.
 - `oneWindowIsGivenUp` waits for the end of an incident that stayed open there.
 
-Results: to come, from the Linux runs `d3-7f68d6d1` and `d3-7f68d6d1-faults`. They draw with a software renderer.
+Results to come, from the Linux runs `d3-7db4f67a-two` (both programs that were red) and `d3-7db4f67a-faults`. They draw with a software renderer.
+
+### The first run
+
+`d3-e9d546ad`, Linux, OpenGL with the software renderer llvmpipe: it builds, 13 of 15 programs passed, two were red.
+
+| Red | At fault | Cause | Now |
+| --- | --- | --- | --- |
+| `anotherColourTableIsOnlyUploaded` | **App**, since VIEW-05-07 | The colour table was also bound in the place of the smaller levels, with their sampler. OpenGL keeps one sampler for each texture, so the table read as black, and so did the whole photo. It happens with OpenGL and a monitor's colours, unless the photo is shown from its smaller levels | The stand-in uses the table's own sampler |
+| `threeLossesAMinute` (one window) | **App** | After a loss the photos come back one at a time. With two windows, the news of both frames could arrive together, and each counted as a whole step. So two photos came back at once, and the wrong one could be blamed | The frames that were asked for count once |
+| `aDestroyedWindowHasFailedToo` | **App**, small | The window was destroyed before anybody had heard of its first device. Its failure went into the limit, but not as a loss of its own | It counts as one. The test now plays this order every time |
+| `threeLossesAMinute` (two windows), `aSecondWindowFailsOnItsOwn`, `onlyOneOfTwoPhotosIsLeftOut` | Test | One cause. The played return asked the canvas for a frame. The canvas was waiting for one already, which had been kept back, so nothing was drawn. In the app every return comes with a frame that the window is asked for | The played return asks the window too |
+| `theShippedWindow` | Test | `imageFinal` is still true for the photo before, so the test counted decoders before the decode began | It waits for `imageReady` too |
+| `settingsShowsTheSameChoice` (`view_quality_ui`, a test of VIEW-05-07) | Test | The dialog gives its section list the focus a moment after it opened. That came between the press and the release of Space, so the switch let go | It waits for that focus first |
+| `render_reuse` at its limit of 200 s | Test | Four of the failures waited 20 seconds each, and two tests were still to come | Two runs of the program |
+
+The screen was there and windows were shown; the many tests with real windows that passed show it.
+
+Lessons, for the lead's list:
+
+- Never bind one texture with two different samplers. With OpenGL the last one wins. Compare a colour with the one that is expected, not only with itself after a loss.
+- When several threads or windows report the end of one request, close the request with the first complete answer.
+- `QQuickItem::update()` asks for nothing when the item waits for a frame already. To play a return, ask the window.
+- A state that means "nothing is open any more" is also true before the work begins. Wait for the result too.
+- `QTest::keyClick` runs the event loop between press and release. Wait until a dialog has given its focus before you move it.
 
 ## Only a real graphics card can show
 
@@ -156,9 +181,11 @@ Results: to come, from the Linux runs `d3-7f68d6d1` and `d3-7f68d6d1-faults`. Th
 - **The same message stays during the pause** (the two buttons are the lead's decision). The seconds are on the button, so the text stays still.
 - **No "Close Glancelot" in the message about one window.** The others go on working there, and the window itself can be closed.
 - **The message also knows a copy and a drive that doesn't answer,** not only a move. "Moved" would be wrong for a copy.
-- **The warning comes with the next close, at once.** The five seconds of `TransferFlow` are a QML `Timer`, which can stand still while nothing is drawn. "Close again to stop waiting" therefore takes two more presses: the first one says what may happen. The second half of a double click doesn't count.
+- **The warning comes with the next close, at once.** The five seconds of `TransferFlow` are a QML `Timer`, which can stand still while nothing is drawn. "Close again to stop waiting" therefore takes two more presses: the first one says what may happen. If the timer does run, its warning opens the message too. The second half of a double click doesn't count.
 - **The spinner** is a `RotationAnimator` until the program's first loss, so it is smooth while the app is busy. For the rest of the session it is a `RotationAnimation`, because Qt ends an animator only with the next frame, and that frame is the one that must not come. So each of the first three losses asks the other windows for a frame. The metadata panel had an indeterminate bar, which also animates on the render thread, and now has the spinner.
 - **Nothing else in `ui/` animates on the render thread.** Searched for: animators, `BusyIndicator`, indeterminate bars, sprites, particles and endless animations. The two progress bars left (`DeleteFlow`, `ExportDialog`) show a real value.
+- **Two runs instead of a higher limit.** The app's own windows take the longest, and they share nothing with the small ones.
+- **Two animation objects for each icon stay.** A `Loader` for the spinner would add two objects as well (itself and its component) to each icon that never turns, and a `Loader` is an item, which is heavier than an animation.
 - **QML reads the switch as `ImageCanvas.careful`,** an attached property, so that no program has to register one more thing.
 - **The file of the losses is written by a thread of its own,** whole or not at all. Alternative: the settings file. But that one is written by others too, and a loss must not touch it.
 - **A left-out photo stays left out when the person comes back to it.** Trying it again costs a loss of the card, so it is asked for. One loss is then enough to leave it out again.
@@ -171,9 +198,23 @@ Results: to come, from the Linux runs `d3-7f68d6d1` and `d3-7f68d6d1-faults`. Th
 
 **One case differs from "the earlier total".** When the whole photo waits behind a smaller decode and would fit on the card, the smaller pixels are gone. After a loss the whole photo is reserved and drawn instead, inside the limit. Keeping the smaller pixels for every photo would hold about 45 MB more for a decode of 4096 x 2730. The lead's decision (January 1, 2027, also in the row's `state_note`): this is fine. In every case the picture, zoom and place are the same, there is no decode, the total is inside the limit, and the ledger counts exactly what is on the card. `afterALossTheWholePhotoStandsIn` checks this case; the other tests compare with the earlier total.
 
+**What counts for the pause** (January 1, 2027): each window's failure counts, at most three of one round.
+
 ## Open question for the lead
 
 **Upload time.** The row takes its thresholds from PERF-QUAL's first run. That run doesn't exist yet, so the row has none.
+
+## Before D3 joins batch 21 or 22
+
+From the fourth review. Git reports only some of these as conflicts. None of them exists on D3's own base.
+
+1. **`TransferFlow`'s waiting phase** (both batches). `closePhase` can be "waiting": nothing runs, but something is still to be read. `UnseenClosing.ask()` must not call `stopAndClose()` then, and `lookBack()` must not close again. Otherwise a window that nobody can see repeats this without end, and can't be closed.
+2. **The words for a rename and a new folder** (both batches). `working` is true for them too, and `inTrash` in `UnseenClosing` takes them for the Recycle Bin. They need a sentence of their own.
+3. **`SavingMarks.mayClose()`** (batch 22) needs a way for a window that can't be seen, like `transferFlow` has in `onClosing`: say it in the message of the graphics card, and don't wait for a QML `Timer`, which can stand still. Keeping both sides of the conflict isn't enough.
+4. **Stars, flags and labels** (batch 22) act on the photo on the canvas. They belong in D3's list in `commandBlockedReason()`, or they mark a photo that is held back and that nobody sees.
+5. **The Tab order** (PR 134): first `leftOutPhoto.focusButton()`, then `recoveryState.focusFirst()`, then `focusAfterPhoto()`.
+6. **The focus lists** (PR 134) with `changedNotice` and `recoveryState` need `leftOutPhoto` too.
+7. **The metadata panel:** take D3's spinner. The batches and PR 134 still have the old bar.
 
 ## Conflicts to expect
 
@@ -183,6 +224,6 @@ Results: to come, from the Linux runs `d3-7f68d6d1` and `d3-7f68d6d1-faults`. Th
 
 In the grant: `src/render/image_canvas.{cpp,hpp}`, `src/render/graphics_watch.hpp`, `graphics_message.hpp` and `graphics_losses.hpp` (new), one line in `src/render/presentation_window.cpp`, the test, `cmake/RenderReuseTests.cmake`, one line in `CMakeLists.txt`, the own queue row (with the `state_note` that the lead asked for), this document.
 
-Outside it, for the lead's review points: `ui/LeftOutPhoto.qml` and `ui/UnseenClosing.qml` (new), sixteen lines in `ui/Main.qml`, the spinner in `ui/UiIcon.qml` and `ui/MetadataHud.qml` (both granted by the lead for this), and `translations/glancelot_en_XA.ts` for the new texts.
+Outside it, for the lead's review points: `ui/LeftOutPhoto.qml` and `ui/UnseenClosing.qml` (new), sixteen lines in `ui/Main.qml`, the spinner in `ui/UiIcon.qml` and `ui/MetadataHud.qml` (both granted by the lead for this), and `translations/glancelot_en_XA.ts` for the new texts. Also two lines in `tests/view_quality_tests.cpp` (VIEW-05-07), which the lead asked to have fixed here.
 
 UI skills read: application-interface-design, layout-spacing, and parts of component-geometry and typography-ui.
