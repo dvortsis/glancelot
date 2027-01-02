@@ -319,7 +319,7 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
-    // People look for "delete" and for "recycle"; both find the three commands.
+    // People look for "delete" and for "recycle"; both find every command that moves something there, those for rejected and filtered photos too.
     void theSearchFindsTheNameTheIdAndTheKey() {
         QTemporaryDir tempDir; QVERIFY(tempDir.isValid());
         qputenv("GLANCELOT_CONFIG_DIR", tempDir.path().toUtf8());
@@ -330,9 +330,10 @@ private slots:
             QStringList ids; for (const auto& row : sheet.rows()) ids << row.id;
             return ids;
         };
-        const QStringList three{"delete-selection", "delete-current-file", "delete-current-folder"};
-        QCOMPARE(found("delete"), three);
-        QCOMPARE(found(bin), three);
+        const auto sorted = [](QStringList ids) { ids.sort(); return ids; };
+        const QStringList all{"delete-current-file", "delete-current-folder", "delete-rejected", "delete-selection", "delete-shown"};
+        QCOMPARE(sorted(found("delete")), all);
+        QCOMPARE(sorted(found(bin)), all);
         QCOMPARE(found("ctrl+shift+delete"), QStringList{"delete-current-folder"});
         QCOMPARE(found("f11"), (QStringList{"fullscreen", "frameless"}));
     }
