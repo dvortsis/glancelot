@@ -1,5 +1,5 @@
 # Install, upgrade and uninstall on a machine that is thrown away afterwards, such as a hosted runner. It uses the real places of this
-# user, so it refuses to start where Glancelot is installed or has settings.
+# user, so it refuses to start where Glancelot is installed or has settings. It deletes only the settings file that it wrote itself.
 param(
     [Parameter(Mandatory=$true)][string]$Setup,
     [Parameter(Mandatory=$true)][string]$Package  # the sealed folder that the installer was made from
@@ -10,14 +10,25 @@ $settings = Join-Path $env:LOCALAPPDATA 'Glancelot'
 $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{4747877F-C36A-4145-B176-21156604E2DA}_is1'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Glancelot.lnk'
 $registered = 'HKCU:\Software\RegisteredApplications'
-foreach ($path in $app, $settings, $entry) { if (Test-Path -LiteralPath $path) { throw "Glancelot is in use on this machine: $path" } }
-function Assert([bool]$True, [string]$Message) { if (-not $True) { throw "FAIL: $Message" }; "ok: $Message" }
+function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw "FAIL: $Message" }; "ok: $Message" }
+# What the settings folder holds, apart from Qt's graphics cache. Each start leaves that, also the smoke test's, and Qt makes it again.
+function Get-Kept([string]$Folder) {
+    if (-not (Test-Path -LiteralPath $Folder)) { return }
+    $inner = Join-Path $Folder 'Glancelot'
+    Get-ChildItem -LiteralPath $Folder -Force | Where-Object { -not $_.PSIsContainer -or $_.Name -ne 'Glancelot' } | ForEach-Object FullName
+    if (Test-Path -LiteralPath $inner -PathType Container) {
+        Get-ChildItem -LiteralPath $inner -Force | Where-Object { -not $_.PSIsContainer -or $_.Name -ne 'cache' } | ForEach-Object FullName
+    }
+}
 function Start-Quietly([string]$Program, [string[]]$Arguments) {
     $process = Start-Process -FilePath $Program -ArgumentList $Arguments -PassThru
     if (-not $process.WaitForExit(300000)) { $process.Kill(); throw "$Program did not end" }
     Assert ($process.ExitCode -eq 0) "$(Split-Path $Program -Leaf) $Arguments"
 }
 function Test-Associated { [bool](Get-ItemProperty -LiteralPath $registered -Name Glancelot -ErrorAction SilentlyContinue) }
+function Get-FileTypes { Get-ChildItem -LiteralPath 'HKCU:\Software\Classes' -ErrorAction SilentlyContinue | Where-Object PSChildName -like 'Glancelot*' | ForEach-Object Name }
+$used = @($app, $entry, $shortcut | Where-Object { Test-Path -LiteralPath $_ }) + @(Get-Kept $settings) + @(Get-FileTypes) + @(if (Test-Associated) { $registered })
+if ($used) { throw "Glancelot is in use on this machine: $($used -join ', ')" }
 $silent = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER'
 $files = (Get-Content -Raw -LiteralPath (Join-Path $Package 'provenance.json') | ConvertFrom-Json).files
 
@@ -52,7 +63,6 @@ while ((Test-Path -LiteralPath $app) -and (Get-Date) -lt $deadline) { Start-Slee
 Assert (-not (Test-Path -LiteralPath $app)) 'the program folder is gone'
 Assert (-not (Test-Path -LiteralPath $entry) -and -not (Test-Path -LiteralPath $shortcut)) 'Windows no longer lists the program'
 Assert (-not (Test-Associated)) 'no association is left'
-$left = @(Get-ChildItem -LiteralPath 'HKCU:\Software\Classes' -ErrorAction SilentlyContinue | Where-Object PSChildName -like 'Glancelot*')
-Assert ($left.Count -eq 0) 'no file type of Glancelot is left'
-Assert (Test-Path -LiteralPath $kept) 'the settings stay'
-Remove-Item -LiteralPath $settings -Recurse -Force # made by this script
+Assert (-not (Get-FileTypes)) 'no file type of Glancelot is left'
+Assert ((@(Get-Kept $settings) -join '|') -eq $kept) 'the settings stay, and nothing else'
+[IO.File]::Delete($kept) # written above, on a machine that had none
