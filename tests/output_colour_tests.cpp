@@ -266,7 +266,7 @@ private slots:
     // One window for all of it: the main canvas, a profile that changes, the reference window, the panes of a comparison and the presentation.
     void everyWindowWithAPhoto() {
         NEED_A_DESKTOP;
-        const MadeUpDisplay first = plainGamma(), second = wide();
+        const MadeUpDisplay first = adobe(), second = wide();
         GeneratedDisplays displays("the app's", first.profile());
         QTemporaryDir config; QVERIFY(config.isValid()); qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
         Decodes decodes; const Media media(3, QSize(1200, 800));
@@ -275,6 +275,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageFinal() && h.canvas()->admittedTextureBytes() > 0, kWait);
         const QImage decoded = filled(QSize(120, 80), h.viewer.image().pixelColor(5, 5)); // in sRGB, as every decoded photo
         QVERIFY(decoded.pixelColor(5, 5).red() > tagged.red());
+        // Each looks different from the others, or a wait for one ends at once with another still shown.
+        QVERIFY(farthest(first.of(decoded), second.of(decoded)) > 2 * kWithin); QVERIFY(farthest(first.of(decoded), decoded) > 2 * kWithin); QVERIFY(farthest(second.of(decoded), decoded) > 2 * kWithin);
         QVERIFY(shows(*h.window, *h.canvas(), first.of(decoded)));
 
         // Another profile while the photo is shown: one switch, no decode, no upload of the photo.

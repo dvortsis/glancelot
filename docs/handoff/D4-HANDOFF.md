@@ -115,3 +115,7 @@ No open questions.
 - "almost sRGB" is now the curve of sRGB as a table of 256 places. Qt doesn't take it for sRGB, which the test checks first, so the comparison within 1 of 255 is reached.
 
 `application-interface-design` was used for the sentence in the display settings.
+
+## First run on the Windows desktop (`07124aa7`)
+
+`reference_pin_native`, `compare_panes_ui` and `render_reuse_app` were green. `output_colour_app` and its control were red at the first change of the profile, a mistake of the test: for the colour of its photo the two made-up displays differ by at most 2 of 255, which is what the comparison allows, so the wait for the second one ended with the first still shown. The first display is Adobe RGB now (8 of 255 away), and the test checks these distances. Faults f2, h2 and s prove something only with this change.
