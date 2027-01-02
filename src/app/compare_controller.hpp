@@ -190,7 +190,7 @@ private:
     detail::DecodeClient m_client;
     // CLOUD-FILES. A photo that is only online is downloaded for a pane if the person has put it there, and one at a time. What a pane
     // reads again by itself, after a change on disk for example, is never downloaded: the pane offers it.
-    QSet<QString> m_asked;                       // photos that the person has put into a pane and that haven't come yet, by fs_watch::key
+    QSet<QString> m_asked;                       // photos that the person has put into a pane, until they have come or their download has ended, by fs_watch::key
     detail::OnlineFetch m_fetch;
     quint64 m_fetching{};                        // the request whose photo is downloaded, or will be after a moment; 0: none
     QTimer m_fetchRest;                          // quick steps download nothing

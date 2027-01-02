@@ -498,10 +498,8 @@ void CompareController::fetchEnded(quint64 generation, const QString& why) {
         job->online = false;
         job->fetched = true;
         job->probed = false;
-        if (!why.isEmpty()) {
-            m_asked.remove(fs_watch::key(job->path));   // only a new press tries again
-            refuse(generation, PaneState::Failed, detail::fetchReasonText(why));
-        }
+        m_asked.remove(fs_watch::key(job->path));   // whatever came of it, only a new press downloads it again
+        if (!why.isEmpty()) refuse(generation, PaneState::Failed, detail::fetchReasonText(why));
     }
     fetchNext();
     schedulePump();
