@@ -1,6 +1,6 @@
 #pragma once
 // MARKS-AT-FORCED-EXIT: marks that couldn't be written before the app had to close. They are kept in a file of their own in the settings
-// folder, beside the recovery record, and the next start offers to save them. CullingController decides when; this has the file, and the
+// folder, beside the recovery record, and the next start offers to save them. Marks that wait longer than a moment are written there too. CullingController decides when; this has the file, and the
 // question whether such a mark may still be written. No GUI thread code: everything here reads or writes files.
 //
 // Each window that keeps marks has one file, marks-to-save-<number>.json, and holds the lock beside it for as long as it runs. The
@@ -48,6 +48,7 @@ struct Found {
     std::vector<Mark> marks{};                      // in the order in which they were given, by `at`
     int left{};                                     // for which there was no room
     QStringList damaged{};                          // what files that can't be used are called now
+    bool waiting{};                                 // some were on their way to their sidecars when the file was written, so those can be saved by now
 };
 
 // The last mark that a person gave a photo wins. What `newer` leaves of an older edit: stars, flag and label each stand for themselves, but
@@ -78,7 +79,8 @@ public:
     const Found& found() const { return loaded_; }
     // Keeps these: what was kept before and is still to be answered (null for all that load() found), and then `now`. With nothing to keep,
     // the file goes. False if the drive refused. Then the file has what it had, or nobody knows which of the two it has after a power cut.
-    bool save(const Found* before, const std::vector<Mark>& now);
+    // `waiting`: as in Found, for `now`.
+    bool save(const Found* before, const std::vector<Mark>& now, bool waiting = false);
     // What the files of other windows say now: those that are open, and those that have closed since load(). Nothing if one can't be read,
     // because it may have a newer mark. One of a later version is left out, or nothing could be saved as long as it is there.
     std::optional<std::vector<Mark>> others() const;
@@ -122,6 +124,11 @@ using Inside = std::function<std::optional<int>(const QString& photo, std::stop_
 // label or a pick, which nobody here reads inside, any change is a doubt.
 Answer check(const std::vector<Mark>& marks, const SidecarService::Reader& read, const Inside& inside, const std::function<QString(const QString&)>& stemOf, const std::function<qint64()>& late,
              std::stop_token stop);
-// Test-only: on the thread that saves, before each save. Set it while no store is there.
+// What isn't saved yet, for an answer about `marks`. Marks that can share a sidecar stay together until all of them are saved: without the
+// newer one, an older one would seem to be the last.
+std::vector<Mark> withoutSaved(const std::vector<Mark>& marks, const Answer& answer, const std::function<QString(const QString&)>& stemOf);
+// Test-only: on the thread that saves, before each save, and when a new file is written and doesn't have its name yet. Set them while no
+// store is there.
 inline std::function<void()> beforeSaveForTesting{};
+inline std::function<void()> beforeNameForTesting{};
 }
