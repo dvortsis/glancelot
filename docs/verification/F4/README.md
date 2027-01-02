@@ -38,7 +38,7 @@ cmake --build build-asan --parallel
 mkdir -p "$PWD/reports"
 export ASAN_OPTIONS="detect_leaks=0:allocator_may_return_null=1:log_path=$PWD/reports/asan"
 export UBSAN_OPTIONS="print_stacktrace=1:log_path=$PWD/reports/ubsan"
-ctest --test-dir build-asan --output-on-failure -LE budget -E '^(build_hardening|diagnostics|qml_memory_start)$'
+ctest --test-dir build-asan --output-on-failure -LE budget -E '^(build_hardening|diagnostics)$'
 test -z "$(ls -A reports)"
 ```
 
@@ -51,7 +51,6 @@ Left out, with the reason:
 | Label `budget` (`cache`, `folder_grid`, `fs_watch`, `fs_watch_budget`, `input_ui`, `meta_roles`, `perf_enum`, `recovery_controller`, `window_slots`) | They measure time or memory, which the sanitizers multiply |
 | `build_hardening` | Hardening is off in a sanitizer build (`cmake/BuildHardening.cmake`), so there is nothing to check |
 | `diagnostics` | It crashes on purpose and checks the app's own crash record and the size of the decoder. ASan takes the same signals, and its library makes the decoder larger |
-| `qml_memory_start` | It counts the collections of the QML engine within a fixed time |
 
 Other tests have deadlines for a normal build. One that only times out there says nothing about memory: give it more time or name it here.
 
