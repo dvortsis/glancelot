@@ -41,12 +41,22 @@ if(BUILD_TESTING)
   add_test(NAME literal_text_ui COMMAND literal_text_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/literal_text_ui-results.txt,txt" -o -,txt)
   set_tests_properties(literal_text_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
   glancelot_test_labels(literal_text_ui LABELS ui process)
+
+  # F4: what tools/perf/soak.py needs beside the app. Built only on request, never installed, and no test of ctest:
+  #   cmake --build build --target glancelot glancelot-decoder glancelot_soak_driver glancelot-perf-fixtures
+  qt_add_plugin(glancelot_soak_driver SHARED CLASS_NAME SoakPlugin PLUGIN_TYPE generic)
+  target_sources(glancelot_soak_driver PRIVATE tools/perf/soak_driver.cpp)
+  target_link_libraries(glancelot_soak_driver PRIVATE Qt6::Gui Qt6::Quick)
+  set_target_properties(glancelot_soak_driver PROPERTIES EXCLUDE_FROM_ALL ON # Qt looks in generic/
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/soak/generic$<0:>" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/soak/generic$<0:>")
+  add_executable(glancelot-perf-fixtures EXCLUDE_FROM_ALL tools/perf/generate_fixtures.cpp)
+  target_link_libraries(glancelot-perf-fixtures PRIVATE Qt6::Core Qt6::Gui)
 endif()
 
-# libFuzzer target for the metadata header parser. Off by default; never part of ctest.
+# libFuzzer targets for what comes from outside: metadata, .xmp files, a decoder's answers, settings. Off by default; never part of ctest.
 #   cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DGLANCELOT_FUZZ=ON -DBUILD_TESTING=OFF
-#   cmake --build build-fuzz --target metadata_fuzz
-option(GLANCELOT_FUZZ "Build the libFuzzer metadata target (clang only, ASan + UBSan)" OFF)
+#   cmake --build build-fuzz --target metadata_fuzz xmp_fuzz ipc_fuzz settings_fuzz
+option(GLANCELOT_FUZZ "Build the libFuzzer targets (clang only, ASan + UBSan)" OFF)
 if(GLANCELOT_FUZZ)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     message(FATAL_ERROR "GLANCELOT_FUZZ needs clang with the GNU-style driver (libFuzzer).")
@@ -66,4 +76,19 @@ if(GLANCELOT_FUZZ)
   target_link_libraries(xmp_fuzz PRIVATE Qt6::Core)
   target_compile_options(xmp_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1)
   target_link_options(xmp_fuzz PRIVATE ${glancelot_fuzz_flags})
+  # F4: what a decoder process says to the viewer. -fno-access-control: the target hands the answers to the readers' private parts.
+  qt_add_executable(ipc_fuzz tests/fuzz/ipc_fuzz.cpp src/app/decode_client.cpp src/app/decode_client.hpp
+    include/glancelot/thumbnail_service.hpp)
+  target_include_directories(ipc_fuzz PRIVATE include src/app)
+  target_link_libraries(ipc_fuzz PRIVATE glancelot_core glancelot_platform Qt6::Core Qt6::Gui Qt6::Concurrent)
+  target_compile_options(ipc_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1 -fno-access-control)
+  target_link_options(ipc_fuzz PRIVATE ${glancelot_fuzz_flags})
+  # F4: settings.json, and a file that is imported or restored.
+  qt_add_executable(settings_fuzz tests/fuzz/settings_fuzz.cpp src/app/settings_file.cpp include/glancelot/settings_file.hpp
+    src/app/settings_policy.cpp src/app/settings_recovery.cpp)
+  target_include_directories(settings_fuzz PRIVATE include src/app)
+  target_link_libraries(settings_fuzz PRIVATE Qt6::Core Qt6::Gui)
+  target_compile_options(settings_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1)
+  target_link_options(settings_fuzz PRIVATE ${glancelot_fuzz_flags})
+  qt_add_resources(settings_fuzz settings_fuzz_theme PREFIX "/" BASE assets FILES assets/themes/catalog.json)
 endif()
