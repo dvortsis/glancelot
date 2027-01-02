@@ -2,6 +2,7 @@
 // expect to. On generated photos in folders made here, with the real journal and decoder. One window for all cases.
 #include "culling_ui_support.hpp"
 #include "file_clipboard.hpp"
+#include "main_thread_warnings.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include <QMimeData>
 
@@ -32,7 +33,7 @@ private slots:
         for (const char* key : {"Ctrl+C", "Ctrl+X", "Ctrl+V", "Ctrl+Shift+C"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
-        QTest::failOnWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(PhotoGrid|TransferFlow)\\.qml:.*[Bb]inding loop"));
+        failOnMainThreadWarning(QRegularExpression("\\.qml:\\d+.*(TypeError|ReferenceError|Unable to assign)|(PhotoGrid|TransferFlow)\\.qml:.*[Bb]inding loop"));
         if (flag(*h, "gridMode")) h->viewer.trigger("view-preview");
         photos = std::make_unique<Photos>(4); there = std::make_unique<QTemporaryDir>(); QVERIFY(there->isValid() && QDir(there->path()).mkdir("other"));
         QVERIFY(openGrid(*photos, 4)); clearNotices();
@@ -111,6 +112,14 @@ private slots:
         QVERIFY(QFile::remove(photos->path(0)) && writeAll(photos->path(0), another));
         pasteInto(other()); QTRY_VERIFY_WITH_TIMEOUT(asks(), kWait);
         QVERIFY(part("transferRejected")->isVisible()); QCOMPARE(contentOf(photos->path(0)), another); QVERIFY(QDir(other()).isEmpty());
+    }
+    void aCutWhoseFilesAreGoneMovesNothing() {
+        choose({0, 1}); press(Qt::Key_X, Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(marked(0) && marked(1), kWait);
+        QVERIFY(QFile::remove(photos->path(0)) && QFile::remove(photos->path(1)));
+        pasteInto(other()); QTRY_VERIFY_WITH_TIMEOUT(asks(), kWait);
+        QCOMPARE(h->object("transferConfirmation")->property("title").toString(), QString("Nothing can be moved"));
+        QVERIFY(part("transferRejected")->isVisible()); QVERIFY(!part("transferConfirm")->isEnabled() || !part("transferConfirm")->isVisible());
+        QVERIFY(QDir(other()).isEmpty()); QCOMPARE(contentOf(photos->path(2)), photos->bytes.at(photos->path(2)));
     }
     // Another program keeps the clipboard, so nothing was copied. What was cut before is gone from it too, and its tiles say so.
     void aCopyThatFailsLeavesNoMarks_data() { QTest::addColumn<bool>("cut"); QTest::newRow("after a cut") << true; QTest::newRow("after a copy") << false; }
