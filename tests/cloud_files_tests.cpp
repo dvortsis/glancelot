@@ -461,6 +461,25 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(viewer->image().width(), 300, kWait); QCOMPARE(place.fetches(), QStringList{"p1.png"});
     }
 
+    // The viewer reads one photo ahead: the first one of the next folder, when steps go on into it.
+    void theViewerLooksAheadOnlyAtPhotosThatAreHere() {
+        Place place(1); QDir media(place.media.path()); QVERIFY(media.mkdir("next"));
+        QImage image(QSize(65, 48), QImage::Format_RGB32); image.fill(Qt::green); QVERIFY(image.save(media.filePath("next/n1.png")));
+        place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
+        int looked = 0; bool looking = false;
+        place.hooks.lookaheadState = [&](int busy, int waiting) { looked += looking && !busy; looking = busy || waiting; };
+        detail::contentHookForTesting = [](const std::filesystem::path& file) { return file.filename() == std::filesystem::path("n1.png") ? std::optional(detail::Content::Online) : std::nullopt; };
+        const auto restore = qScopeGuard([] { detail::contentHookForTesting = nullptr; });
+        Viewer viewer(place); viewer->setBoundaryMode("continue");
+        viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(looked > 0 && !looking, kWait);
+        QCOMPARE(place.of("prefetch"), QStringList());
+        detail::contentHookForTesting = nullptr;       // now it is here
+        viewer->trigger("refresh");
+        QTRY_COMPARE_WITH_TIMEOUT(place.of("prefetch"), QStringList{"n1.png"}, kWait);
+        QCOMPARE(place.fetches(), QStringList());
+    }
+
 #ifdef Q_OS_WIN
     // ---- Files that Windows marks as not being here
     void markedFilesAreListedAndNotRead() {
@@ -534,15 +553,6 @@ private slots:
         QVERIFY(setOffline(photo, true)); QCOMPARE(reads(), QString(detail::kOnlineOnly));
         QVERIFY(setOffline(photo, false));
         QCOMPARE(reads(), who.endsWith("RAW preview") ? QString("This file has no preview to decode.") : QString("yes")); // it got as far as the format
-    }
-    void theViewerLooksAheadOnlyAtPhotosThatAreHere() {
-        Place place(3); QVERIFY(setOffline(place.path(2), true));
-        place.hooks.decoderProgram.clear(); place.hooks.decoderArguments.clear();
-        Viewer viewer(place); viewer->open(place.path(1)); VERIFY_SHOWS(viewer, place, 1);
-        QTRY_COMPARE_WITH_TIMEOUT(viewer->fileCount(), 3, kWait);
-        viewer->next(); VERIFY_SHOWS(viewer, place, 2); QCOMPARE(place.fetches(), QStringList{"p2.png"});
-        QTRY_VERIFY_WITH_TIMEOUT(place.of("prefetch").contains("p3.png"), kWait); // the next one is here
-        QVERIFY(!place.of("prefetch").contains("p2.png"));
     }
     void extendedAttributesDoNotMeanOnline() {
         const Place place(1);
