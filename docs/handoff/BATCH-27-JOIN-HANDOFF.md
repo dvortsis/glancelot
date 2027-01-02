@@ -116,9 +116,10 @@ The Windows run of `5952c9a4` was at 142 of 164 when this was written. Red there
 | Run | Result, or what it has to show |
 |---|---|
 | `b27`, `reds`, of `4cfcb2cd` | 14 of 15 green: all repaired programs and their neighbours, `batch26_join` and `batch27_join`. Red was `cloud_files_ui` at the button, before its fix |
-| `b27`, `stop`, of `b7fac684` | Queued: `cloud_files_ui` and what shows the same box, bar or notices. All green |
-| `b27`, `faults`, of `b7fac684` | Queued, fourteen faults: the eight of the join, and six for the table above. Red: all nine cases of `batch27_join`; `theyStayWhenTheSettingsCantBeWritten` and the three rows of `aStartPutsThemAside` in `unreadable_presets`; `path_writes`; `theJournalTellsACopyFromAMove`; `aSidecarThatGoesTakesItsRejectionAlong`; `aComparisonNamesIt`; `everyPlaceShowsItTheSameWay`; in `aButtonStopsTheDownload` the rows "both" and "photo view" |
-| `b27`, `room`, of `b7fac684` | Queued: the box without room for larger numbers. Red: all rows of `aButtonStopsTheDownload` |
+| `b27`, `stop`, of `b7fac684` | 8 of 9 green: what shows the same box, bar or notices. Red was `cloud_files_ui`, at two new lines of its test: one looked for the text in the wrong window, one expected the bar with the pointer on the button and not on the photo. `4796cb76` corrects both |
+| `b27`, `stop`, of `4796cb76` | Queued: `cloud_files_ui` alone, all green |
+| `b27`, `faults`, of `4796cb76` | Queued, fourteen faults: the eight of the join, and six for the table above. Red: all nine cases of `batch27_join`; `theyStayWhenTheSettingsCantBeWritten` and the three rows of `aStartPutsThemAside` in `unreadable_presets`; `path_writes`; `theJournalTellsACopyFromAMove`; `aSidecarThatGoesTakesItsRejectionAlong`; `aComparisonNamesIt`; `everyPlaceShowsItTheSameWay`; in `aButtonStopsTheDownload` the rows "both" and "photo view" |
+| `b27`, `room`, of `4796cb76` | Queued: the box without room for larger numbers. Red: all rows of `aButtonStopsTheDownload` |
 
 In the earlier run with faults, the rows of `batch27_join` after the third failed only because a question had been left open. That was corrected, so this run is the first to show them by themselves.
 
