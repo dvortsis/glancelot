@@ -532,16 +532,38 @@ private slots:
         QVERIFY(readOther > 0);
         if (system == "ntfs" || system == "linux") QVERIFY(followed > 0);
     }
+    // The watcher reports every few seconds, also when nothing has changed, so the same pane is asked about again and again.
+    void photosOfOtherFoldersAreLeftAlone_data() {
+        QTest::addColumn<bool>("shown");
+        QTest::addColumn<bool>("proven");
+        QTest::addColumn<bool>("readAgain");
+        QTest::addColumn<bool>("lost");
+        QTest::newRow("shown") << true << true << false << false;
+        QTest::newRow("shown, without a proof") << true << false << false << false;
+        QTest::newRow("shown, read twice") << true << true << true << false;
+        QTest::newRow("on its way") << false << false << false << false;
+        QTest::newRow("gone") << false << false << false << true;
+    }
     void photosOfOtherFoldersAreLeftAlone() {
+        QFETCH(bool, shown); QFETCH(bool, proven); QFETCH(bool, readAgain); QFETCH(bool, lost);
         Pane pane;
         pane.path = pane.readAs = "/g/b";
-        pane.contents = contentsOf(made("b:2"), pane.path, "linux");
-        pane.shown = true;
-        const auto before = listing("a:1 b:2", "linux"), after = listing("a:1", "linux");
-        const auto found = follow({pane}, &*before, *after);
-        QCOMPARE(found.front().what, Answer::Keep);
-        QCOMPARE(found.front().path, QString("/g/b"));
-        QCOMPARE(found.front().contents, pane.contents);
+        if (shown) pane.contents = proven ? contentsOf(made("b:2"), pane.path, "linux") : "stamp:1:" + pane.path;
+        pane.shown = shown;
+        pane.failed = pane.lost = lost;
+        pane.readAgain = readAgain;
+        const auto contents = pane.contents;
+        const auto before = listing("a:1 b:2", "linux");
+        for (const char* now : {"a:1", "a:1", "a:1 b:3", "a:1 b:3"}) {   // there a photo of that name goes, and another one comes
+            const auto after = listing(now, "linux");
+            const auto found = follow({pane}, &*before, *after).front();
+            QCOMPARE(found.what, Answer::Keep);
+            QCOMPARE(found.path, QString("/g/b"));
+            QCOMPARE(found.contents, contents);
+            QCOMPARE(found.lost, lost);
+            QCOMPARE(found.readAgain, readAgain);
+            static_cast<PaneFile&>(pane) = found;
+        }
     }
 };
 QTEST_APPLESS_MAIN(CompareFollowTests)
