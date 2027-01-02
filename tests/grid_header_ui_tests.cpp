@@ -126,6 +126,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(focused("gridFilterInput"), kWait);
         for (const QChar c : typed) QTest::keyClick(h->window, c.toLatin1());
         QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.filterPattern(), typed, kWait);
+        QVERIFY(focused("gridFilterInput")); // the keys stay there when nothing matches any more, which is so from the first "z" on
         QVERIFY(listed(0));
         auto* state = part("gridState"); QVERIFY(state);
         QTRY_VERIFY_WITH_TIMEOUT(state->isVisible(), kWait);
