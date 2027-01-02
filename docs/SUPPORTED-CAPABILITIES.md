@@ -129,7 +129,8 @@ These features came with the October 2026 stack. Their corrections are done and 
 | Breadcrumbs and path completion (F002) | Path bar breadcrumbs, cancellable completion | — |
 | Zoom presets, zoom lock, navigator (F037) | 50/200/400% presets, keep zoom across photos | — |
 | Slideshow (F031) | Start/stop, faster/slower | The timer doesn't wait for an animation to finish (E5) |
-| Reference window (F040) | Pin a photo in a separate window | No check yet for platforms that can't support it |
+| Reference window (F040) | Pin a photo in a separate window. Where the display system can't show a second window, Glancelot says so and pins nothing (`tests/capability_ui_tests.cpp`) | Wayland is **unverified** |
+| What is supported here (F043) | **Settings → Capabilities** shows what this installation, this computer and the open folder support: photo formats, colours, display and source. What Glancelot can't tell is shown as Unknown (`docs/contracts/CAPABILITY.md`) | The bit depth of a photo isn't read yet. Whether a monitor shows the right colours needs a measurement |
 | Focus mode and named layout presets (F049) | Hide bars and panels; cycle presets | — |
 | Details view in the grid (F009) | Details or thumbnails toggle | — |
 | Grid badges (F014) | File-type and failed-preview badges | Rating, dimension and quality badges not delivered |
@@ -180,7 +181,7 @@ Physical accuracy of all of the above (real monitors, calibration, hotplug) is *
 | Reset damaged settings | `glancelot --reset-settings` sets damaged or incompatible settings aside and starts with defaults. | `app/startup_intent.cpp` |
 | Settings backup, preview and restore | `--settings-backup <new-dir>`, `--settings-diff <package>`, `--settings-restore <package> --settings-preview <sf1 fingerprint>`, optionally limited by `--settings-scope` and `--settings-slot` | `app/startup_intent.cpp`; SAFE-MODE-01, state `done` |
 | Atomic settings writes with a last-good copy | Automatic | SYS-03; `docs/verification/SAFE-MODE-01.md` |
-| Crash recovery of each window's last folder and photo | Automatic on next start | SAFE-MODE-01 recovery engine. There is no in-app restore screen yet (F057 UI, packet B9). |
+| Crash recovery of each window's tabs, with their folders and photos | Automatic on next start. If that start opens a photo or a folder instead, a notice offers to bring the tabs back beside it. Until you close the window, the command "Restore tabs after an interruption" does the same. | SAFE-MODE-01 recovery engine; `src/app/restore_offer.hpp`; tests `restore_offer` and `restore_ui` |
 
 Hardware power-loss and sanitizer runs for recovery are **unverified**.
 

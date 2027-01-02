@@ -131,6 +131,33 @@ spans. It never averages p95 values. A one-run smoke remains inadequate for broa
 performance qualification. Startup, filesystem-cache state and native physical
 presentation remain distinct concepts.
 
+## How soon an opened photo is there, with and without a change
+
+first_picture.py compares two builds of one commit: as it is, and without a change that a patch takes back (`git diff <tip> <tip
+without the change> -- app include src`). One call builds both, generates photos of 24, 45 and 67 megapixels, measures in turns and
+prints one table. It needs about 7 minutes after the builds and 1 GB in the work folder, and deletes the photos at the end.
+
+```sh
+python3 tools/perf/first_picture.py --work build/first-picture --without without.patch
+```
+
+--build-only and --measure-only do one half each. On Windows the second half needs the desktop, because only a window in front keeps a
+decoder waiting; the script stops if the window isn't in front. On Linux it runs without a screen, so its pauses are not those of a
+drawn window.
+
+The paced-v1 driver in the app steps with Next, by default 1.5 seconds after each picture. The photos are copies that were neither read
+ahead nor cached. The view (2048 or 3840) is set by the driver, whatever the screen.
+
+| In the table | Meaning |
+| --- | --- |
+| picture | from the start of the photo's first decode_queue to the end of its first decode that made a picture |
+| start | that decode_queue alone: what starting a decoder takes |
+| pause | the longest pause of the interface thread in the second after the picture, seen by a timer of 1 ms |
+| gain, growth | the median without the change minus the one with it; for pauses the other way round |
+
+Before it measures, it looks for a waiting `glancelot-decoder --ahead` in both builds, prints the memory of that process, and stops if
+the build with the change has none or the other has one. The first photo of each process isn't counted.
+
 ## Remaining packet work
 
 Final full viewer Docker checks, owner-controlled baseline failures, worker phase boundary

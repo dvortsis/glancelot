@@ -1,5 +1,6 @@
 #include "glancelot/mutation_service.hpp"
 #include "../core/read_target.hpp"
+#include "glancelot/seen_files.hpp"
 #include "name_guard.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
@@ -14,6 +15,7 @@
 #include <QUuid>
 #include <QRegularExpression>
 #include <QtConcurrent/QtConcurrentRun>
+#include "../core/same_file.hpp"
 #include <optional>
 #include <stop_token>
 #ifdef Q_OS_WIN
@@ -46,7 +48,8 @@ QVariantMap validateName(const QString& parentDirectory, const QString& newName,
 // Never: a call that returns its result at once, perhaps on the GUI thread, where the journal must not be used. Required: nothing runs
 // when it can't be recorded. IfPossible: the user has seen the notice.
 enum class Journaling { Never, Required, IfPossible };
-QVariantMap performRename(const QString& sourcePath, const QString& newName, Journaling journaling);
+// `confirmed`: what the preview named. It must still have the name right before the rename, after the journal was written.
+QVariantMap performRename(const QString& sourcePath, const QString& newName, Journaling journaling, const MutationTarget* confirmed = nullptr);
 QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName, Journaling journaling);
 
 struct RenamePlan {
@@ -57,8 +60,19 @@ struct RenamePlan {
     bool cancelled{};
 };
 
+// Why the item at this path isn't the one the preview named. Empty: it is.
+QString notThePreviewed(const MutationTarget& snapshot) {
+    switch (assets::detail::compareToSnapshot(snapshot)) {
+    case assets::detail::SnapshotState::Same: return {};
+    case assets::detail::SnapshotState::Missing: return QStringLiteral("Missing: it no longer exists.");
+    case assets::detail::SnapshotState::Unknown: return QStringLiteral("Unreadable: it couldn't be checked, so it wasn't renamed.");
+    case assets::detail::SnapshotState::Changed: break;
+    }
+    return QStringLiteral("Changed: it changed after the preview, so it wasn't renamed.");
+}
+
 // Worker: the preview of a rename. Reads only.
-RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, assets::Scope scope, std::stop_token cancel) {
+RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, assets::Scope scope, const SeenFiles& seen, std::stop_token cancel) {
     namespace fs = std::filesystem;
     RenamePlan plan;
     plan.source = clean(sourcePath);
@@ -87,6 +101,13 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, as
     QString error;
     if (error = renameRefusal(plan.source); !error.isEmpty()) {}
     else if (probeError || !plan.snapshot) error = QStringLiteral("Source item does not exist.");
+    else if (const SeenFile was = seen.find(plan.source); assets::detail::requestedByName(was, *plan.snapshot)) {}
+    else if (const auto match = glancelot::detail::matchSeen(was, *plan.snapshot); match != glancelot::detail::SeenMatch::Same) {
+        summary.insert(QStringLiteral("notShown"), true);
+        error = match == glancelot::detail::SeenMatch::Changed ? QCoreApplication::translate("Rename", "It changed after it was shown here, so it wasn't renamed. Cancel, check it, then try again.")
+            : plan.snapshot->kind == TargetKind::Folder ? QCoreApplication::translate("Rename", "It's another folder by now, so it wasn't renamed. Cancel, check it, then try again.")
+                                                        : QCoreApplication::translate("Rename", "It's another file by now, so it wasn't renamed. Cancel, check it, then try again.");
+    }
 
     QVariantList renames, collisions;
     const QFileInfo sourceInfo(plan.source);
@@ -210,6 +231,10 @@ QVariantMap validateName(const QString& parentDirectory, const QString& newName,
             result[QStringLiteral("isCaseOnly")] = true;
             return result;
         }
+    } else if (glancelot::detail::tooLongForCommands(assets::detail::nativePath(targetPath))) { // a new folder, which no command could change again
+        const bool anyName = glancelot::detail::tooLongForCommands(assets::detail::nativePath(cleanParent + QStringLiteral("/x")));
+        result[QStringLiteral("error")] = anyName ? QCoreApplication::translate("Rename", "The path is too long to add a folder here. Shorten the name of a folder above it, then try again.") : QCoreApplication::translate("Rename", "This name makes the path too long. Choose a shorter one.");
+        return result;
     }
 
     // Check collision with another item in parent directory
@@ -256,7 +281,7 @@ QVariantMap MutationService::renamePath(const QString& sourcePath, const QString
     return result;
 }
 
-quint64 MutationService::planRename(const QString& sourcePath, const QString& newName, const QString& scope) {
+quint64 MutationService::planRename(const QString& sourcePath, const QString& newName, const QString& scope, const QVariant& seen) {
     // A newer preview supersedes the one being built and the one waiting. Empty only withdraws.
     d->planStop.request_stop();
     d->planStop = std::stop_source{};
@@ -278,8 +303,8 @@ quint64 MutationService::planRename(const QString& sourcePath, const QString& ne
         const QVariantMap summary = d->ready->summary; // a receiver may withdraw the plan while the next one still reads this
         emit renamePlanReady(id, summary);
     });
-    watcher->setFuture(QtConcurrent::run(d->pool, [sourcePath, newName, scope = assets::detail::scopeFromName(scope), cancel = d->planStop.get_token()] {
-        RenamePlan plan = buildRenamePlan(sourcePath, newName, scope, cancel);
+    watcher->setFuture(QtConcurrent::run(d->pool, [sourcePath, newName, scope = assets::detail::scopeFromName(scope), expected = SeenFiles::from(seen), cancel = d->planStop.get_token()] {
+        RenamePlan plan = buildRenamePlan(sourcePath, newName, scope, expected, cancel);
         if (plan.executable && !plan.cancelled) mutation_journal::markUnrecorded(plan.summary, mutation_journal::cannotRecord());
         return plan;
     }));
@@ -319,14 +344,9 @@ bool MutationService::confirmRename(quint64 id) {
     });
     watcher->setFuture(QtConcurrent::run(d->pool, [plan]() -> QVariantMap {
         // What the preview named or nothing: a replaced or vanished source is reported, never substituted.
-        const auto state = plan->snapshot ? assets::detail::compareToSnapshot(*plan->snapshot) : assets::detail::SnapshotState::Missing;
-        if (state != assets::detail::SnapshotState::Same) {
-            return {{"success", false}, {"oldPath", plan->source}, {"newPath", QString()},
-                    {"error", state == assets::detail::SnapshotState::Missing ? QStringLiteral("Missing: it no longer exists.")
-                            : state == assets::detail::SnapshotState::Unknown ? QStringLiteral("Unreadable: it couldn't be checked, so it wasn't renamed.")
-                                                                              : QStringLiteral("Changed: it changed after the preview, so it wasn't renamed.")}};
-        }
-        return performRename(plan->source, plan->newName, plan->summary.value(QStringLiteral("unrecorded")).toBool() ? Journaling::IfPossible : Journaling::Required);
+        if (const QString why = plan->snapshot ? notThePreviewed(*plan->snapshot) : QStringLiteral("Missing: it no longer exists."); !why.isEmpty())
+            return {{"success", false}, {"oldPath", plan->source}, {"newPath", QString()}, {"error", why}};
+        return performRename(plan->source, plan->newName, plan->summary.value(QStringLiteral("unrecorded")).toBool() ? Journaling::IfPossible : Journaling::Required, &*plan->snapshot);
     }));
     return true;
 }
@@ -413,7 +433,7 @@ journal::TargetSnapshot journalSnapshot(const QString& path) {
     return snapshot;
 }
 // Performs the rename and reports it, without touching the service, so a worker can run it too. Only a worker may record it.
-QVariantMap performRename(const QString& sourcePath, const QString& newName, Journaling journaling) {
+QVariantMap performRename(const QString& sourcePath, const QString& newName, Journaling journaling, const MutationTarget* confirmed) {
     QVariantMap result;
     result[QStringLiteral("success")] = false;
     result[QStringLiteral("oldPath")] = clean(sourcePath);
@@ -470,6 +490,11 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName, Jou
         recording.finish(journal::State::Completed);
     };
 
+    if (const QString why = confirmed ? notThePreviewed(*confirmed) : QString(); !why.isEmpty()) {
+        result[QStringLiteral("error")] = why;
+        finish(why.startsWith(QLatin1String("Missing")) ? journal::Outcome::Missing : why.startsWith(QLatin1String("Changed")) ? journal::Outcome::Changed : journal::Outcome::Failed, why);
+        return result;
+    }
     // Never over anything that stands at the new name, whenever it appeared: the check above only gives an early answer.
     int code = 0;
     if (!renameItem(cleanSource, cleanTarget, code)) {

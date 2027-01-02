@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QRandomGenerator>
 #include <QXmlStreamReader>
+#include <QRegularExpression>
 #include <QtTest>
 #include <atomic>
 #include <chrono>
@@ -174,6 +175,12 @@ private slots:
         QVERIFY(zero.hasStars && !zero.hasFlag && !zero.hasLabel);
         const ReadResult rejected = read(sample("darktable-list"));
         QVERIFY(rejected.hasStars && rejected.hasFlag && rejected.hasLabel);
+        // Another program's rejection doesn't say which stars it hides. Ours does, also that there were none.
+        const QByteArray theirs = described(kXmp + " xmp:Rating=\"-1\"");
+        QVERIFY(read(theirs).starsUnknown && !none.starsUnknown && !zero.starsUnknown);
+        Edit reject;
+        reject.flag = Flag::Reject;
+        QVERIFY(!read(rewrite(theirs, reject).bytes).starsUnknown && !read(rewrite({}, reject).bytes).starsUnknown);
     }
     void labelNamesRoundTrip() {
         for (int i = int(Label::Red); i <= int(Label::Purple); ++i) QCOMPARE(int(labelFromText(labelText(Label(i)))), i);
@@ -595,6 +602,67 @@ private slots:
         QCOMPARE(labelled.contains("pick=\"-1\""), pick == "-1" && (minus || ours.isEmpty()));
         if (rating.isEmpty()) QCOMPARE(labelled.contains("xmp:Rating"), kept > 0); // the stars move there
     }
+    // A rejection whose stars nobody could tell. Its end takes the rating out of the file, so what is inside the photo counts again.
+    void starsThatNobodyCouldTell_data() {
+        QTest::addColumn<QByteArray>("document");
+        const QByteArray all = kXmp + " " + kMedia + " " + kOwn, more = " xmp:CreatorTool=\"Other\" xmp:Label=\"Red\"";
+        Edit reject = flag(Flag::Reject);
+        reject.starsUnknown = true;
+        QTest::newRow("ours, in a new file") << rewrite({}, reject).bytes;
+        QTest::newRow("ours, in another program's file") << rewrite(described(all + more), reject).bytes;
+        QTest::newRow("another program's") << described(all + more + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\" xmpDM:good=\"false\"");
+        QTest::newRow("only its rating") << described(all + more + " xmp:Rating=\"-1\"");
+        QTest::newRow("as an element") << described(all + more, "\n <xmp:Rating>-1</xmp:Rating>\n <xmpDM:pick>-1</xmpDM:pick>\n");
+        QTest::newRow("twice") << described(all + more + " xmp:Rating=\"-1\"", "<xmp:Rating>-1</xmp:Rating>");
+        QTest::newRow("darktable's") << sample("darktable-list");
+    }
+    void starsThatNobodyCouldTell() {
+        QFETCH(QByteArray, document);
+        const QStringList rejection{"Rating", "pick", "good", "RatingBeforeReject"};
+        const ReadResult before = read(document);
+        QVERIFY(before.marks.flag == Flag::Reject && before.starsUnknown && !before.conflicting);
+        for (const Flag value : {Flag::None, Flag::Pick}) {
+            Edit edit = flag(value);
+            edit.starsUnknown = true;
+            const RewriteResult result = rewrite(document, edit);
+            QCOMPARE(refusalName(result.refusal), "none");
+            const ReadResult now = read(result.bytes);
+            QCOMPARE(now.marks.flag, value);
+            QVERIFY(!now.hasStars && !now.starsUnknown && !now.conflicting);
+            QCOMPARE(now.marks.labelText, before.marks.labelText);
+            // Where the document has no namespace for a pick, its declaration comes in with it, and that counts as a difference. Without
+            // these three, which are all that was added, there is none but the rating.
+            if (value == Flag::None || document.contains(kMedia)) QVERIFY(detail::differOnlyIn(rejection, document, result.bytes));
+            else {
+                const QRegularExpression added("(?<!\\s)\\s+" + QRegularExpression::escape(QString::fromLatin1(kMedia)) + "\\s+xmpDM:pick=\"1\"\\s+xmpDM:good=\"true\"");
+                QString rest = QString::fromUtf8(result.bytes);
+                QCOMPARE(rest.count(added), 1);
+                QVERIFY(detail::differOnlyIn({"Rating"}, document, rest.remove(added).toUtf8()));
+            }
+            // No other program finds a rejection either.
+            QVERIFY(!result.bytes.contains("Rating=\"") && !result.bytes.contains("<xmp:Rating>") && !result.bytes.contains("pick=\"-1\"") && !result.bytes.contains("RatingBeforeReject"));
+            QVERIFY(!rewrite(result.bytes, edit).changed);
+        }
+        QCOMPARE(read(rewrite(document, flag(Flag::None)).bytes).hasStars, true); // without that word it is a 0, as before
+    }
+    void aRejectionWithoutKnownStars() {
+        Edit reject = flag(Flag::Reject), pick = flag(Flag::Pick);
+        reject.starsUnknown = pick.starsUnknown = true;
+        const QByteArray ours = rewrite({}, reject).bytes;
+        QVERIFY(ours.contains("RatingBeforeReject=\"-1\""));
+        QVERIFY(!rewrite(ours, reject).changed);
+        // It is still ours: when another program rates the photo, it is over.
+        const QByteArray rated = QByteArray(ours).replace("xmp:Rating=\"-1\"", "xmp:Rating=\"3\"");
+        QVERIFY(rated != ours);
+        QCOMPARE(read(rated).marks, (Marks{3, Flag::None, 0, Label::None, {}}));
+        QVERIFY(!read(rated).conflicting && !read(rated).starsUnknown);
+        // Once the stars are known, they go in, and so does a 0.
+        for (const int known : {4, 0}) QCOMPARE(read(rewrite(rewrite(ours, {known, Flag::Reject, {}}).bytes, flag(Flag::None)).bytes).marks.stars, known);
+        // A document that says its stars keeps them, and a rating that can't be read stays.
+        QCOMPARE(rewrite(described(kXmp + " xmp:Rating=\"4\""), reject).after.starsBeforeReject, 4);
+        QCOMPARE(rewrite(rewrite(described(kXmp + " xmp:Rating=\"4\""), reject).bytes, pick).after.stars, 4);
+        QVERIFY(rewrite(described(kXmp + " xmp:Rating=\"x\""), pick).bytes.contains("xmp:Rating=\"x\""));
+    }
     void anotherProgramRatesARejectedPhoto() {
         for (const QByteArray& was : {QByteArray(" xmp:Rating=\"4\""), QByteArray()}) {
             const QByteArray rejected = rewrite(described(kXmp + was), flag(Flag::Reject)).bytes;
@@ -693,6 +761,7 @@ private slots:
         row("texts that would join", described(both, text + "<xmpDM:good>false</xmpDM:good>" + text), Refusal::ValueTooLong);
         const QByteArray part(400 * 1024, ' '), good = "<xmpDM:good>false</xmpDM:good>";
         row("three texts that would join", described(both, part + good + part + "<glancelot:RatingBeforeReject>4</glancelot:RatingBeforeReject>" + part), Refusal::ValueTooLong);
+        row("texts that would join where the rating is", described(all + " xmpDM:pick=\"-1\"", text + "<xmp:Rating>-1</xmp:Rating>" + text), Refusal::ValueTooLong);
         row("texts with an element between them", described(both, text + good + "<a/>" + text), Refusal::None);
         row("texts with an element that stays", described(both, text + "\r" + good + text), Refusal::None);
         row("shorter ones", described(both, text + "<xmpDM:good>false</xmpDM:good>"), Refusal::None);
@@ -748,8 +817,10 @@ private slots:
         QCOMPARE(result.marks.flag, reason == Refusal::None ? Flag::Reject : Flag::None);
         QCOMPARE(result.conflicting, reason != Refusal::None);
         int refused = 0;
-        // Between them, the first two write and remove whatever any of these does. The others only cost time with a large file.
-        QList<Edit> edits{Edit{3, Flag::Pick, {}}, flag(Flag::None)};
+        // Between them, the first three write and remove whatever any of these does. The others only cost time with a large file.
+        Edit unknown = flag(Flag::None);
+        unknown.starsUnknown = true;
+        QList<Edit> edits{Edit{3, Flag::Pick, {}}, flag(Flag::None), unknown};
         if (document.size() < 200000) edits << stars(0) << flag(Flag::Pick);
         for (const Edit& edit : edits) {
             const RewriteResult lifted = rewrite(document, edit);
@@ -821,7 +892,10 @@ private slots:
             const ReadResult result = read(document);
             if (result.refusal != Refusal::None) { ++tooFar; continue; }
             const bool marked = document.contains("-1");
-            const auto both = [&](const QByteArray& d) { return rewrite(d, stars(5)).refusal == Refusal::None && rewrite(d, flag(Flag::None)).refusal == Refusal::None; };
+            Edit unknown = flag(Flag::None);             // it takes the rating out as well
+            unknown.starsUnknown = true;
+            const auto both = [&](const QByteArray& d) {
+                return rewrite(d, stars(5)).refusal == Refusal::None && rewrite(d, flag(Flag::None)).refusal == Refusal::None && rewrite(d, unknown).refusal == Refusal::None; };
             if (result.marks.flag == Flag::Reject) {
                 ++rejected;
                 QCOMPARE(result.editRefusal, Refusal::None);

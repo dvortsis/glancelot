@@ -1,7 +1,9 @@
 #pragma once
+#include "file_operations.hpp"
 #include <QAbstractListModel>
 #include <QSet>
 #include <QStringList>
+#include <QVariant>
 #include <memory>
 
 // Lead-frozen FILE-GRID-01 model contract: the mixed file-manager grid (folders + all regular files).
@@ -9,6 +11,7 @@
 //  * Listing runs on a worker; each request carries a generation and results older than the newest are dropped.
 //  * Selection is a set of stable path keys (case-insensitive on Windows), never row indices. A relisting keeps
 //    the keys that still exist and drops the rest; anchor and cursor follow the same rule.
+//  * A selected row stays selected when another file has taken its name, and a command leaves that one out (seenFiles()).
 //  * The model holds no listing while inactive (setActive(false)) and bounds entries via listDirectory's limit.
 //  * Activation decisions are reported, not executed: QML calls viewer.navigateDirectory/open itself. Unsupported
 //    files are never decoded, thumbnailed or launched.
@@ -32,6 +35,9 @@ class DirectoryEntryModel : public QAbstractListModel {
     Q_PROPERTY(QString selectedBytesFormatted READ selectedBytesFormatted NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedSummary READ selectedSummary NOTIFY selectionChanged)
     Q_PROPERTY(int cursorRow READ cursorRow NOTIFY selectionChanged)
+    // Another number each time that a selected row begins to stand for an earlier file than its name has now, so that the tiles on
+    // screen answer with tileShown(). 0: there is no such row. Only a new number is told.
+    Q_PROPERTY(int ticksBehind READ ticksBehind NOTIFY ticksBehindChanged)
     Q_PROPERTY(QString currentImage READ currentImage WRITE setCurrentImage NOTIFY currentImageChanged)
     Q_PROPERTY(quint64 epoch READ epoch NOTIFY epochChanged)
     Q_PROPERTY(QString filterPattern READ filterPattern WRITE setFilterPattern NOTIFY filterChanged)
@@ -43,7 +49,8 @@ public:
     enum Role { NameRole = Qt::UserRole + 1, PathRole, KindRole, LinkRole, HiddenRole, SizeRole, ModifiedRole,
                 SelectedRole, CursorRole, CurrentRole,
                 // META-ROLES (appended; existing values unchanged). Undefined QVariant while unknown.
-                CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole };
+                CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole,
+                OwnRatingRole }; // C2B: the rating inside the file, whatever a sidecar says
     enum SelectMode { Replace, Toggle, Range, ExtendRange };
     Q_ENUM(SelectMode)
     explicit DirectoryEntryModel(QObject* parent = nullptr);
@@ -83,6 +90,17 @@ public:
     QString selectedBytesFormatted() const;
     QString selectedSummary() const;
     Q_INVOKABLE QStringList selectedPaths() const;     // listing order
+    // For a command that acts on rows: which files they stand for, as a SeenFiles (glancelot/seen_files.hpp). That is the file that a
+    // tile's picture was read from, else what the listing had for the name: kind, size and modified time. A selected row stands for
+    // the file that was selected until tileShown(). It shares what the model has, so it costs the same for one row and for all.
+    Q_INVOKABLE QVariant seenFiles() const;
+    // Which file the thumbnail of `path` was read from, of this epoch (ThumbnailService::pictureRead()).
+    void pictureRead(const QString& path, quint64 epoch, const glancelot::SeenFile& file);
+    // The tile is on screen with its picture, so from now on a selected row stands for that file.
+    Q_INVOKABLE void tileShown(const QString& path);
+    int ticksBehind() const;
+    // The row is selected and stands for an earlier file, so selecting it again is what helps. Can change with ticksBehind.
+    Q_INVOKABLE bool standsForEarlier(const QString& path) const;
     Q_INVOKABLE int rowOf(const QString& path) const;  // -1 when absent
     Q_INVOKABLE QString pathAt(int row) const;
     Q_INVOKABLE QString kindAt(int row) const;         // "folder" | "image" | "file" | ""
@@ -103,6 +121,11 @@ public:
     Q_INVOKABLE void setFilter(const QString& pattern, bool persistent = false);
     Q_INVOKABLE void clearFilter();
     Q_INVOKABLE void toggleFilterPersistence();
+    // C2B, the filter by marks: of the photos only these show, by path key (directory_scan::keyFor), and nothing else does. Combines with the
+    // other two. Null: no such filter. A later set of the same filter changes the rows in place, so the view and the selection stay. Its
+    // owner is CullingController: clearFilter() leaves it alone, and hasFilter counts it.
+    void setPhotoPass(std::shared_ptr<const QSet<QString>> keys);
+    Q_INVOKABLE QStringList photoPaths() const; // C2B: all photos that the filters leave, in the order of the rows
 
     QString currentImage() const; void setCurrentImage(const QString& path);
     quint64 epoch() const;
@@ -111,7 +134,8 @@ public:
     Q_INVOKABLE QString thumbnailSource(int row, int edge) const;
 signals:
     void directoryChanged(); void countChanged(); void loadingChanged(); void selectionChanged(); void arrivingChanged();
-    void sortStateChanged(); void hiddenOnlyChanged();
+    void sortStateChanged(); void hiddenOnlyChanged(); void ticksBehindChanged();
+    void picturesBehind(); // the listing found other files than some tiles show; thumbnails must re-request
     void currentImageChanged(); void epochChanged(); void filterChanged();
     // Listing failed or the folder became inaccessible; message is user-facing.
     void listingFailed(const QString& message);

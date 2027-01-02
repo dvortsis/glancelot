@@ -436,7 +436,7 @@ private:
         if (open_ != NoProperty) insideProperty();
         else if (inDescription_ && depth_ == rdf_ + 2) {
             startProperty();
-            joinText((open_ == Good || open_ == Kept) && !separates(text_, tag_.begin));
+            joinText((open_ == Good || open_ == Kept || open_ == Rating) && !separates(text_, tag_.begin));
         } else if (inRdf_ && depth_ == rdf_ + 1 && isRdf(QLatin1StringView("Description"))) startDescription();
         else if (depth_ == 1 && (xml_.name() == QLatin1StringView("xmpmeta") || xml_.name() == QLatin1StringView("xapmeta"))) meta_ = xml_.namespaceUri() == kMetaUri;
         else if ((depth_ == 1 || (depth_ == 2 && meta_)) && isRdf(QLatin1StringView("RDF"))) {
@@ -661,10 +661,13 @@ struct State {
     bool rated{};                    // there is a rating, of whatever kind
     bool ours{};                     // RatingBeforeReject is there, so the rejection was made here
     int kept{};                      // what it says, 0 if that is nothing useful
+    bool keptUnknown{};              // it is there and says no number: nobody could tell the stars
     Flag flag{Flag::None};
     int stars{};                     // the photo's stars: also those a rating of -1 hides, or that are left when another
                                      // program has removed the rating
     bool onlyKept() const { return !rated && stars > 0; } // in our property alone, so an edit has to write them
+    bool starsUnknown() const { return rating == -1 && (!ours || keptUnknown); }
+    bool saysStars() const { return (rating && !starsUnknown()) || onlyKept(); }
     QString label;
     bool listed{}; // darktable's list has a color
     bool conflicting{};
@@ -728,6 +731,7 @@ State stateOf(const Document& document, bool stuck = false) {
     if (state.minusRating && !state.rating) state.rating = -1;
     if (state.minusPick && !state.pick) state.pick = -1;
     state.kept = kept.value_or(0);
+    state.keptUnknown = state.ours && !kept;
     judge(state, good, stuck);
     state.listed = listed.has_value();
     state.label = label.value_or(QString());
@@ -757,6 +761,8 @@ struct Assignment { Property property; std::optional<QString> text; };
 using Plan = std::vector<Assignment>;
 Plan planOf(const Edit& edit, const State& now, const Document& document) {
     const auto has = [&](Property p) { return std::any_of(document.found.begin(), document.found.end(), [&](const Occurrence& o) { return o.property == p; }); };
+    // The caller couldn't tell the stars, and neither does the document. So no number may say that there are none.
+    const bool unknown = edit.starsUnknown && !edit.stars && !now.saysStars();
     Plan plan;
     const auto set = [&](Property p, const QString& text) { plan.push_back({p, text}); };
     const auto remove = [&](Property p) { if (has(p)) plan.push_back({p, std::nullopt}); };
@@ -769,9 +775,11 @@ Plan planOf(const Edit& edit, const State& now, const Document& document) {
         set(Rating, QStringLiteral("-1"));
         set(Pick, QStringLiteral("-1"));
         set(Good, QStringLiteral("false"));
-        set(Kept, QString::number(edit.stars.value_or(now.stars))); // always, also 0: it says that the rejection is ours
+        // Always, also 0: it says that the rejection is ours. -1 is no number of stars, so it stands for "not known".
+        set(Kept, QString::number(unknown ? -1 : edit.stars.value_or(now.stars)));
     } else if (edit.stars || edit.flag) {
-        if (edit.stars || now.minusRating || now.onlyKept()) set(Rating, QString::number(edit.stars.value_or(now.stars)));
+        if (unknown && now.minusRating) remove(Rating); // the one inside the photo counts again
+        else if (edit.stars || now.minusRating || now.onlyKept()) set(Rating, QString::number(edit.stars.value_or(now.stars)));
         if (edit.flag == Flag::Pick) {
             set(Pick, QStringLiteral("1"));
             set(Good, QStringLiteral("true"));
@@ -1105,6 +1113,7 @@ ReadResult read(const QByteArray& document, std::stop_token cancel) {
     result.hasStars = state.rating.has_value() || state.onlyKept();
     result.hasFlag = state.pick.has_value() || state.minusRating;
     result.hasLabel = !state.label.isEmpty();
+    result.starsUnknown = state.starsUnknown();
     result.conflicting = state.conflicting;
     return result;
 }

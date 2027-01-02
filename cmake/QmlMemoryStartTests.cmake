@@ -1,4 +1,4 @@
-# QML-GC-CRASH: the shipped program sets how QML memory is collected before its QML engine is made, and keeps a value that is set.
+# QML-GC-CRASH: the shipped program makes its QML engine with the settings that don't crash, keeps values that are set, and passes none on.
 if(BUILD_TESTING)
   qt_add_executable(qml_memory_start_tests tests/qml_memory_start_tests.cpp)
   target_link_libraries(qml_memory_start_tests PRIVATE Qt6::Core Qt6::Test)

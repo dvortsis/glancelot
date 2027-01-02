@@ -8,6 +8,8 @@ On Windows, double-click **Test Glancelot.cmd** to build, run tests, package and
 
 ## Run
 
+[Install Glancelot on Windows](docs/INSTALLING.md) explains the installer and the portable version, how to check your download, and what to do when Windows warns you.
+
 Windows portable package: extract `dist/Glancelot.zip` and run `bin/glancelot.exe`. Keep `glancelot-decoder.exe` beside it. Open with Ctrl+O or drop a supported image ([formats per platform](docs/SUPPORTED-CAPABILITIES.md#image-formats)). Right/Left browse; Page Down/Up jump folders; F fits; 1 shows actual size; R rotates the view; F11 fullscreen; Ctrl+, opens Settings; Ctrl+Shift+P finds a command (Settings → Controls). Drag to pan, Ctrl+wheel zooms, right-button hold shows the loupe. Settings → Controls lists every command: search it, run one with Enter, and remap or clear its shortcut. Settings also hold wheel, folder-boundary, file-order and panel behavior. S cycles file order (name, modified, size, shuffle); Shift+S reverses it. T toggles the filmstrip; Ctrl+B shows the folder tree. Files change only on explicit commands. Delete moves the selection to the Recycle Bin/Trash and F2 renames, each after a confirmation dialog. Ctrl+X then Ctrl+V moves files at once when there is nothing to decide. It asks first if a name is already taken (Keep both or Skip), if a file has companions such as a RAW original or a sidecar, or if something can't be moved. An existing file is never replaced. Each window remembers its own last successfully opened photo by opening order; explicit file arguments override resume.
 
 ## Appearance

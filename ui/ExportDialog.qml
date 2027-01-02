@@ -12,6 +12,7 @@ Item {
     id: flow
     property var host
     property var targetsProvider: null // () => the paths the command would export right now
+    property var seenProvider: null    // () => the files that are shown under them right now (SeenFiles)
     readonly property bool modal: dialog.visible || saveDialog.visible
     signal notice(string text)
     signal flowClosed()
@@ -90,7 +91,7 @@ Item {
         result = null
         clearMessages()
         phase = "checking"
-        jobId = service.prepare(paths)
+        jobId = service.prepare(paths, seenProvider ? seenProvider() : undefined)
     }
     function checkSelection() {
         if (!dialog.visible || !targetsProvider) return
@@ -158,6 +159,8 @@ Item {
                   changed: qsTr("It changed after the dialog opened."),
                   duplicate: qsTr("It's already in the list."),
                   outsideRoot: qsTr("It's outside the chosen folder."),
+                  anotherFile: qsTr("Another item has its name by now."),
+                  changedSinceSeen: qsTr("It changed after it was shown here."),
                   unrepresentable: qsTr("Its name can't be written as text.") })[reason] || qsTr("It couldn't be included.")
     }
     function cancelOrBack() {
@@ -259,6 +262,12 @@ Item {
                         visible: flow.summary !== null && flow.phase !== "checking" && flow.summary.unavailable > 0
                         text: flow.summary ? (flow.summary.unavailable === 1 ? qsTr("1 selected item can't be included, because it's missing or its name can't be written as text.")
                                                                              : qsTr("%1 selected items can't be included, because they're missing or their names can't be written as text.").arg(flow.number(flow.summary.unavailable))) : ""
+                    }
+                    Caption {
+                        objectName: "exportNotSeen"
+                        visible: flow.summary !== null && flow.phase !== "checking" && flow.summary.notSeen > 0
+                        text: flow.summary ? (flow.summary.notSeen === 1 ? qsTr("1 selected item isn't included, because it was replaced or changed after it was shown here.")
+                                                                         : qsTr("%1 selected items aren't included, because they were replaced or changed after they were shown here.").arg(flow.number(flow.summary.notSeen))) : ""
                     }
                 }
 

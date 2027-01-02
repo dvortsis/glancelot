@@ -1,4 +1,5 @@
-// Test-only decoder peer. Generated pixels and bounded control data; no media IO.
+// Test-only decoder peer. Generated pixels and bounded control data; no media IO. With "sourceToken":"file" it names the file's own
+// revision, and with "color":"file" the picture has the colour whose name is all that the file contains; an empty file is damaged.
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "../src/app/fs_source_token.hpp"
 #include "../src/app/transfer_segment.hpp"
 #include "../src/worker/decode_protocol.hpp"
 
@@ -44,6 +46,12 @@ int main(int argc,char** argv) {
     auto config=document.object();
     const auto overrides=config.value("files").toObject().value(QFileInfo(file).fileName()).toObject();
     for(auto it=overrides.begin();it!=overrides.end();++it)config[it.key()]=it.value();
+    if(config.value("sourceToken").toString()==QLatin1String("file"))config["sourceToken"]=fs_watch::probeSourceToken(file);
+    if(config.value("color").toString()==QLatin1String("file")) {
+        QFile named(file);if(!named.open(QIODevice::ReadOnly))return send({{"phase","error"},{"error","Cannot read this file"}})?1:3;
+        const auto colour=QString::fromUtf8(named.read(32)).trimmed();
+        if(colour.isEmpty())config["error"]="Image decode failed";else config["color"]=colour;
+    }
     const auto token=[&]{return config.value("sourceToken").isUndefined()?QJsonValue("r1:"+QString(64,'a')):config.value("sourceToken");};
     auto pause=[&](const char* key){QThread::msleep(unsigned(qBound(0,config.value(key).toInt(),60000)));};
     if(revision) {

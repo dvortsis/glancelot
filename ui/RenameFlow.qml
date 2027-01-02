@@ -38,6 +38,7 @@ Item {
     // ASSET-GROUP: what the rename leaves behind, from a worker, and the choice. File-only every time, never remembered.
     property string renameScope: "file"
     property var renamePlan: null
+    property var renameSeen
     property real renamePlanId: 0
     readonly property var renamePreviews: {
         const names = {}
@@ -94,7 +95,7 @@ Item {
         function onViewCommand(id) {
             if (id === "rename") {
                 const target = root.host.actionTarget().current
-                if (target.length > 0) root.openRename(target)
+                if (target.length > 0) root.openRenameSeen(target, root.host.actionSeen())
                 else root.host.nothingToTake()
             }
             else if (id === "new-folder") {
@@ -112,10 +113,13 @@ Item {
         }
     }
 
-    function openRename(targetPath) {
+    function openRename(targetPath) { openRenameSeen(targetPath, undefined) }
+    // `seen`: the file that was shown under this path (SeenFiles), which every preview of this dialog is compared with.
+    function openRenameSeen(targetPath, seen) {
         if (!targetPath || targetPath.length === 0) return
         if (!mutationService) return
 
+        renameSeen = seen
         renameTargetPath = targetPath.replace(/\\/g, "/")
         // Extract parent directory and name
         const cleanPath = renameTargetPath.replace(/\/+$/, "")
@@ -172,9 +176,22 @@ Item {
         newFolderDialog.open()
     }
 
+    property int renameMarks: 0
+    Connections {
+        target: viewer.culling
+        function onMarksSettled(id, now) {
+            if (id !== root.renameMarks) return
+            root.renameMarks = 0
+            if (renameDialog.visible) root.planPreview()
+        }
+    }
     function planPreview() {
         previewDelay.stop()
-        renamePlanId = mutationService.planRename(renameTargetPath, renameField.text, renameScope)
+        // C2B: after the marks of this item have been written. Else they would end up beside the old name.
+        renamePlanId = 0
+        renameMarks = viewer.culling.settle([renameTargetPath], "", false)
+        if (renameMarks !== 0) return
+        renamePlanId = mutationService.planRename(renameTargetPath, renameField.text, renameScope, renameSeen)
     }
     function setRenameScope(next) {
         if (next === renameScope || renameBusy) return
@@ -207,10 +224,14 @@ Item {
         }
         const id = renamePlanId
         renamePlanId = 0 // a plan runs once; the next attempt gets its own
+        viewer.culling.reserve("rename", [renameTargetPath]) // C2B: until it has its new name
         if (!mutationService.confirmRename(id)) {
+            viewer.culling.reserve("rename", [])
             renameWaiting = false
             endedBadly = true
-            renameFailure = renameErrorText(renamePlan.error)
+            renameFailure = renamePlan.notShown && fileGrid.ticksBehind && fileGrid.standsForEarlier(renameTargetPath)
+                ? qsTr("It was replaced or changed after you selected it, so it wasn't renamed. Cancel, check it, select it again, then try again.")
+                : renameErrorText(renamePlan.error)
             sayRenameFailure()
             return
         }
@@ -245,6 +266,7 @@ Item {
     function renameEnded(result) {
         const here = renameRunningShown
         const path = renameRunningPath
+        viewer.culling.reserve("rename", [])
         renameRunning = 0
         renameRunningShown = false
         if (!result.success) endedBadly = true
@@ -265,6 +287,7 @@ Item {
     function renameOffered(id, plan) {
         const here = renameRunningShown
         const path = renameRunningPath
+        viewer.culling.reserve("rename", [])
         renameRunning = 0
         renameRunningShown = false
         if (!here) {
@@ -283,6 +306,7 @@ Item {
         openRename(report.path)
         mutationService.planRename("", "", "file") // there is nothing to rename
         renamePlanId = 0
+        renameMarks = 0
         renameIsFolder = report.folder // the old name is gone, so nobody can look
         renameStranded = true
         renameFailure = report.text

@@ -15,6 +15,7 @@
 #include <memory>
 #include <new>
 #include <thread>
+#include "drive_look.hpp"
 #include "fs_monitor.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filmstrip_model.hpp"
@@ -416,6 +417,7 @@ private slots:
         hooks.beforeNavigation = [gate] {
             while (!gate->release) { gate->entered = true; QThread::msleep(1); } // sleep-ok: the gate itself
         };
+        glancelot::drive_look::testStuckMs = 60000; const auto asInTheApp = qScopeGuard([] { glancelot::drive_look::testStuckMs = 0; }); // a job that hangs isn't passed here
         ViewerController viewer; const auto open = qScopeGuard([gate] { gate->release = true; });
         viewer.setBoundaryMode("continue"); viewer.open(file(2));
         SETTLE(viewer);

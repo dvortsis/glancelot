@@ -24,6 +24,7 @@
 #include <optional>
 
 namespace glancelot::detail {
+class DecoderAhead;
 
 // Why a session ended before a result. Callers map these to their own text (the decode path) or drop the
 // request silently (prefetch).
@@ -74,6 +75,7 @@ public:
         QStringList leadingArguments;         // test seams, placed before the worker's own arguments
         DecodeTier tier{DecodeTier::Full};
         int edge{};                           // Fit and a scaled Preview: the bucket (isFitBucket). 0: not scaled
+        DecoderAhead* ahead{};                // takes the decoder that waits there, if any, and has the next one started. Scaled only
     };
     // What a probe says about the photo, already checked against the request.
     struct Probe {
@@ -130,6 +132,7 @@ public:
     QPointer<QProcess> runningProcess() const { return process; }
     quint64 generation() const { return request.generation; }
     qint64 admitted() const { return admittedShare; } // its share of the scheduler's memory
+    std::weak_ptr<IoJobLease> booked() const { return lease; }     // to give back what a worker booked that can't be ended
     Need need() const { return {admittedBytes,admittedHeld}; }     // of the admitted decode; nothing if there is none
 
     static QString defaultProgram();
@@ -146,6 +149,8 @@ public:
 
 private:
     bool current(const QProcess* candidate) const { return owns(candidate)&&request.generation==currentGeneration(); }
+    void launch(bool takeWaiting);
+    bool replaceWaiting(const QProcess* candidate);
     void fail(DecodeFailure failure,const QString& detail={});
     void readOutput(QProcess* candidate);
     void deliver(Result result);
@@ -158,6 +163,9 @@ private:
     // Shared so a handler that starts the next request never destroys the handler that is running.
     std::shared_ptr<const Handlers> handlers=std::make_shared<Handlers>();
     QProcess* process{};
+    // DECODER-AHEAD. What became of the decoder that waited: this session has it and has heard nothing from it yet, or has its
+    // answers, or it ended without one and a fresh decoder has its request.
+    enum class Waited { None, Silent, Answered, Replaced } waited{Waited::None};
     std::shared_ptr<IoJobLease> lease;
     std::shared_ptr<TransferSegment> transfer;
     quint64 session{};                 // names one start(): a copy that ends after its session is dropped

@@ -158,11 +158,12 @@ private slots:
         QCOMPARE(viewer.textScale(), 1.5);
         QCOMPARE(viewer.reducedMotion(), true);
 
-        // Verify preservation of existing unknown key and presence of new unknown key
+        // An unknown key that was here stays, and one from the file isn't taken over (settings_keys.hpp)
         QJsonObject merged;
         glancelot::readSettings(merged);
         QCOMPARE(merged.value("customPluginOption").toString(), QStringLiteral("preserved_value"));
-        QCOMPARE(merged.value("importedSpecialKey").toString(), QStringLiteral("new_value"));
+        QVERIFY(!merged.contains("importedSpecialKey"));
+        QCOMPARE(viewer.status(), QStringLiteral("Settings imported. One entry in the file isn't a preference, so it was left out. Favorites, open tabs and display settings stay as they are on this computer."));
 
         // Reject invalid JSON
         const QString badJsonPath = tempDir.filePath("bad.json");

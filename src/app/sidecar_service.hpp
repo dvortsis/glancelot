@@ -31,7 +31,7 @@ enum class Code : std::uint8_t {
     BadPath,         // not a photo's full path, or one that ends in a dot or a space
     NotAFile,        // the sidecar is a link or a folder
     ReadOnly,        // the sidecar is write-protected
-    Unreadable,      // the folder or a sidecar can't be read, or the photo for a rejection that has to keep its stars (`help` is set)
+    Unreadable,      // the folder or a sidecar can't be read, or none of the photos for a rejection that has to keep their stars (`help` is set)
     Refused,         // the sidecar can't be edited safely; `detail` is xmp::refusalName
     Unrecorded,      // the journal can't record the change; WriteResult::why says more. Nothing was written
     WorkerFailed,    // the worker process ended, hung or answered nonsense. Nothing was written
@@ -53,14 +53,7 @@ struct PhotoResult {
     bool hasStars{}, hasFlag{}, hasLabel{};                // about `marks`, as in PhotoMarks
     bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{};    // the same
     QString help{};              // for the user, translated: what helps when the code alone doesn't say it. Mostly empty
-};
-struct WriteResult {
-    quint64 id{};
-    int written{}, unchanged{}, failed{};   // photos
-    QString why{};               // for Unrecorded: the reason that mutation_journal::unrecordedText explains
-    QString note{};              // for the user, translated: these marks are saved, but the drive reported an error. Once for each folder as
-                                 // long as the app runs, and one folder in each result
-    std::vector<PhotoResult> photos{};      // in the order they were passed
+    bool starsUnread{};          // `marks` has 0 stars because a rejection inside a file had to end, and nobody can tell the other half's stars
 };
 struct PhotoMarks {
     QString photo;
@@ -71,11 +64,23 @@ struct PhotoMarks {
     // The photo's sidecars disagree about this mark, or one contradicts itself; `marks` has what the first one says. Two rejections
     // agree, whatever stars they hide. What is inside the photo is never compared: a sidecar that says something else wins.
     bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{};
+    bool starsElsewhere{};       // a rejected photo has stars in another of its sidecars than the one that `marks` has the stars of
     // For a RatingOverlay: -1 for a rejected photo, 0 to 5, or empty.
     std::optional<std::int8_t> rating() const {
         if (hasFlag && marks.flag == xmp::Flag::Reject) return std::int8_t(-1);
         return hasStars ? std::optional(std::int8_t(marks.stars)) : std::nullopt;
     }
+};
+struct WriteResult {
+    quint64 id{};
+    int written{}, unchanged{}, failed{};   // photos
+    QString why{};               // for Unrecorded: the reason that mutation_journal::unrecordedText explains
+    QString note{};              // for the user, translated: these marks are saved, but the drive reported an error. Once for each folder as
+                                 // long as the app runs, and one folder in each result
+    std::vector<PhotoResult> photos{};      // in the order they were passed
+    // Photos that weren't passed and share a sidecar that now has the edit: the JPEG of a RAW file, or the other way round. As read after
+    // the write.
+    std::vector<PhotoMarks> halves{};
 };
 struct Options {
     QString program{};           // the decoder; empty for the one beside the app
@@ -86,6 +91,7 @@ struct Options {
     int closeMs{5000};           // what queued writes get when the app closes
     int momentMs{2000};          // what the empty sidecars of one write get, all together, for the program that may be saving them
     int maxQueuedPhotos{100000}; // in all writes that wait or run, and as many in reads. A single request is always taken
+    std::function<void()> beforeReadForTesting{}; // on the reading thread, before each read
 };
 // Test-only: true makes the sync of that new sidecar fail, as a full disk does.
 using SyncFault = bool (*)(const QString& path);
@@ -121,8 +127,12 @@ public:
     // write it once. While the last write is still waiting, another one for the same photos joins it and gets the same id, so quick key
     // presses become one write of the last value. 0, with nothing queued, for an edit or a list that makes no sense, a full queue
     // (kMaxQueued, Options::maxQueuedPhotos), or an app that is closing.
-    // A rejection keeps the stars that the photo shows, from another sidecar or from inside the photo: the service reads them, and
-    // refuses the rejection if it can't.
+    // Pass only what was asked for. Stars that nobody asked for are found out when the sidecar is written, from what it says then, for
+    // both photos if a RAW file and its JPEG share it:
+    //  - A rejection keeps the stars that the photo shows, from another sidecar or from inside. If they can't be read, it is refused.
+    //  - A pick or Flag::None on a rejected photo brings the stars back that the sidecar keeps, else the ones inside either photo. If one
+    //    of them is rejected inside and has none, it writes 0, or the rejection inside would go on. If they can't be read, no stars.
+    //  - Stars inside the other photo that can't be read are left out. They are often only online, and that is no reason to refuse.
     quint64 write(const QStringList& photos, const xmp::Edit& edit);
     std::optional<xmp::Edit> pendingEdit(const QString& photo) const;
     bool writesPending() const;

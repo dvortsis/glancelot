@@ -2,8 +2,8 @@
 
 - Branch `claude/qml-gc-crash`, base `89e800ca` (`origin/main`), not stacked.
 - Code and tests: `ea6a018512ca63b0bd7701862699f4f25f66f422`. Later commits change only this document.
-- **The setting alone isn't enough, so this packet isn't finished.** With a collection at every allocation, a copy of our layout code crashes in compiled JavaScript with the setting and without it. With the interpreter it doesn't.
-- The second step measures the interpreter and tries all variants on the real screens. Then one variant goes into the app and the tests. See "Second step".
+- **The setting alone isn't enough.** With a collection at every allocation, a copy of our layout code crashes in compiled JavaScript with the setting and without it. With the interpreter it doesn't.
+- The second step is done, and the lead chose the interpreter with limit 0. See "The choice".
 
 ## What was seen
 
@@ -90,6 +90,25 @@ The tests load QML as source, so all of it runs as JavaScript there. The shipped
 Windows: the same runs, and a second plan for the commit that crashed (`b1f6f74c`) with `restart_report_ui` 12 times in each variant. Of seven targeted Windows runs in the logs, on different commits, one crashed. Twelve clean runs exclude only a rate above about 22 %.
 
 What would prove the cause: a crash dump with Qt's symbols, which shows the value on the JavaScript stack and who left it there.
+
+## The choice
+
+January 2, 2027, by the lead: **the interpreter, and each collection in one go.** Linux runs of the second step, on `ef93898f`:
+
+| Run | Result |
+|---|---|
+| provoke, 33 programs | No crash and no wrong value in any variant, in the real window too. 32 passed. `gcp_app` failed in every variant because its last scene runs into the replay's own deadline |
+| snippets | Crashes only with compiled JavaScript. `weakmap` is wrong at limit 1 only |
+| budget, 14 programs | All passed, with the interpreter at both limits |
+| measure, photo step, median | 16.5 ms today, 21.0 ms with the choice, 17.0 ms with the interpreter and Qt's own limit |
+| measure, photo step, 95 of 100 | 24.4 ms today, 25.4 ms with the choice |
+| measure, page, jump, wheel, key in the filter | 0 to 5 % slower than today |
+
+- The interpreter takes away the crash that the small programs show. Limit 0 takes away the slices, whose two faults (first two rows of the table above) the code can't rule out for us. So the choice covers both, for about 4 ms in the median photo step without a graphics card.
+- The app sets both variables before any thread starts, and takes them back once its QML engine is made. Qt reads them only then, so programs that the app opens don't get them. A value that is set already stays.
+- `--report` has `qml_made_with` and `qml_variables` in place of `qml_gc_time_limit`.
+- **Fail-before, second part:** the fault run clears both variables at the start and takes both CTest entries away. Every row must be red.
+- Windows is unverified until its run.
 
 ## The pauses
 

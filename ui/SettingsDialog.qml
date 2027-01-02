@@ -22,7 +22,7 @@ UiDialog {
         if (message.length && row >= 0) Qt.callLater(() => {
             commandRows.forceLayout()
             const item = commandRepeater.itemAt(row)
-            if (item) revealItem(item)
+            if (item) item.revealNews()
         })
     }
     function saveBinding(id, label, sequence) {
@@ -53,6 +53,7 @@ UiDialog {
         { id: "viewing", label: qsTr("Viewing"), icon: "eye" },
         { id: "browsing", label: qsTr("Browsing"), icon: "folder" },
         { id: "controls", label: qsTr("Controls"), icon: "keyboard" },
+        { id: "capabilities", label: qsTr("Capabilities"), icon: "computer" }, // D2
         { id: "about", label: qsTr("About"), icon: "info" }
     ]
     readonly property int sectionIndex: Math.max(0, sections.findIndex(item => item.id === section))
@@ -106,14 +107,33 @@ UiDialog {
         presetApplyRefusal = presetRefusalShown = paneLayout.feedback
         Qt.callLater(revealItem, applyRefusalNote)
     }
-    // Scrolls the page just enough to show item (a note that appeared under the control in use).
-    function revealItem(item) {
+    function scrollerOf(item) {
         let flick = item.parent
         while (flick && !(typeof flick.contentY === "number" && flick.contentItem)) flick = flick.parent
+        return flick
+    }
+    // Scrolls the page just enough to show item (a note that appeared under the control in use). One that is higher than the page
+    // shows its beginning.
+    function revealItem(item) {
+        const flick = scrollerOf(item)
         if (!flick || !item.visible) return
         const top = item.mapToItem(flick.contentItem, 0, 0).y, bottom = top + item.height + Theme.gapSm
-        if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
+        if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(top, bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
         else if (top < flick.contentY) flick.contentY = Math.max(0, top - Theme.gapSm)
+    }
+    // For the arrow keys on an item that is higher than the page (large text in a small window): scrolls on in it, up (-1) or down (1).
+    // False when there is nothing more of it that way. When the page was scrolled away from it, as the wheel does, and the arrows at the
+    // end of a list, one key brings its nearest part back.
+    function scrollThrough(item, step) {
+        const flick = scrollerOf(item)
+        if (!flick || item.height <= flick.height) return false
+        const top = item.mapToItem(flick.contentItem, 0, 0).y, bottom = top + item.height
+        if (step < 0 && bottom <= flick.contentY) { flick.contentY = bottom - flick.height; return true }
+        if (step > 0 && top >= flick.contentY + flick.height) { flick.contentY = top; return true }
+        const hidden = step > 0 ? bottom - flick.contentY - flick.height : flick.contentY - top
+        if (hidden < 1) return false
+        flick.contentY += step * Math.min(hidden, 0.7 * flick.height)
+        return true
     }
 
     function cleanPath(url) {
@@ -160,9 +180,11 @@ UiDialog {
                 || rowMatches("File order", "Order of photos inside a folder")
                 || rowMatches("Reverse file order", "")
                 || rowMatches("At the end of a folder", "What Next and Previous do")
+                || rowMatches("Next photo after a mark", "Stars pick reject label rating")
                 || rowMatches("Show filmstrip", "Thumbnails of the current folder")
                 || rowMatches("Pin folder tree open", "Keeps the folder panel visible")
                 || rowMatches("Show hidden files and folders", "Includes items whose name begins with a dot marked as hidden")
+                || fileOpeningRows.anyMatch
         }
         if (secId === "controls") {
             for (const c of viewer.commands) {
@@ -170,6 +192,7 @@ UiDialog {
             }
             return false
         }
+        if (secId === "capabilities") return capabilityPage.anyMatch(q)
         if (secId === "about") {
             return aboutPage.anyMatch()
                 || rowMatches("Settings management", "Export import backup reset")
@@ -537,7 +560,7 @@ UiDialog {
                 }
                 UiButton {
                     text: qsTr("Arrange panes")
-                    onClicked: { dialog.close();dialog.host.layoutEditing=true }
+                    onClicked: { dialog.close(); dialog.host.invoke("arrange-panes") }
                 }
                 UiSwitch {
                     objectName: "layoutLock"
@@ -768,6 +791,16 @@ UiDialog {
                         Accessible.name: qsTr("At the end of a folder")
                     }
                 }
+                UiSwitch { // C2A
+                    objectName: "cullingAdvance"
+                    Layout.fillWidth: true
+                    text: qsTr("Next photo after a mark")
+                    description: qsTr("Goes on by itself after stars, a pick, a rejection or a label. Leave it off to give one photo several marks.")
+                    visible: dialog.rowMatches(text, description)
+                    modified: viewer.culling.advance
+                    checked: viewer.culling.advance
+                    onToggled: viewer.culling.advance = checked
+                }
                 UiSwitch {
                     Layout.fillWidth: true
                     text: qsTr("Show filmstrip")
@@ -796,6 +829,8 @@ UiDialog {
                     checked: viewer.hiddenItemsShown
                     onToggled: viewer.hiddenItemsShown = checked
                 }
+                SectionLabel { text: qsTr("Opening photos"); visible: fileOpeningRows.anyMatch }
+                FileOpeningSettings { id: fileOpeningRows; objectName: "fileOpeningSettings"; settings: dialog; opening: typeof fileOpening !== "undefined" ? fileOpening : null; associations: typeof fileAssociations !== "undefined" ? fileAssociations : null } // B8A
                 SectionLabel { text: qsTr("This window"); visible: dialog.rowMatches("This window", "Window position memory") }
                 Note {
                     text: viewer.windowSlot > 0 ? qsTr("Window %1 remembers its own last folder and photo, and reopens them the next time you start Glancelot without choosing a file.").arg(viewer.windowSlot)
@@ -878,6 +913,15 @@ UiDialog {
                                     dialog.moveHighlight(by)
                                     dialog.focusHighlighted()
                                 }
+                                // What there is to say stands at the end of the row, and with large text in a low window the row is higher than
+                                // the page. So the message itself comes into sight, or the question and then the answer that has the focus.
+                                function revealNews() {
+                                    settings.revealItem(choice.item ? choice : message)
+                                    if (choice.item && choice.item.focusedAnswer) settings.revealItem(choice.item.focusedAnswer)
+                                }
+                                // The message takes its place a moment later than it is told. Only for the row that the keyboard is on, so that
+                                // a page which the person has moved on stays there.
+                                onHeightChanged: if (shortcut.activeFocus || (choice.item && choice.item.focusedAnswer)) Qt.callLater(revealNews)
                                 width: commandRows.width
                                 columns: 2
                                 columnSpacing: Theme.gapSm
@@ -950,15 +994,20 @@ UiDialog {
                                     onWantedChanged: if (wanted === "" && !recording) commandRow.settings.tellBinding(commandRow.commandId, "", false)
                                 }
                                 Loader { // one row in many asks, and seldom
+                                    id: choice
                                     active: shortcut.wanted !== ""
                                     visible: active
-                                    sourceComponent: ShortcutRecorder.Choice { recorder: shortcut }
+                                    sourceComponent: ShortcutRecorder.Choice {
+                                        recorder: shortcut
+                                        onFocusedAnswerChanged: if (focusedAnswer) commandRow.settings.revealItem(focusedAnswer)
+                                    }
                                     Layout.columnSpan: 2
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 0 // its text must not widen the columns
                                     Layout.leftMargin: Theme.gapMd // under the name of the command
                                 }
                                 Note {
+                                    id: message
                                     objectName: "shortcutMessage"
                                     visible: commandRow.commandId !== "" && commandRow.settings.bindingAt === commandRow.commandId && text.length > 0 && shortcut.wanted === ""
                                     text: commandRow.settings.bindingMessage
@@ -982,6 +1031,11 @@ UiDialog {
                         onClicked: resetConfirm.ask("shortcuts")
                     }
                 }
+            }
+
+            Page {
+                heading: qsTr("Capabilities")
+                CapabilityPage { id: capabilityPage; settings: dialog; capabilities: dialog.host.capabilityModel; query: settingsSearch.text } // D2
             }
 
             Page {
@@ -1019,7 +1073,7 @@ UiDialog {
                 Note {
                     visible: dialog.settingsFeedback.length > 0
                     text: dialog.settingsFeedback
-                    color: Theme.accent
+                    color: Theme.text
                 }
                 SectionLabel {
                     text: qsTr("Type")
@@ -1051,13 +1105,14 @@ UiDialog {
 
     FileDialog {
         id: importDialog
+        objectName: "importSettings"
         title: qsTr("Import Settings")
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("JSON settings files (*.json)"), qsTr("All files (*)")]
         onAccepted: {
             const path = dialog.cleanPath(selectedFile)
             if (viewer.importSettings(path)) {
-                dialog.settingsFeedback = qsTr("Settings imported successfully from %1").arg(path)
+                dialog.settingsFeedback = viewer.status // also says what was left out
             } else {
                 dialog.settingsFeedback = viewer.status || qsTr("Could not import settings.")
             }
@@ -1072,7 +1127,7 @@ UiDialog {
         readonly property var question: ({
             appearance: { title: qsTr("Reset appearance?"), message: qsTr("Mode, palette, contrast, text size, target size and motion go back to their defaults."), action: qsTr("Reset appearance") },
             viewing: { title: qsTr("Reset viewing?"), message: qsTr("The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults."), action: qsTr("Reset viewing") },
-            browsing: { title: qsTr("Reset browsing?"), message: qsTr("File order, the filmstrip and the folder tree go back to their defaults."), action: qsTr("Reset browsing") },
+            browsing: { title: qsTr("Reset browsing?"), message: qsTr("File order, the filmstrip, the folder tree, hidden items, what happens after a mark and whether photos open in a new window go back to their defaults."), action: qsTr("Reset browsing") },
             layout: { title: qsTr("Reset the workspace layout?"), message: qsTr("The panes go back to their default places, sizes and view. The lock and every freeze are turned off."), action: qsTr("Reset layout") },
             shortcuts: { title: qsTr("Restore the default shortcuts?"), message: qsTr("Shortcuts that you changed or added are replaced by the defaults."), action: qsTr("Restore defaults") },
             all: { title: qsTr("Reset all settings?"), message: qsTr("Your theme, keyboard shortcuts, workspace layout and preferences go back to their defaults."), action: qsTr("Reset everything") }

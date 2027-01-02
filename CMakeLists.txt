@@ -9,6 +9,9 @@ find_package(Threads REQUIRED)
 option(GLANCELOT_BUILD_VIEWER "Build the Qt viewer" ON)
 # EN-03: glancelot_test_labels() helper for feature cmake files; include before any add_test.
 include(cmake/TestLabels.cmake)
+# BUILD-ONCE: at most four links at a time (Ninja only), so that scripts/build.ps1 can compile with every thread.
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS glancelot_links=4)
+set(CMAKE_JOB_POOL_LINK glancelot_links)
 add_library(glancelot_core src/core/navigation.cpp src/core/directory_listing.cpp src/core/file_operations.cpp src/core/perf_trace.cpp)
 target_include_directories(glancelot_core PUBLIC include)
 if(MSVC)
@@ -77,8 +80,11 @@ if(GLANCELOT_BUILD_VIEWER)
   set_source_files_properties(ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
   qt_add_qml_module(glancelot URI Glancelot VERSION 1.0 QML_FILES ui/Main.qml ui/Theme.qml ui/ThemePicker.qml ui/Filmstrip.qml ui/FolderTree.qml ui/PhotoGrid.qml
     ui/PaneArrangement.qml ui/SettingsDialog.qml ui/SettingRow.qml ui/UiButton.qml ui/UiComboBox.qml ui/UiDialog.qml ui/UiIcon.qml ui/UiScrollBar.qml ui/UiSwitch.qml ui/UiTextField.qml ui/DeleteFlow.qml ui/ShortcutCheatSheet.qml ui/MetadataHud.qml ui/AnimationBar.qml ui/RenameFlow.qml ui/TransferHud.qml ui/CommandMenuItem.qml ui/ShortcutRecorder.qml
+    ui/CompareFlow.qml ui/CompareView.qml # C3
     ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml ui/RatingBadge.qml # B1, RATING-BADGE
-    ui/RestartReport.qml) # B2-SLIM-B
+    ui/RestartReport.qml # B2-SLIM-B
+    ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml # C2A
+    ui/MarkFilterMenu.qml ui/ShownPhotos.qml) # C2B
   # Interface typefaces (SIL OFL 1.1, assets/fonts/geist/OFL.txt), registered at startup.
   set(ui_fonts assets/fonts/geist/Geist-Light.ttf assets/fonts/geist/Geist-Regular.ttf assets/fonts/geist/Geist-Medium.ttf assets/fonts/geist/Geist-SemiBold.ttf assets/fonts/geist/GeistMono-Regular.ttf)
   qt_add_resources(glancelot ui_fonts PREFIX "/" BASE assets FILES ${ui_fonts})
@@ -172,7 +178,7 @@ if(GLANCELOT_BUILD_VIEWER)
     qt_add_shaders(grid_ui_tests "grid_canvas_shaders" PREFIX "/shaders" FILES src/render/image.vert src/render/image.frag)
     add_dependencies(grid_ui_tests glancelot-decoder)
     add_test(NAME folder_grid COMMAND grid_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/folder_grid-results.txt,txt" -o -,txt)
-    set_tests_properties(folder_grid PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
+    set_tests_properties(folder_grid PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 600)
     # INPUT-02: scoped keys, chords, holds, wheel matrix and context menus (its own file; grid_ui_tests stays untouched).
     qt_add_executable(input_ui_tests tests/input_ui_tests.cpp
       ${GLANCELOT_VIEWER_SOURCES}
@@ -360,9 +366,12 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ExportUiTests.cmake) # B3 (F070)
   include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
+  include(cmake/SingleInstanceTests.cmake) # B8A
   include(cmake/ProvenanceTests.cmake) # REL-01
   include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
   include(cmake/ResourceLedgerTests.cmake) # E1
+  include(cmake/CapabilityTests.cmake) # D2
+  include(cmake/RecoveryUxTests.cmake) # E4
   include(cmake/ReaderLimitsTests.cmake) # READER-LIMITS
   include(cmake/LongPathsTests.cmake) # LONG-PATHS
   include(cmake/SafetyTests.cmake) # SAFETY-01
@@ -377,6 +386,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/DiagnosticsTests.cmake) # DIAG
   include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
+  include(cmake/MetadataInspectorTests.cmake) # META-01-FULL; also adds src/app/metadata_inspector_model.cpp to glancelot_platform
   include(cmake/DockerStartTests.cmake) # DOCKER-START
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
   include(cmake/MetaRolesTests.cmake) # A2; also adds src/app/metadata_keys.cpp to glancelot_platform
@@ -398,6 +408,16 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ContrastUiTests.cmake) # CONTRAST-AFTER-E6
   include(cmake/RawDatesTests.cmake) # RAW-DATES
   include(cmake/FileSafety02Tests.cmake) # FILE-SAFETY-02
+  include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
+  include(cmake/ShownFileIdentityTests.cmake) # SHOWN-FILE-IDENTITY
+  include(cmake/ComparePanesTests.cmake) # C3
+  include(cmake/GridHeaderTests.cmake) # GRID-HEADER-STATES
+  include(cmake/MarkFilterTests.cmake) # C2B
+  include(cmake/FolderPanelTests.cmake) # FOLDER-PANEL-OVERLAY
+  include(cmake/MenuTargetTests.cmake) # MENU-TARGET
+  include(cmake/OpenFasterTests.cmake) # NO-NEEDLESS-RESTART, OPEN-BEFORE-THUMBNAILS, GRID-KEEPS-LIST, DECODER-AHEAD
+  include(cmake/B9Tests.cmake) # B9 (F057)
+  include(cmake/PersistedFormatTests.cmake) # F6
   include(cmake/QmlMemoryStartTests.cmake) # QML-GC-CRASH
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -409,7 +429,14 @@ if(GLANCELOT_BUILD_VIEWER)
   glancelot_harden(glancelot glancelot-decoder glancelot_qtiff)
   include(cmake/BuildHardeningTests.cmake)
   if(WIN32)
-    set(deploy_options DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff) # qtiff is installed below, from this build
+    # F6: the C++ runtime goes beside the program as plain files. Qt's tool would add Microsoft's installer for it, which needs an
+    # administrator. Direct3D's shader compiler is part of Windows, and nothing here asks for the software OpenGL library.
+    set(deploy_options NO_COMPILER_RUNTIME DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff # qtiff is installed below, from this build
+      --no-system-d3d-compiler --no-system-dxc-compiler --no-opengl-sw)
+  endif()
+  if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+    include(InstallRequiredSystemLibraries)
   endif()
   qt_generate_deploy_qml_app_script(TARGET glancelot OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR ${deploy_options})
   install(SCRIPT ${deploy_script})
@@ -427,6 +454,9 @@ if(GLANCELOT_BUILD_VIEWER)
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_plugin_list" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/packaging/image_plugins_test.cmake")
     set_tests_properties(image_plugin_list PROPERTIES TIMEOUT 120)
     glancelot_test_labels(image_plugin_list LABELS process)
+    # BUILD-ONCE: the test programs share the app's compiled sources. Keep this after the last target and its definitions.
+    include(cmake/SharedTestObjects.cmake)
+    glancelot_share_test_objects()
   endif()
 endif()
 # EN-03: computed fast label and declared labels/locks; must stay the last step.

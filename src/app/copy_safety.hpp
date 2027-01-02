@@ -187,6 +187,8 @@ enum class FaultPoint {
     ReadState,   // reading a file's or folder's state, or whether it is there; true makes it unknown
     Identify,    // reading a file's or folder's identity; true makes it unknown
     BeforeCreateFolder, // inside createNewFolder, right before the system call; returning true is ignored
+    CheckLink,   // asking whether a folder is a link; true makes it impossible to tell
+    ServerFolder, // right after that; true makes it a folder that a server marked as being elsewhere (DFS, NFS)
     SelfCheck,   // the check that a folder isn't copied into itself; true makes it find nothing (an alias it can't see)
     RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original); before
                   // the last look at the source and the copy
@@ -208,6 +210,10 @@ inline bool reportsNoFileIndex(const QString& path) {
     const NoFileIndexHook hook = noFileIndexHookForTesting.load();
     return hook && hook(path);
 }
+
+// From this length on a path is no target for a copy or a move, because no command could delete, move or rename it there again
+// (tooLongForCommands). 0: the limit of the system, and only Windows has one. Tests set another.
+inline std::atomic<qsizetype> targetLimitForTesting{0};
 
 // Test-only: a hook that returns true for a path makes its volume look like one that keeps no change time, as FAT and exFAT.
 using NoChangeTimeHook = bool (*)(const QString& path);

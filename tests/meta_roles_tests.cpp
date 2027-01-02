@@ -212,6 +212,89 @@ private slots:
         QVERIFY(writeFile(path, bytes.leftJustified(MetaKeys::kMaxReadBytes, '\0') + jpeg(QSize(7, 7), exifSegment({.date = "2001:01:01 00:00:00"}))));
         QVERIFY(bytes.size() > MetaKeys::kMaxReadBytes || readMetaKeys(path, {}) == one);
     }
+    // Whether "no rating" means that there is none. Whoever writes a rating beside the photo relies on it.
+    void whetherTheRatingIsKnown_data() {
+        QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<bool>("known"); QTest::addColumn<int>("rating"); // -100: none
+        QTest::addColumn<int>("stars");         // OwnStars: what the file says about them, C2B
+        const auto row = [](const char* name, const QByteArray& bytes, bool known, int rating = -100, std::optional<OwnStars> stars = {}) {
+            QTest::newRow(name) << bytes << known << rating << int(stars.value_or(rating > 0 ? OwnStars::Some : OwnStars::None));
+        };
+        constexpr auto unreadable = OwnStars::Unreadable, notSearched = OwnStars::NotSearched;
+        const QSize size(400, 300);
+        Exif rated, odd, dated;
+        rated.rating = 3; odd.rating = 99; dated.date = "2026:03:01 10:00:00";
+        const QByteArray filler = segment(0xE2, QByteArray(50 * 1024, 'x')), five = "<x xmp:Rating=\"5\"/>";
+        const auto chunk = [](const QByteArray& type, const QByteArray& data) { Writer w{false, {}}; w.number(quint32(data.size()), 4); return w.out + type + data + QByteArray(4, '\0'); };
+        const auto png = [&](const QByteArray& chunks) { return QByteArray("\x89PNG\r\n\x1A\n", 8) + chunk("IHDR", QByteArray("\0\0\1\x90\0\0\1\x2C\x08\2\0\0\0", 13)) + chunks + chunk("IEND", {}); };
+        const auto part = [](const QByteArray& type, const QByteArray& data) { Writer w; w.number(quint32(data.size()), 4); return type + w.out + data + QByteArray(data.size() % 2, '\0'); };
+        const auto webp = [&](const QByteArray& parts) { Writer w; w.number(quint32(parts.size() + 4), 4); return "RIFF" + w.out + "WEBP" + parts; };
+        const auto text = [](const QByteArray& packet) { return QByteArray("XML:com.adobe.xmp\0\0\0\0\0", 22) + packet; };
+        row("JPEG, none", jpeg(size, exifSegment(dated) + xmpSegment("<x/>")), true);
+        row("JPEG, EXIF", jpeg(size, exifSegment(rated)), true, 3);
+        row("JPEG, XMP, and the frame past the limit", jpeg(size, xmpSegment(five) + filler + filler), true, 5);
+        row("TIFF, none", tiffBlock(dated), true);
+        row("TIFF, EXIF", tiffBlock(rated), true, 3);
+        row("TIFF, its Exif directory behind the limit", directory({{0x0100, 400}, {0x8769, 70000}}, {}).leftJustified(80000, '\0'), true);
+        row("PNG, none", png(chunk("IDAT", "x")), true);
+        row("PNG, XMP behind the pixels", png(chunk("IDAT", "x") + chunk("iTXt", text(five))), true, 5);
+        row("WebP, none", webp(part("VP8L", "12345")), true);
+        row("WebP, XMP behind the pixels", webp(part("VP8L", "12345") + part("XMP ", five)), true, 5);
+
+        row("CR3, a damaged one", QByteArray("\0\0\0\x18" "ftypcrx \0\0\0\1crx isom", 24) + five, false, -100, unreadable);
+        row("RAF, a damaged one", "FUJIFILMCCD-RAW " + five, false, -100, unreadable);
+        row("ORF, a damaged one", QByteArray("IIRO\x08\0\0\0", 8) + five, false, -100, unreadable);
+        row("GIF", QByteArray("GIF89a\x90\1\x2C\1\0\0\0", 13) + five, false);
+        row("no picture", "hello, world", false, -100, notSearched);
+        row("JPEG, XMP behind the limit", jpeg(size, exifSegment(rated) + filler + filler + xmpSegment(five)), false, 3);
+        row("JPEG, the frame past the limit", jpeg(size, filler + filler), false, -100, unreadable);
+        row("JPEG, a long XMP packet in two parts", jpeg(size, xmpSegment("<x/>") + segment(0xE1, QByteArray("http://ns.adobe.com/xmp/extension/\0", 35) + five)), false, -100, unreadable);
+        row("JPEG, another prefix", jpeg(size, xmpSegment("<x xap:Rating=\"5\"/>")), false, -100, unreadable);
+        row("JPEG, no whole number", jpeg(size, xmpSegment("<x xmp:Rating=\"3.5\"/>")), false, -100, unreadable);
+        QByteArray wide;
+        for (const char c : five) wide += QByteArray(1, c) + '\0';
+        row("TIFF, XMP as UTF-16", directory({{0x0100, 400}, {0x02BC, 0}}, five).replace(five, wide.left(five.size())), false, -100, unreadable);
+        row("JPEG, EXIF 99", jpeg(size, exifSegment(odd)), false, -100, unreadable);
+        row("JPEG, a damaged one", QByteArray("\xFF\xD8\xFF\xD9", 4), false, -100, unreadable);
+        row("TIFF, only a percentage", directory({{0x0100, 400}, {0x4749, 80}}, {}), false, -100, unreadable);
+        row("TIFF, its directory behind the limit", QByteArray("II*\0\x70\x11\1\0", 8).leftJustified(80000, '\0'), false, -100, unreadable); // at 70000
+        row("PNG, XMP past the limit", png(chunk("IDAT", QByteArray(70 * 1024, 'x')) + chunk("iTXt", text(five))), false);
+        row("PNG, compressed XMP", png(chunk("iTXt", QByteArray("XML:com.adobe.xmp\0\1\0\0\0", 22) + "zzz")), false, -100, unreadable);
+        row("PNG, as ImageMagick's text", png(chunk("zTXt", QByteArray("Raw profile type xmp\0\0", 22) + "zzz")), false, -100, unreadable);
+        row("WebP, XMP past the limit", webp(part("VP8L", QByteArray(70 * 1024, 'x')) + part("XMP ", five)), false);
+
+        // C2B: whether it has stars that can't be read, or nobody looked, or nothing points to any.
+        const auto header = [&](const char* start, int length) { return QByteArray(start).leftJustified(length, '\0') + five; };
+        row("CR3", QByteArray("\0\0\0\x18" "ftypcrx \0\0\0\1crx isom\0\0\0\x1B" "free", 32) + five, false, -100, notSearched);
+        row("RAF", header("FUJIFILMCCD-RAW 0201", 92), false, -100, notSearched);
+        row("ORF", header("IIRO\x08", 14), false, -100, notSearched);
+        row("RW2", header("IIU", 4).first(4) + header("\x08", 10), false, -100, notSearched);
+        Exif none, rejected;
+        none.rating = 0; rejected.rating = -1;
+        row("JPEG, EXIF 0", jpeg(size, exifSegment(none)), true, 0);
+        row("JPEG, EXIF 0 and an XMP rating that is no whole number", jpeg(size, exifSegment(none) + xmpSegment("<x xmp:Rating=\"3.5\"/>")), false, 0, unreadable);
+        row("JPEG, a rejection", jpeg(size, exifSegment(rejected)), true, -1);
+        row("JPEG, a rejection in XMP, and stars in EXIF", jpeg(size, exifSegment(rated) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1, OwnStars::Some);
+        row("JPEG, a rejection in XMP, and 99 in EXIF", jpeg(size, exifSegment(odd) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1, unreadable);
+        row("JPEG, a rejection in XMP and in EXIF", jpeg(size, exifSegment(rejected) + xmpSegment("<x xmp:Rating=\"-1\"/>")), true, -1);
+        const QByteArray wideProfile(70 * 1024, 'x');
+        row("PNG, the pixels past the limit", png(chunk("iCCP", wideProfile) + chunk("IDAT", "x")), false, -100, unreadable);
+        row("PNG, a text across the limit", png(chunk("IDAT", "x") + chunk("iTXt", text(wideProfile + five))), false, -100, unreadable);
+        const auto announces = [&](char what) { return part("VP8X", QByteArray(1, what) + QByteArray("\0\0\0\x8F\1\0\x2B\1\0", 9)) + part("VP8L", wideProfile); };
+        row("WebP, its XMP announced and past the limit", webp(announces(4) + part("XMP ", five)), false, -100, unreadable);
+        row("WebP, its EXIF announced and past the limit", webp(announces(8) + part("EXIF", tiffBlock(rated))), false, -100, unreadable);
+        row("WebP, nothing announced", webp(announces(16)), false);
+    }
+    void whetherTheRatingIsKnown() {
+        QFETCH(QByteArray, bytes); QFETCH(bool, known); QFETCH(int, rating); QFETCH(int, stars);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("photo.jpg");
+        QVERIFY(writeFile(path, bytes));
+        const auto keys = readMetaKeys(path, {});
+        QCOMPARE(keys.ratingKnown, known);
+        QCOMPARE(int(keys.rating.value_or(-100)), rating);
+        QCOMPARE(int(keys.ownRating.value_or(-100)), rating);
+        QCOMPARE(int(keys.ownStars), stars);
+    }
     void everyCutOfAHeaderIsSafe() {
         Exif exif; exif.date = "2026:03:01 10:00:00"; exif.offset = "+01:00"; exif.subsecond = "123"; exif.rating = 3; exif.orientation = 6;
         const QByteArray whole = jpeg(QSize(40, 30), exifSegment(exif) + xmpSegment("<x xmp:Rating=\"5\"/>"));
@@ -236,7 +319,7 @@ private slots:
         }
         gate.onRead({});
     }
-    void aMissingFileFails() { QCOMPARE(int(readMetaKeys("/no/such/photo.jpg", {}).state), int(MetaState::Failed)); }
+    void aMissingFileFails() { const auto keys = readMetaKeys("/no/such/photo.jpg", {}); QCOMPARE(int(keys.state), int(MetaState::Failed)); QVERIFY(!keys.ratingKnown); QCOMPARE(int(keys.ownStars), int(OwnStars::Unreadable)); }
 
     // ---- The cache
     void theCacheIsBoundedAndKnowsItsRevision() {
@@ -720,29 +803,39 @@ private slots:
     void stepsGoOnWhileANewOrderIsRead() {
         const Folder folder;
         const QTemporaryDir config; const ConfigDir scope(config.path());
-        ReadGate gate(false, 2, 600000);
+        // C2A: the culling bar wants the rating of each photo that opens, and reads it before the order's turn. It finds them here, and
+        // so only the order reads.
+        std::vector<MetaFile> shown;
+        for (int i = 1; i <= 4; ++i) {
+            const QString path = folder.dir.filePath(QString("p%1.jpg").arg(i));
+            const fs::directory_entry entry(native(path));
+            shown.push_back({path, directory_scan::keyFor(path), entry.file_size(), std::int64_t(entry.last_write_time().time_since_epoch().count())});
+        }
+        QVERIFY(loadMetaKeys(shown, MetaPass::Folder, {}, [](const QString&) {}));
+        ReadGate gate(false, 1, 600000);
         ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.size() == 6, kWait);
         viewer.setSortKey("captured"); QVERIFY(viewer.status().contains("date taken"));
         for (int i = 2; i <= 4; ++i) { viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.filePath().endsWith(QString("p%1.jpg").arg(i)), kWait); }
         QCOMPARE(namesOf(viewer.snapshot().files), kByName); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
-        gate.allow(2); // the first order: p2, p1, then what is unread
-        const QStringList partial{"p2.jpg", "p1.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"};
-        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), partial, kWait); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
-        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.filePath().endsWith("p5.jpg"), kWait);
+        gate.allow(1); // the first order: what is known by date, then p5, which has none, and p6, which is unread
+        const QStringList partial{"p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg", "p6.jpg"};
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), partial, kWait); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 2, kWait);
+        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.filePath().endsWith("p3.jpg"), kWait);
         QCOMPARE(namesOf(viewer.snapshot().files), partial);
         gate.open(); // and the whole one, with nothing asked for
         QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), kByDate, kWait);
-        QVERIFY(viewer.filePath().endsWith("p5.jpg")); QCOMPARE(gate.reads(), 6);
+        QVERIFY(viewer.filePath().endsWith("p3.jpg")); QCOMPARE(gate.reads(), 2);
     }
     void theStatusSaysWhenTheOrderIsWhole() {
         const Folder folder;
         QImage picture(32, 24, QImage::Format_RGB32); picture.fill(Qt::darkCyan); // one that opens: the viewer tries a damaged one again, and says so
         QVERIFY(picture.save(folder.dir.filePath("p1.jpg"), "JPEG")); folder.settle("p1.jpg");
         const QTemporaryDir config; const ConfigDir scope(config.path());
-        ReadGate gate(false, 2, 600000);
+        ReadGate gate(false, 1, 600000);
         ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.imageReady() && viewer.snapshot().files.size() == 6, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait); // C2A: p1's own rating, for the culling bar. The order needs only p2 then
         viewer.setSortKey("captured"); gate.allow(2);
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.front().filename() == "p2.jpg", kWait);
         QVERIFY2(viewer.status().startsWith("Sorting by date taken"), qPrintable(viewer.status()));
@@ -753,9 +846,10 @@ private slots:
         QImage picture(32, 24, QImage::Format_RGB32); picture.fill(Qt::darkCyan);
         QVERIFY(picture.save(folder.dir.filePath("p1.jpg"), "JPEG")); folder.settle("p1.jpg");
         const QTemporaryDir config; const ConfigDir scope(config.path());
-        ReadGate gate(false, 2, 600000);
+        ReadGate gate(false, 1, 600000);
         ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.imageReady() && viewer.snapshot().files.size() == 6, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait); // C2A: p1's own rating, for the culling bar. The order needs only p2 then
         viewer.setSortKey("captured"); gate.allow(2);
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.front().filename() == "p2.jpg", kWait);
         viewer.setBinding("next", "Escape"); const auto later = viewer.status(); QVERIFY2(!later.startsWith("Sort"), qPrintable(later));
@@ -993,7 +1087,7 @@ private slots:
         QCOMPARE(value(1, DirectoryEntryModel::RatingRole), QVariant(-1));
         QVERIFY(!value(2, DirectoryEntryModel::CaptureTimeRole).isValid() && !value(2, DirectoryEntryModel::RatingRole).isValid());
         const auto names = grid.model.roleNames();
-        for (const char* name : {"captureTime", "pixelWidth", "pixelHeight", "rating", "metaState"}) QVERIFY(names.values().contains(name));
+        for (const char* name : {"captureTime", "pixelWidth", "pixelHeight", "rating", "ownRating", "metaState"}) QVERIFY(names.values().contains(name));
     }
     void theWindowIsBoundedAndCentred() {
         const Folder folder(0);
@@ -1233,6 +1327,7 @@ private slots:
         setRatingOverlay([&](const QString& path) -> std::optional<std::int8_t> { ++asked; return path.endsWith("a.jpg") && sidecar >= 0 ? std::optional(std::int8_t(sidecar)) : std::nullopt; });
         const auto remove = qScopeGuard([] { setRatingOverlay({}); });
         const auto rating = [](const Grid& grid, int row) { return grid.model.data(grid.model.index(row), DirectoryEntryModel::RatingRole); };
+        const auto own = [](const Grid& grid, int row) { return grid.model.data(grid.model.index(row), DirectoryEntryModel::OwnRatingRole); };
         ReadGate gate;
         Grid grid(folder.path); QVERIFY(grid.settle());
         QCOMPARE(asked.load(), 0); QVERIFY(!rating(grid, 0).isValid()); // the sort doesn't ask, and the embedded rating is not shown as final
@@ -1240,6 +1335,7 @@ private slots:
         grid.model.requestMetadata(0, 1);
         QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 0), QVariant(5), kWait); QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 1), QVariant(2), kWait);
         QCOMPARE(gate.reads(), 2); QCOMPARE(asked.load(), 2);
+        for (const int row : {0, 1}) QCOMPARE(own(grid, row), QVariant(2)); // what the file says stays apart from that (C2B)
         for (const int value : {1, -1}) { // a changed sidecar, and then none
             sidecar = value; MetadataKeyCache::instance().invalidate(directory_scan::keyFor(folder.dir.filePath("a.jpg"))); grid.model.requestMetadata(0, 1);
             QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 0), QVariant(value < 0 ? 2 : value), kWait);

@@ -74,6 +74,20 @@ When Glancelot asks because another command has the key, choose **Take it over**
 
 Leave out **Alt+F4**: Windows closes the app before it sees the key, and that is right. **Print Screen** gives no message either, because the app only hears that the key goes up.
 
+## 6. Tags and the marks filter
+
+Use a folder with a few photos you can spare. On a laptop, **Insert** may need the **Fn** key.
+
+1. Open a photo and press **Insert**, then the right arrow key and **Insert** again.
+2. Press **Ctrl+Shift+M** and choose **Tagged**.
+3. Press **Ctrl+Shift+M** again and choose **Unreviewed**. Press **X** on one photo, then the right arrow key.
+4. Press **Ctrl+Shift+M** and choose **All photos and files**.
+5. Press **Ctrl+Backspace**. If the grid wasn't open, press it once more. Then press **Escape**.
+
+**You should see:** in step 2 only the two tagged photos. In step 3 the photo you rejected stays until you go on, and then it's gone from the view. In step 4 every photo is back. In step 5 the grid shows only the rejected photos, and Glancelot asks whether to move them to the Recycle Bin. **Escape** leaves them where they are. A tag makes no file beside the photo; **X** makes an `.xmp` file.
+
+**If the keyboard has no Insert key:** use the tag button in the bar over the photo, or the menu of a photo in the grid. Any other key can be set in Settings, under Controls.
+
 ## Clean up
 
 1. Press **Ctrl+,**, select **Controls** and restore the default shortcuts.
@@ -88,3 +102,4 @@ Leave out **Alt+F4**: Windows closes the app before it sees the key, and that is
 | 3. Actual size while the key is held | | | | | |
 | 4. An input method | | | | | |
 | 5. What Windows keeps | | | | | |
+| 6. Tags and the marks filter | | | | | |

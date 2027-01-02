@@ -92,8 +92,10 @@ Rectangle {
         const info = folderTree.rowInfo(list.currentIndex)
         if (info && info.path) activate(list.currentIndex, info.depth, info.expandable, info.isCurrent, info.path)
     }
+    // The list has the keys, or had them until the row menu opened. Not in the favourites and the address, which are in the tree as well.
+    readonly property bool listHasKeys: (list.focus && list.visible) || rowMenu.visible
     function cursorIsRoot() {
-        if (list.currentIndex < 0) return false
+        if (!listHasKeys || list.currentIndex < 0) return false
         const info = folderTree.rowInfo(list.currentIndex)
         return !!info && info.depth === 0
     }
@@ -110,7 +112,7 @@ Rectangle {
     function currentSelectedFolder() {
         // The row menu opens on the cursor row and holds focus while a command from it runs. In a window of its own the list keeps
         // `focus` while another window is active, but not `activeFocus`; whether the tree is meant is the caller's question.
-        if (!((list.focus && list.visible) || rowMenu.visible) || list.currentIndex < 0 || !folderTree) return ""
+        if (!listHasKeys || list.currentIndex < 0 || !folderTree) return ""
         const info = folderTree.rowInfo(list.currentIndex)
         return (info && info.depth > 0 && info.path) ? info.path : ""
     }
@@ -326,7 +328,7 @@ Rectangle {
                     }
                 }
                 Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Escape) { panel.dismissed(); event.accepted = true; return }
+                    if (event.key === Qt.Key_Escape) { if (!event.isAutoRepeat) panel.dismissed(); event.accepted = true; return }
                     if (currentIndex < 0 || currentIndex >= count) return
                     const row = currentIndex
                     const item = favoritesModel.get(row)
@@ -630,8 +632,9 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gapMd; Layout.rightMargin: Theme.gapMd
             Layout.bottomMargin: visible ? Theme.gapSm : 0
-            visible: viewer.directoryPending || viewer.directoryError.length > 0
-            text: viewer.directoryPending ? "Opening folder…" : viewer.directoryError
+            readonly property bool waiting: viewer.recovery.waitingFolder.length > 0 // E4: not for a folder that opens at once, or the list would jump
+            visible: waiting || viewer.directoryError.length > 0
+            text: waiting ? "Opening folder…" : viewer.directoryError
             color: Theme.text
             font.pixelSize: Theme.textSmall
             wrapMode: Text.Wrap
@@ -669,7 +672,7 @@ Rectangle {
             Keys.onUpPressed: currentIndex = Math.max(0, currentIndex - 1)
             Keys.onDownPressed: currentIndex = Math.min(count - 1, currentIndex + 1)
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Escape) { panel.dismissed(); event.accepted = true; return }
+                if (event.key === Qt.Key_Escape) { if (!event.isAutoRepeat) panel.dismissed(); event.accepted = true; return }
                 if (currentIndex < 0 || currentIndex >= count) return
                 const row = currentIndex
                 const cell = folderTree.rowInfo(row)

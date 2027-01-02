@@ -73,6 +73,31 @@ UiDialog {
             ]
         },
         {
+            name: "Rating & Sorting", // C2A
+            takesCharacters: true,
+            icon: "star",
+            items: [
+                { id: "rate-1" },
+                { id: "rate-2" },
+                { id: "rate-3" },
+                { id: "rate-4" },
+                { id: "rate-5" },
+                { id: "rate-0" },
+                { id: "flag-pick" },
+                { id: "flag-reject" },
+                { id: "flag-none" },
+                { id: "label-red" },
+                { id: "label-yellow" },
+                { id: "label-green" },
+                { id: "label-blue" },
+                { id: "next-unreviewed" },
+                { id: "toggle-tag" },
+                { id: "filter-marks" },
+                { id: "clear-tags" },
+                { id: "delete-rejected" }
+            ]
+        },
+        {
             name: "Panes & Workspaces",
             icon: "split",
             items: [
@@ -107,6 +132,23 @@ UiDialog {
             ]
         },
         {
+            name: qsTr("Compare photos"), // C3
+            icon: "split",
+            items: [
+                { id: "compare" },
+                { id: "compare-with-current" },
+                { id: "compare-pane-right" },
+                { id: "compare-pane-left" },
+                { id: "compare-next-photo" },
+                { id: "compare-previous-photo" },
+                { id: "compare-swap" },
+                { id: "compare-link" },
+                { id: "compare-open", nativeKeys: "Enter" },
+                { id: "compare-remove-pane", nativeKeys: "Delete" },
+                { id: "compare-close", nativeKeys: "Esc" }
+            ]
+        },
+        {
             name: "Help",
             icon: "info",
             items: [
@@ -117,6 +159,9 @@ UiDialog {
         }
     ]
 
+    // C2A: in the grid, typing finds a name, and these keys are taken.
+    readonly property string findNameNote: qsTr("In the grid, any other character starts a search by name. For a name that begins with one of these keys, use %1 first.")
+                                               .arg(bindingOf({ id: "filter" }) || commandLabel("filter"))
     readonly property var registry: {
         const table = ({})
         for (const command of viewer.commands) table[command.id] = command
@@ -388,6 +433,17 @@ UiDialog {
                                         color: Theme.border
                                         Layout.topMargin: 2
                                         Layout.bottomMargin: 4
+                                    }
+
+                                    Label {
+                                        objectName: "shortcutFindNameNote"
+                                        visible: modelData.takesCharacters === true && !dialog.filterText.length
+                                        textFormat: Text.PlainText
+                                        text: dialog.findNameNote
+                                        color: Theme.muted
+                                        font.pixelSize: Theme.textSmall
+                                        wrapMode: Text.Wrap
+                                        Layout.fillWidth: true
                                     }
 
                                     // Item List

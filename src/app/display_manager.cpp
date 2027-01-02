@@ -1,5 +1,6 @@
 #include "glancelot/display_manager.hpp"
 #include "monitor_customization_topology.hpp"
+#include "window_placement.hpp"
 #include "glancelot/resource_ledger.hpp"
 
 #include <QGuiApplication>
@@ -480,7 +481,7 @@ QVariantList DisplayManager::displaysVariant() const {
     for (const auto& item : list) {
         auto row=item.toVariantMap();
         row["identityConfidence"]=monitor_topology::strongIdentity(item,list)?"strong":"weak";
-        row["canPosition"]=!QGuiApplication::platformName().startsWith("wayland");
+        row["canPosition"]=detail::canPositionWindows();
         varList.append(row);
     }
     return varList;

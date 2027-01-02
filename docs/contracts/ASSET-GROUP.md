@@ -62,6 +62,9 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 - `companionsNotListed`: the count of companions past the listed ones;
 - `companionsIncomplete`: true when `kExpandBudgetMs` ran out or a parent folder couldn't be read. A cancel instead returns `Expansion::cancelled` (see "Failure and cancellation");
 - `name`: the file name shown on each `companions` row, and on the transfer summary's `collisions`, `targets` and `rejected` rows.
+- `sidecars`: on a `rejected` row of a delete or a move, the names of the sidecars that stay with that file, in one text. Missing when there are none.
+
+On a delete (C2B), a companion that stays because a file needs it has the `exclusion` `needed` and the key `neededBy`, the name of that file. It is `folderUnread` when its folder couldn't be read. A sidecar that was requested itself is a `rejected` row with the same reasons, unless the file that it stays for is such a row already. A row of the results has `kept` when a sidecar stayed by this rule: `needed`, `gone` or `unread`.
 
 ## Rules
 
@@ -90,6 +93,23 @@ The header is frozen as committed: `kMaxMembers`, `kMaxExpandedItems`, `kMaxExcl
 | Rename (with B2) | All members, renamed by `renameAsset`; every target is checked for collisions (case folding included) before anything runs | Same as above. A Collision group falls back to FileOnly with an explanation |
 | SidecarWrite (C1) | Not an expansion: `expand` returns the request unchanged, and C1 resolves *which* sidecar a group writes (C1 owns the naming profile) | Writes never touch image members |
 | LosslessTransform (D7) | None: always FileOnly | Sidecar orientation fields are C1 and D7 scope |
+
+**Which sidecars a delete takes (C2B, the lead's decision, January 1, 2027).** A sidecar goes only when no file is left that it belongs to. Every file in the folder that isn't a sidecar and isn't really going counts, whatever its format and whatever the reason that it stays. So `IMG.xmp` stays beside an `IMG.tif` that is left out.
+- One class says it, `SidecarRule` in `file_operation_service.cpp`, and it is asked twice. For the plan, so that the question and its number are true. And again after the files of a folder went, right before its sidecars go. Each time the folder is read once, on the worker. If it can't be read, its sidecars stay.
+- So the plan has the sidecars of a folder after the last of its files.
+- In a Live Photo whose video isn't part of the command, `IMG.xmp` counts as the picture's, and `IMG.mov.xmp` stays with the video.
+- In scope `file` the person named each file. A sidecar stays then only for a file that was named too.
+- It is no failure: the outcome is `cancelled` with a message that names the file, and the journal's operation is `Completed`.
+
+**Stars that nobody asked for (sidecar writes, C1 and C2).** `IMG.xmp` belongs to the RAW file and its JPEG, and a program sees only that file. An edit says what the person pressed, and nothing more. When a rejection comes or goes and the edit has no stars, `SidecarService` finds them at the moment of writing, for both photos that the sidecar belongs to, also if only one of them was passed:
+
+- What the sidecar says counts first, also a 0, and the stars that it keeps behind a rejection (`RatingBeforeReject`). A rejection of another program, or one of ours that says "not known", doesn't say which stars it hides, so the photos are looked at then.
+- Else a rejection keeps the stars that the photo shows from its own `IMG.CR2.xmp`, or the ones inside either photo, and 0 if there are none.
+- **What nobody can tell is never written as 0.** That is a file that can't be read now, one in a format that the header reader doesn't search for a rating (CR3, RAF, ORF, RW2, HEIC, AVIF, GIF, BMP), one whose metadata goes on behind the part that is read, a damaged one (`MetaKeys::ratingKnown` is false for each), and a sidecar that can't be read. If no stars are found then, the rejection is saved with `RatingBeforeReject="-1"`, "not known". It is refused only if none of the photos that were passed can be opened now, and the sidecar doesn't reject the photo already.
+- A pick, or no flag, writes the stars that are found. If everything is known and there are none, it writes 0 where it ends a rejection, in the sidecar or inside one of the files. Otherwise it ends a rejection of the sidecar by removing `xmp:Rating`, and what is inside the files counts again.
+- One case needs a number all the same: a file is rejected inside. Then a 0 is written, and if the other file's stars aren't known, `PhotoResult::starsUnread` says so, for a notice.
+- Stars that the other photo has in a sidecar of its own stay there and don't come into the shared one. That one gets no 0 either, because the two would contradict each other.
+- `WriteResult::halves` has the marks of the other photo after the write.
 
 Collision members are excluded and the operation continues with the rest, with each exclusion and its reason in the confirmation. The user can still select them explicitly in file-only scope.
 
@@ -124,7 +144,7 @@ When a requested file is itself a companion (the user selected the `.xmp`), Asse
 | `kMaxExpandedItems` or `kMaxMembers` exceeded | `LimitReached` in `excluded`; never silently dropped |
 | `kExpandBudgetMs` exhausted | `companionsIncomplete`; the confirmation says so, and unchecked companions stay out |
 | Companion replaced or vanished between confirmation and execution | Reported `Changed` or `Missing`, never substituted; the other members proceed |
-| Partial failure on Trash, Copy or Move | Per-member results, as today; assets are not transactional |
+| Partial failure on Trash, Copy or Move | Per-member results, as today; assets are not transactional. On Trash a sidecar stays when one of its files did |
 | `renameAsset` target collision | Blocks the whole asset rename before any mutation |
 | Asset rename fails partway | Stops, reverses the members already renamed as a new operation with `undoOf`, and reports each member's final name. If a reversal also fails, the report says exactly which names remain changed. Asset rename is `Kind::BatchRename`, so it requires the journal, and a crash partway reconciles as a split asset (OPERATION-JOURNAL) |
 | Invalid new stem | `renameAsset` returns empty; nothing runs |
@@ -154,7 +174,7 @@ When a requested file is itself a companion (the user selected the `.xmp`), Asse
 
 ## Not covered
 
-- No implicit companion inclusion anywhere, ever. Asset scope is always an explicit confirmation choice.
+- No implicit companion inclusion anywhere, ever. Asset scope is always an explicit confirmation choice. One exception, by the lead's decision (C2B): "Move the rejected photos to the Recycle Bin" takes the photos' own sidecars with them by default, because these hold the marks. The question says so and says how many. It uses the plan scope `sidecars`: of the companions only sidecars go, by the rule under "Expansion policy".
 - No cross-directory grouping (Capture One session folders, darktable's central library), no catalog, no persistent group database.
 - No parsing of XMP content or Apple and Android motion payloads here (C1, ADV-09).
 - No burst or time grouping (C5), and no duplicate detection (B7).

@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QImage>
 #include <QStringList>
+#include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
@@ -72,6 +73,7 @@ class ViewerController : public QObject {
     Q_PROPERTY(QString currentStorageType READ currentStorageType NOTIFY currentStorageTypeChanged)
     Q_PROPERTY(int activeIoJobs READ activeIoJobs NOTIFY ioStatsChanged)
     Q_PROPERTY(qint64 admittedIoBytes READ admittedIoBytes NOTIFY ioStatsChanged)
+    Q_PROPERTY(QObject* recovery READ recovery CONSTANT) // E4: what helps when something can't be opened (src/app/recovery_ux.hpp)
     Q_PROPERTY(MetadataModel* metadataModel READ metadataModel CONSTANT)
     Q_PROPERTY(QVariantMap photoFormats READ photoFormats CONSTANT) // patterns: "*.jpg", "*.JPG" and so on; names: for a sentence
     Q_PROPERTY(bool metadataVisible READ isMetadataVisible WRITE setMetadataVisible NOTIFY metadataVisibleChanged)
@@ -79,8 +81,11 @@ class ViewerController : public QObject {
     Q_PROPERTY(glancelot::MutationService* mutationService READ mutationService CONSTANT)
     Q_PROPERTY(glancelot::CopyMoveService* copyMoveService READ copyMoveService CONSTANT)
     Q_PROPERTY(glancelot::DisplayManager* displayManager READ displayManager CONSTANT)
+    Q_PROPERTY(QObject* culling READ culling CONSTANT) // C2A: src/app/culling_controller.hpp
     // B2-SLIM-B: what an interruption left (src/app/restart_report.hpp). Null where the program doesn't set one, as in most tests.
     Q_PROPERTY(QObject* restartReport READ restartReport NOTIFY restartReportChanged)
+    // C3: photos side by side (src/app/compare_controller.hpp), and `activePath`, the file that a command acts on meanwhile.
+    Q_PROPERTY(QObject* compare READ compare CONSTANT)
     Q_PROPERTY(bool presentationActive READ isPresentationActive NOTIFY presentationChanged)
     Q_PROPERTY(QString presentationMode READ presentationMode NOTIFY presentationChanged)
 public:
@@ -146,6 +151,10 @@ public:
     // F002: asynchronous, cancellable folder-name completion for the typed path. Emits pathCompletions(text, names) for the
     // newest request only; names are child folders of the typed scope whose names start with the last segment (at most 20).
     Q_INVOKABLE void completePath(const QString& text);
+    // For a command that acts on the photo on screen: which file its picture was read from, as a SeenFiles (glancelot/seen_files.hpp).
+    // For other files, and while that photo has no picture here or its new version can't be shown: what `others` says, which is the
+    // grid's answer, else the last look at the folder. Ask when the command begins.
+    Q_INVOKABLE QVariant seenFiles(const QVariant& others = {}) const;
     Q_INVOKABLE bool copyFilePath(const QStringList& paths = QStringList());
     Q_INVOKABLE bool copyFileUrls(const QStringList& paths = QStringList());
     Q_INVOKABLE bool copyImageBitmap();
@@ -179,10 +188,15 @@ public:
     // Numeric setWindowSlot retains ordinary legacy position-memory behavior,
     // but never authorizes recovery metadata, restore, or clean-exit marking.
     void setWindowClaim(const glancelot::WindowClaim& claim);
+    // DECODER-AHEAD: keeps one decoder process started for the next photo, one for all windows that name the same lock file. The app
+    // calls it at startup; without it none is kept.
+    void keepDecoderReady(const QString& lockFile);
     void setSafeMode(bool enabled); // startup-only, session feedback; never persisted
     // Reopens this slot's saved image, or the first image of its saved folder, unless something is already open;
     // an explicit open() always wins. A missing folder reports an actionable status and never erases the saved slot.
     Q_INVOKABLE void restoreWindow();
+    // B9 (F057): the tabs that a crash left open (src/app/restore_offer.hpp); owned by the controller.
+    Q_INVOKABLE QObject* workspaceRestore() const;
     // Writes any pending position immediately (window close / application exit).
     void flushWindowPosition();
     // Filtering (FILTER-01 / NAV-05 / UX-02)
@@ -209,6 +223,7 @@ public:
     // Metadata Inspector (META-HUD-01 / META-01 / UX-04)
     MetadataModel* metadataModel() const;
     QVariantMap photoFormats() const;
+    QObject* recovery() const;
     bool isMetadataVisible() const;
     void setMetadataVisible(bool visible);
     Q_INVOKABLE void toggleMetadata();
@@ -224,7 +239,9 @@ public:
     // Copy / Move Service (COPY-MOVE-01 / F020 / META-07 / SYS-06)
     glancelot::CopyMoveService* copyMoveService() const;
     glancelot::SidecarService* sidecarService() const; // C1B: src/app/sidecar_service.hpp
+    QObject* culling() const; // C2A
 
+    QObject* compare() const;
     QObject* restartReport() const;
     void setRestartReport(QObject* report); // not owned
 

@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 ARG QT_IMAGE=glancelot-qt:codex-perf-measure
 FROM ${QT_IMAGE} AS build
-# For the TIFF plugin. Does nothing when the image comes from the current Dockerfile's qt stage.
-RUN apt-get update && apt-get install -y --no-install-recommends zlib1g-dev && rm -rf /var/lib/apt/lists/*
+# zlib1g-dev is for the TIFF plugin, the rest for the tests, as in the Dockerfile's build stage.
+RUN apt-get update && apt-get install -y --no-install-recommends zlib1g-dev xvfb libgl1-mesa-dri && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY CMakeLists.txt ./
 COPY cmake cmake
@@ -14,13 +14,15 @@ COPY ui ui
 COPY tests tests
 COPY translations translations
 COPY scripts scripts
-COPY tools/platform tools/platform
+COPY tools tools
 COPY LICENSE README.md THIRD_PARTY_NOTICES.md ./
 ARG BUILD_ATTEMPT=default
 ARG SOURCE_DATE_EPOCH
-RUN test -n "$BUILD_ATTEMPT" && cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON && cmake --build /build --parallel 4
-RUN QT_QPA_PLATFORM=offscreen ctest --test-dir /build --output-on-failure
 ARG SOURCE_COMMIT
+ARG GLANCELOT_BUILD_KIND=
+ARG GLANCELOT_VERSION_SUFFIX=
+RUN test -n "$BUILD_ATTEMPT" && cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DGLANCELOT_GIT_SHA="$SOURCE_COMMIT" -DGLANCELOT_BUILD_KIND="$GLANCELOT_BUILD_KIND" -DGLANCELOT_VERSION_SUFFIX="$GLANCELOT_VERSION_SUFFIX" && cmake --build /build --parallel 4
+RUN QT_QPA_PLATFORM=offscreen ctest --test-dir /build --output-on-failure
 ARG SOURCE_DIRTY
 ARG TOOLCHAIN_IMAGE_ID
 RUN python3 tools/platform/stage_linux.py --repo /src --build /build --qt /opt/Qt/6.8.3/gcc_64 --output /package --epoch "$SOURCE_DATE_EPOCH" --source-commit "$SOURCE_COMMIT" --source-dirty "$SOURCE_DIRTY" --toolchain-image "$TOOLCHAIN_IMAGE_ID"

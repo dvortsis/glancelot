@@ -8,7 +8,11 @@ namespace glancelot::detail {
 // The version of the photo protocol (probe, reply, decoded, revision, error). Every message of the worker carries it as
 // "protocol", errors too, so a viewer paired with a worker of another version can say so. Workers up to December 2026 sent
 // none. Raise it with every change to the arguments, to a message or to the reply. The thumbnail server is separate.
-inline constexpr int kDecodeProtocolVersion = 3;
+inline constexpr int kDecodeProtocolVersion = 6;
+
+// A decoder that is started ahead of time gets this argument alone. It takes one line, {"arguments": [...]}, with the arguments of a
+// scaled decode, and goes on as if it had been started with them.
+inline constexpr char kAheadArgument[] = "--ahead";
 
 // The limits that both sides check for themselves: a picture, as RGBA pixels, and the text that one side has to keep.
 inline constexpr int kMaxPictureSide = 32768;
@@ -16,6 +20,10 @@ inline constexpr qint64 kMaxPictureBytes = 256LL * 1024 * 1024;
 inline constexpr qsizetype kMaxControlBytes = 65536;
 // What a codec may keep of a file beside the pictures: the coefficients of a whole JPEG file (jpegHeld in main.cpp).
 inline constexpr qint64 kMaxHeldBytes = 5 * kMaxPictureBytes;
+
+// "color" in the worker's "decoded" message for a photo in CMYK that has no usable profile. The viewer tells the person then; the
+// other texts say what is usual.
+inline constexpr char kPlainInk[] = "CMYK without a colour profile; colours may differ";
 
 // The long edges a Fit decode may ask for: the powers of two from kFitBucketMinEdge to kFitBucketMaxEdge.
 constexpr bool isFitBucket(int edge) {

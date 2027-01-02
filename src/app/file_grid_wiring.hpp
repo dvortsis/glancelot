@@ -1,8 +1,10 @@
 #pragma once
 // Private app helper (not a public contract): the single place that wires the mixed file grid to the controller
 // and the filmstrip. app/main.cpp and the grid UI test harness both call it, so tests exercise the shipped wiring.
+#include "culling_controller.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filmstrip_model.hpp"
+#include "glancelot/thumbnail_service.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include <QDir>
 
@@ -35,6 +37,11 @@ inline void followViewer(ViewerController& viewer, DirectoryEntryModel& grid) {
             viewer.setFilter(grid.filterPattern(), grid.isFilterPersistent());
         }
     });
+    if (auto* culling = qobject_cast<glancelot::CullingController*>(viewer.culling())) // C2B
+        QObject::connect(culling, &glancelot::CullingController::passChanged, &grid, [culling, &grid] {
+            const auto pass = culling->pass();
+            grid.setPhotoPass(pass ? pass->keys : nullptr);
+        });
 }
 // ThumbnailService accepts exactly one content epoch, which the filmstrip drives (folder changes and on-disk
 // invalidation). The grid's thumbnail URLs must carry the same epoch or every grid request is rejected.
@@ -43,5 +50,12 @@ inline void lockThumbnailEpoch(FilmstripModel& filmstrip, DirectoryEntryModel& g
         while (grid.epoch() < filmstrip.epoch()) grid.invalidate();
     });
     while (grid.epoch() < filmstrip.epoch()) grid.invalidate();
+}
+// All of the grid's thumbnails: their epoch, which file each one was read from, and new ones when the listing disagrees.
+inline void followThumbnails(ThumbnailService& thumbnails, FilmstripModel& filmstrip, DirectoryEntryModel& grid) {
+    lockThumbnailEpoch(filmstrip, grid);
+    QObject::connect(&filmstrip, &FilmstripModel::epochChanged, &thumbnails, [&thumbnails, &filmstrip] { thumbnails.setEpoch(filmstrip.epoch()); });
+    QObject::connect(&thumbnails, &ThumbnailService::pictureRead, &grid, &DirectoryEntryModel::pictureRead);
+    QObject::connect(&grid, &DirectoryEntryModel::picturesBehind, &filmstrip, &FilmstripModel::invalidate);
 }
 }

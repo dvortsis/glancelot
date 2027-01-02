@@ -7,6 +7,8 @@
 #include "glancelot/settings_file.hpp"
 #include "key_input.hpp"
 #include "key_rules.hpp"
+#include "culling_controller.hpp"
+#include "sidecar_service.hpp"
 #include <QAccessible>
 #include <QInputMethodEvent>
 #include <QJsonArray>
@@ -184,6 +186,14 @@ QQuickItem* shown(Harness& h, const QString& name) { // the one that is on scree
 bool openList(Harness& h) {
     h.viewer.trigger("palette");
     return QTest::qWaitFor([&] { auto* field = ::named(h.window, "commandSearch"); return dialog(h)->property("opened").toBool() && field && field->hasActiveFocus(); }, kWait);
+}
+// Inside the part of the page that shows. What is higher than that shows its beginning.
+bool inSight(QQuickItem* what) {
+    QQuickItem* page = what ? what->parentItem() : nullptr;
+    while (page && !page->property("contentY").isValid()) page = page->parentItem();
+    if (!page || !what->isVisible() || what->height() <= 0) return false;
+    const QRectF place = what->mapRectToItem(page, QRectF(0, 0, what->width(), what->height()));
+    return place.top() >= -0.5 && (place.bottom() <= page->height() + 0.5 || (what->height() > page->height() && place.top() < page->height() / 2));
 }
 bool closeList(Harness& h) {
     QMetaObject::invokeMethod(dialog(h), "close");
@@ -436,7 +446,7 @@ private slots:
         }
     }
     // Shift goes up first while "!" holds the view: on Windows the key's next repeat arrives as a new press of "1", without the mark of a
-    // repeat. It must not run the command of "1". A release that never comes doesn't keep the key: the window's focus ends the hold too.
+    // repeat. It must not run the command of "1". The hold can end in another way too. Then the key still runs nothing until it was up.
     void aHeldKeyRunsNothingElse() {
         QVERIFY(onlyBindings({{"hold-actual", "!"}, {"actual", "1"}}));
         Media media(1);
@@ -463,14 +473,59 @@ private slots:
         sendKeyEvent(QEvent::KeyRelease, here(kUs1));
         QVERIFY(!canvas->loupeActive());
         QCOMPARE(canvas->zoom(), zoom); QCOMPARE(canvas->fitMode(), QString("shrink"));
-        // No release this time.
+        // No release this time. The window says that it isn't active; a dialog or another photo ends the hold as well.
         QVERIFY(shortcutRuns(here(kUs1, kShift))); QVERIFY(canvas->loupeActive());
         QEvent deactivate(QEvent::WindowDeactivate);
         QCoreApplication::sendEvent(h.window, &deactivate);
         QVERIFY(!canvas->loupeActive());
         QCOMPARE(canvas->zoom(), zoom); QCOMPARE(canvas->fitMode(), QString("shrink"));
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(shortcutRuns(here(kUs1))); // it reached the shortcut, which did nothing
+            QCOMPARE(canvas->fitMode(), QString("shrink"));
+        }
+        sendKeyEvent(QEvent::KeyRelease, here(kUs1));
         QVERIFY(shortcutRuns(here(kUs1))); // the key is free again, and runs its own command
         QTRY_COMPARE_WITH_TIMEOUT(canvas->fitMode(), QString("actual"), kWait);
+    }
+    // The same for a shortcut of two keys: after Ctrl+K, a K that is still down doesn't begin the one that starts with K.
+    void aHeldKeyBeginsNoChord() {
+        QVERIFY(onlyBindings({{"sort-reverse", "Ctrl+K"}, {"filmstrip", "K, L"}}));
+        Harness h; QVERIFY(h.window); QVERIFY(activate(h)); focusCanvas(h);
+        WAIT_FIRST_KEY(h, "Ctrl+K"); WAIT_FIRST_KEY(h, "K");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "keysLive"), kWait);
+        const quint32 scan = 0x25;
+        const auto pressK = [&h](Qt::KeyboardModifiers modifiers) {
+            const Keyboard keyboard(::named(Qt::Key_K, modifiers));
+            return QWindowSystemInterface::handleShortcutEvent(h.window, 1, Qt::Key_K, modifiers, scan, 0, 0, "k");
+        };
+        QVERIFY(pressK(kCtrl)); QVERIFY(pressK(kNone));
+        QVERIFY(!flag(h, "chordPending"));
+        QKeyEvent up(QEvent::KeyRelease, Qt::Key_K, Qt::NoModifier, scan, 0, 0);
+        QCoreApplication::sendEvent(h.window, &up);
+        QVERIFY(pressK(kNone));
+        QVERIFY(flag(h, "chordPending"));
+        QCoreApplication::sendEvent(h.window, &up);
+    }
+    // On a French keyboard the digits need Shift, and the key alone types "&" and so on. A rating is the digit that was typed, so it is
+    // Shift with that key there, and the key alone rates nothing. With the default shortcuts.
+    void aRatingIsTheDigitThatWasTyped() {
+        Media media(1, QSize(480, 320));
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+        QVERIFY(openFolder(h, media)); QVERIFY(activate(h)); focusCanvas(h);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && flag(h, "keysLive"), kWait);
+        auto* culling = qobject_cast<CullingController*>(h.viewer.culling()); QVERIFY(culling);
+        QSignalSpy marked(culling, &CullingController::marked);
+        struct Row { const char* name; Stroke stroke; QString says; };
+        const QList<Row> rows{{"French first key", here(kFrench1), {}}, {"French Shift+first key", here(kFrench1, kShift), "1 star"},
+                              {"French second key", here(kFrench2), {}}, {"French Shift+second key", here(kFrench2, kShift), "2 stars"}, {"US 1", here(kUs1), "1 star"}};
+        for (const QString& digit : {QString("1"), QString("2")}) WAIT_FIRST_KEY(h, digit);
+        for (const auto& row : rows) {
+            marked.clear();
+            QVERIFY2(strike(h, row.stroke) == !row.says.isEmpty(), row.name);
+            QCOMPARE(marked.size(), row.says.isEmpty() ? 0 : 1);
+            if (!marked.isEmpty()) QCOMPARE(marked.first().at(0).toString(), row.says);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.sidecarService()->writesPending(), kWait); // before the folder goes
     }
     // Settings of an earlier version: "Shift+!" runs, also after another shortcut is changed, and the file keeps its text.
     void anOldShiftedSymbolWorksAgain() {
@@ -656,6 +711,26 @@ private slots:
         QVERIFY(dialog(h)->property("bindingFailed").toBool());
         QVERIFY(closeList(h));
     }
+    // D2 shows the beginning of what is higher than the page, and with large text in a low window a row with a question is.
+    void whatIsSaidAboutAShortcutComesIntoSight() {
+        QVERIFY(onlyBindings({{"sort", "Ctrl+K, Ctrl+C"}, {"rotate", "Ctrl+K, Ctrl+R"}, {"fit", "Ctrl+K, Ctrl+F"}, {"background", "F9"}}));
+        Harness h; QVERIFY(h.window); h.window->resize(540, 360); h.viewer.setTextScale(2.0); QVERIFY(activate(h));
+        QVERIFY(openList(h));
+        QVERIFY(record(h, "background")); strike(h, ::named(Qt::Key_K, kCtrl)); press(h, Qt::Key_Return);
+        const auto answers = [&](const char* name) { auto* button = shown(h, name); return button && button->hasActiveFocus() && inSight(button); };
+        QTRY_VERIFY_WITH_TIMEOUT(answers("shortcutKeep"), kWait);
+        auto* row = recorder(h, "background")->parentItem(); QQuickItem* page = row;
+        while (page && !page->property("contentY").isValid()) page = page->parentItem();
+        QVERIFY(page); QVERIFY2(row->height() > page->height(), qPrintable(QString("row %1, page %2").arg(row->height()).arg(page->height()))); // or this shows nothing
+        press(h, Qt::Key_Tab);
+        QTRY_VERIFY_WITH_TIMEOUT(answers("shortcutTake"), kWait);
+        press(h, Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "shortcutKeep"), kWait);
+        // The same for the reason of a refusal.
+        QVERIFY(record(h, "background")); strike(h, ::named(Qt::Key_D, kMeta));
+        QTRY_VERIFY_WITH_TIMEOUT(inSight(shown(h, "shortcutMessage")), kWait);
+        QVERIFY(closeList(h));
+    }
     // What counts as taken: the same press under another name and the first key of a chord do, a place that is never active together doesn't.
     void whatCountsAsTaken() {
         QVERIFY(onlyBindings({{"rotate", QString::fromUtf8("\u041a")}, {"fit", "F"}, {"sort", "Ctrl+K, Ctrl+C"}, {"hold-actual", "Z"}}));
@@ -688,12 +763,15 @@ private slots:
             const QString name = QString("%1 file, %2").arg(QLatin1String(file.system), imported ? "imported" : "loaded");
             const QTemporaryDir own; QVERIFY(own.isValid()); qputenv("GLANCELOT_CONFIG_DIR", own.path().toUtf8());
             const QString source = own.filePath("from-elsewhere.json");
-            const auto original = QJsonDocument::fromJson(file.bytes).object();
+            auto original = QJsonDocument::fromJson(file.bytes).object();
             QVERIFY2(!original.isEmpty(), qPrintable(name));
             if (imported) { QFile copy(source); QVERIFY(copy.open(QIODevice::WriteOnly)); QVERIFY(copy.write(file.bytes) == file.bytes.size()); }
             else QVERIFY(writeSettings(file.bytes));
             ViewerController viewer;
-            if (imported) QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
+            if (imported) {
+                QVERIFY2(viewer.importSettings(source), qPrintable(viewer.status()));
+                for (const char* stays : {"windows", "favorites", "futureKey"}) original.remove(QLatin1String(stays)); // an import brings preferences and nothing else
+            }
             // What means the same everywhere is used.
             QCOMPARE(viewer.textScale(), 1.25); QCOMPARE(viewer.wheelMode(), QString("pan")); QCOMPARE(viewer.boundaryMode(), QString("loop"));
             QCOMPARE(viewer.bindingFor("rotate"), QString("F7"));
@@ -703,13 +781,14 @@ private slots:
             for (int i = 0; i < favorites.count(); ++i) QCOMPARE(favorites.get(i).value("available").toBool(), fromThisSystem(file));
             // Then this system changes its settings.
             const QString folder = own.filePath("photos"); QVERIFY(QDir().mkpath(folder));
-            viewer.setWheelMode("zoom"); QVERIFY(favorites.addFavorite(folder)); QVERIFY(favorites.moveUp(favorites.count() - 1));
+            viewer.setWheelMode("zoom"); QVERIFY(favorites.addFavorite(folder));
+            if (!saved.isEmpty()) QVERIFY(favorites.moveUp(favorites.count() - 1));
             QTRY_COMPARE_WITH_TIMEOUT(settingsObject().value("favorites").toArray().size(), saved.size() + 1, kWait);
             QTRY_COMPARE_WITH_TIMEOUT(settingsObject().value("wheel").toString(), QString("zoom"), kWait);
             const auto after = settingsObject();
             for (const char* key : {"windows", "futureKey", "bindings", "appearance", "textScale", "boundary"})
                 QVERIFY2(bytesOf(after.value(QLatin1String(key))) == bytesOf(original.value(QLatin1String(key))), qPrintable(name + ": " + key));
-            if (fromThisSystem(file)) continue; // its own entries are normalized when they are saved, as before
+            if (imported || fromThisSystem(file)) continue; // its own entries are normalized when they are saved, as before
             auto rest = after.value("favorites").toArray(); rest.removeAt(rest.size() - 2); // the new folder
             QVERIFY2(bytesOf(rest) == bytesOf(saved), qPrintable(name + ": " + QString::fromUtf8(bytesOf(rest))));
         }

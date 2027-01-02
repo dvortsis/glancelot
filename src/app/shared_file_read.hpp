@@ -25,7 +25,7 @@ namespace glancelot::detail {
 // open fails (for example a path only QFile's long-path handling reaches), fall
 // back to QFile so no file that was readable before becomes unreadable, except where
 // QFile would open another file (a name that ends in a dot).
-inline bool openSharedRead(QFile& file, const QString& path) {
+inline bool openSharedRead(QFile& file, const QString& path, QIODevice::OpenMode mode = QIODevice::ReadOnly) {
 #ifdef Q_OS_WIN
     const std::filesystem::path native = QDir::toNativeSeparators(path).toStdWString();
     const HANDLE handle = CreateFileW(systemPath(native).c_str(), GENERIC_READ,
@@ -33,14 +33,14 @@ inline bool openSharedRead(QFile& file, const QString& path) {
     if (handle != INVALID_HANDLE_VALUE) {
         const int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY);
         if (descriptor == -1) { CloseHandle(handle); return false; }
-        if (file.open(descriptor, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) return true;
+        if (file.open(descriptor, mode, QFileDevice::AutoCloseHandle)) return true;
         _close(descriptor);
         return false;
     }
     if (ambiguousName(native)) return false;
 #endif
     file.setFileName(path);
-    return file.open(QIODevice::ReadOnly);
+    return file.open(mode);
 }
 // What tells whether a photo is there and has changed since. Follows links, as opening does.
 struct FileStamp {

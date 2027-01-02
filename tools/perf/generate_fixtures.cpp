@@ -9,9 +9,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 void require(bool condition,const char* message) { if(!condition) throw std::runtime_error(message); }
@@ -33,6 +36,24 @@ QImage pixels(int width,int height,int seed) {
     }
     image.setColorSpace(QColorSpace::SRgb); return image;
 }
+// Soft areas, some edges and fine grain, so that a JPEG of it has about the size and the work of an ordinary photo.
+QImage photo(int width,int height) {
+    QImage image(width,height,QImage::Format_RGB32); require(!image.isNull(),"Fixture allocation failed");
+    std::vector<int> across(size_t(width),0),down(size_t(height),0);
+    for(int x=0;x<width;++x) across[size_t(x)]=int(45*std::sin(x*9.0/width)+15*std::sin(x*41.0/width));
+    for(int y=0;y<height;++y) down[size_t(y)]=int(35*std::sin(y*7.0/height+1)+12*std::sin(y*53.0/height));
+    quint32 grain=2463534242u;
+    for(int y=0;y<height;++y) {
+        auto* row=reinterpret_cast<QRgb*>(image.scanLine(y));
+        for(int x=0;x<width;++x) {
+            grain^=grain<<13; grain^=grain>>17; grain^=grain<<5;
+            const int light=128+across[size_t(x)]+down[size_t(y)]+((x/190+y/130)%5==0?18:0)+int(grain%21)-10;
+            const auto level=[](int value){return std::clamp(value,0,255);};
+            row[x]=qRgb(level(light+across[size_t(x)]/3),level(light),level(light-down[size_t(y)]/2));
+        }
+    }
+    image.setColorSpace(QColorSpace::SRgb); return image;
+}
 }
 int main(int argc,char** argv) {
     QCoreApplication app(argc,argv);
@@ -47,11 +68,13 @@ int main(int argc,char** argv) {
         require(!id.isEmpty()&&id.size()<=100,"Invalid fixture id");
         for(auto c:id) require(c.isLetterOrNumber()||c=='-'||c=='_',"Invalid fixture identifier");
         const auto specs=manifest.value("images").toArray(), formats=manifest.value("formats").toArray(), counts=manifest.value("mixed_counts").toArray();
-        require(!specs.isEmpty()&&specs.size()<=16&&formats.size()==2&&counts.size()<=8,"Invalid fixture bounds");
-        require(formats.contains("png")&&formats.contains("jpeg"),"PNG and JPEG formats are required");
+        require(!specs.isEmpty()&&specs.size()<=16&&!formats.isEmpty()&&formats.size()<=2&&counts.size()<=8,"Invalid fixture bounds");
+        for(const auto format:formats) require(format.toString()=="png"||format.toString()=="jpeg","Only PNG and JPEG are generated");
+        const auto pattern=manifest.value("pattern").toString();
+        require(pattern.isEmpty()||pattern=="photo","Unknown fixture pattern");
         for(const auto spec:specs) {
             const auto obj=spec.toObject(); const int w=obj.value("width").toInt(),h=obj.value("height").toInt();
-            require(w>0&&h>0&&qint64(w)*h<=60000000,"Invalid fixture dimensions");
+            require(w>0&&h>0&&qint64(w)*h<=67108864,"Invalid fixture dimensions");
             const auto name=obj.value("id").toString(); require(!name.isEmpty()&&name.size()<32,"Invalid image id");
             for(auto c:name) require(c.isLetterOrNumber()||c=='-'||c=='_',"Unsafe image id");
         }
@@ -76,7 +99,7 @@ int main(int argc,char** argv) {
         require(output.mkpath("images"),"Cannot create image directory");
         for(const auto spec:specs) {
             const auto obj=spec.toObject(); const int w=smoke?64:obj.value("width").toInt(),h=smoke?48:obj.value("height").toInt();
-            const auto image=pixels(w,h,17);
+            const auto image=pattern=="photo"?photo(w,h):pixels(w,h,17);
             for(const auto format:formats) {
                 const QString type=format.toString(),relative="images/"+obj.value("id").toString()+"."+(type=="jpeg"?"jpg":"png");
                 require(image.save(output.filePath(relative),type.toLatin1().constData(),type=="jpeg"?90:-1),"Cannot encode fixture");

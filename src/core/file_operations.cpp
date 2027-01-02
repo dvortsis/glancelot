@@ -1,17 +1,22 @@
 #include "glancelot/file_operations.hpp"
 #include "system_path.hpp"
 #include "read_target.hpp"
+#include "plan_probe.hpp"
 #include "link_policy.hpp"
 #include "revalidation.hpp"
+#include "same_file.hpp"
 #include <algorithm>
 #include <cwctype>
 #include <exception>
+#include <string_view>
+#include <unordered_set>
 #include <utility>
 #ifdef _WIN32
 #include <vector>
 #else
 #include <cerrno>
 #include <cstring>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #endif
@@ -49,14 +54,17 @@ std::wstring fold(const fs::path& path) {
 #else
 std::string fold(const fs::path& path) { return path.native(); }
 #endif
-// `a` is `b` or an ancestor of `b`, on normal() paths.
-bool sameOrAncestor(const fs::path& a, const fs::path& b) {
-    const auto ka = fold(a), kb = fold(b);
-    if (ka == kb) return true;
-    if (kb.size() <= ka.size() || kb.compare(0, ka.size(), ka) != 0) return false;
-    const auto sep = fs::path::preferred_separator;
-    return ka.back() == sep || kb[ka.size()] == sep;
-}
+// Folded normal() paths, which can be asked for a part of one.
+using Key = fs::path::string_type;
+using KeyView = std::basic_string_view<fs::path::value_type>;
+struct KeyHash {
+    using is_transparent = void;
+    std::size_t operator()(KeyView key) const { return std::hash<KeyView>{}(key); }
+};
+using Keys = std::unordered_set<Key, KeyHash, std::equal_to<>>;
+struct IdentityHash {
+    std::size_t operator()(const FileIdentity& id) const { return std::hash<std::uint64_t>{}(id.file * 31 + id.volume); }
+};
 // Lexical roots: "/", "C:\", "\\server\share". Also device-namespace paths, which are never targets.
 bool lexicalRoot(const fs::path& p) {
     if (!p.has_relative_path()) return true;
@@ -100,6 +108,8 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     const bool disk = GetFileType(handle) == FILE_TYPE_DISK;
     const bool ok = disk && GetFileInformationByHandle(handle, &info);
     const DWORD last = GetLastError();
+    FILE_BASIC_INFO basic{};
+    if (ok && !GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic))) basic = {};
     CloseHandle(handle);
     if (!disk) { result.special = true; result.target.path = path; return result; }
     if (!ok) { error = std::error_code(int(last), std::system_category()); return std::nullopt; }
@@ -112,6 +122,8 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     // FILETIME ticks are file_clock ticks on MSVC (the same unit directory_listing publishes).
     t.modified = std::int64_t((std::uint64_t(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime);
     t.bytes = t.kind == TargetKind::File ? ((std::uintmax_t(info.nFileSizeHigh) << 32) | info.nFileSizeLow) : 0;
+    t.born = (std::uint64_t(info.ftCreationTime.dwHighDateTime) << 32) | info.ftCreationTime.dwLowDateTime;
+    t.changed = std::uint64_t(basic.ChangeTime.QuadPart);
     result.special = (info.dwFileAttributes & FILE_ATTRIBUTE_DEVICE) != 0;
     if (volumeFacts) {
         // The volume (or mounted folder) that holds the item. An item that is its own volume path is a root.
@@ -136,6 +148,18 @@ std::int64_t ticks(const struct stat& st) {
     return std::int64_t(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec;
 #endif
 }
+// Creation and change time, as in fs_watch::Revision.
+void addTimes(MutationTarget& target, [[maybe_unused]] const struct stat& st) {
+#ifndef __APPLE__
+    target.changed = std::uint64_t(st.st_ctim.tv_sec) * 1000000000ULL + std::uint64_t(st.st_ctim.tv_nsec);
+#endif
+#ifdef __linux__
+    struct statx extended{};
+    if (::statx(AT_FDCWD, target.path.c_str(), AT_SYMLINK_NOFOLLOW, STATX_BTIME | STATX_INO, &extended) == 0
+        && (extended.stx_mask & STATX_BTIME) && extended.stx_ino == st.st_ino) // not of a file that took the name in between
+        target.born = std::uint64_t(extended.stx_btime.tv_sec) * 1000000000ULL + std::uint64_t(extended.stx_btime.tv_nsec);
+#endif
+}
 std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool volumeFacts, bool = false) {
     error.clear();
     struct stat st{};
@@ -151,6 +175,7 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     t.identity = {std::uint64_t(st.st_dev), std::uint64_t(st.st_ino)};
     if (const auto none = detail::noFileIndexForTesting.load(); none && none(path)) t.identity.file = 0;
     t.modified = ticks(st);
+    addTimes(t, st);
     if (t.link) {
         // Classify a link by what it names, for wording only; its contents are never read or counted.
         struct stat target{};
@@ -292,16 +317,25 @@ std::optional<MutationTarget> detail::readTarget(const fs::path& path, std::erro
     return found->target;
 }
 
-DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_token cancel, std::uint64_t contentLimit) {
+DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_token cancel, std::uint64_t contentLimit,
+                          const std::vector<SeenFile>& seen) {
+    return detail::planDeletion(requested, std::move(cancel), contentLimit, seen, nullptr);
+}
+// One pass over what was asked for, and one over what is left of it. Each looks at `cancel` for every item.
+DeletionPlan detail::planDeletion(const std::vector<fs::path>& requested, std::stop_token cancel, std::uint64_t contentLimit,
+                                  const std::vector<SeenFile>& seen, const PlanProbe* generated) {
     DeletionPlan plan;
+    const auto step = [&] { if (generated && generated->step) generated->step(); };
     const auto cancelled = [&] { plan = DeletionPlan{}; plan.cancelled = true; return plan; };
-    struct Candidate { MutationTarget target; std::size_t order; };
+    struct Candidate { MutationTarget target; Key key; };
     std::vector<Candidate> accepted;
+    Keys folders; // those that take along what is in them
     const auto reject = [&](const fs::path& path, PlanRejection reason, std::string message) {
         plan.rejected.push_back({path, reason, std::move(message)});
     };
     for (std::size_t i = 0; i < requested.size(); ++i) {
         if (cancel.stop_requested()) return cancelled();
+        step();
         const fs::path& raw = requested[i];
         if (deviceNamespace(raw)) { reject(raw, PlanRejection::Special, "device paths are not supported"); continue; }
         if (raw.empty() || !raw.is_absolute()) { reject(raw, PlanRejection::Inaccessible, "not an absolute path"); continue; }
@@ -310,7 +344,7 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
         if (detail::ambiguousName(path)) { reject(path, PlanRejection::UnsupportedPath, "a name in its path ends in a dot or a space"); continue; }
         if (detail::tooLongForCommands(path)) { reject(path, PlanRejection::UnsupportedPath, detail::kPathTooLong); continue; }
         // Never through a link: every ancestor must be the real folder it names.
-        if (!detail::safePath(path.parent_path(), cancel)) {
+        if (!generated && !detail::safePath(path.parent_path(), cancel)) {
             if (cancel.stop_requested()) return cancelled();
             std::error_code parentError;
             if (!fs::exists(fs::symlink_status(path.parent_path(), parentError))) reject(path, PlanRejection::Missing, "its folder no longer exists");
@@ -318,7 +352,9 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
             continue;
         }
         std::error_code error;
-        const auto found = probe(path, error, true);
+        std::optional<Probe> found;
+        if (!generated) found = probe(path, error, true);
+        else if (auto item = generated->item(path)) found.emplace().target = std::move(*item);
         if (!found) {
             if (error) reject(path, PlanRejection::Inaccessible, error.message());
             else reject(path, PlanRejection::Missing, "it no longer exists");
@@ -327,24 +363,46 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
         if (found->special) { reject(path, PlanRejection::Special, "special files cannot be moved to the trash"); continue; }
         if (found->root) { reject(path, PlanRejection::Root, "filesystem roots cannot be moved to the trash"); continue; }
         if (found->readOnlyVolume) { reject(path, PlanRejection::ReadOnlyVolume, "the drive is read-only"); continue; }
-        accepted.push_back({found->target, i});
+        switch (i < seen.size() ? detail::matchSeen(seen[i], found->target) : detail::SeenMatch::Same) {
+        case detail::SeenMatch::Other:
+            reject(path, PlanRejection::AnotherFile, found->target.kind == TargetKind::Folder ? detail::kAnotherFolder : "it is another file than the one that was shown");
+            continue;
+        case detail::SeenMatch::Changed: reject(path, PlanRejection::ChangedSinceSeen, "it changed after it was shown"); continue;
+        case detail::SeenMatch::Same: break;
+        }
+        accepted.push_back({found->target, fold(path)});
+        if (found->target.kind == TargetKind::Folder && !found->target.link) folders.insert(accepted.back().key);
     }
-    // Duplicates: the same item twice (same spelling or same identity, where the volume has one), or an item inside another target.
+    // Duplicates: the same item again (same spelling or same identity, where the volume has one), or an item inside a folder that was
+    // asked for too. Each item is looked up, never compared with all the others. A folder that is a duplicate itself counts as well,
+    // because what is in it goes with the one that it repeats.
+    const auto inAFolder = [&](const Key& key) {
+        if (folders.empty()) return false;
+        for (auto end = key.find(fs::path::preferred_separator, 1); end != Key::npos; end = key.find(fs::path::preferred_separator, end + 1)) {
+            step();
+            if (folders.contains(KeyView(key).substr(0, end))) return true;
+        }
+        return false;
+    };
+    Keys names;
+    std::unordered_set<FileIdentity, IdentityHash> identities;
     std::vector<bool> drop(accepted.size());
     for (std::size_t i = 0; i < accepted.size(); ++i) {
-        for (std::size_t j = 0; j < accepted.size() && !drop[i]; ++j) {
-            if (i == j || drop[j]) continue;
-            const auto& a = accepted[j].target; const auto& b = accepted[i].target;
-            const bool same = fold(a.path) == fold(b.path) || detail::provenSame(a.identity, b.identity);
-            if (same ? j < i : (a.kind == TargetKind::Folder && !a.link && sameOrAncestor(a.path, b.path))) drop[i] = true;
-        }
-        if (drop[i]) reject(accepted[i].target.path, PlanRejection::Duplicate, "it is already included");
+        if (cancel.stop_requested()) return cancelled();
+        step();
+        const auto& [target, key] = accepted[i];
+        drop[i] = names.contains(key) || (target.identity.file != 0 && identities.contains(target.identity)) || inAFolder(key);
+        if (drop[i]) { reject(target.path, PlanRejection::Duplicate, "it is already included"); continue; }
+        names.insert(key); // only of what stays: another name of a file in a folder that goes is asked for on its own
+        identities.insert(target.identity);
     }
     for (std::size_t i = 0; i < accepted.size(); ++i) {
+        if (cancel.stop_requested()) return cancelled();
         if (drop[i]) continue;
+        step();
         auto target = accepted[i].target;
         fs::path tooLong;
-        const Look found = lookAt(target, contentLimit, cancel, tooLong);
+        const Look found = generated ? Look::Fine : lookAt(target, contentLimit, cancel, tooLong);
         if (found == Look::Cancelled) return cancelled();
         if (found == Look::Fine) { plan.targets.push_back(std::move(target)); continue; }
         const auto inside = tooLong.u8string(); // the message then, for the confirmation to name it

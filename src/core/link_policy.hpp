@@ -16,19 +16,29 @@
 namespace glancelot::detail {
 // Whether the tag of a marked file or folder (a Windows reparse point) says that it is only a name for something elsewhere, as a
 // symbolic link, a junction or a mounted folder is. What a cloud service keeps is marked too, but holds its contents itself.
-constexpr bool tagLeadsElsewhere(std::uint32_t tag) { return (tag & 0x20000000u) != 0; }
+// Most such tags have a bit for it. Three don't: a folder of a DFS namespace, which is a share of another server, has DFS or DFSR, and
+// NFS marks the links (also pipes and devices, which hold nothing) that its clients make. So none of them is ever entered.
+constexpr bool tagOfServer(std::uint32_t tag) { return tag == 0x8000000Au || tag == 0x80000012u || tag == 0x80000014u; } // those three
+constexpr bool tagLeadsElsewhere(std::uint32_t tag) { return (tag & 0x20000000u) != 0 || tagOfServer(tag); }
+// What a folder turns out to be. Unknown: it couldn't be looked up.
+enum class Leads { Nowhere, Elsewhere, ToServer, Unknown };
 #ifdef _WIN32
+static_assert(tagLeadsElsewhere(IO_REPARSE_TAG_DFS) && tagLeadsElsewhere(IO_REPARSE_TAG_DFSR) && tagLeadsElsewhere(IO_REPARSE_TAG_NFS));
 static_assert(tagLeadsElsewhere(IO_REPARSE_TAG_SYMLINK) && tagLeadsElsewhere(IO_REPARSE_TAG_MOUNT_POINT) && !tagLeadsElsewhere(IO_REPARSE_TAG_CLOUD));
 inline bool leadsElsewhere(const WIN32_FIND_DATAW& entry) {
     return (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && tagLeadsElsewhere(entry.dwReserved0);
 }
-// False too when it can't be read.
-inline bool leadsElsewhere(const std::filesystem::path& path) {
+inline Leads whereItLeads(const std::filesystem::path& path) {
     WIN32_FIND_DATAW data{};
     const HANDLE find = FindFirstFileExW(systemPath(path).c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
-    if (find == INVALID_HANDLE_VALUE) return false;
+    if (find == INVALID_HANDLE_VALUE) return Leads::Unknown;
     FindClose(find);
-    return leadsElsewhere(data);
+    return !leadsElsewhere(data) ? Leads::Nowhere : tagOfServer(data.dwReserved0) ? Leads::ToServer : Leads::Elsewhere;
+}
+// False too when it can't be read.
+inline bool leadsElsewhere(const std::filesystem::path& path) {
+    const Leads leads = whereItLeads(path);
+    return leads == Leads::Elsewhere || leads == Leads::ToServer;
 }
 // The content isn't on this computer, as sync programs and archives mark it: reading the file, or opening it, may fetch it.
 inline bool contentIsRemote(DWORD attributes) {

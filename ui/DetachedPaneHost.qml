@@ -103,7 +103,7 @@ Window {
             enabled: window.active && appHost.keysLive && !appHost.chordPending && appHost.resolveKey(appHost.keyTable.firsts[modelData]).length > 0
             onActivated: {
                 const id=appHost.resolveKey(appHost.keyTable.firsts[modelData])
-                if(appHost.commandInfo[id].steps.length === 2) appHost.beginChord(modelData); else appHost.pressKey(id)
+                if(appHost.commandInfo[id].steps.length === 2 && appHost.commandInfo[id].steps[0] === modelData) appHost.beginChord(modelData); else appHost.pressKey(id)
             }
         }
     }
@@ -116,6 +116,6 @@ Window {
             onActivated: appHost.pressKey(appHost.resolveKey(appHost.keyTable.seconds[modelData],appHost.chordFirst))
         }
     }
-    Shortcut { sequence: "Escape"; context: Qt.WindowShortcut; enabled: window.active && !appHost.modalOpen && !appHost.editingText; onActivated: appHost.escapeContent() }
+    Shortcut { sequence: "Escape"; context: Qt.WindowShortcut; autoRepeat: false; enabled: window.active && !appHost.modalOpen && !appHost.editingText; onActivated: appHost.escapeContent() }
     Shortcut { sequence: "?"; context: Qt.WindowShortcut; enabled: window.active && appHost.keysLive; onActivated: { appHost.requestActivate(); appHost.openShortcutsHelp() } }
 }

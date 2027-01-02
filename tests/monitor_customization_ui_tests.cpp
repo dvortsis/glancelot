@@ -158,8 +158,21 @@ private slots:
         Harness h;QVERIFY(h.window);QVERIFY(h.monitor.savePreset({},"Portable","presentation"));
         const auto package=config->filePath("portable.json");QVERIFY(h.viewer.exportSettings(package));
         QVERIFY(h.monitor.setOutputOptions({{"guides",true}}));QVERIFY(h.monitor.outputOptions()["guides"].toBool());
-        QSignalSpy reloads(&h.viewer,&ViewerController::configurationReloaded);QVERIFY(h.viewer.importSettings(package));QCOMPARE(reloads.size(),1);QVERIFY(!h.monitor.outputOptions()["guides"].toBool());QCOMPARE(h.monitor.presets().size(),1);
+        QSignalSpy reloads(&h.viewer,&ViewerController::configurationReloaded);QVERIFY(h.viewer.importSettings(package));QCOMPARE(reloads.size(),1);QVERIFY(h.monitor.outputOptions()["guides"].toBool());QCOMPARE(h.monitor.presets().size(),1); // not imported
         QVERIFY(h.viewer.resetAllSettings());QCOMPARE(reloads.size(),2);QCOMPARE(h.monitor.presets().size(),0);QVERIFY(h.monitor.setOutputOptions({{"imageInfo",true}}));
+    }
+    // FILE-SAFETY-02: the layout of the file counts for the next window, and its presets can be chosen at once.
+    void anImportLeavesThePanesOfAnOpenWindow() {
+        Harness h;QVERIFY(h.window);
+        const auto stored=[]{QJsonObject root;glancelot::readSettings(root);return root["layouts"].toObject()["1"].toObject()["panes"].toObject()["tree"].toObject()["extent"].toInt();};
+        QVERIFY(h.layout.savePreset("Mine"));QVERIFY(h.layout.resize("tree",333));QTRY_COMPARE_WITH_TIMEOUT(stored(),333,10000);
+        const auto package=config->filePath("portable.json");QVERIFY(h.viewer.exportSettings(package));
+        QVERIFY(h.layout.deletePreset("Mine"));QVERIFY(h.layout.resize("tree",444));QTRY_COMPARE_WITH_TIMEOUT(stored(),444,10000);
+        const auto before=h.layout.snapshot();QSignalSpy offered(&h.layout,&PaneLayout::presetsChanged);
+        QVERIFY(h.viewer.importSettings(package));
+        QCOMPARE(h.layout.snapshot(),before);QCOMPARE(offered.size(),1);QVERIFY(h.layout.presetNames().contains("Mine"));
+        {PaneLayout next;next.setSlot(1);QCOMPARE(next.pane("tree")["extent"].toInt(),333);}
+        QVERIFY(h.viewer.resetAllSettings());QCOMPARE(h.layout.pane("tree")["extent"],PaneLayout().pane("tree")["extent"]); // a reset does change it
     }
     void registryRouteAndLockedPredicateRemainShared() {
         Harness h;QVERIFY(h.window);QVERIFY(QMetaObject::invokeMethod(h.window,"invoke",Q_ARG(QVariant,"monitor-settings")));

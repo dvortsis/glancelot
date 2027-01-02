@@ -95,7 +95,7 @@ private slots:
         row("huge-slot",{"--settings-diff","one","--settings-scope","layout","--settings-slot","1000001"});
         row("unknown-source",{"--settings-diff","one","--settings-source","backup"});
         row("repeated-scope",{"--settings-diff","one","--settings-scope","viewing","--settings-scope","appearance"});
-        row("two-images",{"one.png","two.png"});row("bad-timer",{"--quit-after","99"});
+        row("empty-second-image",{"one.png",""});row("bad-timer",{"--quit-after","99"});
         row("bad-window-size",{"--window-size","540xbig"});row("empty-output",{"--report="});
         row("help-verb",{"--help","--settings-backup","one"});row("version-reset",{"--version","--reset-settings"});
         row("alias-repeat",{"-h","--help"});
@@ -103,6 +103,9 @@ private slots:
         row("qt-inline-operand",{"--platform=offscreen"});
         row("qml-debug-maintenance",{"--settings-diff","one","-qmljsdebugger=port:1234"});
         row("qml-debug-separate-operand",{"-qmljsdebugger","port:1234"});
+        row("association-step",{"--file-associations","everything"});row("association-none",{"--file-associations"});
+        row("association-image",{"--file-associations","add","one.png"});row("association-safe",{"--file-associations","add","--safe-mode"});
+        row("association-help",{"--help","--file-associations","add"});row("association-maintenance",{"--settings-diff","one","--file-associations","add"});
         row("qt-alias-repeat",{"-qwindowtitle","one","-title","two"});
         for(const auto* name:{"safe-mode","no-resume","reset-settings","show-grid","show-settings","show-themes","frameless"})
             row(name,{"--settings-diff","one","--"+QString::fromLatin1(name)});
@@ -125,6 +128,27 @@ private slots:
 #else
         QVERIFY(native.isEmpty());
 #endif
+    }
+    void earlyParserTakesSeveralFiles() { // B8A
+        using namespace glancelot::startup;
+        const QString here=QDir::currentPath()+'/',address=QUrl::fromLocalFile(here+"three #1.png").toString(QUrl::FullyEncoded);
+        QCommandLineParser parser;configure(parser);
+        const auto intent=parse({"glancelot","one.png","folder/../two.png",address},parser);
+        QCOMPARE(intent.mode,Mode::Viewer);QVERIFY(intent.onlyFiles);
+        QCOMPARE(intent.files,(QStringList{here+"one.png",here+"two.png",here+"three #1.png"}));
+        QCommandLineParser timed;configure(timed);
+        const auto other=parse({"glancelot","--quit-after","100","one.png"},timed);
+        QCOMPARE(other.files,QStringList{here+"one.png"});QVERIFY(!other.onlyFiles); // an option is for a window of its own
+        QCommandLineParser none;configure(none);
+        QVERIFY(!parse({"glancelot"},none).onlyFiles);
+    }
+    void earlyParserTakesTheInstallersSteps() { // F6
+        using namespace glancelot::startup;
+        for(const QString& step:{QStringLiteral("add"),QStringLiteral("update"),QStringLiteral("remove")}) {
+            QCommandLineParser parser;configure(parser);
+            const auto intent=parse({"glancelot","--file-associations",step},parser);
+            QCOMPARE(intent.mode,Mode::Associations);QCOMPARE(intent.associationStep,step);
+        }
     }
     void earlyParserKeepsQtGuiOptionsBeforeConstruction() {
         QCommandLineParser parser;glancelot::startup::configure(parser);

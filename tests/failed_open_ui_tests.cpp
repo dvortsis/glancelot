@@ -5,6 +5,7 @@
 // Screenshots go to GLANCELOT_FAILED_OPEN_EVIDENCE when it names a directory.
 #include "ui_test_support.hpp"
 #include "decode_client.hpp"
+#include "drive_look.hpp"
 #include "fs_monitor.hpp"
 #include "glancelot/display_manager.hpp"
 #include "glancelot/io_scheduler.hpp"
@@ -223,7 +224,7 @@ struct Shared {
     explicit Shared(bool fixture) {
         qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
         auto& used = fixture ? worker.hooks : hooks; used.deferReconciliation = [this] { return deferred; };
-        HookScope scope(used); h = std::make_unique<Harness>();
+        HookScope scope(used); glancelot::drive_look::testStuckMs = fixture ? 60000 : 0; h = std::make_unique<Harness>(); // folder work that hangs isn't passed
         if (!h->window) { left = "no window"; return; }
         mode = h->theme.property("mode").toString(); activate(*h);
         left = reset() ? QString() : "the new window does not come to rest"; fresh = stateOf(*h);

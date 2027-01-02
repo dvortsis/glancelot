@@ -1,5 +1,6 @@
 #include "../core/revalidation.hpp"
 #include "asset_group_internal.hpp"
+#include "../core/link_policy.hpp"
 #include "../core/read_target.hpp"
 #include "../core/system_path.hpp"
 #include "glancelot/mutation_service.hpp"
@@ -576,6 +577,69 @@ QString exclusionName(Exclusion reason) {
     default: return QStringLiteral("notApplicable");
     }
 }
+}
+bool namedAsSidecar(const fs::path& path) { return classify(leaf(path)).role == Role::Sidecar; }
+bool namedAsPhoto(const fs::path& path) { const Role role = classify(leaf(path)).role; return role == Role::Raw || role == Role::Rendered || role == Role::Derived; }
+bool namedAsVideo(const fs::path& path) { return classify(leaf(path)).role == Role::MotionVideo; }
+bool requestedByName(const SeenFile& seen, const MutationTarget& now) {
+    if (seen.folder || now.kind != TargetKind::File || !namedAsSidecar(now.path)) return false;
+#ifdef Q_OS_WIN
+    // A sync program marks its files as links are marked, and the mark goes when the file is written anew.
+    return !now.link || glancelot::detail::whereItLeads(now.path) == glancelot::detail::Leads::Nowhere;
+#else
+    std::error_code error; // a pipe or a device counts as a file there
+    return !seen.link && !now.link && fs::is_regular_file(fs::symlink_status(now.path, error));
+#endif
+}
+namespace {
+std::string sidecarKey(const fs::path& beside, const QString& photo) { return keyOf(displayPath(beside.parent_path()) + QLatin1Char('/') + photo, false); }
+}
+std::array<std::string, 2> sidecarKeysOf(const fs::path& photo) {
+    const QString name = leaf(photo);
+    return {sidecarKey(photo, name), sidecarKey(photo, splitAssetName(name, SidecarStyle::None).stem)};
+}
+std::string sidecarKeyOf(const fs::path& sidecar) { return sidecarKey(sidecar, splitAssetName(leaf(sidecar), SidecarStyle::None).stem); }
+void LeftInPlace::photo(const fs::path& path, bool anyFormat, bool ownNameOnly) {
+    if (const Role role = classify(leaf(path)).role; role == Role::Sidecar || (role == Role::Other && !anyFormat)) return;
+    const QString shown = displayPath(path);
+    auto keys = sidecarKeysOf(path);
+    photos_.try_emplace(std::move(keys[0]), shown);
+    if (!ownNameOnly) photos_.try_emplace(std::move(keys[1]), shown);
+}
+QString LeftInPlace::neededBy(const fs::path& sidecar) const {
+    const auto photo = photos_.find(sidecarKeyOf(sidecar));
+    return photo == photos_.end() ? QString() : photo->second;
+}
+bool LeftInPlace::sidecar(const fs::path& path) {
+    const QString name = leaf(path);
+    const auto photo = photos_.find(sidecarKeyOf(path));
+    if (photo == photos_.end()) return false;
+    if (sidecars_.insert(displayPath(path)).second) names_[photo->second].append(name);
+    return true;
+}
+void LeftInPlace::describe(QVariantMap& summary) const {
+    QVariantList rejected = summary.value(QStringLiteral("rejected")).toList(), companions = summary.value(QStringLiteral("companions")).toList();
+    if (rejected.isEmpty() && sidecars_.empty()) return;
+    std::set<QString> staying = sidecars_;
+    for (QVariant& value : rejected) {
+        QVariantMap row = value.toMap();
+        const QString path = row.value(QStringLiteral("path")).toString();
+        if (!companions.isEmpty()) staying.insert(path);
+        const auto names = names_.find(path);
+        if (names == names_.end() || row.contains(QStringLiteral("sidecars"))) continue;
+        QStringList sorted = names->second;
+        sorted.sort();
+        row.insert(QStringLiteral("sidecars"), sorted.join(QStringLiteral(", ")));
+        value = row;
+    }
+    for (QVariant& value : companions) {
+        QVariantMap row = value.toMap();
+        if (!staying.contains(row.value(QStringLiteral("path")).toString())) continue;
+        row.insert(QStringLiteral("included"), false);
+        value = row;
+    }
+    summary.insert(QStringLiteral("rejected"), rejected);
+    summary.insert(QStringLiteral("companions"), companions);
 }
 void addCompanionSummary(QVariantMap& summary, const Expansion& expansion, Scope scope) {
     QVariantList companions;

@@ -23,6 +23,7 @@
 #include "../app/shared_file_read.hpp"
 #include "../app/transfer_segment.hpp"
 #include "animation_reader.hpp"
+#include "capabilities.hpp"
 #include "decode_protocol.hpp"
 #include "picture_count.hpp"
 #include "picture_reader.hpp"
@@ -53,6 +54,7 @@ using glancelot::detail::openSharedRead;
 // Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin. With "alone":true it is
 // the only large one now. Without that, a photo that takes more than others may meanwhile isn't decoded yet, and the
 // reply is {"id":N,"phase":"large","held":H}: the viewer asks again once there is room for it.
+// {"id":N,"phase":"takes","bytes":B} may come first: what the codec is about to hold, for the viewer to count.
 // Replies on stdout: {"id":N,"phase":"error","error":"..."} or {"id":N,"phase":"thumb","width":W,"height":H,"bytes":B}
 // followed by exactly B bytes of tightly packed RGBA8888 (B == W*H*4, W,H <= edge <= 256).
 constexpr int kMaxEdge = 256, kMinEdge = 16;
@@ -146,20 +148,23 @@ qint64 jpegHeld(QIODevice& source, const QSize& stored) {
 // The most that the codec may keep of a file while other thumbnails are made. And the largest picture that it may hold then,
 // in a format that isn't scaled while it is read: two photos of 24 megapixels still go side by side.
 constexpr qint64 kHeldBesideOthers = 64LL * 1024 * 1024, kWholeBesideOthers = 128LL * 1024 * 1024;
-
-// What the codec holds of a file for its thumbnail, which has the same limits, because it is scaled as well. 0 if that is no
-// more than others may meanwhile. Nothing if the file is over the limits. The markers of a JPEG are only looked at if it matters.
-std::optional<qint64> thumbnailHeld(const QImageReader& reader, QIODevice& source, const QSize& stored) {
+constexpr qint64 kWorthCounting = 16LL * 1024 * 1024; // less than this isn't told to the viewer
+// What the codec holds of a file for its thumbnail, which has the same limits, because it is scaled as well. `alone`: more than
+// others may meanwhile. Nothing if the file is over the limits. The markers of a JPEG are only looked at if it matters.
+struct ThumbnailNeed { qint64 held{}; bool alone{}; };
+std::optional<ThumbnailNeed> thumbnailNeed(const QImageReader& reader, QIODevice& source, const QSize& stored) {
     if (stored.isEmpty() || stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide) return std::nullopt;
     const bool scales = reader.format() == "jpeg";
-    const qint64 whole = bytesOf(stored), kept = scales && 2 * whole > kHeldBesideOthers ? jpegHeld(source, stored) : 0;
+    const qint64 whole = bytesOf(stored), kept = scales && 2 * whole > kWorthCounting ? jpegHeld(source, stored) : 0;
     if (whole > maxSourceBytes(glancelot::DecodeTier::Fit, scales, kept > 0)) return std::nullopt;
-    if (!scales) return whole > kWholeBesideOthers ? whole : 0;
-    return kept > kHeldBesideOthers ? kept : 0;
+    return scales ? ThumbnailNeed{kept, kept > kHeldBesideOthers} : ThumbnailNeed{whole, whole > kWholeBesideOthers};
+}
+void sendThumbnailTakes(qint64 id, qint64 bytes) {
+    if (bytes > kWorthCounting) send({{"id", double(id)}, {"phase", "takes"}, {"bytes", double((std::min)(bytes, kMaxPictureBytes))}});
 }
 
 // Without a picture and an error, `held` says why it isn't decoded yet.
-QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QString& error) {
+QImage makeThumbnail(qint64 id, const QString& path, int edge, bool alone, qint64& held, QString& error) {
     if (glancelot::RawPreviewExtractor::isRawExtension(path)) {
         const auto rawResult = glancelot::RawPreviewExtractor::extractPreview(path);
         if (!rawResult.success) {
@@ -173,9 +178,10 @@ QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QS
         reader.setAutoTransform(true);
         if (!glancelot::detail::selectFormat(reader, buffer)) { error = "Unsupported preview format."; return {}; }
         const QSize stored = reader.size();
-        const auto kept = thumbnailHeld(reader, buffer, stored);
-        if (!kept) { error = "Invalid or unsupported preview dimensions."; return {}; }
-        if (!alone && *kept > 0) { held = *kept; return {}; }
+        const auto need = thumbnailNeed(reader, buffer, stored);
+        if (!need) { error = "Invalid or unsupported preview dimensions."; return {}; }
+        if (!alone && need->alone) { held = need->held; return {}; }
+        if (!alone) sendThumbnailTakes(id, need->held + rawResult.jpegData.size());
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
         if (factor < 1.0)
             reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -198,9 +204,10 @@ QImage makeThumbnail(const QString& path, int edge, bool alone, qint64& held, QS
     // Scale in the stored orientation; the EXIF transform is applied after decoding, so the final
     // aspect ratio is correct even when the orientation swaps the axes.
     const QSize stored = reader.size();
-    const auto kept = thumbnailHeld(reader, source, stored);
-    if (!kept) { error = "Invalid or unsupported image dimensions."; return {}; }
-    if (!alone && *kept > 0) { held = *kept; return {}; }
+    const auto need = thumbnailNeed(reader, source, stored);
+    if (!need) { error = "Invalid or unsupported image dimensions."; return {}; }
+    if (!alone && need->alone) { held = need->held; return {}; }
+    if (!alone) sendThumbnailTakes(id, need->held);
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -236,11 +243,12 @@ int thumbnailServer() {
         if (path.isEmpty() || edge < kMinEdge || edge > kMaxEdge) { sendThumbnailError(id, "Invalid thumbnail request."); continue; }
         QString error;
         qint64 held = 0;
-        const QImage image = makeThumbnail(path, edge, request.value("alone").toBool(), held, error);
+        const auto seen = fs_watch::seenMessage(fs_watch::probe(fs_watch::native(path))); // before it is read, so never a newer file
+        const QImage image = makeThumbnail(id, path, edge, request.value("alone").toBool(), held, error);
         if (held > 0) { send({{"id", double(id)}, {"phase", "large"}, {"held", double(held)}}); continue; }
         if (image.isNull()) { sendThumbnailError(id, error); continue; }
         const qint64 bytes = qint64(image.width()) * image.height() * 4;
-        send({{"id", double(id)}, {"phase", "thumb"}, {"width", image.width()}, {"height", image.height()}, {"bytes", double(bytes)}});
+        send({{"id", double(id)}, {"phase", "thumb"}, {"width", image.width()}, {"height", image.height()}, {"bytes", double(bytes)}, {"seen", seen}});
         for (int y = 0; y < image.height(); ++y) std::fwrite(image.constScanLine(y), 1, size_t(image.width()) * 4, stdout);
         std::fflush(stdout);
     }
@@ -402,7 +410,8 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
-    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader));
+    bool plainInk = false;
+    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader, &plainInk));
     source.close();
     if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw && (!initial.file || glancelot::detail::fileStamp(path) != initial)) return fail("File changed while decoding; retry when the writer finishes.");
@@ -422,8 +431,9 @@ int decodePhoto(const PhotoRequest& requested) {
         return fail("Source revision changed while decoding; retry when the writer finishes.");
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
     reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
-        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : "Untagged source assumed sRGB"},
+        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : plainInk ? glancelot::detail::kPlainInk : "Untagged source assumed sRGB"},
         {"sourceToken",verifiedToken},
+        {"seen",initialRevision==finalRevision?fs_watch::seenMessage(finalRevision):QJsonObject{}},
         {"fileStamp", QStringLiteral("%1:%2").arg(initial.size).arg(initial.modified.toMSecsSinceEpoch())}}, image.size()));
     // Parent copies the immutable pixels before acknowledging. No original file handle is held here.
     if (!std::fgets(request, sizeof(request), stdin)) return 1;
@@ -446,12 +456,30 @@ int animationServer(const QString& path) {
     }
     return 0;
 }
+
+// DECODER-AHEAD. It loads the codecs and waits for its one request. Before that it knows no file, and after it it ends like any
+// other decoder. Without a request it ends with the viewer, which closes its input.
+int decodeAhead() {
+    QImageReader::supportedImageFormats();
+    QByteArray line;
+    if (!readRequestLine(line)) return 0;
+    const auto values = QJsonDocument::fromJson(line).object().value("arguments").toArray();
+    QStringList arguments;
+    for (const auto& value : values) {
+        if (!value.isString()) return fail("Invalid request.");
+        arguments << value.toString();
+    }
+    const auto request = photoRequest(arguments);
+    if (!request || request->edge <= 0 || !QDir::isAbsolutePath(request->path)) return fail("Invalid request.");
+    return decodePhoto(*request);
+}
 }
 
 int main(int argc, char** argv) {
     const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
     QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
+    if (app.arguments().size() == 2 && app.arguments().at(1) == "--capabilities") { reply(glancelot::detail::capabilities()); return 0; } // D2
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
     if (app.arguments().size() == 2 && app.arguments().at(1) == QLatin1String(glancelot::detail::sidecar_protocol::kArgument)) return glancelot::sidecar_server::run(); // C1B
     if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
@@ -463,6 +491,7 @@ int main(int argc, char** argv) {
         if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
         return animationServer(app.arguments().at(2));
     }
+    if (app.arguments().size() == 2 && app.arguments().at(1) == QLatin1String(glancelot::detail::kAheadArgument)) return decodeAhead();
     const auto request = photoRequest(app.arguments().mid(1));
     if (!request) return fail("Expected one image path.");
     return decodePhoto(*request);

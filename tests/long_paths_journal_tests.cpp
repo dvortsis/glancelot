@@ -176,6 +176,27 @@ private slots:
         QCOMPARE(copy.planned()["targets"].toList().size(), 0);
         QCOMPARE(copy.planned()["rejected"].toList().value(0).toMap()["reason"].toString(), QString("unsupportedPath"));
     }
+    // At 259 characters, the longest path that the commands can handle, a new folder is made and recorded with its identity.
+    void aNewFolderAtTheLongestPath() {
+        pathtest::Folder root;
+        Clean clean;
+        QVERIFY(root.valid());
+        QString parent = root.path("trip");
+        QVERIFY(pathtest::makeFolder(parent));
+        while (parent.size() < 200) QVERIFY(pathtest::makeFolder(parent += '/' + QString((std::min)(qsizetype(90), 205 - parent.size()), 'n')));
+        const QString name(259 - parent.size() - 1, 'f'), path = parent + '/' + name;
+        QCOMPARE(path.size(), 259);
+        const auto journal = install(root.path("records"));
+        MutationService service;
+        QSignalSpy finished(&service, &MutationService::folderFinished);
+        QVERIFY(service.startCreateFolder(parent, name));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 20000);
+        QVERIFY2(finished[0][1].toMap()["success"].toBool() && pathtest::exists(path), qPrintable(finished[0][1].toMap()["error"].toString()));
+        const auto items = journal->items(journal->list(1).at(0).id, 0, 1, nullptr);
+        QVERIFY(items.size() == 1u && items[0].outcome && items[0].outcome->resultIdentity.file != 0);
+        QVERIFY(items[0].outcome->resultIdentity == identityOf(path));
+    }
+    // A longer one is refused, and the journal has nothing about it.
     void aNewFolderAtALongPath() {
         Place place;
         Clean clean;
@@ -186,10 +207,10 @@ private slots:
         QSignalSpy finished(&service, &MutationService::folderFinished);
         QVERIFY(service.startCreateFolder(parent, "new"));
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 20000);
-        QVERIFY(finished[0][1].toMap()["success"].toBool() && pathtest::exists(parent + "/new"));
-        const auto items = journal->items(journal->list(1).at(0).id, 0, 1, nullptr);
-        QVERIFY(items.size() == 1u && items[0].outcome && items[0].outcome->resultIdentity.file != 0);
-        QVERIFY(items[0].outcome->resultIdentity == identityOf(parent + "/new"));
+        QVERIFY(!finished[0][1].toMap()["success"].toBool());
+        QCOMPARE(finished[0][1].toMap()["error"].toString(), QString("The path is too long to add a folder here. Shorten the name of a folder above it, then try again."));
+        QVERIFY(!pathtest::exists(parent + "/new"));
+        QVERIFY(journal->list(1).empty());
     }
 #else
     void aCopyKilledAtAnyStep() { QSKIP("Only Windows has these limits."); }

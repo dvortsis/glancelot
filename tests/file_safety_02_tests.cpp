@@ -9,6 +9,7 @@
 #include <QTimeZone>
 #include <atomic>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -28,7 +29,7 @@ constexpr int kWait = 10000;
 const QString kCopyChanged = QStringLiteral("p.bin: Changed: it changed while it was being copied, so it was not copied.");
 const QString kMoveChanged = QStringLiteral("p.bin: Changed: it changed while it was being moved, so it was left in place.");
 const QString kMoveChangedCopyLeft = QStringLiteral("p.bin: ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.");
-const QString kNotComparable = QStringLiteral("p.bin: Unreadable: it couldn't be compared with its copy.");
+const QString kNotComparable = QStringLiteral("p.bin: CopyNotCompared: source and copy could not be compared. The copy stays.");
 const QString kLinkInACopy = QStringLiteral("link: LinkKept: a link inside a copied folder is not followed.");
 const QString kIncomplete = QStringLiteral("Album: Incomplete: not everything in this folder was transferred.");
 
@@ -97,11 +98,13 @@ struct Ran {
 };
 // One transfer, file by file, with `at` called at every point. Between two drives nothing can be renamed or replaced in one step: a first
 // rename fails, and so does an Overwrite's replace before anything was copied. The one that puts the finished copy in place goes through.
+QString faultPath; // what the point is about, for `at`
 Ran transfer(const QString& source, const QString& target, Mode mode, const std::function<bool(FaultPoint, CopyMoveService&)>& at = {}, Policy policy = Policy::RenameBoth) {
     std::atomic<int> again{0}, named{0}, copied{0};
     CopyMoveService service;
-    copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+    copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
         if (point == FaultPoint::Replace && copied == 0) return true;
+        faultPath = path;
         copied += point == FaultPoint::AfterChunk;
         again += point == FaultPoint::ReadAgain;
         named += point == FaultPoint::Place || point == FaultPoint::Replace;
@@ -136,7 +139,13 @@ constexpr bool kHeld = true;  // nobody can write to such a source while it is m
 #else
 constexpr bool kHeld = false; // it is compared with its copy instead
 #endif
+// Paths in the destination of `length` characters or more are too long, on every system, until this is gone.
+struct TargetLimit {
+    explicit TargetLimit(qsizetype length) { copy_safety::targetLimitForTesting = length; }
+    ~TargetLimit() { copy_safety::targetLimitForTesting = 0; }
+};
 constexpr int kNever = -1, kPaused = -2;
+enum When { BeforeListing, WhileListed, BeforeItsFolder, DuringAFile, BetweenFiles }; // a folder is replaced
 struct Place {
     QTemporaryDir root;
     QString from{root.filePath("from")}, to{root.filePath("to")};
@@ -157,6 +166,9 @@ private slots:
         QTest::newRow("symbolic link") << 0xA000000Cu << true;
         QTest::newRow("junction or mounted folder") << 0xA0000003u << true;
         QTest::newRow("link of Linux on Windows") << 0xA000001Du << true;
+        QTest::newRow("folder of a DFS namespace") << 0x8000000Au << true;
+        QTest::newRow("the same, DFSR") << 0x80000012u << true;
+        QTest::newRow("link of an NFS client") << 0x80000014u << true;
         QTest::newRow("OneDrive") << 0x9000001Au << false;
         QTest::newRow("OneDrive, another root") << 0x9000601Au << false;
         QTest::newRow("cloud, the last of its tags") << 0x9000F01Au << false;
@@ -169,6 +181,7 @@ private slots:
         QFETCH(uint, tag);
         QFETCH(bool, link);
         QCOMPARE(detail::tagLeadsElsewhere(tag), link);
+        QCOMPARE(detail::tagOfServer(tag), link && !(tag & 0x20000000u));
     }
     void aCopyLeavesALinkInAFolder_data() {
         QTest::addColumn<QString>("where");
@@ -227,7 +240,140 @@ private slots:
         QCOMPARE(contents(place.to + "/Album/q.txt"), QByteArray("theirs"));
         QVERIFY(!QFileInfo(place.to + "/Album/q.txt").isSymLink());
     }
+    // Nobody could say whether it is a link, at once or only after it was listed. A move leaves it, and a copy only reads.
+    void aFolderThatMayBeALink_data() {
+        QTest::addColumn<QString>("where");
+        QTest::addColumn<bool>("late");
+        for (const char* where : {"Album", "Album/Sub"})
+            for (const bool late : {false, true}) QTest::addRow("%s, %s", where, late ? "after it was listed" : "at once") << QString(where) << late;
+    }
+    void aFolderThatMayBeALink() {
+        QFETCH(QString, where);
+        QFETCH(bool, late);
+        for (const Mode mode : {Mode::Move, Mode::Copy}) {
+            Place place;
+            QVERIFY(place.make("Album/Sub/p.bin") && cstest::writeBytes(place.from + "/Album/q.bin", "q"));
+            const bool inside = where != "Album", move = mode == Mode::Move;
+            bool tried = false, listed = false, asked = false;
+            const Ran ran = transfer(place.from + "/Album", place.to, mode, [&](FaultPoint point, CopyMoveService&) {
+                const bool here = faultPath == place.from + '/' + where;
+                tried |= point == FaultPoint::BeforeRename && faultPath == place.to + '/' + where;
+                listed |= point == FaultPoint::ListFolder && here && tried;
+                const bool unknown = point == FaultPoint::CheckLink && here && (!late || listed);
+                asked |= unknown;
+                return unknown;
+            });
+            QCOMPARE(contents(place.to + "/Album/Sub/p.bin") == kBytes, !move);
+            if (!move) { QCOMPARE(ran.failures, QStringList{}); continue; }
+            QVERIFY(asked);
+            QCOMPARE(ran.failures, QStringList{QFileInfo(where).fileName() + ": LinkUnknown: it couldn't be checked whether this folder is a link."});
+            QCOMPARE(contents(place.from + "/Album/Sub/p.bin"), kBytes);
+            QCOMPARE(ran.warnings, inside ? QStringList{"Album: SourceKept: the original folder could not be removed."} : QStringList{});
+            QCOMPARE(entriesIn(place.to), inside ? QStringList{"Album"} : QStringList{});
+            if (inside) QCOMPARE(entriesIn(place.to + "/Album"), QStringList{"q.bin"});
+        }
+    }
+    // One that a server marked may be copied when it was picked itself. It is never moved, not even in one step.
+    void aFolderThatAServerMarked() {
+        for (const Mode mode : {Mode::Move, Mode::Copy}) {
+            Place place;
+            QVERIFY(place.make("Album/p.bin"));
+            bool tried = false;
+            const Ran ran = transfer(place.from + "/Album", place.to, mode, [&](FaultPoint point, CopyMoveService&) {
+                tried |= point == FaultPoint::BeforeRename;
+                return point == FaultPoint::ServerFolder;
+            });
+            const bool move = mode == Mode::Move;
+            QCOMPARE(ran.failures, move ? QStringList{"Album: LinkKept: a link to a folder is not moved file by file."} : QStringList{});
+            QCOMPARE(entriesIn(place.to), move ? QStringList{} : QStringList{"Album"});
+            QCOMPARE(contents((move ? place.from : place.to) + "/Album/p.bin"), kBytes);
+            if (move) QVERIFY(!tried);
+        }
+    }
+    // A move looks at the folder again once it knows what is in it, and before each thing that it takes out.
+    void aFolderThatIsReplacedMeanwhile_data() {
+        QTest::addColumn<int>("when");
+        QTest::addColumn<QString>("by"); // a link to another folder or back to itself, another folder, or nothing
+        QTest::addColumn<QString>("said");
+        QTest::addColumn<int>("moved");
+        const QString link = "LinkKept: a link to a folder is not moved file by file.", changed = "Changed: it changed while it was being moved, so it was left in place.";
+        const QString rest = "not everything in this folder was transferred.";
+        QTest::newRow("by a link, before it is listed") << int(BeforeListing) << "link" << link << 0;
+        QTest::newRow("by a link, before its new folder is made") << int(BeforeItsFolder) << "link" << link << 0;
+        QTest::newRow("by a folder, before its new folder is made") << int(BeforeItsFolder) << "folder" << changed << 0;
+        QTest::newRow("by a link, between two files") << int(BetweenFiles) << "link" << QString("Incomplete: Changed: " + rest) << 1;
+        QTest::newRow("by a folder, between two files") << int(BetweenFiles) << "folder" << QString("Incomplete: Changed: " + rest) << 1;
+#ifndef Q_OS_WIN // where a folder that is being listed, or whose file is open, can lose its name
+        QTest::newRow("by a link, while it is listed") << int(WhileListed) << "link" << link << 0;
+        QTest::newRow("by nothing, while it is listed") << int(WhileListed) << "nothing" << "Missing: it no longer exists." << 0;
+        QTest::newRow("by a link back to it, during a file") << int(DuringAFile) << "itself" << QString("Incomplete: LinkKept: " + rest) << 1;
+#endif
+    }
+    void aFolderThatIsReplacedMeanwhile() {
+        QFETCH(int, when);
+        QFETCH(QString, by);
+        QFETCH(QString, said);
+        QFETCH(int, moved);
+        Place place;
+        const QString album = place.from + "/Album", away = place.from + "/Away", theirs = place.from + "/Theirs";
+        const QStringList names{"p.bin", "q.bin"};
+        QVERIFY(place.make("Album/p.bin") && cstest::writeBytes(album + "/q.bin", kBytes) && QDir().mkpath(theirs));
+        for (const QString& name : names) QVERIFY(cstest::writeBytes(theirs + '/' + name, "theirs"));
+        const bool link = by == "link" || by == "itself";
+        const auto removeLink = qScopeGuard([&] { if (link) cstest::removeFolderAlias(album); });
+        bool tried = false, removing = false, done = false;
+        const Ran ran = transfer(album, place.to, Mode::Move, [&](FaultPoint point, CopyMoveService&) {
+            tried |= point == FaultPoint::BeforeRename;
+            removing |= point == FaultPoint::RemoveSource;
+            const bool here = faultPath == album;
+            const bool now = when == BeforeItsFolder ? point == FaultPoint::BeforeCreateFolder : when == DuringAFile ? point == FaultPoint::RemoveSource
+                : when == WhileListed ? point == FaultPoint::ListFolder && here : point == FaultPoint::ReadState && here && (when == BeforeListing || removing);
+            if (tried && !done && now)
+                done = QDir().rename(album, away) && (by == "nothing" || (link ? cstest::makeFolderAlias(by == "link" ? theirs : away, album) : QDir().rename(theirs, album)));
+            return false;
+        });
+        QVERIFY(done);
+        QCOMPARE(ran.failures, QStringList{"Album: " + said});
+        QCOMPARE(ran.warnings, QStringList{});
+        QCOMPARE(entriesIn(place.to), moved ? QStringList{"Album"} : QStringList{});
+        QCOMPARE(int(entriesIn(place.to + "/Album").size()), moved);
+        QCOMPARE(int(entriesIn(away).size()), 2 - moved);
+        for (const QString& name : names) {
+            QCOMPARE(contents((by == "folder" ? album : theirs) + '/' + name), QByteArray("theirs"));
+            QCOMPARE(contents((QFileInfo::exists(away + '/' + name) ? away : place.to + "/Album") + '/' + name), kBytes);
+        }
+    }
+    void aFolderThatCantBeLookedAtAgain_data() { // it didn't change, as far as anyone knows
+        QTest::addColumn<bool>("before");
+        QTest::newRow("its drive is gone once it is listed") << false;
+        QTest::newRow("nobody knows what it was before") << true;
+    }
+    void aFolderThatCantBeLookedAtAgain() {
+        QFETCH(bool, before);
+        Place place;
+        QVERIFY(place.make("Album/p.bin"));
+        bool tried = false, listed = false, asked = false;
+        const Ran ran = transfer(place.from + "/Album", place.to, Mode::Move, [&](FaultPoint point, CopyMoveService&) {
+            tried |= point == FaultPoint::BeforeRename;
+            listed |= tried && point == FaultPoint::ListFolder;
+            const bool unknown = tried && listed != before && point == FaultPoint::ReadState && faultPath.startsWith(place.from);
+            asked |= unknown;
+            return unknown;
+        });
+        QVERIFY(asked && listed);
+        QCOMPARE(ran.failures, QStringList{"Album: Unreadable: it couldn't be checked."});
+        QCOMPARE(entriesIn(place.to), QStringList{});
+        QCOMPARE(contents(place.from + "/Album/p.bin"), kBytes);
+    }
 #ifdef Q_OS_WIN
+    void whatCantBeLookedUp() { // is said to be unknown, and only a move minds
+        Place place;
+        QVERIFY(place.make("Album/p.bin"));
+        const auto at = [&](const char* name) { return std::filesystem::path(cstest::nativeW(place.from + name)); };
+        QVERIFY(detail::whereItLeads(at("/Album")) == detail::Leads::Nowhere);
+        QVERIFY(detail::whereItLeads(at("/Nothing")) == detail::Leads::Unknown);
+        QVERIFY(!detail::leadsElsewhere(at("/Nothing")));
+    }
     // Any other name for a folder elsewhere counts as a link; a mark that isn't one doesn't. Nobody can list either here.
     void otherMarkedFolders_data() {
         QTest::addColumn<uint>("tag");
@@ -255,6 +401,58 @@ private slots:
         QVERIFY(QFileInfo::exists(marked));
     }
 #endif
+
+    // ---- A path that no command could change again is no target. That is said before anything is written.
+    void aTargetPathThatWouldBeTooLong_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<bool>("folder");
+        QTest::addColumn<QString>("taken"); // when something takes the name: before, or while it runs
+        QTest::addColumn<QString>("longest"); // where the photo gets
+        for (const bool move : {false, true}) {
+            const char* mode = move ? "move" : "copy";
+            QTest::addRow("%s, a file", mode) << move << false << "" << "p.bin";
+            QTest::addRow("%s, a file with a number", mode) << move << false << "before" << "p (2).bin";
+            QTest::addRow("%s, a file whose name is taken late", mode) << move << false << "late" << "p (2).bin";
+            QTest::addRow("%s, something in a folder", mode) << move << true << "" << "Album/Sub/p.bin";
+            QTest::addRow("%s, in a folder with a number", mode) << move << true << "before" << "Album (2)/Sub/p.bin";
+            QTest::addRow("%s, in a folder whose name is taken late", mode) << move << true << "late" << "Album (2)/Sub/p.bin";
+        }
+    }
+    void aTargetPathThatWouldBeTooLong() {
+        QFETCH(bool, move);
+        QFETCH(bool, folder);
+        QFETCH(QString, taken);
+        QFETCH(QString, longest);
+        for (const bool fits : {false, true}) {
+            Place place;
+            const QString photo = place.from + (folder ? "/Album/Sub/p.bin" : "/p.bin"), name = folder ? "Album" : "p.bin", first = place.to + '/' + name;
+            QVERIFY(place.make(folder ? "Album/Sub/p.bin" : "p.bin"));
+            const auto take = [&] { return folder ? QDir().mkpath(first) : cstest::writeBytes(first, "theirs"); };
+            if (taken == "before") QVERIFY(take());
+            const TargetLimit limit((place.to + '/' + longest).size() + (fits ? 1 : 0));
+            bool late = taken == "late", renamed = false;
+            const Ran ran = transfer(place.from + '/' + name, place.to, move ? Mode::Move : Mode::Copy, [&](FaultPoint point, CopyMoveService&) {
+                renamed |= point == FaultPoint::BeforeRename;
+                if (late && point == (folder ? FaultPoint::BeforeCreateFolder : FaultPoint::BeforeOpen)) late = !take();
+                return false;
+            });
+            QVERIFY(!late);
+            if (fits) {
+                QCOMPARE(ran.failures, QStringList{});
+                QCOMPARE(contents(place.to + '/' + longest), kBytes);
+                QCOMPARE(QFileInfo::exists(photo), !move);
+            } else {
+                QCOMPARE(ran.failures, QStringList{name + (folder ? ": TargetInsideTooLong: the path of something in it would be too long there."
+                                                                  : ": TargetTooLong: its path would be too long there.")});
+                QCOMPARE(contents(photo), kBytes);
+                QCOMPARE(ran.copied, 0);
+                QCOMPARE(entriesIn(place.to), taken.isEmpty() ? QStringList{} : QStringList{name});
+                if (folder) QCOMPARE(entriesIn(first), QStringList{});
+                QCOMPARE(renamed, move && taken == "late"); // not even tried, because that would take all of a folder along
+            }
+            if (!folder && !taken.isEmpty()) QCOMPARE(contents(first), QByteArray("theirs"));
+        }
+    }
 
     // ---- A copy compares its source at the end
     void aCopyComparesItsSourceAtTheEnd_data() {
@@ -347,8 +545,9 @@ private slots:
         Place place;
         QVERIFY(place.make());
         const Ran ran = transfer(place.from + "/p.bin", place.to, Mode::Copy, [](FaultPoint point, CopyMoveService&) { return point == FaultPoint::LastLook; });
-        QCOMPARE(ran.failures, QStringList{kNotComparable}); // not "changed": nobody knows
-        QCOMPARE(entriesIn(place.to), QStringList{});
+        QCOMPARE(ran.failures, QStringList{kNotComparable}); // not "changed": nobody knows, so the copy stays
+        QCOMPARE(entriesIn(place.to), QStringList{"p.bin"});
+        QCOMPARE(contents(place.to + "/p.bin"), kBytes);
         QCOMPARE(contents(place.from + "/p.bin"), kBytes);
     }
 
@@ -507,12 +706,148 @@ private slots:
         QVERIFY(ran.copied > 1);
         QCOMPARE(ran.again, 1);
         const bool kept = move && !cancel && !overwrite; // the copy is whole, and the original stays beside it
+        const QStringList names = entriesIn(place.to);
         const QString cancelled = overwrite ? "p.bin: Cancelled: stopped before it finished. Source and destination preserved." : "p.bin: Cancelled: stopped before it finished. Source preserved.";
+        if (overwrite && !cancel) { // it may not replace anything, and transfer() lets no other name work
+            QCOMPARE(ran.failures.size(), 1);
+            QVERIFY2(ran.failures[0].startsWith(kNotComparable + " It is "), qPrintable(ran.failures[0]));
+            QCOMPARE(names.size(), 2);
+            const QString ours = names[0] == "p.bin" ? names[1] : names[0];
+            QVERIFY(ran.failures[0].contains(ours));
+            QCOMPARE(contents(place.to + '/' + ours), kBytes);
+            QCOMPARE(contents(place.to + "/p.bin"), QByteArray("older"));
+            QCOMPARE(contents(photo), kBytes);
+            return;
+        }
         QCOMPARE(ran.failures, kept ? QStringList{} : QStringList{cancel ? cancelled : kNotComparable});
         QCOMPARE(ran.warnings, kept ? QStringList{"p.bin: SourceUnknown: copied successfully, but the original source could not be checked."} : QStringList{});
-        QCOMPARE(entriesIn(place.to), kept || overwrite ? QStringList{"p.bin"} : QStringList{});
-        if (overwrite) QCOMPARE(contents(place.to + "/p.bin"), QByteArray("older"));
+        QCOMPARE(names, cancel && !overwrite ? QStringList{} : QStringList{"p.bin"});
+        if (!names.isEmpty()) QCOMPARE(contents(place.to + "/p.bin"), overwrite ? QByteArray("older") : kBytes);
         QCOMPARE(contents(photo), kBytes);
+    }
+    // Another file takes the source's name, by a rename or written anew: what was copied is nowhere else any more. So the copy stays, and a
+    // file that it was to replace stays too, unless it is replaced already.
+    void aSourceWhoseNameIsTaken_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<bool>("anew");
+        for (const bool move : {false, true}) for (const bool anew : {false, true}) for (const char* what : {"skip", "cancelled", "cancelled early", "not saved", "not replaced", "late", "replaced"}) {
+            if (!move && QByteArray(what) == "replaced") continue; // a copy is done then
+            QTest::addRow("%s, %s, %s", move ? "move" : "copy", what, anew ? "written anew" : "renamed to it") << move << what << anew;
+        }
+    }
+    void aSourceWhoseNameIsTaken() {
+        QFETCH(bool, move);
+        QFETCH(QString, what);
+        QFETCH(bool, anew);
+        Place place;
+        QVERIFY(place.make());
+        const QString photo = place.from + "/p.bin", fresh = place.from + "/fresh.bin", taken = place.to + "/p.bin";
+        const bool skip = what == "skip", replaced = what == "replaced";
+        if (!skip) QVERIFY(cstest::writeBytes(taken, "older"));
+        CopyMoveService service;
+        bool copied = false, ended = false, swapped = false; // used by the copying thread, read after it is done
+        const auto swap = [&] {
+            if (std::exchange(swapped, true)) return;
+            std::error_code error;
+            if (anew) swapped = cstest::writeAnew(photo, "theirs");
+            else {
+                swapped = cstest::writeBytes(fresh, "theirs");
+                std::filesystem::rename(fresh.toStdU16String(), photo.toStdU16String(), error);
+                swapped = swapped && !error;
+            }
+        };
+        const auto clear = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64 at) {
+            switch (point) {
+            case FaultPoint::BeforeRename: return !copied; // the move in one step fails; the kept copy gets its name by a rename, which works
+            case FaultPoint::AfterChunk:
+                copied = true;
+                if (what == "cancelled early" && at == kBytes.size()) { ended = true; service.cancel(); }
+                return false;
+            case FaultPoint::Sync:
+                ended = true;
+                if (what == "cancelled" || what == "late") service.cancel();
+                return what == "not saved";
+            case FaultPoint::Place:
+                if (skip && !swapped) { cstest::writeBytes(path, "older"); swap(); }
+                return false;
+            case FaultPoint::Replace:
+                if (!copied) return true;
+                if (what == "not replaced") swap();
+                return what == "not replaced";
+            case FaultPoint::RemovePartial:
+                if (what == "late") swap();
+                return false;
+            case FaultPoint::RemoveSource:
+                if (replaced) swap();
+                return false;
+            case FaultPoint::ReadState:
+                // The look before the copy would go. On Windows an earlier one still has the source open, so nobody can take its name.
+                if (ended && path == photo && (what.startsWith("cancelled") || what == "not saved")) swap();
+                return false;
+            default: return false;
+            }
+        });
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({photo}, place.to, move ? Mode::Move : Mode::Copy, skip ? Policy::Skip : Policy::Overwrite);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, 3 * kWait);
+        QVERIFY(copied && swapped);
+        QCOMPARE(contents(photo), QByteArray("theirs"));
+        QCOMPARE(items.count(), 1);
+        const QString ours = replaced ? taken : place.to + "/p (2).bin", said = items[0][3].toString();
+        QCOMPARE(items[0][2].toBool(), false);
+        QVERIFY2(said.startsWith(what == "not saved" ? "CopyDiffers: NotSaved: " : "CopyDiffers: what "), qPrintable(said));
+        QCOMPARE(QDir::cleanPath(items[0][1].toString()), QDir::cleanPath(ours)); // the message is about this one
+        QCOMPARE(contents(ours), kBytes);
+        QCOMPARE(entriesIn(place.to), replaced ? QStringList{"p.bin"} : (QStringList{"p (2).bin", "p.bin"}));
+        if (!replaced) QCOMPARE(contents(taken), QByteArray("older"));
+    }
+    // On a drive without a change time the new file can look like the old one in everything but its creation time.
+    void aSourceWrittenAnewWithTheSameSizeAndTime() {
+        Place place;
+        QVERIFY(place.make());
+        const NoChangeTime drive(place.from);
+        const QString photo = place.from + "/p.bin";
+        bool ended = false, written = false;
+        const Ran ran = transfer(photo, place.to, Mode::Copy, [&](FaultPoint point, CopyMoveService& service) {
+            if (point == FaultPoint::Sync) { ended = true; service.cancel(); }
+            if (point == FaultPoint::ReadState && ended && !written && faultPath == photo) written = cstest::writeAnew(photo, edited()) && age(photo);
+            return false;
+        });
+        QVERIFY(written);
+        QCOMPARE(ran.failures, QStringList{"p.bin: CopyDiffers: what has the source's name now isn't what was copied. The copy stays."});
+        QCOMPARE(entriesIn(place.to), QStringList{"p.bin"});
+        QCOMPARE(contents(place.to + "/p.bin"), kBytes);
+        QCOMPARE(contents(photo), edited());
+    }
+    // An edit keeps the file what it is, so our copy of the older version goes.
+    void anEditedSourceIsStillThere_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<bool>("cancel");
+        for (const bool move : {false, true}) for (const bool cancel : {false, true})
+            QTest::addRow("%s, %s", move ? "move" : "copy", cancel ? "cancelled" : "not saved") << move << cancel;
+    }
+    void anEditedSourceIsStillThere() {
+        QFETCH(bool, move);
+        QFETCH(bool, cancel);
+        Place place;
+        QVERIFY(place.make());
+        const QString photo = place.from + "/p.bin";
+        bool done = false, written = false;
+        const Ran ran = transfer(photo, place.to, move ? Mode::Move : Mode::Copy, [&](FaultPoint point, CopyMoveService& service) {
+            if (point == FaultPoint::Sync) {
+                done = true;
+                if (cancel) service.cancel();
+                return !cancel;
+            }
+            if (point == FaultPoint::ReadState && done && !written && faultPath == photo) written = edit(photo, false);
+            return false;
+        });
+        QVERIFY(written);
+        QCOMPARE(ran.failures, QStringList{cancel ? "p.bin: Cancelled: stopped before it finished. Source preserved." : "p.bin: Could not save the copy to disk. Source preserved."});
+        QCOMPARE(entriesIn(place.to), QStringList{});
+        QCOMPARE(contents(photo), edited());
     }
     // With Overwrite, and the source can't be reached any more when it has to be compared: both files stay, each under its own name.
     void anOverwriteWhoseSourceGoesAway_data() {

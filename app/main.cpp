@@ -1,4 +1,3 @@
-#include "perf_replay.hpp"
 #include "glancelot/perf_trace.hpp"
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/monitor_customization.hpp"
@@ -13,10 +12,12 @@
 #include "glancelot/folder_history.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "file_grid_wiring.hpp"
+#include "folder_history_wiring.hpp"
 #include "metadata_keys.hpp"
 #include "resource_limit_probe.hpp"
 #include "file_operation_wiring.hpp"
 #include "viewer_context.hpp"
+#include "capability_service.hpp"
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/thumbnail_service.hpp"
 #include "thumbnail_provider.hpp"
@@ -27,9 +28,16 @@
 #include "settings_maintenance.hpp"
 #include "presentation_window.hpp"
 #include "restart_report.hpp"
+#include "restore_offer.hpp"
 #include "sidecar_service.hpp"
 #include "build_info.hpp"
 #include "diagnostics.hpp"
+#include "instance_router.hpp"
+#include "open_requests.hpp"
+#include "file_opening.hpp"
+#include "file_associations.hpp"
+#include "shell_associations.hpp"
+#include "perf_replay.hpp" // last: it brings windows.h
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -60,6 +68,7 @@
 #include <atomic>
 #include <mutex>
 #include <memory>
+#include <optional>
 #ifdef Q_OS_WIN
 #include <fcntl.h>
 #include <io.h>
@@ -175,16 +184,19 @@ int main(int argc,char** argv) {
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
-    glancelot::startup::collectQmlMemoryInOneGo();
+    std::optional<glancelot::startup::QmlEngineSettings> qmlSettings(std::in_place); // before any thread starts
     useOwnPluginsFirst(argv[0]);
     QCommandLineParser parser;glancelot::startup::configure(parser);
     const auto intent=glancelot::startup::parse(arguments,parser);
     using glancelot::startup::Mode;
     if(intent.mode==Mode::Error)return startupError("ArgumentError",intent.error,2);
-    if(intent.mode==Mode::Help||intent.mode==Mode::Version||intent.maintenance()) {
+    if(intent.mode==Mode::Help||intent.mode==Mode::Version||intent.mode==Mode::Associations||intent.maintenance()) {
         QCoreApplication app(argc,argv);applicationMetadata();
         if(intent.mode==Mode::Help)return writeOutput(parser.helpText().toUtf8())?0:7;
         if(intent.mode==Mode::Version)return writeOutput(glancelot::build::versionText().toUtf8())?0:7; // REL-01
+        namespace entry=glancelot::shell_associations;
+        if(intent.mode==Mode::Associations) // F6: the installer and the uninstaller
+            return entry::apply(intent.associationStep,entry::ownPlace(),entry::ownProgram())?0:startupError("AssociationError","The entry in the file manager could not be changed.",7);
         const auto result=glancelot::startup::maintenance(intent,{glancelot::startup::resolveOriginalConfig(originalConfig)});
         return writeOutput(result.json)?result.exitCode:7;
     }
@@ -194,7 +206,15 @@ int main(int argc,char** argv) {
         if(safeEnvironment.status.code!=glancelot::recovery::Code::Ok)
             return startupError(glancelot::startup::codeName(safeEnvironment.status.code),safeEnvironment.status.detail,glancelot::startup::exitCode(safeEnvironment.status.code));
     }
-    applicationMetadata();const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
+    applicationMetadata();
+    // B8A: files from the file manager go to the window that was used last. Before everything that takes time or leaves a trace.
+    const QString configDirectory=glancelot::startup::resolveOriginalConfig(originalConfig);
+    glancelot::InstanceRouter router(glancelot::InstanceRouter::Options{.settingsDirectory=intent.safeMode||intent.noResume?QString():configDirectory});
+    const bool newWindow=!intent.safeMode&&glancelot::FileOpening::newWindowWanted();
+    if(!intent.onlyFiles)router.listen(!intent.files.isEmpty(),newWindow);
+    else if(router.handOver(intent.files,newWindow))return 0;
+    glancelot::startup::showRunning();
+    const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
     QGuiApplication app(argc,argv);
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
     // Input methods and themes from QT_PLUGIN_PATH are loaded by now; from here on, only the plugins that ship with the app.
@@ -220,7 +240,8 @@ int main(int argc,char** argv) {
             std::fprintf(stderr,"Glancelot: bundled font %s could not be registered; using a system font\n",face);
     if (parser.isSet("perf-report")) glancelot::perf::Recorder::instance().setEnabled(true);
     QElapsedTimer elapsed;elapsed.start();
-    if(parser.isSet("reset-settings")){QString moved;if(glancelot::resetSettings(&moved)&&!moved.isEmpty())std::fprintf(stderr,"Glancelot: settings set aside as %s\n",qPrintable(moved));}
+    QString settingsMoved;
+    if(parser.isSet("reset-settings")){if(!glancelot::resetSettings(&settingsMoved))settingsMoved.clear();else if(!settingsMoved.isEmpty())std::fprintf(stderr,"Glancelot: settings set aside as %s\n",qPrintable(settingsMoved));}
     // The slot is claimed before the window shows; it is released on normal exit, and a crashed window's slot is
     // reclaimed by the next claim (pid plus process start time).
     std::unique_ptr<WindowSlot> windowSlot;
@@ -235,6 +256,8 @@ int main(int argc,char** argv) {
     viewer.setRestartReport(&restartReport);
     const glancelot::resource::LimitProbe memoryLimits; // after the controller, which sets up the ledger
     viewer.setSafeMode(intent.safeMode);
+    if(!intent.safeMode)viewer.keepDecoderReady(QDir(settingsNamespace).filePath("decoder-ahead.lock")); // DECODER-AHEAD
+    if(!settingsMoved.isEmpty())qobject_cast<glancelot::RestoreOffer*>(viewer.workspaceRestore())->settingsReset(settingsMoved); // B9
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});
     // If coordination was busy at startup, keep trying for a while instead of silently running without memory.
@@ -261,6 +284,7 @@ int main(int argc,char** argv) {
 #endif
     ThumbnailService thumbnails(decoderProgram);
     thumbnails.setWorkerCount(2);
+    glancelot::OpenRequests openRequests(viewer);glancelot::FileOpening fileOpening(viewer);glancelot::FileAssociations fileAssociations; // B8A
     FilmstripModel filmstrip;
     QObject::connect(&viewer,&ViewerController::stateChanged,&filmstrip,[&]{filmstrip.sync(viewer.snapshot());});
     QObject::connect(&viewer,&ViewerController::filesInvalidated,&filmstrip,[&]{filmstrip.invalidate();});
@@ -276,8 +300,7 @@ int main(int argc,char** argv) {
     file_grid_wiring::followViewer(viewer,fileGrid);
     // One thumbnail epoch: the service accepts a single epoch, so the grid's URLs advance in lockstep with the
     // filmstrip's (directory changes and on-disk invalidation both pass through FilmstripModel::invalidate).
-    file_grid_wiring::lockThumbnailEpoch(filmstrip,fileGrid);
-    QObject::connect(&filmstrip,&FilmstripModel::epochChanged,&thumbnails,[&]{thumbnails.setEpoch(filmstrip.epoch());});
+    file_grid_wiring::followThumbnails(thumbnails,filmstrip,fileGrid);
     // DELETE-01: the one user-initiated mutation path (Trash/Recycle Bin only). Viewing never reaches it.
     FileOperationService fileOperations;
     file_operation_wiring::follow(fileOperations,viewer,folderTree);
@@ -291,22 +314,18 @@ int main(int argc,char** argv) {
     favorites.setCurrentDirectory(viewer.directory());
     QObject::connect(&viewer,&ViewerController::stateChanged,&favorites,[&]{favorites.setCurrentDirectory(viewer.directory());});
     FolderHistory folderHistory;
-    if (!viewer.directory().isEmpty()) folderHistory.recordVisit(viewer.directory(), viewer.filePath());
-    QObject::connect(&viewer, &ViewerController::stateChanged, &folderHistory, [&] {
-        if (!viewer.directory().isEmpty()) folderHistory.recordVisit(viewer.directory(), viewer.filePath());
-    });
-    QObject::connect(&folderHistory, &FolderHistory::navigationRequested, &viewer, [&](const QString& directory, const QString& filePath, const QString& selectedPath, int scroll) {
-        Q_UNUSED(selectedPath); Q_UNUSED(scroll);
-        if (!filePath.isEmpty() && QFileInfo::exists(filePath)) viewer.open(filePath);
-        else if (!directory.isEmpty()) viewer.navigateDirectory(directory);
-    });
-    const auto qmlGcTimeLimit=qEnvironmentVariable("QV4_GC_TIMELIMIT"); // the engine reads it once, while it is made
+    folder_history_wiring::follow(viewer, folderHistory); // E4
+    glancelot::CapabilityService capabilities(viewer); // D2; before the engine, whose windows use it
+    const auto qmlVariables=[]{return QString(qEnvironmentVariable("QV4_GC_TIMELIMIT","-")+' '+qEnvironmentVariable("QV4_FORCE_INTERPRETER","-"));};
+    const auto qmlMadeWith=qmlVariables();
     QQmlApplicationEngine engine;
+    qmlSettings.reset(); // the engine has read them
+    engine.rootContext()->setContextProperty("fileOpening",&fileOpening);engine.rootContext()->setContextProperty("fileAssociations",&fileAssociations);
     engine.addImageProvider("thumb",new ThumbnailProvider(&thumbnails));
     // The same helper wires every shipped-QML test harness (src/app/viewer_context.hpp).
     installViewerContext(*engine.rootContext(),{.viewer=viewer,.paneLayout=paneLayout,.monitorCustomization=monitorCustomization,
         .filmstrip=filmstrip,.folderTree=folderTree,.favoritesModel=favorites,.folderHistory=folderHistory,.fileGrid=fileGrid,
-        .theme=theme,.fileOperations=fileOperations});
+        .theme=theme,.fileOperations=fileOperations,.capabilities=&capabilities});
     QObject::connect(&engine,&QQmlApplicationEngine::objectCreationFailed,&app,[]{QCoreApplication::exit(2);},Qt::QueuedConnection);
     engine.loadFromModule("Glancelot","Main");
     if(engine.rootObjects().isEmpty())return 2;
@@ -315,6 +334,7 @@ int main(int argc,char** argv) {
     if(parser.isSet("show-grid"))QTimer::singleShot(100,&viewer,[&]{viewer.trigger("grid");});
     auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     monitorCustomization.setControllerWindow(window);
+    capabilities.setWindow(window);
     const auto graphicsEvidence=std::make_shared<GraphicsEvidence>();
     if(window) {
         QObject::connect(window,&QQuickWindow::beforeRendering,&app,[window,graphicsEvidence]{
@@ -393,8 +413,7 @@ int main(int argc,char** argv) {
     const auto beginViewing=[&]() -> int {
         startupPlacement=recoverStartupPlacement(window);
         // An explicit file wins over resume and is remembered only once it decodes successfully.
-        if(!parser.positionalArguments().isEmpty())QTimer::singleShot(0,&viewer,[&]{viewer.open(parser.positionalArguments().first());});
-        else QTimer::singleShot(0,&viewer,[&]{viewer.restoreWindow();});
+        QTimer::singleShot(0,&viewer,[&]{if(!openRequests.follow(router,window,intent.files))viewer.restoreWindow();});
         if(parser.isSet("quit-after")) {
             bool valid=false;const int duration=parser.value("quit-after").toInt(&valid);
             if(!valid || duration<100 || duration>3600000)return 2;
@@ -417,7 +436,7 @@ int main(int argc,char** argv) {
                         {"safe_mode",intent.safeMode},{"settings_directory",settingsNamespace},
                         {"requested_backend",safeEnvironment.requestedBackend},{"rhi",actualRhi},{"canvas",canvasEvidence},
                         {"window",windowEvidence},{"pre_grab",preGrab},{"startup_placement",startupPlacement},
-                        {"wheel_mode",viewer.wheelMode()},{"qml_gc_time_limit",qmlGcTimeLimit},
+                        {"wheel_mode",viewer.wheelMode()},{"qml_made_with",qmlMadeWith},{"qml_variables",qmlVariables()},
                         {"decoded_ms",firstImage},{"first_image_frame_ms",firstFrame},{"frames",frames},
                         {"quit_timer_started_ms",quitTimerStartedMs},{"quit_after_ms",duration},{"quit_callback_ms",quitCallbackMs},{"report_ms",elapsed.elapsed()},
                         {"width",viewer.imageWidth()},{"height",viewer.imageHeight()},

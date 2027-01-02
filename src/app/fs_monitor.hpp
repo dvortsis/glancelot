@@ -98,6 +98,9 @@ class Monitor {
     };
     class Worker final : public QThread {
         std::shared_ptr<State> state;
+        // The last look at the folder and its parent as it was, and as it was told (withNumbersTold()). The same nearly everywhere.
+        struct Look { std::shared_ptr<const Snapshot> was,told; };
+        Look folderLook,parentLook;
     public:
         explicit Worker(std::shared_ptr<State> value):state(std::move(value)){}
         void run() override {
@@ -154,19 +157,23 @@ class Monitor {
                 if(!dirty||(!forced&&now-lastDirty<120&&now-firstDirty<500))return;
                 dirty=false;lastProbe=now;
                 const auto cancellation=state->stop.get_token();
-                auto current=std::make_shared<Snapshot>(state->options.read(scope.directory,cancellation));
+                auto read=std::make_shared<Snapshot>(state->options.read(scope.directory,cancellation));
+                read->numbersLast=read->revision.known&&numbersLast(scope.directory);
+                std::shared_ptr<const Snapshot> lookedAt=std::move(read);
                 // Normalize before probing: on POSIX, missing-folder/.. cannot
                 // be traversed after the folder was renamed or deleted.
                 const auto parentPath=QDir::cleanPath(QDir(scope.directory).absolutePath()+"/..");
-                auto currentParent=std::make_shared<Snapshot>(state->options.read(parentPath,cancellation));
+                auto parentLookedAt=std::make_shared<const Snapshot>(state->options.read(parentPath,cancellation));
                 if(cancellation.stop_requested())return;
+                const auto current=tell(folderLook,std::move(lookedAt)),currentParent=tell(parentLook,std::move(parentLookedAt));
                 folderNow=current;parentNow=currentParent;
                 // At most directory, its parent and current image. Remove obsolete native
                 // registrations, then rearm names dropped after an atomic replace.
                 QStringList wanted;
                 if(current->revision.known&&current->revision.directory)wanted<<scope.directory;
                 if(currentParent->revision.known&&currentParent->revision.directory)wanted<<parentPath;
-                const auto currentImage=scope.image.isEmpty()?Revision{}:probe(native(scope.image));
+                auto currentImage=scope.image.isEmpty()?Revision{}:probe(native(scope.image));
+                keepImageNumber(currentImage,scope);
                 if(currentImage.known)wanted<<scope.image;
                 wanted.removeDuplicates();
                 wanted.removeIf([](const QString& path){return !watchable(path);});
@@ -242,12 +249,29 @@ class Monitor {
             poll.start(50);exec();
         }
     private:
+        static std::shared_ptr<const Snapshot> tell(Look& last,std::shared_ptr<const Snapshot> now) {
+            auto told=last.was?withNumbersTold(*last.was,*last.told,*now):nullptr;
+            if(told)told->really=now;
+            last.was=now;
+            if(told)last.told=std::move(told);else last.told=std::move(now);
+            return last.told;
+        }
+        void keepImageNumber(Revision& image,const Request& of) {
+            if(!folderLook.was)return;
+            Revision own;
+            {
+                std::lock_guard guard(state->mutex);
+                if(state->acceptedScope==of.scope)own=state->acceptedImage;
+            }
+            tellNumber(image,key(of.image),*folderLook.was,*folderLook.told,own,[&]{return glancelot::detail::numbersOf(native(of.image));});
+        }
         // The next photo of the folder that is watched already: only the photo is looked at and watched, and the last look at the
         // folder serves as its baseline. False if that can't be: the folder is then read as for any new place.
         bool nextImage(const Request& latest,Request& scope,QFileSystemWatcher& watcher,const std::shared_ptr<const Snapshot>& folder,
                        const std::shared_ptr<const Snapshot>& parent,bool folderCoverage,quint64& revision,bool& folderEvent,bool& newFolder,bool& fileEvent) {
             if(!folder||!parent||latest.image.isEmpty()||latest.directory.isEmpty()||latest.directory!=scope.directory)return false;
-            const auto image=probe(native(latest.image));
+            auto image=probe(native(latest.image));
+            keepImageNumber(image,latest);
             if(!image.known||(folder->complete&&!folder->entries.contains(key(latest.image))))return false;
             const bool nativeEnabled=state->options.registerNative&&(!state->options.registrationGate||state->options.registrationGate->load());
             if(scope.image!=latest.image&&watcher.files().contains(scope.image))watcher.removePath(scope.image);
