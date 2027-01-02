@@ -261,6 +261,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
         if (photoView) { // and then they go again
             QTest::mouseMove(button->window(), middle);
+            // Without a system that says that the pointer has left it, the main window goes by an old place of it, on the top bar.
+            if (own) QTest::mouseMove(h.window, sceneCenter(h.window->contentItem()));
             QTRY_VERIFY_WITH_TIMEOUT((QMetaObject::invokeMethod(hide, "triggered"), !flag(h, "hudVisible")), kWait);
         }
     }
