@@ -137,10 +137,11 @@ private slots:
     void itLiesOverNothing_data() {
         QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("rtl"); QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("contrast");
         for (const QSize size : {kLarge, kSmall}) for (const qreal scale : {1.0, 2.0}) {
-            const QByteArray row = QByteArray::number(size.width()) + " at " + QByteArray::number(int(scale * 100));
-            for (const bool rtl : {false, true}) QTest::newRow(row + (rtl ? " rtl" : "")) << size << scale << rtl << "light" << false;
-            QTest::newRow(row + " dark") << size << scale << false << "dark" << false;
-            QTest::newRow(row + " contrast") << size << scale << false << "dark" << true;
+            const auto row = [&](const char* what) -> QTestData& { return QTest::addRow("%d at %d%s", size.width(), int(scale * 100), what) << size << scale; };
+            row("") << false << "light" << false;
+            row(" rtl") << true << "light" << false;
+            row(" dark") << false << "dark" << false;
+            row(" contrast") << false << "dark" << true;
         }
     }
     void itLiesOverNothing() {
