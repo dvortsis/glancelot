@@ -93,7 +93,7 @@ Item {
     // ---- choosing photos ----
     // What is selected where the person is. One photo more than can be compared is enough to know that there are too many.
     function chosen() {
-        if (strip.menuPath.length) return strip.marked.indexOf(strip.menuPath) >= 0 ? strip.marked : [strip.menuPath]
+        if (strip.menuPath.length) return strip.isMarked(strip.menuPath) ? strip.marked : [strip.menuPath]
         if (strip.visible && strip.marked.length) return strip.marked
         const found = []
         if (host.paneAvailable("grid")) for (const path of grid.deletionTargets()) {

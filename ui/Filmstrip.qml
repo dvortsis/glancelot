@@ -16,11 +16,16 @@ Rectangle {
     property string markedIn: "" // the folder
     property string menuPath: "" // the photo whose menu is open
     signal menuRequested(string path, Item cell, real x, real y)
+    // On Windows the open photo may have been opened with other separators than the strip lists it with. Set by the host.
+    property var pathKey: path => String(path)
+    function markOf(path, paths) { const key = pathKey(path); return paths.findIndex(one => pathKey(one) === key) }
+    function isMarked(path) { return markOf(path, marked) >= 0 }
     function toggleMark(path) {
-        const next = marked.length ? marked.slice() : viewer.filePath.length && viewer.filePath !== path ? [viewer.filePath] : []
-        const at = next.indexOf(path)
+        const open = viewer.filePath, same = (a, b) => pathKey(a) === pathKey(b)
+        const next = marked.length ? marked.slice() : open.length && !same(open, path) ? [open] : []
+        const at = markOf(path, next)
         if (at >= 0) next.splice(at, 1); else next.push(path)
-        marked = at >= 0 && next.length === 1 && next[0] === viewer.filePath ? [] : next // the open photo came along, and goes along
+        marked = at >= 0 && next.length === 1 && same(next[0], open) ? [] : next // the open photo came along, and goes along
     }
     Connections { // another folder, or other photos in it
         target: filmstrip
@@ -112,7 +117,7 @@ Rectangle {
             height: strip.vertical ? (strip.compact ? 68 : 84) : ListView.view.height - 6
             padding: 2
             focusPolicy: Qt.StrongFocus
-            readonly property bool chosen: strip.marked.indexOf(path) >= 0
+            readonly property bool chosen: strip.isMarked(path)
             Accessible.name: name + (isCurrent ? ", current photo" : "") + (chosen ? qsTr(", selected to compare") : "")
             readonly property bool previewFailed: thumb.status === Image.Error
             Accessible.description: previewFailed ? "Preview unavailable. Open this photo" : "Open this photo"

@@ -2598,6 +2598,7 @@ ApplicationWindow {
     Filmstrip {
         id: filmstripPanel
         objectName: "filmstrip"
+        pathKey: app.pathKey
         compact: app.height < 480
         x: app.paneRect("filmstrip").x; y: app.paneRect("filmstrip").y
         width: app.paneRect("filmstrip").width; height: app.paneRect("filmstrip").height
