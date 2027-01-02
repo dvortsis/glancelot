@@ -173,6 +173,7 @@ Rectangle {
             Accessible.focusable: activeFocusOnTab
             onOverflowsChanged: { if (!overflows) contentY = 0; Qt.callLater(revealFocus) }
             onHeightChanged: Qt.callLater(revealFocus)
+            onContentHeightChanged: Qt.callLater(revealFocus) // a view that has just been chosen may grow only after one of its buttons got the focus
             function scrollTo(y) { contentY = Math.max(0, Math.min(contentHeight - height, y)) }
             // The control in here that has the focus, and its place; the list of all details as a whole. It follows every move of the layout (as UiDialog.Body).
             // After a click on "All details" it is the list: that is what the person wants to see. Who uses the keys still has the button in sight.

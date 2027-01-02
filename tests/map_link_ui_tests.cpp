@@ -82,6 +82,7 @@ QStringList cutOff(QQuickItem* root) {
     }
     return problems;
 }
+struct Room { qreal y = 0, height = 0, content = 0; bool operator==(const Room&) const = default; }; // of a page that scrolls
 } // namespace
 
 class MapLinkUiTests final : public QObject {
@@ -138,6 +139,20 @@ class MapLinkUiTests final : public QObject {
     // The page of the panel, where it scrolls.
     bool scrolls() const { auto* const page = item("metadataPage"); return page && page->property("overflows").toBool(); }
     void toTop() const { if (auto* const page = item("metadataPage")) page->setProperty("contentY", 0); }
+    Room room() const { auto* const page = item("metadataPage"); return page ? Room{page->property("contentY").toReal(), page->height(), page->property("contentHeight").toReal()} : Room{}; }
+    // The page is the same in three frames that follow each other. A view that has just been chosen gets its height only with the next frames.
+    bool rests() const {
+        QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
+        Room last; int still = 0;
+        return QTest::qWaitFor([&] {
+            if (frames.isEmpty()) { h->window->update(); return false; }
+            frames.clear();
+            const Room now = room();
+            still = now == last ? still + 1 : 0;
+            last = now;
+            return still >= 2;
+        }, kWait);
+    }
     // On with the Tab key from the button above the page, as far as `name`.
     bool tabTo(const char* name) {
         item("metadataAll")->forceActiveFocus(Qt::TabFocusReason);
@@ -157,34 +172,35 @@ class MapLinkUiTests final : public QObject {
         QGuiApplication::setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
         const QSize smallest(540, 360);
         h->viewer.setTextScale(2); h->window->resize(smallest);
-        return holdBars(true) && showPanel() && QTest::qWaitFor([&] { return h->window->contentItem()->size() == QSizeF(smallest) && scrolls(); }, kWait);
+        return holdBars(true) && showPanel() && QTest::qWaitFor([&] { return h->window->contentItem()->size() == QSizeF(smallest) && scrolls(); }, kWait) && rests();
     }
-    // The list of all details is there and laid out. Before the next frame it has lines, but no height.
+    // The list of all details is there and laid out, and so is the page. Before the next frame the list has lines, but no height.
     bool listShown() const {
-        return QTest::qWaitFor([&] { auto* const list = item("metadataDetails"); auto* const row = item("metadataRow"); return list && list->height() > 0 && row && row->isVisible(); }, kWait);
+        return QTest::qWaitFor([&] { auto* const list = item("metadataDetails"); auto* const row = item("metadataRow"); return list && list->height() > 0 && row && row->isVisible(); }, kWait) && rests();
     }
     static void directions() { QTest::addColumn<bool>("rtl"); QTest::newRow("left to right") << false; QTest::newRow("right to left") << true; }
     QString focusName() const { auto* const found = h->window->activeFocusItem(); return found ? found->objectName() + " (" + found->metaObject()->className() + ')' : QString("nothing"); }
-    // With the wheel over the panel, half a notch at a time, down or up. Each one has come to rest before the next.
+    // With the wheel over the panel, half a notch at a time, down or up. Each one begins and ends with the page at rest. When the page gets
+    // another height just then, the scrolling that has begun ends, and the wheel turns again. Any other wheel that moves nothing is a fault.
+    QString wheelSays; // each turn, for the failure
     bool wheelTo(const char* name, int turnBy = -60) {
         auto* const panel = item("metadataHud"); auto* const page = item("metadataPage");
         const QPoint at = panel->mapToScene(QPointF(panel->width() / 2, panel->height() - 30)).toPoint();
-        QSignalSpy frames(h->window, &QQuickWindow::frameSwapped);
-        for (int turn = 0; turn < 60 && !hiddenBy(item(name)).isEmpty(); ++turn) {
-            if (!page || page->property(turnBy < 0 ? "atYEnd" : "atYBeginning").toBool()) return false;
-            const qreal before = page->property("contentY").toReal();
+        const auto words = [](const Room& r) { return QString("%1 of %2, %3 high").arg(r.y).arg(r.content - r.height).arg(r.height); };
+        wheelSays.clear();
+        for (int turn = 0; turn < 60; ++turn) {
+            if (!rests()) { wheelSays += "; the page doesn't come to rest"; return false; }
+            if (hiddenBy(item(name)).isEmpty()) return true;
+            const Room before = room();
+            if (!page || (turnBy < 0 ? before.y >= before.content - before.height : before.y <= 0)) { wheelSays += "; at its end: " + words(before); return false; }
+            QSignalSpy content(page, SIGNAL(contentHeightChanged())), height(page, SIGNAL(heightChanged()));
             QTest::wheelEvent(h->window, at, {0, turnBy}); // with a time, as a mouse sends it: a Flickable drops a second event of the same time
-            qreal last = before; int still = 0;
-            if (!QTest::qWaitFor([&] {
-                    if (frames.isEmpty()) { h->window->update(); return false; }
-                    frames.clear();
-                    const qreal now = page->property("contentY").toReal();
-                    still = now != before && now == last ? still + 1 : 0;
-                    last = now;
-                    return still >= 2;
-                }, kWait)) return false;
+            const bool answered = QTest::qWaitFor([&] { h->window->update(); return room().y != before.y || !content.isEmpty() || !height.isEmpty(); }, kWait);
+            wheelSays += QString("; wheel %1 at %2,%3: %4 -> %5, moving %6, another height %7").arg(turnBy).arg(at.x()).arg(at.y()).arg(words(before), words(room()))
+                .arg(page->property("moving").toBool()).arg(content.size() + height.size());
+            if (!answered) return false;
         }
-        return hiddenBy(item(name)).isEmpty();
+        return false;
     }
     bool agree() { links()->setAsks(false); return !MapLink::asksNow(); }
 private slots:
@@ -446,8 +462,27 @@ private slots:
         QTest::keyClick(h->window, Qt::Key_Down); QVERIFY(inList()); QVERIFY2(inSight("metadataDetails"), qPrintable(hiddenBy(list)));
         auto* const bar = item("metadataPageBar"); QVERIFY(bar); QCOMPARE(hiddenBy(bar), QString()); QVERIFY(!place(bar).intersects(place(item("metadataPage"))));
         QVERIFY(back("metadataAll")); QVERIFY(inSight("metadataAll")); QVERIFY(back("metadataOverview")); QVERIFY(inSight("metadataOverview"));
-        QTest::keyClick(h->window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(item("metadataPlace")->isVisible(), kWait);
-        QVERIFY(tabTo("metadataCopyCoordinates")); QVERIFY(inSight("metadataCopyCoordinates")); QVERIFY(item("filmstripList")->isVisible());
+        QVERIFY(rests()); QTest::keyClick(h->window, Qt::Key_Space); QTRY_VERIFY_WITH_TIMEOUT(item("metadataPlace")->isVisible(), kWait);
+        QVERIFY(tabTo("metadataCopyCoordinates")); QVERIFY2(inSight("metadataCopyCoordinates"), qPrintable(hiddenBy(item("metadataCopyCoordinates")))); QVERIFY(item("filmstripList")->isVisible());
+    }
+    // The button that has the focus comes into sight again when the page or the window gets another height.
+    void theFocusStaysInSight_data() { QTest::addColumn<bool>("grows"); QTest::newRow("the page grows") << true; QTest::newRow("the window gets lower") << false; }
+    void theFocusStaysInSight() {
+        QFETCH(bool, grows);
+        const auto end = qScopeGuard([&] { item("metadataHud")->setProperty("showAll", false); holdBars(false); });
+        QVERIFY(lowPanel(false)); auto* const hud = item("metadataHud"); auto* const copy = item("metadataCopyCoordinates");
+        const QSize smallest(540, 360), higher(540, 500);
+        if (grows) { // the overview was just chosen: the page is still as short as with the list when the button gets the focus
+            const qreal overview = room().content;
+            hud->setProperty("showAll", true); QVERIFY(listShown()); const qreal list = room().content; QVERIFY(list < overview);
+            hud->setProperty("showAll", false); copy->forceActiveFocus(Qt::TabFocusReason); QCoreApplication::sendPostedEvents(); // all that waits, but no frame
+            QCOMPARE(room().content, list); QTRY_COMPARE_WITH_TIMEOUT(room().content, overview, kWait);
+        } else {
+            h->window->resize(higher); QTRY_COMPARE_WITH_TIMEOUT(h->window->contentItem()->size(), QSizeF(higher), kWait); QVERIFY(rests());
+            copy->forceActiveFocus(Qt::TabFocusReason); QVERIFY(inSight("metadataCopyCoordinates")); const qreal high = room().height;
+            h->window->resize(smallest); QTRY_VERIFY_WITH_TIMEOUT(room().height < high, kWait);
+        }
+        QVERIFY(rests()); QVERIFY2(hiddenBy(copy).isEmpty(), qPrintable(hiddenBy(copy))); QVERIFY2(copy->hasActiveFocus(), qPrintable(focusName()));
     }
     // There a click on "All details" shows the list, not only another mark on the button. The wheel leads back to the buttons.
     void aClickShowsTheListInALowPanel_data() { directions(); }
@@ -457,7 +492,7 @@ private slots:
         QVERIFY(lowPanel(rtl)); focusCanvas(*h); toTop();
         QVERIFY(click(h->window, "metadataAll")); QVERIFY(listShown());
         QVERIFY2(inSight("metadataDetails"), qPrintable(hiddenBy(item("metadataDetails")))); QVERIFY2(item("metadataAll")->hasActiveFocus(), qPrintable(focusName()));
-        QVERIFY2(wheelTo("metadataOverview", 60), qPrintable(hiddenBy(item("metadataOverview"))));
+        QVERIFY2(wheelTo("metadataOverview", 60), qPrintable(hiddenBy(item("metadataOverview")) + wheelSays));
         QVERIFY(click(h->window, "metadataOverview")); QTRY_VERIFY_WITH_TIMEOUT(item("metadataPlace")->isVisible(), kWait);
         QCOMPARE(h->viewer.filePath(), path("a tower.jpg"));
     }
@@ -503,7 +538,7 @@ private slots:
         for (const char* button : {"metadataShowOnMap", "metadataCopyCoordinates"}) { // by key, as a screen reader gives the focus, and with the mouse
             toTop(); QVERIFY2(tabTo(button), qPrintable(why(button))); QVERIFY2(inSight(button), qPrintable(why(button)));
             focusCanvas(*h); toTop(); item(button)->forceActiveFocus(Qt::OtherFocusReason); QVERIFY2(inSight(button), qPrintable(why(button)));
-            focusCanvas(*h); toTop(); QVERIFY2(wheelTo(button), qPrintable(why(button)));
+            focusCanvas(*h); toTop(); QVERIFY2(wheelTo(button), qPrintable(why(button) + wheelSays));
         }
         QVERIFY(click(h->window, "metadataCopyCoordinates")); QCOMPARE(QGuiApplication::clipboard()->text(), kTower);
         // Where there is more than fits, a bar says so, beside the page and inside the panel.
