@@ -2053,7 +2053,10 @@ tasks:
     title: PERF-RENDER (texture and pipeline reuse, device-loss recovery)
     requirements: [PERF-01, PERF-06]
     owner: lead
-    state: planned
+    state: implementing
+    branch: "claude/d3-render-reuse"
+    pr: 163
+    state_note: "Lead decision, January 1, 2027: after a loss the texture total is exactly the earlier one, with one exception. Where the whole photo waited behind a smaller decode and fits on the card, it may be reserved in place of the smaller one. In every case: same picture, zoom and place, no decode, inside the limit, and the ledger's total equals what is on the card."
     depends: [E1, VIEW-05-07]
     wave: 4
     outcome: "Texture and pipeline reuse, bounded staging, event-driven redraw, recovery from device loss out of CPU state. The 60 and 144 Hz frame-pacing runbook is written in F5B and run by the user."

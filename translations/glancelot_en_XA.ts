@@ -1479,6 +1479,14 @@
         <source>Slideshow stopped: the last %1 photos could not be opened.</source>
         <translation>[Slîdéshõw stõppéd: thé làst %1 phõtõs çõûld ñõt bé õpéñéd.]</translation>
     </message>
+    <message>
+        <source>The graphics card stopped each time it showed the photo on the other screen, so that screen leaves it out. To try again, open the photo here.</source>
+        <translation>[Thé gràphîçs çàrd stõppéd éàçh tîmé ît shõwéd thé phõtõ õñ thé õthér sçrééñ, sõ thàt sçrééñ léàvés ît õût. Tõ trý àgàîñ, õpéñ thé phõtõ héré.]</translation>
+    </message>
+    <message>
+        <source>Wait until the photo is shown again.</source>
+        <translation>[Wàît ûñtîl thé phõtõ îs shõwñ àgàîñ.]</translation>
+    </message>
 </context>
 <context>
     <name>MetadataHud</name>
@@ -3733,6 +3741,103 @@
     <message>
         <source>Modified from default</source>
         <translation>[Mõdîfîéd frõm défàûlt]</translation>
+    </message>
+</context>
+<context>
+    <name>GraphicsWatch</name>
+    <message>
+        <source>The graphics card isn&apos;t responding</source>
+        <translation>[Thé gràphîçs çàrd îsñ&apos;t réspõñdîñg]</translation>
+    </message>
+    <message>
+        <source>This window can&apos;t be shown. Close it, and open it again when the graphics card works.</source>
+        <translation>[Thîs wîñdõw çàñ&apos;t bé shõwñ. Çlõsé ît, àñd õpéñ ît àgàîñ whéñ thé gràphîçs çàrd wõrks.]</translation>
+    </message>
+    <message>
+        <source>Close the window</source>
+        <translation>[Çlõsé thé wîñdõw]</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t show anything without it. Restart the computer, or install the newest driver of the graphics card, and then open Glancelot again.</source>
+        <translation>[Glàñçélõt çàñ&apos;t shõw àñýthîñg wîthõût ît. Réstàrt thé çõmpûtér, õr îñstàll thé ñéwést drîvér õf thé gràphîçs çàrd, àñd théñ õpéñ Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Close Glancelot</source>
+        <translation>[Çlõsé Glàñçélõt]</translation>
+    </message>
+    <message>
+        <source>“%1” can&apos;t be shown until it works again. The other windows go on working.</source>
+        <translation>[“%1” çàñ&apos;t bé shõwñ ûñtîl ît wõrks àgàîñ. Thé õthér wîñdõws gõ õñ wõrkîñg.]</translation>
+    </message>
+    <message>
+        <source>Try again in %1 s</source>
+        <translation>[Trý àgàîñ îñ %1 s]</translation>
+    </message>
+    <message>
+        <source>A graphics card that keeps failing gets a pause first.</source>
+        <translation>[À gràphîçs çàrd thàt kééps fàîlîñg géts à pàûsé fîrst.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t show anything until it works again. Your photos are safe.</source>
+        <translation>[Glàñçélõt çàñ&apos;t shõw àñýthîñg ûñtîl ît wõrks àgàîñ. Ýõûr phõtõs àré sàfé.]</translation>
+    </message>
+    <message>
+        <source>Trying again hasn&apos;t helped. Close Glancelot and open it again. If that doesn&apos;t help either, restart the computer.</source>
+        <translation>[Trýîñg àgàîñ hàsñ&apos;t hélpéd. Çlõsé Glàñçélõt àñd õpéñ ît àgàîñ. Îf thàt dõésñ&apos;t hélp éîthér, réstàrt thé çõmpûtér.]</translation>
+    </message>
+    <message>
+        <source>If trying again doesn&apos;t help, restart the computer.</source>
+        <translation>[Îf trýîñg àgàîñ dõésñ&apos;t hélp, réstàrt thé çõmpûtér.]</translation>
+    </message>
+</context>
+<context>
+    <name>LeftOutPhoto</name>
+    <message>
+        <source>Try again</source>
+        <translation>[Trý àgàîñ]</translation>
+    </message>
+    <message>
+        <source>“%1” was left out, because the graphics card stopped each time it was shown.</source>
+        <translation>[“%1” wàs léft õût, béçàûsé thé gràphîçs çàrd stõppéd éàçh tîmé ît wàs shõwñ.]</translation>
+    </message>
+    <message>
+        <source>The graphics card stopped. The photo comes back in a moment.</source>
+        <translation>[Thé gràphîçs çàrd stõppéd. Thé phõtõ çõmés bàçk îñ à mõméñt.]</translation>
+    </message>
+</context>
+<context>
+    <name>UnseenClosing</name>
+    <message>
+        <source>Some files had a problem. The list is here when this window can be shown again. Close again to leave without it.</source>
+        <translation>[Sõmé fîlés hàd à prõblém. Thé lîst îs héré whéñ thîs wîñdõw çàñ bé shõwñ àgàîñ. Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
+    </message>
+    <message>
+        <source>Finishing the current step first. Close again to stop waiting.</source>
+        <translation>[Fîñîshîñg thé çûrréñt stép fîrst. Çlõsé àgàîñ tõ stõp wàîtîñg.]</translation>
+    </message>
+    <message>
+        <source>The current step isn&apos;t finished. If you close again now, check whether the last item reached the %1.</source>
+        <translation>[Thé çûrréñt stép îsñ&apos;t fîñîshéd. Îf ýõû çlõsé àgàîñ ñõw, çhéçk whéthér thé làst îtém réàçhéd thé %1.]</translation>
+    </message>
+    <message>
+        <source>The current step isn&apos;t finished. Closing again now may leave an unfinished copy in the new folder.</source>
+        <translation>[Thé çûrréñt stép îsñ&apos;t fîñîshéd. Çlõsîñg àgàîñ ñõw màý léàvé àñ ûñfîñîshéd çõpý îñ thé ñéw fõldér.]</translation>
+    </message>
+    <message>
+        <source>Files are still being moved to the %1. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg mõvéd tõ thé %1. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
+    <message>
+        <source>Files are still being moved. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg mõvéd. Çlõsîñg stõps thàt sàfélý.]</translation>
+    </message>
+    <message>
+        <source>Files are still being copied. Closing stops that safely.</source>
+        <translation>[Fîlés àré stîll béîñg çõpîéd. Çlõsîñg stõps thàt sàfélý.]</translation>
     </message>
 </context>
 </TS>

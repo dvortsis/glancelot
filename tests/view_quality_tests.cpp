@@ -418,6 +418,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), kWait);
         QQuickItem* row = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((row = named(h.window, "exactPixels")) && row->isVisible(), kWait);
+        auto* sections = named(h.window, "settingsNav"); QVERIFY(sections); // the dialog gives them the focus a moment after it opened
+        QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && sections->isAncestorOf(h.window->activeFocusItem()), kWait);
         QVERIFY(!row->property("checked").toBool());
         row->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h.window, Qt::Key_Space);
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.exactPixels() && h.canvas()->nearest(), kWait);
