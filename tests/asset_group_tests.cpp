@@ -2401,7 +2401,7 @@ private slots:
         });
         QVERIFY(armed);
         QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
-                                                    : "a.xmp: CopyNotSaved: the copy is complete, but the drive reported an error when it was saved, and it could not be removed. Source not removed." + whereIs(partialIn(target))});
+                                                    : "a.xmp: CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed." + whereIs(partialIn(target))});
         QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
         QCOMPARE(QFile::exists(copy), changed); // one that isn't saved never has the final name
         if (heldOpen && !changed) QVERIFY(partialIn(target).isEmpty());

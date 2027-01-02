@@ -2630,7 +2630,7 @@ private slots:
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Failed);
     }
 #endif
-    // A copy that stays is called unfinished only when it isn't whole, whatever stopped the move and whether it has its name yet.
+    // A copy that stays is called partly copied only when bytes are missing, whatever stopped the move and whether it has its name yet.
     void aWholeCopyThatStaysIsNotCalledUnfinished_data() {
         QTest::addColumn<QString>("what");
         QTest::addColumn<QString>("code");

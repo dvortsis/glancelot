@@ -3039,12 +3039,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (placed ? copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) != copy_safety::Removal::Removed : !temporary->discard()) {
                     // Its temporary name goes with the message, or nobody could find it.
                     const QString name = placed ? QString() : QStringLiteral(" It is %1.").arg(QDir::toNativeSeparators(temporary->path()));
-                    const bool whole = complete && why != mismatch; // then it is never called unfinished, whatever stopped the item
+                    const bool whole = complete && why != mismatch; // all bytes are there. That doesn't say that they are saved, or still what the source holds
                     return fail((there && why == sourceChanged ? changedCopyLeft
                               : there && why == inUse ? QStringLiteral("CopyInUse: another program is using the new copy, so it could not be finished or removed. Source not removed.")
                               : there && placed && (why == notConfirmed || why == cannotConfirm) ? QStringLiteral("CopyNotChecked: the copy is complete, but it could not be checked whether it is saved, and it could not be removed. Source not removed.")
-                              : there && whole && why == kNotSaved ? QStringLiteral("CopyNotSaved: the copy is complete, but the drive reported an error when it was saved, and it could not be removed. Source not removed.")
-                              : there && whole ? QStringLiteral("CopyStays: the copy is complete, but it could not be removed. Source not removed.")
+                              : there && whole && why == kNotSaved ? QStringLiteral("CopyNotSaved: the drive reported an error when the copy was saved, and it could not be removed. Source not removed.")
+                              : there && whole ? QStringLiteral("CopyStays: all of it was copied, but the copy was not finished and checked, and it could not be removed. Source not removed.")
                               : there ? QStringLiteral("CopyLeft: an unfinished copy could not be removed. Source not removed.")
                               : gone  ? QStringLiteral("PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found.")
                                       : QStringLiteral("PartialLeft: an unfinished copy could not be removed, and the source could not be checked.")) + name);
