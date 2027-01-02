@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/marks-waiting`, a draft pull request with base `lead/integrate-27`. The tip is the head of the pull request.
 - **Base:** `d7e6949156dfcaaf54f82d639bb47c9680eb2235`, the tip of `lead/integrate-27` when this was cut.
-- **After the review** (`docs/verification/MARKS-WAITING-REVIEW.md`): `lead/integrate-27` at `3d44b86c` was merged in. Then one commit for its blocking point, which is mechanical, and one for the other points. See "After the review".
+- **After the review** (`docs/verification/MARKS-WAITING-REVIEW.md`): `lead/integrate-27` at `4cfcb2cd` was merged in. Then one commit for its blocking point, which is mechanical, and one for the other points. See "After the review".
 - **Runs:** the first head, `128ef2e6`, was built and run on Linux. One function of `marks_waiting` was red by a mistake in the test, and `mark_filter_ui` and `culling_question_ui` were red as on the base. The program code after the review hasn't been compiled. One plain run and one with faults are queued, with `-faults` in the name of the second. What must be green and red is below.
 
 ## What a person sees
