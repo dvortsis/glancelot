@@ -70,6 +70,11 @@ struct MonitorLook {
 };
 // What the system says: Matched with the bytes of a profile, or a state without one.
 struct MonitorAnswer { MonitorState state{MonitorState::Unsaid}; QByteArray profile; };
+// In a remote desktop session the system knows nothing about the monitor that the person sits at, and may say nothing at all, or still
+// name the profile of the one here. So the answer there is "no profile", which also ends what was known before the session began.
+inline MonitorAnswer answerIn(bool remoteSession,const std::function<MonitorAnswer()>& system) {
+    return remoteSession ? MonitorAnswer{MonitorState::NoProfile,{}} : system();
+}
 
 #ifdef Q_OS_WIN
 namespace windows_colour {
@@ -101,7 +106,7 @@ inline std::optional<bool> managed(const std::wstring& display) {
     if (!found) return std::nullopt;
     return false;
 }
-inline MonitorAnswer ask(const QString& name) {
+inline MonitorAnswer askSystem(const QString& name) {
     const std::wstring display=name.toStdWString();
     const auto system=managed(display);
     if (!system) return {MonitorState::Unsaid,{}}; // better no conversion than two
@@ -120,6 +125,7 @@ inline MonitorAnswer ask(const QString& name) {
     if (!file.open(QIODevice::ReadOnly) || file.size()>output_color::maximumProfileBytes) return {MonitorState::Unusable,{}};
     return {MonitorState::Matched,file.read(output_color::maximumProfileBytes+1)};
 }
+inline MonitorAnswer ask(const QString& name) { return answerIn(GetSystemMetrics(SM_REMOTESESSION)!=0,[&name] { return askSystem(name); }); }
 // The system's name of the display, such as \\.\DISPLAY1. QScreen::name() is the name of the monitor's model. On the GUI thread.
 inline QString nameOf(const QScreen* screen) {
     const auto* native=screen ? screen->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;

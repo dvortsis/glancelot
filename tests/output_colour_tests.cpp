@@ -208,6 +208,23 @@ private slots:
         const QString another = next(); displays.set(another, display.profile()); QVERIFY(show(displays, another)); QCOMPARE(int(look().state), int(MonitorState::Matched));
         QVERIFY(show(displays, silent)); QCOMPARE(int(look().state), int(MonitorState::Unsaid)); QVERIFY(stage->canvas->outputColorLut().isNull());
     }
+    // A remote desktop session begins and ends while the photo is open. The display keeps its name, and the system says nothing meanwhile.
+    void aRemoteSessionShowsSrgb() {
+        const MadeUpDisplay display = wide(); GeneratedDisplays displays(next(), display.profile());
+        const auto remote = std::make_shared<std::atomic<bool>>(false);
+        MonitorColours::ask = [remote, system = MonitorColours::ask](const QString& name) { return glancelot::render::answerIn(*remote, [&] { return system(name); }); };
+        QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
+        const QImage photo = filled(kView, QColor(200, 120, 70)); stage->canvas->setImage(photo);
+        QVERIFY(farthest(display.of(photo), photo) > 4); QVERIFY(farthest(stage->settle(), display.of(photo)) <= kWithin);
+        const auto look = [this] { return WindowColours::of(stage->window.get())->look(); };
+        const auto key = stage->canvas->outputColorLut().cacheKey();
+        displays.change(displays.here, {MonitorState::Unsaid, {}}); *remote = true; MonitorColours::all().refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(int(look().state), int(MonitorState::NoProfile), kWait);
+        QVERIFY(stage->canvas->outputColorLut().isNull()); QCOMPARE(farthest(stage->settle(), photo), 0);
+        *remote = false; displays.set(displays.here, display.profile()); // back at the monitor: the same colours as before
+        QTRY_COMPARE_WITH_TIMEOUT(int(look().state), int(MonitorState::Matched), kWait);
+        QCOMPARE(stage->canvas->outputColorLut().cacheKey(), key); QVERIFY(farthest(stage->settle(), display.of(photo)) <= kWithin);
+    }
     void aLostCardKeepsTheColours() {
         const MadeUpDisplay display = plainGamma(); GeneratedDisplays displays(next(), display.profile()); QVERIFY(show(displays, displays.here)); QVERIFY(tableIs(stage->canvas, true));
         const QImage photo = filled(kView, QColor(200, 120, 70)); stage->canvas->setImage(photo);
