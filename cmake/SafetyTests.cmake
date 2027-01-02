@@ -41,6 +41,16 @@ if(BUILD_TESTING)
   add_test(NAME literal_text_ui COMMAND literal_text_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/literal_text_ui-results.txt,txt" -o -,txt)
   set_tests_properties(literal_text_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
   glancelot_test_labels(literal_text_ui LABELS ui process)
+
+  # F4: what tools/perf/soak.py needs beside the app. Built only on request, never installed, and no test of ctest:
+  #   cmake --build build --target glancelot glancelot-decoder glancelot_soak_driver glancelot-perf-fixtures
+  qt_add_plugin(glancelot_soak_driver SHARED CLASS_NAME SoakPlugin PLUGIN_TYPE generic)
+  target_sources(glancelot_soak_driver PRIVATE tools/perf/soak_driver.cpp)
+  target_link_libraries(glancelot_soak_driver PRIVATE Qt6::Gui Qt6::Quick)
+  set_target_properties(glancelot_soak_driver PROPERTIES EXCLUDE_FROM_ALL ON # Qt looks in generic/
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/soak/generic$<0:>" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/soak/generic$<0:>")
+  add_executable(glancelot-perf-fixtures EXCLUDE_FROM_ALL tools/perf/generate_fixtures.cpp)
+  target_link_libraries(glancelot-perf-fixtures PRIVATE Qt6::Core Qt6::Gui)
 endif()
 
 # libFuzzer target for the metadata header parser. Off by default; never part of ctest.

@@ -178,3 +178,33 @@ from the versioned manifest. It rejects incomplete indexes, dimensions inconsist
 with the manifest, unexpected files/directories and mismatched Qt provenance.
 test_fixture_integrity.py uses only a temporary copy of generated smoke fixtures
 and checks these failures both normally and under Python -O.
+
+## Soak (F4)
+
+`soak.py` runs the app as it ships for half an hour: it steps through the full-size photos, compares two and four of them, scrolls grids of
+1,000 and 10,000 entries, plays a generated 100-frame GIF and steps through its frames, and ends one decoder every two minutes. A small Qt
+plugin, `soak_driver.cpp`, runs `soak_driver.qml` inside the app; Qt loads it because of `QT_QPA_GENERIC_PLUGINS`, so the app itself has no
+code for this. The script takes `QV4_*` out of the environment, so that the QML engine runs as it does for a person.
+
+```sh
+cmake --build build --target glancelot glancelot-decoder glancelot_soak_driver glancelot-perf-fixtures
+python3 tools/perf/soak.py --exe build/glancelot --driver build/soak --fixtures-tool build/glancelot-perf-fixtures --output soak.json
+```
+
+On Windows the two programs end in `.exe`, and Qt's `bin` folder is on `PATH`, as for the tests. On Linux it draws offscreen when there is no
+display; `--xvfb` draws through Mesa on an X server of its own, which is the only way without a graphics card that reaches the photo canvas's textures.
+
+The run fails, with the reason, when
+
+- the viewer's resident memory (its working set on Windows) rises by more than 1 MiB in ten minutes, as the least-squares line through the last
+  two thirds of the run (20 of 30 minutes) says;
+- its largest memory is above the app's own limit for photos plus what the window took before the first photo. The script works the limit out
+  as the app does: 40 % of the free memory, or the container's limit, less 64 MiB. On a computer with much free memory this can hardly
+  fail, so give a container a limit: `docker run --memory=3g`;
+- a source file is gone, new or changed (SHA-256 of every one before and after);
+- something was never done, a step took more than 30 s, or a photo whose decoder was ended didn't come back.
+
+It also prints the slope of the private memory, of the decoders, and of the samples at the end of each round, where every round shows the same photo.
+
+`--trial` takes a minute with tiny photos and **proves nothing** about memory; it shows that the run works. `--fault leak` has the app lose memory
+four times as fast as allowed, and must fail with `slope`. `python tools/perf/test_soak.py` checks the verdict on made-up runs.
