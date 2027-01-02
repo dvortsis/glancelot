@@ -738,6 +738,18 @@ void ImageCanvas::panBy(qreal dx,qreal dy) {
     if (m_photo.isNull() || !std::isfinite(dx) || !std::isfinite(dy)) return;
     m_pan+=QPointF(dx,dy); m_fitMode.clear(); emit viewChanged(); update();
 }
+QPointF ImageCanvas::panLimit() const {
+    if (m_photo.isNull()) return {};
+    const QSizeF shown=QSizeF(m_rotation%180!=0?sourceSize().transposed():sourceSize())*(m_zoom/dpr());
+    const auto beyond=[](qreal photo,qreal view) { return photo-view<1?qreal(0):(photo-view)/2; }; // less than a pixel is rounding
+    return {beyond(shown.width(),width()),beyond(shown.height(),height())};
+}
+QPointF ImageCanvas::panWithin(qreal dx,qreal dy) const {
+    if (m_photo.isNull() || !std::isfinite(dx) || !std::isfinite(dy)) return {};
+    const QPointF limit=panLimit();
+    const auto part=[](qreal at,qreal by,qreal limit) { return by>0?std::clamp(limit-at,qreal(0),by):std::clamp(-limit-at,by,qreal(0)); };
+    return {part(m_pan.x(),dx,limit.x()),part(m_pan.y(),dy,limit.y())};
+}
 QVariantMap ImageCanvas::viewState() const {
     const auto center=imagePointAt(width()/2, height()/2);
     return {{"fit",m_fitMode},{"zoom",m_zoom},{"centerX",center.x()},{"centerY",center.y()},{"sourceWidth",sourceSize().width()},{"sourceHeight",sourceSize().height()},{"rotation",m_rotation}};

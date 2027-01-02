@@ -22,6 +22,7 @@ Item {
     readonly property var onPanes: ({ "fit": "fit:shrink", "actual": "actual", "hold-actual": "actual", "zoom-in": "zoom-in", "zoom-out": "zoom-out", "rotate": "rotate" })
     readonly property var zooms: ({ "zoom-50": 0.5, "zoom-200": 2, "zoom-400": 4 })
     readonly property var steps: ({ "next": 1, "previous": -1 }) // the selected pane's photo
+    readonly property var pans: ["pan-left", "pan-right", "pan-up", "pan-down"] // the selected pane's too; KeyboardPan.qml runs them
     // They take the file of the selected pane: some here in takes(), the others through Main's previewItem and the export's targets().
     readonly property var onFile: ["copy-path", "copy-file", "copy-image", "reveal-in-file-manager", "rename", "cut-selection", "copy-selection",
         "delete-selection", "delete-current-file", "export-selection",
@@ -46,7 +47,7 @@ Item {
         "pane-detach-metadata", "pane-redock-metadata", "pane-freeze-metadata", "presentation-toggle", "presentation-mirror", "presentation-pin", "presentation-compare", "next-unreviewed",
         "filter-marks", "delete-rejected", "delete-shown", "copy-shown", "cut-shown", "copy-shown-paths"]
     function useOf(id) {
-        return onPanes[id] !== undefined || zooms[id] !== undefined || steps[id] !== undefined ? "panes" : onFile.indexOf(id) >= 0 ? "file"
+        return onPanes[id] !== undefined || zooms[id] !== undefined || steps[id] !== undefined || pans.indexOf(id) >= 0 ? "panes" : onFile.indexOf(id) >= 0 ? "file"
             : asAlways.indexOf(id) >= 0 ? "always" : notNow.indexOf(id) >= 0 ? "not" : ""
     }
     // Why a command can't run while photos are compared; empty if it can.

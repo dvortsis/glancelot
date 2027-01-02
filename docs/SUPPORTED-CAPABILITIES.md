@@ -109,7 +109,7 @@ Known format limits:
 
 | Feature | Windows | Docker | Evidence |
 | --- | --- | --- | --- |
-| Fit modes (shrink-only, fit, fill, width, height), pan, cursor-anchored zoom, rotate view, background cycle | Yes | Yes | `tests/canvas_tests.cpp` (CTest `viewport`); CANVAS-UI (state `integration`, physical qualification open) |
+| Fit modes (shrink-only, fit, fill, width, height), pan (mouse, wheel, trackpad or **Shift+arrow**), cursor-anchored zoom, rotate view, background cycle | Yes | Yes | `tests/canvas_tests.cpp` (CTest `viewport`); panning by keyboard: `tests/keyboard_pan_ui_tests.cpp` (CTest `keyboard_pan_ui`); CANVAS-UI (state `integration`, physical qualification open) |
 | Actual size (one image pixel per physical display pixel) and hold-to-loupe | Formula tested | Not meaningful (fixed virtual desktop scaled by noVNC) | `tests/canvas_tests.cpp` (CTest `viewport`). Physical 1:1 at fractional DPI is **unverified**. |
 | Metadata inspector (EXIF, IPTC, XMP; key **I**) | Yes | Yes | `docs/verification/META-HUD-01.md` |
 | Folder grid, filmstrip, lazy folder tree, path bar, favorites, back/forward history, filter (**Ctrl+F**) | Yes | Yes | `docs/verification/FILE-GRID-01.md`, `TREE-01.md`, `PATH-BAR-01.md`, `FAVORITES-01.md`, `FOLDER-HISTORY-01.md`, `FILTER-01.md` |

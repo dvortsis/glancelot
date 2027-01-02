@@ -7913,4 +7913,15 @@
         <translation>[Sõméthîñg dîdñ&apos;t wõrk. Whàt hàppéñéd îs héré whéñ thîs wîñdõw çàñ bé shõwñ àgàîñ. Çlõsé àgàîñ tõ léàvé wîthõût ît.]</translation>
     </message>
 </context>
+<context>
+    <name>KeyboardPan</name>
+    <message>
+        <source>No photo is shown</source>
+        <translation>[Ñõ phõtõ îs shõwñ]</translation>
+    </message>
+    <message>
+        <source>Zoom in to move the photo</source>
+        <translation>[Zõõm îñ tõ mõvé thé phõtõ]</translation>
+    </message>
+</context>
 </TS>

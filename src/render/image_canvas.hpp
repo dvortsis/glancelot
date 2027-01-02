@@ -36,6 +36,8 @@ class ImageCanvas : public QQuickRhiItem {
     Q_PROPERTY(qreal zoom READ zoom NOTIFY viewChanged)
     Q_PROPERTY(QString fitMode READ fitMode NOTIFY viewChanged)
     Q_PROPERTY(int rotation READ rotation NOTIFY viewChanged)
+    // KEYBOARD-PAN: how far the photo's middle can lie from the view's, each way, before an edge of the photo comes into view. 0: it fits.
+    Q_PROPERTY(QPointF panLimit READ panLimit NOTIFY viewChanged)
     Q_PROPERTY(QColor background READ background WRITE setBackground NOTIFY appearanceChanged)
     Q_PROPERTY(bool checkerboard READ checkerboard WRITE setCheckerboard NOTIFY appearanceChanged)
     // What lies behind the photo, as one value: "checker" or a colour as #rrggbb. The command steps through the presets and
@@ -111,6 +113,9 @@ public:
     Q_INVOKABLE void actualSize();
     Q_INVOKABLE void zoomAt(qreal factor, qreal x, qreal y);
     Q_INVOKABLE void panBy(qreal dx, qreal dy);
+    QPointF panLimit() const;
+    // The part of such a move that stays within panLimit. A photo that was dragged past it only comes back. panBy() itself has no limit.
+    Q_INVOKABLE QPointF panWithin(qreal dx, qreal dy) const;
     Q_INVOKABLE QVariantMap viewState() const;
     Q_INVOKABLE void setViewState(const QVariantMap& state);
     // Fixed 33-cube RGB atlas, shared by presentation canvases; null means identity.

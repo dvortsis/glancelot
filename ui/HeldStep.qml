@@ -34,6 +34,7 @@ Item {
     }
     Connections {
         target: keyInput
+        enabled: held.command.length > 0 // another key may be followed by KeyboardPan
         function onRepeated() { held.wanted = true; Qt.callLater(held.goOn) }
         function onReleased() { held.end() }
     }

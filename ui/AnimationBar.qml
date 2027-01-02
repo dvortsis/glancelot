@@ -153,6 +153,8 @@ Rectangle {
             stepSize: 1
             value: root.currentFrame
             live: true
+            // KEYBOARD-PAN: Shift+arrow moves the slider that has the keyboard, not the photo.
+            Keys.onShortcutOverride: event => event.accepted = event.modifiers === Qt.ShiftModifier && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)
 
             background: Rectangle {
                 x: scrubber.leftPadding
