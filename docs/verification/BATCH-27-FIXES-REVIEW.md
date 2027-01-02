@@ -1,6 +1,8 @@
 # Review: what was added to batch 27 after its join review
 
-**Verdict: CHANGES REQUIRED**, by reading. One blocking point, in the app, with a fix of one condition. Everything else in scope is right.
+**Verdict for `e5f8bfdb`: APPROVED**, by reading, see "Second round" at the end. It counts once the runs listed there are as they have to be.
+
+**First round, `df2f4d59`: CHANGES REQUIRED**, by reading. One blocking point, in the app, with a fix of one condition. Everything else in scope is right.
 
 | | |
 |---|---|
@@ -56,3 +58,40 @@ The Windows run of `5952c9a4` has ended with 11 red programs of 164. Four of the
 ## Not verified
 
 Nothing was built or run for this review. B1 and the notes are from reading the code, and the alignment from the source of Qt 6.8.3.
+
+## Second round: `e5f8bfdb`
+
+**Verdict: APPROVED**, by reading. Nothing blocking. Read: `df2f4d59..f5ef0163` and `f5ef0163..e5f8bfdb`. The commits after it, up to `4a725da3`, change only the handoff, which wasn't reviewed again. The Windows functions with a real sync root are still open and not part of this.
+
+**The first round's points**
+
+- **B1 is closed.** The controls stay while the box itself is downloading, in whichever window it is. The new row "own window, main window in the photo view" needs that condition.
+- **Notes 1, 2, 3 and 5 are done.** The sentence is `AlignLeft` in both windows and the look "right to left" checks the side on which it is drawn. The pointer goes to the middle of the preview, which the test first checks to be clear of the box. The controls come with the download, and the photo-view rows check that they go again after it. Note 4, the slideshow, stays as the handoff names it.
+
+**`wakeHud()` at `fetch-begins`**
+
+- **The app doesn't start a download by itself.** What it opens on its own has no wish, and the photo is only offered. A download needs a step, an open, a retry or a rest on a photo by the person, or a slideshow, which is left out here. So nothing wakes the controls that nobody asked for. In focus mode they stay hidden.
+- **A held key doesn't make them flicker.** Each step already wakes them through `invoke()`. Passing a photo ends its wait before the download begins. If one does begin under a held key, the controls are on already, and this only starts their 2.4 seconds anew.
+- It moves no keyboard focus. In the grid, the Both view and a comparison the controls never hide, so nothing changes there.
+
+**The tests**
+
+- `batch27_join` and `keys_ui` compare by `fs_watch::key()`, which on Windows evens out separators and case. They still want the exact photo, and `batch27_join` still wants no download.
+- `theViewerLooksAheadOnlyAtPhotosThatAreHere` now matches the app and `NAV-07`: with "continue", near the end of a folder, the viewer reads the first photo of the next one ahead. The old expectation, the next photo of the same folder, was never what it does. The second half proves that the look reaches that photo, so the first half isn't empty. The viewer's own check is what it tests. That the decoder refuses such a file as well is in `nobodyReadsAMarkedFile`, on Windows with real marks.
+
+**Not blocking, both in that test**
+
+1. **It can miss the fault that it is for.** `lookaheadState` reports the end of the look right before the decoder is started, and `workerStarted` comes only with `QProcess::started`, one turn of the event loop or more later. So `place.of("prefetch")` can still be empty when it is compared although a decoder is on its way. That start then passes for the one that the second half waits for. A short wait before the comparison closes it, such as `QTest::qWait(300); // sleep-ok: nothing may come now`, as `keys_ui` does it.
+2. **The exact list can be red without a fault.** Each new look ends the decoder of the one before. Two starts between two polls leave `n1.png` twice in the list, and it never matches again. Wait until the list isn't empty, then check that it has no other name.
+
+**Runs that count for `e5f8bfdb`**
+
+| Run | Has to show |
+|---|---|
+| `stop` | Green: `cloud_files`, `cloud_files_ui` with four rows of `aButtonStopsTheDownload`, `culling_ui`, `lasting_notice_ui`, `batch26_join`, `batch27_join`, `input_layout_ui`, `keys_ui` |
+| `faults` | Red in `aButtonStopsTheDownload`: "both" at "with the pointer on the photo it left", "photo view" at "the download didn't bring the controls", "own window, main window in the photo view" at "the controls went during the download". Red in `nothingLiesOverTheDownload`: "the sentence stands away from its icon", right to left. Red: `theViewerLooksAheadOnlyAtPhotosThatAreHere` at the first comparison of the list, and the rows named in the first round. "own window beside the grid" stays green |
+| `room` | Red: all four rows of `aButtonStopsTheDownload`, at the width of the text |
+| `hud` | Red: the two rows with the photo view, at "the controls went during the download". The other two green |
+| Whole suites on the final head | As in the first round. On Windows above all `keys_ui` (`itGoesOnInAComparison`), `batch27_join` (`compared photos`), `cloud_files` and `cloud_files_ui` |
+
+If `theViewerLooksAheadOnlyAtPhotosThatAreHere` is green in `faults`, note 1 has happened and has to be fixed first.
