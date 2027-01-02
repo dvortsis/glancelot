@@ -195,9 +195,11 @@ QString overwriteRefusal(const QFileInfo& source, const QString& targetPath) {
     return QString();
 }
 
-// How many folders deep one item is copied or moved file by file. The recursion runs on a pool thread's stack (1 MB on
-// Windows), so it needs a bound; anything deeper is reported, not transferred. A rename moves a tree of any depth.
+// How many folders deep one item is copied or moved file by file. The recursion runs on a pool thread's stack, so it needs a
+// bound; anything deeper is reported, not transferred. A rename moves a tree of any depth.
 constexpr int kMaxFolderDepth = 100;
+// Windows gives a thread 1 MB, which isn't enough for that depth. This is what Linux gives.
+constexpr uint kFolderStackBytes = 8 * 1024 * 1024;
 
 } // namespace
 
@@ -2090,6 +2092,8 @@ struct CopyMoveService::Private {
     QSet<QString> sweptFolders; // under stateMutex
 
     explicit Private(CopyMoveService* parent) : q(parent), owner(parent) {
+        batchPool->setStackSize(kFolderStackBytes);
+        planPool->setStackSize(kFolderStackBytes);
         planPool->setMaxThreadCount(1);
         sweepPool->setMaxThreadCount(1);
         sweepPool->setThreadPriority(QThread::LowestPriority);
