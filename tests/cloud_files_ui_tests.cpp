@@ -205,20 +205,23 @@ private slots:
         place.mode({}); h.viewer.trigger("refresh"); VERIFY_SHOWS(h, place.path(2));
     }
     // The same for a mouse or a finger.
-    void aButtonStopsTheDownload_data() { QTest::addColumn<QString>("where"); QTest::newRow("both") << "both"; QTest::newRow("photo view") << "photo"; QTest::newRow("own window beside the grid") << "window"; }
+    void aButtonStopsTheDownload_data() { QTest::addColumn<QString>("where"); QTest::newRow("both") << "both"; QTest::newRow("photo view") << "photo"; QTest::newRow("own window beside the grid") << "window"; QTest::newRow("own window, main window in the photo view") << "window photo"; }
     void aButtonStopsTheDownload() {
-        QFETCH(QString, where); const bool both = where == "both";
+        QFETCH(QString, where); const bool both = where == "both", own = where.startsWith("window"), photoView = where.endsWith("photo");
         Place place(2); place.away(2); place.mode("hold");
         const cloud_test::HookScope hooks(place.hooks); Harness h;
         startBoth(h, place); if (QTest::currentTestFailed()) return;
-        if (where == "photo") { h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait); }
         QQuickItem* button = named(h.window, "stopDownload"); QVERIFY(button && !button->isVisible());
         QQuickItem *box = named(h.window, "previewProgress"), *toast = named(h.window, "statusToast"); QVERIFY(box && toast);
-        if (where == "window") { // the main window has the grid alone, and the photo is in a window of its own
+        if (own) { // the photo is in a window of its own, and the main window has the grid alone or is in the photo view
             h.monitor.setControllerWindow(h.window);
             QVERIFY(h.monitor.detachPane("preview", h.viewer.displayManager()->displays().first().id));
             QTRY_VERIFY_WITH_TIMEOUT(button->window() && button->window() != h.window, kWait);
-            h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && gridSettled(h), kWait);
+            if (!photoView) { h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && gridSettled(h), kWait); }
+        }
+        if (photoView) {
+            h.viewer.trigger("view-preview"); QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait);
+            h.window->setProperty("hudVisible", false); // the controls have gone, and come with the download
         }
         if (both) QTest::keyClick(h.window, Qt::Key_Right); else h.viewer.next();
         QTRY_VERIFY2_WITH_TIMEOUT(flag(h, "fetching") && button->isVisible(), qPrintable(now(h)), kWait);
@@ -233,10 +236,13 @@ private slots:
         const QString longest = QString("Downloading this photo: 888 of 888 MB. Press Esc to stop.");
         QQuickItem* text = named(button->window(), "previewProgressText"); QVERIFY(text); // with the preview in its own window it is there
         QVERIFY(text->width() + 1 >= QFontMetricsF(text->property("font").value<QFont>()).horizontalAdvance(longest));
-        // The window's controls don't go, and the pointer that comes brings nothing that takes the button's place.
-        const QRectF rest = sceneRect(button);
-        QVERIFY(QMetaObject::invokeMethod(h.object("hideHud"), "triggered")); QVERIFY(flag(h, "hudVisible"));
-        QTest::mouseMove(button->window(), QPoint(sceneCenter(button).x(), qRound(rest.bottom()) + 20)); // the photo just below it
+        // The window's controls are there and don't go, and the pointer that comes brings nothing that takes the button's place.
+        QVERIFY2(flag(h, "hudVisible"), "the download didn't bring the controls");
+        const QRectF rest = sceneRect(button); QObject* hide = h.object("hideHud"); QVERIFY(hide);
+        QVERIFY(QMetaObject::invokeMethod(hide, "triggered")); QVERIFY2(flag(h, "hudVisible"), "the controls went during the download");
+        QQuickItem* pane = named(button->window(), "previewLoading"); QVERIFY(pane);
+        const QPoint middle = sceneCenter(pane); QVERIFY(!sceneRect(box).contains(middle));
+        QTest::mouseMove(button->window(), middle);
         if (both) QTRY_VERIFY_WITH_TIMEOUT(named(h.window, "cullingBar")->isVisible(), kWait);
         for (const char* to : {"the photo", "the button"}) {
             QVERIFY(atRest(button));
@@ -251,6 +257,10 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(!h.viewer.loading() && h.viewer.status().contains("stopped the download"), qPrintable(now(h) + whereIs(button) + QString(", clicked at %1, %2 clicks arrived, downloads: %3").arg(clicked).arg(clicks.size()).arg(place.fetches().join(", "))), kWait);
         QVERIFY(!button->isVisible()); QCOMPARE(flag(h, "combinedMode"), both); QCOMPARE(flag(h, "gridScope"), grid);
         QTRY_VERIFY_WITH_TIMEOUT(!place.fetching(), kWait);
+        if (photoView) { // and then they go again
+            QTest::mouseMove(button->window(), middle);
+            QTRY_VERIFY_WITH_TIMEOUT((QMetaObject::invokeMethod(hide, "triggered"), !flag(h, "hudVisible")), kWait);
+        }
     }
     // The sentence is whole, with its numbers, and no other message lies over it or the button. One window for all of it.
     void nothingLiesOverTheDownload() {
@@ -286,6 +296,7 @@ private slots:
                     if (look.notice && look.scale == 1 && !notice->isVisible()) return "the notice waits, although there is room";
                     if (!both && look.scale == 1 && look.size.width() > 1000 && !marks->isVisible()) return "there are no marks";
                     if (!button->isVisible()) return "there is no button";
+                    if (text->property("effectiveHorizontalAlignment").toInt() != (look.rightToLeft ? Qt::AlignRight : Qt::AlignLeft)) return "the sentence stands away from its icon";
                     if (text->property("truncated").toBool() || text->property("contentWidth").toReal() > text->width() + 1 || text->property("contentHeight").toReal() > text->height() + 1) return "the sentence is cut off";
                     const QRectF place = sceneRect(box), words = sceneRect(text), stop = sceneRect(button);
                     if (!QRectF(QPointF(), QSizeF(look.size)).contains(place)) return "the box leaves the window";

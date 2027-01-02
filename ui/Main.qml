@@ -115,8 +115,10 @@ ApplicationWindow {
             if (id === "open-failed") {
                 if (canvas.zoomLock && viewer.imageWidth > 0 && canvas.fitMode === "") app.keptZoom = canvas.zoom
                 app.noteFailure()
-            } else if (id === "fetch-begins") { app.failurePath = ""; app.fetchPath = viewer.filePath }
-            else if (id === "fetch-ends") app.fetchPath = ""
+            } else if (id === "fetch-begins") {
+                app.failurePath = ""; app.fetchPath = viewer.filePath
+                if (!app.focusMode && !app.slideshowOn) app.wakeHud() // now, so that the Stop button doesn't move for them later
+            } else if (id === "fetch-ends") app.fetchPath = ""
             else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
         }
         function onStateChanged() {
@@ -1160,7 +1162,7 @@ ApplicationWindow {
         running: true
         onTriggered: {
             if (!app.layoutEditing && !app.gridMode && !app.combinedMode && !app.comparing && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen && !cullingBar.inUse
-                && (app.downloadRect === null || app.focusMode || app.slideshowOn)) // else the Stop button would move when the pointer brings them back
+                && (!progressBox.downloading || app.focusMode || app.slideshowOn)) // else the Stop button would move when the pointer brings them back
                 app.hudVisible = false
             else restart()
         }
@@ -1531,7 +1533,7 @@ ApplicationWindow {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.preferredWidth: progressBox.sentence
-                        horizontalAlignment: app.rtl && !app.isDetached("preview") ? Text.AlignRight : Text.AlignLeft // beside the icon. A window of its own mirrors by itself
+                        horizontalAlignment: Text.AlignLeft // beside the icon, and mirrored with it
                         text: previewLoadingPanel.downloading ? viewer.status : qsTr("Loading %1…").arg(app.shownName(app.previewSubject))
                         wrapMode: progressBox.downloading ? Text.Wrap : Text.NoWrap
                         maximumLineCount: progressBox.downloading ? progressBox.lines : 1
