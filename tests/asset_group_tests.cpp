@@ -1134,6 +1134,7 @@ private slots:
         for (int i = 0; i < 400; ++i) {
             files << QString("IMG_%1.CR2").arg(i) << QString("IMG_%1.JPG").arg(i);
             requested << touch(media, QString("IMG_%1.CR2").arg(i));
+            touch(media, QString("IMG_%1.JPG").arg(i)); // a companion that isn't there would be listed as staying
         }
         volume.directories[dir] = files;
         FileOperationService service(std::make_unique<FakeTrash>(nativeOf(bin.path())));
