@@ -105,7 +105,7 @@ The whole Linux suite of `5952c9a4` had nine red programs of 178. Each was trace
 | `batch27_join`, `aHeldKeyPassesPhotosThatAreOnlyOnline` (compared photos); `keys_ui`, `itGoesOnInAComparison` | **The tests.** After a step a pane names its photo as the folder's list does, on Windows with backslashes. The tests compared that text with their own, which has slashes. The photo was the right one, and the app compares such paths by key | `77d66e89`: by key, in both programs |
 | `cloud_files_ui`, `aButtonStopsTheDownload` (own window beside the grid) | **The test.** It looked once, before the button had its place in the box. The next layout gives it one. The app was right | `b3a299e9` waited for it, and since `4cfcb2cd` the test waits until the button rests |
 | `cloud_files`, `theViewerLooksAheadOnlyAtPhotosThatAreHere` | **The test.** It waited for the next photo of the same folder to be read ahead. The viewer reads ahead only the first photo of the next folder, and only when steps go on into it, which the test had switched off. It ran on Windows only and had never run | `e5f8bfdb`: the next folder, with its photo online first and then here. It runs on both systems |
-| `cloud_files`, the six functions with a real sync root, and the time limit of 300 seconds | **Open.** Windows refused the downloads and the reads. Probably that is because the session over SSH has no desktop, and the time limit is the sum of their waits | Not changed. The lead runs them on the desktop first |
+| `cloud_files`, the six functions with a real sync root, and the time limit of 300 seconds | **Windows, and the tests.** Without a desktop Windows refused the downloads and the reads, and the waits added up to the time limit. On the desktop five of the six passed, and the test of Stop failed for a cause of its own | `036c9822`. See "The tests for online files on Windows" |
 
 All tests that came or changed with batches 25 to 27 were searched for paths that are compared as text. The others passed in this run. In `cloud_files` the part after the time limit has never run on Windows; read there, no such comparison was found.
 
@@ -206,4 +206,59 @@ In the earlier run with faults, the rows of `batch27_join` after the third faile
     lesson: "A test for one system only is unproven until it has run there. Where a hook can play the system's part, let it run on both."
     fix: "The test has a next folder, and runs on both systems."
     fixed_in: "e5f8bfdb"
+
+  - id: waited-for-a-callback-that-nobody-promises
+    match: "CloudFilesTests::aSyncedDownloadCanBeStopped: .*cancel stop"
+    example: "test CloudFilesTests::aSyncedDownloadCanBeStopped: 'synced->until([&] { return synced->said.contains(\"cancel stop.png\"); })' returned FALSE. ()"
+    cause: "The test wanted Windows to tell the sync program that the reading process had been ended. Microsoft's pages don't promise that."
+    lesson: "Test what the app promises. Before a test waits for a message of the system, look up whether the system promises it in this case, and only report it if not."
+    fix: "The test checks that the process is gone, that nothing was opened and that the next photo opens. It reports whether the callback came."
+    fixed_in: "036c9822"
+
+  - id: online-files-without-a-desktop
+    match: "CloudFilesTests::\\w+: .*(download wasn't allowed|Cannot open source file|fetch stop)"
+    example: "test CloudFilesTests::openingASyncedPhotoDownloadsIt: 'viewer->imageReady() && !viewer->loading()' returned FALSE. (open.png: This photo is only online, and the download wasn't allowed.)"
+    cause: "Over SSH Windows lets a test register a sync folder and then refuses every download from it. Each test waited for its whole time."
+    lesson: "A test that needs something of the system tries it once, in a small way, and skips with a word to look for when the system refuses. Any other error stays red."
+    fix: "The test program reads one small file first. SYNC-ROOT-REFUSED in the log means: run it on the desktop."
+    fixed_in: "036c9822"
 ```
+
+## The tests for online files on Windows
+
+`036c9822`, on `4a725da3`. Changed: `tests/cloud_files_tests.cpp` and `docs/runbooks/ONEDRIVE.md`. No line of the app: no fault of it was found.
+
+**Does Windows tell the sync program when a download is stopped?** Not by any promise that Microsoft's pages make.
+
+- [CF_CALLBACK_TYPE](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/ne-cfapi-cf_callback_type) says of the cancel callback that it comes when data isn't needed any more, "usually because the originating request has been cancelled". It doesn't mention a process that ends.
+- [CF_CALLBACK_CANCEL_FLAGS](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/ne-cfapi-cf_callback_cancel_flags) names two reasons: the limit of 60 seconds, and a person who stops the download in the notice that Windows shows.
+- [CF_HYDRATION_POLICY_PRIMARY](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/ne-cfapi-cf_hydration_policy_primary): only with the policy "progressive" does Windows stop asking for the rest when the last handle is closed. The test's sync program uses "full", where the page says nothing about that.
+
+On the test machine's desktop the callback didn't come within 30 seconds. That is one observation with one sync program, which also keeps the thread of the first callback while it holds a file. What OneDrive is told isn't known.
+
+**Does the app really end its read?** Yes. "Stop" goes through `OnlineFetch::cancel()` to `retireIoProcess()`, which calls `QProcess::kill()`, on Windows `TerminateProcess`. Qt reports the end only when the process handle says so. In the desktop run that line of the test passed while the sync program still held the file.
+
+| Test | Now |
+|---|---|
+| `aSyncedDownloadCanBeStopped` | The reading process waits before Stop and is gone after it, asked through a handle of the test's own. Nothing is opened. Another photo, a local one, opens while the sync program still holds the first. The line `CANCEL-FETCH:` in the log says whether the callback came; it decides nothing |
+| All functions with `NEED_SYNC_ROOT` | The test reads one small file from its sync folder first. If Windows refuses it with one of the four codes that the worker calls "refused", they are skipped with **`SYNC-ROOT-REFUSED`**. If the folder can't be registered, the word is **`SYNC-ROOT-MISSING`**. Any other error, other content, or a file that can't be cleared away is red |
+| `theViewerLooksAheadOnlyAtPhotosThatAreHere` | Waits 300 ms before it says that nothing was read ahead, and accepts a look that started over. A second photo beside the first shows that the viewer doesn't read that one ahead |
+
+**In a gate's log on the desktop, `SYNC-ROOT-` must not appear.** If it does, the downloads weren't tested, although the program is green.
+
+**Decisions taken**
+
+- **The callback is reported, not wanted.** The alternative was to take the line out. The report costs nothing and shows it if Windows behaves differently later.
+- **The next photo in the test is a local one.** The sync program of the test holds every file while it holds one. Another online photo during a held download isn't tested.
+- **The runbook has a note and no new step.** A photo that loses its cloud after Stop isn't a failure.
+
+**Runs**
+
+| Run | Has to show |
+|---|---|
+| Linux, `cloud-tests`, `online`, of `036c9822` | Queued. Green: `cloud_files` |
+| Linux, `cloud-tests`, `online-faults`, of `036c9822` | Queued. Green: `cf_fault_none`. Red: `cf_fault_same` (the viewer looks at the next photo of the same folder, whatever "at the end" says) and `cf_fault_read` (it doesn't ask whether the photo is here), both at the first comparison of the list, with `p2.png` and `n1.png` |
+| Windows, `cloud-tests`, `plain`, of `036c9822`, over SSH | In the lead's line. Green within a minute or two, with `SYNC-ROOT-REFUSED` at every function that needs the sync folder |
+| The same build on the desktop | Green, without `SYNC-ROOT-`, and with the lines `CANCEL-FETCH:` and `ALLOCATED` |
+
+**Unverified.** The new lines for Stop and for the first read are for Windows only, so the Linux run doesn't even compile them. No fault was run against them: that Stop without the end of the process turns the test red is from reading.
