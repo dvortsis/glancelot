@@ -141,8 +141,8 @@ Item {
             flow.settleId = 0
             const gone = flow.request.paths.length - now.paths.length
             if (gone > 0 && flow.scope === "file")
-                flow.noticeRequested(gone === 1 ? qsTr("1 photo was left out, because its marks don't match the filter any more or can't be read.")
-                                                : qsTr("%1 photos were left out, because their marks don't match the filter any more or can't be read.").arg(gone.toLocaleString(Qt.locale(), "f", 0)))
+                flow.noticeRequested(gone === 1 ? qsTr("1 photo was left out, because its marks don't match the filter any more, can't be read or weren't saved.")
+                                                : qsTr("%1 photos were left out, because their marks don't match the filter any more, can't be read or weren't saved.").arg(gone.toLocaleString(Qt.locale(), "f", 0)))
             if (now.paths.length > 0) { flow.planFor(now.paths); return }
             progressDelayTimer.stop()
             flow.discardPlan()

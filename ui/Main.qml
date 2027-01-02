@@ -1422,6 +1422,7 @@ ApplicationWindow {
         CullingBar { // C2A: above whatever else is at the bottom of the photo
             id: cullingBar
             readonly property bool detached: app.isDetached("preview")
+            enabled: !(detached && app.modalOpen) // C2B: a question in the main window doesn't cover it there
             readonly property var clear: app.combinedMode || detached ? app.paneRect("preview") : app.workspace._clear
             readonly property real clearRight: navigatorPanel.visible ? Math.min(clear.x + clear.width, navigatorPanel.x) : clear.x + clear.width
             readonly property real clearBottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)

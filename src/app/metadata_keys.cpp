@@ -301,9 +301,11 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::s
         keys.pixelWidth = turned ? found.height : found.width;
         keys.pixelHeight = turned ? found.width : found.height;
     }
-    keys.rating = found.xmpRating ? found.xmpRating : found.exifRating;
+    keys.rating = keys.ownRating = found.xmpRating ? found.xmpRating : found.exifRating;
     keys.ratingKnown = found.xmpRating || (found.searched && !found.hidden);
-    keys.ownStars = keys.rating.value_or(0) > 0 ? OwnStars::Some : found.hidden && !found.xmpRating ? OwnStars::Unreadable
+    // XMP that rejects the photo says nothing about its stars, and EXIF may still have them.
+    const bool stars = keys.rating.value_or(0) > 0 || (found.xmpRating.value_or(0) < 0 && found.exifRating.value_or(0) > 0);
+    keys.ownStars = stars ? OwnStars::Some : found.hidden && !found.xmpRating ? OwnStars::Unreadable
         : found.unsearched ? OwnStars::NotSearched : OwnStars::None;
     if (!keys.captureTime) keys.captureOffsetMinutes.reset();
     keys.state = keys.captureTime || keys.pixelWidth || keys.rating ? MetaState::Ready : MetaState::Unavailable;

@@ -318,6 +318,10 @@
         <source>you don&apos;t have permission to change its folder</source>
         <translation>[ýõû dõñ&apos;t hàvé pérmîssîõñ tõ çhàñgé îts fõldér]</translation>
     </message>
+    <message>
+        <source>It stays in place, because its photo does.</source>
+        <translation>[Ît stàýs îñ plàçé, béçàûsé îts phõtõ dõés.]</translation>
+    </message>
 </context>
 <context>
     <name>DeleteFlow</name>
@@ -488,6 +492,78 @@
     <message>
         <source>Include %1 rejected photos that have or may have stars</source>
         <translation>[Îñçlûdé %1 réjéçtéd phõtõs thàt hàvé õr màý hàvé stàrs]</translation>
+    </message>
+    <message>
+        <source>1 photo stays, because its last mark wasn&apos;t saved.</source>
+        <translation>[1 phõtõ stàýs, béçàûsé îts làst màrk wàsñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>%1 photos stay, because their last marks weren&apos;t saved.</source>
+        <translation>[%1 phõtõs stàý, béçàûsé théîr làst màrks wéréñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>photo</source>
+        <translation>[phõtõ]</translation>
+    </message>
+    <message>
+        <source>photos</source>
+        <translation>[phõtõs]</translation>
+    </message>
+    <message>
+        <source>%1 and %2</source>
+        <translation>[%1 àñd %2]</translation>
+    </message>
+    <message>
+        <source>.xmp file</source>
+        <translation>[.xmp fîlé]</translation>
+    </message>
+    <message>
+        <source>.xmp files</source>
+        <translation>[.xmp fîlés]</translation>
+    </message>
+    <message>
+        <source>Move the rejected photos in “%1” to the %2?</source>
+        <translation>[Mõvé thé réjéçtéd phõtõs îñ “%1” tõ thé %2?]</translation>
+    </message>
+    <message>
+        <source>Move %1 rejected photo in “%2” to the %3?</source>
+        <translation>[Mõvé %1 réjéçtéd phõtõ îñ “%2” tõ thé %3?]</translation>
+    </message>
+    <message>
+        <source>Move %1 rejected photos in “%2” to the %3?</source>
+        <translation>[Mõvé %1 réjéçtéd phõtõs îñ “%2” tõ thé %3?]</translation>
+    </message>
+    <message>
+        <source>The photos and their .xmp files</source>
+        <translation>[Thé phõtõs àñd théîr .xmp fîlés]</translation>
+    </message>
+    <message>
+        <source>Only the selected files</source>
+        <translation>[Õñlý thé séléçtéd fîlés]</translation>
+    </message>
+    <message>
+        <source>The photos and all files that belong with them</source>
+        <translation>[Thé phõtõs àñd àll fîlés thàt bélõñg wîth thém]</translation>
+    </message>
+    <message>
+        <source>The selected files and the files that belong with them</source>
+        <translation>[Thé séléçtéd fîlés àñd thé fîlés thàt bélõñg wîth thém]</translation>
+    </message>
+    <message>
+        <source>It stays with a photo that stays.</source>
+        <translation>[Ît stàýs wîth à phõtõ thàt stàýs.]</translation>
+    </message>
+    <message>
+        <source>Some .xmp files may stay, because not everything could be checked.</source>
+        <translation>[Sõmé .xmp fîlés màý stàý, béçàûsé ñõt évérýthîñg çõûld bé çhéçkéd.]</translation>
+    </message>
+    <message>
+        <source>Each .xmp file goes with its photo, unless another photo needs it too.</source>
+        <translation>[Éàçh .xmp fîlé gõés wîth îts phõtõ, ûñléss àñõthér phõtõ ñééds ît tõõ.]</translation>
+    </message>
+    <message>
+        <source>Only these photos are moved.</source>
+        <translation>[Õñlý thésé phõtõs àré mõvéd.]</translation>
     </message>
 </context>
 <context>
@@ -4670,12 +4746,12 @@
         <translation>[Îts édîts stàý wîth ît: %1.]</translation>
     </message>
     <message>
-        <source>1 photo was left out, because its marks don&apos;t match the filter any more or can&apos;t be read.</source>
-        <translation>[1 phõtõ wàs léft õût, béçàûsé îts màrks dõñ&apos;t màtçh thé fîltér àñý mõré õr çàñ&apos;t bé réàd.]</translation>
+        <source>1 photo was left out, because its marks don&apos;t match the filter any more, can&apos;t be read or weren&apos;t saved.</source>
+        <translation>[1 phõtõ wàs léft õût, béçàûsé îts màrks dõñ&apos;t màtçh thé fîltér àñý mõré, çàñ&apos;t bé réàd õr wéréñ&apos;t sàvéd.]</translation>
     </message>
     <message>
-        <source>%1 photos were left out, because their marks don&apos;t match the filter any more or can&apos;t be read.</source>
-        <translation>[%1 phõtõs wéré léft õût, béçàûsé théîr màrks dõñ&apos;t màtçh thé fîltér àñý mõré õr çàñ&apos;t bé réàd.]</translation>
+        <source>%1 photos were left out, because their marks don&apos;t match the filter any more, can&apos;t be read or weren&apos;t saved.</source>
+        <translation>[%1 phõtõs wéré léft õût, béçàûsé théîr màrks dõñ&apos;t màtçh thé fîltér àñý mõré, çàñ&apos;t bé réàd õr wéréñ&apos;t sàvéd.]</translation>
     </message>
 </context>
 <context>

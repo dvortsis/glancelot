@@ -45,10 +45,20 @@ Item {
         const some = (n, one, many) => n === 0 || n === undefined ? [] : [n === 1 ? one : many.arg(Number(n).toLocaleString(Qt.locale(), "f", 0))]
         return some((leftOut.conflicting || 0) + (leftOut.unread || 0) + unclear, qsTr("1 photo stays, because its marks can't be read or contradict each other."),
                     qsTr("%1 photos stay, because their marks can't be read or contradict each other."))
+            .concat(some(leftOut.unsaved, qsTr("1 photo stays, because its last mark wasn't saved."), qsTr("%1 photos stay, because their last marks weren't saved.")))
             .concat(some(leftOut.starsUnread, qsTr("1 photo stays, because Glancelot can't read whether it has stars."), qsTr("%1 photos stay, because Glancelot can't read whether they have stars.")))
             .concat(some(halves, qsTr("1 photo stays, because the other file of its pair doesn't match the filter."), qsTr("%1 photos stay, because the other files of their pairs don't match the filter.")))
             .concat(some(leftOut.others, qsTr("1 photo stays, because it doesn't match the filter any more."), qsTr("%1 photos stay, because they don't match the filter any more.")))
             .join(" ")
+    }
+    // The rejected photos: their .xmp files go with them, each only after its photo went.
+    readonly property bool rejects: markFilter === "rejected"
+    function isPhoto(name) { return !/\.(xmp|mov|mp4)$/i.test(name) } // of what goes: only photos are asked for there, and the rest belongs to them
+    readonly property int photosGoing: rejects ? targets.filter(t => isPhoto(t.name)).length : 0
+    readonly property int sidecarsGoing: rejects ? targets.filter(t => /\.xmp$/i.test(t.name)).length : 0
+    readonly property string folderName: {
+        const name = host && requestFolder.length > 0 ? host.leafName(requestFolder) || requestFolder : ""
+        return name.length > 40 ? name.slice(0, 20) + "…" + name.slice(-19) : name
     }
     // And of those that go: photos of a format in which Glancelot doesn't look for the stars given in the camera.
     readonly property string notSearchedText: {
@@ -154,13 +164,22 @@ Item {
     readonly property var namedTargets: {
         const listed = {}
         for (const row of (summary && summary.companions ? summary.companions : [])) if (row.included) listed[row.path] = true
-        return targets.filter(t => !listed[t.path])
+        return targets.filter(t => !listed[t.path] && (!rejects || isPhoto(t.name)))
+    }
+    readonly property string movedText: { // what goes, in numbers
+        if (!rejects || photosGoing + sidecarsGoing !== targets.length) return scopeText(summary)
+        const photos = count(photosGoing, qsTr("photo"), qsTr("photos"))
+        return sidecarsGoing === 0 ? photos : qsTr("%1 and %2").arg(photos).arg(count(sidecarsGoing, qsTr(".xmp file"), qsTr(".xmp files")))
     }
     readonly property int shownNames: compactHeight ? 3 : 5
     // Why the operation journal can't record this move, and what helps.
     readonly property string unrecordedText: phase === "confirm" && targets.length > 0 && summary.unrecorded ? summary.unrecordedText : ""
     readonly property string title: {
         if (phase === "executing") return "Moving to the " + trashName + "…"
+        if (rejects && phase === "planning") return host.fillText(qsTr("Move the rejected photos in “%1” to the %2?"), [folderName, trashName])
+        if (rejects && targets.length > 0)
+            return host.fillText(photosGoing === 1 ? qsTr("Move %1 rejected photo in “%2” to the %3?") : qsTr("Move %1 rejected photos in “%2” to the %3?"),
+                                 [photosGoing.toLocaleString(Qt.locale(), "f", 0), folderName, trashName])
         if (phase === "planning") return requestedCount === 1 ? qsTr("Move this item to the %1?").arg(trashName) : qsTr("Move %1 items to the %2?").arg(requestedCount).arg(trashName)
         if (targets.length === 0) return "Nothing can be moved"
         if (targets.length === 1) return "Move this " + (targets[0].kind === "folder" ? "folder" : "file") + " to the " + trashName + "?"
@@ -183,6 +202,7 @@ Item {
         requestFolder = folder || ""
         phase = "planning"
         markFilter = filter; withStars = false; confirming = false; changedText = ""
+        leftOut = ({}); halves = 0
         plan()
         confirmDialog.open()
     }
@@ -190,15 +210,14 @@ Item {
     function plan() {
         if (planId !== 0) fileOperations.cancel(planId)
         planId = 0
-        halves = 0
-        leftOut = ({})
         unclear = markFilter.length ? viewer.culling.unclear : 0
         settleId = viewer.culling.settle(requestPaths, markFilter, withStars)
         if (settleId === 0) planFor(requestPaths)
     }
     function planFor(paths) {
         plannedPaths = paths
-        if (paths.length > 0) { planId = fileOperations.planScoped(paths, requestOrigin, scope, requestSeenFiles); return }
+        const which = !rejects ? scope : scope === "asset" ? "assetInOrder" : "sidecars"
+        if (paths.length > 0) { planId = fileOperations.planScoped(paths, requestOrigin, which, requestSeenFiles); return }
         summary = { id: 0, targets: [], rejected: [], fileCount: 0, folderCount: 0, // the dialog says why
                     companions: halves > 0 && summary ? summary.companions : [] } // and offers the other choice still
         phase = "confirm"
@@ -227,7 +246,11 @@ Item {
                 flow.plan() // replanning stays on until it is there
                 return
             }
+            // What the last list said stood until now, and its switch kept the keyboard. It goes only when there is nothing to switch.
+            const switching = deleteWithStars.activeFocus
+            flow.halves = 0
             if (flow.markFilter.length) flow.leftOut = now
+            if (switching && !deleteWithStars.visible) confirmDialog.focusWithRing(secondary)
             flow.planFor(now.paths)
         }
     }
@@ -454,7 +477,7 @@ Item {
         id: confirmDialog
         objectName: "deleteConfirmation"
         title: flow.title
-        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.scopeText(flow.summary) + ".", flow.notSearchedText, flow.leftOutText, deleteNote.text] : [flow.leftOutText]).filter(text => text.length > 0).join(" ")
+        message: flow.phase !== "confirm" ? "" : [flow.changedText].concat(flow.targets.length > 0 ? [deleteUnrecorded.said, flow.movedText + ".", flow.notSearchedText, flow.leftOutText, deleteNote.text] : [flow.leftOutText]).filter(text => text.length > 0).join(" ")
         initialFocus: secondary
         closePolicy: flow.phase === "executing" ? Popup.NoAutoClose : Popup.CloseOnEscape
         closable: flow.phase !== "executing" // a running batch is stopped with Stop, never dismissed
@@ -466,7 +489,7 @@ Item {
             id: deleteSubject
             objectName: "deleteSubject"
             readonly property var first: flow.namedTargets.length > 0 ? flow.namedTargets[0] : null
-            readonly property int others: flow.targets.length - 1
+            readonly property int others: (flow.rejects ? flow.photosGoing : flow.targets.length) - 1
             visible: flow.compactHeight && deleteUnrecorded.text.length > 0
             name: first ? first.name : ""
             iconName: first && first.kind === "folder" ? "folder" : "file"
@@ -541,7 +564,7 @@ Item {
                 textFormat: Text.PlainText
                 objectName: "deleteScope"
                 visible: flow.phase === "confirm" && flow.targets.length > 0
-                text: flow.scopeText(flow.summary)
+                text: flow.movedText
                 color: Theme.text
                 font.pixelSize: Theme.textBody
                 font.features: { "tnum": 1 }
@@ -555,12 +578,13 @@ Item {
                 Layout.fillWidth: true
                 Caption { objectName: "deleteMarksChanged"; visible: text.length > 0; text: flow.changedText; color: Theme.text }
                 UiSwitch {
+                    id: deleteWithStars
                     objectName: "deleteWithStars"
                     readonly property int unread: flow.leftOut.starsUnread || 0
                     readonly property int photos: (flow.leftOut.stars || 0) + unread
                     visible: photos > 0 || flow.withStars
                     checked: flow.withStars
-                    enabled: !flow.replanning
+                    opacity: flow.replanning ? Theme.disabledOpacity : 1 // not disabled: that would take the keyboard away from it
                     text: flow.withStars ? qsTr("Rejected photos that have or may have stars are included")
                         : unread > 0 ? (photos === 1 ? qsTr("Include 1 rejected photo that may have stars") : qsTr("Include %1 rejected photos that have or may have stars").arg(photos.toLocaleString(Qt.locale(), "f", 0)))
                         : photos === 1 ? qsTr("Include 1 rejected photo that has stars") : qsTr("Include %1 rejected photos that have stars").arg(photos.toLocaleString(Qt.locale(), "f", 0))
@@ -576,6 +600,10 @@ Item {
                 scope: flow.scope
                 replanning: flow.replanning
                 visibleRows: flow.compactHeight ? 3 : 5
+                fileLabel: flow.rejects ? qsTr("The photos and their .xmp files") : qsTr("Only the selected files")
+                assetLabel: flow.rejects ? qsTr("The photos and all files that belong with them") : qsTr("The selected files and the files that belong with them")
+                keptSidecarText: flow.rejects ? qsTr("It stays with a photo that stays.") : ""
+                offersScope: !flow.rejects || flow.scope === "asset" || notListed > 0 || companions.some(row => row.role !== "sidecar")
                 // Hidden during a batch: the list is about what the choice would do, and that has been decided.
                 visible: flow.phase === "confirm" && (hasCompanions || incomplete)
                 Layout.fillWidth: true
@@ -611,7 +639,10 @@ Item {
                 objectName: "deleteNote"
                 visible: flow.phase === "confirm" && flow.targets.length > 0
                 // Short windows keep the essentials so the note never ends under the fold.
-                text: assetCompanions.hasCompanions
+                text: flow.rejects ? (assetCompanions.incomplete ? qsTr("Some .xmp files may stay, because not everything could be checked.")
+                                      : flow.sidecarsGoing > 0 ? qsTr("Each .xmp file goes with its photo, unless another photo needs it too.") : qsTr("Only these photos are moved."))
+                                     + " " + qsTr("You can restore moved items from the %1.").arg(flow.trashName)
+                      : assetCompanions.hasCompanions
                       ? (flow.scope === "asset" ? qsTr("You can restore moved items from the %1.").arg(flow.trashName)
                                                 : qsTr("Only the selected items are moved. You can restore them from the %1.").arg(flow.trashName))
                       : flow.compactHeight ? "Only these items are moved; sidecars and pairs stay. You can restore them from the " + flow.trashName + "."

@@ -21,7 +21,7 @@ struct Shelf {
     void install(const QTemporaryDir& dir) const {
         for (int i = 0; i < photos; ++i) {
             glancelot::MetaKeys keys; keys.state = glancelot::MetaState::Ready;
-            if (rating(i)) keys.rating = std::int8_t(rating(i));
+            if (rating(i)) keys.rating = keys.ownRating = std::int8_t(rating(i)); // inside the photos
             glancelot::MetadataKeyCache::instance().store(directory_scan::keyFor(dir.filePath(name(i))), std::uintmax_t(i), i, keys);
         }
         directory_scan::testSeam = {};
@@ -305,18 +305,18 @@ private slots:
         // One rating follows another without being unknown in between: the same badge shows the new one.
         const QPointer<QQuickItem> kept = badge(tile(h, dir.filePath(Shelf::name(2)))); QVERIFY(kept);
         for (const int value : {5, -1, 3, 2}) {
-            glancelot::MetaKeys keys; keys.state = glancelot::MetaState::Ready; keys.rating = std::int8_t(value);
+            glancelot::MetaKeys keys; keys.state = glancelot::MetaState::Ready; keys.rating = keys.ownRating = std::int8_t(value);
             glancelot::MetadataKeyCache::instance().store(directory_scan::keyFor(dir.filePath(Shelf::name(2))), 2, 2, keys);
-            const auto row = h.fileGrid.index(h.fileGrid.rowOf(dir.filePath(Shelf::name(2)))); emit h.fileGrid.dataChanged(row, row, {DirectoryEntryModel::RatingRole});
+            const auto row = h.fileGrid.index(h.fileGrid.rowOf(dir.filePath(Shelf::name(2)))); emit h.fileGrid.dataChanged(row, row, {DirectoryEntryModel::RatingRole, DirectoryEntryModel::OwnRatingRole});
             auto* cell = tile(h, dir.filePath(Shelf::name(2)));
             QCOMPARE(shown(cell), value); QCOMPARE(badge(cell), kept.data());
             QVERIFY2(spoken(cell).contains(value < 0 ? QString("Rejected") : QString("Rated %1 of 5").arg(value)), qPrintable(spoken(cell)));
         }
         // Another program's file can hold any number. One that isn't a rating shows and says nothing.
         for (const int value : {6, 7, -2, 100, 2}) {
-            glancelot::MetaKeys keys; keys.state = glancelot::MetaState::Ready; keys.rating = std::int8_t(value);
+            glancelot::MetaKeys keys; keys.state = glancelot::MetaState::Ready; keys.rating = keys.ownRating = std::int8_t(value);
             glancelot::MetadataKeyCache::instance().store(directory_scan::keyFor(dir.filePath(Shelf::name(2))), 2, 2, keys);
-            const auto row = h.fileGrid.index(h.fileGrid.rowOf(dir.filePath(Shelf::name(2)))); emit h.fileGrid.dataChanged(row, row, {DirectoryEntryModel::RatingRole});
+            const auto row = h.fileGrid.index(h.fileGrid.rowOf(dir.filePath(Shelf::name(2)))); emit h.fileGrid.dataChanged(row, row, {DirectoryEntryModel::RatingRole, DirectoryEntryModel::OwnRatingRole});
             QCOMPARE(row.data(DirectoryEntryModel::RatingRole).toInt(), value); // it does reach the tile
             auto* cell = tile(h, dir.filePath(Shelf::name(2))); QCOMPARE(shown(cell), value == 2 ? 2 : 0);
             QCOMPARE(spoken(cell).contains("Rated") || spoken(cell).contains("Rejected"), value == 2);
@@ -375,7 +375,8 @@ private slots:
         for (const int value : {-1, 2, 0, 4}) {
             sidecar->store(value); again();
             QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.data(h.fileGrid.index(h.fileGrid.rowOf(path)), DirectoryEntryModel::RatingRole).toInt(), value, kWait);
-            QTRY_COMPARE_WITH_TIMEOUT(shown(cell), value, kWait);
+            // The photo has no real sidecar, and the tile knows that. So it shows what the photo says (C2B): culling_ui and mark_filter_ui have real ones.
+            QTRY_COMPARE_WITH_TIMEOUT(shown(cell), other, kWait);
         }
         QCOMPARE(grid->property("contentY").toReal(), y);
     }
