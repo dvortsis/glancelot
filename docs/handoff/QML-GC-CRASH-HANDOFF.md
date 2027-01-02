@@ -72,15 +72,18 @@ How to read the `RESULT` lines of provoke:
 - `values` or `weakmap` crash or give a wrong value with the default or 1, and are ok with 0: the setting covers the faults that need slices.
 - `setter` or `spread` crash with `aggressive=1` and limit 0: the setting doesn't cover the other kind. If `setter` is ok with `interpreter=1`, the JavaScript compiler is the cause.
 - `layout`, or `restart_report_ui` in this run, crashes: our own code meets a fault that the setting doesn't cover. Then the setting isn't enough.
+- Everything is ok: that decides nothing. A collection that starts inside a built-in function is not the same as the `gc()` that this run puts between two statements.
 
-Windows: the same, and `restart_report_ui` 12 times each with a limit of 5 (Qt's own), 1 and 0. It crashed once in two known Windows runs. Twelve clean runs exclude only a rate above about 22 %, so this can't prove the setting.
+Windows: the same. A second plan, for the commit that crashed (`b1f6f74c`), runs `restart_report_ui` 12 times each with a limit of 5 (Qt's own), 1 and 0. Of seven targeted Windows runs in the logs, on different commits, one crashed. Twelve clean runs exclude only a rate above about 22 %, so this can't prove the setting.
+
+What would prove the cause: a crash dump with Qt's symbols, which shows the value on the JavaScript stack and who left it there.
 
 ## The pauses
 
 - There is no `QV4_MM_STATS` in 6.8.3. `QT_LOGGING_RULES="qt.qml.gc.allocatorStats.debug=true"` prints `Marked object in N us` for each call from an allocation. With limit 0 that is the whole collection. `qt.qml.gc.statistics` prints memory only, at the end.
 - With slices, the last step frees everything in one piece, and a collection can be forced to its end. So the longest pause today isn't 5 ms either.
 - A collection starts when the heap has grown to about twice what was in use after the last one.
-- Estimate: 10 to 30 MiB in use, because the grid makes tiles only for what is visible and the file list is in C++. The measuring run gives the real number.
+- Estimate: 10 to 30 MiB in use, because the grid makes tiles only for what is visible and the file list is in C++. The measuring run gives the real number, in its "one go" rows only: with slices, Qt prints the memory in use before the collection has finished. The run draws in software without a screen, so its times are those of a virtual machine.
 
 ## Decisions taken
 
