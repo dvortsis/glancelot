@@ -39,7 +39,8 @@ QString source(const QString& file) {
 }
 QStringList definedIcons() {
     QStringList names;
-    static const QRegularExpression entry(R"re(^\s*"([a-z0-9-]+)":\s*")re", QRegularExpression::MultilineOption);
+    // No raw strings in this file: with quotation marks in one, moc finds no class here.
+    static const QRegularExpression entry("^\\s*\"([a-z0-9-]+)\":\\s*\"", QRegularExpression::MultilineOption);
     for (auto it = entry.globalMatch(source("UiIcon.qml")); it.hasNext();) names << it.next().captured(1);
     return names;
 }
@@ -245,8 +246,8 @@ private slots:
     // Every icon name that is written in ui/, also in a condition or a table.
     void everyIconIsDefined() {
         const QStringList defined = definedIcons(); QVERIFY(defined.size() > 30);
-        static const QRegularExpression place(R"re((?:\b(?:iconName|icon)\s*:|\bUiIcon\s*\{[^{}]*?\bname\s*:)([^\n;]*))re");
-        static const QRegularExpression name(R"re((?<![=!]=)(?<![=!]= )"([a-z][a-z0-9-]*)"(?!:))re"); // not one that is compared with, nor a table's key
+        static const QRegularExpression place("(?:\\b(?:iconName|icon)\\s*:|\\bUiIcon\\s*\\{[^{}]*?\\bname\\s*:)([^\\n;]*)");
+        static const QRegularExpression name("(?<![=!]=)(?<![=!]= )\"([a-z][a-z0-9-]*)\"(?!:)"); // not one that is compared with, nor a table's key
         QStringList unknown; int found = 0;
         for (const QString& file : QDir(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui")).entryList({"*.qml"}, QDir::Files)) {
             if (file == "UiIcon.qml") continue;
