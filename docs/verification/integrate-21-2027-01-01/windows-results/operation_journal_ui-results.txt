@@ -1,0 +1,128 @@
+********* Start testing of OperationJournalUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : OperationJournalUiTests::initTestCase()
+QWARN  : OperationJournalUiTests::renameSaysWhyItCannotBeRecorded(full drive) QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : OperationJournalUiTests::renameSaysWhyItCannotBeRecorded(full drive) No QRhi found for window 0x1db3da88bb0, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::renameSaysWhyItCannotBeRecorded(full drive) No QRhi found for window 0x1db3da88bb0, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::renameSaysWhyItCannotBeRecorded(full drive)
+PASS   : OperationJournalUiTests::renameSaysWhyItCannotBeRecorded(full journal)
+PASS   : OperationJournalUiTests::renameSaysWhyItCannotBeRecorded(too much at once)
+PASS   : OperationJournalUiTests::renameSaysWhyItCannotBeRecorded(folder)
+PASS   : OperationJournalUiTests::aPressThatBringsUpTheNoticeDoesNotRename(Rename again)
+PASS   : OperationJournalUiTests::aPressThatBringsUpTheNoticeDoesNotRename(Enter twice)
+PASS   : OperationJournalUiTests::aRenameIsRecordedWithoutAWord()
+PASS   : OperationJournalUiTests::aRenameGoesOnAfterEscape(done)
+PASS   : OperationJournalUiTests::aRenameGoesOnAfterEscape(taken)
+PASS   : OperationJournalUiTests::aRenameGoesOnAfterEscape(unrecorded)
+PASS   : OperationJournalUiTests::escapeWhileItWaitsRenamesNothing()
+PASS   : OperationJournalUiTests::aLateFailureLeavesTheNextDialogAlone()
+PASS   : OperationJournalUiTests::theSameNameCanBeTriedAgain()
+PASS   : OperationJournalUiTests::aRenameThatStoppedHalfwayComesBack(at once)
+PASS   : OperationJournalUiTests::aRenameThatStoppedHalfwayComesBack(behind another dialog)
+PASS   : OperationJournalUiTests::aRenameThatStoppedHalfwayComesBack(a folder)
+PASS   : OperationJournalUiTests::aNewFolderAsksOnceForAReason()
+PASS   : OperationJournalUiTests::aNewReasonIsShownFirst()
+PASS   : OperationJournalUiTests::aNewFolderGoesOnAfterEscape(done)
+PASS   : OperationJournalUiTests::aNewFolderGoesOnAfterEscape(failed)
+PASS   : OperationJournalUiTests::aNewFolderGoesOnAfterEscape(unrecorded)
+PASS   : OperationJournalUiTests::aNewFolderGoesOnAfterEscape(unrecorded, agreed to before)
+PASS   : OperationJournalUiTests::aCopyOnlySaysSo(known before the question)
+PASS   : OperationJournalUiTests::aCopyOnlySaysSo(only when it starts)
+PASS   : OperationJournalUiTests::aCopyOnlySaysSo(after a slow check)
+PASS   : OperationJournalUiTests::aMoveAsksOncePerReason(known before the question)
+PASS   : OperationJournalUiTests::aMoveAsksOncePerReason(only when it starts)
+PASS   : OperationJournalUiTests::aNewerCutIsNotReplaced()
+PASS   : OperationJournalUiTests::aMoveThatStopsPartwaySaysWhy()
+PASS   : OperationJournalUiTests::aFolderThatStopsPartwaySaysSo(move)
+PASS   : OperationJournalUiTests::aFolderThatStopsPartwaySaysSo(copy)
+PASS   : OperationJournalUiTests::trashSaysWhyItCannotBeRecorded(known before the question, 1)
+PASS   : OperationJournalUiTests::trashSaysWhyItCannotBeRecorded(known before the question, 2)
+PASS   : OperationJournalUiTests::trashSaysWhyItCannotBeRecorded(only when it starts, 1)
+PASS   : OperationJournalUiTests::trashSaysWhyItCannotBeRecorded(only when it starts, 2)
+PASS   : OperationJournalUiTests::stopIsAnAnswerToo()
+PASS   : OperationJournalUiTests::cancelWhileCountingIsAnAnswerToo(copy)
+PASS   : OperationJournalUiTests::cancelWhileCountingIsAnAnswerToo(move)
+PASS   : OperationJournalUiTests::cancelWhileCountingIsAnAnswerToo(move, agreed to before)
+PASS   : OperationJournalUiTests::trashThatStopsPartwaySaysWhy()
+PASS   : OperationJournalUiTests::theNoticeIsSpokenInAnOpenDialog(move)
+PASS   : OperationJournalUiTests::theNoticeIsSpokenInAnOpenDialog(trash)
+PASS   : OperationJournalUiTests::theNoticeIsSpokenInAnOpenDialog(trash, only when it starts)
+PASS   : OperationJournalUiTests::theNoticeIsSpokenOnce()
+PASS   : OperationJournalUiTests::noDialogOpensOverAnother(move)
+PASS   : OperationJournalUiTests::noDialogOpensOverAnother(trash)
+QWARN  : OperationJournalUiTests::theNoticeFitsTheSmallestWindow(rename) No QRhi found for window 0x1db3da88bb0, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::theNoticeFitsTheSmallestWindow(rename)
+PASS   : OperationJournalUiTests::theNoticeFitsTheSmallestWindow(new folder)
+PASS   : OperationJournalUiTests::theNoticeFitsTheSmallestWindow(move)
+PASS   : OperationJournalUiTests::theNoticeFitsTheSmallestWindow(trash)
+QWARN  : OperationJournalUiTests::neverTwoQuestionsAtOnce() No QRhi found for window 0x1db3da88bb0, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::neverTwoQuestionsAtOnce()
+PASS   : OperationJournalUiTests::theQuestionStaysWhileACopyGoesOn()
+PASS   : OperationJournalUiTests::nothingOpensOverTheQuestion()
+PASS   : OperationJournalUiTests::whatStoppedByItselfIsShownBeforeTheWindowGoes(stopped by the user)
+QWARN  : OperationJournalUiTests::whatStoppedByItselfIsShownBeforeTheWindowGoes(no longer recorded) No QRhi found for window 0x1db40453180, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::whatStoppedByItselfIsShownBeforeTheWindowGoes(no longer recorded) No QRhi found for window 0x1db40453180, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::whatStoppedByItselfIsShownBeforeTheWindowGoes(no longer recorded)
+QWARN  : OperationJournalUiTests::resultsAreShownOneAfterTheOther(the paste first) file:///<runner>/glancelot/glancelot/ui/DeleteFlow.qml:565:57: Unable to assign [undefined] to QString
+PASS   : OperationJournalUiTests::resultsAreShownOneAfterTheOther(the paste first)
+QWARN  : OperationJournalUiTests::resultsAreShownOneAfterTheOther(the trash first) file:///<runner>/glancelot/glancelot/ui/DeleteFlow.qml:565:57: Unable to assign [undefined] to QString
+PASS   : OperationJournalUiTests::resultsAreShownOneAfterTheOther(the trash first)
+QWARN  : OperationJournalUiTests::aLaterResultJoinsTheListBeforeIt() file:///<runner>/glancelot/glancelot/ui/DeleteFlow.qml:565:57: Unable to assign [undefined] to QString
+QWARN  : OperationJournalUiTests::aLaterResultJoinsTheListBeforeIt() file:///<runner>/glancelot/glancelot/ui/DeleteFlow.qml:565:57: Unable to assign [undefined] to QString
+QWARN  : OperationJournalUiTests::aLaterResultJoinsTheListBeforeIt() file:///<runner>/glancelot/glancelot/ui/DeleteFlow.qml:565:57: Unable to assign [undefined] to QString
+QWARN  : OperationJournalUiTests::aLaterResultJoinsTheListBeforeIt() file:///<runner>/glancelot/glancelot/ui/DeleteFlow.qml:565:57: Unable to assign [undefined] to QString
+PASS   : OperationJournalUiTests::aLaterResultJoinsTheListBeforeIt()
+PASS   : OperationJournalUiTests::theResultsInFrontKeepTheKeyboard()
+PASS   : OperationJournalUiTests::stopAndCloseAsksNothingMore()
+QWARN  : OperationJournalUiTests::closingWaitsForARename(rename, done) No QRhi found for window 0x1db40455080, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::closingWaitsForARename(rename, done) No QRhi found for window 0x1db40455080, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::closingWaitsForARename(rename, done)
+QWARN  : OperationJournalUiTests::closingWaitsForARename(rename, done, its dialog open) No QRhi found for window 0x1db40453d80, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::closingWaitsForARename(rename, done, its dialog open) No QRhi found for window 0x1db40453d80, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::closingWaitsForARename(rename, done, its dialog open)
+QWARN  : OperationJournalUiTests::closingWaitsForARename(rename, failed) No QRhi found for window 0x1db40455680, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::closingWaitsForARename(rename, failed) No QRhi found for window 0x1db40455680, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::closingWaitsForARename(rename, failed)
+PASS   : OperationJournalUiTests::closingWaitsForARename(rename, failed, its dialog open)
+PASS   : OperationJournalUiTests::closingWaitsForARename(rename, can't be recorded, its dialog open)
+PASS   : OperationJournalUiTests::closingWaitsForARename(folder, done)
+QWARN  : OperationJournalUiTests::closingWaitsForARename(folder, failed) No QRhi found for window 0x1db40455880, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::closingWaitsForARename(folder, failed) No QRhi found for window 0x1db40455880, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::closingWaitsForARename(folder, failed)
+PASS   : OperationJournalUiTests::theQuestionKeepsTheFocus(a rename fails)
+PASS   : OperationJournalUiTests::theQuestionKeepsTheFocus(a rename can't be recorded)
+PASS   : OperationJournalUiTests::theQuestionKeepsTheFocus(a new folder can't be recorded)
+PASS   : OperationJournalUiTests::theQuestionKeepsTheFocus(a move to the trash can't be recorded)
+PASS   : OperationJournalUiTests::closingWaitsForAPasteThatIsBeingChecked(a copy, which starts)
+PASS   : OperationJournalUiTests::closingWaitsForAPasteThatIsBeingChecked(a move, which asks first)
+PASS   : OperationJournalUiTests::stopAndCloseLeavesAnOpenDialogAlone()
+QWARN  : OperationJournalUiTests::theQuestionSaysWhereTheItemIs() No QRhi found for window 0x1db40454280, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::theQuestionSaysWhereTheItemIs() No QRhi found for window 0x1db40454280, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::theQuestionSaysWhereTheItemIs()
+PASS   : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(rename behind another, done)
+QWARN  : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(rename behind another, refused) No QRhi found for window 0x1db40453e80, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(rename behind another, refused) No QRhi found for window 0x1db40453e80, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(rename behind another, refused)
+PASS   : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(rename with a slow plan, done)
+QWARN  : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(rename with a slow plan, can't be recorded) No QRhi found for window 0x1db40453880, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(rename with a slow plan, can't be recorded) No QRhi found for window 0x1db40453880, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(rename with a slow plan, can't be recorded)
+PASS   : OperationJournalUiTests::closingWaitsForWhatHasNotStarted(folder behind another, done)
+QWARN  : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(close again) No QRhi found for window 0x1db40453280, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(close again) No QRhi found for window 0x1db40453280, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(close again)
+QWARN  : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(keep it open) No QRhi found for window 0x1db40454580, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(keep it open) No QRhi found for window 0x1db40454580, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(keep it open)
+QWARN  : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(a folder is being created) No QRhi found for window 0x1db40454480, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(a folder is being created) No QRhi found for window 0x1db40454480, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::whatWaitsIsReadBeforeTheWindowGoes(a folder is being created)
+QWARN  : OperationJournalUiTests::aFailureThatStillWaitsKeepsTheWindow() No QRhi found for window 0x1db40456880, QQuickRhiItem will not be functional
+QWARN  : OperationJournalUiTests::aFailureThatStillWaitsKeepsTheWindow() No QRhi found for window 0x1db40456880, QQuickRhiItem will not be functional
+PASS   : OperationJournalUiTests::aFailureThatStillWaitsKeepsTheWindow()
+PASS   : OperationJournalUiTests::aWindowThatStaysIsNotClosedLater()
+PASS   : OperationJournalUiTests::closeAnywayEndsInTime()
+PASS   : OperationJournalUiTests::cleanupTestCase()
+Totals: 88 passed, 0 failed, 0 skipped, 0 blacklisted, 46016ms
+********* Finished testing of OperationJournalUiTests *********
