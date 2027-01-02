@@ -36,6 +36,7 @@ The titles and the results count what was selected. The question of a delete say
 - **A file that the plan itself refuses keeps its `.xmp` file**, as before, and the question names it. The photo that goes has no copy then. That is an earlier decision with its own tests (`companionsOfARefusedFile`, `aPairWithARefusedHalf`).
 - **Two choices, never three.** When only `.xmp` files belong to the photos, the choices are without them and with them. When more belongs to them, the choices are with the `.xmp` files and with everything. Who wants a RAW file without its ratings there has to show hidden files and delete the `.xmp` file by itself.
 - **A move or a copy of a rated photo has no question, so the `.xmp` file can't be left behind there.** That is what "no step more" means. Undoing it is deleting one file.
+- **Stop between a photo and its `.xmp` file** of a move or a copy opens the results with that `.xmp` file, because nobody would see that the two are apart.
 - **Only the file's own `.xmp` files.** `IMG.jpg.xmp` never goes along with `IMG.CR2`.
 - **Files selected one by one** mean these files. An `.xmp` file that was selected itself (with "Show hidden files") stays only for a photo that was selected too and couldn't go, and it brings no photo along.
 - **The sentence of a delete without companions** no longer says that `.xmp` files stay: "Other files that share their names stay where they are."
@@ -48,7 +49,7 @@ Two tests of others were adjusted to the new behaviour: `culling_question_ui` no
 
 For the new default, tests that used an `.xmp` file only to make a question appear now use a JPEG, a video or a name that is taken (`asset_group_ui`, `mark_filter_ui`, `shown_file_identity_ui`). In `asset_group_ui` the tests of the choice itself expect the new one. `folder_grid` looks for the new sentence.
 
-`sidecar_default_ui` has one table for delete, move and copy: whether a question comes, its choices and numbers, both folders afterwards, the notice and the journal. Dragging files to a folder doesn't exist in Glancelot (dropping one on the window opens it), so there is no test for it.
+`sidecar_default_ui` has one table for delete, move and copy: whether a question comes, its choices and numbers, both folders afterwards, the notice and the journal. Dragging files to a folder doesn't exist in Glancelot (dropping one on the window opens it), so there is no test for it. There is no command to undo a delete or a move yet either. What is tested is its base: the journal has each file that went, with what was done to it, and a deleted photo and its `.xmp` file are two items of the Recycle Bin.
 
 Fail-before, as one run with the fixes taken back. These must be red, and the rest of the same programs green:
 
@@ -69,16 +70,17 @@ Fail-before, as one run with the fixes taken back. These must be red, and the re
 | The sentences | `asset_group_ui`: `aMoveLeavesTheSidecarWhereItIsNeeded`, and the four `.xmp` rows of `whatCouldNotBeCheckedIsSaid` |
 | The default | `sidecar_default_ui`: the three rows with three photos |
 | No question for a copy | `sidecar_default_ui`: "copy", "copy into its own folder" |
-| The wording of the first choice | `sidecar_default_ui`: "delete, a RAW file with its JPEG", "delete, all of a RAW file", "move, a RAW file with its JPEG" |
+| The wording of the first choice | `sidecar_default_ui`: "delete, a RAW file with its JPEG", "delete, all of a RAW file", "move, a RAW file with its JPEG", "move, a RAW file and its JPEG share it" |
 | The number in the title | `sidecar_default_ui`: "delete", "delete, without them" |
 | The number in the result | `sidecar_default_ui`: "delete, a photo with a video" |
 | Only its own `.xmp` files | `sidecar_default_ui`: "copy, only the JPEG has one" |
 | One that was selected itself | `sidecar_default_ui`: the two rows "both selected", the two "by itself" |
-| The notice after a move | `sidecar_default_ui`: "move, another file needs it" |
+| The notice after a move | `sidecar_default_ui`: "move, another file needs it", and with 300 photos |
+| What a stop leaves apart | `sidecar_default_ui`: `aStopBetweenTheTwoIsSaid`, the two rows "after the photo" |
 | One sentence for a photo that is there already | `asset_group_ui`: `movingWithinOneFolderIsANoticeNotADialog` |
 | A record with only a path | `operation_journal`: `aRecordWithOnlyAPathKeepsTheCopy`, the empty file (Linux) |
 
-In that run `sidecar_move` keeps "nobody" and "nobody, and another set goes too" green, and `sidecar_default_ui` "delete, no .xmp file", "delete, another file needs it", "move" and "copy, a RAW file with its JPEG".
+In that run `sidecar_move` keeps "nobody" and "nobody, and another set goes too" green, and `sidecar_default_ui` "delete, no .xmp file", "delete, another file needs it", "move", "copy, a RAW file with its JPEG" and a stop "before the photo".
 
 Failure and cancel: a folder that can't be read, or only partly, for the plan and for the run; photos that can't be moved; a file that comes after the question; the journal of each.
 

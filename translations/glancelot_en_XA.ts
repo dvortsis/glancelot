@@ -4266,14 +4266,6 @@
         <translation>[Thàt lîst îs õût õf dàté. Pàsté àgàîñ.]</translation>
     </message>
     <message>
-        <source>“%1” was copied and also stays, because another file may need it.</source>
-        <translation>[“%1” wàs çõpîéd àñd àlsõ stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
-    </message>
-    <message>
-        <source>%1 .xmp files were copied and also stay, because other files may need them.</source>
-        <translation>[%1 .xmp fîlés wéré çõpîéd àñd àlsõ stàý, béçàûsé õthér fîlés màý ñééd thém.]</translation>
-    </message>
-    <message>
         <source>It no longer exists.</source>
         <translation>[Ît ñõ lõñgér éxîsts.]</translation>
     </message>
@@ -4420,6 +4412,14 @@
     <message>
         <source>These items are already in this folder.</source>
         <translation>[Thésé îtéms àré àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>“%1” was copied and also stays, because another file may need it.</source>
+        <translation>[“%1” wàs çõpîéd àñd àlsõ stàýs, béçàûsé àñõthér fîlé màý ñééd ît.]</translation>
+    </message>
+    <message>
+        <source>%1 .xmp files were copied and also stay, because other files may need them.</source>
+        <translation>[%1 .xmp fîlés wéré çõpîéd àñd àlsõ stàý, béçàûsé õthér fîlés màý ñééd thém.]</translation>
     </message>
     <message>
         <source>No numbered name is free for it here.</source>

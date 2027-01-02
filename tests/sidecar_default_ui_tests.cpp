@@ -8,6 +8,7 @@
 #include "copy_safety_test_support.hpp"
 #include "mutation_journal.hpp"
 #include "glancelot/copy_move_service.hpp"
+#include <QQmlExpression>
 #include <QSignalSpy>
 #include <algorithm>
 #include <memory>
@@ -120,6 +121,18 @@ private slots:
         add("move, a RAW file with its JPEG", {.how = "move", .files = pair, .picked = {"a.CR2"}, .label = kWithRatings, .title = "Move this item here?",
                                                .left = {"a.jpg"}, .there = {"a.CR2", "a.CR2.xmp"}});
         add("move, the .xmp file by itself", {.how = "move", .files = rated, .picked = {"a.xmp"}, .label = kOnly, .title = "Move this item here?", .left = {"a.jpg"}, .there = {"a.xmp"}});
+        add("move, a RAW file and its JPEG share it", {.how = "move", .files = {"a.CR2", "a.jpg", "a.xmp"}, .picked = {"a.CR2"}, .label = kWithRatings, .title = "Move this item here?",
+                                                       .left = {"a.jpg", "a.xmp"}, .there = {"a.CR2", "a.xmp"}});
+        {   // More than the plan lists by name, and the last one is the one that stays.
+            Case many{.how = "move", .left = {"z.psd", "z.xmp"}, .said = QStringLiteral("“z.xmp” was copied and also stays, because another file may need it.")};
+            for (int i = 0; i < 300; ++i) {
+                const QString photo = i < 299 ? QString("p%1").arg(i, 3, 10, QLatin1Char('0')) : QString("z");
+                many.picked << photo + ".jpg";
+                many.there << photo + ".jpg" << photo + ".xmp";
+            }
+            many.files = many.there + QStringList{"z.psd"};
+            add("move, 300 photos, another file needs the last one", many);
+        }
         add("copy", {.how = "copy", .files = rated, .picked = {"a.jpg"}, .left = rated, .there = rated});
         add("copy, three photos", {.how = "copy", .files = three, .picked = photos, .left = three, .there = three});
         add("copy, a RAW file with its JPEG", {.how = "copy", .files = pair, .picked = {"a.CR2"}, .label = kWithRatings, .title = "Copy this item here?",
@@ -198,6 +211,45 @@ private slots:
         }
         recorded.sort();
         QCOMPARE(recorded, one.how == "double" ? one.files : one.there);
+    }
+    // Stopped right after a photo went, so its .xmp file is still where it was. The service says nothing of what it didn't begin.
+    void aStopBetweenTheTwoIsSaid_data() {
+        QTest::addColumn<bool>("photoWent");
+        QTest::addColumn<bool>("shared");
+        QTest::newRow("after the photo") << true << false;
+        QTest::newRow("after the photo, and another file needs the other") << true << true;
+        QTest::newRow("before the photo") << false << false;
+    }
+    void aStopBetweenTheTwoIsSaid() {
+        QFETCH(bool, photoWent);
+        QFETCH(bool, shared);
+        const QString work = root.filePath(QString("case%1").arg(++cases)), photo = work + "/a.jpg", ratings = work + "/a.xmp";
+        QVariantMap along{{"path", ratings}, {"name", "a.xmp"}, {"alongside", true}, {"requestedBy", photo}, {"copied", shared}};
+        if (shared) along.insert("neededBy", "a.psd");
+        QObject* flow = h->object("transferFlow");
+        QObject* results = h->object("transferResults");
+        QQmlExpression(qmlContext(flow), flow, "failures = []; warnings = []").evaluate(); // as when a batch starts
+        flow->setProperty("batchRows", QVariantList{QVariantMap{{"path", photo}, {"name", "a.jpg"}}, along});
+        flow->setProperty("batchItems", QVariantMap{{photo, true}});
+        flow->setProperty("batchTotal", 1);
+        flow->setProperty("transferredCount", 0);
+        flow->setProperty("resultIsMove", true);
+        flow->setProperty("noQuestion", true);
+        flow->setProperty("awaitingBatch", true);
+        auto* service = h->viewer.copyMoveService();
+        if (photoWent) emit service->itemFinished(photo, work + "/to/a.jpg", true, QString());
+        emit service->batchFinished(1, photoWent ? 1 : 0, 0);
+        QVERIFY(!flow->property("awaitingBatch").toBool());
+        QVERIFY(h->object("deleteFlow")->property("shownNotice").toString().isEmpty()); // no word of a copy
+        QCOMPARE(results->property("visible").toBool(), photoWent);
+        const QVariantList rows = flow->property("results").toList();
+        QCOMPARE(rows.size(), photoWent ? 1 : 0);
+        if (!photoWent) return;
+        QCOMPARE(rows[0].toMap()["name"].toString(), QString("a.xmp"));
+        QTRY_VERIFY_WITH_TIMEOUT(seen("transferResultState") && seen("transferResultState")->isVisible(), kWait);
+        QVariant text;
+        QVERIFY(QMetaObject::invokeMethod(flow, "failureText", Q_RETURN_ARG(QVariant, text), Q_ARG(QVariant, rows[0].toMap()["error"]), Q_ARG(QVariant, QVariant(QString()))));
+        QCOMPARE(text.toString(), QString("Stopped before it finished. The original is unchanged."));
     }
 };
 

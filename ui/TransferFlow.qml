@@ -71,7 +71,10 @@ Item {
     }
     function along(plan) { return plan ? plan.targets.filter(t => t.alongside).length : 0 } // .xmp files that nobody selected
     readonly property int items: targets.length - along(summary)
-    property string copiedNote: "" // for a move that nobody was asked about: which .xmp files also stay
+    // Of the plan that runs: its rows, which of these have ended (path -> whether it worked), and whether it ran without a question.
+    property var batchRows: []
+    property var ended: ({})
+    property bool noQuestion: false
     // path -> the name it would take under keep-both, shown beside it before anything runs.
     readonly property var renamed: {
         const names = {}
@@ -168,7 +171,6 @@ Item {
         const pasted = request.paths
         const id = planId
         const reason = summary.unrecorded ? summary.unrecordedReason : ""
-        const copied = unasked === true ? summary.companions.filter(row => row.exclusion === "copied") : []
         const unseen = reason.length > 0 && unasked === true && (wasMove || reason !== toldCopyReason) ? summary.unrecordedText : ""
         // Collision policies: 0 skip, 2 keep both. Overwrite arrives with the operation journal.
         if (!service.confirmTransfer(planId, keepBoth ? 2 : 0)) {
@@ -186,12 +188,13 @@ Item {
         failures = []
         warnings = []
         // Skip leaves out every item of an asset with a name taken here, and those are the ones the plan numbered.
-        const running = {}
+        const going = {}
         let total = 0
-        for (const t of targets) if (!t.alongside && (keepBoth || !t.renamedTo)) { running[t.path] = true; ++total }
-        copiedNote = copied.length === 0 ? "" : copied.length === 1 ? qsTr("“%1” was copied and also stays, because another file may need it.").arg(copied[0].name)
-            : qsTr("%1 .xmp files were copied and also stay, because other files may need them.").arg(copied.length.toLocaleString(Qt.locale(), "f", 0))
-        batchItems = running
+        batchRows = targets.filter(t => keepBoth || !t.renamedTo)
+        ended = {}
+        noQuestion = unasked === true
+        for (const t of batchRows) if (!t.alongside) { going[t.path] = true; ++total }
+        batchItems = going
         batchTotal = total
         transferredCount = 0
         someIncomplete = false
@@ -534,6 +537,7 @@ Item {
                 error = ""
             }
             const pasted = !!flow.batchItems[source]
+            flow.ended[source] = success
             const incomplete = error.startsWith("Incomplete")
             if (pasted) {
                 if (success) ++flow.transferredCount
@@ -553,9 +557,19 @@ Item {
             // Cancelled before it began: what was cut stays cut.
             if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCutSeen(flow.request.paths, flow.request.seen, flow.request.filter)
             flow.cutSpent = false
+            const rows = flow.batchRows.filter(t => t.alongside)
+            flow.batchRows = []
+            // Stopped between a photo and its .xmp file: nobody sees that the two are apart, so it is said.
+            const apart = rows.filter(t => flow.ended[t.path] === undefined && flow.ended[t.requestedBy])
+            flow.failures = flow.failures.concat(apart.map(t => ({ name: t.name, path: t.path, destination: "", error: "Cancelled", warning: false, incomplete: false })))
+            // What the question would have said, if there had been one.
+            const copied = flow.noQuestion ? rows.filter(t => t.copied && flow.ended[t.path]) : []
+            if (flow.results.length > 0 || flow.unconfirmed) flow.warnings = flow.warnings.concat(copied.map(t => ({ name: t.name, path: t.path, destination: "", error: "SidecarCopied: " + t.neededBy, warning: true, incomplete: false })))
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
-            else if (flow.copiedNote.length > 0 && flow.transferredCount === flow.batchTotal) flow.trashFlow.showNotice(flow.copiedNote, "warning")
+            else if (copied.length > 0)
+                flow.trashFlow.showNotice(copied.length === 1 ? qsTr("“%1” was copied and also stays, because another file may need it.").arg(copied[0].name)
+                    : qsTr("%1 .xmp files were copied and also stay, because other files may need them.").arg(copied.length.toLocaleString(Qt.locale(), "f", 0)), "warning")
         }
     }
 
@@ -716,14 +730,14 @@ Item {
                 ButtonGroup { id: collisionGroup }
                 UiRadioButton {
                     objectName: "transferKeepBoth"
-                    text: flow.scope === "asset" ? qsTr("Keep both, renaming what's copied so each set stays together") : qsTr("Keep both, renaming what's copied")
+                    text: flow.scope === "asset" || flow.items < flow.targets.length ? qsTr("Keep both, renaming what's copied so each set stays together") : qsTr("Keep both, renaming what's copied")
                     ButtonGroup.group: collisionGroup
                     checked: flow.keepBoth
                     onClicked: flow.keepBoth = true
                 }
                 UiRadioButton {
                     objectName: "transferSkip"
-                    text: flow.scope === "asset" ? qsTr("Skip each set with a name already here") : qsTr("Skip these files")
+                    text: flow.scope === "asset" || flow.items < flow.targets.length ? qsTr("Skip each set with a name already here") : qsTr("Skip these files")
                     ButtonGroup.group: collisionGroup
                     checked: !flow.keepBoth
                     onClicked: flow.keepBoth = false

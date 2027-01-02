@@ -2069,7 +2069,11 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             }
             QVariantMap row{{"path", source}, {"name", member.name}, {"kind", member.snapshot.kind == TargetKind::Folder ? "folder" : "file"},
                             {"link", member.snapshot.link}, {"bytes", double(member.snapshot.bytes)}, {"renamedTo", chosen == member.name ? QString() : chosen}, {"copied", !member.neededBy.isEmpty()}};
-            if (ownSidecars && member.planned.companion) row.insert(QStringLiteral("alongside"), true);
+            if (ownSidecars && member.planned.companion) {
+                row.insert(QStringLiteral("alongside"), true);
+                row.insert(QStringLiteral("requestedBy"), displayPath(member.planned.requestedBy));
+                if (!member.neededBy.isEmpty()) row.insert(QStringLiteral("neededBy"), member.neededBy);
+            }
             targets.append(row);
             plan.items.push_back({{source, chosen, member.snapshot, assetIndex, !member.neededBy.isEmpty(), picked(member.planned)}, collides});
             (member.snapshot.kind == TargetKind::Folder ? folders : files) += 1;
