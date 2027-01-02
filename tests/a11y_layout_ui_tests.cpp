@@ -211,6 +211,39 @@ private slots:
         QVERIFY2(wrong.isEmpty(), qPrintable('\n' + wrong.join('\n')));
     }
 
+    // With panels open there is little room between them. The bar keeps its most needed button whole, and a notice is never a column of words.
+    void openPanelsLeaveRoomForTheRest_data() {
+        QTest::addColumn<bool>("folders"); QTest::addColumn<bool>("strip"); QTest::addColumn<bool>("details");
+        QTest::newRow("details") << false << false << true;
+        QTest::newRow("folders and filmstrip") << true << true << false;
+        QTest::newRow("folders and details") << true << false << true;
+    }
+    void openPanelsLeaveRoomForTheRest() {
+        QFETCH(bool, folders); QFETCH(bool, strip); QFETCH(bool, details);
+        openPhotos(); QVERIFY(invoke("view-preview"));
+        auto* flow = h->object("deleteFlow"); QVERIFY(flow);
+        const auto back = qScopeGuard([&] { flow->setProperty("noticeText", ""); h->viewer.setTreeVisible(false); h->viewer.setMetadataVisible(false); });
+        h->viewer.setTreeVisible(folders); h->viewer.setFilmstripVisible(strip); h->viewer.setMetadataVisible(details);
+        shape(kSmall, 2, false); showBars(); settle();
+        QTRY_VERIFY_WITH_TIMEOUT(item("folderTree")->isVisible() == folders && item("filmstrip")->isVisible() == strip && item("metadataHud")->isVisible() == details, kWait);
+        capture(QString("panels-%1").arg(QLatin1String(QTest::currentDataTag())).replace(' ', '-'));
+        const Seen info = seenOf(item("infoButton"), window());
+        QVERIFY2(item("infoButton")->isVisible() && info.shown == info.box, qPrintable(QString("Info is %1, and %2 of it shows").arg(text(info.box), text(info.shown))));
+        for (auto* part : within(info.item)) if (part->inherits("QQuickText") && part->isVisible()) QVERIFY(!part->property("truncated").toBool());
+        auto* adapted = item("layoutRecoveryNotice"); QVERIFY(adapted);
+        if (folders && details) QVERIFY(h->window->property("workspace").toMap().value("_recovered").toBool());
+        if (adapted->isVisible()) for (const char* panel : {"folderTree", "filmstrip", "metadataHud"}) {
+            if (!item(panel)->isVisible()) continue;
+            const QRectF shared = place(adapted).intersected(place(item(panel)));
+            QVERIFY2(shared.width() <= 1 || shared.height() <= 1, qPrintable(QString("over %1: %2").arg(QLatin1String(panel), text(shared))));
+        }
+        const QString words = adapted->property("text").toString(); QVERIFY(!words.isEmpty());
+        QVERIFY2(!adapted->isVisible() || adapted->property("lineCount").toInt() <= 1 + words.count(' ') / 2, qPrintable(QString("%1 lines").arg(adapted->property("lineCount").toInt())));
+        QVERIFY(QMetaObject::invokeMethod(flow, "showNotice", Q_ARG(QVariant, QString("The photo is still loading. Press the key again when it shows.")), Q_ARG(QVariant, QString("info"))));
+        QTRY_VERIFY_WITH_TIMEOUT(item("deleteNotice")->isVisible(), kWait); settle();
+        QVERIFY2(window().contains(place(item("deleteNotice"))) && item("deleteNoticeScroller")->width() >= 4 * 24, qPrintable(text(place(item("deleteNotice")))));
+    }
+
     // The buttons of a pane that has a window of its own, and those that the window adds, look like the others.
     void aPaneInItsOwnWindowHasTheAppsFont() {
         openPhotos(); QVERIFY(invoke("view-preview")); h->viewer.setTreeVisible(true);

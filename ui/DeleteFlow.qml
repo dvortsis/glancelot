@@ -824,7 +824,10 @@ Item {
         id: notice
         objectName: "deleteNotice"
         readonly property string text: flow.shownNotice
-        readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
+        // Between open panels there can be less room than a word needs. Then it lies over them, as wide as the window lets it.
+        readonly property var area: !flow.host ? ({ x: 0, y: 0, width: flow.width, height: flow.height })
+            : flow.host.workspace._clear.width >= 8 * Theme.textSmall ? flow.host.workspace._clear
+            : ({ x: 0, y: flow.host.workspace._clear.y, width: flow.width, height: flow.host.workspace._clear.height })
         readonly property bool raised: flow.noticeFloor !== null && flow.noticeFloor.visible
         readonly property real lowest: Math.min(area.y + area.height - Theme.gapXxl, flow.noticeBottom - Theme.gapSm)
         readonly property real floorY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height

@@ -2197,11 +2197,14 @@ ApplicationWindow {
     Label {
         textFormat: Text.PlainText
         objectName: "layoutRecoveryNotice"
-        visible: app.workspace._recovered
+        // Between open panels there can be less room than a word needs, and it would lie over them. Then it waits until there is more.
+        readonly property bool fits: width >= 9 * Theme.textSmall && implicitHeight <= app.workspace._clear.height / 2
+        visible: app.workspace._recovered && fits
         x: app.workspace._clear.x+Theme.gapSm
         y: app.workspace._clear.y+Theme.gapSm
         width: Math.max(0,app.workspace._clear.width-2*Theme.gapSm)
-        text: app.workspace._clear.width < 280 ? qsTr("Layout adapted. Reset in Settings.") : qsTr("Layout adapted to fit this window. Saved preferences are kept. Change or reset it in Settings → Browsing.")
+        font.pixelSize: Theme.textSmall
+        text: app.workspace._clear.width < 280 * Theme.textScale ? qsTr("Layout adapted. Reset in Settings.") : qsTr("Layout adapted to fit this window. Saved preferences are kept. Change or reset it in Settings → Browsing.")
         wrapMode: Text.Wrap
         color: Theme.text
         padding: Theme.gapSm
