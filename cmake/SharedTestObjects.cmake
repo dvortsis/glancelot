@@ -279,10 +279,6 @@ function(glancelot_share_test_objects)
 " @ONLY)
       target_compile_options(${objects} PRIVATE "SHELL:-include \"${guard}\"")
     endif()
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-      # An object library with Qt is compiled with -fPIC and a program with -fPIE. This gives the optimizer the same freedom.
-      target_compile_options(${objects} PRIVATE -fno-semantic-interposition)
-    endif()
   endforeach()
 
   # 3. The programs take those objects instead of the sources and their headers.
