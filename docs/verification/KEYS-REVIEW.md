@@ -1,6 +1,6 @@
 # KEYS review: PR 191
 
-**Verdict: CHANGES REQUIRED.** One blocking point, and it is in a test: `backGoesBackWithoutTheNextFolder` can't fail. I found no blocking fault in the code of the five packets.
+**Verdict: CHANGES REQUIRED.** Two blocking points, both in tests. I found no blocking fault in the code of the five packets.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of these packets.
 - **Reviewed:** `git diff 61e07226 097d1a70e845c7b0296d4b2de62a24418fe64029` on `claude/keys`. `000a484e` on top changes only the handoff.
@@ -21,6 +21,10 @@ So `next` stays 0 also with the old condition in `press()`. The handoff expects 
 **Fix:** after `b/p1.png` is open, call `raiseRoot()` and wait until the range is the top folder and nothing is navigating. Also show that the same step does reach `c` when Back isn't pressed. Then run it with the old condition: it has to be red.
 
 The change itself (`src/app/viewer_controller.cpp:517`) is right by reading. It asks whether the newest step job still counts, not whether the newest press was a step, so a press that waits behind the step no longer hides it.
+
+### B-2. Private finding
+
+`tests/own_plugins_tests.cpp`. It goes to the lead directly.
 
 ## Not blocking, best fixed in the same round
 
@@ -52,7 +56,6 @@ The change itself (`src/app/viewer_controller.cpp:517`) is right by reading. It 
 | The question itself | It names the files and both folders, and the spoken text has the folder they come from. Cancel leaves everything as it was. Checked in the source, not in a rendered window |
 | A held key | One wish, never a queue. It ends at key up, another key or modifier, another window, a dialog, another pane and the end of the folder. One short press is one photo, and a slow photo piles up no work |
 | Back pressed several times, or to a folder that is gone | The existing way of history moves handles both. Job numbers aren't used again, so an older answer doesn't count |
-| The decoder, the packages | The decoder doesn't use the changed start of the program. A build with the system's Qt still finds its plugins |
 | Changed expectations | The two keys that changed in `tests/grid_ui_tests.cpp` follow U-8 |
 | Waits in the new tests | Deadlines of 15 s or more. The one fixed wait asserts that nothing happens, and the sleeps in helper threads stand in for a slow drive. All are marked |
 | The faults | Each one in the patch takes back the line that the handoff names |
@@ -62,7 +65,7 @@ The change itself (`src/app/viewer_controller.cpp:517`) is right by reading. It 
 These stay open for the next head too. The lead checks them.
 
 - **`keys-097d1a70-plain`:** every target compiles. Green, except what the handoff names as red on the base: `own_plugins`, `keys_ui`, `clipboard_ui`, `grid_ui`, `input_ui`, `input_layout_ui`, `command_routing`, `command_handlers_ui`, `menu_target_ui`, `mark_filter_ui`, `asset_group_ui`, `operation_journal_ui`, the `b1_followup` programs, `compare_panes_ui`, `recovery_ux_ui`, `export_question_ui`, `lasting_notice_ui`, `rating_badge_ui`, `handed_paths`, `copy_move`. `diagnostics` too, because the library that the decoder links has a new file.
-- **`keys-097d1a70-faults`:** red as in the handoff's table, except `backGoesBackWithoutTheNextFolder`, which I expect to be green (B-1). After the fix, that test has to be red with the old condition.
+- **`keys-097d1a70-faults`:** red as in the handoff's table, except the two tests of B-1 and B-2, which I expect to be green. After the fix, both have to be red with their fault.
 
 ## Unverified
 
