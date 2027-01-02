@@ -3,16 +3,16 @@
 One bundle on `claude/text`, PR 193: E6-PART2, MENU-ROW-CONTRAST, CONTRAST-AFTER-E6 (what was left), ACCENT-TEXT-CONTRAST (`ui/AnimationBar.qml`), LOCALE, LOST-FOLDER-STATUS and MKPATH-RACE. PRESETS-UNREADABLE was left out, and batch 27 has brought it since.
 
 - **Base:** `64738daf`, the tip of `lead/integrate-27`, merged in with `b0f8f9f1`. The branch was cut from `e9f1f54e` (`lead/integrate-25`).
-- **Tip:** the head of the PR. The last change to the program is `1b2a8f29a0`; the commit with this line also changes one test.
+- **Tip:** the head of the PR. The last change to the program and the tests is `782d414f`.
 - **ui-design-skills:** read before the work: application-interface-design, layout-spacing, typography-ui, component-geometry, responsive-layout. Read again for the second part. design-review was used after the first part only, over the code alone, because there were no pictures yet.
-- **Nothing of this packet has been compiled or run yet**, neither the first part nor the merge. The plain run is its first compile, see "Runs".
+- **State:** `7d39c98d` compiles on Linux, and 82 of 94 programs and the three budget programs were green there. The twelve red ones are corrected in `782d414f`, which **nothing has compiled or run yet**: all testing was paused before it. See "The first run".
 
 ## What a person sees
 
 **E6-PART2**
 - Settings has a text size of 200 %. Buttons, fields and rows grow with the text. Buttons with only an icon get higher, not wider, and their icon grows half as much as the text.
 - In the smallest window the settings put a control under its words when there is no room beside them, and rows of buttons wrap. The status bar leaves out what doesn't fit, the least important first.
-- The empty screen keeps its name, its reason, its button and its hint at 125, 150 and 200 %. The picture goes first, and the rest is no longer made smaller when it fits.
+- The empty screen keeps its name, its reason, its button and its hint at 125, 150 and 200 %. The picture goes first, and the rest is no longer made smaller when it fits. In a low window the gaps between them are smaller too.
 - Tab goes to the filmstrip once and then on. Left and Right open the next photo there (Up and Down in a strip at the side), and the focus goes along. Photo / Grid / Both, the contrast choice and the text size are one Tab stop each: the arrow keys move, Space or Enter chooses.
 - The badges on the tiles are as high as their text. Where they would touch, the less important one gives way: the file type first, then the word "Link" beside its icon. The rating is then also in the tile's tooltip.
 
@@ -79,7 +79,7 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 | Test | Checks | Fault, in the run `faults` unless named |
 | --- | --- | --- |
 | `a11y_layout_ui` `nothingIsCutOrCovered` | 540x360 at 200 %, with and without large targets: 13 screens, no control is cut, covered or has shortened text | Buttons that don't grow |
-| `theEmptyScreenKeepsItsHint` | 100, 125, 150 and 200 %: everything between the bars, at full size | The name always shows |
+| `theEmptyScreenKeepsItsHint` (also `open_filter_ui`) | 100, 125, 150 and 200 %: everything between the bars, at full size | The name always shows |
 | `textGoesTo200InTheSettings` | 200 % can be chosen, and the buttons grow | Buttons that don't grow |
 | `theViewSwitchIsOneTabStop` | One Tab stop, arrows move only | Every choice is a Tab stop |
 | `tabGoesFromBarToBar` | 36 photos: from the top bar to the status bar in at most four presses, the focus seen after each | The tiles are Tab stops again |
@@ -93,24 +93,48 @@ New: `ui/ChoiceButton.qml`, `src/app/locale_format.hpp`, `src/app/make_folder.hp
 | `locale_format` `whatCamerasWrite` | Dates with and without a time, and texts that are no date | The date as the camera writes it |
 | `metadata_inspector` | Dates and sizes in US format | The same fault |
 | `translation_coverage_ui` `thePanelsAndTheDeleteQuestion` | Folder panel, filmstrip, grid, delete question, shortcuts | "Nothing can be moved" without `qsTr()` |
-| `recovery_ux` `aPhotoStaysWhenItsFolderIsLost` | No counter beside the photo, both views of the details | The counter shows |
+| `recovery_ux` `aPhotoWithoutItsListKeepsItsDetails` | No counter beside the photo, both views of the details | The counter shows |
 | `make_folder` | 16 threads make the same 300 folders | On Windows only: `QDir::mkpath()` again |
 
 | `a11y_layout_ui` `openPanelsLeaveRoomForTheRest` | 540x360 at 200 % with three sets of panels: Info is whole, and no notice is a column of words | `faults`: other notices stay between the panels (row "folders and details"); `faults2`: "Layout adapted" always shows (the same row); `faults3`: the status bar leaves nothing out |
 | `aPaneInItsOwnWindowHasTheAppsFont` | The words on every button of the folder panel's own window | The window's font is taken out |
 | `theWordsForALeftOutPhotoStayLarge` | A pane of 270x240 at 200 % | The edges don't get smaller |
 | `command_list_ui` `aDriveSaysWhyItStays` | The reason, with the folders pinned and over the photo | The list forgets the drive while it has the keyboard |
+| `command_list_ui` `aLongNameAndItsReasonAreNotCutOff` | The marked row is in view, and after Tab its shortcut is | The shortcut doesn't come into view |
 | `grid_header_ui` `theFilterKeepsItsField` | 100, 150 and 200 %, two kinds of filter | The words always show |
 | `culling_ui` `theAnswerToAMarkHasItsPlace` | Nine heights from 360 to 520, with and without the details: the answer lies over no bar, panel or button, and every button is inside the bar | `faults`: always above the bar; `faults2`: the labels take what they want |
 | `cloud_files_ui` `aTileSaysThatItsPhotoIsOnline` (Windows only) | The whole words in the tile, at 100 and 200 % | None: it needs Windows, and has no fault run |
 
 `tabGoesFromBarToBar` starts at the last button of the top bar. The press count is therefore that of the row: strip, then status bar.
 
+## The first run
+
+`7d39c98d` on the Linux gate machine: it compiles. 82 of 94 programs passed, and so did the three budget programs. Twelve were red. Six were faults of the app, all from this branch, and six of a test; for one of those, `dialog_frame_ui`, that isn't proven.
+
+| Program | Cause | Fix | Lesson |
+| --- | --- | --- | --- |
+| `culling_ui` | App: a binding loop. The text of the answer to a mark depended on whether it is in the bar, that on its height, and the height on the text. | The height comes from the font, and the room for the text from the bar. | What decides where a text goes must not be measured on that text. |
+| `lasting_notice_ui` | App: Tab on a tile of the filmstrip started again at the front of the window. Qt passes Tab on only from an item that Tab can reach. | The tile that has the focus is such an item. | Taking an item out of the Tab order also takes away the way on from it. |
+| `a11y_layout_ui` | App, three causes: the same Tab; the empty screen at 100 and 150 %, see `open_filter_ui`; lists of choices in the settings cut their longest choice, because `ComboBox.WidestText` left them at their least width. | As named, and `UiComboBox` measures its choices itself. | Check what a Qt property does with our own `contentItem`. |
+| `open_filter_ui` | App: the empty screen counted the whole height between the bars, but is placed with a gap to each. It reached 3 px under a bar. | Sums and placement use the same height, and a low window has smaller gaps. | One number for how much room there is, used by both. |
+| `command_list_ui` | App: at 200 % in 540 px the wider box of the shortcut left the name so little room that its row was higher than the page. | The shortcut goes under the name there, and comes into view with Tab. | A wider neighbour makes a text that wraps higher. |
+| `about_page_ui` | App: the address of a link broke inside a word. The page had been wider than its view, which hid that; the settings' buttons that wrap now made it right, and the fault showed. | Under the icon the address starts at the edge, where it fits. The test also checks that the page isn't wider than its view. | A page that is too wide hides what is cut off in it. |
+| `contrast_ui` | Test: the row before had left the grid, so every row of the grid's menu was off; and the settings take the focus a moment after they open, which took it from the list. | The test shows the grid first, and waits for that focus. | Each row of a table makes its own start. |
+| `dialog_frame_ui` | Probably the test: a pane's window already counts as active when the main one is, so the key went out before it had the focus. Read from the code, **not proven**. | It waits until that window has the focus and the list in it too. | For keys, wait for `focusWindow()`, not for `isActive()`. |
+| `path_writes` | Test: the list of places that write. Folders are made in `make_folder.hpp` now. | New numbers, from the run's own output. | Moving a call that writes changes this list. |
+| `rating_badge_ui` | Test: it wanted tiles whose rating has room only without the file type, or none at all. By the new rule the type goes first on a low tile, so there were 630 beside, 66 under and none of those. | It counts the low tiles whose type gave way. | When a rule changes, look at the counters that prove the old one. |
+| `recovery_ux` | Test: in `aPhotoStaysWhenItsFolderIsLost` only the watcher is told that the folder is away, so the list keeps its three photos. | That test is as on the base again. A new one renames the folder and steps, which empties the list. | Check that a test can reach the state that it asks about. |
+| `translation_coverage_ui` | Test: it never filled the filmstrip, which also hides with the bars after 2.4 seconds. | It fills the strip, and keeps it awake. | A test window needs the connections of `app/main.cpp`. |
+
+Not reached by `rating_badge_ui` any more: a rating that only fits without the file type while a mark is on the tile, and a tile with room for no rating.
+
 ## Runs
 
-On the Linux gate machine, for the head that holds this document. None has been seen. A plain run for the merge alone (`b0f8f9f1`) ended before it compiled anything: my list named `long_paths_ui_tests`, which only Windows has. It is in the Windows plan now. Lesson: compare a list of targets with the cmake files of that system before queueing it.
-- The plain run: every test named above, every `*_ui` program whose QML changed, `window_start_ui`, and the joins of batches 26 and 27. All must be green. It is the first compile of the whole packet.
-- `faults`: all tests in the table must be red, each in the function named there, except `make_folder`, `cloud_files_ui` and those marked `faults2` or `faults3`.
+**All testing is paused**, so nothing is queued for the new head. Each of the twelve corrections is from the log and the code. An earlier run for the merge alone (`b0f8f9f1`) ended before it compiled anything: my list named `long_paths_ui_tests`, which only Windows has. It is in the Windows plan now. Lesson: compare a list of targets with the cmake files of that system before queueing it.
+
+When testing goes on:
+- The twelve programs first, then the plain run: every test named above, every `*_ui` program whose QML changed, `window_start_ui`, and the joins of batches 26 and 27. All must be green.
+- `faults`, never run so far: all tests in the table must be red, each in the function named there, except `make_folder`, `cloud_files_ui` and those marked `faults2` or `faults3`.
 - `faults2`: `arrowsGoAlongTheFilmstrip` and `openPanelsLeaveRoomForTheRest` in `a11y_layout_ui`, `theSameFileInTwoFormats` in `locale_format`, and `theAnswerToAMarkHasItsPlace` in `culling_ui` must be red. These faults have a run of their own, because in `faults` other ones turn the same functions red before they are reached. `nothingIsCutOrCovered` may be red too, in its rows with open folders.
 - `faults3`: `openPanelsLeaveRoomForTheRest` and `nothingIsCutOrCovered` must be red, and nothing else.
 - `shots`: pictures at 200 % and 540x360, light and dark, for the reviewer. They aren't part of the branch. New ones: `folders-filmstrip`, `folders-details`, `folders-details-notice`, `mark-answer`, `both-filter`.
@@ -132,6 +156,9 @@ Windows, in the plan for the lead: the build, the same tests with `cloud_files_u
 - **The sign for a label from another program is left out** where large text beside an open panel leaves no room for it next to the four labels. The photo's tile in the grid still shows it.
 - **"Layout adapted" can stay unseen** while panels leave too little room. It isn't sent as an ordinary notice as well, because it would then come back each time a panel opens. Settings says how to reset the layout either way.
 - **The window of a pane is an `ApplicationWindow`**, so that what Qt draws by itself gets the font and colours too. The message about the graphics card takes its look from the first such window, so the window sets the colours as `Main.qml` does.
+- **The shortcut under the name** in the list of commands, only where the name would have less than about 150 px at 100 %, in proportion to the text. The other way was a narrower box, which cuts "Press a shortcut…".
+- **The shortcut comes into view only for the keyboard.** For a press, the page would move under the pointer before it is let go.
+- **A list of choices is at least 176 and at most 440 px wide**, as before; only how its choices are measured has changed.
 - **Left as they are:** the messages for an empty or failed preview are still drawn smaller as a last resort (`recovery_ux` checks it), and the controls inside the details of a photo belong to `claude/f3-gps-handoff`.
 
 ## Open questions for the lead
@@ -143,8 +170,10 @@ Windows, in the plan for the lead: the build, the same tests with `cloud_files_u
 
 ## Unverified
 
-- Everything that needs a run, see "Runs". No picture has been looked at. All sizes in the second part are worked out from the code.
-- `a11y_layout_ui` has never been timed. Its limit is 240 seconds, and it has five more rows now.
+- The twelve corrections, the faults and the pictures, see "Runs". No picture has been looked at. Sizes are worked out from the code and the font files.
+- Whether `dialog_frame_ui` was only the test. If it stays red, the menu in the pane's own window is at fault, and so is the app.
+- Nothing of this packet has been compiled or run on Windows.
+- `a11y_layout_ui` took 15 seconds on Linux, with failures that ended some rows early. Its limit is 240 seconds.
 - Screen readers, a real high-contrast desktop and the F5A runbooks: by the user.
 - The comparison view, the About page and the transfer notice at 200 %: only the About page is in the layout test.
 - Shift+Tab onto a small choice whose focus was moved by the arrows can stop once more on the chosen one.
