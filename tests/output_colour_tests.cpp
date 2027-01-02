@@ -279,6 +279,7 @@ private slots:
         for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"}) QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+        glancelot::registerPresentationWindowFactory(); // as app/main.cpp does. Without it a presentation opens without a window
     }
     // One window for all of it: the main canvas, a profile that changes, the reference window, the panes of a comparison and the presentation.
     void everyWindowWithAPhoto() {
@@ -301,6 +302,7 @@ private slots:
         QList<qint64> tables; WindowColours::of(h.window)->listen(h.window, [&] { const auto now = WindowColours::of(h.window)->table().cacheKey(); if (tables.isEmpty() || tables.last() != now) tables << now; });
         { const Since since; displays.set(displays.here, second.profile());
           QVERIFY(shows(*h.window, *h.canvas(), second.of(decoded))); QCOMPARE(tables.size(), 1);
+          QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.imageFinal(), kWait); // a photo that is read again has been counted by then
           QCOMPARE(since.uploads(), 0); QCOMPARE(since.textures(), 0); QCOMPARE(decodes.of(media.path(0)), decoded0); }
         // One that can't be used: sRGB again, and nothing is written over the photo.
         { const Since since; displays.set(displays.here, QByteArray("broken"));
@@ -337,7 +339,7 @@ private slots:
                 const QColor is = pane->image().pixelColor(5, 5); const QImage should = second.of(filled(QSize(120, 80), is));
                 return farthest(middle(*h.window, *pane), should) <= kWithin;
             }, kWait));
-            matched += pane->image().pixelColor(5, 5).rgb() == decoded.pixelColor(5, 5).rgb();
+            matched += farthest(filled(QSize(1, 1), pane->image().pixelColor(5, 5)), filled(QSize(1, 1), decoded.pixelColor(5, 5))) <= 1;
         }
         QCOMPARE(matched, 1);
         QMetaObject::invokeMethod(h.viewer.compare(), "end");

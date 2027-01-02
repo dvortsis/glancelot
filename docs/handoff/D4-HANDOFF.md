@@ -5,7 +5,7 @@
 | Branch | `claude/d4-monitor-colour`, draft PR 203 with base `lead/integrate-27` |
 | Base | `545f5959778a1f0e730e7ce7c7091550af72494d` of `lead/integrate-27`; its later tips `5952c9a4` and `8771bf9d` are merged in without a conflict |
 | Code | `dd058019a3f305e6cc677ef7c26d3c8f9a606772`; only documents follow |
-| Status | Both reviews answered; the answer to a remote desktop session is new since then. Linux runs are queued: one plain, one with fault `r`, and the earlier one with the other faults. The lead adds their results. A Windows plan is ready |
+| Status | Both reviews answered; the answer to a remote desktop session is new since then. The other faults have run on Linux (see the end). Queued there: one plain run from before the last change of `output_colour_app`, one with fault `r`, and that program again with its faults. The lead adds their results. A Windows plan is ready |
 
 On Windows, a photo is shown in the colours of the monitor it is on, by that monitor's ICC profile: in the main window, a comparison, the reference window, panels in windows of their own and a presentation. Before, only the presentation tried to, and it mostly found no profile.
 
@@ -125,3 +125,9 @@ The second review approved it and named one more case, a remote desktop session.
 ## First run on the Windows desktop (`07124aa7`)
 
 `reference_pin_native`, `compare_panes_ui` and `render_reuse_app` were green. `output_colour_app` and its control were red at the first change of the profile, a mistake of the test: for the colour of its photo the two made-up displays differ by at most 2 of 255, which is what the comparison allows, so the wait for the second one ended with the first still shown. The first display is Adobe RGB now (8 of 255 away), and the test checks these distances. Faults f2, h2 and s prove something only with this change.
+
+## First run of the faults on Linux (`6acf690b`)
+
+All 21 faults were red and four of the five controls green. `d4_control_app` was red: the presentation opened without a window, a mistake of the test. `display_manager.cpp` is in a library, whose variables get their first values after those of the program. So the window that `presentation_window.cpp` registers at the start is forgotten again, and every program has to call `registerPresentationWindowFactory()`, as `app/main.cpp` does. This test does it now. The rest of it, the presentation and the two panes of a comparison, had never run.
+
+Fault s was red too, but only later, when the reference window got no photo. The count of decodes was compared before the photo was read again. The test waits for the photo first now, so s has to be red at that wait or at the count.
