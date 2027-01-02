@@ -1410,6 +1410,7 @@ struct ViewerController::Private {
         finishDecodeTrace(glancelot::perf::Failed);
         retire(decodeClient);
         fetchRest.start(wish==Wish::Now?0:int(std::max<qint64>(0,glancelot::detail::OnlineFetch::restMs-currentSince.elapsed())));
+        tellRecovery(); // a held key goes past it (ui/HeldStep.qml)
     }
     // It isn't downloaded, for this reason, until somebody asks for it.
     void offerContent(const QString& message) { wish=Wish::None;offered=generation;offerReason=message;fail(message,true,false,false,true); }
@@ -1575,6 +1576,7 @@ struct ViewerController::Private {
         facts.onlyHidden=nav.snapshot().files.empty()&&nav.order()&&nav.order()->leftOut;
         facts.blank=path.isEmpty()&&(tab!=Tab::Unavailable||!recoveryUx.newest().own()); // an unavailable tab stays on screen while it is tried again
         facts.incomplete=shownFacts.incomplete&&showsCurrentPath();
+        facts.downloads=loading&&fetching();
         recoveryUx.set(facts);
     }
     // After the watcher's look. The drive may turn out to be away only when the error is on screen already, and a photo that failed for
