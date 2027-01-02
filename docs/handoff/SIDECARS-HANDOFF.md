@@ -168,7 +168,7 @@ The third fault run takes back these parts:
 | What the command itself put there | `sidecar_move`: `twoFilesThatShareOneGoTogether` |
 | The line for several files | `sidecar_move`, `aRenameSaysWhoSharesTheRatings`: "more than one" |
 | They share it already | the same: "they share it already" |
-| Looked at again before the rename | `sidecar_move`: `aRenameStaysWhenTheyWouldShareUnsaid`, both rows; `sidecar_default_ui`, `aRenameSaysWhoSharesTheRatings`: "one that comes later" |
+| Looked at again before the rename | `sidecar_move`: `aRenameStaysWhenTheyWouldShareUnsaid`, every row; `sidecar_default_ui`, `aRenameSaysWhoSharesTheRatings`: "one that comes later" |
 | One that came while the dialog was open | `sidecar_move`, `aRenameTakesOneThatCameLater`: "the first one", "the other style", "another file needs it" |
 | ... but not a photo's for a video | the same: "it is a photo's, not the video's" |
 | The copy that couldn't be removed | `sidecar_move`: `aCopyThatStaysIsNamed` |
@@ -235,7 +235,7 @@ The other rows of these tests stay green in runs 2 and 3.
 | The file that stays needs it too | a copy goes along: `whoKeepsIt` | asked again: `whoKeepsIt`, the rows with a late file | a copy: `aRenameTakesThem` | "one that came later needs it" |
 | Taken back | a transfer has no take-back in the app | | everything has its old name, so nothing is shared: `aRenameThatFailsPutsAllBack`; a copy that stays is named: `aCopyThatStaysIsNamed` | |
 
-What the table leaves out on purpose: "Only the selected files" of a delete and "Rename only this file" leave an `.xmp` file behind because the person chose that. An export or another command that writes a new file isn't part of this bundle and wasn't looked at.
+What the table leaves out on purpose: "Only the selected files" of a delete and "Rename only this file" leave an `.xmp` file behind because the person chose that. Commands other than the ones in the table aren't part of this bundle.
 
 Also new: `aPhotoAtTheEndOfALongRecordIsNamed` (`restart_report`), a record of 4,200 items. Each page looks for a cancel first. No test stops it in the middle. Notes 3 to 6 of that review are for 1.1, as the lead decided.
 
@@ -244,8 +244,8 @@ Also new: `aPhotoAtTheEndOfALongRecordIsNamed` (`restart_report`), a record of 4
 | 1 | The names in the notice | `restart_report`: `aPhotoAtTheEndOfALongRecordIsNamed` |
 | 3 | The whole record | `restart_report`: `aPhotoAtTheEndOfALongRecordIsNamed` |
 | 3 | The other kind, for what comes | `sidecar_move`, `ratingsOfTheSameNameAreThere`: the two rows "it brings its own of the other kind"; `ratingsOfTheSameNameComeLater`: "a.xmp, and it brings its own of the other kind"; `filesOfTwoFolders`: "the second has the other kind" |
-| 3 | The other kind, for a rename | `sidecar_move`, `aRenameSaysWhoSharesTheRatings`: "its own is of the other kind", "a.xmp goes along, and there is one with its whole name", "only another ending, and there is one with its whole name", "both ways at once"; `aRenameStaysWhenTheyWouldShareUnsaid`: the two rows where one goes along or is its own; `sidecar_default_ui`: "another photo's ratings, beside its own" |
-| 3 | An `.xmp` file that is renamed by itself | `aRenameSaysWhoSharesTheRatings`: the two rows "an .xmp file by itself"; `aRenameStaysWhenTheyWouldShareUnsaid`: "a photo, and an .xmp file gets its name by itself" |
+| 3 | The other kind, for a rename | `sidecar_move`, `aRenameSaysWhoSharesTheRatings`: "its own is of the other kind", "a.xmp goes along, and there is one with its whole name", "only another ending, and there is one with its whole name", "both ways at once"; `sidecar_default_ui`: "another photo's ratings, beside its own" |
+| 3 | An `.xmp` file that is renamed by itself | `aRenameSaysWhoSharesTheRatings`: the two rows "an .xmp file by itself" |
 | 3 | A whole name that was picked itself | `anXmpFileComesByItself`: "the photo of that whole name" |
 | 3 | The sentence after a cut | `sidecar_default_ui`: `whatCameLaterIsNamed`, with the sentence for an `.xmp` file above |
 
